@@ -447,7 +447,7 @@ pub fn plan(
     paths: &Paths,
     session: &mut Session,
     request: &Request,
-    _token: &Token,
+    token: &Token,
 ) -> Result<Plan> {
     host_only(paths)?;
     if request.platform == Some(Platform::Linux) {
@@ -473,7 +473,9 @@ pub fn plan(
         }
         let folder = folder::check_fresh_install(paths, &pending.folder, name)?;
         offline::check_pending(paths, name, &folder)?;
-        return resumed(paths, session, request, folder, requested, exists, pending);
+        return resumed(
+            paths, session, request, token, folder, requested, exists, pending,
+        );
     }
 
     let details = product::load_with(
@@ -528,7 +530,9 @@ pub fn plan(
     }
     if resume {
         let seen = seen.expect("a resumed install has a state");
-        return resumed(paths, session, request, folder, requested, exists, seen);
+        return resumed(
+            paths, session, request, token, folder, requested, exists, seen,
+        );
     }
 
     let gog_id = request.gog_id;
@@ -709,7 +713,7 @@ pub fn plan(
         resume: false,
         has_config: false,
         seen,
-        creation: Some(creation.with_downloads()?),
+        creation: Some(creation.with_downloads(token)?),
         arch,
         version_name: latest.version_name.clone(),
         products,
@@ -760,10 +764,12 @@ pub(super) fn product_size(manifest: &Manifest, id: u64) -> u64 {
 /// the journal's builds are fetched again, or GOG's latest when the base
 /// game's is no longer listed. Every product it began with stays.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn resumed(
     paths: &Paths,
     session: &mut Session,
     request: &Request,
+    token: &Token,
     folder: PathBuf,
     requested: String,
     has_config: bool,
@@ -986,7 +992,9 @@ fn resumed(
         resume: true,
         has_config,
         seen: Some(seen),
-        creation: creation.map(Creation::with_downloads).transpose()?,
+        creation: creation
+            .map(|creation| creation.with_downloads(token))
+            .transpose()?,
         arch,
         version_name,
         products,

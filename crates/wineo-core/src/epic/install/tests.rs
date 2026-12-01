@@ -1075,7 +1075,7 @@ fn config_text(setup: &Setup, name: &str) -> String {
 fn a_new_environment_is_created_from_the_gaming_template() {
     let (setup, legendary) = host();
     for (gamemode, app) in [(true, "AppOffline"), (false, "Dlc Game")] {
-        crate::create::store::set_gamemode_installed(Some(gamemode));
+        let _gamemode = crate::create::store::override_gamemode(gamemode);
         let plan = plan_for(&legendary, app);
         let creation = plan.creation().unwrap();
         assert_eq!(creation.runner().name(), "fake");
@@ -1089,7 +1089,6 @@ fn a_new_environment_is_created_from_the_gaming_template() {
         assert_eq!(text.contains("gamemode = true"), gamemode, "{text}");
         assert!(!text.contains("gamemode = false"), "{text}");
     }
-    crate::create::store::set_gamemode_installed(None);
 }
 
 #[test]
@@ -1141,4 +1140,57 @@ fn a_users_gaming_template_is_used_instead_of_the_built_in() {
     let text = config_text(&setup, plan.environment());
     assert!(text.contains("tags = [\"mine\"]"), "{text}");
     assert!(!text.contains("dxvk"), "{text}");
+}
+
+#[test]
+fn a_resumed_install_canceled_during_a_build_download_is_still_marked() {
+    let (setup, legendary) = host();
+    let app = "AppOffline";
+    set_mode(&setup, app, "exit1");
+    let plan = plan_for(&legendary, app);
+    install(&legendary, &plan, &Token::new()).0.unwrap_err();
+    set_mode(&setup, app, "");
+    let mut plan = plan_for(&legendary, app);
+    assert!(plan.resumes());
+    // A build the review listed, as if it went missing since the first try.
+    let release = crate::download::select_asset(
+        crate::download::Provider::Dxvk,
+        crate::download::UpstreamRelease {
+            tag_name: "v2.7.1".into(),
+            draft: false,
+            prerelease: false,
+            assets: vec![crate::download::Asset {
+                name: "dxvk-2.7.1.tar.gz".into(),
+                browser_download_url: "http://127.0.0.1:9/dxvk-2.7.1.tar.gz".into(),
+                size: 1,
+                digest: Some("sha256:00".into()),
+            }],
+        },
+    )
+    .unwrap()
+    .unwrap();
+    plan.creation.as_mut().unwrap().fitted.downloads = vec![release];
+    let token = Token::new();
+    let mut seen = Vec::new();
+    let error = apply(&legendary, &plan, STALL, &token, |event| {
+        if let Event::Create(CreateEvent::Fetching { build }) = event {
+            seen.push(build);
+            token.cancel();
+        }
+    })
+    .unwrap_err();
+    assert_eq!(seen, ["dxvk-2.7.1"]);
+    assert!(
+        matches!(
+            error.downcast_ref(),
+            Some(InstallError::Canceled { marked: true })
+        ),
+        "{error:#}"
+    );
+    assert!(left_unfinished(&setup.paths, app));
+    assert_eq!(
+        installs(&setup).len(),
+        1,
+        "Legendary ran only the first time"
+    );
 }

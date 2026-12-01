@@ -2233,11 +2233,22 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_build_download_says_which_build() {
+        let event = WindowsEvent::Create(CreateEvent::Fetching {
+            build: "vkd3d-proton-2.14.1".to_owned(),
+        });
+        assert_eq!(
+            event_line(event, &HashMap::new()).as_deref(),
+            Some("Downloading vkd3d-proton-2.14.1")
+        );
+    }
+
+    #[test]
     fn a_windows_review_says_gamemode_is_left_off_when_it_isnt_installed() {
         let world = World::new();
         set_graphical_session(Some(true));
         for installed in [false, true] {
-            wineo_core::create::store::set_gamemode_installed(Some(installed));
+            let _gamemode = wineo_core::create::store::override_gamemode(installed);
             let prepared = world.prepare(&disco(), &inno(), false);
             let creation = prepared.plan.as_deref().unwrap().creation().unwrap();
             assert_eq!(creation.gamemode_off(), !installed);
@@ -2252,7 +2263,6 @@ pub(super) mod tests {
                 );
             }
         }
-        wineo_core::create::store::set_gamemode_installed(None);
         set_graphical_session(None);
     }
 

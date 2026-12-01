@@ -109,8 +109,9 @@ pub struct Request {
     pub app_name: String,
     /// Where the game goes instead of `<games_root>/<title>`.
     pub dir: Option<PathBuf>,
-    /// The runner and arch a new environment gets. None uses the global
-    /// defaults, like `new`.
+    /// The runner and arch a new environment gets, over the `gaming`
+    /// template's. None uses the template's: the newest Proton installed,
+    /// else the default runner.
     pub runner: Option<String>,
     pub arch: Option<Arch>,
     /// Whether the game's target gets a desktop entry.
@@ -511,7 +512,7 @@ pub fn plan(
         .into());
     }
     if let Some(creation) = &mut creation {
-        store::select(&mut creation.fitted)?;
+        store::select(&mut creation.fitted, token)?;
     }
     Ok(Plan {
         app_name: game.app_name.clone(),
@@ -679,7 +680,8 @@ pub fn apply(
             events(Event::Create(event))
         }) {
             Ok(()) => {}
-            Err(_) if token.is_canceled() => return Err(canceled(false)),
+            // A resumed install's mark is there from before.
+            Err(_) if token.is_canceled() => return Err(canceled(plan.resume)),
             Err(error) => return Err(error),
         }
     }

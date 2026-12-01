@@ -1562,13 +1562,12 @@ fn a_heroic_migration_keeps_heroics_runner_and_not_the_gaming_template() {
         .join("GE-Proton11-16");
     fs::create_dir_all(proton.join("files/bin")).unwrap();
     write_script(proton.join("proton"), "#!/bin/sh\nexit 0\n");
-    crate::create::store::set_gamemode_installed(Some(false));
+    let _gamemode = crate::create::store::override_gamemode(false);
     let mut migration = fx.migration(DISCO);
     migration
         .plan_runner(&fx.paths, &fx.global, "fake", None, None)
         .unwrap();
     let migrated = fx.migrated(&migration);
-    crate::create::store::set_gamemode_installed(None);
     let config = &migrated.registered.unwrap().environment.config;
     assert_eq!(config.wine().unwrap().runner, "fake");
     assert!(config.tags.is_empty(), "{:?}", config.tags);

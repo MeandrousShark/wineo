@@ -898,3 +898,49 @@ fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
         stdout(&output)
     );
 }
+
+#[test]
+fn finishing_an_install_downloads_no_build_again_and_keeps_the_runner() {
+    let epic = epic();
+    let api = without_builds(&epic);
+    epic.set_mode(APP, "failed-write");
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--yes"]);
+    assert_code(&output, 1);
+    let first = stdout(&output);
+    assert!(first.contains("  runner       wine\n"), "{first}");
+    assert!(
+        first.contains("  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1\n"),
+        "{first}"
+    );
+    assert_eq!(api.downloads().len(), 2);
+
+    epic.set_mode(APP, "");
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(out.contains("  runner       wine\n"), "{out}");
+    assert!(!out.contains("downloads"), "{out}");
+    assert_eq!(api.downloads().len(), 2);
+    let config =
+        fs::read_to_string(epic.f.config_dir().join("environments/offline-game.toml")).unwrap();
+    assert!(config.contains("dxvk = \"latest\""), "{config}");
+}
+
+#[test]
+fn with_proton_installed_the_template_picks_it_without_a_notice() {
+    let epic = epic();
+    epic.f.install_proton("GE-Proton11-16");
+    let output = epic.install(&["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(out.contains("  runner       GE-Proton11-16\n"), "{out}");
+    assert!(!out.contains("downloads"), "{out}");
+    let err = stderr(&output);
+    assert!(!err.contains("bundles its own"), "{err}");
+    let config =
+        fs::read_to_string(epic.f.config_dir().join("environments/offline-game.toml")).unwrap();
+    assert!(config.contains("runner = \"GE-Proton11-16\""), "{config}");
+    assert!(config.contains("tags = [\"game\"]"), "{config}");
+    assert!(!config.contains("dxvk"), "{config}");
+    assert_eq!(epic.sweep(), Vec::<i32>::new());
+}

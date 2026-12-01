@@ -1306,3 +1306,107 @@ fn a_galaxy_install_downloads_missing_dxvk_and_vkd3d_first() {
     assert_eq!(releases.downloads().len(), 2);
     assert_eq!(read(&f, "Papers.exe"), "MZ 1.2.76");
 }
+
+/// No DXVK or vkd3d-proton installed, and a catalog with one of each.
+fn without_builds(f: &Fixture) -> ReleasesApi {
+    for component in ["dxvk", "vkd3d"] {
+        fs::remove_dir_all(f.root.path().join("data/wineo").join(component)).unwrap();
+    }
+    let releases = ReleasesApi::start();
+    releases.publish(
+        Repo::Dxvk,
+        "v2.7.1",
+        "dxvk-2.7.1.tar.gz",
+        component_archive("dxvk-2.7.1", true),
+    );
+    releases.publish(
+        Repo::Vkd3d,
+        "v2.14.1",
+        "vkd3d-proton-2.14.1.tar.gz",
+        component_archive("vkd3d-proton-2.14.1", false),
+    );
+    releases
+}
+
+const INSTALL: [&str; 7] = [
+    "import",
+    "gog",
+    "--game",
+    "1207658924",
+    "--runner",
+    "galaxy",
+    "--yes",
+];
+
+#[test]
+fn finishing_a_galaxy_install_downloads_no_build_again_and_keeps_the_runner() {
+    let (f, api) = world();
+    let releases = without_builds(&f);
+    let mut command = f.gog_command(&api);
+    command
+        .env("WINEO_TEST_RELEASES_API", &releases.base)
+        .env("DISPLAY", ":0")
+        .env("WINEO_TEST_UPDATE_PAUSE", "download")
+        .args(INSTALL);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Downloading: ");
+    interrupt(&pty);
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    assert!(
+        output.contains("  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1"),
+        "{output}"
+    );
+    assert_eq!(releases.downloads().len(), 2);
+
+    // The environment was created before the game's download, so finishing
+    // keeps its runner and asks for no build.
+    let out = gog_api::checked(
+        f.gog_command(&api)
+            .env("WINEO_TEST_RELEASES_API", &releases.base)
+            .env("DISPLAY", ":0")
+            .args(["import", "gog", "--game", "1207658924", "--yes"])
+            .output()
+            .unwrap(),
+    );
+    assert_success(&out);
+    let text = stdout(&out);
+    assert!(!text.contains("downloads"), "{text}");
+    assert_eq!(releases.downloads().len(), 2);
+    assert_eq!(read(&f, "Papers.exe"), "MZ 1.2.76");
+    let config = f.created_config(NAME);
+    assert!(config.contains("runner = \"galaxy\""), "{config}");
+}
+
+#[test]
+fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
+    let (f, api) = world();
+    let releases = without_builds(&f);
+    releases.drip(Repo::Dxvk, "v2.7.1", "dxvk-2.7.1.tar.gz", 64 * 1024 * 1024);
+    let mut command = f.gog_command(&api);
+    command
+        .env("WINEO_TEST_RELEASES_API", &releases.base)
+        .env("DISPLAY", ":0")
+        .args(INSTALL);
+    let pty = Pty::spawn(command);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while releases.downloads().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the build download never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    interrupt(&pty);
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    assert!(output.contains("Install canceled."), "{output}");
+    assert!(!output.contains("Install interrupted."), "{output}");
+    assert!(!folder(&f).exists());
+    assert!(
+        !f.config_dir()
+            .join(format!("environments/{NAME}.toml"))
+            .exists()
+    );
+    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+}

@@ -2058,7 +2058,7 @@ fn a_windows_install_returns_its_new_id_or_a_fingerprint_taken_after_its_target(
 #[test]
 fn a_windows_install_creates_its_environment_from_the_gaming_template() {
     let fx = offered();
-    crate::create::store::set_gamemode_installed(Some(true));
+    let _gamemode = crate::create::store::override_gamemode(true);
     let unasked = Request {
         runner: None,
         ..request()
@@ -2086,7 +2086,6 @@ fn a_windows_install_creates_its_environment_from_the_gaming_template() {
 
     // --runner wins, and the rest of the template still applies.
     fx.install_windows(&request()).unwrap();
-    crate::create::store::set_gamemode_installed(None);
     let text = fs::read_to_string(fx.paths.environment_config("rimworld")).unwrap();
     assert!(text.contains("runner = \"fake\""), "{text}");
     assert!(text.contains("tags = [\"game\"]"), "{text}");

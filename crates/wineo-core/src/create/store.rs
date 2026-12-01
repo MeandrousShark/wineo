@@ -13,6 +13,7 @@ use crate::cancel::Token;
 use crate::components::Component;
 use crate::config::GlobalConfig;
 use crate::download::{Client, Provider, Release, Transport};
+use crate::error::Error;
 use crate::paths::Paths;
 use crate::templates::{self, Template, Templates};
 
@@ -53,6 +54,11 @@ pub fn plan(paths: &Paths, request: CreateRequest) -> Result<(CreatePlan, Fitted
     plan_with(paths, request, gamemode_installed())
 }
 
+/// What a new config gets for `gamemode` when the template asks for it and
+/// it isn't installed. None leaves the key out, so the global default
+/// decides.
+const GAMEMODE_WHEN_MISSING: Option<bool> = None;
+
 pub(crate) fn plan_with(
     paths: &Paths,
     request: CreateRequest,
@@ -61,7 +67,7 @@ pub(crate) fn plan_with(
     let mut template = Templates::new(paths).resolve(templates::STORE_INSTALL)?;
     let gamemode_off = template.gamemode == Some(true) && !gamemode;
     if gamemode_off {
-        template.gamemode = None;
+        template.gamemode = GAMEMODE_WHEN_MISSING;
     }
     let plan = super::plan(
         paths,
@@ -73,6 +79,9 @@ pub(crate) fn plan_with(
         },
     )?;
     let missing = plan.missing().to_vec();
+    // Fitted already, so creating it says nothing about leaving DXVK out for
+    // Proton: nobody asked for the template.
+    let (template, _) = template.for_runner(plan.runner());
     Ok((
         plan,
         Fitted {
@@ -87,23 +96,25 @@ pub(crate) fn plan_with(
 /// Looks up the newest release of each missing build, which needs the
 /// network only when something is missing. A store's plan calls this last,
 /// so a game it refuses asks nothing of GitHub.
-pub fn select(fitted: &mut Fitted) -> Result<()> {
+pub fn select(fitted: &mut Fitted, token: &Token) -> Result<()> {
     if fitted.missing.is_empty() {
         return Ok(());
     }
     let client = Client::new()?;
-    select_with(fitted, |provider| client.select(provider, None))
+    select_with(fitted, token, |provider| client.select(provider, None))
 }
 
 pub(crate) fn select_with(
     fitted: &mut Fitted,
+    token: &Token,
     select: impl Fn(Provider) -> Result<Release>,
 ) -> Result<()> {
-    fitted.downloads = fitted
-        .missing
-        .iter()
-        .map(|component| select(provider(*component)))
-        .collect::<Result<_>>()?;
+    let mut downloads = Vec::new();
+    for component in &fitted.missing {
+        check_cancel(token)?;
+        downloads.push(select(provider(*component))?);
+    }
+    fitted.downloads = downloads;
     Ok(())
 }
 
@@ -130,10 +141,18 @@ pub(crate) fn fetch_with<T: Transport>(
 ) -> Result<()> {
     let global = GlobalConfig::load(paths)?;
     for release in &fitted.downloads {
+        check_cancel(token)?;
         events(CreateEvent::Fetching {
             build: release.installed_name.clone(),
         });
         client.install(paths, &global, release, token, |_| {})?;
+    }
+    Ok(())
+}
+
+fn check_cancel(token: &Token) -> Result<()> {
+    if token.is_canceled() {
+        return Err(Error::Canceled("download").into());
     }
     Ok(())
 }
@@ -150,11 +169,23 @@ thread_local! {
     static GAMEMODE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Makes store installs planned on this thread see gamemode installed, or
-/// not, whatever `PATH` says. None goes back to asking `PATH`.
+/// Store installs planned on this thread see gamemode installed, or not,
+/// whatever `PATH` says, until this is dropped.
 #[cfg(any(test, feature = "test-support"))]
-pub fn set_gamemode_installed(installed: Option<bool>) {
-    GAMEMODE.with(|cell| cell.set(installed));
+#[must_use]
+pub struct GamemodeOverride(());
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn override_gamemode(installed: bool) -> GamemodeOverride {
+    GAMEMODE.with(|cell| cell.set(Some(installed)));
+    GamemodeOverride(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Drop for GamemodeOverride {
+    fn drop(&mut self) {
+        GAMEMODE.with(|cell| cell.set(None));
+    }
 }
 
 /// The same lookup a launch makes, so the review and a launch agree.

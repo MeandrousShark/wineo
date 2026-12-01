@@ -102,8 +102,9 @@ pub struct Request {
     /// None installs natively when GOG has a Linux installer, else from its
     /// Windows installer. An interrupted install carries on as it began.
     pub platform: Option<Platform>,
-    /// The runner and arch a Windows game's new environment gets. None uses
-    /// the global defaults, like `new`.
+    /// The runner and arch a Windows game's new environment gets, over the
+    /// `gaming` template's. None uses the template's: the newest Proton
+    /// installed, else the default runner.
     pub runner: Option<String>,
     pub arch: Option<Arch>,
     /// Run the base game's Windows installer as its own wizard instead of
@@ -220,8 +221,8 @@ impl Creation {
 
     /// Looks up the builds it downloads. Planning calls this last, so a game
     /// it refuses asks nothing of GitHub.
-    pub(super) fn with_downloads(mut self) -> Result<Self> {
-        store::select(&mut self.fitted)?;
+    pub(super) fn with_downloads(mut self, token: &Token) -> Result<Self> {
+        store::select(&mut self.fitted, token)?;
         Ok(self)
     }
 
@@ -482,6 +483,7 @@ pub fn plan(
                 paths,
                 session,
                 request,
+                token,
                 Some(files),
                 Resumed {
                     title,
@@ -567,6 +569,7 @@ pub fn plan(
             paths,
             session,
             request,
+            token,
             cached,
             Resumed {
                 title,
@@ -675,7 +678,9 @@ pub fn plan(
     if platform == Platform::Windows {
         windows::check_graphical()?;
     }
-    let creation = creation.map(Creation::with_downloads).transpose()?;
+    let creation = creation
+        .map(|creation| creation.with_downloads(token))
+        .transpose()?;
     Ok(Plan {
         environment: name.to_owned(),
         gog_id: request.gog_id,
@@ -811,6 +816,7 @@ fn resumed(
     paths: &Paths,
     session: &mut Session,
     request: &Request,
+    token: &Token,
     cached: Option<Vec<PlannedFile>>,
     found: Resumed,
 ) -> Result<Plan> {
@@ -903,7 +909,7 @@ fn resumed(
         warnings,
         platform,
         creation: creation(paths, request, platform, has_config)?
-            .map(Creation::with_downloads)
+            .map(|creation| creation.with_downloads(token))
             .transpose()?,
         wizard: request.wizard && platform == Platform::Windows,
     })
