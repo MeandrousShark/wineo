@@ -764,7 +764,6 @@ pub(super) fn product_size(manifest: &Manifest, id: u64) -> u64 {
 /// the journal's builds are fetched again, or GOG's latest when the base
 /// game's is no longer listed. Every product it began with stays.
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn resumed(
     paths: &Paths,
     session: &mut Session,
