@@ -12,10 +12,12 @@ use wineo_core::epic::install::{self, Event, Existing, InstallError, Installed, 
 use wineo_core::epic::legendary::Legendary;
 use wineo_core::epic::owned;
 use wineo_core::paths::Paths;
+use wineo_core::steamgriddb;
 
 use super::setup::{self, Found};
 use super::{Args, HOST_ONLY};
 use crate::cancel;
+use crate::commands::art::KeyCheck;
 use crate::commands::gog_support::{usage_error, warn};
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
@@ -354,11 +356,29 @@ fn report(paths: &Paths, global: &GlobalConfig, plan: &Plan, installed: &Install
     }
 }
 
-/// Epic's art, when the owned list has addresses for it. The install has
-/// already succeeded, so a failure here is a warning.
+/// Epic's art, when the owned list has addresses for it, and SteamGridDB's
+/// for what Epic has none of, with a key. The install has already
+/// succeeded, so a failure here is a warning.
 fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
     let kinds = global.art.fetch.kinds();
-    if kinds.is_empty() || plan.images().is_empty() {
+    if kinds.is_empty() {
+        return;
+    }
+    // The key is only for what Epic has no image for, so a keyring that
+    // is locked or failing isn't asked about when Epic covers everything.
+    let key = if epic::art::covers(plan.images(), &kinds) {
+        None
+    } else {
+        match crate::commands::art::check_key(paths) {
+            KeyCheck::Found(key) => Some(key.value),
+            KeyCheck::Missing => None,
+            failed @ KeyCheck::Failed(_) => {
+                failed.print_skip();
+                None
+            }
+        }
+    };
+    if plan.images().is_empty() && key.is_none() {
         return;
     }
     let https = Lazy::new();
@@ -372,16 +392,20 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
     let Ok(cancellation) = Cancellation::new() else {
         return;
     };
+    let language = steamgriddb::language(|var| std::env::var_os(var));
     let request = epic::art::Request {
         name,
         app_name: plan.app_name(),
         images: plan.images(),
         kinds: &kinds,
         transport,
+        title: plan.title(),
+        steamgriddb_key: key.as_deref(),
+        language: &language,
     };
     match epic::art::import(paths, &request, &cancellation.token) {
         Ok(report) => {
-            if let Some(line) = report.line() {
+            for line in report.lines() {
                 println!("{line}");
             }
             for note in &report.notes {
