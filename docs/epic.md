@@ -130,6 +130,17 @@ game installs without it. The environment is created last, with
 `epic_id` set to the game's id and a target for the program Legendary
 names. When that program isn't inside the game folder, the environment
 gets no target, and wineo says to pick one with `wineo setup NAME`.
+The game's Epic art and a desktop entry come along. Epic has no icon, so
+with a [SteamGridDB key](art.md#the-steamgriddb-key) set, the icon and any
+other kind Epic has no image for come from SteamGridDB: the environment's
+saved SteamGridDB game, or else the one titled exactly like the game.
+
+```
+Added Epic art: poster, hero.
+Added SteamGridDB art: icon, logo.
+```
+
+Without a key the entry has no icon.
 `--yes` skips the questions, and is needed
 without a terminal. `--dry-run` shows the review and installs nothing.
 
