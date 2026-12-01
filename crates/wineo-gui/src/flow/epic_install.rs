@@ -22,6 +22,8 @@ use wineo_core::epic::legendary::{Legendary, Missing};
 use wineo_core::epic::owned;
 use wineo_core::gog::install_dir::install_folder;
 use wineo_core::paths::Paths;
+use wineo_core::secret_service::SecretServiceKeyring;
+use wineo_core::steamgriddb;
 
 use super::heroic;
 use crate::epic_legendary::{self as legendary, Found, Jobs, Offer, Outcome};
@@ -1000,20 +1002,42 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
     match GlobalConfig::load(paths) {
         Ok(global) => {
             let kinds = global.art.fetch.kinds();
-            if !kinds.is_empty() && !plan.images().is_empty() {
+            // Same as GOG: a key lookup that fails only skips SteamGridDB. It
+            // isn't made when Epic's images cover every kind, so a locked
+            // keyring isn't asked about for nothing.
+            let key = if kinds.is_empty() || wineo_core::epic::art::covers(plan.images(), &kinds) {
+                None
+            } else {
+                match steamgriddb::find_key(
+                    paths,
+                    |name| std::env::var_os(name),
+                    &SecretServiceKeyring::steamgriddb(),
+                ) {
+                    Ok(key) => key.map(|key| key.value),
+                    Err(error) => {
+                        warnings.push(format!("Skipped SteamGridDB art: {error}"));
+                        None
+                    }
+                }
+            };
+            if !kinds.is_empty() && (!plan.images().is_empty() || key.is_some()) {
                 let https = wineo_core::download::Lazy::new();
                 match https.https() {
                     Ok(transport) => {
+                        let language = steamgriddb::language(|name| std::env::var_os(name));
                         let request = wineo_core::epic::art::Request {
                             name,
                             app_name: plan.app_name(),
                             images: plan.images(),
                             kinds: &kinds,
                             transport,
+                            title: plan.title(),
+                            steamgriddb_key: key.as_deref(),
+                            language: &language,
                         };
                         match wineo_core::epic::art::import(paths, &request, token) {
                             Ok(report) => {
-                                lines.extend(report.line());
+                                lines.extend(report.lines());
                                 warnings.extend(report.notes);
                             }
                             Err(error) => warnings.push(format!("Skipped Epic art: {error:#}")),
