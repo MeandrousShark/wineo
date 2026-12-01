@@ -21,6 +21,7 @@ fn runner(setup: &Setup) {
     for program in ["wine", "wineserver"] {
         write_script(bin.join(program), "#!/bin/sh\nexit 0\n");
     }
+    crate::components::install_fake_builds(&setup.paths);
 }
 
 /// A logged-in host with the fake on `PATH` and a runner to create with.
@@ -1050,4 +1051,94 @@ fn an_install_whose_program_is_outside_its_folder_gets_no_target() {
     assert_eq!(record.offline, None);
     assert_eq!(record.in_flight, None);
     assert_eq!(setup.sweep(), Vec::<i32>::new());
+}
+
+/// A Proton build in the runner root, which the gaming template picks.
+fn proton(setup: &Setup, name: &str) {
+    let dir = GlobalConfig::default()
+        .runner_root(&setup.paths)
+        .unwrap()
+        .join(name);
+    let bin = dir.join("files/bin");
+    fs::create_dir_all(&bin).unwrap();
+    write_script(dir.join("proton"), "#!/bin/sh\nexit 0\n");
+    for program in ["wine", "wineserver"] {
+        write_script(bin.join(program), "#!/bin/sh\nexit 0\n");
+    }
+}
+
+fn config_text(setup: &Setup, name: &str) -> String {
+    fs::read_to_string(setup.paths.environment_config(name)).unwrap()
+}
+
+#[test]
+fn a_new_environment_is_created_from_the_gaming_template() {
+    let (setup, legendary) = host();
+    for (gamemode, app) in [(true, "AppOffline"), (false, "Dlc Game")] {
+        crate::create::store::set_gamemode_installed(Some(gamemode));
+        let plan = plan_for(&legendary, app);
+        let creation = plan.creation().unwrap();
+        assert_eq!(creation.runner().name(), "fake");
+        assert!(creation.downloads().is_empty());
+        assert_eq!(creation.gamemode_off(), !gamemode);
+        install(&legendary, &plan, &Token::new()).0.unwrap();
+        let text = config_text(&setup, plan.environment());
+        assert!(text.contains("tags = [\"game\"]"), "{text}");
+        assert!(text.contains("dxvk = \"latest\""), "{text}");
+        assert!(text.contains("vkd3d = \"latest\""), "{text}");
+        assert_eq!(text.contains("gamemode = true"), gamemode, "{text}");
+        assert!(!text.contains("gamemode = false"), "{text}");
+    }
+    crate::create::store::set_gamemode_installed(None);
+}
+
+#[test]
+fn with_no_runner_asked_the_newest_proton_is_planned_else_the_default() {
+    let (setup, legendary) = host();
+    let config = setup.paths.global_config();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(config, "[defaults]\nrunner = \"fake\"\n").unwrap();
+    let app = "AppOffline";
+    let unasked = Request {
+        runner: None,
+        ..request(app)
+    };
+    let found = existing(&setup.paths, app).unwrap();
+    let planned =
+        |request: &Request| plan(&legendary, request, &owned(app), &found, &Token::new()).unwrap();
+    let creation = planned(&unasked).creation().unwrap().clone();
+    assert_eq!(creation.runner().name(), "fake");
+
+    proton(&setup, "GE-Proton11-16");
+    let creation = planned(&unasked).creation().unwrap().clone();
+    assert_eq!(creation.runner().name(), "GE-Proton11-16");
+    assert!(creation.downloads().is_empty());
+    // --runner still wins.
+    let creation = planned(&request(app)).creation().unwrap().clone();
+    assert_eq!(creation.runner().name(), "fake");
+}
+
+#[test]
+fn a_users_gaming_template_is_used_instead_of_the_built_in() {
+    let (setup, legendary) = host();
+    proton(&setup, "GE-Proton11-16");
+    let templates = setup.paths.templates_dir();
+    fs::create_dir_all(&templates).unwrap();
+    fs::write(
+        templates.join("gaming.toml"),
+        "schema_version = 1\ntags = [\"mine\"]\nrunner = \"fake\"\n",
+    )
+    .unwrap();
+    let app = "AppOffline";
+    let found = existing(&setup.paths, app).unwrap();
+    let request = Request {
+        runner: None,
+        ..request(app)
+    };
+    let plan = plan(&legendary, &request, &owned(app), &found, &Token::new()).unwrap();
+    assert_eq!(plan.creation().unwrap().runner().name(), "fake");
+    install(&legendary, &plan, &Token::new()).0.unwrap();
+    let text = config_text(&setup, plan.environment());
+    assert!(text.contains("tags = [\"mine\"]"), "{text}");
+    assert!(!text.contains("dxvk"), "{text}");
 }

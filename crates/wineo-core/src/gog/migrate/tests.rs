@@ -1551,3 +1551,28 @@ fn a_migration_without_info_files_labels_dlc_by_id() {
         ["DLC (1233017772)", "DLC (1827857764)", "DLC (1865538500)"]
     );
 }
+
+#[test]
+fn a_heroic_migration_keeps_heroics_runner_and_not_the_gaming_template() {
+    let mut fx = Fixture::new();
+    fx.disco();
+    let proton = GlobalConfig::default()
+        .runner_root(&fx.paths)
+        .unwrap()
+        .join("GE-Proton11-16");
+    fs::create_dir_all(proton.join("files/bin")).unwrap();
+    write_script(proton.join("proton"), "#!/bin/sh\nexit 0\n");
+    crate::create::store::set_gamemode_installed(Some(false));
+    let mut migration = fx.migration(DISCO);
+    migration
+        .plan_runner(&fx.paths, &fx.global, "fake", None, None)
+        .unwrap();
+    let migrated = fx.migrated(&migration);
+    crate::create::store::set_gamemode_installed(None);
+    let config = &migrated.registered.unwrap().environment.config;
+    assert_eq!(config.wine().unwrap().runner, "fake");
+    assert!(config.tags.is_empty(), "{:?}", config.tags);
+    assert_eq!(config.wine().unwrap().dxvk, None);
+    // Heroic's own setting, not the template's or the machine's.
+    assert_eq!(config.gamemode, Some(true));
+}

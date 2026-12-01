@@ -13,6 +13,7 @@ use std::process::Command;
 use common::gog_api::{self, CODE, GogApi, owned_game, product, success_address};
 use common::gog_world::{DISCO, Item, RIMWORLD, RIMWORLD_DLC, gog_package};
 use common::pty::Pty;
+use common::releases_api::{ReleasesApi, Repo, component_archive};
 use common::snapshot::Snapshot;
 use common::{Fixture, assert_success, stderr, stdout};
 use wineo_core::gog::folder::{
@@ -911,4 +912,55 @@ fn a_setup_window_that_also_fails_is_reported_once() {
         output.contains("Finish the interrupted install with: wineo update disco-elysium"),
         "{output}"
     );
+}
+
+#[test]
+fn a_windows_install_downloads_missing_dxvk_and_vkd3d_first() {
+    let (f, api) = world();
+    for component in ["dxvk", "vkd3d"] {
+        fs::remove_dir_all(f.root.path().join("data/wineo").join(component)).unwrap();
+    }
+    let releases = ReleasesApi::start();
+    releases.publish(
+        Repo::Dxvk,
+        "v2.7.1",
+        "dxvk-2.7.1.tar.gz",
+        component_archive("dxvk-2.7.1", true),
+    );
+    releases.publish(
+        Repo::Vkd3d,
+        "v2.14.1",
+        "vkd3d-proton-2.14.1.tar.gz",
+        component_archive("vkd3d-proton-2.14.1", false),
+    );
+    let out = gog_api::checked(
+        f.gog_command(&api)
+            .env("WINEO_TEST_RELEASES_API", &releases.base)
+            .env("DISPLAY", ":0")
+            .args([
+                "import",
+                "gog",
+                "--game",
+                &disco_id(),
+                "--runner",
+                "inno",
+                "--yes",
+            ])
+            .output()
+            .unwrap(),
+    );
+    assert_success(&out);
+    let text = stdout(&out);
+    assert!(
+        text.contains("  arch         win64\n  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1\n"),
+        "{text}"
+    );
+    let err = stderr(&out);
+    let fetched = err.find("Downloading vkd3d-proton-2.14.1").expect(&err);
+    let creating = err.find("Creating a wine prefix").expect(&err);
+    assert!(fetched < creating, "{err}");
+    assert_eq!(releases.downloads().len(), 2);
+    let config = f.created_config("disco-elysium");
+    assert!(config.contains("tags = [\"game\"]"), "{config}");
+    assert!(config.contains("vkd3d = \"latest\""), "{config}");
 }

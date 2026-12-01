@@ -7,6 +7,7 @@ use anyhow::bail;
 
 use crate::build_lock;
 use crate::cancel::Token;
+use crate::components::Component;
 use crate::config::{Arch, GlobalConfig};
 use crate::desktop;
 use crate::environment::{Environment, EnvironmentIdentity, NewEnvironment};
@@ -49,6 +50,10 @@ pub struct CreateRequest {
     /// The Epic game the environment runs, written with the rest of its
     /// first config.
     pub epic_id: Option<String>,
+    /// Plans a `latest` DXVK or vkd3d-proton with no build installed as
+    /// missing instead of refusing it, for a caller that downloads it before
+    /// applying.
+    pub fetch_missing: bool,
 }
 
 /// Resolved creation choices, without locks or filesystem changes.
@@ -63,6 +68,8 @@ pub struct CreatePlan {
     wanted: Wanted,
     /// Concrete build names for the fitted template's component selections.
     resolved_components: Wanted,
+    /// What `fetch_missing` found with no build to pick.
+    missing: Vec<Component>,
     exe: Option<String>,
     exe_check: Option<ExeCheck>,
     /// The default target's desktop entry title. Its target key is `name`.
@@ -115,6 +122,11 @@ impl CreatePlan {
         &self.resolved_components
     }
 
+    /// The components that need a build downloaded before applying.
+    pub fn missing(&self) -> &[Component] {
+        &self.missing
+    }
+
     pub fn exe(&self) -> Option<&str> {
         self.exe.as_deref()
     }
@@ -139,6 +151,11 @@ impl CreatePlan {
 #[derive(Debug)]
 pub enum CreateEvent {
     Warning(String),
+    /// A store install is downloading a DXVK or vkd3d-proton build its
+    /// template asks for, before the game.
+    Fetching {
+        build: String,
+    },
     TemplateComponentsOmitted {
         runner: String,
     },
@@ -243,8 +260,14 @@ pub fn plan(paths: &Paths, request: CreateRequest) -> anyhow::Result<CreatePlan>
             .as_ref()
             .and_then(|template| template.vkd3d.clone()),
     };
-    let resolved_components =
-        install::resolve_available(paths, &global, &request.name, &runner, &wanted)?;
+    let (resolved_components, missing) = if request.fetch_missing {
+        install::resolve_or_missing(paths, &global, &request.name, &runner, &wanted)?
+    } else {
+        (
+            install::resolve_available(paths, &global, &request.name, &runner, &wanted)?,
+            Vec::new(),
+        )
+    };
     let new = NewEnvironment {
         name: request.name,
         dir: request.dir,
@@ -289,6 +312,7 @@ pub fn plan(paths: &Paths, request: CreateRequest) -> anyhow::Result<CreatePlan>
         arch,
         wanted,
         resolved_components,
+        missing,
         exe: request.exe,
         exe_check,
         target_name: request
@@ -789,6 +813,8 @@ fn add_default_target(
         ),
     }
 }
+
+pub mod store;
 
 #[cfg(test)]
 mod tests;

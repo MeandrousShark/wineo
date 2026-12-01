@@ -70,6 +70,7 @@ impl Epic {
         let bin = f.root.path().join("epic-bin");
         fs::create_dir_all(&bin).unwrap();
         let mark = f.root.path().display().to_string();
+        f.store_builds();
         let epic = Self { f, bin, mark };
         let calls = epic.file("browser-calls");
         write_script(

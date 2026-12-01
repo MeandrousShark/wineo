@@ -1477,7 +1477,8 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
                     eprintln!("{}", desktop::describe(&change, name));
                 }
             }
-            CreateEvent::TemplateComponentsOmitted { .. } => {}
+            // Only store installs download builds for their template.
+            CreateEvent::TemplateComponentsOmitted { .. } | CreateEvent::Fetching { .. } => {}
         }
     }
 

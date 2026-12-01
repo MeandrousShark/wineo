@@ -112,6 +112,26 @@ fn the_review_shows_what_the_terminal_prints() {
 }
 
 #[test]
+fn the_review_says_gamemode_is_left_off_when_it_isnt_installed() {
+    let epic = world();
+    for installed in [false, true] {
+        wineo_core::create::store::set_gamemode_installed(Some(installed));
+        let review = review(&epic, &offline(), &choices());
+        let page = page_with(&epic, offline(), review);
+        let shown = texts(&page);
+        for line in ["Gamemode", "Off (not installed)"] {
+            assert_eq!(
+                shown.contains(&line.to_owned()),
+                !installed,
+                "{line}: {shown:?}"
+            );
+        }
+    }
+    wineo_core::create::store::set_gamemode_installed(None);
+    assert!(epic.sweep().is_empty());
+}
+
+#[test]
 fn a_game_installs_end_to_end_and_returns_to_its_card() {
     let epic = world();
     let review = review(&epic, &offline(), &choices());

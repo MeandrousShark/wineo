@@ -380,6 +380,28 @@ fn removable_directory_in(builds: &Builds, name: &str) -> Result<PathBuf> {
     Ok(build.dir().to_owned())
 }
 
+/// A DXVK and a vkd3d-proton build of empty DLLs in their default roots, so
+/// a store install's `latest` has something to pick without a download.
+#[cfg(any(test, feature = "test-support"))]
+pub fn install_fake_builds(paths: &Paths) {
+    for (component, root) in [
+        (Component::Dxvk, paths.default_dxvk_root().join("dxvk-2.7")),
+        (
+            Component::Vkd3d,
+            paths.default_vkd3d_root().join("vkd3d-proton-2.14"),
+        ),
+    ] {
+        let (wide, narrow) = component.arch_dirs();
+        for arch in [wide, narrow] {
+            let dir = root.join(arch);
+            fs::create_dir_all(&dir).unwrap();
+            for dll in [component.marker(), "d3d11.dll"] {
+                fs::write(dir.join(dll), "").unwrap();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

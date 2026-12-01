@@ -68,6 +68,7 @@ impl Fixture {
             .join("fake/bin");
         fs::create_dir_all(&bin).unwrap();
         write_script(bin.join("wineserver"), "#!/bin/sh\nexit 0\n");
+        crate::components::install_fake_builds(&fx.paths);
         // A setup program is a script it sources with `$exe`, `$DIR`, and
         // `$RUNS` set, after recording how it was run.
         write_script(
@@ -2052,4 +2053,43 @@ fn a_windows_install_returns_its_new_id_or_a_fingerprint_taken_after_its_target(
             );
         }
     }
+}
+
+#[test]
+fn a_windows_install_creates_its_environment_from_the_gaming_template() {
+    let fx = offered();
+    crate::create::store::set_gamemode_installed(Some(true));
+    let unasked = Request {
+        runner: None,
+        ..request()
+    };
+    let config = fx.paths.global_config();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "[defaults]\nrunner = \"fake\"\n").unwrap();
+    let plan = fx.plan_windows(&unasked).unwrap();
+    assert_eq!(plan.creation().unwrap().runner().name(), "fake");
+    let proton = GlobalConfig::default()
+        .runner_root(&fx.paths)
+        .unwrap()
+        .join("GE-Proton11-16");
+    fs::create_dir_all(proton.join("files/bin")).unwrap();
+    write_script(proton.join("proton"), "#!/bin/sh\nexit 0\n");
+    for program in ["wine", "wineserver"] {
+        write_script(
+            proton.join("files/bin").join(program),
+            "#!/bin/sh\nexit 0\n",
+        );
+    }
+    let plan = fx.plan_windows(&unasked).unwrap();
+    assert_eq!(plan.creation().unwrap().runner().name(), "GE-Proton11-16");
+    assert!(plan.creation().unwrap().downloads().is_empty());
+
+    // --runner wins, and the rest of the template still applies.
+    fx.install_windows(&request()).unwrap();
+    crate::create::store::set_gamemode_installed(None);
+    let text = fs::read_to_string(fx.paths.environment_config("rimworld")).unwrap();
+    assert!(text.contains("runner = \"fake\""), "{text}");
+    assert!(text.contains("tags = [\"game\"]"), "{text}");
+    assert!(text.contains("dxvk = \"latest\""), "{text}");
+    assert!(text.contains("gamemode = true"), "{text}");
 }

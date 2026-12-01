@@ -45,6 +45,7 @@ fn build_registry(event: CreateEvent, events: &mut Vec<&'static str>) {
         CreateEvent::Components(_) => events.push("components"),
         CreateEvent::Desktop(_) => events.push("desktop"),
         CreateEvent::TemplateComponentsOmitted { .. } => events.push("omitted"),
+        CreateEvent::Fetching { .. } => events.push("fetching"),
     }
 }
 
@@ -746,6 +747,7 @@ impl Hooks for Recorder {
             CreateEvent::Components(_) => "components",
             CreateEvent::Desktop(_) => "desktop",
             CreateEvent::TemplateComponentsOmitted { .. } => "omitted",
+            CreateEvent::Fetching { .. } => "fetching",
         });
     }
 

@@ -267,6 +267,38 @@ pub fn resolve_available(
     })
 }
 
+/// `resolve_available`, except that `latest` with no build installed comes
+/// back as missing instead of refused, for a caller that downloads it first.
+pub fn resolve_or_missing(
+    paths: &Paths,
+    global: &GlobalConfig,
+    name: &str,
+    runner: &Runner,
+    wanted: &Wanted,
+) -> Result<(Wanted, Vec<Component>)> {
+    check(name, runner, wanted)?;
+    let mut missing = Vec::new();
+    let mut resolved = Wanted::default();
+    for component in Component::ALL {
+        let Some(asked) = wanted.get(component) else {
+            continue;
+        };
+        let build = match Builds::new(paths, global, component)?.resolve(asked) {
+            Ok(build) => Some(build.name().to_owned()),
+            Err(Error::NoBuilds { .. }) => {
+                missing.push(component);
+                None
+            }
+            Err(error) => return Err(error),
+        };
+        match component {
+            Component::Dxvk => resolved.dxvk = build,
+            Component::Vkd3d => resolved.vkd3d = build,
+        }
+    }
+    Ok((resolved, missing))
+}
+
 /// Whether the prefix already matches, without resolving or writing anything.
 /// `latest` still has to be resolved, so it is reported as a difference and
 /// `reconcile` decides.

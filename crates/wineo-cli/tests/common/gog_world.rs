@@ -279,6 +279,7 @@ impl Fixture {
         let bin = self.root.path().join("data/wineo/runners/inno/bin");
         fs::create_dir_all(&bin).unwrap();
         write_script(bin.join("wineserver"), "#!/bin/sh\nexit 0\n");
+        self.store_builds();
         write_script(
             bin.join("wine"),
             format!(
@@ -315,6 +316,7 @@ done
         let bin = self.root.path().join("data/wineo/runners/galaxy/bin");
         fs::create_dir_all(&bin).unwrap();
         write_script(bin.join("wineserver"), "#!/bin/sh\nexit 0\n");
+        self.store_builds();
         write_script(
             bin.join("wine"),
             format!(
@@ -344,6 +346,13 @@ done
                 cmd = super::FAKE_CMD,
             ),
         );
+    }
+
+    /// A DXVK and a vkd3d-proton build, so a store install's gaming template
+    /// picks them instead of downloading.
+    pub fn store_builds(&self) {
+        self.install_build("dxvk", "dxvk-2.7", &["x64", "x32"]);
+        self.install_build("vkd3d", "vkd3d-proton-2.14", &["x64", "x86"]);
     }
 
     /// Where the `inno` runner records its setup runs.

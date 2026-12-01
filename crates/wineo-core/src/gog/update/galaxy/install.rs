@@ -43,7 +43,7 @@ use super::setup;
 use super::store;
 use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig};
-use crate::create::{self, CreateEvent, CreateRequest, Hooks};
+use crate::create::{self, CreateEvent, Hooks};
 use crate::environment::{self, Environment, EnvironmentIdentity};
 use crate::gog::account::{CallError, Session};
 use crate::gog::folder::{
@@ -709,7 +709,7 @@ pub fn plan(
         resume: false,
         has_config: false,
         seen,
-        creation: Some(creation),
+        creation: Some(creation.with_downloads()?),
         arch,
         version_name: latest.version_name.clone(),
         products,
@@ -986,7 +986,7 @@ fn resumed(
         resume: true,
         has_config,
         seen: Some(seen),
-        creation,
+        creation: creation.map(Creation::with_downloads).transpose()?,
         arch,
         version_name,
         products,
@@ -1242,6 +1242,9 @@ fn run(
         support,
         planned_store(paths, &plan.store),
     )?;
+    if let Some(creation) = &plan.creation {
+        creation.fetch(paths, token, events)?;
+    }
 
     let prefix = match &plan.creation {
         Some(creation) => crate::paths::resolve(creation.prefix()),
@@ -1408,14 +1411,7 @@ fn run(
     let mut stamped = None;
     let guard = match &plan.creation {
         Some(creation) if !plan.has_config => {
-            let request = CreateRequest {
-                name: name.to_owned(),
-                resolved_runner: Some(creation.runner().clone()),
-                arch: creation.arch(),
-                expected_adopted: Some(creation.adopted()),
-                gog_id: Some(plan.gog_id.to_string()),
-                ..CreateRequest::default()
-            };
+            let request = creation.request(name, plan.gog_id);
             let mut hooks = Forward { events };
             let created =
                 create::create_and_install_held(paths, request, None, guard, token, &mut hooks)?;

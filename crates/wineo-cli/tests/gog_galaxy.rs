@@ -10,6 +10,7 @@ use std::process::Output;
 
 use common::gog_api::{self, CODE, GogApi, owned_game, product, success_address};
 use common::pty::Pty;
+use common::releases_api::{ReleasesApi, Repo, component_archive};
 use common::{Fixture, assert_success, stderr, stdout};
 use serde_json::{Value, json};
 use wineo_core::gog::folder::{FolderState, JournalKind, Platform, Track};
@@ -1249,3 +1250,59 @@ fn a_resumed_galaxy_install_that_cant_be_planned_says_how_to_finish_it() {
 mod branches;
 #[path = "gog_galaxy/private.rs"]
 mod private;
+
+#[test]
+fn a_galaxy_install_downloads_missing_dxvk_and_vkd3d_first() {
+    let (f, api) = world();
+    for component in ["dxvk", "vkd3d"] {
+        fs::remove_dir_all(f.root.path().join("data/wineo").join(component)).unwrap();
+    }
+    let releases = ReleasesApi::start();
+    releases.publish(
+        Repo::Dxvk,
+        "v2.7.1",
+        "dxvk-2.7.1.tar.gz",
+        component_archive("dxvk-2.7.1", true),
+    );
+    releases.publish(
+        Repo::Vkd3d,
+        "v2.14.1",
+        "vkd3d-proton-2.14.1.tar.gz",
+        component_archive("vkd3d-proton-2.14.1", false),
+    );
+    let run = |extra: &str| {
+        gog_api::checked(
+            f.gog_command(&api)
+                .env("WINEO_TEST_RELEASES_API", &releases.base)
+                .env("DISPLAY", ":0")
+                .args([
+                    "import",
+                    "gog",
+                    "--game",
+                    "1207658924",
+                    "--runner",
+                    "galaxy",
+                    extra,
+                ])
+                .output()
+                .unwrap(),
+        )
+    };
+    let out = run("--dry-run");
+    assert_success(&out);
+    let text = stdout(&out);
+    assert!(
+        text.contains("  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1\n"),
+        "{text}"
+    );
+    assert!(releases.downloads().is_empty());
+
+    let out = run("--yes");
+    assert_success(&out);
+    let err = stderr(&out);
+    let fetched = err.find("Downloading dxvk-2.7.1").expect(&err);
+    let game = err.find("Downloading: ").expect(&err);
+    assert!(fetched < game, "{err}");
+    assert_eq!(releases.downloads().len(), 2);
+    assert_eq!(read(&f, "Papers.exe"), "MZ 1.2.76");
+}
