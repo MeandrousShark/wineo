@@ -509,6 +509,14 @@ pub(crate) fn fill_from_steamgriddb(
     if kinds.is_empty() {
         return;
     }
+    // Before the search, which can't be interrupted and whose failure would
+    // otherwise be reported instead of the cancel.
+    if token.is_canceled() {
+        for kind in kinds {
+            notes.push(canceled(&format!("{kind} artwork")));
+        }
+        return;
+    }
     let name = lookup.name;
     let title = lookup.title;
     let api = Api::new(lookup.transport, lookup.key);

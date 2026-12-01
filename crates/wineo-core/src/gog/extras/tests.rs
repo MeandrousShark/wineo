@@ -1227,6 +1227,41 @@ fn a_cancel_during_a_download_keeps_what_was_done_and_writes_nothing_more() {
     }
 }
 
+#[test]
+fn a_cancel_during_a_download_never_reaches_steamgriddb_for_the_icon_gog_lacks() {
+    let fixture = Fixture::new();
+    fixture.login();
+    let server = Scripted::start(gog(Some(120), art_body(&["icon", "iconSquare"])));
+    let mut session = fixture.session(&server.base);
+    let token = Token::new();
+    let images = images();
+    let canceling = token.clone();
+    let transport = Streaming {
+        inner: &images,
+        when: "gog-statics".to_owned(),
+        hook: Arc::new(move || canceling.cancel()),
+    };
+    let report = run(
+        &fixture.paths,
+        Some(&mut session),
+        &request(&transport, &Kind::ALL, Some("sgdb-key")),
+        Ok(client_at(&server.base)),
+        &token,
+    )
+    .unwrap();
+    assert_eq!(images.urls().len(), 1, "{:?}", images.urls());
+    assert_eq!(report.notes.len(), Kind::ALL.len(), "{:?}", report.notes);
+    assert!(
+        report
+            .notes
+            .iter()
+            .all(|note| note.starts_with("Skipped ") && note.ends_with(" artwork: canceled.")),
+        "{:?}",
+        report.notes
+    );
+    assert_eq!(art::saved_game(&fixture.paths, "rimworld").unwrap(), None);
+}
+
 fn request<'a>(
     transport: &'a dyn Transport,
     kinds: &'a [Kind],

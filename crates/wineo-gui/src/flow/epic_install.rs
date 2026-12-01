@@ -1002,8 +1002,10 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
     match GlobalConfig::load(paths) {
         Ok(global) => {
             let kinds = global.art.fetch.kinds();
-            // Same as GOG: a key lookup that fails only skips SteamGridDB.
-            let key = if kinds.is_empty() {
+            // Same as GOG: a key lookup that fails only skips SteamGridDB. It
+            // isn't made when Epic's images cover every kind, so a locked
+            // keyring isn't asked about for nothing.
+            let key = if kinds.is_empty() || wineo_core::epic::art::covers(plan.images(), &kinds) {
                 None
             } else {
                 match steamgriddb::find_key(

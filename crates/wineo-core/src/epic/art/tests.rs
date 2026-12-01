@@ -4,6 +4,7 @@ use std::io;
 use serde_json::json;
 
 use super::*;
+use crate::download::Transport;
 use crate::epic::fake::Setup;
 use crate::steamgriddb::fake::FakeApi;
 use crate::steamgriddb::{self, Filters};
@@ -233,18 +234,21 @@ fn the_icon_from_steamgriddb_lands_in_the_desktop_entry() {
     let setup = Setup::new();
     let prefix = setup.root.path().join("prefix");
     fs::create_dir_all(prefix.join("dosdevices")).unwrap();
-    fs::create_dir_all(prefix.join("drive_c/Game")).unwrap();
     fs::write(prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
-    std::os::unix::fs::symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
-    fs::write(prefix.join("drive_c/Game/Game.exe"), b"").unwrap();
+    // The game's folder is on the host, and its target is a Unix path, as
+    // an Epic install writes it.
+    let game = setup.root.path().join("games/fowl/Game.exe");
+    fs::create_dir_all(game.parent().unwrap()).unwrap();
+    fs::write(&game, b"").unwrap();
     let config = setup.paths.environment_config("fowl");
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(
         &config,
         format!(
             "prefix = \"{}\"\nrunner = \"wine\"\narch = \"win64\"\nepic_id = \"{APP}\"\n\n\
-             [targets.game]\nexe = 'C:\\Game\\Game.exe'\ndesktop = true\n",
-            prefix.display()
+             [targets.game]\nexe = '{}'\ndesktop = true\n",
+            prefix.display(),
+            game.display()
         ),
     )
     .unwrap();
@@ -444,7 +448,7 @@ fn a_game_with_no_epic_images_gets_everything_from_steamgriddb() {
 }
 
 #[test]
-fn a_cancel_before_the_steamgriddb_search_saves_no_game() {
+fn a_cancel_before_the_steamgriddb_search_makes_no_request_and_saves_no_game() {
     let setup = Setup::new();
     environment(&setup, "fowl", APP);
     let transport = FakeApi::default();
@@ -454,12 +458,126 @@ fn a_cancel_before_the_steamgriddb_search_saves_no_game() {
     let request = with_key(request("fowl", &[], &transport));
     let report = import(&setup.paths, &request, &token).unwrap();
     assert!(report.steamgriddb.is_empty());
+    assert_eq!(
+        report.notes,
+        Kind::ALL.map(|kind| format!("Skipped {kind} artwork: canceled."))
+    );
+    assert_eq!(transport.urls(), Vec::<String>::new());
+    assert_eq!(art::saved_game(&setup.paths, "fowl").unwrap(), None);
+}
+
+/// Cancels `token` as soon as `when` is asked for, like Cancel pressed
+/// while that image downloads.
+struct CancelsOn<'a> {
+    inner: &'a FakeApi,
+    when: &'a str,
+    token: &'a Token,
+}
+
+impl Transport for CancelsOn<'_> {
+    fn get(&self, url: &str) -> anyhow::Result<Box<dyn std::io::Read>> {
+        self.inner.get(url)
+    }
+
+    fn request(
+        &self,
+        url: &str,
+        bearer: Option<&str>,
+    ) -> anyhow::Result<crate::download::Response> {
+        self.request_with_length(url, bearer)
+            .map(|(response, _)| response)
+    }
+
+    fn request_with_length(
+        &self,
+        url: &str,
+        bearer: Option<&str>,
+    ) -> anyhow::Result<(crate::download::Response, Option<u64>)> {
+        if url == self.when {
+            self.token.cancel();
+        }
+        self.inner.request_with_length(url, bearer)
+    }
+}
+
+#[test]
+fn a_cancel_during_an_epic_download_skips_steamgriddb_and_says_so() {
+    let setup = Setup::new();
+    environment(&setup, "fowl", APP);
+    let inner = FakeApi::default();
+    inner.bytes(POSTER, &png());
+    inner.bytes(HERO, &png());
+    inner.json(search_url(), json!([{"id": 7, "name": "Fowl Game"}]));
+    let token = Token::new();
+    let transport = CancelsOn {
+        inner: &inner,
+        when: POSTER,
+        token: &token,
+    };
+    let images = images();
+    let request = Request {
+        name: "fowl",
+        app_name: APP,
+        images: &images,
+        kinds: &Kind::ALL,
+        transport: &transport,
+        title: TITLE,
+        steamgriddb_key: Some("sgdb-key"),
+        language: "english",
+    };
+    let report = import(&setup.paths, &request, &token).unwrap();
+    assert!(report.art.is_empty() && report.steamgriddb.is_empty());
+    assert_eq!(report.notes.len(), Kind::ALL.len(), "{:?}", report.notes);
     assert!(
         report
             .notes
-            .contains(&"Skipped icon artwork: canceled.".to_owned()),
+            .iter()
+            .all(|note| note.starts_with("Skipped ") && note.ends_with(" artwork: canceled.")),
         "{:?}",
         report.notes
     );
+    // Only the poster was asked for, and SteamGridDB never was.
+    assert_eq!(inner.urls(), [POSTER]);
     assert_eq!(art::saved_game(&setup.paths, "fowl").unwrap(), None);
+}
+
+#[test]
+fn without_a_key_art_nothing_will_fetch_is_not_even_looked_at() {
+    let setup = Setup::new();
+    environment(&setup, "fowl", APP);
+    let dir = setup.paths.art_dir("fowl");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("art.toml"), "not [valid toml").unwrap();
+    let transport = FakeApi::default();
+    let images = images();
+    let lacking = Request {
+        kinds: &[Kind::Icon, Kind::Logo],
+        ..request("fowl", &images, &transport)
+    };
+    let report = import(&setup.paths, &lacking, &Token::new()).unwrap();
+    assert_eq!(report, Report::default());
+
+    // With a key those kinds are looked at, so the unreadable file shows.
+    let keyed = Request {
+        steamgriddb_key: Some("sgdb-key"),
+        ..lacking
+    };
+    let report = import(&setup.paths, &keyed, &Token::new()).unwrap();
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.starts_with("Skipped icon artwork:")),
+        "{:?}",
+        report.notes
+    );
+}
+
+#[test]
+fn epic_covers_the_kinds_it_has_images_for() {
+    let images = images();
+    assert!(covers(&images, &[Kind::Grid, Kind::Hero]));
+    assert!(!covers(&images, &[Kind::Grid, Kind::Icon]));
+    assert!(!covers(&images, &[Kind::Logo]));
+    assert!(covers(&[], &[]));
 }

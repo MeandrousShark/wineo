@@ -357,12 +357,18 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
     if kinds.is_empty() {
         return;
     }
-    let key = match crate::commands::art::check_key(paths) {
-        KeyCheck::Found(key) => Some(key.value),
-        KeyCheck::Missing => None,
-        failed @ KeyCheck::Failed(_) => {
-            failed.print_skip();
-            None
+    // The key is only for what Epic has no image for, so a keyring that
+    // is locked or failing isn't asked about when Epic covers everything.
+    let key = if epic::art::covers(plan.images(), &kinds) {
+        None
+    } else {
+        match crate::commands::art::check_key(paths) {
+            KeyCheck::Found(key) => Some(key.value),
+            KeyCheck::Missing => None,
+            failed @ KeyCheck::Failed(_) => {
+                failed.print_skip();
+                None
+            }
         }
     };
     if plan.images().is_empty() && key.is_none() {

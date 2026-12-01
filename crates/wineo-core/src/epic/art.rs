@@ -86,6 +86,12 @@ pub fn link(images: &[Image], kind: Kind) -> Option<&str> {
         .map(|image| image.url.as_str())
 }
 
+/// Whether Epic has an image for every kind in `kinds`, so nothing is left
+/// for SteamGridDB and its key needn't be looked up.
+pub fn covers(images: &[Image], kinds: &[Kind]) -> bool {
+    kinds.iter().all(|&kind| link(images, kind).is_some())
+}
+
 /// Fills each kind the environment has no art for from Epic's images,
 /// never replacing art it has. `token` is checked before each kind and
 /// while an image downloads; a cancel keeps what was already written.
@@ -111,7 +117,9 @@ pub fn import(paths: &Paths, request: &Request<'_>, token: &Token) -> Result<Rep
         .filter(|kind| request.kinds.contains(kind))
     {
         let Some(url) = link(request.images, kind) else {
-            if missing(paths, name, kind, &mut report) {
+            // Only a key makes a missing image worth anything, so without one
+            // the art isn't even looked at, as before SteamGridDB was used.
+            if request.steamgriddb_key.is_some() && missing(paths, name, kind, &mut report) {
                 lacking.push(kind);
             }
             continue;
