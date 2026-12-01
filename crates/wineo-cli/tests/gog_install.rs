@@ -15,7 +15,7 @@ use common::gog_world::{DISCO, Item, RIMWORLD, RIMWORLD_DLC, gog_package};
 use common::pty::Pty;
 use common::releases_api::{ReleasesApi, Repo, component_archive};
 use common::snapshot::Snapshot;
-use common::{Fixture, assert_success, stderr, stdout};
+use common::{Fixture, KillOnDrop, assert_success, stderr, stdout};
 use wineo_core::gog::folder::{
     FolderLock, FolderState, Journal, JournalKind, Platform, Source, Target, Track,
 };
@@ -963,4 +963,62 @@ fn a_windows_install_downloads_missing_dxvk_and_vkd3d_first() {
     let config = f.created_config("disco-elysium");
     assert!(config.contains("tags = [\"game\"]"), "{config}");
     assert!(config.contains("vkd3d = \"latest\""), "{config}");
+}
+
+#[test]
+fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
+    let (f, api) = world();
+    for component in ["dxvk", "vkd3d"] {
+        fs::remove_dir_all(f.root.path().join("data/wineo").join(component)).unwrap();
+    }
+    let releases = ReleasesApi::start();
+    releases.drip(Repo::Dxvk, "v2.7.1", "dxvk-2.7.1.tar.gz", 64 * 1024 * 1024);
+    releases.publish(
+        Repo::Vkd3d,
+        "v2.14.1",
+        "vkd3d-proton-2.14.1.tar.gz",
+        component_archive("vkd3d-proton-2.14.1", false),
+    );
+    let child = KillOnDrop::new(
+        f.gog_command(&api)
+            .env("WINEO_TEST_RELEASES_API", &releases.base)
+            .env("DISPLAY", ":0")
+            .args([
+                "import",
+                "gog",
+                "--game",
+                &disco_id(),
+                "--runner",
+                "inno",
+                "--yes",
+            ])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while releases.downloads().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the build download never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(130), "{}", stderr(&out));
+    let err = stderr(&out);
+    assert!(err.ends_with("Install canceled.\n"), "{err}");
+    assert!(!games(&f).join("Disco Elysium").exists());
+    assert!(
+        !f.config_dir()
+            .join("environments/disco-elysium.toml")
+            .exists()
+    );
+    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+    assert_eq!(api.downloads(), 0);
 }

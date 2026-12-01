@@ -842,3 +842,59 @@ fn a_failed_download_stops_the_install_before_anything_and_a_rerun_finishes() {
     );
     assert!(data.join("vkd3d/vkd3d-proton-2.14.1").is_dir());
 }
+
+#[test]
+fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
+    let epic = epic();
+    let api = without_builds(&epic);
+    api.drip(Repo::Dxvk, "v2.7.1", "dxvk-2.7.1.tar.gz", 64 * 1024 * 1024);
+    let child = KillOnDrop::new(
+        epic.install_command()
+            .env("WINEO_TEST_RELEASES_API", &api.base)
+            .args(["import", "epic", "--game", APP, "--yes"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while api.downloads().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the build download never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    interrupt(&child);
+    let output = child.wait_with_output().unwrap();
+    assert_code(&output, 130);
+    let err = stderr(&output);
+    assert!(err.ends_with("Install canceled.\n"), "{err}");
+    assert!(epic.install_calls().is_empty());
+    assert!(record(&epic, APP).is_none());
+    assert!(!epic.games().exists());
+    assert!(!epic.f.config_dir().join("environments").exists());
+    assert!(
+        !epic
+            .f
+            .root
+            .path()
+            .join("data/wineo/dxvk/dxvk-2.7.1")
+            .exists()
+    );
+    assert_eq!(epic.sweep(), Vec::<i32>::new());
+
+    api.publish(
+        Repo::Dxvk,
+        "v2.7.1",
+        "dxvk-2.7.1.tar.gz",
+        component_archive("dxvk-2.7.1", true),
+    );
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    assert!(
+        stdout(&output).contains("  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1\n"),
+        "{}",
+        stdout(&output)
+    );
+}
