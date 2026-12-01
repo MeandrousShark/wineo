@@ -1,6 +1,8 @@
 //! Epic's own art for an installed game, from the addresses in the owned
-//! list. The install has already succeeded when this runs, so nothing here
-//! fails it: each problem becomes a note.
+//! list, with SteamGridDB filling the kinds Epic has no image for (always
+//! the icon) when a key is set, as it does for GOG. The install has already
+//! succeeded when this runs, so nothing here fails it: each problem becomes
+//! a note.
 
 use anyhow::Result;
 
@@ -10,6 +12,7 @@ use crate::art_fetch;
 use crate::cancel::Token;
 use crate::download::Transport;
 use crate::environment::{Environment, EnvironmentIdentity};
+use crate::gog::extras::{Filled, Lookup, added_line, fill_from_steamgriddb};
 use crate::operation::Locks;
 use crate::paths::Paths;
 
@@ -26,34 +29,45 @@ pub struct Request<'a> {
     pub images: &'a [Image],
     /// The kinds to fill, like `GlobalConfig::art.fetch.kinds()`.
     pub kinds: &'a [Kind],
+    /// Downloads Epic's images and talks to SteamGridDB.
     pub transport: &'a dyn Transport,
+    /// The game's title, to find it on SteamGridDB for kinds Epic lacks.
+    pub title: &'a str,
+    /// SteamGridDB's key, when there is one. Without it a kind Epic lacks
+    /// stays empty.
+    pub steamgriddb_key: Option<&'a str>,
+    /// For ranking SteamGridDB images; see `steamgriddb::language`.
+    pub language: &'a str,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Report {
     /// The kinds that now have Epic's art.
     pub art: Vec<Kind>,
+    /// The kinds Epic has no image for that SteamGridDB filled.
+    pub steamgriddb: Vec<Kind>,
     /// Anything skipped or failed, ready to show as warnings.
     pub notes: Vec<String>,
 }
 
 impl Report {
-    /// What happened, in a line, or none.
+    /// What Epic added, in a line, or none.
     pub fn line(&self) -> Option<String> {
-        let kinds: Vec<&str> = [Kind::Grid, Kind::Hero, Kind::Logo, Kind::Icon]
+        added_line("Epic", &self.art)
+    }
+
+    /// What was added from each source, in a line apiece, like GOG's.
+    pub fn lines(&self) -> Vec<String> {
+        [self.line(), added_line("SteamGridDB", &self.steamgriddb)]
             .into_iter()
-            .filter(|kind| self.art.contains(kind))
-            .map(|kind| match kind {
-                Kind::Grid => "poster",
-                other => other.as_str(),
-            })
-            .collect();
-        (!kinds.is_empty()).then(|| format!("Added Epic art: {}.", kinds.join(", ")))
+            .flatten()
+            .collect()
     }
 }
 
 /// Epic's image type for a kind: the tall box art for the poster, the wide
-/// one for the hero, and the logo. Epic has no icon.
+/// one for the hero, and the logo. Epic has no icon, so that comes from
+/// SteamGridDB.
 pub fn image_type(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::Grid => Some("DieselGameBoxTall"),
@@ -91,11 +105,15 @@ pub fn import(paths: &Paths, request: &Request<'_>, token: &Token) -> Result<Rep
             .ok_or_else(|| crate::Error::UnknownEnvironment(name.to_owned()))?
     };
     let mut report = Report::default();
+    let mut lacking = Vec::new();
     for kind in Kind::ALL
         .into_iter()
         .filter(|kind| request.kinds.contains(kind))
     {
         let Some(url) = link(request.images, kind) else {
+            if missing(paths, name, kind, &mut report) {
+                lacking.push(kind);
+            }
             continue;
         };
         if token.is_canceled() {
@@ -104,15 +122,8 @@ pub fn import(paths: &Paths, request: &Request<'_>, token: &Token) -> Result<Rep
                 .push(format!("Skipped {kind} artwork: canceled."));
             continue;
         }
-        match art_fetch::existing(paths, name, None, kind) {
-            Ok(None) => {}
-            Ok(Some(_)) => continue,
-            Err(error) => {
-                report
-                    .notes
-                    .push(format!("Skipped {kind} artwork: {error}"));
-                continue;
-            }
+        if !missing(paths, name, kind, &mut report) {
+            continue;
         }
         match store(paths, request, kind, url, identity, token) {
             Err(_) if token.is_canceled() => {
@@ -128,7 +139,42 @@ pub fn import(paths: &Paths, request: &Request<'_>, token: &Token) -> Result<Rep
                 .push(format!("Couldn't fetch Epic {kind} artwork: {error:#}")),
         }
     }
+    // A failed Epic image isn't Epic lacking the art, so it doesn't fall back.
+    if let Some(key) = request.steamgriddb_key {
+        let lookup = Lookup {
+            name,
+            title: request.title,
+            key,
+            language: request.language,
+            transport: request.transport,
+        };
+        let mut filled: Vec<Filled> = Vec::new();
+        fill_from_steamgriddb(
+            paths,
+            &lookup,
+            &lacking,
+            identity,
+            token,
+            &mut filled,
+            &mut report.notes,
+        );
+        report.steamgriddb = filled.into_iter().map(|filled| filled.kind).collect();
+    }
     Ok(report)
+}
+
+/// Whether `kind` has no art yet. A problem reading it is a note, and the
+/// kind is left alone.
+fn missing(paths: &Paths, name: &str, kind: Kind, report: &mut Report) -> bool {
+    match art_fetch::existing(paths, name, None, kind) {
+        Ok(found) => found.is_none(),
+        Err(error) => {
+            report
+                .notes
+                .push(format!("Skipped {kind} artwork: {error}"));
+            false
+        }
+    }
 }
 
 fn store(
