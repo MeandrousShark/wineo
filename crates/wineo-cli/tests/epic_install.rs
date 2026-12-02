@@ -944,3 +944,36 @@ fn with_proton_installed_the_template_picks_it_without_a_notice() {
     assert!(!config.contains("dxvk"), "{config}");
     assert_eq!(epic.sweep(), Vec::<i32>::new());
 }
+
+#[test]
+fn a_global_gamemode_cant_turn_it_back_on_when_it_isnt_installed() {
+    let epic = epic();
+    let config = epic.f.config_dir().join("config.toml");
+    let before = fs::read_to_string(&config).unwrap_or_default();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, format!("gamemode = true\n{before}")).unwrap();
+    let output = epic.install(&["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(
+        out.contains("  gamemode     off (not installed)\n"),
+        "{out}"
+    );
+    let text =
+        fs::read_to_string(epic.f.config_dir().join("environments/offline-game.toml")).unwrap();
+    assert!(text.contains("gamemode = false"), "{text}");
+    // A check doesn't refuse for want of gamemode, and the rule a launch
+    // wraps by says it's off.
+    let checked = epic.install(&["validate", "offline-game", "--json"]);
+    let report = stdout(&checked);
+    let report: Value = serde_json::from_str(&report).expect(&report);
+    assert!(report["problems"].is_array(), "{report}");
+    assert!(!report.to_string().contains("gamemode_missing"), "{report}");
+    let paths = epic.f.paths();
+    let global = wineo_core::config::GlobalConfig::load(&paths).unwrap();
+    assert_eq!(global.gamemode, Some(true));
+    let environment = wineo_core::environment::Environment::load(&paths, "offline-game").unwrap();
+    let target = environment.config.targets.values().next();
+    assert!(!wineo_core::launch::gamemode(&global, &environment, target));
+    assert_eq!(epic.sweep(), Vec::<i32>::new());
+}

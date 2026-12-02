@@ -3,7 +3,7 @@
 //!
 //! Unlike `new -t gaming`, nothing missing refuses the install. A `latest`
 //! DXVK or vkd3d-proton with no build installed is downloaded before the
-//! game, and gamemode is left off when it isn't installed, since launching
+//! game, and gamemode is turned off when it isn't installed, since launching
 //! would refuse it.
 
 use anyhow::Result;
@@ -55,9 +55,9 @@ pub fn plan(paths: &Paths, request: CreateRequest) -> Result<(CreatePlan, Fitted
 }
 
 /// What a new config gets for `gamemode` when the template asks for it and
-/// it isn't installed. None leaves the key out, so the global default
-/// decides.
-const GAMEMODE_WHEN_MISSING: Option<bool> = None;
+/// it isn't installed. Written out, so a global `gamemode = true` can't turn
+/// it back on and make a launch refuse what the review called off.
+const GAMEMODE_WHEN_MISSING: Option<bool> = Some(false);
 
 pub(crate) fn plan_with(
     paths: &Paths,

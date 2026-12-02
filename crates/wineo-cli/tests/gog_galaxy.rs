@@ -1339,7 +1339,7 @@ const INSTALL: [&str; 7] = [
 ];
 
 #[test]
-fn finishing_a_galaxy_install_downloads_no_build_again_and_keeps_the_runner() {
+fn an_interrupted_galaxy_install_keeps_its_builds_and_its_environments_runner() {
     let (f, api) = world();
     let releases = without_builds(&f);
     let mut command = f.gog_command(&api);

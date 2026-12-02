@@ -496,7 +496,7 @@ fn a_galaxy_install_creates_its_environment_from_the_gaming_template() {
     let text = fs::read_to_string(fx.paths.environment_config("game")).unwrap();
     assert!(text.contains("tags = [\"game\"]"), "{text}");
     assert!(text.contains("vkd3d = \"latest\""), "{text}");
-    assert!(!text.contains("gamemode"), "{text}");
+    assert!(text.contains("gamemode = false"), "{text}");
 }
 
 #[test]

@@ -1087,7 +1087,7 @@ fn a_new_environment_is_created_from_the_gaming_template() {
         assert!(text.contains("dxvk = \"latest\""), "{text}");
         assert!(text.contains("vkd3d = \"latest\""), "{text}");
         assert_eq!(text.contains("gamemode = true"), gamemode, "{text}");
-        assert!(!text.contains("gamemode = false"), "{text}");
+        assert_eq!(text.contains("gamemode = false"), !gamemode, "{text}");
     }
 }
 

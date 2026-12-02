@@ -176,14 +176,14 @@ fn a_users_gaming_template_replaces_the_built_in() {
 }
 
 #[test]
-fn gamemode_is_left_off_when_it_isnt_installed() {
+fn gamemode_is_written_off_when_it_isnt_installed() {
     let root = tempfile::tempdir().unwrap();
     let paths = paths(root.path());
     default_fake(&paths);
     fake_proton(&paths, "GE-Proton11-16");
     let (_, fitted) = plan_with(&paths, request(), false).unwrap();
     assert!(fitted.gamemode_off);
-    assert_eq!(fitted.template.gamemode, None);
+    assert_eq!(fitted.template.gamemode, Some(false));
     assert_eq!(fitted.template.tags, ["game"]);
 }
 
