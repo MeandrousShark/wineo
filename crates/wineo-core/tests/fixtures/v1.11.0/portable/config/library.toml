@@ -1,0 +1,20 @@
+schema_version = 1
+
+[environments.plain]
+added = 2026-12-02T17:37:47.507314653Z
+id = "60ff925eb065a2e44e4ec53521a28909"
+
+[environments.templated]
+added = 2026-12-02T17:37:47.519506245Z
+id = "20397dca94121991336c123f9b63964d"
+
+[environments.lazy]
+added = 2026-12-02T17:37:47.533310602Z
+id = "786ab501c00e1d7babccec875bc92123"
+
+[environments.tool]
+added = 2026-12-02T17:37:47.57739184Z
+id = "e14f5934e111f56af778bce7e3cd06fb"
+
+[input]
+gamecube_adapter = true

@@ -7,7 +7,7 @@
 # Usage: scripts/generate-upgrade-fixtures.sh [--keep-roots] [TAG...]
 #   TAG            one of v0.2.0 v0.7.0 v0.14.0 v0.24.0 v0.28.0 v0.31.0 v0.34.0
 #                  v1.0.0 v1.1.0 v1.2.0 v1.3.0 v1.4.0 v1.5.0 v1.6.0 v1.7.0
-#                  v1.8.0 v1.9.0 v1.10.0;
+#                  v1.8.0 v1.9.0 v1.10.0 v1.11.0;
 #                  none means all of them
 #   --keep-roots   leave the scratch roots under $WORK/roots for inspection
 #
@@ -28,7 +28,7 @@
 
 set -euo pipefail
 
-TAGS_ALL=(v0.2.0 v0.7.0 v0.14.0 v0.24.0 v0.28.0 v0.31.0 v0.34.0 v1.0.0 v1.1.0 v1.2.0 v1.3.0 v1.4.0 v1.5.0 v1.6.0 v1.7.0 v1.8.0 v1.9.0 v1.10.0)
+TAGS_ALL=(v0.2.0 v0.7.0 v0.14.0 v0.24.0 v0.28.0 v0.31.0 v0.34.0 v1.0.0 v1.1.0 v1.2.0 v1.3.0 v1.4.0 v1.5.0 v1.6.0 v1.7.0 v1.8.0 v1.9.0 v1.10.0 v1.11.0)
 
 repo=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
@@ -309,6 +309,10 @@ generate() {
     if ge "$tag" v0.31.0; then
         global+=(gog.language=de-DE 'defaults.games_root=~/Spiele')
     fi
+    if ge "$tag" v1.11.0; then
+        # set only stores the path; nothing runs Legendary here.
+        global+=('epic.legendary=~/.local/bin/legendary')
+    fi
     w set --global "${global[@]}"
 
     # ----- a user template. Releases have no command that writes one, so this
@@ -453,6 +457,9 @@ sleep 1
     fi
     if ge "$tag" v0.7.0 && ! ge "$tag" v0.24.0; then
         left_out+=("Global \`[art] fetch\`: in the file format, but \`set --global\` can't write it until v0.24.0.")
+    fi
+    if ge "$tag" v1.11.0; then
+        left_out+=("Epic-tracked environment (\`epic_id\`) and Epic game records: only an Epic install writes them, and that needs an Epic login and the network.")
     fi
     left_out+=("\`heroic_id\`: only a Heroic import writes it, and that needs a Heroic install.")
     left_out+=("\`dxvk\` and \`vkd3d\` on an environment: setting either installs a build, and the release can only download one. The \`full\` template carries both keys instead.")
