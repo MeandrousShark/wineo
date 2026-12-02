@@ -10,6 +10,7 @@ use std::process::{Output, Stdio};
 
 use common::epic::Epic;
 use common::pty::Pty;
+use common::releases_api::{ReleasesApi, Repo, component_archive};
 use common::{KillOnDrop, stderr, stdout};
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use serde_json::Value;
@@ -95,6 +96,7 @@ fn a_game_installs_with_a_review_progress_and_its_environment() {
          \x20 folder       ~/Games/Offline Game\n\
          \x20 runner       wine\n\
          \x20 arch         win64\n\
+         \x20 gamemode     off (not installed)\n\
          \x20 version      0.24\n\
          \x20 download     1.4 GiB\n\
          \x20 installed    2.3 GiB\n\
@@ -690,5 +692,288 @@ fn at_a_terminal_it_asks_and_no_installs_nothing() {
         "{seen}"
     );
     assert_eq!(epic.install_calls().len(), 1);
+    assert_eq!(epic.sweep(), Vec::<i32>::new());
+}
+
+/// No DXVK or vkd3d-proton installed, and a catalog with one of each.
+fn without_builds(epic: &Epic) -> ReleasesApi {
+    for component in ["dxvk", "vkd3d"] {
+        fs::remove_dir_all(epic.f.root.path().join("data/wineo").join(component)).unwrap();
+    }
+    let api = ReleasesApi::start();
+    api.publish(
+        Repo::Dxvk,
+        "v2.7.1",
+        "dxvk-2.7.1.tar.gz",
+        component_archive("dxvk-2.7.1", true),
+    );
+    api.publish(
+        Repo::Vkd3d,
+        "v2.14.1",
+        "vkd3d-proton-2.14.1.tar.gz",
+        component_archive("vkd3d-proton-2.14.1", false),
+    );
+    api
+}
+
+fn install_with(epic: &Epic, api: &ReleasesApi, args: &[&str]) -> Output {
+    epic.install_command()
+        .env("WINEO_TEST_RELEASES_API", &api.base)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn missing_dxvk_and_vkd3d_are_reviewed_then_downloaded_before_the_game() {
+    let epic = epic();
+    let api = without_builds(&epic);
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(
+        out.contains("  arch         win64\n  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1\n"),
+        "{out}"
+    );
+    let err = stderr(&output);
+    let fetched = err.find("Downloading vkd3d-proton-2.14.1\n").expect(&err);
+    assert!(err.contains("Downloading dxvk-2.7.1\n"), "{err}");
+    assert!(
+        fetched < err.find("Downloading: Offline Game").expect(&err),
+        "{err}"
+    );
+    assert_eq!(api.downloads().len(), 2);
+    let data = epic.f.root.path().join("data/wineo");
+    assert!(data.join("dxvk/dxvk-2.7.1/x64/dxgi.dll").is_file());
+    assert!(
+        data.join("vkd3d/vkd3d-proton-2.14.1/x86/d3d12.dll")
+            .is_file()
+    );
+    let config =
+        fs::read_to_string(epic.f.config_dir().join("environments/offline-game.toml")).unwrap();
+    assert!(config.contains("dxvk = \"latest\""), "{config}");
+    assert!(config.contains("tags = [\"game\"]"), "{config}");
+}
+
+#[test]
+fn a_game_that_cant_be_installed_is_refused_before_asking_for_builds() {
+    let epic = Epic::new();
+    let list = epic.edited_list(|list| {
+        for game in list.as_array_mut().unwrap() {
+            if game["app_name"] == "AppThirdParty" {
+                game["metadata"]["customAttributes"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("partnerLinkType");
+            }
+        }
+    });
+    epic.on_path(&common::epic::Fake {
+        list,
+        ..common::epic::Fake::default()
+    });
+    epic.log_in();
+    let api = without_builds(&epic);
+    let output = install_with(
+        &epic,
+        &api,
+        &["import", "epic", "--game", "AppThirdParty", "--dry-run"],
+    );
+    assert_code(&output, 1);
+    assert_eq!(
+        stderr(&output),
+        "error: Third Party Game can't be installed: it needs an account at another launcher.\n"
+    );
+    assert!(api.catalog_requests().is_empty());
+}
+
+#[test]
+fn a_dry_run_lists_the_downloads_and_fetches_nothing() {
+    let epic = epic();
+    let api = without_builds(&epic);
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--dry-run"]);
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(
+        out.contains("  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1\n"),
+        "{out}"
+    );
+    assert!(api.downloads().is_empty());
+    assert!(!epic.f.root.path().join("data/wineo/dxvk").exists());
+    assert!(!epic.games().exists());
+}
+
+#[test]
+fn a_failed_download_stops_the_install_before_anything_and_a_rerun_finishes() {
+    let epic = epic();
+    let api = without_builds(&epic);
+    api.asset_status("vkd3d-proton-2.14.1.tar.gz", 500);
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--yes"]);
+    assert_code(&output, 1);
+    let err = stderr(&output);
+    assert!(err.contains("vkd3d-proton-2.14.1.tar.gz"), "{err}");
+    assert!(epic.install_calls().is_empty());
+    assert!(record(&epic, APP).is_none());
+    assert!(!epic.games().exists());
+    assert!(!epic.f.config_dir().join("environments").exists());
+    // What did download stays, so the rerun only asks for the rest.
+    let data = epic.f.root.path().join("data/wineo");
+    assert!(data.join("dxvk/dxvk-2.7.1").is_dir());
+
+    api.publish(
+        Repo::Vkd3d,
+        "v2.14.1",
+        "vkd3d-proton-2.14.1.tar.gz",
+        component_archive("vkd3d-proton-2.14.1", false),
+    );
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(
+        out.contains("  downloads    vkd3d-proton-2.14.1\n"),
+        "{out}"
+    );
+    assert_eq!(
+        api.downloads()
+            .iter()
+            .filter(|line| line.contains("dxvk-2.7.1"))
+            .count(),
+        1
+    );
+    assert!(data.join("vkd3d/vkd3d-proton-2.14.1").is_dir());
+}
+
+#[test]
+fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
+    let epic = epic();
+    let api = without_builds(&epic);
+    api.drip(Repo::Dxvk, "v2.7.1", "dxvk-2.7.1.tar.gz", 64 * 1024 * 1024);
+    let child = KillOnDrop::new(
+        epic.install_command()
+            .env("WINEO_TEST_RELEASES_API", &api.base)
+            .args(["import", "epic", "--game", APP, "--yes"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while api.downloads().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the build download never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    interrupt(&child);
+    let output = child.wait_with_output().unwrap();
+    assert_code(&output, 130);
+    let err = stderr(&output);
+    assert!(err.ends_with("Install canceled.\n"), "{err}");
+    assert!(epic.install_calls().is_empty());
+    assert!(record(&epic, APP).is_none());
+    assert!(!epic.games().exists());
+    assert!(!epic.f.config_dir().join("environments").exists());
+    assert!(
+        !epic
+            .f
+            .root
+            .path()
+            .join("data/wineo/dxvk/dxvk-2.7.1")
+            .exists()
+    );
+    assert_eq!(epic.sweep(), Vec::<i32>::new());
+
+    api.publish(
+        Repo::Dxvk,
+        "v2.7.1",
+        "dxvk-2.7.1.tar.gz",
+        component_archive("dxvk-2.7.1", true),
+    );
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    assert!(
+        stdout(&output).contains("  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1\n"),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn finishing_an_install_downloads_no_build_again_and_keeps_the_runner() {
+    let epic = epic();
+    let api = without_builds(&epic);
+    epic.set_mode(APP, "failed-write");
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--yes"]);
+    assert_code(&output, 1);
+    let first = stdout(&output);
+    assert!(first.contains("  runner       wine\n"), "{first}");
+    assert!(
+        first.contains("  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1\n"),
+        "{first}"
+    );
+    assert_eq!(api.downloads().len(), 2);
+
+    epic.set_mode(APP, "");
+    let output = install_with(&epic, &api, &["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(out.contains("  runner       wine\n"), "{out}");
+    assert!(!out.contains("downloads"), "{out}");
+    assert_eq!(api.downloads().len(), 2);
+    let config =
+        fs::read_to_string(epic.f.config_dir().join("environments/offline-game.toml")).unwrap();
+    assert!(config.contains("dxvk = \"latest\""), "{config}");
+}
+
+#[test]
+fn with_proton_installed_the_template_picks_it_without_a_notice() {
+    let epic = epic();
+    epic.f.install_proton("GE-Proton11-16");
+    let output = epic.install(&["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(out.contains("  runner       GE-Proton11-16\n"), "{out}");
+    assert!(!out.contains("downloads"), "{out}");
+    let err = stderr(&output);
+    assert!(!err.contains("bundles its own"), "{err}");
+    let config =
+        fs::read_to_string(epic.f.config_dir().join("environments/offline-game.toml")).unwrap();
+    assert!(config.contains("runner = \"GE-Proton11-16\""), "{config}");
+    assert!(config.contains("tags = [\"game\"]"), "{config}");
+    assert!(!config.contains("dxvk"), "{config}");
+    assert_eq!(epic.sweep(), Vec::<i32>::new());
+}
+
+#[test]
+fn a_global_gamemode_cant_turn_it_back_on_when_it_isnt_installed() {
+    let epic = epic();
+    let config = epic.f.config_dir().join("config.toml");
+    let before = fs::read_to_string(&config).unwrap_or_default();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, format!("gamemode = true\n{before}")).unwrap();
+    let output = epic.install(&["import", "epic", "--game", APP, "--yes"]);
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(
+        out.contains("  gamemode     off (not installed)\n"),
+        "{out}"
+    );
+    let text =
+        fs::read_to_string(epic.f.config_dir().join("environments/offline-game.toml")).unwrap();
+    assert!(text.contains("gamemode = false"), "{text}");
+    // A check doesn't refuse for want of gamemode, and the rule a launch
+    // wraps by says it's off.
+    let checked = epic.install(&["validate", "offline-game", "--json"]);
+    let report = stdout(&checked);
+    let report: Value = serde_json::from_str(&report).expect(&report);
+    assert!(report["problems"].is_array(), "{report}");
+    assert!(!report.to_string().contains("gamemode_missing"), "{report}");
+    let paths = epic.f.paths();
+    let global = wineo_core::config::GlobalConfig::load(&paths).unwrap();
+    assert_eq!(global.gamemode, Some(true));
+    let environment = wineo_core::environment::Environment::load(&paths, "offline-game").unwrap();
+    let target = environment.config.targets.values().next();
+    assert!(!wineo_core::launch::gamemode(&global, &environment, target));
     assert_eq!(epic.sweep(), Vec::<i32>::new());
 }

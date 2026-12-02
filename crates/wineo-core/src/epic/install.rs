@@ -32,6 +32,7 @@ use super::owned::{self, Image};
 use super::{EpicLock, Error};
 use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig};
+use crate::create::store::{self, Fitted};
 use crate::create::{self, CreateEvent, CreateRequest};
 use crate::environment::{Environment, EnvironmentIdentity};
 use crate::operation::{Locks, Operation};
@@ -108,8 +109,9 @@ pub struct Request {
     pub app_name: String,
     /// Where the game goes instead of `<games_root>/<title>`.
     pub dir: Option<PathBuf>,
-    /// The runner and arch a new environment gets. None uses the global
-    /// defaults, like `new`.
+    /// The runner and arch a new environment gets, over the `gaming`
+    /// template's. None uses the template's: the newest Proton installed,
+    /// else the default runner.
     pub runner: Option<String>,
     pub arch: Option<Arch>,
     /// Whether the game's target gets a desktop entry.
@@ -179,6 +181,8 @@ pub struct Creation {
     runner: Runner,
     /// The arch asked for.
     arch: Option<Arch>,
+    /// The store template as reviewed, and what it downloads.
+    fitted: Fitted,
     resolved_arch: Arch,
     adopted: bool,
 }
@@ -190,6 +194,16 @@ impl Creation {
 
     pub fn resolved_arch(&self) -> Arch {
         self.resolved_arch
+    }
+
+    /// DXVK and vkd3d-proton builds downloaded before the game.
+    pub fn downloads(&self) -> Vec<&str> {
+        self.fitted.download_names()
+    }
+
+    /// Whether gamemode is left off because it isn't installed.
+    pub fn gamemode_off(&self) -> bool {
+        self.fitted.gamemode_off
     }
 }
 
@@ -483,7 +497,7 @@ pub fn plan(
         Some(owner) => owner,
         None => crate::name::from_title(&game.title),
     };
-    let creation = if has_environment {
+    let mut creation = if has_environment {
         None
     } else {
         Some(creation(paths, request, &environment)?)
@@ -496,6 +510,9 @@ pub fn plan(
             why: NEEDS_LINKING,
         }
         .into());
+    }
+    if let Some(creation) = &mut creation {
+        store::select(&mut creation.fitted, token)?;
     }
     Ok(Plan {
         app_name: game.app_name.clone(),
@@ -525,7 +542,7 @@ pub fn plan(
 
 /// How the environment will be created, checked like `new` checks it.
 fn creation(paths: &Paths, request: &Request, name: &str) -> Result<Creation> {
-    let plan = create::plan(
+    let (plan, fitted) = store::plan(
         paths,
         CreateRequest {
             name: name.to_owned(),
@@ -539,6 +556,7 @@ fn creation(paths: &Paths, request: &Request, name: &str) -> Result<Creation> {
     Ok(Creation {
         runner: plan.runner().clone(),
         arch: request.arch,
+        fitted,
         resolved_arch: plan.arch(),
         adopted: plan.adopted(),
     })
@@ -654,6 +672,18 @@ pub fn apply(
     let canceled = |marked: bool| anyhow::Error::from(InstallError::Canceled { marked });
     if token.is_canceled() {
         return Err(canceled(false));
+    }
+    // Before anything of the game's is written, so a failure here leaves
+    // nothing to finish, and a rerun finds what did download.
+    if let Some(creation) = &plan.creation {
+        match store::fetch(paths, &creation.fitted, token, |event| {
+            events(Event::Create(event))
+        }) {
+            Ok(()) => {}
+            // A resumed install's mark is there from before.
+            Err(_) if token.is_canceled() => return Err(canceled(plan.resume)),
+            Err(error) => return Err(error),
+        }
     }
     let app = plan.app_name.as_str();
     let folder = plan.folder.as_path();
@@ -868,14 +898,14 @@ fn check_creation(paths: &Paths, plan: &Plan, creation: &Creation) -> Result<()>
 }
 
 fn creation_request(plan: &Plan, creation: &Creation) -> CreateRequest {
-    CreateRequest {
+    creation.fitted.request(CreateRequest {
         name: plan.environment.clone(),
         resolved_runner: Some(creation.runner.clone()),
         arch: creation.arch,
         expected_adopted: Some(creation.adopted),
         epic_id: Some(plan.app_name.clone()),
         ..CreateRequest::default()
-    }
+    })
 }
 
 /// Refuses an install another environment has taken the game from: only

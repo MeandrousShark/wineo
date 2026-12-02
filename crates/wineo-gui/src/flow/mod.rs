@@ -29,6 +29,19 @@ use crate::ui::{ListRow, ScrollStyle, list_group, list_row, list_row_text, secon
 
 const CHOICE_LIST: &str = "add";
 
+/// The rows a store install's review adds for its new environment: the
+/// builds it downloads first, and gamemode when it is left off.
+fn store_rows(downloads: Vec<&str>, gamemode_off: bool) -> Vec<(&'static str, String)> {
+    let mut rows = Vec::new();
+    if !downloads.is_empty() {
+        rows.push(("Downloads", downloads.join(", ")));
+    }
+    if gamemode_off {
+        rows.push(("Gamemode", "Off (not installed)".to_owned()));
+    }
+    rows
+}
+
 /// The Add choices' row ids, in order.
 const CHOICE_IDS: [&str; 7] = [
     "add-new",
@@ -548,6 +561,18 @@ mod tests {
     use std::ffi::OsString;
 
     use super::*;
+
+    #[test]
+    fn a_store_review_lists_its_downloads_and_gamemode_only_when_there_are_any() {
+        assert!(store_rows(Vec::new(), false).is_empty());
+        assert_eq!(
+            store_rows(vec!["dxvk-2.7.1", "vkd3d-proton-2.14.1"], true),
+            [
+                ("Downloads", "dxvk-2.7.1, vkd3d-proton-2.14.1".to_owned()),
+                ("Gamemode", "Off (not installed)".to_owned()),
+            ]
+        );
+    }
 
     #[test]
     fn add_choices_fit_or_scroll_in_small_and_narrow_dialogs() {

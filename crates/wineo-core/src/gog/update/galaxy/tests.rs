@@ -180,6 +180,7 @@ impl Fixture {
             .join("fake/bin");
         fs::create_dir_all(&bin).unwrap();
         write_script(bin.join("wineserver"), "#!/bin/sh\nexit 0\n");
+        crate::components::install_fake_builds(&paths);
         // Setup's batch files run through the shared `cmd` stand-in, which
         // logs each run to `cmd_log`.
         let cmd_log = root.path().join("fake-cmd.log");
@@ -479,6 +480,23 @@ fn a_galaxy_install_after_a_failed_stamp_returns_a_fingerprint_taken_after_its_t
         crate::environment::Currency::Current
     );
     assert_eq!(fs::read(&library).unwrap(), b"[broken\n");
+}
+
+#[test]
+fn a_galaxy_install_creates_its_environment_from_the_gaming_template() {
+    let fx = Fixture::new();
+    fx.content.add_build(Fixture::game("100"));
+    let _gamemode = crate::create::store::override_gamemode(false);
+    let plan = fx.plan();
+    let creation = plan.creation().unwrap();
+    assert_eq!(creation.runner().name(), "fake");
+    assert!(creation.gamemode_off());
+    assert!(creation.downloads().is_empty());
+    fx.apply(&plan).unwrap();
+    let text = fs::read_to_string(fx.paths.environment_config("game")).unwrap();
+    assert!(text.contains("tags = [\"game\"]"), "{text}");
+    assert!(text.contains("vkd3d = \"latest\""), "{text}");
+    assert!(text.contains("gamemode = false"), "{text}");
 }
 
 #[test]

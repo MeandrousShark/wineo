@@ -391,6 +391,8 @@ impl Hooks for WineHooks<'_> {
                 }
             }
             CreateEvent::Saved => drop(self.cancellation.take()),
+            // Only store installs download builds for their template.
+            CreateEvent::Fetching { .. } => {}
             CreateEvent::Registered {
                 name,
                 stored_prefix,

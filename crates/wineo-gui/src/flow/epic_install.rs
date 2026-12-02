@@ -666,6 +666,13 @@ impl Install {
             summary = summary.push(shown_row("Runner", creation.runner().name().to_owned()));
             summary = summary.push(shown_row("Arch", creation.resolved_arch().to_string()));
         }
+        if let Some(creation) = creation {
+            for (label, value) in
+                crate::flow::store_rows(creation.downloads(), creation.gamemode_off())
+            {
+                summary = summary.push(shown_row(label, value));
+            }
+        }
         if let Some(plan) = plan {
             for (label, value) in plan_rows(plan) {
                 summary = summary.push(shown_row(label, value));
@@ -790,6 +797,9 @@ impl Lines {
             InstallEvent::Stalled { minutes, .. } => Some(Said::Stalled(minutes)),
             InstallEvent::Create(CreateEvent::BuildingPrefix { ref dir, .. }) => {
                 Some(Said::Line(format!("Building prefix in {}", dir.display())))
+            }
+            InstallEvent::Create(CreateEvent::Fetching { ref build }) => {
+                Some(Said::Line(format!("Downloading {build}")))
             }
             // A line Legendary printed that says nothing keeps the last one,
             // and the spinner says work goes on.

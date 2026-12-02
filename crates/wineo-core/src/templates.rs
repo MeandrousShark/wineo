@@ -29,6 +29,10 @@ const BUILT_IN: [(&str, &str); 1] = [(
     "schema_version = 1\ntags = [\"game\"]\nrunner = \"proton\"\ndxvk = \"latest\"\nvkd3d = \"latest\"\ngamemode = true\n",
 )];
 
+/// The template Epic and GOG store installs create a game's environment
+/// from, so a game gets Proton and the game settings without being asked.
+pub const STORE_INSTALL: &str = "gaming";
+
 /// What a template's `runner` can be besides a runner's name: the newest
 /// Proton build installed, or the default runner when there is none.
 pub const NEWEST_PROTON: &str = "proton";

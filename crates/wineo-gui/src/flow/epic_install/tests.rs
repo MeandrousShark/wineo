@@ -112,6 +112,36 @@ fn the_review_shows_what_the_terminal_prints() {
 }
 
 #[test]
+fn a_build_download_says_which_build() {
+    let said = Lines::new("Downloading").line(&InstallEvent::Create(CreateEvent::Fetching {
+        build: "dxvk-2.7.1".to_owned(),
+    }));
+    assert!(
+        matches!(&said, Some(Said::Line(line)) if line == "Downloading dxvk-2.7.1"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn the_review_says_gamemode_is_left_off_when_it_isnt_installed() {
+    let epic = world();
+    for installed in [false, true] {
+        let _gamemode = wineo_core::create::store::override_gamemode(installed);
+        let review = review(&epic, &offline(), &choices());
+        let page = page_with(&epic, offline(), review);
+        let shown = texts(&page);
+        for line in ["Gamemode", "Off (not installed)"] {
+            assert_eq!(
+                shown.contains(&line.to_owned()),
+                !installed,
+                "{line}: {shown:?}"
+            );
+        }
+    }
+    assert!(epic.sweep().is_empty());
+}
+
+#[test]
 fn a_game_installs_end_to_end_and_returns_to_its_card() {
     let epic = world();
     let review = review(&epic, &offline(), &choices());
