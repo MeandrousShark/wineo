@@ -20,18 +20,13 @@ accessibility settings with Tray icon and hide on launch in 1.5.0 (plan
 in parallel (plan 0065), and Coverflow with controller navigation, library
 views part 5 (plan 0066), shipped in 1.6.0, Resizable list columns
 (plan 0067) with Emulated games (plan 0068) in 1.7.0, Not so fuzzy
-search (plan 0069) in 1.8.0, Settings in tabs (plan 0070) in 1.9.0, and
+search (plan 0069) in 1.8.0, Settings in tabs (plan 0070) in 1.9.0,
 Stable environment identity (plan 0071) with the GameCube adapter as a
-controller (plan 0072) in 1.10.0. The rest get a plan when they come up, and
-the rows below have the details.
+controller (plan 0072) in 1.10.0, and the Epic Games library (plan 0073)
+with Update installed runners (plan 0074) in 1.11.0. The rest get a plan
+when they come up, and the rows below have the details.
 
-1. Store library import: Epic: log in to Epic, list the games the account
-   owns, install one into a normal environment, start it the way Epic's
-   launcher would, and keep it updated (plan 0073).
-2. Update installed runners: `wineo runners update` and an Update all
-   button get the newest build of everything already downloaded in one
-   step (plan 0074). Ships with plan 0073 in 1.11.0.
-3. Localization: wineo in more than one language, Pirate English first,
+1. Localization: wineo in more than one language, Pirate English first,
    in two parts: the desktop app in 1.12.0, the terminal in 1.13.0
    (plan 0075).
 

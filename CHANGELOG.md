@@ -4,6 +4,29 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.11.0 - 2026-12-02
+
+The Epic Games library (plan 0073, done) and updating installed runners
+(plan 0074, done).
+
+New in this release:
+
+- Epic Games Store games, through `wineo import epic` and **Import from Epic** in the desktop app.
+  - Log in, list the games the account owns, install one into a wineo environment, and start it the way Epic's launcher would.
+  - `wineo update` updates and repairs Epic games.
+  - wineo downloads its own pinned copy of Legendary when first needed, which needs Python 3.10 or newer.
+  - With a SteamGridDB key set, Epic installs fill artwork Epic lacks, icons included.
+- `wineo runners update`, `wineo dxvk update`, `wineo vkd3d update`, and **Update all** on the desktop app's Downloads page get the newest build of everything already downloaded.
+- `wineo runners download`, `wineo dxvk download`, and `wineo vkd3d download` replace `wineo download`.
+
+Behavior changes:
+
+- `wineo download` is hidden and warns with the new spelling, but still works.
+- New Windows installs from GOG and Epic start from the `gaming` template, fitted to the runner; `--runner` and `--arch` still win.
+- On Wine, a new store install downloads the DXVK and vkd3d-proton builds it needs, named in the review.
+- A new store install turns gamemode off when gamemode isn't installed.
+- **Emulated games** moved from 5 to 6 in `wineo import`'s menu, and from 6 to 7 in the desktop app's Add.
+
 ## 1.10.1 - 2026-11-26
 
 A fix for Proton games on Gentoo.

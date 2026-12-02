@@ -9,7 +9,7 @@
 %global debug_package %{nil}
 
 Name:           wineo
-Version:        1.10.1
+Version:        1.11.0
 Release:        1%{?dist}
 Summary:        Launcher for Wine and Proton programs, native games, Steam, and GOG
 # The crates compiled into the binaries, from `cargo deny list`, with each
@@ -123,6 +123,9 @@ scripts/stage-install.sh --license-dir %{_datadir}/licenses/%{name} \
 %endif
 
 %changelog
+* Wed Dec 02 2026 Michael Hannon <mphannon@pm.me> - 1.11.0-1
+- Package the 1.11.0 release from the vendored source tarball.
+
 * Thu Nov 26 2026 Michael Hannon <mphannon@pm.me> - 1.10.1-1
 - Package the 1.10.1 release from the vendored source tarball.
 
