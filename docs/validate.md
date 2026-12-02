@@ -129,7 +129,7 @@ environment.
 | Templates | Same parse checks | error | |
 | Templates | Runner or DXVK/vkd3d build that doesn't resolve | warning | |
 | Environment config | Same parse checks | error | |
-| Wine environment | Runner doesn't resolve | error | hint: `wineo download` |
+| Wine environment | Runner doesn't resolve | error | hint: `wineo runners download` |
 | Wine environment | DXVK or vkd3d build doesn't resolve | error | download it |
 | Wine environment | `winetricks` verbs missing from the prefix's `winetricks.log` | warning | install them, like `start` does |
 | Wine environment | `winetricks` verbs listed, but a Wine runner can't find `winetricks` on `PATH` | error | |
@@ -166,6 +166,13 @@ environment.
 | GOG game | The game folder is mid-update | error | hint: `wineo update` |
 | GOG game | Game folder missing or can't be checked | warning | forget it, only when surely deleted |
 | GOG game | A folder's owner no longer exists | warning | clear the owner |
+| Epic game | wineo's record of a game can't be read | error | |
+| Epic game | `epic_id` set, but no record | error | hint: `wineo update NAME --repair` |
+| Epic game | The record and Legendary's installed games disagree (not there, another folder, or another version), or Legendary's record can't be read | error | hint: `wineo update NAME --repair`, or `wineo import epic --forget APP` when no environment owns it |
+| Epic game | Game folder missing or can't be checked | warning | |
+| Epic game | An install, update, or repair didn't finish | error | hint: the command that finishes it |
+| Epic game | Two environments have one `epic_id` | error | hint: `wineo rm` the copy |
+| Epic game | No usable Legendary, once an Epic game exists | warning | wineo offers the download when needed, or set `[epic] legendary` |
 | Art | `art.toml` fails to parse | error | |
 | Art | Recorded file missing, or a target that no longer exists | warning | drop the record |
 | Art | Duplicate files for one kind | warning | |
@@ -206,8 +213,8 @@ holder exits, so a stale one can't exist.
 Only the active root is checked: the standard locations, or the folder given
 by `--portable` or `WINEO_PORTABLE_DIR`. Portable environments never get
 desktop entries, so desktop checks are skipped there, apart from the warning
-about a hand-edited `desktop = true`. GOG games live in the host library
-only, so GOG checks are skipped in a portable root.
+about a hand-edited `desktop = true`. GOG and Epic games live in the host
+library only, so their checks are skipped in a portable root.
 
 Shared-prefix discovery is also limited to registrations in the selected root;
 idle registrations in other roots may not be detected.

@@ -339,6 +339,60 @@ impl Paths {
         self.host_state.join(".locks").join("gog-adoption.lock")
     }
 
+    /// wineo's Epic folder: Legendary's state, wineo's own copy of
+    /// Legendary, and what Legendary unpacks. Always in the host data dir,
+    /// since Epic games live in the host library only.
+    pub fn epic_dir(&self) -> PathBuf {
+        self.data.join("epic")
+    }
+
+    /// The host-wide lock that Epic login, logout, and every Legendary call
+    /// that logs in share, since Legendary's saved login is host-wide too.
+    pub fn epic_lock(&self) -> PathBuf {
+        self.host_state.join(".locks").join("epic.lock")
+    }
+
+    /// wineo's own record of each Epic game, one file per game, keyed by
+    /// the SHA-256 of its app name. On the host, like the games.
+    pub fn epic_games_dir(&self) -> PathBuf {
+        self.epic_dir().join("games")
+    }
+
+    /// The lock on one Epic game's record, keyed like the record. Held
+    /// briefly, around every write and every check of who owns the game.
+    pub fn epic_game_lock(&self, key: &str) -> PathBuf {
+        self.host_state
+            .join(".locks")
+            .join(format!("epic-game-{key}.lock"))
+    }
+
+    /// An Epic game folder's in-use lock, keyed by the SHA-256 of the
+    /// folder. Launches hold it shared for their whole run; install,
+    /// update, and repair hold it exclusively.
+    pub fn epic_folder_in_use_lock(&self, key: &str) -> PathBuf {
+        self.host_state
+            .join(".locks")
+            .join(format!("epic-folder-{key}.in-use.lock"))
+    }
+
+    /// The records naming what holds an Epic game folder's in-use lock.
+    pub fn epic_folder_holders(&self, key: &str) -> PathBuf {
+        self.host_state
+            .join(".locks")
+            .join(format!("epic-folder-{key}.holders"))
+    }
+
+    /// Epic's box art for owned games, cached on the host like GOG's.
+    pub fn epic_covers_dir(&self) -> PathBuf {
+        self.cache.join("epic-covers")
+    }
+
+    /// The cached list of Epic games the logged-in account owns, on the
+    /// host like Steam's and GOG's.
+    pub fn epic_owned_cache(&self) -> PathBuf {
+        self.cache.join("epic-owned.json")
+    }
+
     /// Held while an emulated game import checks that its ROM isn't imported
     /// yet and writes the environment. Host-wide, like the GOG folder locks.
     pub fn emulated_rom_lock(&self) -> PathBuf {

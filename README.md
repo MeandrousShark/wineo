@@ -232,8 +232,8 @@ wineo manpages ~/.local/share/man/man1
   installer or existing executable, and SteamGridDB art, then offers the
   programs it finds as launch targets.
 - **Wine and Proton.** Use system Wine, downloaded Wine builds, or Proton
-  through `umu-launcher`. `wineo download` fetches runners, DXVK, and
-  vkd3d-proton with checksum verification, or use
+  through `umu-launcher`. `wineo runners download`, `wineo dxvk download`,
+  and `wineo vkd3d download` fetch builds with checksum verification, or use
   [Wine and Proton builds already installed by Steam, Heroic, or Lutris](docs/downloads-and-imports.md#use-builds-from-steam-heroic-and-lutris).
 - **Native Linux games.** [Native games](docs/native.md) get the same
   library, launch targets, launch options, art, and playtime as everything
@@ -255,6 +255,10 @@ wineo manpages ~/.local/share/man/man1
 - **GOG games.** Log in and install the [GOG games](docs/gog.md) you own,
   native or Windows, or move the ones Heroic installed into wineo, then keep
   them and their DLC up to date. No GOG Galaxy client needed.
+- **Epic games.** Log in to Epic, list the [Epic games](docs/epic.md) you
+  own, install them into Wine or Proton environments, start them the way
+  Epic's launcher would, and keep them and their DLC up to date. wineo uses
+  Legendary for the Epic side, and downloads its own copy when you agree.
 - **Clones, snapshots, and portable folders.** Copy an environment, snapshot
   and restore its prefix on a filesystem with reflinks (Btrfs, XFS), or keep
   everything in a folder you can move to another drive.
@@ -291,7 +295,7 @@ couple of seconds.
   art, and more actions. Double-click a card to launch it right away.
 - **Add and import.** Guided flows create an environment from an installer
   or a program already on disk, import a prefix, or bring in games from
-  Heroic, Steam, and GOG. Clones work the same way. Each one ends in a
+  Heroic, Steam, GOG, and Epic. Clones work the same way. Each one ends in a
   review before anything changes.
 - **Settings.** Each environment has a page for its title, runner, launch
   options, targets, and environment variables. The global page holds the
@@ -340,7 +344,7 @@ Every command has `--help`. The common ones:
 | Change settings | `wineo set hades key=value`, `wineo config hades` |
 | Run a command before a launch or after it ends | `wineo set hades 'hooks.before=mount /mnt/games'` |
 | Use gamescope, MangoHud, or Wine Wayland | `wineo set hades mangohud=true wayland=true gamescope.window=fullscreen` |
-| Manage runners and components | `wineo runners`, `wineo download`, `wineo dxvk`, `wineo vkd3d` |
+| Manage runners and components | `wineo runners`, `wineo dxvk`, `wineo vkd3d` |
 | Import a prefix or Heroic games | `wineo import` |
 | Import emulated games | `wineo import roms ~/Games/roms/snes --emulator retroarch --all` |
 | Import installed Steam games | `wineo import steam --all` |
@@ -363,6 +367,7 @@ you pass `--portable DIR` or set it up for a portable folder.
 - [Native Linux games](docs/native.md)
 - [Steam games](docs/steam.md)
 - [GOG games](docs/gog.md)
+- [Epic games](docs/epic.md)
 - [Emulated games](docs/emulators.md)
 - [Launch options](docs/launch-options.md)
 - [Hooks](docs/hooks.md)

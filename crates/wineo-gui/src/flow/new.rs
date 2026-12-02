@@ -2638,6 +2638,7 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
         arch: Some(arch),
         template: template.clone(),
         gog_id: None,
+        epic_id: None,
         title: None,
     }
     .prefix_dir(paths, &global)
@@ -2916,6 +2917,8 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
                 progress(format!("Applied {} desktop changes", changes.len()))
             }
             CreateEvent::Registered { .. } => progress("Default target checked".to_owned()),
+            // Only store installs download builds for their template.
+            CreateEvent::Fetching { .. } => {}
         }
     }
 

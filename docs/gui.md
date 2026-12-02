@@ -309,7 +309,7 @@ several sections, the range starts at the copy you marked. Another Shift+click
 replaces that range and keeps your other marks, and Ctrl+Shift+click adds a
 range instead. Ctrl+A marks every shown game. A marked poster gets a wash in
 the theme's primary color and a check in its top-left corner, which moves the
-running light and GOG pill along to its right.
+running light and GOG or Epic pill along to its right.
 
 Marking never opens the panel or launches anything, even when the clicks
 land as a double-click. A plain click clears the marks and selects as usual.
@@ -350,7 +350,7 @@ a list, or [coverflow](#coverflow), and Ctrl+L cycles through them in that
 order: list, grid, coverflow. The list has one 56 px row per
 game: a small poster, the title with the environment name under it when
 they differ, then State, Playtime, Last played, Source, and Tags. A row
-shows what its poster does: the star, the eye, the Steam mark, a GOG pill,
+shows what its poster does: the star, the eye, the Steam mark, a GOG or Epic pill,
 the install bar, the state's dot, and the dim for a hidden or not installed
 game. Text that doesn't fit ends in an ellipsis.
 
@@ -453,7 +453,7 @@ the first one in view, stays where it was on screen.
 
 Below 90%, only the title shows under each poster. A game that's running,
 busy, installing, or has a problem gets a status dot in its poster's
-top-left corner instead, and a GOG badge that doesn't fit beside it becomes
+top-left corner instead, and a GOG or Epic badge that doesn't fit beside it becomes
 a small arrow; the panel has the details. Zooming across 90% fades the
 extra lines out or in, rather than cutting them.
 
@@ -643,6 +643,17 @@ app starts, when you're logged in to GOG and not in a portable folder, it
 checks your GOG games for updates in the background; a failure only goes to
 the terminal.
 
+An [Epic game](epic.md) gets the same: an **Update** row (**Up to date**,
+**Update available**, or **Can't compare**), the **Update available** badge,
+**Update** in the Actions and right-click menus, and **Finish update** or
+**Finish install** in place of Play when one was interrupted. **Update**
+reviews each run (`1.0 -> 1.1`, `not installed -> 1.1` for a new DLC)
+before it downloads. Repair is `wineo update NAME --repair` in the
+terminal; the app only finishes a repair that was interrupted. Once after
+the app starts, when you're logged in to Epic and not in a portable
+folder, it checks your Epic games in the background. While the app asks
+Epic how to start a game, the status line reads `Asking Epic...`.
+
 Games keep running after you close the app, the same as games started with
 `wineo start`. Reopen it to see or stop them.
 
@@ -760,14 +771,32 @@ the file, the same as the CLI.
 
 **Download...** picks a provider and a release, newest stable first, with
 **Load more** for older ones, then **Install** downloads it with progress
-and **Cancel**, like `wineo download`. A canceled download leaves nothing
-behind; one canceled after it finished installing stays installed.
+and **Cancel**, like `wineo runners download`, `wineo dxvk download`, and
+`wineo vkd3d download`. A canceled download leaves nothing behind; one
+canceled after it finished installing stays installed.
+
+**Update all** gets the newest release of every family wineo has a build
+of (GE-Proton, Proton-CachyOS, DXVK, and vkd3d-proton), by the same rules
+as `wineo runners update`. Nothing checks on its own. While it asks
+GitHub, the status line reads `Checking for newer builds` with **Cancel**,
+and the page's other actions wait; **Cancel** stops between two families.
+When nothing is newer it says `Everything is up to date.`, and with
+nothing installed `Nothing to update.` Newer builds open **Update downloads**, listing each build and
+its size with the build it replaces; **Download** fetches them one after
+another (`1 of 2: Downloaded 120 MiB of 498 MiB`), and older builds are
+kept. A family that couldn't be checked or downloaded gets its own line in
+the page's error line, like `Couldn't check DXVK: ...`, and the rest still
+update. Cancel or closing the window stops the current download and skips
+the rest; finished builds stay, and the notice names what installed. If a
+check answers while the page isn't showing (another section, Settings, or
+a flow over it), its dialog and notices are dropped, but its errors stay
+for when you come back.
 
 Downloads and deletes keep running when you switch sections, with a spinner
 next to **Downloads**. Closing the window cancels a download and waits for a
-delete to finish. The list
-reloads when the page opens and after its own changes; **Refresh** reloads
-it after a game exits or a change from the CLI.
+delete to finish. The list reloads when the page opens and after its own
+changes; **Refresh** reloads it after a game exits or a change from the
+CLI.
 
 ## Art
 
@@ -940,9 +969,9 @@ Clone) in a strip pinned at the bottom, so both stay reachable in a short
 window while the content scrolls between them.
 
 **Add** opens a compact overlay for **New environment**, **Import prefix**,
-**Import from Heroic**, **Import from Steam**, **Import from GOG**, or
-**Add emulated games**, keeping the library visible behind it. The same
-choices are available when the library is empty. Back preserves entries;
+**Import from Heroic**, **Import from Steam**, **Import from GOG**,
+**Import from Epic**, or **Add emulated games**, keeping the library visible
+behind it. The same choices are available when the library is empty. Back preserves entries;
 leaving an initial draft returns to Add choices and asks before discarding
 edits.
 
@@ -1074,6 +1103,25 @@ prompt, Cancel, and closing the window during work behave like Heroic
 import; a cancel after the move keeps it and skips what's left of the
 playtime and art. In a portable folder the page says GOG games live in the
 host library.
+
+**Import from Epic** (**Choose an Epic game**) shows every Epic game you own
+as tiles, like `wineo import epic` (see [Epic games](epic.md)). A tile says
+`Not installed`, `Install didn't finish`, `Installed`, or `Downloaded, but
+no environment owns it.`; a game wineo can't install says why, like `Needs an account at another launcher` or `No
+Windows build`, and can't be picked, nor can one that's installed. Logged
+out, the page says to log in to Epic in Settings; without Legendary it shows
+the saved list. Picking a game opens **Review Epic install**: the
+environment it creates, the **Folder** (with **Browse...**; new games go
+under Settings' **Games folder**), **Runner** and **Arch** (from the
+`gaming` template, as in the CLI), any DXVK or vkd3d-proton **Downloads**, a
+**Gamemode** row when gamemode isn't installed, the version, each DLC, and
+the download and installed sizes, with any warnings about
+anti-cheat, an ownership token, or a prerequisite installer. **Install**, or
+**Finish install** for one that didn't finish, downloads the game and its DLC
+with progress (`Downloading 2 of 3: 37%`); **Cancel** then **Force stop**
+stop it, and installing again resumes. Without Legendary the page first
+offers to download it, as Settings does. Closing the window during an
+install asks first. **Back to library** selects the new game.
 
 **Add emulated games** imports games that run in an emulator, like `wineo
 import roms` (see [Emulated games](emulators.md)). It lists the emulators
@@ -1293,7 +1341,7 @@ defaults** puts every button back. The rows save with the Save bar to
 `[input.buttons]` in `library.toml` (see [config files](config-files.md)).
 See [Controller](#controller).
 
-**Stores** holds the Steam and GOG sections.
+**Stores** holds the Steam, GOG, and Epic sections.
 
 **Steam**: **Import new Steam games automatically**, off by default, skips the
 [banner](#new-steam-games) and imports new installs with the same defaults as
@@ -1326,6 +1374,19 @@ masked **Address** field for the address of the page you land on, like
 out**, shown while you're logged in, removes the login and that account's
 owned-games list. Both run outside the Save bar, and their result shows if
 you leave and come back. The section works in a portable folder too.
+
+**Epic**: **Account** shows who's logged in, and **Legendary** which copy
+is in use: `downloaded by wineo`, `from [epic] legendary`, or `on PATH`,
+with its version, or why none can run. **Log in** opens Epic's login page
+in your browser with **Copy link**, then a masked **Code** field for what
+the page shows, like `wineo import epic --login`; what you paste is never
+shown or logged. Without a usable Legendary, it first asks `Epic needs
+Legendary 0.21.1 (3 MB, from its GitHub releases). Download it?` with
+**No** and **Yes**, then shows progress and **Cancel**. **Log out** removes
+the login. All three keep going if you leave the page, and their result
+shows when you come back. In a portable folder, Log out is refused, since
+Epic games live in the host library. Epic installs use the GOG section's
+**Games folder**.
 
 **Advanced** starts with **Show advanced settings**, off by default. With
 it off, the tab shows only the switch and what it covers. With it on, it
@@ -1480,7 +1541,7 @@ Heroic and GOG lists, and the version picker:
 | Tab, Shift+Tab | Walk through the rows with the dialog's other controls |
 | Ctrl+Enter | Submit the dialog, without choosing the row |
 
-The first row has focus when a list appears, and **Add**'s 1 to 6 and New's
+The first row has focus when a list appears, and **Add**'s 1 to 7 and New's
 1 to 5 keys still work with a row focused. On New's choice page, the
 emulated import's emulator, core, and system pages, and Heroic's Sources
 page, Ctrl+Enter opens the focused row, since those pages have nothing else
@@ -1515,7 +1576,7 @@ In an Add, import, or clone flow:
 | Key | Does |
 |---|---|
 | Ctrl+Enter | Activate the page's primary action |
-| 1 to 6 (Add choices) | Choose New, prefix import, Heroic, Steam, GOG, or emulated games import |
+| 1 to 7 (Add choices) | Choose New, prefix import, Heroic, Steam, GOG, Epic, or emulated games import |
 | Arrow keys, Space (Heroic games) | Move between posters and toggle one |
 | Ctrl+A, Enter (Heroic games) | Select every eligible game, import the selection |
 | Tab, Shift+Tab | Move between controls |

@@ -198,6 +198,7 @@ impl Galaxy {
             .join("galaxy/bin");
         fs::create_dir_all(&bin).unwrap();
         write_script(bin.join("wineserver"), "#!/bin/sh\nexit 0\n");
+        wineo_core::components::install_fake_builds(&self.paths);
         write_script(
             bin.join("wine"),
             format!(

@@ -453,6 +453,7 @@ pub(crate) fn inno_runner(paths: &wineo_core::paths::Paths, runs: &std::path::Pa
         .join("inno/bin");
     std::fs::create_dir_all(&bin).unwrap();
     write_script(bin.join("wineserver"), "#!/bin/sh\nexit 0\n");
+    wineo_core::components::install_fake_builds(paths);
     write_script(
         bin.join("wine"),
         format!(

@@ -566,6 +566,13 @@ fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
     if let Some(creation) = plan.creation() {
         rows.push(("runner".to_owned(), creation.runner().name().to_owned()));
         rows.push(("arch".to_owned(), creation.resolved_arch().to_string()));
+        let downloads = creation.downloads();
+        if !downloads.is_empty() {
+            rows.push(("downloads".to_owned(), downloads.join(", ")));
+        }
+        if creation.gamemode_off() {
+            rows.push(("gamemode".to_owned(), "off (not installed)".to_owned()));
+        }
     }
     match &plan.0 {
         Planned::Installer(offline) => installer_rows(offline, &mut rows),
@@ -702,9 +709,10 @@ fn apply(
 }
 
 /// Says what creating a Windows game's environment did, like `new`.
-fn created(paths: &Paths, name: &str, event: CreateEvent) {
+pub(crate) fn created(paths: &Paths, name: &str, event: CreateEvent) {
     match event {
         CreateEvent::Warning(warning) => eprintln!("warning: {warning}"),
+        CreateEvent::Fetching { build } => eprintln!("Downloading {build}"),
         CreateEvent::BuildingPrefix { dir, runner } => {
             let dir = style::path(paths, &dir);
             if runner.is_proton() {

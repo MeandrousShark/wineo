@@ -37,6 +37,7 @@ use super::apply::{
 use super::{Check, SavedAside, UpdateError};
 use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig, Target as TargetConfig};
+use crate::create::store::{self, Fitted};
 use crate::create::{self, CreateRequest};
 use crate::environment::{self, EnvironmentIdentity};
 use crate::gog::account::{AccountError, Session};
@@ -101,8 +102,9 @@ pub struct Request {
     /// None installs natively when GOG has a Linux installer, else from its
     /// Windows installer. An interrupted install carries on as it began.
     pub platform: Option<Platform>,
-    /// The runner and arch a Windows game's new environment gets. None uses
-    /// the global defaults, like `new`.
+    /// The runner and arch a Windows game's new environment gets, over the
+    /// `gaming` template's. None uses the template's: the newest Proton
+    /// installed, else the default runner.
     pub runner: Option<String>,
     pub arch: Option<Arch>,
     /// Run the base game's Windows installer as its own wizard instead of
@@ -174,6 +176,8 @@ pub struct Plan {
 pub struct Creation {
     runner: Runner,
     arch: Option<Arch>,
+    /// The store template as reviewed, and what it downloads.
+    fitted: Fitted,
     /// What `arch` comes to, for a review.
     resolved_arch: Arch,
     prefix: PathBuf,
@@ -203,6 +207,52 @@ impl Creation {
     /// install built leaves.
     pub fn adopted(&self) -> bool {
         self.adopted
+    }
+
+    /// DXVK and vkd3d-proton builds downloaded before the game.
+    pub fn downloads(&self) -> Vec<&str> {
+        self.fitted.download_names()
+    }
+
+    /// Whether gamemode is left off because it isn't installed.
+    pub fn gamemode_off(&self) -> bool {
+        self.fitted.gamemode_off
+    }
+
+    /// Looks up the builds it downloads. Planning calls this last, so a game
+    /// it refuses asks nothing of GitHub.
+    pub(super) fn with_downloads(mut self, token: &Token) -> Result<Self> {
+        store::select(&mut self.fitted, token)?;
+        Ok(self)
+    }
+
+    /// What creating the environment asks for, once it has been reviewed.
+    pub(super) fn request(&self, name: &str, gog_id: u64) -> CreateRequest {
+        self.fitted.request(CreateRequest {
+            name: name.to_owned(),
+            resolved_runner: Some(self.runner.clone()),
+            arch: self.arch,
+            expected_adopted: Some(self.adopted),
+            gog_id: Some(gog_id.to_string()),
+            ..CreateRequest::default()
+        })
+    }
+
+    /// Downloads what the review listed, before anything of the game's is
+    /// written, so a failure leaves nothing to finish and a rerun finds what
+    /// did download.
+    pub(super) fn fetch(
+        &self,
+        paths: &Paths,
+        token: &Token,
+        events: &mut dyn FnMut(Event),
+    ) -> Result<()> {
+        match store::fetch(paths, &self.fitted, token, |event| {
+            events(Event::Create(event))
+        }) {
+            Err(_) if token.is_canceled() => Err(UpdateError::Canceled { journal: false }.into()),
+            result => result,
+        }
     }
 }
 
@@ -433,6 +483,7 @@ pub fn plan(
                 paths,
                 session,
                 request,
+                token,
                 Some(files),
                 Resumed {
                     title,
@@ -518,6 +569,7 @@ pub fn plan(
             paths,
             session,
             request,
+            token,
             cached,
             Resumed {
                 title,
@@ -626,6 +678,9 @@ pub fn plan(
     if platform == Platform::Windows {
         windows::check_graphical()?;
     }
+    let creation = creation
+        .map(|creation| creation.with_downloads(token))
+        .transpose()?;
     Ok(Plan {
         environment: name.to_owned(),
         gog_id: request.gog_id,
@@ -683,7 +738,7 @@ pub(super) fn creation(
     if platform != Platform::Windows || has_config {
         return Ok(None);
     }
-    let plan = create::plan(
+    let (plan, fitted) = store::plan(
         paths,
         CreateRequest {
             name: request.name.clone(),
@@ -697,6 +752,7 @@ pub(super) fn creation(
     Ok(Some(Creation {
         runner: plan.runner().clone(),
         arch: request.arch,
+        fitted,
         resolved_arch: plan.arch(),
         prefix: plan.prefix().to_owned(),
         adopted: plan.adopted(),
@@ -760,6 +816,7 @@ fn resumed(
     paths: &Paths,
     session: &mut Session,
     request: &Request,
+    token: &Token,
     cached: Option<Vec<PlannedFile>>,
     found: Resumed,
 ) -> Result<Plan> {
@@ -851,7 +908,9 @@ fn resumed(
         seen: Some(seen),
         warnings,
         platform,
-        creation: creation(paths, request, platform, has_config)?,
+        creation: creation(paths, request, platform, has_config)?
+            .map(|creation| creation.with_downloads(token))
+            .transpose()?,
         wizard: request.wizard && platform == Platform::Windows,
     })
 }
@@ -1046,6 +1105,9 @@ fn run(
         windows::check_graphical()?;
     }
     check_space_before(paths, &cache, plan)?;
+    if let Some(creation) = &plan.creation {
+        creation.fetch(paths, token, events)?;
+    }
 
     // Downloading and opening the packages changes nothing, so it holds no
     // lock. A DLC that fails here hasn't changed anything either, so it is
@@ -1253,14 +1315,10 @@ fn run(
                 prefix: prefix
                     .as_deref()
                     .expect("a Windows install holds its prefix"),
-                create: plan.creation.as_ref().map(|creation| CreateRequest {
-                    name: name.to_owned(),
-                    resolved_runner: Some(creation.runner.clone()),
-                    arch: creation.arch,
-                    expected_adopted: Some(creation.adopted),
-                    gog_id: Some(plan.gog_id.to_string()),
-                    ..CreateRequest::default()
-                }),
+                create: plan
+                    .creation
+                    .as_ref()
+                    .map(|creation| creation.request(name, plan.gog_id)),
                 tag: &plan.requested,
                 requested: &plan.language_name,
                 wizard: plan.wizard,

@@ -98,24 +98,29 @@ impl Report {
         let gog: fn(&Source) -> bool = |source| matches!(source, Source::Gog(_));
         let grid: fn(&Source) -> bool = |source| matches!(source, Source::SteamGridDb(_));
         for (name, wanted) in [("GOG", gog), ("SteamGridDB", grid)] {
-            let kinds: Vec<&str> = [Kind::Grid, Kind::Hero, Kind::Logo, Kind::Icon]
-                .into_iter()
-                .filter(|kind| {
-                    self.art
-                        .iter()
-                        .any(|filled| filled.kind == *kind && wanted(&filled.source))
-                })
-                .map(|kind| match kind {
-                    Kind::Grid => "poster",
-                    other => other.as_str(),
-                })
+            let kinds: Vec<Kind> = self
+                .art
+                .iter()
+                .filter(|filled| wanted(&filled.source))
+                .map(|filled| filled.kind)
                 .collect();
-            if !kinds.is_empty() {
-                lines.push(format!("Added {name} art: {}.", kinds.join(", ")));
-            }
+            lines.extend(added_line(name, &kinds));
         }
         lines
     }
+}
+
+/// "Added GOG art: poster, icon." for the kinds a source filled, or none.
+pub(crate) fn added_line(source: &str, kinds: &[Kind]) -> Option<String> {
+    let names: Vec<&str> = [Kind::Grid, Kind::Hero, Kind::Logo, Kind::Icon]
+        .into_iter()
+        .filter(|kind| kinds.contains(kind))
+        .map(|kind| match kind {
+            Kind::Grid => "poster",
+            other => other.as_str(),
+        })
+        .collect();
+    (!names.is_empty()).then(|| format!("Added {source} art: {}.", names.join(", ")))
 }
 
 /// Whole hours, or minutes for under an hour.
@@ -404,7 +409,7 @@ pub(super) fn link(links: &GameArt, kind: Kind) -> Option<&str> {
 
 /// Downloads one image and checks it is a format `kind` accepts. Nothing is
 /// written, and a cancel that came during the download fails it.
-pub(super) fn fetch_image(
+pub(crate) fn fetch_image(
     transport: &dyn Transport,
     url: &str,
     kind: Kind,
@@ -448,8 +453,7 @@ fn store(
     Ok(stored.is_some())
 }
 
-/// Fills kinds GOG has no image for from SteamGridDB, in the game the
-/// environment already has saved, or the one titled exactly like this game.
+/// Fills kinds GOG has no image for from SteamGridDB; see `fill_from_steamgriddb`.
 fn steamgriddb(
     paths: &Paths,
     request: &Request<'_>,
@@ -458,23 +462,76 @@ fn steamgriddb(
     token: &Token,
     report: &mut Report,
 ) {
-    let (Some(key), false) = (request.steamgriddb_key, kinds.is_empty()) else {
+    let Some(key) = request.steamgriddb_key else {
         return;
     };
-    let name = request.name;
-    let api = Api::new(request.transport, key);
-    let mut note = |text: String| report.notes.push(text);
+    let game = Lookup {
+        name: request.name,
+        title: request.title,
+        key,
+        language: request.language,
+        transport: request.transport,
+    };
+    fill_from_steamgriddb(
+        paths,
+        &game,
+        kinds,
+        identity,
+        token,
+        &mut report.art,
+        &mut report.notes,
+    );
+}
+
+/// What it takes to find a game's art on SteamGridDB.
+pub(crate) struct Lookup<'a> {
+    pub name: &'a str,
+    /// The game's title, matched exactly when the environment has no saved
+    /// SteamGridDB game.
+    pub title: &'a str,
+    pub key: &'a str,
+    pub language: &'a str,
+    pub transport: &'a dyn Transport,
+}
+
+/// Fills `kinds` from SteamGridDB, in the game the environment already has
+/// saved, or the one titled exactly like this game. Shared by the stores
+/// that have no image for a kind, so each says the same things.
+pub(crate) fn fill_from_steamgriddb(
+    paths: &Paths,
+    lookup: &Lookup<'_>,
+    kinds: &[Kind],
+    identity: EnvironmentIdentity,
+    token: &Token,
+    filled: &mut Vec<Filled>,
+    notes: &mut Vec<String>,
+) {
+    if kinds.is_empty() {
+        return;
+    }
+    // Before the search, which can't be interrupted and whose failure would
+    // otherwise be reported instead of the cancel.
+    if token.is_canceled() {
+        for kind in kinds {
+            notes.push(canceled(&format!("{kind} artwork")));
+        }
+        return;
+    }
+    let name = lookup.name;
+    let title = lookup.title;
+    let api = Api::new(lookup.transport, lookup.key);
+    let mut note = |text: String| notes.push(text);
     let game = match art::saved_game(paths, name) {
         Ok(Some(game)) => game,
         Ok(None) => {
-            let games = match api.search(request.title) {
+            let games = match api.search(title) {
                 Ok(games) => games,
                 Err(error) => {
                     note(format!("Couldn't search SteamGridDB: {error}"));
                     return;
                 }
             };
-            let title = request.title.trim();
+            let title = title.trim();
             let Some(game) = games
                 .iter()
                 .find(|game| game.name.trim().eq_ignore_ascii_case(title))
@@ -519,21 +576,18 @@ fn steamgriddb(
             kind,
             &api,
             game,
-            request.language,
+            lookup.language,
             Mode::Fill,
             identity,
             token,
         ) {
             Err(_) if token.is_canceled() => note(canceled(&format!("{kind} artwork"))),
-            Ok(Fetched::Stored { asset, .. }) => report.art.push(Filled {
+            Ok(Fetched::Stored { asset, .. }) => filled.push(Filled {
                 kind,
                 source: Source::SteamGridDb(asset),
             }),
             Ok(Fetched::NoneFound) => {
-                note(format!(
-                    "SteamGridDB has no {kind} artwork for {}.",
-                    request.title
-                ));
+                note(format!("SteamGridDB has no {kind} artwork for {title}."));
             }
             Ok(Fetched::Skipped { .. } | Fetched::AssetNotFound) => {}
             Err(error) => note(format!(

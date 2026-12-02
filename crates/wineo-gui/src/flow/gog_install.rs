@@ -1132,6 +1132,11 @@ impl Install {
                 summary = summary.push(shown_row("Runner", creation.runner().name().to_owned()));
                 summary = summary.push(shown_row("Arch", creation.resolved_arch().to_string()));
             }
+            for (label, value) in
+                crate::flow::store_rows(creation.downloads(), creation.gamemode_off())
+            {
+                summary = summary.push(shown_row(label, value));
+            }
         } else if self.corrects_runner() {
             // The plan failed, perhaps on the runner or arch, so either can
             // be picked again.
@@ -1646,6 +1651,9 @@ fn event_line(event: WindowsEvent, labels: &HashMap<u64, String>) -> Option<Stri
         }
         WindowsEvent::Create(CreateEvent::BuildingPrefix { dir, .. }) => {
             Some(format!("Building prefix in {}", dir.display()))
+        }
+        WindowsEvent::Create(CreateEvent::Fetching { build }) => {
+            Some(format!("Downloading {build}"))
         }
         WindowsEvent::Watched(Watched::Notice(Notice::Stopping)) => {
             Some("Canceling installer...".to_owned())
@@ -2221,6 +2229,40 @@ pub(super) mod tests {
         let _ = page.update(Event::Prepared(generation, Ok(Box::new(windows))));
         assert!(page.ready());
         fits(&page, &[(280.0, 240.0), (900.0, 720.0)]);
+        set_graphical_session(None);
+    }
+
+    #[test]
+    fn a_build_download_says_which_build() {
+        let event = WindowsEvent::Create(CreateEvent::Fetching {
+            build: "vkd3d-proton-2.14.1".to_owned(),
+        });
+        assert_eq!(
+            event_line(event, &HashMap::new()).as_deref(),
+            Some("Downloading vkd3d-proton-2.14.1")
+        );
+    }
+
+    #[test]
+    fn a_windows_review_says_gamemode_is_left_off_when_it_isnt_installed() {
+        let world = World::new();
+        set_graphical_session(Some(true));
+        for installed in [false, true] {
+            let _gamemode = wineo_core::create::store::override_gamemode(installed);
+            let prepared = world.prepare(&disco(), &inno(), false);
+            let creation = prepared.plan.as_deref().unwrap().creation().unwrap();
+            assert_eq!(creation.gamemode_off(), !installed);
+            let page = page(&world.paths, disco(), prepared);
+            let (body, _) = page.view(iced::widget::column![], Palette::DARK);
+            let shown = crate::layout_probe::texts(body.into(), iced::Size::new(800.0, 1200.0));
+            for line in ["Gamemode", "Off (not installed)"] {
+                assert_eq!(
+                    shown.contains(&line.to_owned()),
+                    !installed,
+                    "{line}: {shown:?}"
+                );
+            }
+        }
         set_graphical_session(None);
     }
 

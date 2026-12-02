@@ -33,7 +33,18 @@ and fixing; warnings alone exit 0. See [Validate](validate.md).
 1 if any game failed, after a summary of what did and didn't import. Their
 [dry runs](dry-run.md) do the same for games that would fail.
 `import gog --list` and `update --check` print what they could check and
-exit 1 if any game couldn't be.
+exit 1 if any game couldn't be. `import epic --list` exits 0 when it shows
+the saved list with a warning, and 1 when it can't show a list, you aren't
+logged in, `[epic] legendary` can't be used, or a record of an installed
+game can't be read. Answering no to downloading Legendary or to an install
+exits 130, and so does Ctrl+C during an install, which keeps what was
+downloaded for the same command to resume.
+
+`runners update` updates every family it can and exits 1 if any family
+couldn't be checked or downloaded, after a summary; `dxvk update` and
+`vkd3d update` exit the same way for their one family. `--check` exits 0
+whether or not updates are waiting, and 1 only when a family couldn't be
+checked.
 
 ## Canceling
 
@@ -49,6 +60,8 @@ A few things to know:
   The exit code is then the game's own, not 130.
 - `import heroic --all` stops the whole batch on Ctrl+C. Games already
   imported stay imported.
+- `runners update`, `dxvk update`, and `vkd3d update` stop the whole
+  batch on Ctrl+C. Builds already downloaded stay.
 - Answering no at a final confirmation, like `prune`'s or `snapshot
   restore`'s, exits 130, since nothing was done. With `--yes` there is no
   question.

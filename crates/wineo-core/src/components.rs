@@ -335,6 +335,13 @@ fn version_key(name: &str) -> Vec<u64> {
     key
 }
 
+/// `latest`'s order key for a build name, for comparing an installed build
+/// with a release's folder name. Only names compare with names: a tag drops
+/// the project's prefix, and the 3 in `vkd3d` counts.
+pub fn build_version(name: &str) -> Vec<u64> {
+    version_key(name)
+}
+
 /// Size of a concrete managed build, in logical file bytes.
 pub fn size(paths: &Paths, component: Component, name: &str) -> Result<u64> {
     let directory = removable_directory(paths, component, name)?;
@@ -371,6 +378,34 @@ fn removable_directory_in(builds: &Builds, name: &str) -> Result<PathBuf> {
     let build = builds.resolve(name)?;
     crate::build_removal::managed(build.dir(), name)?;
     Ok(build.dir().to_owned())
+}
+
+/// A DXVK and a vkd3d-proton build of empty DLLs in their default roots, so
+/// a store install's `latest` has something to pick without a download.
+#[cfg(any(test, feature = "test-support"))]
+pub fn install_fake_builds(paths: &Paths) {
+    // The DLLs each real build ships, so the two never overwrite each other.
+    for (component, root, dlls) in [
+        (
+            Component::Dxvk,
+            paths.default_dxvk_root().join("dxvk-2.7"),
+            ["dxgi.dll", "d3d11.dll"],
+        ),
+        (
+            Component::Vkd3d,
+            paths.default_vkd3d_root().join("vkd3d-proton-2.14"),
+            ["d3d12.dll", "d3d12core.dll"],
+        ),
+    ] {
+        let (wide, narrow) = component.arch_dirs();
+        for arch in [wide, narrow] {
+            let dir = root.join(arch);
+            fs::create_dir_all(&dir).unwrap();
+            for dll in dlls {
+                fs::write(dir.join(dll), "").unwrap();
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -517,7 +552,7 @@ mod tests {
         assert!(message.contains("is not installed"), "{message}");
         assert!(message.contains("dxvk"), "{message}");
         assert!(
-            message.contains("Get one with: wineo download dxvk"),
+            message.contains("Get one with: wineo dxvk download"),
             "{message}"
         );
 
@@ -608,7 +643,7 @@ mod tests {
         let message = err.to_string();
         assert!(message.contains("dxvk"), "{message}");
         assert!(
-            message.contains("Get one with: wineo download dxvk"),
+            message.contains("Get one with: wineo dxvk download"),
             "{message}"
         );
     }

@@ -154,11 +154,34 @@ wineo set --global steam=flatpak
 wineo set --global --unset steam
 ```
 
+An environment that owns an Epic game has a top-level `epic_id`, the
+game's Epic app name, and it needed no schema bump: an older wineo refuses
+the file for its unknown key rather than misreading it. Only `wineo import
+epic` sets it, and `wineo set` refuses to change or remove it (`epic_id is
+set by wineo import epic.`). It's valid on a Wine or Proton environment only,
+never with `gog_id` or `heroic_id`, and must be non-empty, with no control
+characters and no space at either end. See
+[docs/environment.toml.example](environment.toml.example).
+
+One global key is for Epic games (plan 0073), and needed no schema bump:
+`[epic] legendary`, the path of the Legendary program to use. wineo talks
+to Epic through Legendary, and looks for it here first, then for its own
+downloaded copy, then for `legendary` on `PATH`. Leave it unset unless you
+want a particular copy. `wineo set --global epic.legendary=PATH` saves
+the path made absolute, so give a path, not a bare program name. A path
+that isn't there, can't be run, or is older than 0.21.1 is an error that
+names it, and wineo doesn't fall back to another copy.
+
+```toml
+[epic]
+legendary = "~/.local/bin/legendary"
+```
+
 Two global keys are for installing GOG games, and needed no schema bump:
 
-- `defaults.games_root`, where new GOG games install, each in a folder
-  named after its title. Default `~/Games`. GOG games live in the host
-  library, so it's stored as `~/...` or an absolute path, never relative to
+- `defaults.games_root`, where new GOG and Epic games install, each in a
+  folder named after its title. Default `~/Games`. Store games live in the
+  host library, so it's stored as `~/...` or an absolute path, never relative to
   a portable folder.
 - `gog.language`, the language to install in, as a locale tag like `en-US`,
   `fr-FR`, or `pt-BR` (the default is `en-US`). wineo maps it to GOG's own
@@ -169,6 +192,17 @@ Two global keys are for installing GOG games, and needed no schema bump:
 ```sh
 wineo set --global defaults.games_root=~/Spiele
 wineo set --global gog.language=de-DE
+```
+
+Three more global keys say where downloaded builds live:
+`defaults.runner_root`, `defaults.dxvk_root`, and `defaults.vkd3d_root`.
+They default to `runners`, `dxvk`, and `vkd3d` in wineo's data directory.
+Downloads, `runners update`, the `*-Latest` aliases, and `remove` all work
+in whichever folders these name.
+
+```sh
+wineo set --global defaults.runner_root=/mnt/fast/wineo/runners
+wineo set --global --unset defaults.runner_root
 ```
 
 ## Launch options
@@ -777,8 +811,9 @@ environment config, so adding art does not bump that config's schema.
 
 A top-level `game` holds the SteamGridDB game ID once picked. Each kind is a
 table with `file`, the stored file name, and exactly one source key:
-`steamgriddb` with the asset ID, `manual` with the original file name, or
-`gog` with the GOG game ID the art came from.
+`steamgriddb` with the asset ID, `manual` with the original file name,
+`gog` with the GOG game ID the art came from, or `epic` with the Epic game
+id.
 Target overrides live in the same file as `[targets.<target>.<kind>]` with
 the same fields, so the game ID is shared across the environment and its
 targets:
