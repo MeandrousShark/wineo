@@ -103,8 +103,12 @@ after the game, in a folder named after it under `defaults.games_root`
 - `--language TAG` is a locale tag like `fr-FR`; the default is
   `gog.language`, else `en-US`. A product GOG doesn't offer in that language
   installs in English, and the review says so.
-- `--runner` and `--arch` choose how a Windows game runs, with the same
-  defaults as `wineo new`. `--dir PATH` installs somewhere else; the folder
+- A new Windows environment comes from the built-in `gaming` template, or
+  your own `templates/gaming.toml`, as an [Epic install](epic.md#installing-games)
+  does: the newest Proton when wineo has one, the template's DXVK and
+  vkd3d-proton downloaded when the runner is Wine and they're missing, and
+  gamemode off when it isn't installed. The review lists all three.
+  `--runner` and `--arch` still win. `--dir PATH` installs somewhere else; the folder
   must be new or empty.
 - `--dry-run` shows the review, `--yes` skips the question (and is needed
   without a terminal), and the game's GOG art and a desktop entry come

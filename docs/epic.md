@@ -106,6 +106,7 @@ Install Kestrel Rally (Kestrel)
   folder       ~/Games/Kestrel Rally
   runner       wine
   arch         win64
+  downloads    dxvk-2.7.1, vkd3d-proton-2.14.1
   version      1.4.2
   dlc          Kestrel Rally Night Tracks
   download     12.4 GiB plus 1 DLC
@@ -122,8 +123,21 @@ Installed Kestrel Rally as kestrel-rally.
 asks first. The game goes in a new folder under
 [`defaults.games_root`](config-files.md) (`~/Games` unless set), or in
 `--dir PATH`, which has to be new, empty, or this game's own unfinished
-install. `--runner` and `--arch` pick
-the environment's runner, and a Proton environment gets `store = "egs"`.
+install. The new environment comes from the built-in
+[`gaming` template](config-files.md#creating-an-environment-from-a-template),
+or your own `templates/gaming.toml`: the newest Proton wineo has, else the
+default runner, with the template's tags and settings. `--runner` and
+`--arch` still win, and a Proton environment gets `store = "egs"`.
+
+Proton bundles DXVK and vkd3d-proton, so a Proton environment downloads
+neither. On Wine, a `latest` build that isn't installed yet is downloaded
+with the game and listed under `downloads` in the review, so naming it
+there means asking GitHub first. A template that pins a build that isn't
+installed is refused, as with `wineo new`. When gamemode isn't installed,
+the environment gets `gamemode = false` and the review says
+`gamemode     off (not installed)`, since a launch with gamemode on would
+refuse.
+
 The game and each DLC you own are separate runs, each checked against
 Legendary's records when it ends. A DLC that fails is a warning, and the
 game installs without it. The environment is created last, with

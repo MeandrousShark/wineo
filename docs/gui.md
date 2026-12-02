@@ -1112,8 +1112,10 @@ Windows build`, and can't be picked, nor can one that's installed. Logged
 out, the page says to log in to Epic in Settings; without Legendary it shows
 the saved list. Picking a game opens **Review Epic install**: the
 environment it creates, the **Folder** (with **Browse...**; new games go
-under Settings' **Games folder**), **Runner** and **Arch**, the version, each
-DLC, and the download and installed sizes, with any warnings about
+under Settings' **Games folder**), **Runner** and **Arch** (from the
+`gaming` template, as in the CLI), any DXVK or vkd3d-proton **Downloads**, a
+**Gamemode** row when gamemode isn't installed, the version, each DLC, and
+the download and installed sizes, with any warnings about
 anti-cheat, an ownership token, or a prerequisite installer. **Install**, or
 **Finish install** for one that didn't finish, downloads the game and its DLC
 with progress (`Downloading 2 of 3: 37%`); **Cancel** then **Force stop**
