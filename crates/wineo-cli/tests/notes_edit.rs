@@ -309,7 +309,7 @@ fn too_much_text_keeps_the_file() {
     let editor = editor(
         &f,
         "long",
-        "i=0\n: > \"$1\"\nwhile [ $i -lt 4001 ]; do printf x >> \"$1\"; i=$((i + 1)); done",
+        "i=0\nwhile [ $i -lt 4001 ]; do printf x; i=$((i + 1)); done > \"$1\"",
     );
     let (status, seen) = Run::new(&f, "hades").editor(&editor).finish();
     assert_failed(status, &seen);
@@ -403,7 +403,7 @@ fn no_editor_or_no_terminal_points_at_notes_set() {
         let (status, seen) = run.finish();
         assert_failed(status, &seen);
         assert!(
-            seen.contains("neither VISUAL nor EDITOR is set")
+            seen.contains("error: Neither VISUAL nor EDITOR is set, so there's no editor to open. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to read standard input.")
                 && seen.contains("wineo notes set NAME TEXT"),
             "{seen}"
         );
@@ -419,7 +419,7 @@ fn no_editor_or_no_terminal_points_at_notes_set() {
     assert_eq!(out.status.code(), Some(1));
     let err = stderr(&out);
     assert!(
-        err.contains("`wineo notes edit` needs a terminal")
+        err.contains("error: `wineo notes edit` needs a terminal. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to read standard input.")
             && err.contains("wineo notes set NAME TEXT"),
         "{err}"
     );
@@ -497,4 +497,135 @@ fn a_portable_folder_keeps_the_file_on_the_host() {
     assert!(status.success(), "{seen}");
     let text = fs::read_to_string(dir.join("config/library.toml")).unwrap();
     assert!(text.contains("notes = \"portable\""), "{text}");
+}
+
+/// Once the editor has exited, Ctrl+C works again: one during the save ends
+/// wineo, and the text is kept. The test holds `library.toml`'s lock, so the
+/// save waits on it for a few seconds, which is when the signal comes.
+#[test]
+fn ctrl_c_after_the_editor_exits_ends_the_save_and_keeps_the_file() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    let f = Fixture::new();
+    write(&f, "hades");
+    f.run(&["notes", "set", "hades", "old"]);
+    let exited = f.root.path().join("editors/exited");
+    let editor = editor(
+        &f,
+        "slow-save",
+        &format!("printf 'typed\\n' > \"$1\"\n: > '{}'", exited.display()),
+    );
+    let paths = f.paths();
+    let lock = wineo_core::operation::Locks::new(&paths)
+        .config(&paths.library_file())
+        .unwrap();
+
+    let mut command = f.wineo();
+    command
+        .env_remove("VISUAL")
+        .env("EDITOR", &editor)
+        .args(["notes", "edit", "hades"]);
+    let pty = Pty::spawn(command);
+    let pid = rustix::process::Pid::from_raw(pty.id() as i32).unwrap();
+    // A pidfd, so the signal can never reach a process that took the id.
+    let pidfd = rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let sender = {
+        let done = done.clone();
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !done.load(Ordering::SeqCst) && Instant::now() < deadline {
+                if exited.exists() {
+                    let _ =
+                        rustix::process::pidfd_send_signal(&pidfd, rustix::process::Signal::INT);
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        })
+    };
+    let (status, seen) = pty.finish();
+    done.store(true, Ordering::SeqCst);
+    sender.join().unwrap();
+    drop(lock);
+
+    assert_eq!(status.signal(), Some(2), "{status:?}: {seen}");
+    let files = left(&f);
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(fs::read_to_string(&files[0]).unwrap(), "typed\n");
+    assert_eq!(notes(&f, "hades"), "old");
+}
+
+#[test]
+fn an_unreadable_library_after_an_unchanged_edit_keeps_the_file() {
+    let f = Fixture::new();
+    write(&f, "hades");
+    f.run(&["notes", "set", "hades", "old"]);
+    let library_file = f.config_dir().join("library.toml");
+    let editor = editor(
+        &f,
+        "breaks-library",
+        &format!("printf 'nope = \\n' >> '{}'", library_file.display()),
+    );
+    let (status, seen) = Run::new(&f, "hades").editor(&editor).arg("--json").finish();
+    assert_failed(status, &seen);
+    assert!(
+        seen.contains("error: library.toml can't be read (line "),
+        "{seen}"
+    );
+    assert!(!seen.contains("{\""), "{seen}");
+    let file = kept(&seen);
+    assert_eq!(fs::read_to_string(file).unwrap(), "old\n");
+}
+
+#[test]
+fn an_editor_that_removes_the_file_has_nothing_kept() {
+    let f = Fixture::new();
+    write(&f, "hades");
+    f.run(&["notes", "set", "hades", "old"]);
+    let editor = editor(&f, "remover", "rm -f \"$1\"");
+    let (status, seen) = Run::new(&f, "hades").editor(&editor).finish();
+    assert_failed(status, &seen);
+    assert!(seen.contains("error: failed to read "), "{seen}");
+    assert!(!seen.contains("kept"), "{seen}");
+    assert_eq!(notes(&f, "hades"), "old");
+    assert_eq!(left(&f), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn text_that_isnt_utf8_keeps_the_file() {
+    let f = Fixture::new();
+    write(&f, "hades");
+    f.run(&["notes", "set", "hades", "old"]);
+    let editor = editor(&f, "latin1", "printf 'caf\\351\\n' > \"$1\"");
+    let (status, seen) = Run::new(&f, "hades").editor(&editor).arg("--json").finish();
+    assert_failed(status, &seen);
+    assert!(
+        seen.contains("error: the notes aren't UTF-8 text"),
+        "{seen}"
+    );
+    // A failure prints no JSON.
+    assert!(!seen.contains("{\""), "{seen}");
+    assert_eq!(fs::read(kept(&seen)).unwrap(), b"caf\xe9\n");
+    assert_eq!(notes(&f, "hades"), "old");
+}
+
+#[test]
+fn a_library_from_a_newer_wineo_is_refused_before_the_editor() {
+    let f = Fixture::new();
+    write(&f, "hades");
+    fs::create_dir_all(f.config_dir()).unwrap();
+    let newer = "schema_version = 2\n[environments.hades]\nnotes = 'x'\n";
+    fs::write(f.config_dir().join("library.toml"), newer).unwrap();
+    let editor = editor(&f, "never", "printf 'ran\\n' > \"$1\"");
+    let (status, seen) = Run::new(&f, "hades").editor(&editor).finish();
+    assert_failed(status, &seen);
+    assert!(
+        seen.contains("error: library.toml was written by a newer wineo; update wineo to use it."),
+        "{seen}"
+    );
+    assert!(opened(&f).is_empty());
+    assert_eq!(library(&f), newer);
 }

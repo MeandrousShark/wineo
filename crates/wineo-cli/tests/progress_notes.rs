@@ -484,7 +484,7 @@ fn list_progress_matches_any_value_given_and_none() {
 
     let out = f.run(&["list", "--progress", "completed"]);
     assert_success(&out);
-    assert_eq!(stdout(&out), "No environments with progress completed\n");
+    assert_eq!(stdout(&out), "No environments with progress completed.\n");
     let out = f.run(&["list", "--progress", "playing"]);
     assert!(stdout(&out).starts_with("hades "), "{}", stdout(&out));
 
@@ -583,4 +583,156 @@ fn a_portable_folder_keeps_its_own() {
     assert_eq!(json(&out)["environments"][0]["name"], "hades");
     let err = failed(&f.run(&["notes", "show", "hades"]));
     assert!(err.contains("does not exist"), "{err}");
+}
+
+#[test]
+fn a_library_from_a_newer_wineo_is_refused_or_warned_about() {
+    let f = games();
+    let newer =
+        "schema_version = 2\n[environments.hades]\nprogress = 'playing'\nnotes = 'x'\nlater = 1\n";
+    write_library(&f, newer);
+    let said = "library.toml was written by a newer wineo; update wineo to use it.";
+    for args in [
+        &["progress", "set", "beaten", "hades"][..],
+        &["progress", "clear", "hades", "--json"],
+        &["notes", "show", "hades"],
+        &["notes", "set", "hades", "y", "--json"],
+        &["notes", "clear", "hades"],
+        &["list", "--progress", "playing"],
+    ] {
+        let out = f.run(args);
+        let err = failed(&out);
+        assert!(err.contains(&format!("error: {said}")), "{args:?}: {err}");
+        assert_eq!(stdout(&out), "", "{args:?}");
+    }
+    assert_eq!(library(&f), newer);
+
+    for args in [
+        &["list", "--json"][..],
+        &["status", "hades", "--json"],
+        &["status", "--json"],
+    ] {
+        let out = f.run(args);
+        assert_success(&out);
+        assert_eq!(stderr(&out), format!("warning: {said}\n"), "{args:?}");
+        let found = json(&out);
+        let progress = match args[0] {
+            "list" => found["environments"][0]["progress"].clone(),
+            _ if args.len() == 3 => found["progress"].clone(),
+            _ => json!(null),
+        };
+        assert_eq!(progress, json!(null), "{args:?}");
+    }
+    assert_eq!(library(&f), newer);
+}
+
+#[test]
+fn list_progress_works_with_tags_and_a_search() {
+    let f = Fixture::new();
+    write(&f, "hades", &format!("tags = ['co-op']\n{NATIVE}"));
+    write(&f, "halo", &format!("tags = ['co-op']\n{NATIVE}"));
+    write(&f, "celeste", NATIVE);
+    f.run(&["progress", "set", "playing", "hades", "celeste"]);
+    let names = |args: &[&str]| -> Vec<String> {
+        let mut all = vec!["list", "--json"];
+        all.extend(args);
+        let out = f.run(&all);
+        assert_success(&out);
+        json(&out)["environments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|environment| environment["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        names(&["--progress", "playing", "--tag", "co-op"]),
+        ["hades"]
+    );
+    assert_eq!(names(&["--progress", "none", "--tag", "co-op"]), ["halo"]);
+    assert_eq!(names(&["--progress", "playing", "cel"]), ["celeste"]);
+    assert_eq!(
+        names(&["--progress", "playing", "--tag", "co-op", "cel"]),
+        Vec::<String>::new()
+    );
+
+    let said = |args: &[&str]| -> String {
+        let mut all = vec!["list"];
+        all.extend(args);
+        let out = f.run(&all);
+        assert_success(&out);
+        stdout(&out)
+    };
+    for (args, line) in [
+        (
+            &["--progress", "beaten"][..],
+            "No environments with progress beaten.",
+        ),
+        (
+            &[
+                "--progress",
+                "beaten",
+                "--progress",
+                "abandoned",
+                "--progress",
+                "beaten",
+            ],
+            "No environments with progress beaten or abandoned.",
+        ),
+        (
+            &[
+                "--progress",
+                "beaten",
+                "--progress",
+                "none",
+                "--tag",
+                "solo",
+            ],
+            "No environments tagged solo with progress beaten, or without progress.",
+        ),
+        (
+            &["--progress", "none", "--tag", "solo"],
+            "No environments tagged solo without progress.",
+        ),
+        (
+            &["--progress", "none", "zzz"],
+            "No environments without progress match \"zzz\".",
+        ),
+        (
+            &["--progress", "beaten", "--tag", "co-op", "zzz"],
+            "No environments tagged co-op with progress beaten match \"zzz\".",
+        ),
+    ] {
+        assert_eq!(said(args), format!("{line}\n"), "{args:?}");
+    }
+    f.run(&["progress", "set", "beaten", "halo"]);
+    assert_eq!(
+        said(&["--progress", "none", "--tag", "co-op"]),
+        "No environments tagged co-op without progress.\n"
+    );
+}
+
+#[test]
+fn notes_set_from_standard_input_checks_the_name_before_reading() {
+    use std::time::{Duration, Instant};
+    let f = games();
+    // Standard input stays open, so a read would wait until the test gives up.
+    let child = f
+        .wineo()
+        .args(["notes", "set", "missing", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut child = KillOnDrop::new(child);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "wineo waited on standard input");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status.code(), Some(1));
 }

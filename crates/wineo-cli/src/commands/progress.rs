@@ -27,6 +27,8 @@ enum Command {
 
 #[derive(clap::Args)]
 struct Set {
+    /// Where you are: playing, on-hold, plan-to-play, beaten, completed, or
+    /// abandoned
     #[arg(value_name = "VALUE", add = ArgValueCompleter::new(crate::completion::progress_values))]
     value: String,
     #[command(flatten)]

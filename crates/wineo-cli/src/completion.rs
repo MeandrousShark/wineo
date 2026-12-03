@@ -245,7 +245,8 @@ pub fn list_progress_values(current: &OsStr) -> Vec<CompletionCandidate> {
         .collect()
 }
 
-/// Completes `wineo progress`'s names: for `clear`, only those with a value.
+/// Completes `wineo progress`'s names: for `clear`, only those with a
+/// `progress` key.
 pub fn progress_environments(current: &OsStr) -> Vec<CompletionCandidate> {
     let Some(Completing {
         prefix,
@@ -261,18 +262,16 @@ pub fn progress_environments(current: &OsStr) -> Vec<CompletionCandidate> {
     let clearing = positionals(args)
         .next()
         .is_some_and(|action| action == "clear");
-    let library = clearing.then(|| library::load(&paths));
+    // `clear` removes a value this wineo doesn't know too, so any key counts.
+    let with_progress = clearing.then(|| library::names_with_progress(&paths));
     environment::names(&paths)
         .unwrap_or_default()
         .into_iter()
         .filter(|name| name.starts_with(prefix))
         .filter(|name| {
-            library.as_ref().is_none_or(|library| {
-                library
-                    .environments
-                    .get(name)
-                    .is_some_and(|entry| entry.progress.is_some())
-            })
+            with_progress
+                .as_ref()
+                .is_none_or(|names| names.contains(name))
         })
         .map(CompletionCandidate::new)
         .collect()

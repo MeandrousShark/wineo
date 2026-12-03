@@ -89,7 +89,7 @@ enum Command {
     Tag(commands::tag::Args),
     /// Set or clear where you are with environments, like playing or beaten
     Progress(commands::progress::Args),
-    /// Show, edit, or clear an environment's notes
+    /// Show, edit, set, or clear an environment's notes
     Notes(commands::notes::Args),
     /// Pick, edit, and remove an environment's targets, or run an installer in it
     Setup(commands::setup::Args),

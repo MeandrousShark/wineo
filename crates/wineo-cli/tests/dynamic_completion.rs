@@ -997,12 +997,17 @@ fn progress_completes_its_values_and_only_what_clear_can_clear() {
     );
     names.sort();
     assert_eq!(names, ["hades", "halo", "hollow"]);
-    // An unknown value has nothing to clear, and a stray can't be cleared.
+    // `clear` removes a value this wineo doesn't know too, but a stray
+    // entry's progress is never cleared.
     for words in [
         &["wineo", "progress", "clear", "h"][..],
         &["wineo", "progress", "clear", "--json", "hades", "h"],
     ] {
-        assert_eq!(complete(root.path(), "fish", words), ["hades"], "{words:?}");
+        assert_eq!(
+            complete(root.path(), "fish", words),
+            ["hades", "halo"],
+            "{words:?}"
+        );
     }
 }
 

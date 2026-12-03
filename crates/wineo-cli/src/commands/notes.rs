@@ -4,7 +4,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command as Process, ExitCode, ExitStatus};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
 use clap::Subcommand;
@@ -125,6 +125,11 @@ fn show(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
 }
 
 fn set(paths: &Paths, args: &Set) -> anyhow::Result<ExitCode> {
+    // Checked before standard input is read, so a wrong name fails at once.
+    let library = library_state::strict(paths)?;
+    let Named::Environment(added) = named(paths, &library, &args.name, false)? else {
+        unreachable!("only `show` and `clear` take a stray entry")
+    };
     let text = if args.text == "-" {
         let mut text = String::new();
         io::stdin()
@@ -133,10 +138,6 @@ fn set(paths: &Paths, args: &Set) -> anyhow::Result<ExitCode> {
         text
     } else {
         args.text.clone()
-    };
-    let library = library_state::strict(paths)?;
-    let Named::Environment(added) = named(paths, &library, &args.name, false)? else {
-        unreachable!("only `show` and `clear` take a stray entry")
     };
     let changed = match library::replace_notes_for(paths, &args.name, added, &text)? {
         Guarded::Set(changed) => changed,
@@ -219,11 +220,11 @@ fn saved(name: &str, stored: Option<&str>, changed: bool, json_output: bool) -> 
     Ok(())
 }
 
-const SET_INSTEAD: &str = "use `wineo notes set NAME TEXT`, or `-` for TEXT to read standard input";
-
 fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        anyhow::bail!("`wineo notes edit` needs a terminal; {SET_INSTEAD}");
+        anyhow::bail!(
+            "`wineo notes edit` needs a terminal. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to read standard input."
+        );
     }
     let Some(editor) = ["VISUAL", "EDITOR"]
         .into_iter()
@@ -231,7 +232,7 @@ fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
         .find(|value| !value.is_empty())
     else {
         anyhow::bail!(
-            "neither VISUAL nor EDITOR is set, so there's no editor to open; {SET_INSTEAD}"
+            "Neither VISUAL nor EDITOR is set, so there's no editor to open. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to read standard input."
         );
     };
     let name = args.name.as_str();
@@ -240,13 +241,16 @@ fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
         unreachable!("only `show` and `clear` take a stray entry")
     };
     let from = notes(&library, name);
+    // Before the file, so failing to set it up leaves nothing behind.
+    let ctrl_c = IgnoredCtrlC::new()?;
     let path = library::write_notes_edit_file(paths, name, from)?;
-    let written = fs::read(&path).with_context(|| format!("failed to read {}", path.display()))?;
-
-    // Ignored while the editor runs, as git does, so Ctrl+C reaches only the
-    // editor. A handler, not SIG_IGN, so the editor starts with the default.
-    signal_hook::flag::register(SIGINT, Arc::new(AtomicBool::new(false)))
-        .context("failed to set up signal handling")?;
+    let written = match fs::read(&path) {
+        Ok(written) => written,
+        Err(error) => {
+            let _ = fs::remove_file(&path);
+            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+        }
+    };
     let mut script = editor.clone();
     script.push(" \"$@\"");
     let status = Process::new("sh")
@@ -255,6 +259,8 @@ fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
         .arg("sh")
         .arg(&path)
         .status();
+    // Only while the editor runs: a Ctrl+C during the save ends wineo.
+    drop(ctrl_c);
     let status = match status {
         Ok(status) => status,
         Err(error) => {
@@ -270,6 +276,10 @@ fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
     }
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
+        // The editor removed it, so there's nothing to keep or save.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+        }
         Err(error) => {
             return kept(
                 &path,
@@ -279,10 +289,14 @@ fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
         }
     };
     if bytes == written {
-        remove(&path);
         // Nothing was typed, so nothing is saved, but what's stored may have
-        // changed elsewhere meanwhile, and that's what gets reported.
-        let now = library::load(paths);
+        // changed elsewhere meanwhile, and that's what gets reported. A file
+        // that can't be read now can't say, so the file is kept.
+        let now = match library_state::strict(paths) {
+            Ok(now) => now,
+            Err(error) => return kept(&path, &format!("{error:#}"), None),
+        };
+        remove(&path);
         saved(name, notes(&now, name), false, args.json)?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -305,6 +319,29 @@ fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
         Err(error) => format!("{:#}", anyhow::Error::from(error)),
     };
     kept(&path, &reason, None)
+}
+
+/// Ctrl+C ignored until this drops, as git does while an editor runs, so it
+/// reaches only the editor. A handler rather than SIG_IGN, so the editor
+/// starts with the default action, and dropping this brings the default
+/// back for wineo too.
+struct IgnoredCtrlC {
+    restore: Arc<AtomicBool>,
+}
+
+impl IgnoredCtrlC {
+    fn new() -> anyhow::Result<Self> {
+        let restore = Arc::new(AtomicBool::new(false));
+        signal_hook::flag::register_conditional_default(SIGINT, restore.clone())
+            .context("failed to set up signal handling")?;
+        Ok(Self { restore })
+    }
+}
+
+impl Drop for IgnoredCtrlC {
+    fn drop(&mut self) {
+        self.restore.store(true, Ordering::SeqCst);
+    }
 }
 
 fn editor_failed(status: ExitStatus) -> String {

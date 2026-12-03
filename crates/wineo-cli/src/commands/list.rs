@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 use jiff::Timestamp;
+use wineo_core::library::Progress;
 use wineo_core::paths::Paths;
 use wineo_core::report::{self, OverviewFilter};
 use wineo_core::search::{Field, Search};
@@ -83,26 +84,16 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         for line in table::render(&gathered.rows) {
             println!("{line}");
         }
-        let with_progress = if args.progress.is_empty() {
-            String::new()
-        } else {
-            format!(" with progress {}", args.progress.join(" or "))
-        };
-        if gathered.rows.is_empty() && !search.is_empty() {
+        if gathered.rows.is_empty() && !progress.is_empty() {
+            let tags = (!args.tags.is_empty()).then(|| args.tags.join(" and "));
+            let typed = (!search.is_empty()).then_some(typed);
+            println!("{}", no_progress_match(tags.as_deref(), &progress, typed));
+        } else if gathered.rows.is_empty() && !search.is_empty() {
             if args.tags.is_empty() {
-                println!("No environments{with_progress} match \"{typed}\".");
+                println!("No environments match \"{typed}\".");
             } else {
                 println!(
-                    "No environments tagged {}{with_progress} match \"{typed}\".",
-                    args.tags.join(" and ")
-                );
-            }
-        } else if gathered.rows.is_empty() && !args.progress.is_empty() {
-            if args.tags.is_empty() {
-                println!("No environments{with_progress}");
-            } else {
-                println!(
-                    "No environments tagged {}{with_progress}",
+                    "No environments tagged {} match \"{typed}\".",
                     args.tags.join(" and ")
                 );
             }
@@ -118,4 +109,55 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// What `list --progress` says when nothing matched, one whole sentence for
+/// each combination of filters.
+fn no_progress_match(
+    tags: Option<&str>,
+    progress: &[Option<Progress>],
+    typed: Option<&str>,
+) -> String {
+    let mut keys: Vec<&str> = Vec::new();
+    for key in progress.iter().flatten().map(|progress| progress.as_str()) {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    let keys = keys.join(" or ");
+    let none = progress.contains(&None);
+    match (tags, keys.is_empty(), none, typed) {
+        (None, false, false, None) => format!("No environments with progress {keys}."),
+        (None, true, _, None) => "No environments without progress.".to_owned(),
+        (None, false, true, None) => {
+            format!("No environments with progress {keys}, or without progress.")
+        }
+        (Some(tags), false, false, None) => {
+            format!("No environments tagged {tags} with progress {keys}.")
+        }
+        (Some(tags), true, _, None) => {
+            format!("No environments tagged {tags} without progress.")
+        }
+        (Some(tags), false, true, None) => {
+            format!("No environments tagged {tags} with progress {keys}, or without progress.")
+        }
+        (None, false, false, Some(typed)) => {
+            format!("No environments with progress {keys} match \"{typed}\".")
+        }
+        (None, true, _, Some(typed)) => {
+            format!("No environments without progress match \"{typed}\".")
+        }
+        (None, false, true, Some(typed)) => {
+            format!("No environments with progress {keys}, or without progress, match \"{typed}\".")
+        }
+        (Some(tags), false, false, Some(typed)) => {
+            format!("No environments tagged {tags} with progress {keys} match \"{typed}\".")
+        }
+        (Some(tags), true, _, Some(typed)) => {
+            format!("No environments tagged {tags} without progress match \"{typed}\".")
+        }
+        (Some(tags), false, true, Some(typed)) => format!(
+            "No environments tagged {tags} with progress {keys}, or without progress, match \"{typed}\"."
+        ),
+    }
 }
