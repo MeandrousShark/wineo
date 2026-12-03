@@ -75,8 +75,8 @@ pub(crate) struct Saved {
 }
 
 /// Writes `progress` to each of `games` in turn, each on its own as with
-/// `wineo progress set`, then rereads the rescan's cache whatever happened.
-/// The reread comes after every write, so a large file is read once.
+/// `wineo progress set`, then rereads the rescan's cache once, whatever
+/// happened, and takes every game's value from that one read.
 pub(crate) fn save(
     paths: &Paths,
     watch: &rescan::Watch,
@@ -92,10 +92,11 @@ pub(crate) fn save(
             })
         })
         .collect();
-    games
-        .iter()
-        .zip(results)
-        .map(|((name, _), result)| (result, watch.refresh_library_entry(paths, name).progress))
+    let entries = watch.refresh_library_entries(paths, games.iter().map(|(name, _)| name.as_str()));
+    results
+        .into_iter()
+        .zip(entries)
+        .map(|(result, entry)| (result, entry.progress))
         .collect()
 }
 

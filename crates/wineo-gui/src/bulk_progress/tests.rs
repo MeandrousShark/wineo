@@ -274,6 +274,19 @@ fn a_pick_sets_every_marked_game_at_once_and_saves_them() {
 }
 
 #[test]
+fn a_batch_rereads_the_rescan_cache_once_however_many_games_it_writes() {
+    let (_root, mut app) = marked();
+    let reads = app.shown.library_reads();
+    let task = pick(&mut app, Some(Progress::Completed));
+    assert_eq!(app.shown.library_reads(), reads, "not on the UI thread");
+    finish(&mut app, task, 1);
+    assert_eq!(app.shown.library_reads(), reads + 1, "one for three games");
+    for name in ["alpha", "bravo", "charlie"] {
+        assert_eq!(shown(&app, name), Some(Progress::Completed), "{name}");
+    }
+}
+
+#[test]
 fn a_pick_writes_only_the_games_that_need_it() {
     let (_root, mut app) = marked();
     let task = pick(&mut app, Some(Progress::Playing));
