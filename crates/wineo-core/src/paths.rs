@@ -470,6 +470,13 @@ impl Paths {
         self.state.join(".restore-notes")
     }
 
+    /// Where `wineo notes edit` writes the file it opens in an editor, and
+    /// keeps it when the text can't be saved. A dot directory, like
+    /// `.imports`, and on the host for a portable folder too.
+    pub fn notes_edit_dir(&self) -> PathBuf {
+        self.state.join(".notes-edit")
+    }
+
     /// Where a Heroic import appends its `-v` log, one file per environment name.
     /// A dot directory, since `imports` would be an environment's runtime dir.
     pub fn import_log(&self, name: &str) -> PathBuf {

@@ -9,8 +9,8 @@ use wineo_core::runtime::{RunKind, RunMode, RunState, State};
 use wineo_core::stats::Source;
 use wineo_core::view::NamedOutput;
 
-use super::json;
 use super::table::{self, LABEL_GAP, LABEL_INDENT, LABEL_WIDTH, label_line};
+use super::{json, library_state};
 use wineo_core::time::{LocalZone, Zone, absolute, day_label, duration_hm, relative};
 
 use crate::text;
@@ -39,8 +39,9 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 );
                 GlobalConfig::default()
             });
+            let library = library_state::lenient(paths);
             let (report, warnings) =
-                EnvironmentReport::load_with_warnings(paths, &global, &environment);
+                EnvironmentReport::load_with_warnings(paths, &global, &environment, &library);
             for warning in warnings {
                 eprintln!("{warning}");
             }
@@ -62,12 +63,14 @@ fn running(paths: &Paths, json_output: bool) -> anyhow::Result<ExitCode> {
     let tz = LocalZone::new();
     // Something holding an environment is happening now too, and so may be
     // whatever an unresolved installer left, so both show up here.
+    let library = library_state::lenient(paths);
     let overview = report::overview(
         paths,
         OverviewFilter {
             tags: None,
             running_only: true,
         },
+        &library,
     )?;
     let gathered = table::format_overview(overview, now, &tz);
     if json_output {
@@ -138,6 +141,12 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     }
     if !report.tags.is_empty() {
         lines.push(label_line("tags", &report.tags.join(", ")));
+    }
+    if let Some(progress) = report.progress {
+        lines.push(label_line("progress", progress.as_str()));
+    }
+    if let Some(notes) = report.notes.as_deref().and_then(notes_value) {
+        lines.push(label_line("notes", &notes));
     }
     if !report.winetricks.is_empty() {
         let verbs = report
@@ -271,6 +280,31 @@ fn header(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         }
         (_, None) => unreachable!("running and inactive are the only states without a run"),
     }
+}
+
+/// How much of the first line of the notes `status` shows.
+const NOTES_LINE_MAX_CHARS: usize = 60;
+
+/// The first line of the notes, cut, and how many lines follow it. Blank
+/// lines at either end, which only a hand edit can leave, aren't counted.
+fn notes_value(notes: &str) -> Option<String> {
+    let notes = wineo_core::library::clean_notes(notes)?;
+    let mut lines = notes.lines();
+    let first = lines.next()?;
+    let mut value = if first.chars().count() > NOTES_LINE_MAX_CHARS {
+        let cut: String = first.chars().take(NOTES_LINE_MAX_CHARS).collect();
+        format!("{cut}...")
+    } else {
+        first.to_owned()
+    };
+    let more = lines.count();
+    if more > 0 {
+        value.push_str(&format!(
+            " ({})",
+            text::counted(more, "more line", "more lines")
+        ));
+    }
+    Some(value)
 }
 
 fn target_value(run: &RunState, exe: Option<&str>) -> String {

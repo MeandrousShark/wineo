@@ -1,4 +1,5 @@
 use jiff::Timestamp;
+use wineo_core::library::Progress;
 use wineo_core::operation::Operation;
 use wineo_core::report::{InstallReport, KindReport, Overview};
 use wineo_core::runtime::{State, Status};
@@ -21,6 +22,7 @@ pub struct Row {
     hooks: Option<wineo_core::view::HooksOutput>,
     kind: Option<KindReport>,
     emulation: Option<wineo_core::config::Emulation>,
+    progress: Option<Progress>,
 }
 
 impl Row {
@@ -55,6 +57,7 @@ impl Row {
             hooks: None,
             kind: None,
             emulation: None,
+            progress: None,
         }
     }
 }
@@ -83,6 +86,7 @@ impl Gathered {
                 .map(|row| StatusOutput {
                     hooks: row.hooks.clone(),
                     emulation: row.emulation.as_ref(),
+                    progress: row.progress,
                     ..StatusOutput::new(
                         &row.name,
                         &row.status,
@@ -115,6 +119,7 @@ pub fn format_overview(overview: Overview, now: Timestamp, tz: &dyn Zone) -> Gat
             row.hooks = environment.hooks.clone();
             row.kind = environment.kind.clone();
             row.emulation = environment.emulation.clone();
+            row.progress = environment.progress;
             if environment.busy.is_none()
                 && !environment.unresolved
                 && let Some(install) = row
@@ -358,6 +363,7 @@ mod tests {
                 hooks: None,
                 kind: None,
                 emulation: None,
+                progress: None,
             },
             Row {
                 name: "photoshop".to_owned(),
@@ -375,6 +381,7 @@ mod tests {
                 hooks: None,
                 kind: None,
                 emulation: None,
+                progress: None,
             },
             Row {
                 name: "winecfg".to_owned(),
@@ -392,6 +399,7 @@ mod tests {
                 hooks: None,
                 kind: None,
                 emulation: None,
+                progress: None,
             },
         ];
         assert_eq!(

@@ -932,3 +932,99 @@ fn update_completes_gog_and_epic_games_only() {
     offered.sort();
     assert_eq!(offered, ["rally", "rimworld"]);
 }
+
+fn write_library(root: &Path, text: &str) {
+    let dir = root.join("config/wineo");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("library.toml"), text).unwrap();
+}
+
+#[test]
+fn progress_completes_its_values_and_only_what_clear_can_clear() {
+    let root = tempfile::tempdir().unwrap();
+    write_environment(root.path(), "hades", "kind = 'native'\n");
+    write_environment(root.path(), "halo", "kind = 'native'\n");
+    write_environment(root.path(), "hollow", "kind = 'native'\n");
+    write_library(
+        root.path(),
+        "[environments.hades]\nprogress = 'playing'\n[environments.halo]\nprogress = 'later'\nnotes = 'n'\n[environments.hgone]\nprogress = 'beaten'\nnotes = 'stray'\n",
+    );
+    let six = [
+        "playing",
+        "on-hold",
+        "plan-to-play",
+        "beaten",
+        "completed",
+        "abandoned",
+    ];
+    let values = |found: Vec<String>| -> Vec<String> {
+        found
+            .into_iter()
+            .filter(|word| !word.starts_with('-'))
+            .collect()
+    };
+    assert_eq!(
+        values(complete(
+            root.path(),
+            "fish",
+            &["wineo", "progress", "set", ""]
+        )),
+        six
+    );
+    assert_eq!(
+        complete(root.path(), "fish", &["wineo", "progress", "set", "p"]),
+        ["playing", "plan-to-play"]
+    );
+    let mut with_none = six.to_vec();
+    with_none.push("none");
+    assert_eq!(
+        values(complete(
+            root.path(),
+            "fish",
+            &["wineo", "list", "--progress", ""]
+        )),
+        with_none
+    );
+    assert_eq!(
+        complete(root.path(), "fish", &["wineo", "list", "--progress=n"]),
+        ["--progress=none"]
+    );
+
+    let mut names = complete(
+        root.path(),
+        "fish",
+        &["wineo", "progress", "set", "beaten", "h"],
+    );
+    names.sort();
+    assert_eq!(names, ["hades", "halo", "hollow"]);
+    // `clear` removes a value this wineo doesn't know too, but a stray
+    // entry's progress is never cleared.
+    for words in [
+        &["wineo", "progress", "clear", "h"][..],
+        &["wineo", "progress", "clear", "--json", "hades", "h"],
+    ] {
+        assert_eq!(
+            complete(root.path(), "fish", words),
+            ["hades", "halo"],
+            "{words:?}"
+        );
+    }
+}
+
+#[test]
+fn notes_complete_environments_and_for_clear_only_those_with_notes() {
+    let root = tempfile::tempdir().unwrap();
+    write_environment(root.path(), "hades", "kind = 'native'\n");
+    write_environment(root.path(), "halo", "kind = 'native'\n");
+    write_library(
+        root.path(),
+        "[environments.halo]\nnotes = 'n'\n[environments.hgone]\nnotes = 'stray'\n[environments.\"h/x\"]\nnotes = 'bad name'\n",
+    );
+    for action in ["show", "edit", "set"] {
+        let mut names = complete(root.path(), "fish", &["wineo", "notes", action, "h"]);
+        names.sort();
+        assert_eq!(names, ["hades", "halo"], "{action}");
+    }
+    let names = complete(root.path(), "fish", &["wineo", "notes", "clear", "h"]);
+    assert_eq!(names, ["halo", "hgone"]);
+}

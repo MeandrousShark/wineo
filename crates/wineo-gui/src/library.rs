@@ -359,7 +359,7 @@ pub(super) fn load_library_with(
     // the run state that everything after it goes by.
     let snapshot = RefreshSnapshot::read_with(paths, appinfo)?;
     let pending = snapshot.pending();
-    let overview = report::overview_from_snapshot(&snapshot, OverviewFilter::default());
+    let overview = report::overview_from_snapshot(&snapshot, OverviewFilter::default(), saved);
     let tools = overview
         .steam
         .as_ref()

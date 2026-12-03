@@ -579,3 +579,135 @@ fn an_entry_round_trips_through_toml_serde_and_reads_bad_values_as_none() {
     let read: Entry = toml::from_str("notes = \"x\\r\\ny\\u001b\"\n").unwrap();
     assert_eq!(read.notes.as_deref(), Some("x\ny"));
 }
+
+#[test]
+fn replace_notes_for_writes_over_whatever_is_stored() {
+    let fixture = Fixture::new();
+    commented(&fixture);
+    set_notes_for(&fixture.paths, "hades", added(), None, "theirs").unwrap();
+    assert_eq!(
+        replace_notes_for(&fixture.paths, "hades", added(), "\nmine\n\n").unwrap(),
+        Guarded::Set(true)
+    );
+    assert_eq!(fixture.entry("hades").notes.as_deref(), Some("mine"));
+    assert_eq!(
+        replace_notes_for(&fixture.paths, "hades", added(), "mine").unwrap(),
+        Guarded::Set(false)
+    );
+    assert!(matches!(
+        replace_notes_for(&fixture.paths, "hades", added(), &"x".repeat(NOTES_MAX_CHARS + 1)),
+        Err(Error::NotesTooLong { length }) if length == NOTES_MAX_CHARS + 1
+    ));
+    let before = fixture.read();
+    let other = Some("2020-01-01T00:00:00Z".parse().unwrap());
+    assert_eq!(
+        replace_notes_for(&fixture.paths, "hades", other, "x").unwrap(),
+        Guarded::Gone
+    );
+    fs::remove_file(fixture.paths.environment_config("hades")).unwrap();
+    assert_eq!(
+        replace_notes_for(&fixture.paths, "hades", added(), "x").unwrap(),
+        Guarded::Gone
+    );
+    assert_eq!(fixture.read(), before);
+    assert_eq!(
+        replace_notes_for(&fixture.paths, "hades", added(), "").unwrap(),
+        Guarded::Gone
+    );
+}
+
+#[test]
+fn clear_stray_notes_needs_the_entry_and_not_the_config() {
+    let fixture = Fixture::new();
+    let text = format!(
+        "schema_version = 1\n[environments.gone]\nadded = {ADDED} # made\nnotes = \"x\"\nfuture = 1\n"
+    );
+    fixture.write(&text);
+    let other = Some("2020-01-01T00:00:00Z".parse().unwrap());
+    assert_eq!(
+        clear_stray_notes(&fixture.paths, "gone", other).unwrap(),
+        Guarded::Gone
+    );
+    assert_eq!(
+        clear_stray_notes(&fixture.paths, "never", None).unwrap(),
+        Guarded::Gone
+    );
+    assert_eq!(fixture.read(), text);
+    assert_eq!(
+        clear_stray_notes(&fixture.paths, "gone", added()).unwrap(),
+        Guarded::Set(true)
+    );
+    assert_eq!(
+        fixture.read(),
+        format!("schema_version = 1\n[environments.gone]\nadded = {ADDED} # made\nfuture = 1\n")
+    );
+    assert_eq!(
+        clear_stray_notes(&fixture.paths, "gone", added()).unwrap(),
+        Guarded::Set(false)
+    );
+}
+
+#[test]
+fn a_save_started_from_the_stored_form_is_not_a_conflict() {
+    let fixture = Fixture::new();
+    fixture.config("hades");
+    let typed = "\n  first\n\nlast\n\n\n";
+    assert_eq!(
+        set_notes_for(&fixture.paths, "hades", None, None, typed).unwrap(),
+        NotesSaved::Set(true)
+    );
+    let stored = clean_notes(typed);
+    assert_eq!(stored.as_deref(), Some("  first\n\nlast"));
+    assert_eq!(fixture.entry("hades").notes.as_deref(), stored.as_deref());
+    assert_eq!(
+        set_notes_for(&fixture.paths, "hades", None, stored.as_deref(), "next").unwrap(),
+        NotesSaved::Set(true)
+    );
+}
+
+#[test]
+fn the_edit_file_is_new_private_and_named_after_the_environment() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    let mode = |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let first = write_notes_edit_file(&fixture.paths, "hades", Some("a\nb")).unwrap();
+    let second = write_notes_edit_file(&fixture.paths, "hades", None).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(first.parent().unwrap(), fixture.paths.notes_edit_dir());
+    assert_eq!(fs::read_to_string(&first).unwrap(), "a\nb\n");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "");
+    assert_eq!(mode(&first), 0o600);
+    assert_eq!(mode(&fixture.paths.notes_edit_dir()), 0o700);
+    let name = first.file_name().unwrap().to_str().unwrap();
+    assert!(
+        name.starts_with("hades-") && name.ends_with(".txt"),
+        "{name}"
+    );
+    assert_eq!(name.len(), "hades-".len() + 8 + ".txt".len());
+
+    let long = "n".repeat(250);
+    let path = write_notes_edit_file(&fixture.paths, &long, Some("x")).unwrap();
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert_eq!(name.len(), 255);
+    assert!(name.starts_with(&"n".repeat(242)), "{name}");
+}
+
+#[test]
+fn clear_stray_notes_never_clears_a_real_environment() {
+    let fixture = Fixture::new();
+    let text =
+        format!("schema_version = 1\n[environments.hades]\nadded = {ADDED}\nnotes = \"mine\"\n");
+    fixture.write(&text);
+    fixture.config("hades");
+    assert_eq!(
+        clear_stray_notes(&fixture.paths, "hades", added()).unwrap(),
+        Guarded::Gone
+    );
+    assert_eq!(fixture.read(), text);
+    fs::remove_file(fixture.paths.environment_config("hades")).unwrap();
+    assert_eq!(
+        clear_stray_notes(&fixture.paths, "hades", added()).unwrap(),
+        Guarded::Set(true)
+    );
+    assert_eq!(fixture.entry("hades").notes, None);
+}
