@@ -1294,7 +1294,7 @@ fn the_flag_buttons_do_nothing_without_the_bar() {
 }
 
 #[test]
-fn the_bar_with_its_four_buttons_fits_the_narrowest_window() {
+fn the_bar_fits_the_narrowest_window_with_its_widest_labels() {
     let all = ["alpha", "bravo", "charlie"];
     // Unfavorite and Show are the widest labels.
     for (favorites, hidden) in [(&[][..], &[][..]), (&all[..], &all[..])] {
@@ -1373,6 +1373,55 @@ fn the_count_shortens_to_a_number_only_when_the_whole_bar_does_not_fit() {
         assert_eq!(app.bar_count_label(favorite, hide), "3 selected");
         app.window_size = iced::Size::new(full + 31.0, 500.0);
         assert_eq!(app.bar_count_label(favorite, hide), "3");
+    }
+}
+
+/// Whether the bar's controls are laid out at their own sizes, 8 px apart,
+/// inside the notes' 16 px margins, in a window `width` wide.
+fn bar_whole(app: &mut App, width: f32) -> bool {
+    app.window_size = iced::Size::new(width, 500.0);
+    let found = bar_bounds(app);
+    let order = [
+        TAGS_BUTTON_ID,
+        crate::bulk_progress::BUTTON_ID,
+        FAVORITE_BUTTON_ID,
+        HIDE_BUTTON_ID,
+        CLEAR_ID,
+    ];
+    let spaced = order.windows(2).all(|pair| {
+        let (left, right) = (found[pair[0]], found[pair[1]]);
+        (right.x - (left.x + left.width) - 8.0).abs() < 0.5
+    });
+    let clear = found[CLEAR_ID];
+    spaced && clear.x + clear.width + BAR_PADDING <= width - 16.0
+}
+
+#[test]
+fn the_bar_fits_the_minimum_window_with_three_and_four_digit_counts() {
+    let minimum = crate::app_window::live_min_size().width;
+    assert_eq!(minimum, 480.0);
+    let (_root, mut app) = flagged_library(&[], &[]);
+    for count in [100, 1000, 9999] {
+        app.marked = (3..count).map(|index| format!("game-{index:04}")).collect();
+        for name in ["alpha", "bravo", "charlie"] {
+            app.marked.insert(name.into());
+        }
+        let marked = app.marked.len();
+        assert_eq!(marked, count);
+        assert!(bar_whole(&mut app, minimum), "{marked} marked");
+        assert_eq!(app.bar_count_label("Favorite", "Hide"), marked.to_string());
+    }
+}
+
+#[test]
+fn the_count_switches_at_the_width_where_the_whole_label_fits() {
+    let (_root, mut app) = flagged_library(&[], &[]);
+    let full = bar_width("3 selected", "Favorite", "Hide");
+    let edge = (full + 32.0).ceil();
+    for (width, label) in [(edge, "3 selected"), (edge - 1.0, "3")] {
+        app.window_size = iced::Size::new(width, 500.0);
+        assert_eq!(app.bar_count_label("Favorite", "Hide"), label, "at {width}");
+        assert!(bar_whole(&mut app, width), "at {width}");
     }
 }
 

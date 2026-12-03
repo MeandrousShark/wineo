@@ -293,8 +293,8 @@ fn arrow(laid: &mut crate::layout_probe::Laid<'_, Message>, key: Named) -> (Vec<
     )
 }
 
-/// The page at the window's minimum width less the sidebar, where the bar
-/// gets 228 px after the header's padding.
+/// A page narrower than the window's minimum width less the sidebar,
+/// where the bar gets 228 px after the header's padding.
 const NARROW: iced::Size = iced::Size::new(260.0, 700.0);
 
 #[test]
