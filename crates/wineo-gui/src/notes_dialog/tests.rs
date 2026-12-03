@@ -1274,6 +1274,10 @@ fn a_save_that_fails_while_a_quit_waits_calls_the_quit_off() {
         assert_eq!(text_of(&app), "one mine", "{case}");
         assert!(draft(&app).problem.is_some(), "{case}");
         assert!(app.notes_unsaved(), "{case}");
+        // The wait's deadline went with it, so the next close asks again.
+        assert!(app.close_by.is_none(), "{case}");
+        let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+        assert!(app.close_notes && !app.exiting, "{case}");
     }
 }
 
@@ -1574,7 +1578,7 @@ fn a_quit_waiting_on_a_stuck_save_asks_once_its_deadline_passes() {
     // Escape and another close leave the question up.
     press_named(&mut app, Named::Escape, Modifiers::empty());
     let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
-    assert!(app.close_prompt && !app.exiting);
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
     // Force stop closes without the notes.
     let _ = app.update(Message::ForceCloseWork);
     assert!(app.exiting);
