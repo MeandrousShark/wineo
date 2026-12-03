@@ -430,6 +430,28 @@ fn a_batch_that_fails_puts_each_game_back_to_its_own_value() {
 }
 
 #[test]
+fn a_notice_names_three_counts_the_rest_and_gives_the_first_reason() {
+    let failed: Vec<(String, String)> = [
+        ("Hades", "disk full"),
+        ("Celeste", "permission denied"),
+        ("Tunic", "disk full"),
+        ("Inside", "read-only file system"),
+        ("Limbo", "no space"),
+    ]
+    .into_iter()
+    .map(|(title, reason)| (title.to_owned(), reason.to_owned()))
+    .collect();
+    assert_eq!(
+        failure_notice(&failed, 6),
+        "Couldn't change the progress of 5 of 6 (Hades, Celeste, Tunic, and 2 more): disk full"
+    );
+    assert_eq!(
+        failure_notice(&failed[1..2], 6),
+        "Couldn't change the progress of 1 of 6 (Celeste): permission denied"
+    );
+}
+
+#[test]
 fn a_one_game_batch_says_so_like_the_panel() {
     let (_root, mut app) = marked();
     app.clear_marks();

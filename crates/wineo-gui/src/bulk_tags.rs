@@ -235,19 +235,23 @@ fn failure_notice(verb: &str, failed: &[(String, String)], total: usize) -> Stri
     )
 }
 
-/// The first few failed games' titles, and a count of the rest.
+/// The first few failed games' titles, and a count of the rest. Each shape
+/// is its own whole string, so a translation can order it as it needs.
 pub(crate) fn failed_titles(failed: &[(String, String)]) -> String {
-    let mut titles: Vec<&str> = failed
-        .iter()
-        .take(NAMED_FAILURES)
-        .map(|(title, _)| title.as_str())
-        .collect();
-    let more = failed.len().saturating_sub(NAMED_FAILURES);
-    let more = format!("and {more} more");
-    if failed.len() > NAMED_FAILURES {
-        titles.push(&more);
+    let title = |index: usize| failed[index].0.as_str();
+    match failed.len() {
+        0 => String::new(),
+        1 => title(0).to_owned(),
+        2 => format!("{}, {}", title(0), title(1)),
+        3 => format!("{}, {}, {}", title(0), title(1), title(2)),
+        count => format!(
+            "{}, {}, {}, and {} more",
+            title(0),
+            title(1),
+            title(2),
+            count - NAMED_FAILURES
+        ),
     }
-    titles.join(", ")
 }
 
 impl App {
@@ -492,7 +496,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{Change, failure_notice};
+    use super::{Change, failed_titles, failure_notice};
     use crate::library_actions::Flag;
 
     fn failed(titles: &[&str]) -> Vec<(String, String)> {
@@ -515,6 +519,35 @@ mod tests {
         assert_eq!(
             failure_notice("untag", &failed(&["A", "B", "C", "D", "E"]), 6),
             "Couldn't untag 5 of 6 (A, B, C, and 2 more): A broke"
+        );
+    }
+
+    #[test]
+    fn each_count_of_failed_games_reads_as_a_whole() {
+        assert_eq!(failed_titles(&failed(&["A"])), "A");
+        assert_eq!(failed_titles(&failed(&["A", "B"])), "A, B");
+        assert_eq!(failed_titles(&failed(&["A", "B", "C"])), "A, B, C");
+        assert_eq!(
+            failed_titles(&failed(&["A", "B", "C", "D"])),
+            "A, B, C, and 1 more"
+        );
+        assert_eq!(
+            failed_titles(&failed(&["A", "B", "C", "D", "E", "F", "G"])),
+            "A, B, C, and 4 more"
+        );
+    }
+
+    #[test]
+    fn a_notice_gives_only_the_first_reason_when_they_differ() {
+        let failed = vec![
+            ("Hades".to_owned(), "disk full".to_owned()),
+            ("Celeste".to_owned(), "permission denied".to_owned()),
+            ("Tunic".to_owned(), "disk full".to_owned()),
+            ("Inside".to_owned(), "read-only file system".to_owned()),
+        ];
+        assert_eq!(
+            failure_notice("tag", &failed, 5),
+            "Couldn't tag 4 of 5 (Hades, Celeste, Tunic, and 1 more): disk full"
         );
     }
 
