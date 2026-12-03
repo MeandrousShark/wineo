@@ -746,6 +746,18 @@ fn the_panels_menu_and_the_bars_exclude_each_other() {
 }
 
 #[test]
+fn a_pick_with_the_menu_closed_changes_nothing() {
+    let (_root, mut app) = marked();
+    let _ = open(&mut app);
+    let _ = key(&mut app, Named::Escape, Modifiers::empty());
+    assert_eq!(app.marked.len(), 3);
+    let task = app.update(Message::BulkProgress(Event::Pick(Some(Progress::Beaten))));
+    assert!(run_counting(task, false, 0, is_saved).messages.is_empty());
+    assert_eq!(shown(&app, "charlie"), None);
+    assert!(!app.progress_writes.pending());
+}
+
+#[test]
 fn the_menu_closes_with_the_marks() {
     let (_root, mut app) = marked();
     let _ = open(&mut app);
@@ -806,6 +818,10 @@ fn every_dialog_blocks_the_menu_and_its_picks() {
         let _ = open(&mut app);
         dialog(&mut app);
         assert!(!app.bulk_progress_menu_shown(), "{name}: still shown");
+        // Nor would one whatever closed it missed.
+        app.bulk_progress_menu = true;
+        assert!(!app.bulk_progress_menu_shown(), "{name}: shown over it");
+        app.bulk_progress_menu = false;
         let task = app.update(Message::BulkProgress(Event::Pick(Some(Progress::Beaten))));
         assert!(
             run_counting(task, false, 0, is_saved).messages.is_empty(),
