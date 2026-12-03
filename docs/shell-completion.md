@@ -41,6 +41,18 @@ wineo tag rm co-op <Tab>
 wineo tag remove -- -beta <Tab>
 ```
 
+`progress set` offers the six values first (`playing`, `on-hold`,
+`plan-to-play`, `beaten`, `completed`, `abandoned`), then environment names.
+`progress clear` offers only environments that have a value, and
+`notes clear` only those that have notes. `list --progress` offers the six
+values and `none`:
+
+```sh
+wineo progress set <Tab>
+wineo notes clear <Tab>
+wineo list --progress <Tab>
+```
+
 For `start`, `run`, and `restart`, `--target` offers targets from the selected
 environment only:
 

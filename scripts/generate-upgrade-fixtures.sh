@@ -402,6 +402,12 @@ sleep 1
     # ----- snapshot
     w snapshot create plain first
 
+    # ----- progress and notes (plan 0076), in library.toml
+    if ge "$tag" v1.12.0; then
+        w progress set playing plain
+        w notes set plain 'Stuck on the third boss.'
+    fi
+
     # ----- a short run, for playtime (needs a release with stats)
     if ge "$tag" v0.14.0; then
         w start lazy
