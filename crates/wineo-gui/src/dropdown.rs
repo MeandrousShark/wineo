@@ -24,6 +24,7 @@ pub(crate) fn dropdown<'a, Message: Clone + 'a>(
         on_dismiss,
         keys: None,
         escape_passes: false,
+        popup_min_width: 0.0,
     }
 }
 
@@ -33,6 +34,7 @@ pub(crate) struct Dropdown<'a, Message> {
     on_dismiss: Message,
     keys: Option<Keys<Message>>,
     escape_passes: bool,
+    popup_min_width: f32,
 }
 
 /// What the open popup's keys publish, whatever has focus inside it.
@@ -59,6 +61,23 @@ impl<Message> Dropdown<'_, Message> {
         self.escape_passes = true;
         self
     }
+
+    /// The popup is at least this wide, for a control narrower than its
+    /// longest choice. A wider popup lines up with the control's right edge.
+    pub(crate) fn popup_min_width(mut self, width: f32) -> Self {
+        self.popup_min_width = width;
+        self
+    }
+}
+
+/// Where the popup starts and how wide it is: the control's width or
+/// `min_width`, ending at the control's right edge, and kept in the window.
+fn popup_span(anchor: Rectangle, min_width: f32, window_width: f32) -> (f32, f32) {
+    let width = anchor.width.max(min_width);
+    let x = (anchor.x + anchor.width - width)
+        .min(window_width - width - MARGIN)
+        .max(MARGIN.min(anchor.x));
+    (x, width)
 }
 
 impl<'a, Message: Clone + 'a> From<Dropdown<'a, Message>> for Element<'a, Message> {
@@ -189,6 +208,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Dropdown<'
             on_dismiss: self.on_dismiss.clone(),
             keys: self.keys.clone(),
             escape_passes: self.escape_passes,
+            min_width: self.popup_min_width,
         })))
     }
 }
@@ -201,18 +221,19 @@ struct Popup<'a, 'b, Message> {
     on_dismiss: Message,
     keys: Option<Keys<Message>>,
     escape_passes: bool,
+    min_width: f32,
 }
 
 impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
     for Popup<'_, '_, Message>
 {
-    /// As wide as the control, under it, or over it when there's more room
-    /// above.
+    /// As wide as the control unless `min_width` is more, under it, or over
+    /// it when there's more room above.
     fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
         let below = bounds.height - (self.anchor.y + self.anchor.height + GAP) - MARGIN;
         let above = self.anchor.y - GAP - MARGIN;
         let room = below.max(above).max(0.0);
-        let width = self.anchor.width;
+        let (x, width) = popup_span(self.anchor, self.min_width, bounds.width);
         let node = self.popup.as_widget_mut().layout(
             self.tree,
             renderer,
@@ -224,11 +245,6 @@ impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
         } else {
             self.anchor.y - GAP - height
         };
-        let x = self
-            .anchor
-            .x
-            .min(bounds.width - width - MARGIN)
-            .max(MARGIN.min(self.anchor.x));
         node.move_to(Point::new(x, y))
     }
 
