@@ -2956,3 +2956,114 @@ fn a_long_name_is_cut_so_the_notes_file_name_still_fits() {
         "{warnings:?}"
     );
 }
+
+/// Removes `game` with `saved`, then leaves `stray` in its library entry as
+/// if a new environment of the name had lost its config outside wineo.
+/// Returns the trash id and the restore's warnings.
+fn restore_over_a_stray(
+    f: &Fixture,
+    saved: &crate::library::Entry,
+    stray: &crate::library::Entry,
+) -> (String, Vec<String>) {
+    f.config("game", "kind = 'native'\n");
+    crate::library::put(&f.paths, "game", Some(saved)).unwrap();
+    let entry = remove(&f.paths, "game", false).unwrap();
+    crate::library::put(&f.paths, "game", Some(stray)).unwrap();
+    let warnings = restore(&f.paths, &entry.id).unwrap();
+    (entry.id, warnings)
+}
+
+fn stray_with_notes(notes: Option<&str>) -> crate::library::Entry {
+    crate::library::Entry {
+        progress: Some(crate::library::Progress::Beaten),
+        notes: notes.map(std::sync::Arc::from),
+        ..crate::library::Entry::default()
+    }
+}
+
+#[test]
+fn a_restore_over_a_stray_with_other_notes_saves_them_and_names_the_file() {
+    let f = Fixture::new();
+    let saved = tracked_entry();
+    let (_, warnings) = restore_over_a_stray(&f, &saved, &stray_with_notes(Some("stray\nnotes")));
+    // The restored entry's own progress and notes win.
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+    let files: Vec<_> = fs::read_dir(f.paths.restore_notes_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(fs::read_to_string(&files[0]).unwrap(), "stray\nnotes\n");
+    assert_eq!(fs::metadata(&files[0]).unwrap().mode() & 0o777, 0o600);
+    let name = files[0].file_name().unwrap().to_str().unwrap();
+    assert!(
+        name.starts_with("game-")
+            && name.ends_with("Z.txt")
+            && name.len() == "game-".len() + 16 + 4,
+        "{name}"
+    );
+    assert_eq!(
+        warnings,
+        [format!(
+            "The name game had notes from an environment that's gone. They're saved in {}.",
+            files[0].display()
+        )]
+    );
+}
+
+#[test]
+fn a_restore_over_a_stray_with_notes_and_none_to_restore_saves_the_strays() {
+    let f = Fixture::new();
+    let saved = library_entry();
+    let (_, warnings) = restore_over_a_stray(&f, &saved, &stray_with_notes(Some("stray")));
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(
+        fs::read_dir(f.paths.restore_notes_dir()).unwrap().count(),
+        1
+    );
+}
+
+#[test]
+fn a_restore_over_a_stray_with_the_same_notes_says_nothing() {
+    let f = Fixture::new();
+    let saved = tracked_entry();
+    let stray = stray_with_notes(saved.notes.as_deref());
+    let (_, warnings) = restore_over_a_stray(&f, &saved, &stray);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(!f.paths.restore_notes_dir().exists());
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+}
+
+#[test]
+fn a_restore_over_a_stray_without_notes_says_nothing() {
+    let f = Fixture::new();
+    let saved = tracked_entry();
+    let (_, warnings) = restore_over_a_stray(&f, &saved, &stray_with_notes(None));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(!f.paths.restore_notes_dir().exists());
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+}
+
+#[test]
+fn a_restore_that_cant_save_the_strays_notes_carries_them_in_the_warning() {
+    let f = Fixture::new();
+    // A file where the folder would go, so it can't be made.
+    let dir = f.paths.restore_notes_dir();
+    fs::create_dir_all(dir.parent().unwrap()).unwrap();
+    fs::write(&dir, "").unwrap();
+    let saved = tracked_entry();
+    let (_, warnings) = restore_over_a_stray(&f, &saved, &stray_with_notes(Some("stray")));
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with(
+            "The name game had notes from an environment that's gone. They couldn't be saved to a file: failed to create "
+        ),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings[0].ends_with(". Here they are:\nstray"),
+        "{warnings:?}"
+    );
+}
