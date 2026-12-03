@@ -976,6 +976,9 @@ fn repair_keeps_a_valid_group_and_drops_an_invalid_one() {
         "\"state\"",
         "\"none\"",
         "\"recent\"",
+        "\"progress\"",
+        // Plan 0076: any text, so a later release's grouping survives.
+        "\"genre\"",
     ] {
         let fixture = Fixture::new();
         fixture.write(&format!(
@@ -992,7 +995,7 @@ fn repair_keeps_a_valid_group_and_drops_an_invalid_one() {
         crate::library::GroupBy::Tag
     );
 
-    for bad in ["\"genre\"", "true", "3"] {
+    for bad in ["true", "3"] {
         let fixture = Fixture::new();
         fixture.write(&format!(
             "[view]\ngroup = {bad}\ndescending = true\nthis is broken\n"
@@ -1420,6 +1423,7 @@ future = 1
 favorites_first = true
 platforms = ["windows"]
 not_tags = ["vr"]
+group = "genre"
 layout = "list"
 future = 1
 "#
@@ -2237,4 +2241,48 @@ sort = "added"
         [Some(crate::library::Progress::Playing)].into()
     );
     assert_eq!(backlog.not_progress, [None].into());
+}
+
+#[test]
+fn repair_keeps_a_group_string_a_newer_release_may_have_written() {
+    // Plan 0076: like layout, any text survives, so a release that knows
+    // more groupings keeps its own choice through this one's repair; it
+    // reads as no grouping here. Non-text still goes.
+    for value in ["\"progress\"", "\"genre\""] {
+        let fixture = Fixture::new();
+        fixture.write(&format!(
+            "[view]\ngroup = {value}\ndescending = true\nthis is broken\n"
+        ));
+        let report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+        assert_eq!(report.view, ViewRecovery::Recovered, "{value}");
+        assert!(
+            fixture.read().contains(&format!("group = {value}")),
+            "{value}: {}",
+            fixture.read()
+        );
+        let fixture = Fixture::new();
+        fixture.write(&format!("[presets.P]\ngroup = {value}\nthis is broken\n"));
+        let report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+        assert_eq!(report.presets, ViewRecovery::Recovered, "{value}");
+        assert!(
+            fixture.read().contains(&format!("group = {value}")),
+            "{value}: {}",
+            fixture.read()
+        );
+    }
+    for bad in ["true", "3"] {
+        let fixture = Fixture::new();
+        fixture.write(&format!("[presets.P]\ngroup = {bad}\nthis is broken\n"));
+        repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+        assert!(!fixture.read().contains("group"), "{bad}");
+    }
+    let fixture = Fixture::new();
+    fixture.write("[view]\ngroup = \"genre\"\n[presets.P]\ngroup = \"progress\"\nthis is broken\n");
+    repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+    let library = load(&fixture.paths);
+    assert_eq!(library.view.group, crate::library::GroupBy::None);
+    assert_eq!(
+        library.preset("P").unwrap().group,
+        crate::library::GroupBy::Progress
+    );
 }

@@ -14,7 +14,7 @@ use super::check::{is_id, is_newer, is_offset_datetime};
 use super::columns::{ListColumn, read_width};
 use super::preset::readable_name;
 use super::record::{Recorded, valid_app_id};
-use super::{GroupBy, RandomPool, SCHEMA_VERSION, SortKey, read_zoom};
+use super::{RandomPool, SCHEMA_VERSION, SortKey, read_zoom};
 use crate::error::{Error, IoContext, Result};
 use crate::operation::Locks;
 use crate::paths::Paths;
@@ -1241,9 +1241,9 @@ fn valid_preset_field(key: &str, item: &Item) -> bool {
     match key {
         "sort" => item.as_str().and_then(SortKey::from_str).is_some(),
         "descending" | "favorites_first" | "show_hidden" => item.as_bool().is_some(),
-        "group" => item.as_str().and_then(GroupBy::parse).is_some(),
-        // Any text, so a layout newer than this release survives its repair.
-        "layout" => item.as_str().is_some(),
+        // Any text, so a layout or grouping newer than this release survives
+        // its repair.
+        "group" | "layout" => item.as_str().is_some(),
         "stores" | "platforms" | "tags" | "not_stores" | "not_platforms" | "not_tags"
         | "progress" | "not_progress" => item
             .as_array()
@@ -1263,8 +1263,9 @@ fn valid_view_field(key: &str, item: &Item) -> bool {
         "descending" | "favorites_first" | "poster_only" => item.as_bool().is_some(),
         "zoom" => read_zoom(item).is_some(),
         "random" => item.as_str().and_then(RandomPool::parse).is_some(),
-        "layout" => item.as_str().is_some(),
-        "group" => item.as_str().and_then(GroupBy::parse).is_some(),
+        // Any text, so a layout or grouping newer than this release survives
+        // its repair.
+        "layout" | "group" => item.as_str().is_some(),
         "coverflow_fullscreen" | "advanced_settings" => item.as_bool().is_some(),
         _ => true,
     }
