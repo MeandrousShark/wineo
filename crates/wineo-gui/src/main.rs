@@ -465,8 +465,8 @@ pub(crate) struct App {
     /// A quit waits on the notes save in flight, and goes on only if the
     /// text is stored.
     quit_after_notes: bool,
-    /// A number key or Esc whose press reached an open flow, so its repeats
-    /// are dropped even after the flow closes.
+    /// A key whose press reached an open flow, the notes dialog, or a
+    /// Library menu, so its repeats are dropped even after that closes.
     flow_held_key: Option<keyboard::Key>,
     /// A close waiting only on sort writes, which shows no prompt.
     close_quietly: bool,

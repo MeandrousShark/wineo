@@ -781,6 +781,153 @@ fn the_menu_closes_with_the_marks() {
     assert!(run_counting(task, false, 0, is_saved).messages.is_empty());
 }
 
+// Held keys.
+
+/// Delivers `message` the way the window does, through the focus query the
+/// Library's keys wait on, and anything those start in turn.
+fn settle(app: &mut App, message: Message) {
+    let task = app.update(message);
+    for message in answers(app, task) {
+        settle(app, message);
+    }
+}
+
+fn held(named: Named) -> Message {
+    Message::KeyRepeat(
+        Key::Named(named),
+        Modifiers::empty(),
+        iced::event::Status::Ignored,
+    )
+}
+
+fn pressed(named: Named, status: iced::event::Status) -> Message {
+    Message::Key(Key::Named(named), Modifiers::empty(), status)
+}
+
+#[test]
+fn a_held_escape_that_closed_the_menu_keeps_the_marks() {
+    let (_root, mut app) = marked();
+    let _ = open(&mut app);
+    settle(
+        &mut app,
+        pressed(Named::Escape, iced::event::Status::Ignored),
+    );
+    assert!(!app.bulk_progress_menu);
+    for _ in 0..3 {
+        settle(&mut app, held(Named::Escape));
+    }
+    assert_eq!(app.marked.len(), 3);
+    // A fresh press still clears them.
+    settle(
+        &mut app,
+        pressed(Named::Escape, iced::event::Status::Ignored),
+    );
+    assert!(app.marked.is_empty());
+}
+
+/// delta selected with its panel closed, so Enter in the Library would
+/// open it, and the three marked again.
+fn selected_and_marked() -> (tempfile::TempDir, App) {
+    let (root, mut app) = marked();
+    let _ = app.update(Message::Select("delta".into()));
+    let _ = app.update(Message::ClosePanel);
+    app.panel_motion.snap(false);
+    for name in ["alpha", "bravo", "charlie"] {
+        app.toggle_mark(name);
+    }
+    assert!(!app.panel_open);
+    assert_eq!(app.selected.as_deref(), Some("delta"));
+    (root, app)
+}
+
+#[test]
+fn a_held_enter_that_picked_a_row_opens_nothing() {
+    let (_root, mut app) = selected_and_marked();
+    // The check that the fixture's Enter would open the panel.
+    let (_root2, mut control) = selected_and_marked();
+    settle(
+        &mut control,
+        pressed(Named::Enter, iced::event::Status::Ignored),
+    );
+    assert!(control.panel_open);
+
+    let _ = open(&mut app);
+    // The row takes the press and sends its pick.
+    settle(
+        &mut app,
+        pressed(Named::Enter, iced::event::Status::Captured),
+    );
+    let task = app.update(Message::BulkProgress(Event::Pick(Some(Progress::Beaten))));
+    finish(&mut app, task, 1);
+    for _ in 0..3 {
+        settle(&mut app, held(Named::Enter));
+    }
+    assert!(!app.panel_open);
+    assert!(app.operation.is_none());
+    assert_eq!(app.marked.len(), 3);
+}
+
+#[test]
+fn a_held_escape_that_closed_the_sort_menu_keeps_the_marks() {
+    let (_root, mut app) = marked();
+    let task = app.update(Message::Sort(crate::sort_control::Event::ToggleMenu));
+    for message in answers(&app, task) {
+        let _ = app.update(message);
+    }
+    assert!(app.sort_menu_shown());
+    settle(
+        &mut app,
+        pressed(Named::Escape, iced::event::Status::Ignored),
+    );
+    assert!(!app.sort_menu);
+    for _ in 0..3 {
+        settle(&mut app, held(Named::Escape));
+    }
+    assert_eq!(app.marked.len(), 3);
+}
+
+#[test]
+fn a_held_enter_from_the_filters_popup_opens_nothing_once_it_closes() {
+    let (_root, mut app) = selected_and_marked();
+    let task = app.update(Message::Filter(crate::filter_control::Event::ToggleMenu));
+    for message in answers(&app, task) {
+        let _ = app.update(message);
+    }
+    assert!(app.filter_menu_shown());
+    settle(
+        &mut app,
+        pressed(Named::Enter, iced::event::Status::Captured),
+    );
+    app.close_library_menus();
+    for _ in 0..3 {
+        settle(&mut app, held(Named::Enter));
+    }
+    assert!(!app.panel_open);
+}
+
+#[test]
+fn another_key_ends_the_hold() {
+    let (_root, mut app) = marked();
+    let _ = open(&mut app);
+    settle(
+        &mut app,
+        pressed(Named::Escape, iced::event::Status::Ignored),
+    );
+    settle(
+        &mut app,
+        Message::Key(
+            Key::Character("x".into()),
+            Modifiers::empty(),
+            iced::event::Status::Ignored,
+        ),
+    );
+    settle(&mut app, held(Named::Escape));
+    assert!(
+        app.marked.is_empty(),
+        "an Escape repeat after another press acts"
+    );
+}
+
 // Dialogs.
 
 type Dialog = (&'static str, fn(&mut App));
