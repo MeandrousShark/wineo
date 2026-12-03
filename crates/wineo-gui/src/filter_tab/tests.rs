@@ -1013,7 +1013,7 @@ fn progress_chips_read_their_label_or_not_and_sit_between_platforms_and_tags() {
             "On hold",
             "Not on hold",
             "Plan to play",
-            "Not plan to play",
+            "Not planned",
             "Beaten",
             "Not beaten",
             "Completed",

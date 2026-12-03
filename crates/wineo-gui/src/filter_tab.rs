@@ -149,7 +149,7 @@ fn not_progress_text(progress: Option<Progress>) -> &'static str {
         None => "Has progress",
         Some(Progress::Playing) => "Not playing",
         Some(Progress::OnHold) => "Not on hold",
-        Some(Progress::PlanToPlay) => "Not plan to play",
+        Some(Progress::PlanToPlay) => "Not planned",
         Some(Progress::Beaten) => "Not beaten",
         Some(Progress::Completed) => "Not completed",
         Some(Progress::Abandoned) => "Not abandoned",
