@@ -691,3 +691,23 @@ fn the_edit_file_is_new_private_and_named_after_the_environment() {
     assert_eq!(name.len(), 255);
     assert!(name.starts_with(&"n".repeat(242)), "{name}");
 }
+
+#[test]
+fn clear_stray_notes_never_clears_a_real_environment() {
+    let fixture = Fixture::new();
+    let text =
+        format!("schema_version = 1\n[environments.hades]\nadded = {ADDED}\nnotes = \"mine\"\n");
+    fixture.write(&text);
+    fixture.config("hades");
+    assert_eq!(
+        clear_stray_notes(&fixture.paths, "hades", added()).unwrap(),
+        Guarded::Gone
+    );
+    assert_eq!(fixture.read(), text);
+    fs::remove_file(fixture.paths.environment_config("hades")).unwrap();
+    assert_eq!(
+        clear_stray_notes(&fixture.paths, "hades", added()).unwrap(),
+        Guarded::Set(true)
+    );
+    assert_eq!(fixture.entry("hades").notes, None);
+}

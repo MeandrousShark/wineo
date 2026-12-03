@@ -181,7 +181,8 @@ pub fn replace_notes_for(
 
 /// Removes the notes of a library entry whose environment is gone, which
 /// the guarded setters can't, since they need the config. Gone when there's
-/// no entry under `name`, or its `added` is no longer `added`.
+/// no entry under `name`, its `added` is no longer `added`, or the config is
+/// there, so a real environment's notes are never cleared this way.
 pub fn clear_stray_notes(paths: &Paths, name: &str, added: Option<Timestamp>) -> Result<Guarded> {
     Ok(guarded(save(paths, name, Guard::Stray(added), None, None)?))
 }
@@ -190,7 +191,7 @@ pub fn clear_stray_notes(paths: &Paths, name: &str, added: Option<Timestamp>) ->
 enum Guard {
     /// The entry still has `added`, and the config is there.
     Environment(Option<Timestamp>),
-    /// The entry is there and still has `added`; the config may be gone.
+    /// The entry is there and still has `added`, and the config is gone.
     Stray(Option<Timestamp>),
 }
 
@@ -218,8 +219,11 @@ fn save(
     let changed = edit(paths, |document| {
         let holds = match guard {
             Guard::Environment(added) => guard_matches(paths, document, name, added),
-            Guard::Stray(added) => entry_item(document, name)
-                .is_some_and(|item| super::read_entry(item).added == added),
+            Guard::Stray(added) => {
+                !paths.environment_config(name).exists()
+                    && entry_item(document, name)
+                        .is_some_and(|item| super::read_entry(item).added == added)
+            }
         };
         if !holds {
             answer = Some(NotesSaved::Gone);

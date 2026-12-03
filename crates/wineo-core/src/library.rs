@@ -44,7 +44,7 @@ pub use preset::{
     PRESET_NAME_MAX_CHARS, Preset, create_preset, normalize_preset_name, preset_name_problem,
     preset_name_taken, remove_preset, rename_preset, set_preset,
 };
-pub use progress::{Progress, set_progress_for};
+pub use progress::{Progress, names_with_progress, set_progress_for};
 pub use record::{
     Claim, RecordChanges, Recorded, SteamRecord, apply_changes, claim_game, dismiss_game,
     dismiss_games, finish_import, mark_baselined, record_games, release_claim, set_auto_import,

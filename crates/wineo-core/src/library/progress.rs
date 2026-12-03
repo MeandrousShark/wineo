@@ -113,6 +113,28 @@ pub fn set_progress_for(
     })
 }
 
+/// The names whose entry has a `progress` key, known value or not, which is
+/// what `progress clear` removes. None when the file can't be read.
+pub fn names_with_progress(paths: &Paths) -> Vec<String> {
+    let Ok(Some(document)) = super::read_document(&paths.library_file()) else {
+        return Vec::new();
+    };
+    document
+        .get("environments")
+        .and_then(Item::as_table_like)
+        .map(|table| {
+            table
+                .iter()
+                .filter(|(_, item)| {
+                    item.as_table_like()
+                        .is_some_and(|entry| entry.contains_key("progress"))
+                })
+                .map(|(name, _)| name.to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn set(document: &mut DocumentMut, name: &str, progress: Option<Progress>) -> bool {
     let current = document
         .get("environments")
