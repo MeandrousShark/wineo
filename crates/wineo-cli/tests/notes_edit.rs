@@ -86,11 +86,6 @@ impl<'a> Run<'a> {
         self
     }
 
-    fn arg(mut self, arg: &'a str) -> Self {
-        self.args.push(arg);
-        self
-    }
-
     fn before(mut self, args: &[&'a str]) -> Self {
         let mut all = args.to_vec();
         all.append(&mut self.args);
@@ -167,14 +162,24 @@ fn an_editor_that_changes_the_text_saves_it() {
     fs::remove_file(was).unwrap();
     assert_eq!(left(&f), Vec::<PathBuf>::new());
 
-    // With --json, what's stored.
+    // What's stored, never the editor's blank lines.
     let editor = self::editor(&f, "replace", "printf '\\n\\nthird\\n\\n' > \"$1\"");
-    let (status, seen) = Run::new(&f, "hades").editor(&editor).arg("--json").finish();
+    let (status, seen) = Run::new(&f, "hades").editor(&editor).finish();
     assert!(status.success(), "{seen}");
-    assert!(
-        seen.contains(r#"{"name":"hades","notes":"third","changed":true}"#),
-        "{seen}"
-    );
+    assert!(seen.contains("Saved notes for hades"), "{seen}");
+    assert_eq!(notes(&f, "hades"), "third");
+}
+
+#[test]
+fn edit_has_no_json_flag() {
+    let f = Fixture::new();
+    write(&f, "hades");
+    // Refused by the parser, ahead of the terminal check, so no pty is needed.
+    let out = f.run(&["notes", "edit", "hades", "--json"]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("unexpected argument '--json'"), "{err}");
+    assert_eq!(left(&f), Vec::<PathBuf>::new());
 }
 
 #[test]
@@ -204,12 +209,9 @@ fn quitting_without_changes_leaves_nothing_behind() {
         "elsewhere",
         "\"$TEST_WINEO\" notes set hades theirs > /dev/null 2>&1 || exit 7",
     );
-    let (status, seen) = Run::new(&f, "hades").editor(&editor).arg("--json").finish();
+    let (status, seen) = Run::new(&f, "hades").editor(&editor).finish();
     assert!(status.success(), "{seen}");
-    assert!(
-        seen.contains(r#"{"name":"hades","notes":"theirs","changed":false}"#),
-        "{seen}"
-    );
+    assert!(seen.contains("The notes for hades are unchanged"), "{seen}");
     assert_eq!(left(&f), Vec::<PathBuf>::new());
     assert_eq!(notes(&f, "hades"), "theirs");
 }
@@ -589,13 +591,12 @@ fn an_unreadable_library_after_an_unchanged_edit_keeps_the_file() {
         "breaks-library",
         &format!("printf 'nope = \\n' >> '{}'", library_file.display()),
     );
-    let (status, seen) = Run::new(&f, "hades").editor(&editor).arg("--json").finish();
+    let (status, seen) = Run::new(&f, "hades").editor(&editor).finish();
     assert_failed(status, &seen);
     assert!(
         seen.contains("error: library.toml can't be read (line "),
         "{seen}"
     );
-    assert!(!seen.contains("{\""), "{seen}");
     let file = kept(&seen);
     assert_eq!(fs::read_to_string(file).unwrap(), "old\n");
 }
@@ -620,14 +621,12 @@ fn text_that_isnt_utf8_keeps_the_file() {
     write(&f, "hades");
     f.run(&["notes", "set", "hades", "old"]);
     let editor = editor(&f, "latin1", "printf 'caf\\351\\n' > \"$1\"");
-    let (status, seen) = Run::new(&f, "hades").editor(&editor).arg("--json").finish();
+    let (status, seen) = Run::new(&f, "hades").editor(&editor).finish();
     assert_failed(status, &seen);
     assert!(
         seen.contains("error: the notes aren't UTF-8 text"),
         "{seen}"
     );
-    // A failure prints no JSON.
-    assert!(!seen.contains("{\""), "{seen}");
     assert_eq!(fs::read(kept(&seen)).unwrap(), b"caf\xe9\n");
     assert_eq!(notes(&f, "hades"), "old");
 }
