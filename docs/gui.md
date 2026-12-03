@@ -327,9 +327,10 @@ removing it. Sorting, rescans, and tag changes keep the rest. Marks last
 until you close wineo and are never saved.
 
 While games are marked, a bar at the bottom of the Library says how many,
-like **3 selected**, with **Tags**, **Favorite**, **Hide**, and an x that
-clears the marks. The grid leaves room under its last row so the bar never
-covers a card.
+like **3 selected**, with **Tags**, **Progress**, **Favorite**, **Hide**,
+and an x that clears the marks. The grid leaves room under its last row so
+the bar never covers a card. When the window is too narrow for the whole
+bar, the count shows as the number alone.
 
 **Favorite** stars every marked game. Once they all are, it reads
 **Unfavorite** and takes the star off all of them. **Hide** and **Show** work
@@ -345,10 +346,17 @@ the list and press Enter to add it; a name wineo can't use says why under
 the field. A tag you just took off every marked game stays listed until the
 list closes, so you can put it back.
 
+**Progress** opens the same seven values as the panel's Progress row, No
+progress first. The one every marked game already has is highlighted; when
+they differ, none is. Pick a value and every marked game gets it, and the
+menu closes. If the Library
+is filtered or grouped by progress, the games move or leave right away, and
+a game that leaves the view loses its mark.
+
 Each change saves right away, like a single favorite. If some can't be
 saved, those go back to what they had and a notice names them,
 like `Couldn't tag 2 of 3 (Hades, Celeste): ...`, `Couldn't untag ...`, or
-`Couldn't favorite ...`.
+`Couldn't favorite ...`, or `Couldn't change the progress of ...`.
 
 ### List view
 
@@ -1575,6 +1583,19 @@ In the panel's Progress menu:
 | Arrow keys, Tab, Shift+Tab | Move between values |
 | Enter, Space | Pick the value and save it |
 | Esc | Close the menu, leaving the panel open |
+
+In the action bar's Progress menu:
+
+| Key | Does |
+|---|---|
+| Enter, Space (on the Progress button) | Open the menu |
+| Arrow keys, Tab, Shift+Tab | Move between values |
+| Enter, Space | Give every marked game the value |
+| Esc | Close the menu, keeping the marks |
+
+A key held down after it picks from or closes a Library menu does nothing
+more until you let go, so a held Enter can't start a game and a held Esc
+can't clear the marks.
 
 In the notes dialog:
 
