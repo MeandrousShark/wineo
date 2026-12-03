@@ -20,8 +20,8 @@ const SCROLL_ID: &str = "panel-progress-scroll";
 /// The button is only as wide as its value, so the menu gets room for the
 /// longest label, "Plan to play".
 const MENU_WIDTH: f32 = 160.0;
-/// One pixel above and below keeps the row as tall as the panel's text rows.
-const BUTTON_PADDING: [u16; 2] = [1, 10];
+/// Less than a pick list's, so the row stays close to the panel's text rows.
+const BUTTON_PADDING: [u16; 2] = [4, 10];
 
 /// What the row and the menu call a value.
 pub(crate) fn label(progress: Option<Progress>) -> &'static str {
