@@ -98,15 +98,13 @@ impl App {
         if self.close_by.is_some() {
             // Asked again while waiting on library writes.
             self.exit_now()
-        } else if self.quit_after_notes {
-            // Asked again while the notes save runs: it still decides.
-            Task::none()
         } else if self.notes_unsaved() {
             // Asked before running work, which its Discard comes back to.
             self.close_notes_prompt()
         } else if self.notes_saving() {
             // Waits on the save without starting to leave, so a save that
-            // fails can call the quit off and keep the text.
+            // fails can call the quit off and keep the text. Asked again
+            // meanwhile, it lands here again and keeps waiting.
             self.quit_after_notes = true;
             self.close_prompt = true;
             self.close_quietly = true;
