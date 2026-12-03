@@ -1846,7 +1846,15 @@ impl App {
             Message::Window(_, window::Event::CloseRequested) => self.close_requested(),
             Message::CloseWaitOver(generation) => {
                 if self.close_wake.fired(generation) && self.close_by.is_some() {
-                    self.exit_now()
+                    if self.quit_after_notes {
+                        // Never leaves on its own with notes unstored: the
+                        // prompt says what's still running and offers Force.
+                        self.close_by = None;
+                        self.close_quietly = false;
+                        self.show_window()
+                    } else {
+                        self.exit_now()
+                    }
                 } else {
                     Task::none()
                 }
@@ -1908,6 +1916,7 @@ impl App {
                 if key == keyboard::Key::Named(keyboard::key::Named::Escape)
                     && !self.closing
                     && !self.close_quietly
+                    && !self.quit_after_notes
                 {
                     self.close_prompt = false;
                     self.notes_refocus()

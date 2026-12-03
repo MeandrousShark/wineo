@@ -95,7 +95,11 @@ impl App {
     }
 
     fn close_decision(&mut self) -> Task<Message> {
-        if self.close_by.is_some() {
+        if self.quit_after_notes {
+            // Asked again while the notes save runs: the save, or the
+            // deadline's prompt, still decides.
+            Task::none()
+        } else if self.close_by.is_some() {
             // Asked again while waiting on library writes.
             self.exit_now()
         } else if self.notes_unsaved() {
@@ -103,11 +107,12 @@ impl App {
             self.close_notes_prompt()
         } else if self.notes_saving() {
             // Waits on the save without starting to leave, so a save that
-            // fails can call the quit off and keep the text. Asked again
-            // meanwhile, it lands here again and keeps waiting.
+            // fails can call the quit off and keep the text. The quiet
+            // close's deadline bounds the wait.
             self.quit_after_notes = true;
             self.close_prompt = true;
             self.close_quietly = true;
+            self.close_by = Some(std::time::Instant::now() + SORT_SAVE_WAIT);
             Task::none()
         } else if self.foreground_busy() {
             self.close_prompt = true;
@@ -227,9 +232,11 @@ impl App {
         if self.view_writes.pending()
             || self.flag_writes.pending()
             || self.progress_writes.pending()
-            || self.notes_saving()
         {
             work.push("a library write".to_owned());
+        }
+        if self.notes_saving() {
+            work.push("saving notes".to_owned());
         }
         if self.tag_writes.pending() {
             work.push("a tag write".to_owned());
@@ -287,6 +294,7 @@ impl App {
     /// Keep working.
     pub(crate) fn notes_refocus(&self) -> Task<Message> {
         match &self.notes {
+            // Kept though no path leaves the question showing under the prompt.
             Some(draft) if draft.asking => {
                 iced::widget::operation::focus(iced::widget::Id::new(crate::notes_dialog::KEEP_ID))
             }
@@ -301,6 +309,7 @@ impl App {
         let force = matches!(event, Message::ForceCloseWork);
         // Notes that changed since the prompt showed, like a save that
         // failed meanwhile, are asked about before anything is canceled.
+        // Kept though no path reaches it today: a dropped draft can't come back.
         if !force && !self.closing && self.notes_unsaved() {
             return self.close_notes_prompt();
         }

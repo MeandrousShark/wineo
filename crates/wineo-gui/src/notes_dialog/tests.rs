@@ -748,7 +748,7 @@ fn a_save_in_flight_holds_the_close_and_is_named() {
     type_text(&mut app, "landing");
     let task = app.update(Message::Notes(Event::Save));
     assert!(app.library_writes_pending());
-    assert!(app.abandoned_work().contains(&"a library write".to_owned()));
+    assert_eq!(app.abandoned_work(), ["saving notes"]);
     let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
     // The text is being saved, so nothing is asked; the quit waits on it
     // without starting to leave, and takes the input meanwhile.
@@ -1539,4 +1539,158 @@ fn a_save_in_flight_says_so() {
     fs::write(app.paths.library_file(), "[environments\n").unwrap();
     finish(&mut app, task);
     assert!(!texts(&app).contains(&"Saving...".to_owned()));
+}
+
+/// `editing` with a save of changed text started and a quit waiting on it.
+/// Returns the save's task, not yet run.
+fn quit_waiting_on_a_save() -> (tempfile::TempDir, App, Task<Message>) {
+    let (root, mut app) = editing("bravo", Some("one"));
+    type_text(&mut app, " mine");
+    let save = app.update(Message::Notes(Event::Save));
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(app.close_prompt && app.close_quietly && app.close_by.is_some());
+    (root, app, save)
+}
+
+/// The quit's deadline passes with the save still out.
+fn deadline_passes(app: &mut App) {
+    let over = app.update(Message::CloseWaitOver(app.close_wake.generation()));
+    assert!(!run_counting(over, false, 0, is_saved).exits);
+}
+
+#[test]
+fn a_quit_waiting_on_a_stuck_save_asks_once_its_deadline_passes() {
+    let (_root, mut app, _save) = quit_waiting_on_a_save();
+    deadline_passes(&mut app);
+    assert!(!app.exiting && !app.closing);
+    assert!(app.close_prompt && !app.close_quietly);
+    let shown = texts(&app);
+    assert!(
+        shown.contains(&crate::grid::NOTES_STILL_SAVING.to_owned()),
+        "{shown:?}"
+    );
+    assert!(shown.contains(&"Force stop".to_owned()));
+    assert_eq!(app.abandoned_work(), ["saving notes"]);
+    // Escape and another close leave the question up.
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(app.close_prompt && !app.exiting);
+    // Force stop closes without the notes.
+    let _ = app.update(Message::ForceCloseWork);
+    assert!(app.exiting);
+}
+
+#[test]
+fn a_late_save_result_still_decides_the_quit() {
+    // Stored: the quit goes on.
+    let (_root, mut app, save) = quit_waiting_on_a_save();
+    deadline_passes(&mut app);
+    finish(&mut app, save);
+    assert!(app.exiting);
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("one mine"));
+
+    // Failed: the quit is called off and the dialog says why.
+    let (_root, mut app, save) = quit_waiting_on_a_save();
+    deadline_passes(&mut app);
+    fs::write(app.paths.library_file(), "[environments\n").unwrap();
+    finish(&mut app, save);
+    assert!(!app.exiting && !app.closing && !app.close_prompt);
+    assert!(app.close_by.is_none());
+    assert!(matches!(draft(&app).problem, Some(Problem::Failed(_))));
+    assert_eq!(text_of(&app), "one mine");
+}
+
+/// The tray example with the notes dialog open on celeste and a save of
+/// changed text started; returns the save's task, not yet run. Celeste has
+/// no config there, so the save never stores.
+fn tray_saving() -> (App, Task<Message>) {
+    let mut app = crate::tray::tests::example();
+    crate::tray::tests::with_tray(&mut app);
+    let _ = app.update(Message::Notes(Event::Open("celeste".into())));
+    type_text(&mut app, "mine");
+    let save = app.update(Message::Notes(Event::Save));
+    (app, save)
+}
+
+#[test]
+fn a_called_off_quit_shows_the_hidden_window() {
+    // Hidden on close, then Quit from the tray.
+    let (mut app, save) = tray_saving();
+    app.desktop.close = wineo_core::library::CloseWindow::Tray;
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert_eq!(app.main_window, None);
+    let _ = app.update(Message::Tray(crate::tray::Event::Quit));
+    assert!(app.close_prompt && app.close_quietly && app.main_window.is_none());
+    finish(&mut app, save);
+    assert!(!app.exiting && !app.close_prompt);
+    assert!(app.main_window.is_some(), "shown to say why");
+    assert!(draft(&app).problem.is_some());
+
+    // Hidden for a game start, then Quit from the tray.
+    let (mut app, save) = tray_saving();
+    app.desktop.on_start = wineo_core::library::OnStart::Hide;
+    let _ = app.update(Message::Tray(crate::tray::Event::Play("stardew".into())));
+    let _ = app.update(Message::StartFinished(
+        "stardew".into(),
+        Ok(wineo_core::launch::StartOutcome::Started),
+    ));
+    assert_eq!(app.main_window, None);
+    let _ = app.update(Message::Tray(crate::tray::Event::Quit));
+    assert!(app.close_prompt && app.main_window.is_none());
+    finish(&mut app, save);
+    assert!(!app.exiting);
+    assert!(app.main_window.is_some(), "shown to say why");
+}
+
+#[test]
+fn a_deadline_passing_with_the_window_hidden_shows_it() {
+    let (mut app, _save) = tray_saving();
+    app.desktop.close = wineo_core::library::CloseWindow::Tray;
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    let _ = app.update(Message::Tray(crate::tray::Event::Quit));
+    assert!(app.main_window.is_none());
+    deadline_passes(&mut app);
+    assert!(app.main_window.is_some());
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
+}
+
+#[test]
+fn ctrl_enter_on_save_save_anyway_and_the_quit_prompts_keep_editing() {
+    let ctrl_enter = |app: &mut App, focus: &'static str| {
+        type_key(app, focus, Key::Named(Named::Enter), Modifiers::CTRL, None)
+    };
+
+    // Save: saved once, by the key arm, not also by the button.
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "x");
+    assert!(ctrl_enter(&mut app, SAVE_ID).is_empty());
+    assert!(app.notes.is_none());
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("x"));
+
+    // Save anyway: Ctrl+Enter is a plain save, which still finds the notes
+    // changed; it doesn't also write over them.
+    let (_root, mut app) = editing("bravo", Some("one"));
+    type_text(&mut app, " mine");
+    fs::write(
+        app.paths.library_file(),
+        format!("[environments.bravo]\nadded = {ADDED}\nnotes = \"theirs\"\n"),
+    )
+    .unwrap();
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert!(ctrl_enter(&mut app, SAVE_ANYWAY_ID).is_empty());
+    assert!(matches!(draft(&app).problem, Some(Problem::Changed(_))));
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("theirs"));
+    assert_eq!(text_of(&app), "one mine");
+
+    // The quit prompt's Keep editing: the prompt takes the key and does
+    // nothing with it.
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "x");
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(ctrl_enter(&mut app, QUIT_KEEP_ID).is_empty());
+    assert!(app.close_prompt && app.close_notes && !app.exiting);
+    assert!(draft(&app).saving.is_none());
+    assert_eq!(text_of(&app), "x");
+    assert_eq!(stored(&app, "bravo"), None);
 }

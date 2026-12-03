@@ -14,6 +14,9 @@ use crate::ui::{self, ScrollStyle, secondary_button};
 use crate::wheel;
 use crate::{App, Message, SCROLL_ID, SEARCH_ID, WHEEL_STEP_SCALE};
 
+/// The close prompt once a quit has waited out its deadline on a notes save.
+pub(crate) const NOTES_STILL_SAVING: &str = "Still saving notes. Force stop closes without them.";
+
 /// The bottom notes' and action bar's distance from the window's edges.
 pub(crate) const NOTES_MARGIN: f32 = 16.0;
 pub(crate) const ACTION_MENU_WIDTH: f32 = 248.0;
@@ -916,7 +919,9 @@ impl App {
                 .into();
         }
         if self.close_prompt {
-            let message = if self.closing {
+            let message = if self.quit_after_notes {
+                NOTES_STILL_SAVING
+            } else if self.closing {
                 if self.feature_finishing() {
                     "Finishing changes..."
                 } else {
@@ -925,7 +930,9 @@ impl App {
             } else {
                 "An operation is still running. Cancel it and close wineo?"
             };
-            let controls = if self.closing
+            let controls = if self.quit_after_notes {
+                row![secondary_button("Force stop", self.palette).on_press(Message::ForceCloseWork)]
+            } else if self.closing
                 && (self.change.is_some() || self.art_busy() || self.filesystem_busy())
                 && !self.checkup_force_available()
             {

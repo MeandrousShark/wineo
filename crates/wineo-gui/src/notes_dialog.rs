@@ -369,6 +369,7 @@ impl App {
         if quit {
             self.close_prompt = false;
             self.close_quietly = false;
+            self.close_by = None;
         }
         let stored = problem.is_none();
         let reads = self.outdate_reads();
@@ -406,10 +407,14 @@ impl App {
                 }
             }
         };
-        let quit = if quit && stored {
+        let quit = if !quit {
+            Task::none()
+        } else if stored {
             self.quit_requested()
         } else {
-            Task::none()
+            // Called off: a quit from the tray or with the window hidden
+            // must still show why.
+            self.show_window()
         };
         Task::batch([reads, shown, quit])
     }
