@@ -904,3 +904,24 @@ fn a_found_progress_or_notes_is_cut_and_other_found_values_are_not() {
         ]
     );
 }
+
+#[test]
+fn the_found_value_cut_counts_characters_not_bytes() {
+    // Two bytes each, so a cut by bytes would land mid-character or keep
+    // half as many.
+    let long = "\u{e9}".repeat(70);
+    let inspection = inspect_text(&format!("[environments.a]\nprogress = \"{long}\"\n"));
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [format!(
+            "library.toml: environments.a.progress: expected one of playing, on-hold, plan-to-play, beaten, completed, abandoned, found \"{}...",
+            "\u{e9}".repeat(59)
+        )]
+    );
+    let exact = "\u{e9}".repeat(58);
+    let inspection = inspect_text(&format!("[environments.a]\nprogress = \"{exact}\"\n"));
+    assert!(
+        messages(&inspection, FindingKind::FieldInvalid)[0]
+            .ends_with(&format!("found \"{exact}\"")),
+    );
+}

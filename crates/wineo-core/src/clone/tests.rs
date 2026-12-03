@@ -511,3 +511,33 @@ fn a_clone_gets_an_id_of_its_own() {
     assert_ne!(copy, source);
     assert_eq!(library.environments["source"].id, Some(source));
 }
+
+#[test]
+fn a_clone_starts_with_no_progress_and_no_notes() {
+    let root = tempfile::tempdir().unwrap();
+    let (paths, _, _) = setup(root.path(), false);
+    let entry = crate::library::Entry {
+        progress: Some(crate::library::Progress::Playing),
+        notes: Some(std::sync::Arc::from("the source's own")),
+        ..crate::library::Entry::default()
+    };
+    crate::library::put(&paths, "source", Some(&entry)).unwrap();
+    // And a stale entry under the clone's name, which it replaces.
+    crate::library::put(&paths, "copy", Some(&entry)).unwrap();
+    let review = inspect(&paths, &GlobalConfig::default(), "source", "copy", None).unwrap();
+    execute_reviewed(
+        &paths,
+        &GlobalConfig::default(),
+        &review,
+        &Token::new(),
+        |_| {},
+    )
+    .unwrap();
+    let library = crate::library::load(&paths);
+    let copy = &library.environments["copy"];
+    assert_eq!((copy.progress, copy.notes.as_deref()), (None, None));
+    assert!(copy.added.is_some());
+    let source = &library.environments["source"];
+    assert_eq!(source.progress, entry.progress);
+    assert_eq!(source.notes, entry.notes);
+}

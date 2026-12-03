@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 
 use super::*;
 
@@ -58,18 +59,56 @@ fn commented(fixture: &Fixture) -> String {
 }
 
 #[test]
-fn progress_and_notes_read_back_and_reading_changes_no_bytes() {
+fn reads_and_no_op_writes_leave_hand_written_progress_and_notes_alone() {
     let fixture = Fixture::new();
-    let text = "schema_version = 1\n\n[environments.hades]\nprogress = \"on-hold\"\nnotes = \"Stuck on the third boss.\\nTry the shield build.\"\n";
-    fixture.write(text);
+    fixture.config("hades");
+    // Hand-written forms wineo never writes: a multi-line literal string
+    // with CR LF, comments, and an inline entry.
+    let text = format!(
+        "schema_version = 1\n\n[environments]\ncabin = {{ progress = \"beaten\", notes = \"short\" }}\n\n# mine\n[environments.hades]\nadded = {ADDED} # made\nprogress = 'on-hold'\nnotes = '''\nline one\r\nline two'''   # a comment\n"
+    );
+    fixture.write(&text);
+    let path = fixture.paths.library_file();
+    let old = filetime::FileTime::from_unix_time(1_000_000_000, 0);
+    filetime::set_file_mtime(&path, old).unwrap();
+    let inode = fs::metadata(&path).unwrap().ino();
+
     let entry = fixture.entry("hades");
     assert_eq!(entry.progress, Some(Progress::OnHold));
-    assert_eq!(
-        entry.notes.as_deref(),
-        Some("Stuck on the third boss.\nTry the shield build.")
-    );
+    assert_eq!(entry.notes.as_deref(), Some("line one\nline two"));
+    assert_eq!(fixture.entry("cabin").notes.as_deref(), Some("short"));
     inspect(&fixture.paths);
+    Cache::default().read(&fixture.paths);
+    assert!(!put(&fixture.paths, "hades", Some(&entry)).unwrap());
+    let cabin = fixture.entry("cabin");
+    assert!(!put(&fixture.paths, "cabin", Some(&cabin)).unwrap());
+    assert_eq!(
+        set_progress_for(&fixture.paths, "hades", added(), Some(Progress::OnHold)).unwrap(),
+        Guarded::Set(false)
+    );
+    assert_eq!(
+        set_notes_for(
+            &fixture.paths,
+            "hades",
+            added(),
+            entry.notes.as_deref(),
+            "\nline one\r\nline two\n"
+        )
+        .unwrap(),
+        NotesSaved::Set(false)
+    );
+    assert_eq!(
+        set_favorite_for(&fixture.paths, "hades", added(), false).unwrap(),
+        Guarded::Set(false)
+    );
+
+    let metadata = fs::metadata(&path).unwrap();
     assert_eq!(fixture.read(), text);
+    assert_eq!(metadata.ino(), inode, "the file was replaced");
+    assert_eq!(
+        filetime::FileTime::from_last_modification_time(&metadata),
+        old
+    );
 }
 
 #[test]
@@ -156,6 +195,91 @@ fn awkward_notes_survive_a_round_trip_and_a_salvage() {
         Some(Progress::Beaten)
     );
     assert!(!library.environments.contains_key("fake"));
+}
+
+#[test]
+fn awkward_notes_survive_a_salvage_that_reads_them_from_the_broken_tail() {
+    let notes = "\"\"\" not a close\nback\\slash # not a comment\n[environments.fake]\n'''\tend";
+    let fixture = Fixture::new();
+    fixture.write("schema_version = 1\n");
+    fixture.config("hades");
+    fixture.config("celeste");
+    set_notes_for(&fixture.paths, "hades", None, None, notes).unwrap();
+    set_progress_for(&fixture.paths, "celeste", None, Some(Progress::Beaten)).unwrap();
+    let written = fixture.read();
+
+    // Broken before any entry, so the parser gives up first and every entry
+    // comes back through the line scanner.
+    let broken = written.replacen(
+        "schema_version = 1\n",
+        "schema_version = 1\nthis is broken\n",
+        1,
+    );
+    assert_ne!(broken, written);
+    fixture.write(&broken);
+    let report = repair(&fixture.paths).unwrap().unwrap();
+    assert_eq!((report.entries, report.full), (2, 2), "{report:?}");
+    let library = load(&fixture.paths);
+    assert_eq!(library.problem, None);
+    assert_eq!(library.environments["hades"].notes.as_deref(), Some(notes));
+    assert_eq!(
+        library.environments["celeste"].progress,
+        Some(Progress::Beaten)
+    );
+    assert!(!library.environments.contains_key("fake"));
+}
+
+#[test]
+fn a_cut_off_notes_line_costs_only_its_own_value() {
+    let fixture = Fixture::new();
+    fixture.write("schema_version = 1\n");
+    fixture.config("hades");
+    fixture.config("celeste");
+    set_favorite_for(&fixture.paths, "hades", None, true).unwrap();
+    set_notes_for(
+        &fixture.paths,
+        "hades",
+        None,
+        None,
+        "first\nsecond \"quoted\"",
+    )
+    .unwrap();
+    set_progress_for(&fixture.paths, "celeste", None, Some(Progress::Beaten)).unwrap();
+    set_notes_for(&fixture.paths, "celeste", None, None, "kept\nwhole").unwrap();
+    let written = fixture.read();
+    // As a crash mid-write might leave it: the notes lose their end.
+    let line = written
+        .lines()
+        .find(|line| line.starts_with("notes") && line.contains("first"))
+        .unwrap();
+    let cut = &line[..line.len() - 3];
+    fixture.write(&written.replacen(line, cut, 1));
+    assert!(load(&fixture.paths).problem.is_some());
+
+    repair(&fixture.paths).unwrap().unwrap();
+    let library = load(&fixture.paths);
+    assert_eq!(library.problem, None);
+    let hades = &library.environments["hades"];
+    assert!(hades.favorite);
+    assert_eq!(hades.notes, None);
+    let celeste = &library.environments["celeste"];
+    assert_eq!(celeste.progress, Some(Progress::Beaten));
+    assert_eq!(celeste.notes.as_deref(), Some("kept\nwhole"));
+}
+
+#[test]
+fn salvage_from_the_broken_tail_keeps_any_progress_text_and_drops_wrong_types() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "this is broken\n[environments.hades]\nprogress = \"replaying\"\nnotes = \"kept\"\n[environments.celeste]\nprogress = 3\nnotes = true\nfavorite = true\n",
+    );
+    repair(&fixture.paths).unwrap().unwrap();
+    let text = fixture.read();
+    assert!(text.contains("progress = \"replaying\""), "{text}");
+    assert!(text.contains("notes = \"kept\""), "{text}");
+    assert!(!text.contains("progress = 3"), "{text}");
+    assert!(!text.contains("notes = true"), "{text}");
+    assert!(fixture.entry("celeste").favorite);
 }
 
 #[test]
