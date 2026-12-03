@@ -7,7 +7,7 @@ use std::sync::Arc;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, KeyPress};
 use iced::widget::{Space, column, container, row, scrollable, text};
-use iced::{Background, Border, Color, Element, Fill, Task, border};
+use iced::{Background, Color, Element, Fill, Task, border};
 use jiff::Timestamp;
 use wineo_core::library::{self, NOTES_MAX_CHARS, NotesSaved};
 use wineo_core::paths::Paths;
@@ -27,6 +27,8 @@ pub(crate) const RELOAD_ID: &str = "notes-reload";
 pub(crate) const SAVE_ANYWAY_ID: &str = "notes-save-anyway";
 pub(crate) const QUIT_KEEP_ID: &str = "notes-quit-keep";
 pub(crate) const QUIT_DISCARD_ID: &str = "notes-quit-discard";
+/// The dialog scrolls as a whole when the window is too short for it.
+const SCROLL_ID: &str = "notes-scroll";
 
 pub(crate) const DISCARD_QUESTION: &str = "Discard changes to notes?";
 /// The count shows from here on, so it's there before the limit is near.
@@ -150,7 +152,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Open(name) => app.open_notes(&name),
         Event::Edit(action) => {
+            // Read-only under a question, so nothing typed lands behind it.
+            let covered = app.close_prompt;
             if let Some(draft) = &mut app.notes
+                && !covered
+                && !draft.asking
                 && (draft.saving.is_none() || !action.is_edit())
             {
                 draft.content.perform(action);
@@ -182,6 +188,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::QuitKeep => {
             app.close_prompt = false;
             app.close_notes = false;
+            if let Some(draft) = &mut app.notes {
+                draft.asking = false;
+            }
             focus(EDITOR_ID)
         }
         Event::QuitDiscard => {
@@ -208,8 +217,7 @@ pub(crate) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Messag
         Key::Named(Named::Escape) => app.leave_notes(),
         Key::Named(Named::Enter) if modifiers.control() => app.save_notes(false),
         Key::Named(Named::Tab) => {
-            let ids = controls(draft);
-            iced::advanced::widget::operate(focus_button::cycle(&ids, modifiers.shift())).discard()
+            crate::library_menu::cycle(&controls(draft), modifiers.shift(), SCROLL_ID)
         }
         _ => Task::none(),
     }
@@ -246,8 +254,9 @@ fn controls(draft: &Draft) -> Vec<&'static str> {
     ids
 }
 
+/// Focuses `id` and scrolls the dialog to it.
 fn focus(id: &'static str) -> Task<Message> {
-    iced::widget::operation::focus(iced::widget::Id::new(id))
+    crate::library_menu::focus(iced::widget::Id::new(id), SCROLL_ID)
 }
 
 /// The editor's own keys, with the ones the dialog acts on swallowed: a
@@ -354,6 +363,14 @@ impl App {
             Ok(NotesSaved::Changed(stored)) => Some(Problem::Changed(stored)),
             Err(error) => Some(Problem::Failed(error)),
         };
+        // A quit waiting on this save goes on only once the text is stored;
+        // otherwise it's called off and the dialog says why.
+        let quit = std::mem::take(&mut self.quit_after_notes);
+        if quit {
+            self.close_prompt = false;
+            self.close_quietly = false;
+        }
+        let stored = problem.is_none();
         let reads = self.outdate_reads();
         let Some(draft) = &mut self.notes else {
             return reads;
@@ -389,7 +406,12 @@ impl App {
                 }
             }
         };
-        Task::batch([reads, shown])
+        let quit = if quit && stored {
+            self.quit_requested()
+        } else {
+            Task::none()
+        };
+        Task::batch([reads, shown, quit])
     }
 
     /// A notes save is in flight, which closing the window waits for.
@@ -440,35 +462,25 @@ impl App {
         let draft = self.notes.as_ref()?;
         let palette = self.palette;
         let saving = draft.saving.is_some();
+        let length = draft.length();
+        let fits = length <= NOTES_MAX_CHARS;
         let height = (self.window_size.height - 280.0).clamp(EDITOR_MIN_HEIGHT, EDITOR_HEIGHT);
+        // A fixed height, so the editor scrolls itself to keep the caret in
+        // view while typing and moving.
         let mut editor = iced::widget::text_editor(&draft.content)
             .id(iced::widget::Id::new(EDITOR_ID))
             .key_binding(key_binding)
             .wrapping(text::Wrapping::WordOrGlyph)
             .size(14)
             .padding(8)
-            .style(move |_, _| editor_style(palette));
+            .height(height)
+            .style(move |_, status| editor_style(palette, status));
         // Read-only while saving, so nothing typed after the save started
-        // is lost when the dialog closes.
-        if !saving {
+        // is lost when the dialog closes, and under a question.
+        if !saving && !draft.asking && !self.close_prompt {
             editor = editor.on_action(|action| Message::Notes(Event::Edit(action)));
         }
-        let field = container(crate::wheel::scale(
-            scrollable(editor).wineo_style(palette).height(height),
-            crate::WHEEL_STEP_SCALE,
-        ))
-        .width(Fill)
-        .style(move |_| {
-            container::Style::default()
-                .background(palette.background)
-                .border(
-                    border::rounded(ui::CONTROL_RADIUS)
-                        .width(1)
-                        .color(palette.border),
-                )
-        });
-        let mut content = column![ui::section_heading(&draft.title, palette), field].spacing(12);
-        let length = draft.length();
+        let mut content = column![ui::section_heading(&draft.title, palette), editor];
         if length > COUNT_FROM {
             content = content.push(
                 text(format!(
@@ -477,23 +489,28 @@ impl App {
                     thousands(NOTES_MAX_CHARS)
                 ))
                 .size(13)
-                .color(if draft.fits() {
-                    palette.muted
-                } else {
-                    palette.warning
-                }),
+                .color(if fits { palette.muted } else { palette.warning }),
             );
         }
         if let Some(problem) = &draft.problem {
-            let line = match problem {
-                Problem::Gone => "Not saved: it's no longer in the library.".to_owned(),
-                Problem::Changed(_) => "The notes were changed elsewhere.".to_owned(),
-                Problem::Failed(error) => format!("Couldn't save the notes: {error}"),
+            let (line, color) = match problem {
+                Problem::Gone => (
+                    "Not saved: it's no longer in the library.".to_owned(),
+                    palette.danger,
+                ),
+                // Reload and Save anyway recover from it.
+                Problem::Changed(_) => (
+                    "The notes were changed elsewhere.".to_owned(),
+                    palette.warning,
+                ),
+                Problem::Failed(error) => {
+                    (format!("Couldn't save the notes: {error}"), palette.danger)
+                }
             };
             content = content.push(
                 text(line)
                     .size(13)
-                    .color(palette.danger)
+                    .color(color)
                     .wrapping(text::Wrapping::WordOrGlyph),
             );
             if matches!(problem, Problem::Changed(_)) && !draft.asking {
@@ -510,7 +527,7 @@ impl App {
                             "Save anyway",
                             palette,
                             SAVE_ANYWAY_ID,
-                            !saving && draft.fits(),
+                            !saving && fits,
                             Message::Notes(Event::SaveAnyway),
                         ),
                     ]
@@ -518,60 +535,80 @@ impl App {
                 );
             }
         }
-        let controls: Element<'_, Message> = if draft.asking {
-            row![
-                text(DISCARD_QUESTION).width(Fill),
-                dialog_button(
-                    "Keep editing",
-                    palette,
-                    KEEP_ID,
-                    true,
-                    Message::Notes(Event::KeepEditing)
-                ),
-                dialog_button(
-                    "Discard",
-                    palette,
-                    DISCARD_ID,
-                    true,
-                    Message::Notes(Event::Discard)
-                ),
-            ]
-            .spacing(12)
-            .align_y(iced::Center)
-            .into()
-        } else {
-            let can_save = draft.can_save();
-            row![
-                Space::new().width(Fill),
-                dialog_button(
-                    "Cancel",
-                    palette,
-                    CANCEL_ID,
-                    !saving,
-                    Message::Notes(Event::Cancel)
-                ),
-                focus_button::control(
-                    ui::accent_button(
-                        "Save",
-                        palette.primary,
-                        can_save,
-                        Message::Notes(Event::Save)
+        let controls = if draft.asking {
+            crate::ends::ends(
+                text(DISCARD_QUESTION).wrapping(text::Wrapping::WordOrGlyph),
+                row![
+                    dialog_button(
+                        "Keep editing",
+                        palette,
+                        KEEP_ID,
+                        true,
+                        Message::Notes(Event::KeepEditing)
                     ),
-                    can_save,
-                    SAVE_ID,
-                    Message::Notes(Event::Save),
-                ),
-            ]
-            .spacing(12)
-            .into()
+                    dialog_button(
+                        "Discard",
+                        palette,
+                        DISCARD_ID,
+                        true,
+                        Message::Notes(Event::Discard)
+                    ),
+                ]
+                .spacing(12),
+                12.0,
+                crate::ends::MIN_LEFT,
+            )
+        } else {
+            let can_save = !saving && fits;
+            let status: Element<'_, Message> = if saving {
+                row![
+                    crate::spinner::spinner(palette, 16.0),
+                    text("Saving...").size(14).color(palette.muted),
+                ]
+                .spacing(8)
+                .align_y(iced::Center)
+                .into()
+            } else {
+                Space::new().into()
+            };
+            crate::ends::ends(
+                status,
+                row![
+                    dialog_button(
+                        "Cancel",
+                        palette,
+                        CANCEL_ID,
+                        !saving,
+                        Message::Notes(Event::Cancel)
+                    ),
+                    focus_button::answer(
+                        ui::accent_button(
+                            "Save",
+                            palette.primary,
+                            can_save,
+                            Message::Notes(Event::Save)
+                        ),
+                        can_save,
+                        SAVE_ID,
+                        Message::Notes(Event::Save),
+                    ),
+                ]
+                .spacing(12),
+                12.0,
+                0.0,
+            )
         };
         content = content.push(controls);
         Some(
-            container(content.spacing(16))
-                .padding(24)
-                .width((self.window_size.width - 40.0).clamp(280.0, 600.0))
-                .style(move |_| ui::section_style(palette))
-                .into(),
+            container(
+                scrollable(container(content.spacing(16)).padding(24))
+                    .id(iced::widget::Id::new(SCROLL_ID))
+                    .wineo_style(palette),
+            )
+            .width((self.window_size.width - 40.0).clamp(280.0, 600.0))
+            .max_height((self.window_size.height - 32.0).max(0.0))
+            .style(move |_| ui::section_style(palette))
+            .into(),
         )
     }
 
@@ -618,6 +655,8 @@ fn panel_button(
     )
 }
 
+/// Every button in the dialog and its questions leaves Ctrl+Enter to the
+/// dialog's key arm, so the key never also presses the focused button.
 fn dialog_button(
     label: &'static str,
     palette: Palette,
@@ -625,7 +664,7 @@ fn dialog_button(
     enabled: bool,
     message: Message,
 ) -> Element<'static, Message> {
-    focus_button::control(
+    focus_button::answer(
         ui::secondary_button(label, palette)
             .on_press_maybe(enabled.then(|| message.clone()))
             .into(),
@@ -635,12 +674,19 @@ fn dialog_button(
     )
 }
 
-/// Transparent and borderless: the field around the scroll area draws the
-/// edge, which the editor's own would scroll away with its text.
-fn editor_style(palette: Palette) -> text_editor::Style {
+/// The field's edge turns the primary color with keyboard focus, as text
+/// inputs do.
+fn editor_style(palette: Palette, status: text_editor::Status) -> text_editor::Style {
+    let focused = matches!(status, text_editor::Status::Focused { .. });
     text_editor::Style {
-        background: Background::Color(Color::TRANSPARENT),
-        border: Border::default(),
+        background: Background::Color(palette.background),
+        border: border::rounded(ui::CONTROL_RADIUS)
+            .width(1)
+            .color(if focused {
+                palette.primary
+            } else {
+                palette.border
+            }),
         value: palette.foreground,
         placeholder: palette.muted,
         selection: Color {

@@ -4,16 +4,19 @@
 use std::collections::BTreeMap;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Column, Space, button, container, row, stack, text};
+use iced::widget::{Column, Space, button, container, row, scrollable, stack, text};
 use iced::{Center, Element, Fill, Task};
 use jiff::Timestamp;
 use wineo_core::library::{self, Progress};
 use wineo_core::paths::Paths;
 
 use crate::library::Card;
+use crate::ui::ScrollStyle;
 use crate::{App, Message, focus_button, rescan, ui};
 
 pub(crate) const BUTTON_ID: &str = "panel-progress";
+/// The menu's rows scroll in a window too short for all seven.
+const SCROLL_ID: &str = "panel-progress-scroll";
 /// Wide enough for the longest label, "Plan to play", and the arrow.
 const BUTTON_WIDTH: f32 = 160.0;
 
@@ -162,7 +165,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let Some(card) = app.panel_card() else {
                 return Task::none();
             };
-            if !app.library_menu_may_open() || !progress_row_shown(card) {
+            if !app.library_menu_may_open() || !app.progress_row_drawn(card) {
                 return Task::none();
             }
             let current = card.progress;
@@ -171,7 +174,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.progress_menu = Some(name);
             // Focus moves into the menu, so a second Enter or Space picks a
             // row instead of closing it again.
-            iced::widget::operation::focus(iced::widget::Id::from(row_id(current)))
+            crate::library_menu::focus(iced::widget::Id::from(row_id(current)), SCROLL_ID)
         }
         Event::CloseMenu => {
             app.progress_menu = None;
@@ -200,7 +203,7 @@ pub(crate) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Messag
         Key::Named(Named::Tab | Named::ArrowDown | Named::ArrowUp) => {
             let reverse = *key == Key::Named(Named::ArrowUp)
                 || (*key == Key::Named(Named::Tab) && modifiers.shift());
-            iced::advanced::widget::operate(focus_button::cycle(&row_ids(), reverse)).discard()
+            crate::library_menu::cycle(&row_ids(), reverse, SCROLL_ID)
         }
         _ => Task::none(),
     }
@@ -222,15 +225,29 @@ impl App {
         self.cards.iter().find(|card| &card.name == name)
     }
 
-    /// The menu shows only over the Library, on the card it opened for.
+    /// The menu shows only over the Library, on the card it opened for,
+    /// while the panel draws its row.
     pub(crate) fn progress_menu_shown(&self) -> bool {
         self.progress_menu.as_ref().is_some_and(|name| {
             self.section == crate::sidebar::Section::Library
                 && !self.panel_hidden()
                 && self.hook_stop_confirm.is_none()
                 && self.notes.is_none()
-                && self.panel_card().is_some_and(|card| &card.name == name)
+                && self
+                    .panel_card()
+                    .is_some_and(|card| &card.name == name && self.progress_row_drawn(card))
         })
+    }
+
+    /// The panel draws the Progress row for `card`: its details show, not
+    /// the log, the version picker, Checkup, or an error, and the row is
+    /// one the card gets.
+    pub(crate) fn progress_row_drawn(&self, card: &Card) -> bool {
+        !self.panel_log_visible()
+            && !self.version_visible()
+            && !self.checkup_visible()
+            && card.error.is_none()
+            && progress_row_shown(card)
     }
 
     /// Shows `progress` on the card `name` at once and writes it off the UI
@@ -414,11 +431,19 @@ impl App {
                 Message::Progress(Event::Pick(progress)),
             )
         }))
-        .spacing(2);
-        container(rows)
-            .padding(4)
-            .style(move |_| ui::dropdown_popup_style(palette))
-            .into()
+        .spacing(2)
+        .padding(iced::Padding {
+            right: ui::SCROLLBAR_WIDTH + 4.0,
+            ..iced::Padding::ZERO
+        });
+        container(
+            scrollable(rows)
+                .id(iced::widget::Id::new(SCROLL_ID))
+                .wineo_style(palette),
+        )
+        .padding(4)
+        .style(move |_| ui::dropdown_popup_style(palette))
+        .into()
     }
 }
 

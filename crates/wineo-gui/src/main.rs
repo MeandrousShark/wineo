@@ -457,6 +457,9 @@ pub(crate) struct App {
     close_prompt: bool,
     /// The close prompt asks about typed notes rather than running work.
     close_notes: bool,
+    /// A quit waits on the notes save in flight, and goes on only if the
+    /// text is stored.
+    quit_after_notes: bool,
     /// A number key or Esc whose press reached an open flow, so its repeats
     /// are dropped even after the flow closes.
     flow_held_key: Option<keyboard::Key>,
@@ -948,6 +951,7 @@ impl App {
             advanced_settings_error: None,
             close_prompt: false,
             close_notes: false,
+            quit_after_notes: false,
             flow_held_key: None,
             close_quietly: false,
             closing: false,
@@ -1901,10 +1905,15 @@ impl App {
                 notes_dialog::quit_key(self, &key, modifiers)
             }
             Message::Key(key, _, _) if self.close_prompt => {
-                if key == keyboard::Key::Named(keyboard::key::Named::Escape) && !self.closing {
+                if key == keyboard::Key::Named(keyboard::key::Named::Escape)
+                    && !self.closing
+                    && !self.close_quietly
+                {
                     self.close_prompt = false;
+                    self.notes_refocus()
+                } else {
+                    Task::none()
                 }
-                Task::none()
             }
             // A global key: no page or menu sees it, and the close prompt
             // above has already taken the input.
@@ -2079,7 +2088,7 @@ impl App {
             Message::FlowRead(..) => Task::none(),
             Message::KeepWorking => {
                 self.close_prompt = false;
-                Task::none()
+                self.notes_refocus()
             }
             event @ (Message::CancelAndClose | Message::ForceCloseWork) => {
                 self.cancel_and_close(event)
@@ -2154,7 +2163,8 @@ impl App {
         if !self.collapse.idle() && (self.panel_hidden() || self.panel_open) {
             self.collapse.reset();
         }
-        let task = if panel_was_open && !self.panel_open {
+        // The notes dialog keeps its focus when a rescan drops the card.
+        let task = if panel_was_open && !self.panel_open && self.notes.is_none() {
             task.chain(iced::advanced::widget::operate(
                 iced::advanced::widget::operation::focusable::unfocus(),
             ))

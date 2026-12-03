@@ -414,3 +414,190 @@ fn a_write_in_flight_holds_the_close_and_is_named() {
     finish(&mut app, task, 1);
     assert!(!app.library_writes_pending());
 }
+
+/// The row focused in the menu after `task`'s operations run with `start`
+/// focused there, as the window would carry focus from key to key.
+fn menu_focus_from(
+    app: &App,
+    start: Option<Progress>,
+    task: Task<Message>,
+) -> Vec<iced::widget::Id> {
+    let operations = run_counting(task, true, 0, is_saved).operations;
+    let mut laid = focus_after(app, Vec::new());
+    laid.run_in_overlay(Box::new(
+        iced::advanced::widget::operation::focusable::focus(iced::widget::Id::from(row_id(start))),
+    ));
+    for operation in operations {
+        laid.run_in_overlay(operation);
+    }
+    let found = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    laid.run_in_overlay(Box::new(FocusedIds(found.clone())));
+    found.lock().unwrap().clone()
+}
+
+#[test]
+fn tab_and_the_arrows_move_focus_between_the_rows() {
+    let (_root, mut app) = opened("bravo");
+    let _ = open_menu(&mut app);
+    let row = |progress| vec![iced::widget::Id::from(row_id(progress))];
+    for (from, named, modifiers, to) in [
+        (
+            None,
+            Named::Tab,
+            Modifiers::empty(),
+            Some(Progress::Playing),
+        ),
+        (
+            None,
+            Named::ArrowDown,
+            Modifiers::empty(),
+            Some(Progress::Playing),
+        ),
+        (
+            Some(Progress::Playing),
+            Named::ArrowUp,
+            Modifiers::empty(),
+            None,
+        ),
+        (
+            Some(Progress::Beaten),
+            Named::Tab,
+            Modifiers::SHIFT,
+            Some(Progress::PlanToPlay),
+        ),
+        (
+            Some(Progress::Completed),
+            Named::ArrowDown,
+            Modifiers::empty(),
+            Some(Progress::Abandoned),
+        ),
+    ] {
+        let task = key(&mut app, named, modifiers);
+        assert_eq!(
+            menu_focus_from(&app, from, task),
+            row(to),
+            "{named:?} from {from:?}"
+        );
+    }
+}
+
+/// `opened` on charlie, which isn't a game, with a value so the row shows,
+/// and its menu open.
+fn menu_on_a_non_game() -> (tempfile::TempDir, App) {
+    let (root, mut app) = opened("charlie");
+    let charlie = app
+        .cards
+        .iter_mut()
+        .find(|card| card.name == "charlie")
+        .unwrap();
+    charlie.progress = Some(Progress::Beaten);
+    let _ = open_menu(&mut app);
+    assert!(app.progress_menu_shown());
+    (root, app)
+}
+
+/// The menu went with its row: it's closed, and Escape is the panel's again.
+fn assert_closed_with_its_row(mut app: App, case: &str) {
+    assert!(!app.progress_menu_shown(), "{case}");
+    // Any update drops a menu that no longer shows.
+    let _ = app.update(Message::Modifiers(Modifiers::empty()));
+    assert!(app.progress_menu.is_none(), "{case}");
+}
+
+#[test]
+fn the_menu_closes_when_its_row_goes() {
+    // A rescan clears the value on a non-game, so the row goes.
+    let (_root, mut app) = menu_on_a_non_game();
+    let mut cards = library();
+    cards[2].progress = None;
+    let _ = app.update(Message::Loaded(Ok(cards)));
+    assert!(app.progress_menu.is_none(), "the rescan closes it");
+    assert_closed_with_its_row(app, "value cleared");
+
+    // An error takes the details' place.
+    let (_root, mut app) = menu_on_a_non_game();
+    let charlie = app
+        .cards
+        .iter_mut()
+        .find(|card| card.name == "charlie")
+        .unwrap();
+    charlie.error = Some("broken config".into());
+    assert_closed_with_its_row(app, "error");
+
+    // The log.
+    let (_root, mut app) = menu_on_a_non_game();
+    app.log_view = true;
+    assert!(app.panel_log_visible());
+    assert_closed_with_its_row(app, "log");
+
+    // The version picker.
+    let (_root, mut app) = menu_on_a_non_game();
+    app.version = Some(crate::version_picker::Picker::for_test("charlie".into()));
+    assert!(app.version_visible());
+    assert_closed_with_its_row(app, "version picker");
+
+    // Checkup.
+    let (_root, mut app) = menu_on_a_non_game();
+    app.progress_menu = None;
+    let _ = crate::checkup::update(
+        &mut app,
+        crate::checkup::Event::Open(crate::checkup::Scope::Environment("charlie".into())),
+    );
+    assert!(app.checkup_visible());
+    app.progress_menu = Some("charlie".into());
+    assert_closed_with_its_row(app, "checkup");
+}
+
+#[test]
+fn a_menu_whose_row_went_leaves_keys_to_the_library() {
+    let (_root, mut app) = menu_on_a_non_game();
+    app.log_view = true;
+    // Escape closes the log, not a menu nobody can see.
+    let task = key(&mut app, Named::Escape, Modifiers::empty());
+    for message in crate::sort_control::tests::answers(&app, task) {
+        let _ = app.update(message);
+    }
+    assert!(!app.log_view);
+}
+
+#[test]
+fn the_menu_scrolls_when_there_isnt_room_for_every_row() {
+    let (_root, app) = opened("bravo");
+    let mut popup = app.progress_popup(None);
+    let short = crate::layout_probe::layout(&mut popup, iced::Size::new(160.0, 120.0));
+    assert!(short.size().height <= 120.0, "{:?}", short.size());
+    let mut laid =
+        crate::layout_probe::lay_out(app.progress_popup(None), iced::Size::new(160.0, 120.0));
+    let found = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    laid.run(Box::new(Scrolls(found.clone())));
+    let scrolls = found.lock().unwrap().clone();
+    assert!(
+        scrolls
+            .iter()
+            .any(|(viewport, content)| content.height > viewport.height),
+        "{scrolls:?}"
+    );
+    // With room, every row shows and nothing scrolls.
+    let mut popup = app.progress_popup(None);
+    let tall = crate::layout_probe::layout(&mut popup, iced::Size::new(160.0, 800.0));
+    assert!(tall.size().height < 800.0 && tall.size().height > 200.0);
+}
+
+struct Scrolls(std::sync::Arc<std::sync::Mutex<Vec<(iced::Rectangle, iced::Rectangle)>>>);
+
+impl iced::advanced::widget::Operation for Scrolls {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        content_bounds: iced::Rectangle,
+        _translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        self.0.lock().unwrap().push((bounds, content_bounds));
+    }
+}

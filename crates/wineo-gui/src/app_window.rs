@@ -98,14 +98,29 @@ impl App {
         if self.close_by.is_some() {
             // Asked again while waiting on library writes.
             self.exit_now()
+        } else if self.quit_after_notes {
+            // Asked again while the notes save runs: it still decides.
+            Task::none()
         } else if self.notes_unsaved() {
             // Asked before running work, which its Discard comes back to.
+            self.close_notes_prompt()
+        } else if self.notes_saving() {
+            // Waits on the save without starting to leave, so a save that
+            // fails can call the quit off and keep the text.
+            self.quit_after_notes = true;
             self.close_prompt = true;
-            self.close_notes = true;
-            iced::widget::operation::focus(iced::widget::Id::new(crate::notes_dialog::QUIT_KEEP_ID))
+            self.close_quietly = true;
+            Task::none()
         } else if self.foreground_busy() {
             self.close_prompt = true;
-            Task::none()
+            // Typing mustn't land in the notes behind the prompt.
+            if self.notes.is_some() {
+                iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::unfocus(),
+                )
+            } else {
+                Task::none()
+            }
         } else if self.quiet_work_pending() {
             // The window closes once the file has the final view, or when
             // the wait runs out. Like any accepted close it takes the input,
@@ -263,8 +278,34 @@ impl App {
         work
     }
 
+    /// The close prompt's notes wording, with Keep editing focused.
+    fn close_notes_prompt(&mut self) -> Task<Message> {
+        self.close_prompt = true;
+        self.close_notes = true;
+        iced::widget::operation::focus(iced::widget::Id::new(crate::notes_dialog::QUIT_KEEP_ID))
+    }
+
+    /// Back to the notes after the running-work prompt is answered with
+    /// Keep working.
+    pub(crate) fn notes_refocus(&self) -> Task<Message> {
+        match &self.notes {
+            Some(draft) if draft.asking => {
+                iced::widget::operation::focus(iced::widget::Id::new(crate::notes_dialog::KEEP_ID))
+            }
+            Some(_) => iced::widget::operation::focus(iced::widget::Id::new(
+                crate::notes_dialog::EDITOR_ID,
+            )),
+            None => Task::none(),
+        }
+    }
+
     pub(crate) fn cancel_and_close(&mut self, event: Message) -> Task<Message> {
         let force = matches!(event, Message::ForceCloseWork);
+        // Notes that changed since the prompt showed, like a save that
+        // failed meanwhile, are asked about before anything is canceled.
+        if !force && !self.closing && self.notes_unsaved() {
+            return self.close_notes_prompt();
+        }
         self.closing = true;
         self.start_leaving();
         self.steam_auto.cancel();

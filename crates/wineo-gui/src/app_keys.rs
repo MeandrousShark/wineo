@@ -21,14 +21,18 @@ fn once_per_press(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
 
 impl App {
     /// A held key's repeat as the press it repeats, or None when it's a
-    /// number key, Esc, or Ctrl+Enter and a flow or the notes dialog is open
-    /// or took its first press. Any other press forgets the held key.
+    /// number key, Esc, or Ctrl+Enter and a flow or the notes dialog is open,
+    /// or repeats the key one of them took the first press of, whatever its
+    /// modifiers are by now. Any other press forgets the held key.
     pub(crate) fn unrepeated(&mut self, message: Message) -> Option<Message> {
         let guarded = self.flow.is_some() || self.notes.is_some();
         match message {
             Message::KeyRepeat(key, modifiers, status) => {
-                let held = once_per_press(&key, modifiers)
-                    && (guarded || self.flow_held_key.as_ref() == Some(&key));
+                // The held key's repeats stay held whatever the modifiers do:
+                // Ctrl let go before Enter must not turn the rest of a held
+                // Ctrl+Enter into Enter presses.
+                let held = self.flow_held_key.as_ref() == Some(&key)
+                    || (guarded && once_per_press(&key, modifiers));
                 (!held).then_some(Message::Key(key, modifiers, status))
             }
             Message::Key(key, modifiers, status) => {

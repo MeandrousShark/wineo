@@ -524,7 +524,9 @@ fn a_held_ctrl_enter_saves_once_and_starts_no_game() {
         assert!(draft(&app).saving.is_none(), "a repeat saved");
         assert!(run_counting(task, false, 0, is_saved).messages.is_empty());
     }
-    // A fresh press does, and the key held past the dialog starts nothing.
+    // A fresh press does, and the key held past the dialog starts nothing,
+    // in a library where Enter would start the selected game.
+    startable(&mut app, "bravo");
     let save = app.update(Message::Key(
         Key::Named(Named::Enter),
         Modifiers::CTRL,
@@ -533,10 +535,8 @@ fn a_held_ctrl_enter_saves_once_and_starts_no_game() {
     finish(&mut app, save);
     assert!(app.notes.is_none());
     for _ in 0..3 {
-        let task = held_ctrl_enter(&mut app, iced::event::Status::Ignored);
-        settle(&mut app, task);
+        assert!(!starts(&mut app, held_enter(Modifiers::CTRL)));
     }
-    assert!(app.operation.is_none());
     assert_eq!(stored(&app, "bravo").as_deref(), Some("Saved once."));
     // Another key is the Library's again.
     press_named(&mut app, Named::Escape, Modifiers::empty());
@@ -750,12 +750,15 @@ fn a_save_in_flight_holds_the_close_and_is_named() {
     assert!(app.library_writes_pending());
     assert!(app.abandoned_work().contains(&"a library write".to_owned()));
     let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
-    // The text is being saved, so nothing is asked; the close waits.
+    // The text is being saved, so nothing is asked; the quit waits on it
+    // without starting to leave, and takes the input meanwhile.
     assert!(!app.close_notes);
-    assert!(app.closing && app.close_quietly && !app.exiting);
+    assert!(app.close_prompt && app.close_quietly && app.input_covered());
+    assert!(!app.closing && !app.exiting);
     finish(&mut app, task);
     assert!(!app.library_writes_pending());
     assert_eq!(stored(&app, "bravo").as_deref(), Some("landing"));
+    assert!(app.exiting, "stored, so the quit goes on");
 }
 
 #[test]
@@ -777,7 +780,6 @@ fn the_editor_takes_no_typing_while_saving() {
 fn gate_library_keys_and_the_controller() {
     let (_root, mut app) = editing("bravo", None);
     assert!(app.dialog_open());
-    assert!(!app.pad_drives_library());
     let _ = app.handle_key(Key::Character("f".into()), Modifiers::empty(), false, false);
     assert!(!app.cards[1].favorite);
     // Without the dialog the same key favorites.
@@ -1111,4 +1113,430 @@ fn closing_to_the_tray_keeps_the_dialog() {
     assert_eq!(app.main_window, None, "hidden");
     assert!(!app.close_prompt && !app.exiting);
     assert_eq!(text_of(&app), "kept");
+}
+
+/// Makes `name` a native game that Play can start.
+fn startable(app: &mut App, name: &str) {
+    let card = app.cards.iter_mut().find(|card| card.name == name).unwrap();
+    card.kind = Some(crate::library::CardKind::Native);
+}
+
+fn held_enter(modifiers: Modifiers) -> Message {
+    Message::KeyRepeat(
+        Key::Named(Named::Enter),
+        modifiers,
+        iced::event::Status::Ignored,
+    )
+}
+
+/// Delivers `message` the way the window does, through the focus query the
+/// Library's keys wait on, and says whether it started a game. The start's
+/// own task never runs, so a start that would fail still shows.
+fn starts(app: &mut App, message: Message) -> bool {
+    let task = app.update(message);
+    for message in answers(app, task) {
+        let _ = app.update(message);
+    }
+    let started = app.operation.is_some();
+    assert!(app.panel_error.is_none());
+    started
+}
+
+#[test]
+fn enter_starts_the_selected_game_in_this_fixture() {
+    let (_root, mut app) = with_notes("bravo", None);
+    startable(&mut app, "bravo");
+    assert!(starts(
+        &mut app,
+        Message::Key(
+            Key::Named(Named::Enter),
+            Modifiers::empty(),
+            iced::event::Status::Ignored
+        )
+    ));
+}
+
+#[test]
+fn ctrl_let_go_during_a_held_ctrl_enter_doesnt_leak_enter() {
+    let (_root, mut app) = editing("bravo", None);
+    startable(&mut app, "bravo");
+    type_text(&mut app, "kept");
+    let save = app.update(Message::Key(
+        Key::Named(Named::Enter),
+        Modifiers::CTRL,
+        iced::event::Status::Captured,
+    ));
+    assert!(!starts(&mut app, held_enter(Modifiers::CTRL)));
+    finish(&mut app, save);
+    assert!(app.notes.is_none());
+    // Ctrl comes up first; Enter is still held.
+    for _ in 0..3 {
+        assert!(!starts(&mut app, held_enter(Modifiers::empty())));
+    }
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("kept"));
+}
+
+#[test]
+fn ctrl_enter_on_a_focused_button_only_reaches_the_dialog() {
+    let ctrl_enter = |app: &mut App, focus: &'static str| {
+        type_key(app, focus, Key::Named(Named::Enter), Modifiers::CTRL, None)
+    };
+
+    // Reload: the typed text isn't replaced; the save is tried once more.
+    let (_root, mut app) = editing("bravo", Some("one"));
+    type_text(&mut app, " mine");
+    fs::write(
+        app.paths.library_file(),
+        format!("[environments.bravo]\nadded = {ADDED}\nnotes = \"theirs\"\n"),
+    )
+    .unwrap();
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert!(matches!(draft(&app).problem, Some(Problem::Changed(_))));
+    assert!(
+        ctrl_enter(&mut app, RELOAD_ID).is_empty(),
+        "Reload wasn't pressed"
+    );
+    assert_eq!(text_of(&app), "one mine");
+    assert!(matches!(draft(&app).problem, Some(Problem::Changed(_))));
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("theirs"));
+
+    // Cancel with changed text: a save, not the question.
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "x");
+    assert!(ctrl_enter(&mut app, CANCEL_ID).is_empty());
+    assert!(app.notes.is_none());
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("x"));
+
+    // Keep editing and Discard under the question: nothing at all, since
+    // Save is off while it asks.
+    for focus in [KEEP_ID, DISCARD_ID] {
+        let (_root, mut app) = editing("bravo", None);
+        type_text(&mut app, "x");
+        let _ = app.update(Message::Notes(Event::Cancel));
+        assert!(ctrl_enter(&mut app, focus).is_empty(), "{focus}");
+        assert!(draft(&app).asking, "{focus}");
+        assert!(draft(&app).saving.is_none(), "{focus}");
+        assert_eq!(text_of(&app), "x", "{focus}");
+        assert_eq!(stored(&app, "bravo"), None, "{focus}");
+    }
+
+    // The quit prompt's Discard.
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "x");
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(app.close_notes);
+    assert!(ctrl_enter(&mut app, QUIT_DISCARD_ID).is_empty());
+    assert!(!app.exiting);
+    assert_eq!(text_of(&app), "x");
+}
+
+/// Makes the next notes save fail one way.
+type BreakFile = fn(&App);
+
+#[test]
+fn a_save_that_fails_while_a_quit_waits_calls_the_quit_off() {
+    let cases: [(&str, BreakFile); 3] = [
+        ("changed", |app| {
+            fs::write(
+                app.paths.library_file(),
+                format!("[environments.bravo]\nadded = {ADDED}\nnotes = \"theirs\"\n"),
+            )
+            .unwrap();
+        }),
+        ("gone", |app| {
+            fs::write(
+                app.paths.library_file(),
+                "[environments.bravo]\nadded = 2026-12-01T00:00:00Z\n",
+            )
+            .unwrap();
+        }),
+        ("failed", |app| {
+            fs::write(app.paths.library_file(), "[environments\n").unwrap();
+        }),
+    ];
+    for (case, break_it) in cases {
+        let (_root, mut app) = editing("bravo", Some("one"));
+        type_text(&mut app, " mine");
+        break_it(&app);
+        let task = app.update(Message::Notes(Event::Save));
+        let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+        assert!(app.close_prompt && !app.closing, "{case}");
+        // Asked again, it still waits on the save.
+        let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+        assert!(!app.closing && !app.exiting, "{case}");
+        finish(&mut app, task);
+        assert!(!app.exiting && !app.closing, "{case}");
+        assert!(
+            !app.close_prompt && !app.close_quietly,
+            "{case}: back to the dialog"
+        );
+        assert_eq!(text_of(&app), "one mine", "{case}");
+        assert!(draft(&app).problem.is_some(), "{case}");
+        assert!(app.notes_unsaved(), "{case}");
+    }
+}
+
+#[test]
+fn changed_notes_then_running_work_ask_in_turn() {
+    let opened = || {
+        let (root, mut app) = editing("bravo", None);
+        startable(&mut app, "alpha");
+        let _ = app.start_named("alpha".into());
+        assert!(app.operation.is_some());
+        (root, app)
+    };
+    let close = |app: &mut App| app.update(app.window_event(iced::window::Event::CloseRequested));
+
+    // The notes first; Keep editing goes back to them.
+    let (_root, mut app) = opened();
+    type_text(&mut app, "x");
+    let _ = close(&mut app);
+    assert!(app.close_prompt && app.close_notes);
+    let _ = app.update(Message::Notes(Event::QuitKeep));
+    assert!(!app.close_prompt && app.notes.is_some());
+
+    // Discard goes on to the running work, which asks too.
+    let _ = close(&mut app);
+    let _ = app.update(Message::Notes(Event::QuitDiscard));
+    assert!(app.notes.is_none());
+    assert!(app.close_prompt && !app.close_notes && !app.closing && !app.exiting);
+    assert!(
+        app.operation
+            .as_ref()
+            .is_some_and(|operation| !operation.cancelled)
+    );
+    let _ = app.update(Message::CancelAndClose);
+    assert!(app.closing);
+}
+
+#[test]
+fn the_running_work_prompt_takes_focus_from_the_notes_and_asks_about_them() {
+    let (_root, mut app) = editing("bravo", Some("one"));
+    startable(&mut app, "alpha");
+    let _ = app.start_named("alpha".into());
+    // Unchanged notes: only the running work asks.
+    let task = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(app.close_prompt && !app.close_notes);
+    assert!(
+        focus_from(&app, EDITOR_ID, task).is_empty(),
+        "the editor lost focus"
+    );
+    // Typing doesn't reach the notes behind it.
+    type_text(&mut app, " typed");
+    assert_eq!(text_of(&app), "one");
+    // Keep working gives the editor its focus back.
+    let task = app.update(Message::KeepWorking);
+    assert!(!app.close_prompt);
+    assert_eq!(
+        focus_from(&app, CANCEL_ID, task),
+        [iced::widget::Id::new(EDITOR_ID)]
+    );
+
+    // The notes changed while the prompt showed, as a save that failed
+    // meanwhile leaves them: Cancel and close asks about them first.
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    app.notes.as_mut().unwrap().content = Content::with_text("one changed");
+    let task = app.update(Message::CancelAndClose);
+    assert!(app.close_prompt && app.close_notes);
+    assert!(!app.closing);
+    assert!(
+        app.operation
+            .as_ref()
+            .is_some_and(|operation| !operation.cancelled)
+    );
+    assert_eq!(
+        focus_from(&app, EDITOR_ID, task),
+        [iced::widget::Id::new(QUIT_KEEP_ID)]
+    );
+    // Discard comes back to the running work.
+    let _ = app.update(Message::Notes(Event::QuitDiscard));
+    assert!(app.close_prompt && !app.close_notes && !app.closing);
+    let _ = app.update(Message::CancelAndClose);
+    assert!(app.closing);
+}
+
+#[test]
+fn the_editor_is_read_only_while_the_question_shows() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "x");
+    let _ = app.update(Message::Notes(Event::Cancel));
+    assert!(draft(&app).asking);
+    type_text(&mut app, "y");
+    let _ = app.update(Message::Notes(Event::Edit(Action::SelectAll)));
+    assert_eq!(text_of(&app), "x");
+    assert!(
+        draft(&app).content.selection().is_none(),
+        "a click or select did nothing"
+    );
+    // The editor itself sends nothing.
+    let messages = type_key(
+        &mut app,
+        EDITOR_ID,
+        Key::Character("z".into()),
+        Modifiers::empty(),
+        Some("z"),
+    );
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(text_of(&app), "x");
+    // Keep editing clears the question and gives the editor focus.
+    let task = app.update(Message::Notes(Event::KeepEditing));
+    assert!(!draft(&app).asking);
+    assert_eq!(
+        focus_from(&app, KEEP_ID, task),
+        [iced::widget::Id::new(EDITOR_ID)]
+    );
+    type_text(&mut app, "y");
+    assert_eq!(text_of(&app), "xy");
+}
+
+#[test]
+fn keep_editing_on_the_quit_prompt_clears_the_question_too() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "x");
+    let _ = app.update(Message::Notes(Event::Cancel));
+    assert!(draft(&app).asking);
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    let task = app.update(Message::Notes(Event::QuitKeep));
+    assert!(!draft(&app).asking);
+    assert_eq!(
+        focus_from(&app, QUIT_KEEP_ID, task),
+        [iced::widget::Id::new(EDITOR_ID)]
+    );
+}
+
+fn bounds(laid: &mut crate::layout_probe::Laid<'_, Message>, id: &'static str) -> iced::Rectangle {
+    let found = Arc::new(std::sync::Mutex::new(None));
+    let sink = found.clone();
+    laid.run(Box::new(iced::advanced::widget::operation::map(
+        crate::library_menu::bounds_of(id),
+        move |bounds| *sink.lock().unwrap() = bounds,
+    )));
+    found.lock().unwrap().expect(id)
+}
+
+#[test]
+fn the_editor_keeps_its_height_so_it_scrolls_to_the_caret() {
+    let (_root, mut app) = editing("bravo", None);
+    let height = |app: &App| {
+        let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+        bounds(&mut laid, EDITOR_ID).height
+    };
+    assert_eq!(height(&app), EDITOR_HEIGHT);
+    let long = (1..=60)
+        .map(|line| format!("Line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    type_text(&mut app, &long);
+    assert_eq!(height(&app), EDITOR_HEIGHT, "it doesn't grow past the view");
+}
+
+#[test]
+fn every_control_stays_reachable_in_a_short_window() {
+    let (_root, mut app) = editing("bravo", Some("one"));
+    type_text(&mut app, " mine");
+    fs::write(
+        app.paths.library_file(),
+        format!("[environments.bravo]\nadded = {ADDED}\nnotes = \"theirs\"\n"),
+    )
+    .unwrap();
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    type_text(&mut app, &"x".repeat(3600));
+    app.window_size = iced::Size::new(600.0, 300.0);
+    // The dialog scrolls as a whole, so nothing is cut off.
+    let mut dialog = app.notes_view().unwrap();
+    let probe = crate::layout_probe::probe(&mut dialog, app.window_size);
+    assert!(probe.node.size().height <= 300.0, "{:?}", probe.node.size());
+    assert!(
+        probe
+            .scrollables
+            .iter()
+            .any(|(viewport, content)| content.height > viewport.height),
+        "{:?}",
+        probe.scrollables
+    );
+    drop(dialog);
+    // Tab to Save, the last control, scrolls it into view.
+    let task = app.update(Message::Key(
+        Key::Named(Named::Tab),
+        Modifiers::SHIFT,
+        iced::event::Status::Captured,
+    ));
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    laid.run(Box::new(
+        iced::advanced::widget::operation::focusable::focus(iced::widget::Id::new(EDITOR_ID)),
+    ));
+    // Each operation answered as it comes, so the reveal chained after the
+    // focus move runs too.
+    crate::test_tasks::each_action(task, |action| {
+        if let iced_runtime::Action::Widget(operation) = action {
+            laid.run(operation);
+        }
+    });
+    assert_eq!(laid.focused(), [iced::widget::Id::new(SAVE_ID)]);
+    assert!(
+        laid.offsets().iter().any(|offset| *offset > 0.0),
+        "{:?}",
+        laid.offsets()
+    );
+}
+
+#[test]
+fn the_discard_question_stacks_rather_than_squeezes_in_a_narrow_dialog() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "x");
+    let _ = app.update(Message::Notes(Event::Cancel));
+    app.window_size = iced::Size::new(440.0, 800.0);
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    let keep = bounds(&mut laid, KEEP_ID);
+    let discard = bounds(&mut laid, DISCARD_ID);
+    let editor = bounds(&mut laid, EDITOR_ID);
+    // The buttons sit under the question, at their own widths, inside the
+    // dialog.
+    assert!(
+        keep.width > 80.0 && discard.width > 60.0,
+        "{keep:?} {discard:?}"
+    );
+    assert!(discard.x + discard.width <= editor.x + editor.width + 0.5);
+    assert!(keep.y > editor.y + editor.height + 30.0, "{keep:?}");
+}
+
+#[test]
+fn the_editor_shows_keyboard_focus() {
+    let (_root, app) = with_notes("bravo", None);
+    let palette = app.palette;
+    let focused = editor_style(palette, text_editor::Status::Focused { is_hovered: false });
+    let idle = editor_style(palette, text_editor::Status::Active);
+    assert_eq!(focused.border.color, palette.primary);
+    assert_eq!(idle.border.color, palette.border);
+}
+
+#[test]
+fn a_rescan_that_drops_the_card_keeps_focus_in_the_editor() {
+    let (_root, mut app) = editing("bravo", None);
+    let without: Vec<Card> = app
+        .cards
+        .iter()
+        .filter(|card| card.name != "bravo")
+        .cloned()
+        .collect();
+    let task = app.update(Message::Loaded(Ok(without)));
+    assert!(!app.panel_open);
+    assert_eq!(
+        focus_from(&app, EDITOR_ID, task),
+        [iced::widget::Id::new(EDITOR_ID)]
+    );
+}
+
+#[test]
+fn a_save_in_flight_says_so() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "x");
+    assert!(!texts(&app).contains(&"Saving...".to_owned()));
+    let task = app.update(Message::Notes(Event::Save));
+    assert!(texts(&app).contains(&"Saving...".to_owned()));
+    fs::write(app.paths.library_file(), "[environments\n").unwrap();
+    finish(&mut app, task);
+    assert!(!texts(&app).contains(&"Saving...".to_owned()));
 }

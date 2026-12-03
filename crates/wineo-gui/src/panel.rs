@@ -1106,7 +1106,7 @@ impl App {
             inner = inner.push(detail_row("Playtime", &card.playtime, palette));
             inner = inner.push(detail_row("Sessions", &card.sessions, palette));
             inner = inner.push(detail_row("Last played", &card.last_played, palette));
-            if crate::panel_progress::progress_row_shown(card) {
+            if self.progress_row_drawn(card) {
                 inner = inner.push(self.progress_row(card));
             }
             if !card.tags.is_empty() {
