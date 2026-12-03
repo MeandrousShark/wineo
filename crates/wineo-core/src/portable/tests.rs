@@ -674,3 +674,46 @@ fn an_interrupted_restore_after_review_is_reported_as_one() {
     );
     f.assert_unpublished();
 }
+
+#[test]
+fn portable_copies_carry_progress_and_notes_over_a_stale_destination_entry() {
+    for native in [false, true] {
+        let f = Fixture::new(native);
+        let copied = Entry {
+            progress: Some(library::Progress::Completed),
+            notes: Some(std::sync::Arc::from("100%\n\"all\" \\ secrets")),
+            ..test_entry(false, false, Some(1_792_254_000))
+        };
+        let stale = Entry {
+            progress: Some(library::Progress::Abandoned),
+            notes: Some(std::sync::Arc::from("someone else's")),
+            ..test_entry(false, false, None)
+        };
+        library::put(&f.from, "game", Some(&copied)).unwrap();
+        library::put(&f.to, "game", Some(&stale)).unwrap();
+
+        let mut warnings = Vec::new();
+        let mut collect = |event| {
+            if let CopyEvent::Warning(warning) = event {
+                warnings.push(warning);
+            }
+        };
+        if native {
+            let review = inspect_native(&f.from, &f.to, "game").unwrap();
+            execute_native_with(&f.from, &f.to, &review, &Token::new(), &mut collect).unwrap();
+        } else {
+            let review = inspect(&f.from, &f.to, &f.global, "game").unwrap();
+            execute_reviewed_with(
+                &f.from,
+                &f.to,
+                &f.global,
+                &review,
+                &Token::new(),
+                &mut collect,
+            )
+            .unwrap();
+        }
+        assert_eq!(warnings, Vec::<String>::new());
+        assert_eq!(library::load(&f.to).environments.get("game"), Some(&copied));
+    }
+}

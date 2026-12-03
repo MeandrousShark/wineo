@@ -871,3 +871,36 @@ fn an_id_is_a_known_entry_key_and_a_malformed_one_is_a_field_finding() {
         ]
     );
 }
+
+#[test]
+fn which_entries_hold_notes_is_recorded() {
+    let inspection = inspect_text(
+        "[environments.a]\nnotes = \"x\"\n[environments.b]\nnotes = \"\\n \"\n[environments.c]\nnotes = 1\n[environments.d]\n",
+    );
+    assert_eq!(inspection.entries, ["a", "b", "c", "d"]);
+    assert_eq!(inspection.with_notes.into_iter().collect::<Vec<_>>(), ["a"]);
+}
+
+#[test]
+fn a_found_progress_or_notes_is_cut_and_other_found_values_are_not() {
+    let long = "y".repeat(61);
+    let inspection = inspect_text(&format!(
+        "[environments.a]\nprogress = \"{long}\"\nnotes = [\"{long}\"]\nhidden = \"{long}\"\n"
+    ));
+    let cut = format!("{}...", "y".repeat(59));
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            format!(
+                "library.toml: environments.a.progress: expected one of playing, on-hold, plan-to-play, beaten, completed, abandoned, found \"{cut}"
+            ),
+            format!(
+                "library.toml: environments.a.notes: expected text, found [\"{}...",
+                "y".repeat(58)
+            ),
+            format!(
+                "library.toml: environments.a.hidden: expected true or false, found \"{long}\""
+            ),
+        ]
+    );
+}

@@ -3391,3 +3391,90 @@ mod epic_games {
         );
     }
 }
+
+#[test]
+fn known_progress_values_and_notes_raise_nothing() {
+    let f = Fixture::new();
+    f.wine("hades", HEALTHY);
+    for progress in crate::library::Progress::ALL {
+        write_library(
+            &f,
+            &format!(
+                "schema_version = 1\n[environments.hades]\nprogress = \"{}\"\nnotes = \"a\\nb\"\n",
+                progress.as_str()
+            ),
+        );
+        assert_eq!(library_problems(&f.check()), [], "{progress:?}");
+    }
+}
+
+#[test]
+fn an_unknown_progress_and_notes_that_arent_text_are_invalid_with_a_short_found_value() {
+    let f = Fixture::new();
+    f.wine("hades", HEALTHY);
+    let long = "x".repeat(100);
+    write_library(
+        &f,
+        &format!("[environments.hades]\nprogress = \"{long}\"\nnotes = 7\n"),
+    );
+    let hades = Some("hades".to_owned());
+    assert_eq!(
+        library_problems(&f.check()),
+        [
+            (
+                Code::LibraryFieldInvalid,
+                hades.clone(),
+                None,
+                format!(
+                    "library.toml: environments.hades.progress: expected one of playing, on-hold, plan-to-play, beaten, completed, abandoned, found \"{}...",
+                    "x".repeat(59)
+                )
+            ),
+            (
+                Code::LibraryFieldInvalid,
+                hades,
+                None,
+                "library.toml: environments.hades.notes: expected text, found 7".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn fixing_stray_entries_keeps_the_one_with_notes_and_its_finding() {
+    let f = Fixture::new();
+    f.wine("hades", HEALTHY);
+    write_library(
+        &f,
+        "schema_version = 1\n[environments.hades]\n[environments.gone]\nfavorite = true\nprogress = \"beaten\"\n[environments.noted]\nnotes = \"keep me\"\n[environments.blank]\nnotes = \" \\n\"\n",
+    );
+    let noted = (
+        Code::LibraryEntryStray,
+        None,
+        Some("noted".to_owned()),
+        "library.toml has an entry for noted, which doesn't exist, and it holds notes, so it's kept. Read them with `wineo notes show noted` and remove them with `wineo notes clear noted`.".to_owned(),
+    );
+    let report = f.check();
+    let strays: Vec<_> = report
+        .problems
+        .iter()
+        .filter(|problem| problem.code == Code::LibraryEntryStray)
+        .map(|problem| (problem.stray.clone().unwrap(), problem.fix.clone()))
+        .collect();
+    assert_eq!(
+        strays,
+        [
+            ("gone".to_owned(), Some(Fix::RemoveStrayLibraryEntries)),
+            ("noted".to_owned(), None),
+            ("blank".to_owned(), Some(Fix::RemoveStrayLibraryEntries)),
+        ]
+    );
+    assert!(library_problems(&report).contains(&noted));
+
+    apply(&f.paths, &Fix::RemoveStrayLibraryEntries, no_download).unwrap();
+    assert_eq!(
+        fs::read_to_string(f.paths.library_file()).unwrap(),
+        "schema_version = 1\n[environments.hades]\n[environments.noted]\nnotes = \"keep me\"\n"
+    );
+    assert_eq!(library_problems(&f.check()), [noted]);
+}
