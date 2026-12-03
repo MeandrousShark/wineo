@@ -26,11 +26,14 @@ controller (plan 0072) in 1.10.0, and the Epic Games library (plan 0073)
 with Update installed runners (plan 0074) in 1.11.0. The rest get a plan
 when they come up, and the rows below have the details.
 
-1. Localization: wineo in more than one language, Pirate English first,
-   in two parts: the desktop app in 1.12.0, the terminal in 1.13.0
+1. Completion status and notes: track where you are with each game and
+   keep notes beside it, in 1.12.0 (plan 0076).
+2. Localization: wineo in more than one language, Pirate English first,
+   in two parts: the desktop app in 1.13.0, the terminal in 1.14.0
    (plan 0075).
 
-itch.io and Amazon Games come after, one store per plan.
+itch.io and Amazon Games wait until someone asks for them (maintainer,
+2026-12-02).
 
 ## Backlog
 
@@ -70,8 +73,8 @@ the first 1.x releases from 1.0 on:
 | Heroic single-game import art after import | UX | **3** | 0064 | Give Heroic's single-game import the same art as New and Import prefix | Left out of plan 0064 by the maintainer (question 18). New environment and Import prefix now have one "Fetch art using the top SteamGridDB match" checkbox, a fetch after the import with Skip, and **Choose artwork...** on the finished page. Heroic's single-game review still has the four art tiles from `artwork::Draft` (`flow/heroic/view.rs`, `flow/heroic/update.rs`, `flow/heroic/finish.rs`). Moving it over would let `artwork::Draft` and its tiles go. Priority set by the primary session; the maintainer may move it. |
 | Stale shader line after Steam comes back | Core | **3** | | Keep an old "processing shaders" line from holding a new 30-minute wait | From the review of the 1.8.0 shader-pass wait (2026-11-20). A pass ends once Steam has been gone about 10 s. If Steam comes back without replacing `logs/console_log.txt`, the pass's last line still says `ProcessingShaderCache`, and wineo starts a new pass with a fresh cap. A restarted Steam normally replaces the log, so it's rare and still bounded. Marking an abandoned pass until a new `LaunchApp` line for the game arrives would close it. Priority set by the maintainer. |
 | ProtonDB lookup in the CLI | UX | **3** | | Check a game's compatibility information before launching or changing runners | Resolve a wineo environment to the right ProtonDB game, handle missing matches, and make the result reusable by the future GUI. The command shape and online behavior need a plan. |
-| Store library import: itch.io | UX | **3** | wineo-gui | Show an itch.io library in wineo and install its games, many of them native Linux builds | From the maintainer (2026-11-24), while lining up the Epic plan. itch.io has an official API with OAuth or an API key, and its games are DRM-free, so an installed game can be a normal environment, like GOG's. An upload is whatever the developer packed, so the plan decides how an archive becomes an install and which upload to pick when a game has several. Needs a plan. |
-| Store library import: Amazon Games | UX | **3** | wineo-gui | Show an Amazon Games library in wineo, Prime Gaming's free games included, and install its games | From the maintainer (2026-11-24), while lining up the Epic plan. There is no official API; Heroic's `nile` shows the route: a device login, then manifests and chunked downloads, the same shape as Epic's with different formats. Most games are DRM-free Windows builds. Needs a plan, after Epic's. |
+| Store library import: itch.io | UX | **4** | wineo-gui | Show an itch.io library in wineo and install its games, many of them native Linux builds | From the maintainer (2026-11-24), while lining up the Epic plan. itch.io has an official API with OAuth or an API key, and its games are DRM-free, so an installed game can be a normal environment, like GOG's. An upload is whatever the developer packed, so the plan decides how an archive becomes an install and which upload to pick when a game has several. Needs a plan. |
+| Store library import: Amazon Games | UX | **4** | wineo-gui | Show an Amazon Games library in wineo, Prime Gaming's free games included, and install its games | From the maintainer (2026-11-24), while lining up the Epic plan. There is no official API; Heroic's `nile` shows the route: a device login, then manifests and chunked downloads, the same shape as Epic's with different formats. Most games are DRM-free Windows builds. Needs a plan, after Epic's. |
 | Steam shortcuts | UX | **3** | | Add wineo targets to Steam as non-Steam games, for Big Picture and Steam Deck | Steam's `shortcuts.vdf` is binary and Steam must be closed while it's edited. |
 | Import from Lutris/Bottles and Heroic store metadata | Compatibility | **3** | 0008 | Extends generic import and Heroic sideloaded-game import | 0008 covers manually added Heroic games only. Store integration and other launchers remain separate work. |
 | Managed copying of portable application folders | Portability/Data | **3** | 0007, 0008 | Optional organization for applications used in place today | 0008 copies prefixes but leaves external game folders where they are. Storage layout and removal semantics need a later plan. |
