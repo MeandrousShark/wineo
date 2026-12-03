@@ -1106,9 +1106,13 @@ impl App {
             inner = inner.push(detail_row("Playtime", &card.playtime, palette));
             inner = inner.push(detail_row("Sessions", &card.sessions, palette));
             inner = inner.push(detail_row("Last played", &card.last_played, palette));
+            if self.progress_row_drawn(card) {
+                inner = inner.push(self.progress_row(card));
+            }
             if !card.tags.is_empty() {
                 inner = inner.push(detail_row("Tags", &card.tags.join(", "), palette));
             }
+            inner = inner.push(self.notes_block(card));
         }
         if !self.panel_log_visible() && !version_visible && !self.checkup_visible() {
             if let Some(target_picker) = target_picker {
@@ -1425,6 +1429,8 @@ mod tests {
             added: None,
             favorite: false,
             hidden: false,
+            progress: None,
+            notes: None,
             source: wineo_core::source::Source::new(Default::default()),
             tags: Vec::new(),
             targets: vec!["game".into()],

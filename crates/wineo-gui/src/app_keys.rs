@@ -6,8 +6,9 @@ use iced::{Task, keyboard};
 
 use crate::{App, Early, Message, SEARCH_ID, downloads_page, flow, removal, sidebar};
 
-/// Keys a flow takes once per press: a held number key, Esc, or Ctrl+Enter
-/// would otherwise walk on across pages, and on into the library.
+/// Keys a flow or the notes dialog takes once per press: a held number key,
+/// Esc, or Ctrl+Enter would otherwise walk on across pages, and on into the
+/// library.
 fn once_per_press(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
     use iced::keyboard::{Key, key::Named};
     match key.as_ref() {
@@ -20,18 +21,23 @@ fn once_per_press(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
 
 impl App {
     /// A held key's repeat as the press it repeats, or None when it's a
-    /// number key, Esc, or Ctrl+Enter and a flow is open or took its first
-    /// press. Any other press forgets the held key.
+    /// number key, Esc, or Ctrl+Enter and a flow or the notes dialog is open,
+    /// or repeats the key one of them took the first press of, whatever its
+    /// modifiers are by now. Any other press forgets the held key.
     pub(crate) fn unrepeated(&mut self, message: Message) -> Option<Message> {
+        let guarded = self.flow.is_some() || self.notes.is_some();
         match message {
             Message::KeyRepeat(key, modifiers, status) => {
-                let held = once_per_press(&key, modifiers)
-                    && (self.flow.is_some() || self.flow_held_key.as_ref() == Some(&key));
+                // The held key's repeats stay held whatever the modifiers do:
+                // Ctrl let go before Enter must not turn the rest of a held
+                // Ctrl+Enter into Enter presses.
+                let held = self.flow_held_key.as_ref() == Some(&key)
+                    || (guarded && once_per_press(&key, modifiers));
                 (!held).then_some(Message::Key(key, modifiers, status))
             }
             Message::Key(key, modifiers, status) => {
                 self.flow_held_key =
-                    (self.flow.is_some() && once_per_press(&key, modifiers)).then(|| key.clone());
+                    (guarded && once_per_press(&key, modifiers)).then(|| key.clone());
                 Some(Message::Key(key, modifiers, status))
             }
             message => Some(message),

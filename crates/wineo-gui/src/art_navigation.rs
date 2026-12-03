@@ -16,6 +16,7 @@ impl App {
             || self.downloads_confirm_open()
             || self.hook_stop_confirm.is_some()
             || self.close_prompt
+            || self.notes.is_some()
             || self.closing
             || !self.cards.iter().any(|card| card.name == name)
         {

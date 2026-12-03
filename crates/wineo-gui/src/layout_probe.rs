@@ -250,8 +250,8 @@ impl<M> Laid<'_, M> {
         messages
     }
 
-    /// Runs `operation` on the tree's overlays, laid out in the window, which
-    /// `run` doesn't reach.
+    /// Runs `operation`, and any operation it chains to, on the tree's
+    /// overlays, laid out in the window, which `run` doesn't reach.
     pub(crate) fn run_in_overlay(&mut self, mut operation: Box<dyn Operation>) {
         let viewport = Rectangle::with_size(self.size);
         let Some(mut overlay) = self.element.as_widget_mut().overlay(
@@ -264,9 +264,17 @@ impl<M> Laid<'_, M> {
             return;
         };
         let node = overlay.as_overlay_mut().layout(&self.renderer, self.size);
-        overlay
-            .as_overlay_mut()
-            .operate(Layout::new(&node), &self.renderer, operation.as_mut());
+        loop {
+            overlay.as_overlay_mut().operate(
+                Layout::new(&node),
+                &self.renderer,
+                operation.as_mut(),
+            );
+            match operation.finish() {
+                iced::advanced::widget::operation::Outcome::Chain(next) => operation = next,
+                _ => break,
+            }
+        }
     }
 
     /// The bounds of each overlay the tree shows, laid out in the window.

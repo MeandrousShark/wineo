@@ -68,6 +68,8 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         added: None,
         favorite: false,
         hidden: false,
+        progress: None,
+        notes: None,
         source: wineo_core::source::Source::new(Default::default()),
         tags: Vec::new(),
         targets: vec!["game".into()],

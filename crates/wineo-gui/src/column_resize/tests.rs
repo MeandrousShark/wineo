@@ -1241,6 +1241,22 @@ fn a_drag_saves_once_on_release_and_a_write_finishing_mid_drag_starts_none() {
 }
 
 #[test]
+fn the_notes_dialog_ends_a_drag_and_saves_where_it_was() {
+    let (_root, mut app) = listed(1400.0);
+    let _ = send(&mut app, Event::Press(ListColumn::Tags, 1000.0));
+    let _ = send(&mut app, Event::Move(1050.0));
+    assert!(app.column_drag.is_some());
+    // The dialog's scrim covers the header without hiding the panel.
+    let name = app.cards[0].name.clone();
+    let _ = app.update(Message::Notes(crate::notes_dialog::Event::Open(name)));
+    assert!(app.notes.is_some() && !app.panel_hidden());
+    assert!(app.column_drag.is_none());
+    assert_eq!(app.view_writes.columns, [(ListColumn::Tags, 126)].into());
+    finish_write(&mut app, ListColumn::Tags);
+    assert_eq!(saved(&app).get(&ListColumn::Tags), Some(&126));
+}
+
+#[test]
 fn an_interrupted_drag_saves_where_it_was() {
     fn dragged() -> (tempfile::TempDir, App) {
         let (root, mut app) = listed(1400.0);

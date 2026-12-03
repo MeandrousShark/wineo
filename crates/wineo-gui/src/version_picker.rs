@@ -437,6 +437,7 @@ fn handle(app: &mut App, event: Event) -> Task<Message> {
                 || app.settings.is_some()
                 || app.art_page.is_some()
                 || app.close_prompt
+                || app.notes.is_some()
             {
                 return Task::none();
             }

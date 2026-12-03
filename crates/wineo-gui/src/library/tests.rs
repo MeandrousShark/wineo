@@ -85,6 +85,8 @@ fn launch_button_label_uses_the_exact_game_tag() {
         added: None,
         favorite: false,
         hidden: false,
+        progress: None,
+        notes: None,
         source: wineo_core::source::Source::new(Default::default()),
         tags: tags.into_iter().map(str::to_owned).collect(),
         targets: Vec::new(),
