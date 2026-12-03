@@ -692,7 +692,12 @@ impl App {
                     toast.last = Instant::now();
                 }
                 Err(error) => {
-                    toast.text = error;
+                    // A failure can span lines, which the toast can't.
+                    toast.text = format!(
+                        "Couldn't restore {}: {}",
+                        toast.name,
+                        wineo_core::error::one_line(error)
+                    );
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();
                 }

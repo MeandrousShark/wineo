@@ -445,7 +445,13 @@ fn undo_uses_entry_id_refusal_stays_and_success_dismisses() {
         app.change_generation,
         Err(error.clone()),
     ));
-    assert_eq!(app.toast.as_ref().unwrap().text, error);
+    assert_eq!(
+        app.toast.as_ref().unwrap().text,
+        format!(
+            "Couldn't restore game: {}",
+            wineo_core::error::one_line(&error)
+        )
+    );
     assert!(app.change.is_none() && app.refreshing && app.trash_refreshing);
     std::fs::remove_file(config).unwrap();
     let _ = app.update(Message::Key(
@@ -457,6 +463,48 @@ fn undo_uses_entry_id_refusal_stays_and_success_dismisses() {
     trash::restore(&app.paths, &entry.id).unwrap();
     let _ = app.update(Message::UndoFinished(app.change_generation, Ok(Vec::new())));
     assert!(app.toast.is_none());
+}
+
+#[test]
+fn a_failed_undo_of_a_damaged_entry_says_so_on_one_line() {
+    let (root, mut app) = fixture(false);
+    let entry = removed(&mut app);
+    let manifest = app.paths.trash_dir().join(&entry.id).join("manifest.toml");
+    std::fs::write(&manifest, "not valid TOML = [\n").unwrap();
+    let task = app.update(Message::Undo);
+    let finished = crate::sort_control::tests::run_counting(task, false, 1, |message| {
+        matches!(message, Message::UndoFinished(..))
+    })
+    .messages
+    .into_iter()
+    .find(|message| matches!(message, Message::UndoFinished(..)))
+    .expect("the restore worker answers");
+    assert!(
+        matches!(&finished, Message::UndoFinished(_, Err(_))),
+        "{finished:?}"
+    );
+    let _ = app.update(finished);
+    let text = &app.toast.as_ref().unwrap().text;
+    assert!(text.starts_with("Couldn't restore game: "), "{text}");
+    assert!(!text.contains('\n'), "{text}");
+    assert!(text.contains("~/"), "{text}");
+    let home = root.path().display().to_string();
+    assert!(!text.contains(&home), "{text}");
+}
+
+#[test]
+fn a_failed_undo_whose_reason_spans_lines_reads_as_one() {
+    let (_root, mut app) = fixture(false);
+    let _ = removed(&mut app);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::UndoFinished(
+        app.change_generation,
+        Err("failed to restore:\n  the disk is full".into()),
+    ));
+    assert_eq!(
+        app.toast.as_ref().unwrap().text,
+        "Couldn't restore game: failed to restore: the disk is full"
+    );
 }
 
 #[test]
