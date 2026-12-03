@@ -428,13 +428,9 @@ fn apply_with(
             }
         },
     )?;
-    let stamped = match crate::library_lifecycle::fresh_warning(paths, &environment.name) {
-        Ok(id) => Some(id),
-        Err(warning) => {
-            events(CreateEvent::Warning(warning));
-            None
-        }
-    };
+    let stamped = crate::library_lifecycle::fresh_warning(paths, &environment.name, |warning| {
+        events(CreateEvent::Warning(warning));
+    });
     events(CreateEvent::Saved);
     let target = match exe {
         Some(exe) if add_default_target(paths, &environment, &exe, target_title, desktop)? => {

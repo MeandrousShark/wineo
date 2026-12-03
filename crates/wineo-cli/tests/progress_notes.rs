@@ -297,7 +297,7 @@ fn notes_over_the_limit_are_refused_whole() {
     let out = f.run(&["notes", "set", "hades", &long]);
     let err = failed(&out);
     assert!(
-        err.contains("Notes can be at most 4000 characters long, and these are 4001."),
+        err.contains("Notes can be at most 4,000 characters long, and these are 4,001."),
         "{err}"
     );
     assert_eq!(shown(&f, "hades"), "kept");

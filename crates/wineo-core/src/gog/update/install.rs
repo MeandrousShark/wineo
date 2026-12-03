@@ -1358,14 +1358,16 @@ fn run(
     if !plan.has_config {
         let config = import::native_config(paths, &settings(plan))?;
         import::write_native_config(paths, name, &config)?;
-        let stamped = match crate::library_lifecycle::fresh_warning(paths, name) {
-            Ok(id) => Some(id),
-            Err(warning) => {
-                warnings.push(warning.clone());
-                library_warning = Some(warning);
-                None
-            }
-        };
+        let mut stamp_warnings = Vec::new();
+        let stamped = crate::library_lifecycle::fresh_warning(paths, name, |warning| {
+            stamp_warnings.push(warning)
+        });
+        // Carried with a later failure too, so notes saved to a file are
+        // still named when the install stops after this.
+        if !stamp_warnings.is_empty() {
+            warnings.extend(stamp_warnings.iter().cloned());
+            library_warning = Some(stamp_warnings.join(" "));
+        }
         identity = EnvironmentIdentity::created(paths, name, stamped);
         failpoint("install.config.after").map_err(|error| match &library_warning {
             Some(warning) => anyhow::anyhow!("{error:#}; {warning}"),

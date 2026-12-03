@@ -713,7 +713,123 @@ fn portable_copies_carry_progress_and_notes_over_a_stale_destination_entry() {
             )
             .unwrap();
         }
-        assert_eq!(warnings, Vec::<String>::new());
+        // The stale entry's notes are saved, which is the only thing said
+        // (`portable_copies_save_the_notes_of_a_stale_destination_entry`).
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].starts_with("The name game had notes from an environment that's gone."),
+            "{warnings:?}"
+        );
         assert_eq!(library::load(&f.to).environments.get("game"), Some(&copied));
+    }
+}
+
+#[test]
+fn portable_copies_save_the_notes_of_a_stale_destination_entry() {
+    // The source has an entry with other notes, one without notes, or none.
+    let sources = [
+        Some(Entry {
+            notes: Some(std::sync::Arc::from("the copy's own")),
+            ..test_entry(false, false, Some(1_792_254_000))
+        }),
+        Some(test_entry(true, false, Some(1_792_254_000))),
+        None,
+    ];
+    for native in [false, true] {
+        for copied in &sources {
+            let f = Fixture::new(native);
+            let stale = Entry {
+                progress: Some(library::Progress::Abandoned),
+                notes: Some(std::sync::Arc::from("someone else's\n\"notes\"")),
+                ..test_entry(false, false, None)
+            };
+            if let Some(copied) = copied {
+                library::put(&f.from, "game", Some(copied)).unwrap();
+            }
+            library::put(&f.to, "game", Some(&stale)).unwrap();
+
+            let mut warnings = Vec::new();
+            let mut collect = |event| {
+                if let CopyEvent::Warning(warning) = event {
+                    warnings.push(warning);
+                }
+            };
+            if native {
+                let review = inspect_native(&f.from, &f.to, "game").unwrap();
+                execute_native_with(&f.from, &f.to, &review, &Token::new(), &mut collect).unwrap();
+            } else {
+                let review = inspect(&f.from, &f.to, &f.global, "game").unwrap();
+                execute_reviewed_with(
+                    &f.from,
+                    &f.to,
+                    &f.global,
+                    &review,
+                    &Token::new(),
+                    &mut collect,
+                )
+                .unwrap();
+            }
+
+            let files: Vec<_> = fs::read_dir(f.to.restore_notes_dir())
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect();
+            assert_eq!(files.len(), 1, "{files:?}");
+            assert_eq!(
+                fs::read_to_string(&files[0]).unwrap(),
+                "someone else's\n\"notes\"\n"
+            );
+            assert_eq!(
+                warnings,
+                [format!(
+                    "The name game had notes from an environment that's gone. They're saved in {}.",
+                    files[0].display()
+                )]
+            );
+            // The copy has what the source had, and none of the stale entry.
+            assert_eq!(
+                library::load(&f.to).environments.get("game"),
+                copied.as_ref()
+            );
+        }
+    }
+}
+
+#[test]
+fn portable_copies_over_a_stale_entry_without_notes_say_nothing() {
+    for native in [false, true] {
+        let f = Fixture::new(native);
+        library::put(
+            &f.to,
+            "game",
+            Some(&Entry {
+                progress: Some(library::Progress::Abandoned),
+                ..test_entry(true, false, None)
+            }),
+        )
+        .unwrap();
+        let mut warnings = Vec::new();
+        let mut collect = |event| {
+            if let CopyEvent::Warning(warning) = event {
+                warnings.push(warning);
+            }
+        };
+        if native {
+            let review = inspect_native(&f.from, &f.to, "game").unwrap();
+            execute_native_with(&f.from, &f.to, &review, &Token::new(), &mut collect).unwrap();
+        } else {
+            let review = inspect(&f.from, &f.to, &f.global, "game").unwrap();
+            execute_reviewed_with(
+                &f.from,
+                &f.to,
+                &f.global,
+                &review,
+                &Token::new(),
+                &mut collect,
+            )
+            .unwrap();
+        }
+        assert_eq!(warnings, Vec::<String>::new());
+        assert!(!f.to.restore_notes_dir().exists());
     }
 }

@@ -639,9 +639,9 @@ none:
 { "name": "hades", "notes": "Stuck on the third boss.\nTry the spear." }
 ```
 
-`wineo notes set NAME TEXT --json`, and `wineo notes edit NAME --json` once
-the editor has closed, return the notes as stored and whether anything was
-written:
+`wineo notes set NAME TEXT --json` returns the notes as stored and whether
+anything was written. `wineo notes edit` has no JSON output: it needs a
+terminal, so use `notes set` in scripts.
 
 ```json
 { "name": "hades", "notes": "Stuck on the third boss.", "changed": true }

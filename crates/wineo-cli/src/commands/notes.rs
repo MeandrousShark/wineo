@@ -29,7 +29,7 @@ enum Command {
     /// Print an environment's notes
     Show(One),
     /// Edit an environment's notes in $VISUAL or $EDITOR
-    Edit(One),
+    Edit(Edit),
     /// Save an environment's notes, replacing what's there
     Set(Set),
     /// Remove environments' notes
@@ -44,6 +44,15 @@ struct One {
     /// Print machine-readable JSON
     #[arg(long)]
     json: bool,
+}
+
+/// Has no `--json`: it needs a terminal, so its output could never be
+/// captured.
+#[derive(clap::Args)]
+struct Edit {
+    /// Environment whose notes these are
+    #[arg(add = ArgValueCompleter::new(crate::completion::notes_environments))]
+    name: String,
 }
 
 #[derive(clap::Args)]
@@ -144,7 +153,15 @@ fn set(paths: &Paths, args: &Set) -> anyhow::Result<ExitCode> {
         Guarded::Gone => return Err(gone(&args.name)),
     };
     let stored = library::clean_notes(&text);
-    saved(&args.name, stored.as_deref(), changed, args.json)?;
+    if args.json {
+        json::print(&NotesSavedOutput {
+            name: &args.name,
+            notes: stored.as_deref(),
+            changed,
+        })?;
+    } else {
+        say_saved(&args.name, stored.as_deref(), changed);
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -203,24 +220,16 @@ fn gone(name: &str) -> anyhow::Error {
 }
 
 /// What `set` and `edit` say once the notes are stored as `stored`.
-fn saved(name: &str, stored: Option<&str>, changed: bool, json_output: bool) -> anyhow::Result<()> {
-    if json_output {
-        return json::print(&NotesSavedOutput {
-            name,
-            notes: stored,
-            changed,
-        });
-    }
+fn say_saved(name: &str, stored: Option<&str>, changed: bool) {
     match (changed, stored) {
         (true, Some(_)) => println!("Saved notes for {name}"),
         (true, None) => println!("Cleared notes for {name}"),
         (false, Some(_)) => eprintln!("The notes for {name} are unchanged"),
         (false, None) => eprintln!("{name} has no notes"),
     }
-    Ok(())
 }
 
-fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
+fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         anyhow::bail!(
             "`wineo notes edit` needs a terminal. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to read standard input."
@@ -297,7 +306,7 @@ fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
             Err(error) => return kept(&path, &format!("{error:#}"), None),
         };
         remove(&path);
-        saved(name, notes(&now, name), false, args.json)?;
+        say_saved(name, notes(&now, name), false);
         return Ok(ExitCode::SUCCESS);
     }
     let Ok(text) = String::from_utf8(bytes) else {
@@ -309,7 +318,7 @@ fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
             // What's stored now, never the editor's text, which may have
             // blank lines at the ends that weren't saved.
             let stored = library::clean_notes(&text);
-            saved(name, stored.as_deref(), changed, args.json)?;
+            say_saved(name, stored.as_deref(), changed);
             return Ok(ExitCode::SUCCESS);
         }
         Ok(NotesSaved::Gone) => format!("{:#}", gone(name)),

@@ -260,7 +260,7 @@ pub struct NotesOutput<'a> {
     pub notes: Option<&'a str>,
 }
 
-/// `wineo notes set|edit --json`'s shape: the notes as stored, and whether
+/// `wineo notes set --json`'s shape: the notes as stored, and whether
 /// saving them changed anything.
 #[derive(Serialize)]
 pub struct NotesSavedOutput<'a> {
