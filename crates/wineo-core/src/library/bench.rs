@@ -13,8 +13,9 @@
 //!
 //! `WINEO_BENCH_ITERS` sets the iterations per measurement (default 100).
 //! These refuse to run in a build with debug assertions, and read only
-//! `WINEO_BENCH_ROOT`, never the real HOME. The write flips one star and
-//! flips it back, so the file ends as it began.
+//! `WINEO_BENCH_ROOT`, never the real HOME. The write flips one star back
+//! and forth, which can leave a `favorite = false` line, so the bench puts
+//! the file's original bytes back when it's done.
 
 use std::fs;
 use std::hint::black_box;
@@ -60,7 +61,8 @@ fn report(label: &str, mut times: Vec<Duration>) {
 #[ignore = "needs a generated library and --release"]
 fn load_and_write_in_place() {
     let paths = paths();
-    let size = fs::metadata(paths.library_file()).unwrap().len();
+    let original = fs::read(paths.library_file()).unwrap();
+    let size = original.len();
     let library = load(&paths);
     assert_eq!(library.problem, None);
     let with_notes: Vec<usize> = library
@@ -101,4 +103,5 @@ fn load_and_write_in_place() {
         .collect();
     report("star in place (lock, read, parse, write)", writes);
     assert_eq!(load(&paths).environments[name], *entry);
+    fs::write(paths.library_file(), &original).unwrap();
 }

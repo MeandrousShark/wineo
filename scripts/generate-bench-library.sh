@@ -111,13 +111,25 @@ BEGIN {
     text = substr(text line, 1, chars)
     # Whitespace at the end would be trimmed on a save, so the count would drift.
     sub(/[ \n]$/, "x", text)
-    gsub(/\\/, "\\\\", text); gsub(/"/, "\\\"", text); gsub(/\n/, "\\n", text)
-    printf "notes = \"%s\"\n", text
+    # One character at a time: what a backslash in a gsub replacement means
+    # differs between awks.
+    escaped = ""
+    for (k = 1; k <= length(text); k++) {
+        c = substr(text, k, 1)
+        if (c == "\\") c = "\\\\"
+        else if (c == "\"") c = "\\\""
+        else if (c == "\n") c = "\\n"
+        escaped = escaped c
+    }
+    printf "notes = \"%s\"\n", escaped
 }
 AWK
     )
-    find "$root/.config/wineo/environments" -maxdepth 1 -name '*.toml' -printf '%f\n' |
-        sed 's/\.toml$//' | LC_ALL=C sort |
+    local config
+    for config in "$root"/.config/wineo/environments/*.toml; do
+        config=${config##*/}
+        printf '%s\n' "${config%.toml}"
+    done | LC_ALL=C sort |
         awk -v games="$games" -v chars="$chars" "$program" >"$root/.config/wineo/library.toml"
 }
 
@@ -133,7 +145,7 @@ if [[ ${1:-} == --busy ]]; then
     exit 0
 fi
 
-[[ $# -ge 1 && $# -le 2 ]] || die "usage: $0 ROOT [COUNT] | --busy ROOT"
+[[ $# -ge 1 && $# -le 2 ]] || die "usage: $0 ROOT [COUNT] | --busy ROOT | --notes ROOT GAMES CHARS"
 count=${2:-300}
 [[ $count =~ ^[1-9][0-9]*$ ]] || die "COUNT must be a positive number"
 check_root "$1"
