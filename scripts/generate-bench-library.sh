@@ -6,6 +6,8 @@
 # Usage:
 #   scripts/generate-bench-library.sh ROOT [COUNT]      build COUNT environments (default 300)
 #   scripts/generate-bench-library.sh --busy ROOT       append a session to every stats log
+#   scripts/generate-bench-library.sh --notes ROOT GAMES CHARS
+#                                                       write library.toml with notes
 #
 # ROOT is HOME. The XDG directories are its defaults (ROOT/.config,
 # ROOT/.local/share, ROOT/.local/state, ROOT/.cache), and ROOT/env.sh exports
@@ -26,6 +28,13 @@
 # count. Plan 0054 adds a library.toml edit touching every entry to this case
 # once that file exists. A rescan only looks different from the last one if
 # something really changed, so call it between timed rescans, not once.
+#
+# `--notes` writes ROOT's library.toml from scratch: every environment gets an
+# entry with `added` and `id`, and the first GAMES (A to Z) also get a
+# progress value and CHARS characters of notes, in lines of up to 72 with a
+# quote and a backslash in each so the writer's escapes are in the mix. It's
+# what wineo's own `library::bench` times; run it again with other numbers to
+# compare. GAMES of 0 writes a library without notes.
 #
 # Needs bash, awk (any POSIX awk), sha256sum, and ImageMagick (`magick`) for
 # the posters. At the end it runs `validate --fix` with the wineo in WINEO_BIN
@@ -71,6 +80,52 @@ BEGIN { s = now - 600; printf "{\"target\":\"game\",\"started_at\":\"%s\",\"ende
 AWK
     done
 }
+
+# Writes library.toml as wineo writes it: one table per entry, and notes as a
+# one-line string with escapes.
+notes() {
+    local root=$1 games=$2 chars=$3 program
+    [[ -f $root/.bench-library ]] || die "$root is not a generated bench library"
+    [[ $games =~ ^[0-9]+$ && $chars =~ ^[0-9]+$ ]] || die "GAMES and CHARS must be numbers"
+    program=$(
+        cat <<'AWK'
+BEGIN {
+    split("playing on-hold plan-to-play beaten completed abandoned", progress, " ")
+    nwords = split("the boss shield build save chapter third patch mod run route door " \
+        "key map npc quest level bridge cave tower village sword armor potion", words, " ")
+    srand(76)
+    print "schema_version = 1"
+}
+{
+    i = NR - 1
+    printf "\n[environments.%s]\nadded = 2026-%02d-%02dT12:00:00Z\nid = \"%032x\"\n", $0, i % 12 + 1, i % 28 + 1, i + 1
+    if (i >= games || chars == 0) next
+    printf "progress = \"%s\"\n", progress[i % 6 + 1]
+    text = ""; line = ""
+    while (length(text) + length(line) < chars) {
+        word = words[int(rand() * nwords) + 1]
+        if (line == "") { line = "\"" word "\" \\"; continue }
+        if (length(line) + length(word) >= 72) { text = text line "\n"; line = ""; continue }
+        line = line " " word
+    }
+    text = substr(text line, 1, chars)
+    # Whitespace at the end would be trimmed on a save, so the count would drift.
+    sub(/[ \n]$/, "x", text)
+    gsub(/\\/, "\\\\", text); gsub(/"/, "\\\"", text); gsub(/\n/, "\\n", text)
+    printf "notes = \"%s\"\n", text
+}
+AWK
+    )
+    find "$root/.config/wineo/environments" -maxdepth 1 -name '*.toml' -printf '%f\n' |
+        sed 's/\.toml$//' | LC_ALL=C sort |
+        awk -v games="$games" -v chars="$chars" "$program" >"$root/.config/wineo/library.toml"
+}
+
+if [[ ${1:-} == --notes ]]; then
+    [[ $# -eq 4 ]] || die "usage: $0 --notes ROOT GAMES CHARS"
+    notes "$(realpath -- "$2")" "$3" "$4"
+    exit 0
+fi
 
 if [[ ${1:-} == --busy ]]; then
     [[ $# -eq 2 ]] || die "usage: $0 --busy ROOT"
