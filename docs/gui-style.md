@@ -195,7 +195,8 @@ Plan 0054 added these.
 
 - The toolbar reads the wordmark, the accent **Add**, search, **Sort:
   <key>** with a chevron, a 32 px square direction button, **Filters** (or
-  **Filters (N)** with N chosen or excluded stores, platforms, and tags,
+  **Filters (N)** with N chosen or excluded stores, platforms, progress
+  values, and tags,
   or **Filters (Name)** while the view matches a preset, its name cut at
   120 px),
   the 32 px square dice, the layout switch, the zoom slider, and the
@@ -318,7 +319,11 @@ Plan 0054 added these.
   danger tint, and a danger border. The keyboard focus ring stays a
   separate outline outside the chip.
 - An excluded value's chip in the filter tab reads **Not <value>**, with
-  the usual x, a danger border, and a faint danger tint.
+  the usual x, a danger border, and a faint danger tint. A value with a
+  fixed set of labels gets a whole string of its own for each, never "Not"
+  joined to the label, so each can be worded and translated on its own:
+  progress reads **Not playing**, **Not planned** for Plan to play, and
+  **Has progress** for No progress (maintainer, 2026-12-03).
 - An empty grid shows one grouped surface over the grid area, at most
   440 px wide and clear of the docked panel: a muted SVG icon, a 16 px
   semibold heading, one muted line, and one accent action. A secondary
