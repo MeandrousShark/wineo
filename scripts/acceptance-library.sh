@@ -1140,8 +1140,9 @@ shown=$(printf '%s\n' "$summary" | wc -l)
     printf 'sort = "name"\ndescending = false\nfavorites_first = false\n'
     printf 'zoom = 100\nposter_only = false\nrandom = "launchable"\n'
     printf '%s' "$library"
-    # Plan 0076: a stray entry, with no environment, that holds notes, so
-    # validate reports it and --fix keeps it. The app shows nothing for it.
+    # Plan 0076, DELIBERATE validate warning: a stray entry, with no
+    # environment, that holds notes, so validate reports it, --fix keeps it,
+    # and Checkup lists it among the strays.
     printf '\n[environments.stray-with-notes]\nadded = 2026-11-25T10:05:00Z\n'
     printf 'progress = "completed"\nnotes = "Notes left behind by a removed game."\n'
     # Saved views (plan 0062): the whole view, defaults left out, Show hidden
