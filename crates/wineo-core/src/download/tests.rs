@@ -946,16 +946,23 @@ fn answer(status: &str, body: &str) -> String {
 /// counts the connections it got.
 struct Counting {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    server: std::thread::JoinHandle<usize>,
+    server: Option<std::thread::JoinHandle<usize>>,
+}
+
+// A failed assertion skips `requests`, and the accept loop would spin on.
+impl Drop for Counting {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl Counting {
     /// Stops the server and says how many requests reached it. A request has
     /// been accepted before its answer comes back, so call this after the
     /// client is done.
-    fn requests(self) -> usize {
+    fn requests(mut self) -> usize {
         self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
-        self.server.join().unwrap()
+        self.server.take().unwrap().join().unwrap()
     }
 }
 
@@ -982,7 +989,10 @@ fn counting(listener: std::net::TcpListener, replies: Vec<Vec<u8>>) -> Counting 
         }
         count
     });
-    Counting { stop, server }
+    Counting {
+        stop,
+        server: Some(server),
+    }
 }
 
 fn flaky(replies: Vec<Vec<u8>>) -> (Https, String, Counting) {
