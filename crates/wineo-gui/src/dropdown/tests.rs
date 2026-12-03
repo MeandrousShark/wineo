@@ -203,3 +203,27 @@ fn a_popup_whose_escape_passes_leaves_it_to_the_app() {
     // A click outside still dismisses it.
     assert_eq!(events(&click()), (vec![Pressed::Dismiss], false));
 }
+
+#[test]
+fn a_popup_is_as_wide_as_its_control_and_starts_with_it() {
+    let anchor = Rectangle::new(Point::new(300.0, 50.0), Size::new(200.0, 30.0));
+    assert_eq!(popup_span(anchor, 0.0, 1000.0), (300.0, 200.0));
+    assert_eq!(popup_span(anchor, 150.0, 1000.0), (300.0, 200.0));
+}
+
+#[test]
+fn a_wider_popup_ends_at_its_controls_right_edge() {
+    let anchor = Rectangle::new(Point::new(900.0, 50.0), Size::new(80.0, 30.0));
+    assert_eq!(popup_span(anchor, 160.0, 1000.0), (820.0, 160.0));
+}
+
+#[test]
+fn a_wider_popup_stays_in_the_window() {
+    let left = Rectangle::new(Point::new(20.0, 50.0), Size::new(80.0, 30.0));
+    assert_eq!(popup_span(left, 160.0, 1000.0), (MARGIN, 160.0));
+    let right = Rectangle::new(Point::new(950.0, 50.0), Size::new(80.0, 30.0));
+    assert_eq!(
+        popup_span(right, 160.0, 1000.0),
+        (1000.0 - 160.0 - MARGIN, 160.0)
+    );
+}

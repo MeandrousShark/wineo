@@ -152,6 +152,43 @@ between action groups, and a danger treatment for Remove. Bound long content
 to the window and keep the Close control reachable. A card's context menu
 grows to 600 px before it scrolls; the window bounds it below that.
 
+A dropdown inside a row of plain values, like the panel's Progress, is
+sized to its value, not to a fixed width, with 4 px of padding above and
+below and the row's own text size, so the row stays close to its
+neighbors' height (maintainer, 2026-12-03). Its popup keeps a width of its
+own that fits the longest choice and ends at the button's right edge
+(`popup_min_width` in `dropdown.rs`).
+
+### Multi-line editors
+
+Text that runs over several lines is edited in a dialog over the page,
+never inline (plan 0076; the notes dialog in `notes_dialog.rs` is the
+model).
+
+- The dialog is titled with what's being edited, and has the editor, then
+  Cancel and an accent Save. It opens with the editor focused.
+- The editor has a fixed height, so it follows the caret. It shows no
+  scrollbar; the wheel and the arrow keys scroll it. In a short window the
+  whole dialog scrolls.
+- Enter is a new line and Ctrl+Enter saves. Tab and Shift+Tab move between
+  the editor and the buttons. The editor binds Esc, Ctrl+Enter, Tab, and
+  Shift+Tab only to swallow them; the dialog's own key arm acts on them,
+  and every button in the dialog leaves Ctrl+Enter to it, so no press is
+  handled twice.
+- Esc, Cancel, and a controller's Back ask "Discard changes to ...?" when
+  the text changed, in the dialog's button row, with **Keep editing** as
+  the default and **Discard** beside it. The editor takes no edits while
+  the question shows. Save with nothing changed just closes.
+- A limit never blocks typing or pasting. A muted count like
+  `3,950 / 4,000` appears near the limit, turns to `warning` past it, and
+  Save keeps its accent and dims until the text fits.
+- A failed save keeps the dialog and the text, with one line saying why:
+  `danger` for a failure, `warning` for one the dialog offers a way out
+  of.
+- The draft lives in the app's state, so hiding the window keeps it.
+  Quitting with changed text asks the discard question first, and nothing
+  but Force stop exits with unsaved text.
+
 ## Library toolbar and marks
 
 Plan 0054 added these.

@@ -532,7 +532,7 @@ Click a card to open its panel, and click it again, click unused Library space,
 or press Esc to close it. Double-click a card to open it and launch it right
 away. The panel shows
 the hero art with the logo in its corner, the state, playtime, sessions,
-when it was last played, and its tags.
+when it was last played, its progress, its tags, and its notes.
 
 Play/Launch and Stop occupy the first action row, with Log, Settings, Art,
 and Actions on a quieter row below. They share compact rounded controls.
@@ -673,6 +673,35 @@ share the game files. Both keep external game paths, disable desktop
 entries, clear the Heroic id, and reset playtime. Steam games don't offer
 Snapshots, Run program, Winetricks, Clone, or Copy to portable, since Steam
 owns their prefix.
+
+### Progress and notes
+
+The **Progress** row says where you are with a game: No progress, Playing,
+On hold, Plan to play, Beaten, Completed, or Abandoned. Pick one from its
+menu and it's saved right away, like the star. It's the value
+`wineo progress` sets. The row shows for anything tagged `game`, and for
+anything else that already has a value.
+
+Under the details, **Add notes** opens a dialog to write notes for the
+environment, the ones `wineo notes` shows. Once there are notes, the panel
+shows their first eight lines or so with **Edit** beside them.
+
+In the dialog, Enter starts a new line and Ctrl+Enter saves. Esc and
+**Cancel** close it, asking "Discard changes to notes?" first if the text
+changed. Notes hold up to 4,000 characters. A count appears past 3,500,
+and past 4,000 it turns to the warning color and **Save** is off until the
+text fits. Long notes scroll with the mouse wheel or the arrow keys.
+
+If a save can't finish, the dialog stays open with the text and one line
+saying why. When the notes were changed somewhere else in the meantime,
+like in a terminal, **Reload** takes the stored notes and **Save anyway**
+keeps yours.
+
+Closing the window to the tray, or a game starting, keeps the dialog and
+its text. Quitting with unsaved changes asks the discard question first.
+A quit during a save waits for it; if the save takes more than a few
+seconds, the prompt says "Still saving notes. Force stop closes without
+them."
 
 ### Removing
 
@@ -1530,6 +1559,27 @@ Tags list, which take every key while open:
 | R, Delete (on a preset) | Rename it, or delete it after asking |
 | Shift+F10, Menu, right-click (on a preset) | Show Rename and Delete under it |
 | Esc | Close a preset's name field or question first, then the menu, going back to its button |
+
+In the panel's Progress menu:
+
+| Key | Does |
+|---|---|
+| Enter, Space (on the Progress button) | Open the menu on the current value |
+| Arrow keys, Tab, Shift+Tab | Move between values |
+| Enter, Space | Pick the value and save it |
+| Esc | Close the menu, leaving the panel open |
+
+In the notes dialog:
+
+| Key | Does |
+|---|---|
+| Enter | Start a new line |
+| Ctrl+Enter | Save |
+| Tab, Shift+Tab | Move between the editor and the buttons |
+| Esc | Cancel, asking first if the text changed; in that question, keep editing |
+
+Ctrl+Z does nothing while the notes dialog is open: the editor has no undo,
+and it doesn't restore a removed game either.
 
 In the choice lists on **Add**, New's choice page and program list, the
 Heroic and GOG lists, and the version picker:
