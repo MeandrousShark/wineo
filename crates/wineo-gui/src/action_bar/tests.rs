@@ -1376,11 +1376,53 @@ fn the_count_shortens_to_a_number_only_when_the_whole_bar_does_not_fit() {
     }
 }
 
+/// The count's bounds in the laid out window.
+fn count_bounds(app: &App) -> Rectangle {
+    struct Count(std::sync::Arc<std::sync::Mutex<Option<Rectangle>>>);
+    impl iced::advanced::widget::Operation for Count {
+        fn traverse(
+            &mut self,
+            operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+        ) {
+            operate(self);
+        }
+
+        fn container(&mut self, id: Option<&iced::widget::Id>, bounds: Rectangle) {
+            if id == Some(&iced::widget::Id::new(COUNT_ID)) {
+                *self.0.lock().unwrap() = Some(bounds);
+            }
+        }
+    }
+    let seen = std::sync::Arc::default();
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    laid.run(Box::new(Count(std::sync::Arc::clone(&seen))));
+    let found = *seen.lock().unwrap();
+    found.expect("the count is drawn")
+}
+
 /// Whether the bar's controls are laid out at their own sizes, 8 px apart,
-/// inside the notes' 16 px margins, in a window `width` wide.
+/// inside the notes' 16 px margins, with the count on one line and 8 px
+/// before Tags, in a window `width` wide.
 fn bar_whole(app: &mut App, width: f32) -> bool {
+    // Each control's own size, as it lays out with room to spare.
+    app.window_size = iced::Size::new(4000.0, 500.0);
+    let own_count = count_bounds(app);
+    let own = bar_bounds(app);
     app.window_size = iced::Size::new(width, 500.0);
+    let count = count_bounds(app);
     let found = bar_bounds(app);
+    let same = |a: Rectangle, b: Rectangle| {
+        (a.width - b.width).abs() < 0.5 && (a.height - b.height).abs() < 0.5
+    };
+    // The count's text changes with the width, so its own width comes from
+    // the label shown; its height is one line at any width.
+    let label = app.bar_count_label(
+        flag_label(Flag::Favorite, app.flag_all(Flag::Favorite)),
+        flag_label(Flag::Hidden, app.flag_all(Flag::Hidden)),
+    );
+    let count_whole = (count.height - own_count.height).abs() < 0.5
+        && (count.width - (label_width(&label) + 2.0 * COUNT_PADDING)).abs() < 0.5;
+    let sized = count_whole && found.iter().all(|(id, bounds)| same(*bounds, own[id]));
     let order = [
         TAGS_BUTTON_ID,
         crate::bulk_progress::BUTTON_ID,
@@ -1388,12 +1430,13 @@ fn bar_whole(app: &mut App, width: f32) -> bool {
         HIDE_BUTTON_ID,
         CLEAR_ID,
     ];
-    let spaced = order.windows(2).all(|pair| {
-        let (left, right) = (found[pair[0]], found[pair[1]]);
-        (right.x - (left.x + left.width) - 8.0).abs() < 0.5
-    });
+    let spaced = (found[TAGS_BUTTON_ID].x - (count.x + count.width) - 8.0).abs() < 0.5
+        && order.windows(2).all(|pair| {
+            let (left, right) = (found[pair[0]], found[pair[1]]);
+            (right.x - (left.x + left.width) - 8.0).abs() < 0.5
+        });
     let clear = found[CLEAR_ID];
-    spaced && clear.x + clear.width + BAR_PADDING <= width - 16.0
+    sized && spaced && clear.x + clear.width + BAR_PADDING <= width - 16.0
 }
 
 #[test]
@@ -1417,8 +1460,9 @@ fn the_bar_fits_the_minimum_window_with_three_and_four_digit_counts() {
 fn the_count_switches_at_the_width_where_the_whole_label_fits() {
     let (_root, mut app) = flagged_library(&[], &[]);
     let full = bar_width("3 selected", "Favorite", "Hide");
-    let edge = (full + 32.0).ceil();
-    for (width, label) in [(edge, "3 selected"), (edge - 1.0, "3")] {
+    // Exactly the bar and the two margins, and a hundredth less.
+    let edge = full + 32.0;
+    for (width, label) in [(edge, "3 selected"), (edge - 0.01, "3")] {
         app.window_size = iced::Size::new(width, 500.0);
         assert_eq!(app.bar_count_label("Favorite", "Hide"), label, "at {width}");
         assert!(bar_whole(&mut app, width), "at {width}");

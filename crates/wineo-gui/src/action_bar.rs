@@ -26,6 +26,8 @@ pub(crate) const TAGS_BUTTON_ID: &str = "library-action-tags";
 pub(crate) const FAVORITE_BUTTON_ID: &str = "library-action-favorite";
 pub(crate) const HIDE_BUTTON_ID: &str = "library-action-hide";
 pub(crate) const CLEAR_ID: &str = "library-action-clear";
+/// The count's container, which tests find to check it stays on one line.
+pub(crate) const COUNT_ID: &str = "library-action-count";
 pub(crate) const NEW_TAG_ID: &str = "library-tag-new";
 const MENU_SCROLL_ID: &str = "library-tag-menu";
 pub(crate) const CLEAR_LABEL: &str = "Clear selection";
@@ -490,9 +492,14 @@ impl App {
         let count = self.bar_count_label(favorite, hide);
         let count = text(count).size(14).color(palette.foreground);
         let content = Row::with_children(
-            std::iter::once(container(count).padding([0.0, COUNT_PADDING]).into())
-                .chain(actions(palette, favorite, hide))
-                .chain(std::iter::once(clear)),
+            std::iter::once(
+                container(count)
+                    .id(iced::widget::Id::new(COUNT_ID))
+                    .padding([0.0, COUNT_PADDING])
+                    .into(),
+            )
+            .chain(actions(palette, favorite, hide))
+            .chain(std::iter::once(clear)),
         )
         .spacing(SPACING)
         .align_y(Center);
