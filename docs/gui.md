@@ -174,7 +174,7 @@ the order you picked and says why.
 
 **Group by**, in the Sort menu between the sorts and **Favorites first**,
 splits the library into sections: by **Recently played**, **Tag**,
-**Source**, or **State**, or **None** for one flat grid as before. Press it, or Enter or Space on it, to
+**Source**, **State**, or **Progress**, or **None** for one flat grid as before. Press it, or Enter or Space on it, to
 open its list beside the menu; Esc or Left goes back.
 
 - **Recently played** keeps the whole library together in **All**, in the
@@ -187,6 +187,9 @@ open its list beside the menu; Esc or Left goes back.
 - **Source** follows the Source sort's labels, with **No source** last.
 - **State** shows **Running**, then **Other**, then **Not installed**. A game
   moves as it starts or stops, or as Steam installs or removes it.
+- **Progress** shows **Playing**, **On hold**, **Plan to play**, **Beaten**,
+  **Completed**, and **Abandoned**, in that order, then **No progress**. A
+  game moves as soon as its progress changes, in the panel or in a terminal.
 
 While grouped, **Recently played** comes first, with the ten games you played
 last, newest first, and hidden games sit together in **Hidden** at the end
@@ -207,9 +210,10 @@ grouped the same way.
 
 **Filters** opens a popup with the stores your games came from (Steam,
 GOG, Epic, Amazon), the platforms they run on (Native, Windows, and the
-emulators your emulated games use, with Emulated for a custom one), your
-tags, **Show hidden**, and **Clear filters**, listing only what's in your
-library. Within each group, a game has to match any of the checked
+emulators your emulated games use, with Emulated for a custom one),
+progress, your tags, **Show hidden**, and **Clear filters**. Stores,
+platforms, and tags list only what's in your library; **Progress** always
+lists **No progress** and the six values. Within each group, a game has to match any of the checked
 entries, and with checks in more than one group, it has to match each of
 them.
 
@@ -223,8 +227,8 @@ either off. A game with no store or platform doesn't match an exclude, so
 excluding Windows keeps a game that's not known to be Windows.
 
 The button counts checked and excluded entries, as in **Filters (2)**.
-Clear filters clears the search, stores, platforms, and tags, excludes
-included, and leaves the sort and Show hidden alone. Filters and Show
+Clear filters clears the search, stores, platforms, progress, and tags,
+excludes included, and leaves the sort and Show hidden alone. Filters and Show
 hidden start fresh at every launch, unless you save them in a preset.
 
 ### Presets
@@ -260,9 +264,12 @@ before its first run. See [Platforms](steam.md#platforms). One Steam doesn't
 say enough about has no platform, so only the Store filter finds it, and so
 does a game that isn't fully installed.
 
-While a store, platform, or tag filter is on, a tab hangs under
+While a store, platform, progress, or tag filter is on, a tab hangs under
 **Filters** with a chip for each, in the popup's order. An excluded one
-reads **Not co-op**, with a danger-colored border and tint. A chip's x
+reads **Not co-op**, with a danger-colored border and tint. An excluded
+progress value reads **Not playing**, **Not on hold**, **Not planned**,
+**Not beaten**, **Not completed**, or **Not abandoned**, and excluding No
+progress reads **Has progress**. A chip's x
 removes that filter, and the larger x at the end clears them all but
 leaves the search. When the chips don't fit, the last one becomes **+N**,
 which opens the popup. Tab reaches the x's right after Filters. The grid
@@ -1554,7 +1561,7 @@ Tags list, which take every key while open:
 | Arrow keys, Tab, Shift+Tab | Move between rows |
 | Enter, Space | Pick a sort, or toggle a check box or tag |
 | Enter (in the Tags list's field) | Add the typed tag to every marked game |
-| X (in Filters) | Exclude the focused store, platform, or tag, or turn it off if it's checked or excluded |
+| X (in Filters) | Exclude the focused store, platform, progress value, or tag, or turn it off if it's checked or excluded |
 | Enter (in a preset's name field) | Save the view as that preset, or rename it |
 | R, Delete (on a preset) | Rename it, or delete it after asking |
 | Shift+F10, Menu, right-click (on a preset) | Show Rename and Delete under it |

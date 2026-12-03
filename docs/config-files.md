@@ -447,7 +447,7 @@ zoom = 125                # grid size in percent, 60 to 200
 poster_only = true
 random = "any"            # launchable (default) or any
 layout = "list"           # grid (default), list, or coverflow
-group = "tag"             # none (default), recent, tag, source, or state
+group = "tag"             # none (default), recent, tag, source, state, or progress
 coverflow_fullscreen = true
 advanced_settings = true  # show Settings' advanced sections, default false
 
@@ -495,6 +495,8 @@ favorites_first = false
 stores = ["steam"]
 tags = ["co-op"]
 not_tags = ["vr"]
+progress = ["playing", "on-hold"]
+not_progress = ["none"]
 show_hidden = false
 group = "tag"
 layout = "list"
@@ -531,8 +533,9 @@ writes it as soon as the switch is flipped. Anything but a boolean reads as
 `false` with a `validate` warning, and repair drops it. An older wineo
 ignores the key, `validate` there reports it as unknown, and repair keeps
 it. `group` is how the library
-splits into sections, `none`, the default, `recent`, `tag`, `source`, or `state`; collapsed sections aren't
-saved. The
+splits into sections, `none`, the default, `recent`, `tag`, `source`, `state`, or `progress`; collapsed sections aren't
+saved. Text that isn't one of these reads as `none` with a `validate`
+warning, and repair keeps it, as it keeps an unknown `layout`. The
 window's filters and Show hidden aren't saved in `[view]`, only in a preset.
 
 `[view.list_columns]` (plan 0067) holds the widths the list view's columns
@@ -559,7 +562,11 @@ sort and direction, `favorites_first`, the filters, `show_hidden`, `group`,
 and `layout`. The filters are lists of ids: `stores` and `not_stores` take
 `steam`, `gog`, `epic`, and `amazon`; `platforms` and `not_platforms` take
 `native`, `windows`, an emulator id like `dolphin`, and `emulated` for a
-custom or unknown emulator; `tags` and `not_tags` take tag names. A `not_` list
+custom or unknown emulator; `tags` and `not_tags` take tag names; `progress`
+and `not_progress` take `playing`, `on-hold`, `plan-to-play`, `beaten`,
+`completed`, and `abandoned`, plus `none` for a game with no progress. A
+progress key wineo doesn't know is skipped with a `validate` warning and
+kept when the preset is updated. A `not_` list
 excludes what it names, and an empty or missing list filters nothing. A
 preset doesn't hold the search, zoom, titles, or random setting, and
 applying one doesn't change `[view]`. Names are up to 60 characters, not
