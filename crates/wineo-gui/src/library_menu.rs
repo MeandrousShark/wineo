@@ -1,6 +1,6 @@
 //! What the library toolbar's Sort menu, Filters popup, and dice menu share,
-//! along with the action bar's tag popup: one open at a time, opening at
-//! their button, and their rows.
+//! along with the action bar's tag popup and Progress menu: one open at a
+//! time, opening at their button, and their rows.
 
 use iced::widget::{Space, button, container, mouse_area, svg};
 use iced::{Color, Element, Fill, Point, Rectangle, Task, border};
@@ -57,7 +57,7 @@ pub(crate) fn request_bounds(
 
 impl App {
     /// Any toolbar menu is open: Sort, Filters, the dice's, More, the action
-    /// bar's tag popup, or the panel's Progress menu.
+    /// bar's tag popup or Progress menu, or the panel's Progress menu.
     pub(crate) fn library_menu_open(&self) -> bool {
         self.sort_menu
             || self.filter_menu
@@ -65,6 +65,7 @@ impl App {
             || self.more_menu
             || self.search_open
             || self.tag_menu
+            || self.bulk_progress_menu
             || self.progress_menu.is_some()
     }
 
@@ -76,6 +77,7 @@ impl App {
             || self.more_menu_shown()
             || self.search_dropdown_shown()
             || self.tag_menu_shown()
+            || self.bulk_progress_menu_shown()
             || self.progress_menu_shown()
     }
 
@@ -90,6 +92,7 @@ impl App {
             || self.more_menu
             || self.search_open
             || self.tag_menu
+            || self.bulk_progress_menu
             || self.progress_menu.is_some()
             || self.action_menu.is_some()
             || self.hook_stop_confirm.is_some()
@@ -107,12 +110,14 @@ impl App {
         self.more_menu = false;
         self.search_open = false;
         self.tag_menu = false;
+        self.bulk_progress_menu = false;
         self.progress_menu = None;
         self.sort_opening.cancel();
         self.filter_opening.cancel();
         self.random_opening.cancel();
         self.more_opening.cancel();
         self.tag_opening.cancel();
+        self.bulk_progress_opening.cancel();
         self.action_menu = None;
     }
 }

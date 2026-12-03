@@ -139,6 +139,52 @@ impl Writes {
             .get(&saved.name)
             .is_some_and(|pending| pending.added == saved.added)
     }
+
+    /// Queues `progress` behind the write in flight for this environment,
+    /// when there is one, so the panel and the action bar never have two
+    /// writes of one game racing. Returns whether it was queued.
+    pub(crate) fn queue(
+        &mut self,
+        name: &str,
+        added: Option<Timestamp>,
+        progress: Option<Progress>,
+    ) -> bool {
+        match self.0.get_mut(name) {
+            Some(pending) if pending.added == added => {
+                pending.next = (progress != pending.writing).then_some(progress);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Notes a write starting. Any other write of this name was for an
+    /// environment that's gone, so its reply no longer matches.
+    pub(crate) fn begin(
+        &mut self,
+        name: &str,
+        added: Option<Timestamp>,
+        before: Option<Progress>,
+        progress: Option<Progress>,
+    ) {
+        self.0.insert(
+            name.to_owned(),
+            Pending {
+                added,
+                before,
+                writing: progress,
+                next: None,
+            },
+        );
+    }
+
+    /// Ends the write for this environment, if it's the one in flight.
+    pub(crate) fn end(&mut self, name: &str, added: Option<Timestamp>) -> Option<Pending> {
+        if self.0.get(name)?.added != added {
+            return None;
+        }
+        self.0.remove(name)
+    }
 }
 
 /// Writes the value, then rereads the rescan's cache whatever happened and
@@ -293,21 +339,10 @@ impl App {
         before: Option<Progress>,
         progress: Option<Progress>,
     ) -> Task<Message> {
-        if let Some(pending) = self.progress_writes.0.get_mut(name)
-            && pending.added == added
-        {
-            pending.next = (progress != pending.writing).then_some(progress);
+        if self.progress_writes.queue(name, added, progress) {
             return Task::none();
         }
-        self.progress_writes.0.insert(
-            name.to_owned(),
-            Pending {
-                added,
-                before,
-                writing: progress,
-                next: None,
-            },
-        );
+        self.progress_writes.begin(name, added, before, progress);
         let paths = self.paths.clone();
         let watch = self.shown.clone();
         let name = name.to_owned();

@@ -15,6 +15,7 @@ mod art_navigation;
 mod art_page;
 mod art_picker;
 mod artwork;
+mod bulk_progress;
 mod bulk_tags;
 mod checkup;
 mod checkup_work;
@@ -299,6 +300,10 @@ pub(crate) struct App {
     tag_opening: library_menu::Opening,
     /// Tag writes in flight from the action bar.
     tag_writes: bulk_tags::Writes,
+    /// The action bar's Progress menu is open, above the button's bounds.
+    bulk_progress_menu: bool,
+    bulk_progress_anchor: iced::Rectangle,
+    bulk_progress_opening: library_menu::Opening,
     /// Saved presets, the one applied, and what the Filters popup is doing
     /// to them.
     presets: presets::Presets,
@@ -460,8 +465,8 @@ pub(crate) struct App {
     /// A quit waits on the notes save in flight, and goes on only if the
     /// text is stored.
     quit_after_notes: bool,
-    /// A number key or Esc whose press reached an open flow, so its repeats
-    /// are dropped even after the flow closes.
+    /// A key whose press reached an open flow, the notes dialog, or a
+    /// Library menu, so its repeats are dropped even after that closes.
     flow_held_key: Option<keyboard::Key>,
     /// A close waiting only on sort writes, which shows no prompt.
     close_quietly: bool,
@@ -741,6 +746,8 @@ pub(crate) enum Message {
     Search(search_drop::Event),
     /// The action bar and its tag popup.
     Tags(action_bar::Event),
+    /// The action bar's Progress button and menu.
+    BulkProgress(bulk_progress::Event),
     /// The wait for `library.toml` writes on close is over, tagged with its
     /// wakeup.
     CloseWaitOver(u64),
@@ -836,6 +843,9 @@ impl App {
             tag_popup: action_bar::Popup::default(),
             tag_opening: library_menu::Opening::default(),
             tag_writes: bulk_tags::Writes::default(),
+            bulk_progress_menu: false,
+            bulk_progress_anchor: iced::Rectangle::default(),
+            bulk_progress_opening: library_menu::Opening::default(),
             presets: presets::Presets::default(),
             filter_button: None,
             sort_menu_position: iced::Point::ORIGIN,
@@ -1397,6 +1407,9 @@ impl App {
         if self.tag_menu && !self.tag_menu_shown() {
             self.tag_menu = false;
         }
+        if self.bulk_progress_menu && !self.bulk_progress_menu_shown() {
+            self.bulk_progress_menu = false;
+        }
         if self.progress_menu.is_some() && !self.progress_menu_shown() {
             self.progress_menu = None;
         }
@@ -1515,6 +1528,7 @@ impl App {
                 || matches!(message, Message::More(event) if event.is_input())
                 || matches!(message, Message::Search(event) if event.is_input())
                 || matches!(message, Message::Tags(event) if event.is_input())
+                || matches!(message, Message::BulkProgress(event) if event.is_input())
                 || matches!(message, Message::Zoom(event) if event.is_input())
                 || matches!(message, Message::Columns(event) if event.is_input()))
         {
@@ -1593,6 +1607,7 @@ impl App {
             Message::More(event) => more_menu::update(self, event),
             Message::Search(event) => search_drop::update(self, event),
             Message::Tags(event) => action_bar::update(self, event),
+            Message::BulkProgress(event) => bulk_progress::update(self, event),
             message @ (Message::Remove(_)
             | Message::RemovePrefix(_)
             | Message::RemoveSize(..)
@@ -1971,6 +1986,9 @@ impl App {
             }
             Message::Key(key, modifiers, _) if self.tag_menu_shown() => {
                 action_bar::key(self, &key, modifiers)
+            }
+            Message::Key(key, modifiers, _) if self.bulk_progress_menu_shown() => {
+                bulk_progress::key(self, &key, modifiers)
             }
             Message::Key(key, modifiers, _) if self.progress_menu_shown() => {
                 panel_progress::key(self, &key, modifiers)
