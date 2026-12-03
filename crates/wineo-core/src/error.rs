@@ -128,6 +128,12 @@ pub enum Error {
     #[error("There is no preset named {0}.")]
     UnknownPreset(String),
 
+    #[error(
+        "Notes can be at most {} characters long, and these are {length}.",
+        crate::library::NOTES_MAX_CHARS
+    )]
+    NotesTooLong { length: usize },
+
     /// A newer file has no repair to offer, so it gets its own refusal.
     #[error("{}", library_unreadable_message(*.newer_version))]
     LibraryUnreadable {

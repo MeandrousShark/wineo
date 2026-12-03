@@ -1228,6 +1228,8 @@ fn valid_entry_field(key: &str, item: &Item) -> bool {
         "favorite" | "hidden" => item.as_bool().is_some(),
         "added" => is_offset_datetime(item),
         "id" => is_id(item),
+        // Any text, so a progress value newer than this release survives.
+        "progress" | "notes" => item.as_str().is_some(),
         // A newer release may have written it.
         _ => true,
     }

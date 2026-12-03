@@ -2539,6 +2539,7 @@ fn library_entry() -> crate::library::Entry {
         added: Some("2026-10-17T18:00:00Z".parse().unwrap()),
         // So a removal and restore are seen to keep the id.
         id: crate::library::Id::parse("3f9c2a6d0b7e4c1895a2d4e6f8a1b3c5"),
+        ..crate::library::Entry::default()
     }
 }
 
@@ -2725,4 +2726,233 @@ fn a_malformed_id_in_a_manifest_reads_as_none_and_the_rest_restores() {
         assert_eq!(restored.added, saved.added, "{bad}");
         assert_eq!(restored.id, None, "{bad}");
     }
+}
+
+fn tracked_entry() -> crate::library::Entry {
+    crate::library::Entry {
+        progress: Some(crate::library::Progress::OnHold),
+        notes: Some(std::sync::Arc::from(
+            "Stuck on the third boss.\n\"Try\" the \\ shield.",
+        )),
+        ..library_entry()
+    }
+}
+
+#[test]
+fn remove_and_restore_carry_progress_and_notes() {
+    let f = Fixture::new();
+    f.config("game", "kind = 'native'\n");
+    let saved = tracked_entry();
+    crate::library::put(&f.paths, "game", Some(&saved)).unwrap();
+    let entry = remove(&f.paths, "game", false).unwrap();
+    assert_eq!(
+        read_manifest(&f.paths, &entry.id).unwrap().library,
+        Some(saved.clone())
+    );
+    assert!(restore(&f.paths, &entry.id).unwrap().is_empty());
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+}
+
+#[test]
+fn bad_progress_and_notes_in_a_manifest_read_as_none_and_the_rest_restores() {
+    for (progress, notes) in [("\"later\"", "3"), ("[1]", "{ a = 1 }"), ("true", "\"  \"")] {
+        let f = Fixture::new();
+        f.config("game", "kind = 'native'\n");
+        let saved = tracked_entry();
+        crate::library::put(&f.paths, "game", Some(&saved)).unwrap();
+        let entry = remove(&f.paths, "game", false).unwrap();
+        let path = entry_dir(&f.paths, &entry.id).unwrap().join(MANIFEST);
+        let text = fs::read_to_string(&path).unwrap();
+        let mut document: toml_edit::DocumentMut = text.parse().unwrap();
+        let library = document["library"].as_table_like_mut().unwrap();
+        library.insert(
+            "progress",
+            toml_edit::Item::Value(progress.parse().unwrap()),
+        );
+        library.insert("notes", toml_edit::Item::Value(notes.parse().unwrap()));
+        fs::write(&path, document.to_string()).unwrap();
+        let expected = crate::library::Entry {
+            progress: None,
+            notes: None,
+            ..saved.clone()
+        };
+        assert_eq!(
+            read_manifest(&f.paths, &entry.id).unwrap().library,
+            Some(expected.clone()),
+            "{progress} {notes}"
+        );
+        assert!(restore(&f.paths, &entry.id).unwrap().is_empty());
+        assert_eq!(
+            crate::library::load(&f.paths).environments["game"],
+            expected
+        );
+    }
+}
+
+/// Removes `game` with `saved`, then breaks `library.toml` so the restore
+/// can't write the entry back. Returns the restore's warnings.
+fn restore_into_a_broken_library(
+    f: &Fixture,
+    saved: &crate::library::Entry,
+) -> (String, Vec<String>) {
+    restore_named_into_a_broken_library(f, "game", saved, |_| {})
+}
+
+/// `restore_into_a_broken_library` for `name`, with `before` run on the trash
+/// id just before the restore.
+fn restore_named_into_a_broken_library(
+    f: &Fixture,
+    name: &str,
+    saved: &crate::library::Entry,
+    before: impl FnOnce(&str),
+) -> (String, Vec<String>) {
+    f.config(name, "kind = 'native'\n");
+    crate::library::put(&f.paths, name, Some(saved)).unwrap();
+    let entry = remove(&f.paths, name, false).unwrap();
+    fs::write(f.paths.library_file(), "[broken\n").unwrap();
+    before(&entry.id);
+    let warnings = restore(&f.paths, &entry.id).unwrap();
+    assert!(f.paths.environment_config(name).exists());
+    assert!(list(&f.paths).unwrap().is_empty());
+    (entry.id, warnings)
+}
+
+#[test]
+fn a_failed_restore_saves_the_notes_to_a_file_and_names_it() {
+    let f = Fixture::new();
+    let saved = tracked_entry();
+    let (id, warnings) = restore_into_a_broken_library(&f, &saved);
+    let file = f.paths.restore_notes_dir().join(format!("game-{id}.txt"));
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{}\n", saved.notes.as_deref().unwrap())
+    );
+    assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let warning = &warnings[0];
+    assert!(
+        warning.starts_with("Can't restore game in library.toml: it can't be read: "),
+        "{warning}"
+    );
+    assert!(
+        warning.ends_with(&format!(
+            " Values not restored: favorite, hidden, added 2026-10-17, progress on-hold, notes. The notes are saved in {}.",
+            file.display()
+        )),
+        "{warning}"
+    );
+}
+
+#[test]
+fn a_failed_restore_that_cant_save_the_notes_carries_them_in_the_warning() {
+    for (notes, shown) in [
+        (
+            "short\nnotes".to_owned(),
+            " Here they are:\nshort\nnotes".to_owned(),
+        ),
+        (
+            "x".repeat(600),
+            format!(" They begin, cut to 500 characters:\n{}", "x".repeat(500)),
+        ),
+        // Two bytes a character, so a cut by bytes would land mid-character.
+        (
+            "\u{e9}".repeat(501),
+            format!(
+                " They begin, cut to 500 characters:\n{}",
+                "\u{e9}".repeat(500)
+            ),
+        ),
+        (
+            "\u{e9}".repeat(500),
+            format!(" Here they are:\n{}", "\u{e9}".repeat(500)),
+        ),
+    ] {
+        let f = Fixture::new();
+        // A file where the folder would go, so it can't be made.
+        let dir = f.paths.restore_notes_dir();
+        fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        fs::write(&dir, "").unwrap();
+        let saved = crate::library::Entry {
+            notes: Some(std::sync::Arc::from(notes.as_str())),
+            ..crate::library::Entry::default()
+        };
+        let (_, warnings) = restore_into_a_broken_library(&f, &saved);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        let warning = &warnings[0];
+        assert!(
+            warning.contains(" Values not restored: notes. The notes couldn't be saved to a file either: failed to create "),
+            "{warning}"
+        );
+        assert!(warning.ends_with(&shown), "{warning}");
+    }
+}
+
+#[test]
+fn a_failed_restore_without_notes_saves_no_file() {
+    let f = Fixture::new();
+    let (_, warnings) = restore_into_a_broken_library(&f, &library_entry());
+    assert!(
+        warnings[0].ends_with(" Values not restored: favorite, hidden, added 2026-10-17."),
+        "{warnings:?}"
+    );
+    assert!(!f.paths.restore_notes_dir().exists());
+}
+
+#[test]
+fn a_failed_restore_never_replaces_an_earlier_notes_file() {
+    let f = Fixture::new();
+    let saved = tracked_entry();
+    let dir = f.paths.restore_notes_dir();
+    let (id, warnings) = restore_named_into_a_broken_library(&f, "game", &saved, |id| {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("game-{id}.txt")), "earlier").unwrap();
+    });
+    assert_eq!(
+        fs::read_to_string(dir.join(format!("game-{id}.txt"))).unwrap(),
+        "earlier"
+    );
+    let file = dir.join(format!("game-{id}-2.txt"));
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{}\n", saved.notes.as_deref().unwrap())
+    );
+    assert!(
+        warnings[0].ends_with(&format!(" The notes are saved in {}.", file.display())),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_long_name_is_cut_so_the_notes_file_name_still_fits() {
+    // The longest name `rm` takes: its snapshot-restore lock file name,
+    // `snapshot-restore-NAME-restore.json`, has to fit in 255 bytes too.
+    let name = "n".repeat(225);
+    let f = Fixture::new();
+    let saved = tracked_entry();
+    let dir = f.paths.restore_notes_dir();
+    let mut first = None;
+    let (id, warnings) = restore_named_into_a_broken_library(&f, &name, &saved, |id| {
+        // The first name fits whole; taking it makes the next one too long
+        // unless the name is cut.
+        let whole = format!("{name}-{id}.txt");
+        assert_eq!(whole.len(), 255);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&whole), "earlier").unwrap();
+        first = Some(whole);
+    });
+    assert_eq!(
+        fs::read_to_string(dir.join(first.unwrap())).unwrap(),
+        "earlier"
+    );
+    let file_name = format!("{}-{id}-2.txt", &name[..223]);
+    assert_eq!(file_name.len(), 255);
+    let file = dir.join(&file_name);
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{}\n", saved.notes.as_deref().unwrap())
+    );
+    assert!(
+        warnings[0].ends_with(&format!(" The notes are saved in {}.", file.display())),
+        "{warnings:?}"
+    );
 }

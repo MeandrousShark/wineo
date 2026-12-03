@@ -99,14 +99,14 @@ fn tables_of_the_wrong_shape_are_bad_values() {
 #[test]
 fn unknown_keys_are_found_at_every_level() {
     let inspection = inspect_text(
-        "zoom = 2\n[view]\nfuture_view = \"grid\"\n[environments.hades]\nnotes = \"hi\"\n",
+        "zoom = 2\n[view]\nfuture_view = \"grid\"\n[environments.hades]\nfuture_entry = \"hi\"\n",
     );
     assert_eq!(
         messages(&inspection, FindingKind::KeyUnknown),
         [
             "library.toml: zoom: unknown key, ignored",
             "library.toml: view.future_view: unknown key, ignored",
-            "library.toml: environments.hades.notes: unknown key, ignored",
+            "library.toml: environments.hades.future_entry: unknown key, ignored",
         ]
     );
     assert_eq!(
@@ -869,5 +869,59 @@ fn an_id_is_a_known_entry_key_and_a_malformed_one_is_a_field_finding() {
         [
             "library.toml: environments.celeste.id: expected 32 lowercase hex characters, which wineo writes itself, found \"nope\""
         ]
+    );
+}
+
+#[test]
+fn which_entries_hold_notes_is_recorded() {
+    let inspection = inspect_text(
+        "[environments.a]\nnotes = \"x\"\n[environments.b]\nnotes = \"\\n \"\n[environments.c]\nnotes = 1\n[environments.d]\n",
+    );
+    assert_eq!(inspection.entries, ["a", "b", "c", "d"]);
+    assert_eq!(inspection.with_notes.into_iter().collect::<Vec<_>>(), ["a"]);
+}
+
+#[test]
+fn a_found_progress_or_notes_is_cut_and_other_found_values_are_not() {
+    let long = "y".repeat(61);
+    let inspection = inspect_text(&format!(
+        "[environments.a]\nprogress = \"{long}\"\nnotes = [\"{long}\"]\nhidden = \"{long}\"\n"
+    ));
+    let cut = format!("{}...", "y".repeat(59));
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            format!(
+                "library.toml: environments.a.progress: expected one of playing, on-hold, plan-to-play, beaten, completed, abandoned, found \"{cut}"
+            ),
+            format!(
+                "library.toml: environments.a.notes: expected text, found [\"{}...",
+                "y".repeat(58)
+            ),
+            format!(
+                "library.toml: environments.a.hidden: expected true or false, found \"{long}\""
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_found_value_cut_counts_characters_not_bytes() {
+    // Two bytes each, so a cut by bytes would land mid-character or keep
+    // half as many.
+    let long = "\u{e9}".repeat(70);
+    let inspection = inspect_text(&format!("[environments.a]\nprogress = \"{long}\"\n"));
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [format!(
+            "library.toml: environments.a.progress: expected one of playing, on-hold, plan-to-play, beaten, completed, abandoned, found \"{}...",
+            "\u{e9}".repeat(59)
+        )]
+    );
+    let exact = "\u{e9}".repeat(58);
+    let inspection = inspect_text(&format!("[environments.a]\nprogress = \"{exact}\"\n"));
+    assert!(
+        messages(&inspection, FindingKind::FieldInvalid)[0]
+            .ends_with(&format!("found \"{exact}\"")),
     );
 }

@@ -1,5 +1,10 @@
-use crate::error::Error;
-use crate::library::Id;
+use std::fs;
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::PathBuf;
+
+use crate::error::{Error, IoContext};
+use crate::library::{Entry, Id};
 use crate::paths::Paths;
 
 /// The reason a library write failed, without the refusal wrapper's own
@@ -25,8 +30,147 @@ pub(crate) fn cause(error: &Error) -> String {
 pub(crate) fn fresh_warning(paths: &Paths, name: &str) -> Result<Id, String> {
     crate::library::fresh(paths, name).map_err(|error| {
         format!(
-            "Can't update library.toml: {}. {name} may show an old star or hidden flag once it can be read.",
+            "Can't update library.toml: {}. {name} may show an old star, hidden flag, progress, or notes once it can be read.",
             cause(&error)
         )
     })
+}
+
+/// How much of the notes a restore warning carries when they couldn't be
+/// saved to a file.
+const WARNING_NOTES_MAX_CHARS: usize = 500;
+
+/// The warning for a restore that couldn't write `entry` back, naming what
+/// was lost. The trash entry is deleted next, so its notes are saved to a
+/// file first, or carried in the warning when that fails too.
+pub(crate) fn restore_warning(
+    paths: &Paths,
+    name: &str,
+    trash_id: &str,
+    entry: &Entry,
+    error: &Error,
+) -> String {
+    let mut values = Vec::new();
+    if entry.favorite {
+        values.push("favorite".to_owned());
+    }
+    if entry.hidden {
+        values.push("hidden".to_owned());
+    }
+    if let Some(added) = entry.added {
+        values.push(format!("added {}", added.strftime("%Y-%m-%d")));
+    }
+    if let Some(progress) = entry.progress {
+        values.push(format!("progress {}", progress.as_str()));
+    }
+    if entry.notes.is_some() {
+        values.push("notes".to_owned());
+    }
+    let lost = if values.is_empty() {
+        String::new()
+    } else {
+        format!(" Values not restored: {}.", values.join(", "))
+    };
+    let notes = match entry.notes.as_deref() {
+        None => String::new(),
+        Some(notes) => match save_restore_notes(paths, name, trash_id, notes) {
+            Ok(path) => format!(" The notes are saved in {}.", path.display()),
+            Err(save) => {
+                let cut: String = notes.chars().take(WARNING_NOTES_MAX_CHARS).collect();
+                let shown = if cut.len() < notes.len() {
+                    format!(" They begin, cut to {WARNING_NOTES_MAX_CHARS} characters:\n{cut}")
+                } else {
+                    format!(" Here they are:\n{cut}")
+                };
+                format!(
+                    " The notes couldn't be saved to a file either: {}.{shown}",
+                    crate::error::chain(&save).trim_end_matches('.')
+                )
+            }
+        },
+    };
+    format!(
+        "Can't restore {name} in library.toml: {}.{lost}{notes}",
+        cause(error)
+    )
+}
+
+/// Writes `notes` to a new file, readable only by the user, named after the
+/// environment and the trash entry. Never replaces a file already there.
+fn save_restore_notes(
+    paths: &Paths,
+    name: &str,
+    trash_id: &str,
+    notes: &str,
+) -> crate::error::Result<PathBuf> {
+    let dir = paths.restore_notes_dir();
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .context(|| format!("failed to create {}", dir.display()))?;
+    let mut attempt = 1;
+    loop {
+        let suffix = if attempt == 1 {
+            format!("-{trash_id}.txt")
+        } else {
+            format!("-{trash_id}-{attempt}.txt")
+        };
+        let path = dir.join(format!("{}{suffix}", fitting(name, suffix.len())));
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                attempt += 1;
+                continue;
+            }
+            Err(error) => {
+                return Err(error).context(|| format!("failed to create {}", path.display()));
+            }
+        };
+        let written = file
+            .write_all(notes.as_bytes())
+            .and_then(|()| file.write_all(b"\n"))
+            .and_then(|()| file.sync_all());
+        if let Err(error) = written {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return Err(error).context(|| format!("failed to write {}", path.display()));
+        }
+        return Ok(path);
+    }
+}
+
+/// Most filesystems refuse a file name over 255 bytes.
+const FILE_NAME_MAX_BYTES: usize = 255;
+
+/// The start of `name` that leaves room for `suffix_len` more bytes in a
+/// file name, so a long environment name can't make the file unwritable.
+fn fitting(name: &str, suffix_len: usize) -> &str {
+    let room = FILE_NAME_MAX_BYTES.saturating_sub(suffix_len);
+    if name.len() <= room {
+        return name;
+    }
+    let end = (0..=room)
+        .rev()
+        .find(|end| name.is_char_boundary(*end))
+        .unwrap_or(0);
+    &name[..end]
+}
+
+#[cfg(test)]
+mod fitting_tests {
+    use super::fitting;
+
+    #[test]
+    fn a_cut_never_splits_a_character() {
+        let name = "\u{e9}".repeat(120);
+        // 223 bytes of room is an odd count, so the cut steps back one.
+        assert_eq!(fitting(&name, 32), "\u{e9}".repeat(111));
+        assert_eq!(fitting("short", 32), "short");
+    }
 }

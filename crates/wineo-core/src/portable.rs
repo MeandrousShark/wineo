@@ -858,7 +858,7 @@ fn transfer_library_entry(
             problem.reason.trim_end().trim_end_matches('.').to_owned()
         };
         events(CopyEvent::Warning(format!(
-            "Can't read the source library.toml: {reason}. The copy of {name} didn't keep its favorite, hidden flag, or added date."
+            "Can't read the source library.toml: {reason}. The copy of {name} didn't keep its favorite, hidden flag, added date, progress, or notes."
         )));
     }
     // The copy is new at the destination, so any entry there under its name
@@ -866,7 +866,7 @@ fn transfer_library_entry(
     let entry = source.environments.get(name).cloned();
     if let Err(error) = library::put(to, name, entry.as_ref()) {
         events(CopyEvent::Warning(format!(
-            "Can't update library.toml: {}. The copy of {name} may not keep its favorite or hidden flag.",
+            "Can't update library.toml: {}. The copy of {name} may not keep its favorite, hidden flag, progress, or notes.",
             crate::library_lifecycle::cause(&error)
         )));
     }

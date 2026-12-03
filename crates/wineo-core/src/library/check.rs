@@ -12,8 +12,8 @@ use super::preset::{preset_name_rule, readable_name};
 use super::record::{Recorded, valid_app_id};
 use super::{
     CloseWindow, GroupBy, INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion, OnStart, OnStop,
-    RandomPool, ReadFailure, SCHEMA_VERSION, SortKey, ViewLayout, ZOOM_MAX, ZOOM_MIN, edit,
-    read_document, read_zoom, sort_name,
+    Progress, RandomPool, ReadFailure, SCHEMA_VERSION, SortKey, ViewLayout, ZOOM_MAX, ZOOM_MIN,
+    edit, notes, read_document, read_zoom, sort_name,
 };
 use crate::paths::Paths;
 use crate::source::{Platform, Store};
@@ -47,6 +47,9 @@ pub(crate) struct Inspection {
     pub(crate) unreadable: Option<Unreadable>,
     /// Every name under `environments`, whatever its value.
     pub(crate) entries: Vec<String>,
+    /// The names in `entries` whose notes aren't empty, which the stray
+    /// entry fix leaves alone.
+    pub(crate) with_notes: BTreeSet<String>,
     pub(crate) findings: Vec<Finding>,
 }
 
@@ -54,6 +57,10 @@ const BOOL: &str = "expected true or false";
 const DATETIME: &str = "expected a date and time with an offset, like 2026-10-17T18:00:00Z";
 const TABLE: &str = "expected a table";
 const ID: &str = "expected 32 lowercase hex characters, which wineo writes itself";
+const NOTES: &str = "expected text";
+/// How much of a found `progress` or `notes` a finding prints, since notes
+/// can be long.
+const FOUND_MAX_CHARS: usize = 60;
 
 pub(crate) fn inspect(paths: &Paths) -> Inspection {
     let path = paths.library_file();
@@ -520,6 +527,9 @@ fn inspect_environments(item: &Item, inspection: &mut Inspection) {
     };
     for (name, entry) in table.iter() {
         inspection.entries.push(name.to_owned());
+        if has_notes(entry) {
+            inspection.with_notes.insert(name.to_owned());
+        }
         inspect_entry(name, entry, inspection);
     }
 }
@@ -610,6 +620,21 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
             "added" => DATETIME,
             "id" if is_id(value) => continue,
             "id" => ID,
+            "progress" if value.as_str().and_then(Progress::parse).is_some() => continue,
+            "progress" => {
+                let expected = expected_one_of(Progress::ALL.map(Progress::as_str));
+                inspection
+                    .findings
+                    .push(invalid_cut(environment.clone(), &path, &expected, value));
+                continue;
+            }
+            "notes" if value.as_str().is_some() => continue,
+            "notes" => {
+                inspection
+                    .findings
+                    .push(invalid_cut(environment.clone(), &path, NOTES, value));
+                continue;
+            }
             _ => {
                 inspection
                     .findings
@@ -621,6 +646,10 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
             .findings
             .push(invalid(environment.clone(), &path, expected, value));
     }
+}
+
+fn has_notes(entry: &Item) -> bool {
+    notes::read(entry.as_table_like().and_then(|table| table.get("notes"))).is_some()
 }
 
 pub(super) fn is_id(item: &Item) -> bool {
@@ -653,12 +682,36 @@ fn expected_one_of<const N: usize>(names: [&str; N]) -> String {
 }
 
 fn invalid(environment: Option<String>, path: &str, expected: &str, found: &Item) -> Finding {
-    let found = match found {
+    invalid_found(environment, path, expected, found_text(found))
+}
+
+/// `invalid` with the found value cut to `FOUND_MAX_CHARS`.
+fn invalid_cut(environment: Option<String>, path: &str, expected: &str, found: &Item) -> Finding {
+    let found = found_text(found);
+    let found = if found.chars().count() > FOUND_MAX_CHARS {
+        let cut: String = found.chars().take(FOUND_MAX_CHARS).collect();
+        format!("{cut}...")
+    } else {
+        found
+    };
+    invalid_found(environment, path, expected, found)
+}
+
+fn found_text(found: &Item) -> String {
+    match found {
         Item::Value(value) => value.to_string().trim().to_owned(),
         Item::Table(_) => "a table".to_owned(),
         Item::ArrayOfTables(_) => "an array of tables".to_owned(),
         Item::None => "nothing".to_owned(),
-    };
+    }
+}
+
+fn invalid_found(
+    environment: Option<String>,
+    path: &str,
+    expected: &str,
+    found: String,
+) -> Finding {
     Finding {
         kind: FindingKind::FieldInvalid,
         environment,
@@ -683,7 +736,9 @@ fn display_path(keys: &[&str]) -> String {
 
 /// Removes every entry whose environment isn't in what `known` returns,
 /// which is read under the file's lock so a name created meanwhile stays.
-/// Never writes a file that can't be read. Returns the names removed.
+/// An entry with notes stays too, since they'd be lost with it, and
+/// `validate` points at it instead. Never writes a file that can't be read.
+/// Returns the names removed.
 pub(crate) fn remove_strays(
     paths: &Paths,
     known: impl FnOnce() -> anyhow::Result<BTreeSet<String>>,
@@ -706,8 +761,8 @@ pub(crate) fn remove_strays(
         };
         let strays: Vec<String> = table
             .iter()
+            .filter(|(name, entry)| !known.contains(*name) && !has_notes(entry))
             .map(|(name, _)| name.to_owned())
-            .filter(|name| !known.contains(name))
             .collect();
         for name in &strays {
             table.remove(name);

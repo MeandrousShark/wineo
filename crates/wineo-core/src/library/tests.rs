@@ -72,6 +72,7 @@ future_entry = "kept"
             hidden: true,
             added: Some("2026-10-17T19:20:05Z".parse().unwrap()),
             id: None,
+            ..Entry::default()
         }
     );
     assert_eq!(library.problem, None);
@@ -428,6 +429,7 @@ fn lifecycle_helpers_replace_stamp_and_remove_entries() {
         hidden: false,
         added: Some("2026-10-17T19:20:05Z".parse().unwrap()),
         id: None,
+        ..Entry::default()
     };
     assert!(put(&fixture.paths, "hades", Some(&replacement)).unwrap());
     assert_eq!(load(&fixture.paths).environments["hades"], replacement);

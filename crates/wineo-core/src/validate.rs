@@ -723,6 +723,19 @@ fn check_library(
             if exists(&name) || pending.contains(&name) {
                 continue;
             }
+            // The fix skips it, so this finding offers none and `--fix`
+            // never claims to have dealt with it.
+            if inspection.with_notes.contains(&name) {
+                report.push(Problem::stray(
+                    Code::LibraryEntryStray,
+                    &name,
+                    format!(
+                        "library.toml has an entry for {name}, which doesn't exist, and it holds notes, so it's kept. Read them with `wineo notes show {name}` and remove them with `wineo notes clear {name}`."
+                    ),
+                    None,
+                ));
+                continue;
+            }
             report.push(Problem::stray(
                 Code::LibraryEntryStray,
                 &name,
