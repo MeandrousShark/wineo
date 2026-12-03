@@ -26,6 +26,15 @@ had the tag, or didn't for `remove`, are unchanged, not failed, so a run with
 nothing to do exits 0. A tag that isn't valid exits 1 before anything is
 written.
 
+`progress set`, `progress clear`, and `notes clear` work the same way: every
+name that can be changed is, and any failed name makes the exit code 1. A
+progress value that isn't valid exits 1 before anything is written, and so
+does one given to `list --progress`.
+
+`notes edit` exits 1 when nothing was saved: the editor failed or was
+stopped, the text is too long, or the notes changed while the editor was
+open. It then prints where the text was kept.
+
 `validate` also exits 1 when an error-level problem is left after checking
 and fixing; warnings alone exit 0. See [Validate](validate.md).
 
