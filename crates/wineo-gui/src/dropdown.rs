@@ -23,6 +23,7 @@ pub(crate) fn dropdown<'a, Message: Clone + 'a>(
         popup,
         on_dismiss,
         keys: None,
+        escape_passes: false,
     }
 }
 
@@ -31,6 +32,7 @@ pub(crate) struct Dropdown<'a, Message> {
     popup: Option<Element<'a, Message>>,
     on_dismiss: Message,
     keys: Option<Keys<Message>>,
+    escape_passes: bool,
 }
 
 /// What the open popup's keys publish, whatever has focus inside it.
@@ -47,6 +49,14 @@ impl<Message> Dropdown<'_, Message> {
     /// search field has focus.
     pub(crate) fn on_keys(mut self, up: Message, down: Message, enter: Message) -> Self {
         self.keys = Some(Keys { up, down, enter });
+        self
+    }
+
+    /// Escape goes on uncaptured instead of publishing `on_dismiss`, for a
+    /// popup whose keys the app handles: closing it here first would leave
+    /// the app reading the same Escape as one for whatever is behind it.
+    pub(crate) fn escape_passes(mut self) -> Self {
+        self.escape_passes = true;
         self
     }
 }
@@ -178,6 +188,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Dropdown<'
             anchor: layout.bounds() + translation,
             on_dismiss: self.on_dismiss.clone(),
             keys: self.keys.clone(),
+            escape_passes: self.escape_passes,
         })))
     }
 }
@@ -189,6 +200,7 @@ struct Popup<'a, 'b, Message> {
     anchor: Rectangle,
     on_dismiss: Message,
     keys: Option<Keys<Message>>,
+    escape_passes: bool,
 }
 
 impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
@@ -282,7 +294,7 @@ impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(Named::Escape),
                 ..
-            }) => {
+            }) if !self.escape_passes => {
                 shell.publish(self.on_dismiss.clone());
                 shell.capture_event();
                 return;
