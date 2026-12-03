@@ -866,6 +866,26 @@ add nongame-with-progress tags=work title="Not A Game With Progress" added=2026-
 # source: Windows; tags: one that isn't game (work); no progress, so the panel has no Progress row
 add nongame-without-progress tags=work title="Not A Game Without Progress" added=2026-11-25T10:04:00Z
 
+# The Library's progress filter and Group by Progress (plan 0076 step 4). With
+# the games above, every value has a game, so grouping by Progress shows all
+# six sections in the panel menu's order, then No progress.
+
+# source: Windows; tags: one; progress Plan to play, its own section under Group by Progress and a match for the "Still to finish" preset
+add progress-plan-to-play tags=game title="Progress Plan To Play" added=2026-11-25T10:06:00Z \
+    progress=plan-to-play
+
+# source: Windows; tags: one; progress Completed, its own section under Group by Progress
+add progress-completed tags=game title="Progress Completed" added=2026-11-25T10:07:00Z \
+    progress=completed
+
+# source: Windows; tags: one; progress Abandoned, the last value's section, and one the "Has progress" preset leaves out
+add progress-abandoned tags=game title="Progress Abandoned" added=2026-11-25T10:08:00Z \
+    progress=abandoned
+
+# source: Windows; tags: one; progress Playing, a second game in the Playing section beside Notes Over Several Lines
+add progress-playing-too tags=game title="Progress Playing Too" added=2026-11-25T10:09:00Z \
+    progress=playing
+
 # Add emulated games (plan 0068 step 6). Imports refuse a portable folder, so
 # these live in DIR/host, a throwaway HOME. The one absolute path, the
 # imported game's ROM argument, is where DIR will be after the final rename.
@@ -1174,11 +1194,27 @@ group = "state"
 sort = "playtime"
 descending = true
 
-# DELIBERATE validate warnings: Odd's itch and amiga are ids no wineo knows.
+# DELIBERATE validate warnings: Odd's itch, amiga, and someday are ids no
+# wineo knows.
 [presets.Odd]
 stores = ["gog", "itch"]
 platforms = ["amiga"]
 tags = ["no-such-tag"]
+not_progress = ["someday"]
+
+# Plan 0076: a stored group = "progress", so applying it groups by Progress.
+[presets."By progress"]
+group = "progress"
+
+# Plan 0076: three included progress values, so Filters (Still to finish)
+# matches and the tab shows a chip for each.
+[presets."Still to finish"]
+progress = ["playing", "on-hold", "plan-to-play"]
+
+# Plan 0076: "No progress" excluded, whose chip reads "Has progress", beside
+# an excluded value, whose chip reads "Not abandoned".
+[presets."Has progress"]
+not_progress = ["none", "abandoned"]
 
 # Plan 0063: a name wider than the Filters button's 120 px cut, so "Filters
 # (Name)" is as wide as it gets and the toolbar folds into More sooner. Picking
