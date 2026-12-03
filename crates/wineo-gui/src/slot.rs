@@ -30,6 +30,10 @@ pub(crate) enum SectionKey {
     /// Everything that's neither running nor not installed.
     OtherState,
     NotInstalled,
+    /// A progress value, in `Progress::ALL`'s order.
+    Progress(wineo_core::library::Progress),
+    /// Games with no progress, after every value.
+    NoProgress,
     /// Hidden games while Show hidden is on, pinned last.
     Hidden,
     /// A second section for tests, so one game can sit in two slots.
@@ -50,6 +54,8 @@ impl SectionKey {
             Self::Running => "Running".to_owned(),
             Self::OtherState => "Other".to_owned(),
             Self::NotInstalled => "Not installed".to_owned(),
+            Self::Progress(progress) => crate::panel_progress::label(Some(*progress)).to_owned(),
+            Self::NoProgress => crate::panel_progress::label(None).to_owned(),
             Self::Hidden => "Hidden".to_owned(),
             #[cfg(test)]
             Self::Test(section) => (*section).to_owned(),
@@ -74,6 +80,8 @@ impl SectionKey {
             Self::Running => "state:running".to_owned(),
             Self::OtherState => "state:other".to_owned(),
             Self::NotInstalled => "state:not-installed".to_owned(),
+            Self::Progress(progress) => format!("progress:{}", progress.as_str()),
+            Self::NoProgress => "no-progress".to_owned(),
             Self::Hidden => "hidden".to_owned(),
             #[cfg(test)]
             Self::Test(section) => (*section).to_owned(),

@@ -175,15 +175,19 @@ pub enum GroupBy {
     Source,
     /// Running, not installed, and everything else.
     State,
+    /// A section per progress value in `Progress::ALL`'s order, then the
+    /// games with none.
+    Progress,
 }
 
 impl GroupBy {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::None,
         Self::Recent,
         Self::Tag,
         Self::Source,
         Self::State,
+        Self::Progress,
     ];
 
     /// The value `library.toml` holds.
@@ -194,6 +198,7 @@ impl GroupBy {
             Self::Tag => "tag",
             Self::Source => "source",
             Self::State => "state",
+            Self::Progress => "progress",
         }
     }
 
@@ -204,6 +209,7 @@ impl GroupBy {
             "tag" => Some(Self::Tag),
             "source" => Some(Self::Source),
             "state" => Some(Self::State),
+            "progress" => Some(Self::Progress),
             _ => None,
         }
     }

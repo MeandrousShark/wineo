@@ -1,11 +1,12 @@
-//! The library's Filters popup: store, platform, and tag filters, Show hidden, and
-//! Clear filters. None of it is saved, so each launch shows everything.
+//! The library's Filters popup: store, platform, progress, and tag filters,
+//! Show hidden, and Clear filters. None of it is saved, so each launch shows everything.
 
 use std::collections::BTreeSet;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Row, button, column, container, mouse_area, row, scrollable, text};
 use iced::{Center, Element, Font, Point, Rectangle, Task, border};
+use wineo_core::library::Progress;
 use wineo_core::source::{Platform, Store};
 
 use crate::grid::{
@@ -38,17 +39,20 @@ pub(crate) enum Event {
     CloseMenu,
     ToggleStore(Store),
     TogglePlatform(Platform),
+    /// A progress row, None being "No progress".
+    ToggleProgress(Option<Progress>),
     ToggleTag(String),
     /// A right-click, or X on the focused row, which excludes an off value
     /// and turns a chosen one off.
     ExcludeStore(Store),
     ExcludePlatform(Platform),
+    ExcludeProgress(Option<Progress>),
     ExcludeTag(String),
     ToggleShowHidden,
     /// An empty state's Show hidden, which only turns it on.
     ShowHidden,
-    /// Clears the search and the store, platform, and tag filters, included
-    /// and excluded, leaving the sort and Show hidden alone.
+    /// Clears the search and the store, platform, progress, and tag filters,
+    /// included and excluded, leaving the sort and Show hidden alone.
     Clear,
     /// Where the Filters button is now, for the filter tab.
     ButtonBounds(Rectangle),
@@ -185,6 +189,13 @@ fn with_chosen<T: Copy + Ord>(
     values
 }
 
+fn progress_id(progress: Option<Progress>) -> String {
+    format!(
+        "library-filter-progress-{}",
+        crate::filter_tab::progress_key(progress)
+    )
+}
+
 fn tag_id(tag: &str) -> String {
     format!("library-filter-tag-{tag}")
 }
@@ -251,6 +262,7 @@ impl App {
         let offered = self.offered();
         let mut ids: Vec<String> = offered.stores.into_iter().map(store_id).collect();
         ids.extend(offered.platforms.into_iter().map(platform_id));
+        ids.extend(crate::panel_progress::choices().map(progress_id));
         ids.extend(offered.tags.iter().map(|tag| tag_id(tag)));
         ids.push(SHOW_HIDDEN_ID.to_owned());
         if self.filters_clearable() {
@@ -298,9 +310,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::ToggleStore(store) => press_store(app, store, Press::Click),
         Event::TogglePlatform(platform) => press_platform(app, platform, Press::Click),
+        Event::ToggleProgress(progress) => press_progress(app, progress, Press::Click),
         Event::ToggleTag(tag) => press_tag(app, tag, Press::Click),
         Event::ExcludeStore(store) => press_store(app, store, Press::Exclude),
         Event::ExcludePlatform(platform) => press_platform(app, platform, Press::Exclude),
+        Event::ExcludeProgress(progress) => press_progress(app, progress, Press::Exclude),
         Event::ExcludeTag(tag) => press_tag(app, tag, Press::Exclude),
         Event::ToggleShowHidden => {
             app.filters.show_hidden = !app.filters.show_hidden;
@@ -364,6 +378,17 @@ fn press_platform(app: &mut App, platform: Platform, press: Press) -> Task<Messa
     app.resorted()
 }
 
+fn press_progress(app: &mut App, progress: Option<Progress>, press: Press) -> Task<Message> {
+    let filters = &mut app.filters;
+    press_row(
+        &mut filters.progress,
+        &mut filters.not_progress,
+        progress,
+        press,
+    );
+    app.resorted()
+}
+
 fn press_tag(app: &mut App, tag: String, press: Press) -> Task<Message> {
     let filters = &mut app.filters;
     press_row(&mut filters.tags, &mut filters.not_tags, tag, press);
@@ -405,8 +430,8 @@ pub(crate) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Messag
 }
 
 /// The Filters button's label: the active preset while the view matches
-/// it, or else how many store, platform, and tag filters are on, included
-/// or excluded.
+/// it, or else how many store, platform, progress, and tag filters are on,
+/// included or excluded.
 pub(crate) fn button_label(app: &App) -> String {
     if let Some(name) = app.preset_shown() {
         let name = crate::tile_title::fit(name, crate::presets::BUTTON_NAME, 14.0, Font::DEFAULT);
@@ -470,7 +495,7 @@ fn exclude_box(palette: Palette) -> Element<'static, Message> {
     .into()
 }
 
-/// The box in front of a store or platform row.
+/// The box in front of a store, platform, or progress row.
 fn mark_box(mark: Mark, palette: Palette) -> Element<'static, Message> {
     match mark {
         Mark::Off => check_box(false, palette),
@@ -577,9 +602,21 @@ impl App {
                 Event::ExcludePlatform(platform),
             )
         });
+        // Every value always shows, since the list is fixed and short, so a
+        // filter can be set before any game has that value.
+        let progress = crate::panel_progress::choices().map(|progress| {
+            (
+                crate::panel_progress::label(progress),
+                Mark::of(&filters.progress, &filters.not_progress, &progress),
+                progress_id(progress),
+                Event::ToggleProgress(progress),
+                Event::ExcludeProgress(progress),
+            )
+        });
         let groups = [
             ("Store", stores.collect::<Vec<_>>()),
             ("Platform", platforms.collect()),
+            ("Progress", progress.collect()),
         ];
         for (title, values) in groups {
             if values.is_empty() {

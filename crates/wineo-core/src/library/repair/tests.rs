@@ -2202,3 +2202,39 @@ fn repair_keeps_a_valid_id_and_drops_a_malformed_one() {
     assert_eq!(library.environments["celeste"].id, None);
     assert!(library.environments["celeste"].hidden);
 }
+
+#[test]
+fn repair_keeps_preset_progress_lists_of_text_and_drops_the_rest() {
+    let (fixture, report) = repaired(
+        r#"[presets.Backlog]
+progress = ["playing", "replaying"]
+not_progress = ["none"]
+
+[presets.Odd]
+progress = "playing"
+not_progress = ["none", 3]
+sort = "added"
+
+[presets.Backlog
+"#,
+    );
+    assert_eq!(report.presets, ViewRecovery::Partly);
+    assert_eq!(
+        fixture.read(),
+        r#"schema_version = 1
+
+[presets.Backlog]
+progress = ["playing", "replaying"]
+not_progress = ["none"]
+
+[presets.Odd]
+sort = "added"
+"#
+    );
+    let backlog = load(&fixture.paths).preset("Backlog").cloned().unwrap();
+    assert_eq!(
+        backlog.progress,
+        [Some(crate::library::Progress::Playing)].into()
+    );
+    assert_eq!(backlog.not_progress, [None].into());
+}

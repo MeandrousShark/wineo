@@ -259,7 +259,7 @@ fn group_is_a_known_view_key_and_a_bad_value_is_reported() {
     assert_eq!(
         messages(&inspection, FindingKind::FieldInvalid),
         [
-            "library.toml: view.group: expected one of none, recent, tag, source, state, found \"genre\""
+            "library.toml: view.group: expected one of none, recent, tag, source, state, progress, found \"genre\""
         ]
     );
     assert_eq!(messages(&inspection, FindingKind::KeyUnknown).len(), 0);
@@ -484,7 +484,7 @@ not_tags = 5
             r#"library.toml: presets."Couch co-op".descending: expected true or false, found "yes""#,
             r#"library.toml: presets."Couch co-op".favorites_first: expected true or false, found 1"#,
             r#"library.toml: presets."Couch co-op".show_hidden: expected true or false, found "no""#,
-            r#"library.toml: presets."Couch co-op".group: expected one of none, recent, tag, source, state, found "genre""#,
+            r#"library.toml: presets."Couch co-op".group: expected one of none, recent, tag, source, state, progress, found "genre""#,
             r#"library.toml: presets."Couch co-op".layout: expected one of grid, list, coverflow, found true"#,
             r#"library.toml: presets."Couch co-op".stores: expected a list of store ids: steam, gog, epic, amazon, found "steam""#,
             r#"library.toml: presets."Couch co-op".platforms: expected a list of platform ids: native, windows, dolphin, retroarch, cemu, pcsx2, duckstation, ppsspp, rpcs3, melonds, mgba, xemu, azahar, emulated, found "macos""#,
@@ -923,5 +923,37 @@ fn the_found_value_cut_counts_characters_not_bytes() {
     assert!(
         messages(&inspection, FindingKind::FieldInvalid)[0]
             .ends_with(&format!("found \"{exact}\"")),
+    );
+}
+
+#[test]
+fn preset_progress_filters_take_none_and_the_six_keys_and_name_any_other() {
+    let clean = inspect_text(
+        r#"[presets.Backlog]
+progress = ["none", "playing", "on-hold", "plan-to-play"]
+not_progress = ["beaten", "completed", "abandoned"]
+group = "progress"
+"#,
+    );
+    assert_eq!(clean.findings, []);
+
+    let inspection = inspect_text(
+        r#"[presets.Backlog]
+progress = ["playing", "replaying", "Playing"]
+not_progress = "none"
+"#,
+    );
+    let expected = "expected a list of progress keys: none, playing, on-hold, plan-to-play, beaten, completed, abandoned";
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            format!(r#"library.toml: presets.Backlog.progress: {expected}, found "replaying""#),
+            format!(r#"library.toml: presets.Backlog.progress: {expected}, found "Playing""#),
+            format!(r#"library.toml: presets.Backlog.not_progress: {expected}, found "none""#),
+        ]
+    );
+    assert_eq!(
+        messages(&inspection, FindingKind::KeyUnknown),
+        [] as [String; 0]
     );
 }

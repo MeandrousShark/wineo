@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use toml_edit::{DocumentMut, Entry, Item, Key, Table, TableLike, Value};
 
-use super::{GroupBy, SortKey, ViewLayout, edit, sort_name, store_value, table_mut};
+use super::{GroupBy, Progress, SortKey, ViewLayout, edit, sort_name, store_value, table_mut};
 use crate::error::{Error, Result};
 use crate::name::fold_case;
 use crate::paths::Paths;
@@ -26,6 +26,8 @@ pub const PRESET_NAME_MAX_CHARS: usize = 60;
 ///
 /// Filter ids are the lowercase `Store::id` and `Platform::id`; tags are
 /// kept as typed, and a tag no environment has any more is kept too.
+/// Progress filters hold `Progress::as_str` keys, with `none` standing for
+/// games that have no value, which is what `None` in the sets means.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Preset {
     pub sort: SortKey,
@@ -37,6 +39,8 @@ pub struct Preset {
     pub not_stores: BTreeSet<Store>,
     pub not_platforms: BTreeSet<Platform>,
     pub not_tags: BTreeSet<String>,
+    pub progress: BTreeSet<Option<Progress>>,
+    pub not_progress: BTreeSet<Option<Progress>>,
     pub show_hidden: bool,
     pub group: GroupBy,
     pub layout: ViewLayout,
@@ -108,6 +112,8 @@ fn read_preset(table: &dyn TableLike) -> Preset {
         not_stores: read_list(table.get("not_stores"), Store::from_id),
         not_platforms: read_list(table.get("not_platforms"), Platform::from_id),
         not_tags: read_list(table.get("not_tags"), tag),
+        progress: read_list(table.get("progress"), progress_filter),
+        not_progress: read_list(table.get("not_progress"), progress_filter),
         show_hidden: flag("show_hidden"),
         group: text("group").and_then(GroupBy::parse).unwrap_or_default(),
         layout: text("layout")
@@ -118,6 +124,19 @@ fn read_preset(table: &dyn TableLike) -> Preset {
 
 fn tag(value: &str) -> Option<String> {
     Some(value.to_owned())
+}
+
+/// A progress filter's key: `none` for no value, else a `Progress` key.
+/// None when this wineo doesn't know it.
+pub(super) fn progress_filter(value: &str) -> Option<Option<Progress>> {
+    match value {
+        "none" => Some(None),
+        key => Progress::parse(key).map(Some),
+    }
+}
+
+fn progress_filter_key(value: &Option<Progress>) -> String {
+    value.map_or("none", Progress::as_str).to_owned()
 }
 
 /// The ids in a list that this wineo knows, so one it doesn't, or a value
@@ -365,6 +384,20 @@ fn write_preset(document: &mut DocumentMut, name: &str, preset: &Preset) -> bool
         |platform| platform.id().to_owned(),
     );
     changed |= set_list(table, "not_tags", &preset.not_tags, tag, String::clone);
+    changed |= set_list(
+        table,
+        "progress",
+        &preset.progress,
+        progress_filter,
+        progress_filter_key,
+    );
+    changed |= set_list(
+        table,
+        "not_progress",
+        &preset.not_progress,
+        progress_filter,
+        progress_filter_key,
+    );
     changed |= set_flag(table, "show_hidden", preset.show_hidden, fresh);
     changed |= set_choice(
         table,

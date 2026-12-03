@@ -2273,7 +2273,14 @@ fn group_by_recent_menu_sits_second_after_none() {
         .collect();
     assert_eq!(
         labels,
-        ["None", "Recently played", "Tag", "Source", "State"]
+        [
+            "None",
+            "Recently played",
+            "Tag",
+            "Source",
+            "State",
+            "Progress"
+        ]
     );
 }
 
@@ -2742,4 +2749,137 @@ fn only_grouping_by_state_reads_state_so_recent_keeps_the_rescan_shortcut() {
     let mut played_now = idle.clone();
     played_now.last_played_at = at(5);
     assert!(!order::same_inputs(&idle, &played_now, GroupBy::Recent));
+}
+
+fn progressed(name: &str, progress: Option<wineo_core::library::Progress>) -> Card {
+    let mut card = tagged(name, &[]);
+    card.progress = progress;
+    card
+}
+
+#[test]
+fn progress_sections_follow_the_values_order_then_no_progress() {
+    use wineo_core::library::Progress;
+    let mut hidden = progressed("hidden", Some(Progress::Playing));
+    hidden.hidden = true;
+    let cards = vec![
+        progressed("abandon", Some(Progress::Abandoned)),
+        progressed("beat", Some(Progress::Beaten)),
+        played(progressed("current", Some(Progress::Playing)), 10),
+        progressed("done", Some(Progress::Completed)),
+        progressed("hold", Some(Progress::OnHold)),
+        progressed("later", Some(Progress::PlanToPlay)),
+        progressed("notepad", None),
+        progressed("zeta", Some(Progress::Playing)),
+        hidden,
+    ];
+    let filters = Filters {
+        show_hidden: true,
+        ..Filters::default()
+    };
+    assert_eq!(
+        sections_of(&cards, GroupBy::Progress, Query::default(), &filters),
+        [
+            (SectionKey::Recent, names(&["current"])),
+            (
+                SectionKey::Progress(Progress::Playing),
+                names(&["current", "zeta"])
+            ),
+            (SectionKey::Progress(Progress::OnHold), names(&["hold"])),
+            (
+                SectionKey::Progress(Progress::PlanToPlay),
+                names(&["later"])
+            ),
+            (SectionKey::Progress(Progress::Beaten), names(&["beat"])),
+            (SectionKey::Progress(Progress::Completed), names(&["done"])),
+            (
+                SectionKey::Progress(Progress::Abandoned),
+                names(&["abandon"])
+            ),
+            (SectionKey::NoProgress, names(&["notepad"])),
+            (SectionKey::Hidden, names(&["hidden"])),
+        ]
+    );
+    // A value nobody has shows no section.
+    let keys: Vec<SectionKey> = sections_of(
+        &cards[6..8],
+        GroupBy::Progress,
+        Query::default(),
+        &Filters::default(),
+    )
+    .into_iter()
+    .map(|(key, _)| key)
+    .collect();
+    assert_eq!(
+        keys,
+        [
+            SectionKey::Progress(Progress::Playing),
+            SectionKey::NoProgress
+        ]
+    );
+    let titles: Vec<String> = crate::panel_progress::choices()
+        .map(|progress| progress.map_or(SectionKey::NoProgress, SectionKey::Progress))
+        .map(|key| key.title())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "No progress",
+            "Playing",
+            "On hold",
+            "Plan to play",
+            "Beaten",
+            "Completed",
+            "Abandoned"
+        ]
+    );
+}
+
+#[test]
+fn a_progress_change_rebuilds_the_order_under_every_grouping() {
+    // A change made in the terminal arrives with a rescan and has to
+    // re-filter and re-group the grid.
+    use wineo_core::library::Progress;
+    let none = progressed("hades", None);
+    let playing = progressed("hades", Some(Progress::Playing));
+    let beaten = progressed("hades", Some(Progress::Beaten));
+    for group in GroupBy::ALL {
+        assert!(!order::same_inputs(&none, &playing, group), "{group:?}");
+        assert!(!order::same_inputs(&playing, &beaten, group), "{group:?}");
+        assert!(
+            order::same_inputs(&playing, &playing.clone(), group),
+            "{group:?}"
+        );
+    }
+
+    let mut app = grouped(
+        vec![progressed("hades", None), progressed("notepad", None)],
+        GroupBy::Progress,
+    );
+    assert_eq!(
+        app.grid_places().ids,
+        [
+            slot(SectionKey::NoProgress, "hades"),
+            slot(SectionKey::NoProgress, "notepad")
+        ]
+    );
+    app.merge(vec![playing.clone(), progressed("notepad", None)]);
+    assert_eq!(
+        app.grid_places().ids,
+        [
+            slot(SectionKey::Progress(Progress::Playing), "hades"),
+            slot(SectionKey::NoProgress, "notepad")
+        ]
+    );
+    // The filter follows the rescan too.
+    app.filters.progress = [None].into();
+    app.reorder();
+    let shown: Vec<&str> = app
+        .filtered()
+        .iter()
+        .map(|card| card.name.as_str())
+        .collect();
+    assert_eq!(shown, ["notepad"]);
+    app.merge(vec![playing, progressed("notepad", Some(Progress::Beaten))]);
+    assert!(app.filtered().is_empty());
 }

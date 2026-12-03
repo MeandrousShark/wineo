@@ -1244,7 +1244,8 @@ fn valid_preset_field(key: &str, item: &Item) -> bool {
         "group" => item.as_str().and_then(GroupBy::parse).is_some(),
         // Any text, so a layout newer than this release survives its repair.
         "layout" => item.as_str().is_some(),
-        "stores" | "platforms" | "tags" | "not_stores" | "not_platforms" | "not_tags" => item
+        "stores" | "platforms" | "tags" | "not_stores" | "not_platforms" | "not_tags"
+        | "progress" | "not_progress" => item
             .as_array()
             .is_some_and(|list| list.iter().all(|value| value.is_str())),
         _ => true,

@@ -952,3 +952,113 @@ fn the_tab_x_clears_excludes_too() {
     assert!(app.filter_tab().is_none());
     assert_eq!(shown(&app).len(), 4);
 }
+
+#[test]
+fn progress_chips_read_their_label_or_not_and_sit_between_platforms_and_tags() {
+    let mut app = crate::tests::app();
+    app.window_size = Size::new(2400.0, 800.0);
+    let _ = app.update(Message::Loaded(Ok(
+        crate::filter_control::tests::progressed(),
+    )));
+    for event in [
+        Event::ToggleTag("game".into()),
+        Event::ExcludeProgress(Some(Progress::Beaten)),
+        Event::ToggleProgress(None),
+        Event::TogglePlatform(Platform::Windows),
+        Event::ToggleProgress(Some(Progress::Playing)),
+        Event::ExcludeProgress(Some(Progress::OnHold)),
+    ] {
+        let _ = filter(&mut app, event);
+    }
+    let chips = app.filter_chips();
+    assert_eq!(
+        chips,
+        [
+            Chip::Platform(Platform::Windows),
+            Chip::Progress(None),
+            Chip::Progress(Some(Progress::Playing)),
+            Chip::NotProgress(Some(Progress::OnHold)),
+            Chip::NotProgress(Some(Progress::Beaten)),
+            Chip::Tag("game".into()),
+        ]
+    );
+    let text: Vec<String> = chips.iter().map(|chip| chip.text().into_owned()).collect();
+    assert_eq!(
+        text,
+        [
+            "Windows",
+            "No progress",
+            "Playing",
+            "Not on hold",
+            "Not beaten",
+            "game"
+        ]
+    );
+    assert_eq!(
+        Chip::NotProgress(None).text(),
+        "Has progress",
+        "excluding no progress keeps the games that have one"
+    );
+    let every: Vec<String> = crate::panel_progress::choices()
+        .flat_map(|progress| [Chip::Progress(progress), Chip::NotProgress(progress)])
+        .map(|chip| chip.text().into_owned())
+        .collect();
+    assert_eq!(
+        every,
+        [
+            "No progress",
+            "Has progress",
+            "Playing",
+            "Not playing",
+            "On hold",
+            "Not on hold",
+            "Plan to play",
+            "Not plan to play",
+            "Beaten",
+            "Not beaten",
+            "Completed",
+            "Not completed",
+            "Abandoned",
+            "Not abandoned",
+        ]
+    );
+    let ids: std::collections::BTreeSet<String> = crate::panel_progress::choices()
+        .flat_map(|progress| [Chip::Progress(progress), Chip::NotProgress(progress)])
+        .map(|chip| chip.id())
+        .collect();
+    assert_eq!(ids.len(), 14);
+    placed(&mut app);
+    let tab = app.filter_tab().unwrap();
+    assert_eq!(tab.hidden(), 0);
+    let mut laid = lay_out(app.view(), app.window_size);
+    assert_eq!(tab_controls(&mut laid), debug_ids(&tab.ids()));
+}
+
+#[test]
+fn a_progress_chip_x_removes_only_its_filter() {
+    let mut app = crate::tests::app();
+    app.window_size = Size::new(1600.0, 800.0);
+    let _ = app.update(Message::Loaded(Ok(
+        crate::filter_control::tests::progressed(),
+    )));
+    let _ = filter(&mut app, Event::ExcludeProgress(None));
+    let _ = filter(&mut app, Event::ToggleProgress(Some(Progress::Playing)));
+    placed(&mut app);
+    assert_eq!(shown(&app), ["hades"]);
+
+    let mut laid = lay_out(app.view(), app.window_size);
+    let x = bounds(&mut laid, Chip::NotProgress(None).id()).unwrap();
+    let messages = click(&mut laid, x.center());
+    drop(laid);
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert!(app.filters.not_progress.is_empty());
+    assert_eq!(app.filters.progress, [Some(Progress::Playing)].into());
+    let _ = filter(
+        &mut app,
+        Event::RemoveFromKeyboard(Chip::Progress(Some(Progress::Playing))),
+    );
+    assert!(app.filters.progress.is_empty());
+    assert_eq!(app.filters.active(), 0);
+}
