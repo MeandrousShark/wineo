@@ -497,9 +497,14 @@ fn notes_over_the_limit_are_refused_and_never_cut() {
     );
     assert_eq!(
         error.to_string(),
-        "Notes can be at most 4000 characters long, and these are 4001."
+        "Notes can be at most 4,000 characters long, and these are 4,001."
     );
     assert_eq!(fixture.read(), before);
+    // The count keeps its separator at every size, and has none below 1,000.
+    for (length, shown) in [(999, "999"), (12_345, "12,345"), (1_234_567, "1,234,567")] {
+        let text = Error::NotesTooLong { length }.to_string();
+        assert!(text.ends_with(&format!("these are {shown}.")), "{text}");
+    }
 }
 
 #[test]

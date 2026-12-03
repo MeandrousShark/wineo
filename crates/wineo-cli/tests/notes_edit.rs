@@ -331,7 +331,7 @@ fn too_much_text_keeps_the_file() {
     let (status, seen) = Run::new(&f, "hades").editor(&editor).finish();
     assert_failed(status, &seen);
     assert!(
-        seen.contains("Notes can be at most 4000 characters long, and these are 4001."),
+        seen.contains("Notes can be at most 4,000 characters long, and these are 4,001."),
         "{seen}"
     );
     let file = kept(&seen);
