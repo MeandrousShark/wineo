@@ -2795,12 +2795,24 @@ fn restore_into_a_broken_library(
     f: &Fixture,
     saved: &crate::library::Entry,
 ) -> (String, Vec<String>) {
-    f.config("game", "kind = 'native'\n");
-    crate::library::put(&f.paths, "game", Some(saved)).unwrap();
-    let entry = remove(&f.paths, "game", false).unwrap();
+    restore_named_into_a_broken_library(f, "game", saved, |_| {})
+}
+
+/// `restore_into_a_broken_library` for `name`, with `before` run on the trash
+/// id just before the restore.
+fn restore_named_into_a_broken_library(
+    f: &Fixture,
+    name: &str,
+    saved: &crate::library::Entry,
+    before: impl FnOnce(&str),
+) -> (String, Vec<String>) {
+    f.config(name, "kind = 'native'\n");
+    crate::library::put(&f.paths, name, Some(saved)).unwrap();
+    let entry = remove(&f.paths, name, false).unwrap();
     fs::write(f.paths.library_file(), "[broken\n").unwrap();
+    before(&entry.id);
     let warnings = restore(&f.paths, &entry.id).unwrap();
-    assert!(f.paths.environment_config("game").exists());
+    assert!(f.paths.environment_config(name).exists());
     assert!(list(&f.paths).unwrap().is_empty());
     (entry.id, warnings)
 }
@@ -2842,6 +2854,18 @@ fn a_failed_restore_that_cant_save_the_notes_carries_them_in_the_warning() {
             "x".repeat(600),
             format!(" They begin, cut to 500 characters:\n{}", "x".repeat(500)),
         ),
+        // Two bytes a character, so a cut by bytes would land mid-character.
+        (
+            "\u{e9}".repeat(501),
+            format!(
+                " They begin, cut to 500 characters:\n{}",
+                "\u{e9}".repeat(500)
+            ),
+        ),
+        (
+            "\u{e9}".repeat(500),
+            format!(" Here they are:\n{}", "\u{e9}".repeat(500)),
+        ),
     ] {
         let f = Fixture::new();
         // A file where the folder would go, so it can't be made.
@@ -2872,4 +2896,63 @@ fn a_failed_restore_without_notes_saves_no_file() {
         "{warnings:?}"
     );
     assert!(!f.paths.restore_notes_dir().exists());
+}
+
+#[test]
+fn a_failed_restore_never_replaces_an_earlier_notes_file() {
+    let f = Fixture::new();
+    let saved = tracked_entry();
+    let dir = f.paths.restore_notes_dir();
+    let (id, warnings) = restore_named_into_a_broken_library(&f, "game", &saved, |id| {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("game-{id}.txt")), "earlier").unwrap();
+    });
+    assert_eq!(
+        fs::read_to_string(dir.join(format!("game-{id}.txt"))).unwrap(),
+        "earlier"
+    );
+    let file = dir.join(format!("game-{id}-2.txt"));
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{}\n", saved.notes.as_deref().unwrap())
+    );
+    assert!(
+        warnings[0].ends_with(&format!(" The notes are saved in {}.", file.display())),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_long_name_is_cut_so_the_notes_file_name_still_fits() {
+    // The longest name `rm` takes: its snapshot-restore lock file name,
+    // `snapshot-restore-NAME-restore.json`, has to fit in 255 bytes too.
+    let name = "n".repeat(225);
+    let f = Fixture::new();
+    let saved = tracked_entry();
+    let dir = f.paths.restore_notes_dir();
+    let mut first = None;
+    let (id, warnings) = restore_named_into_a_broken_library(&f, &name, &saved, |id| {
+        // The first name fits whole; taking it makes the next one too long
+        // unless the name is cut.
+        let whole = format!("{name}-{id}.txt");
+        assert_eq!(whole.len(), 255);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&whole), "earlier").unwrap();
+        first = Some(whole);
+    });
+    assert_eq!(
+        fs::read_to_string(dir.join(first.unwrap())).unwrap(),
+        "earlier"
+    );
+    let file_name = format!("{}-{id}-2.txt", &name[..223]);
+    assert_eq!(file_name.len(), 255);
+    let file = dir.join(&file_name);
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{}\n", saved.notes.as_deref().unwrap())
+    );
+    assert!(
+        warnings[0].ends_with(&format!(" The notes are saved in {}.", file.display())),
+        "{warnings:?}"
+    );
 }

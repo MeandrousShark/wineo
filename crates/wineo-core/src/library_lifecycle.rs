@@ -111,11 +111,12 @@ fn save_restore_notes(
         .context(|| format!("failed to create {}", dir.display()))?;
     let mut attempt = 1;
     loop {
-        let path = if attempt == 1 {
-            dir.join(format!("{name}-{trash_id}.txt"))
+        let suffix = if attempt == 1 {
+            format!("-{trash_id}.txt")
         } else {
-            dir.join(format!("{name}-{trash_id}-{attempt}.txt"))
+            format!("-{trash_id}-{attempt}.txt")
         };
+        let path = dir.join(format!("{}{suffix}", fitting(name, suffix.len())));
         let mut file = match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -142,4 +143,21 @@ fn save_restore_notes(
         }
         return Ok(path);
     }
+}
+
+/// Most filesystems refuse a file name over 255 bytes.
+const FILE_NAME_MAX_BYTES: usize = 255;
+
+/// The start of `name` that leaves room for `suffix_len` more bytes in a
+/// file name, so a long environment name can't make the file unwritable.
+fn fitting(name: &str, suffix_len: usize) -> &str {
+    let room = FILE_NAME_MAX_BYTES.saturating_sub(suffix_len);
+    if name.len() <= room {
+        return name;
+    }
+    let end = (0..=room)
+        .rev()
+        .find(|end| name.is_char_boundary(*end))
+        .unwrap_or(0);
+    &name[..end]
 }
