@@ -272,7 +272,7 @@ fn edit(paths: &Paths, args: &One) -> anyhow::Result<ExitCode> {
         }
     };
     if !status.success() {
-        return kept(&path, &editor_failed(status), None);
+        return kept(&path, &editor_failed(status), Some(&written));
     }
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
@@ -355,7 +355,8 @@ fn editor_failed(status: ExitStatus) -> String {
 }
 
 /// Fails with `reason` and where the text is. `written` is given when the
-/// editor never ran, so a file still holding only what wineo wrote goes.
+/// editor never ran or failed, so a file still holding only what wineo
+/// wrote goes: nothing in it was typed.
 fn kept(path: &Path, reason: &str, written: Option<&[u8]>) -> anyhow::Result<ExitCode> {
     if let Some(written) = written
         && fs::read(path).is_ok_and(|bytes| bytes == written)

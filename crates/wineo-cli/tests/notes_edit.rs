@@ -265,6 +265,23 @@ fn an_editor_that_fails_keeps_the_file() {
 /// Ctrl+C at a terminal signals its whole foreground group. The editor
 /// stops, and wineo, which ignores it while the editor runs, keeps the file.
 #[test]
+fn an_editor_that_fails_without_typing_leaves_nothing_behind() {
+    let f = Fixture::new();
+    write(&f, "hades");
+    f.run(&["notes", "set", "hades", "mine"]);
+    let before = library(&f);
+    // A command that doesn't exist: `sh` exits 127 and nothing was typed.
+    let (status, seen) = Run::new(&f, "hades")
+        .editor("wineo-test-no-such-editor")
+        .finish();
+    assert_failed(status, &seen);
+    assert!(seen.contains("exited with code 127"), "{seen}");
+    assert!(!seen.contains("The text is kept in"), "{seen}");
+    assert_eq!(left(&f), Vec::<PathBuf>::new());
+    assert_eq!(library(&f), before);
+}
+
+#[test]
 fn an_editor_stopped_by_ctrl_c_keeps_the_file_and_wineo_lives() {
     let f = Fixture::new();
     write(&f, "hades");
@@ -504,6 +521,9 @@ fn a_portable_folder_keeps_the_file_on_the_host() {
 /// save waits on it for a few seconds, which is when the signal comes.
 #[test]
 fn ctrl_c_after_the_editor_exits_ends_the_save_and_keeps_the_file() {
+    // This leans on the save waiting about 5 s for the held lock
+    // (`CONFIG_ATTEMPTS` in core's operation.rs): the signal has to land
+    // inside that wait.
     use std::os::unix::process::ExitStatusExt;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
