@@ -99,14 +99,14 @@ fn tables_of_the_wrong_shape_are_bad_values() {
 #[test]
 fn unknown_keys_are_found_at_every_level() {
     let inspection = inspect_text(
-        "zoom = 2\n[view]\nfuture_view = \"grid\"\n[environments.hades]\nnotes = \"hi\"\n",
+        "zoom = 2\n[view]\nfuture_view = \"grid\"\n[environments.hades]\nfuture_entry = \"hi\"\n",
     );
     assert_eq!(
         messages(&inspection, FindingKind::KeyUnknown),
         [
             "library.toml: zoom: unknown key, ignored",
             "library.toml: view.future_view: unknown key, ignored",
-            "library.toml: environments.hades.notes: unknown key, ignored",
+            "library.toml: environments.hades.future_entry: unknown key, ignored",
         ]
     );
     assert_eq!(

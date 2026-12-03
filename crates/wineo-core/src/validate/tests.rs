@@ -2595,7 +2595,7 @@ fn library_fields_unknown_keys_and_stray_entries_are_reported() {
     f.wine("hades", HEALTHY);
     write_library(
         &f,
-        "schema_version = 1\nzoom = 2\n[view]\nsort = \"random\"\n[environments.hades]\nfavorite = \"yes\"\nnotes = \"x\"\n[environments.gone]\nfavorite = \"yes\"\n",
+        "schema_version = 1\nzoom = 2\n[view]\nsort = \"random\"\n[environments.hades]\nfavorite = \"yes\"\nfuture_entry = \"x\"\n[environments.gone]\nfavorite = \"yes\"\n",
     );
     let report = f.check();
     let hades = Some("hades".to_owned());
@@ -2624,7 +2624,7 @@ fn library_fields_unknown_keys_and_stray_entries_are_reported() {
                 Code::LibraryKeyUnknown,
                 hades,
                 None,
-                "library.toml: environments.hades.notes: unknown key, ignored".to_owned()
+                "library.toml: environments.hades.future_entry: unknown key, ignored".to_owned()
             ),
             (
                 Code::LibraryEntryStray,

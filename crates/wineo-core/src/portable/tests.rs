@@ -20,6 +20,7 @@ fn test_entry(favorite: bool, hidden: bool, seconds: Option<i64>) -> Entry {
         hidden,
         added: seconds.map(|seconds| Timestamp::from_second(seconds).unwrap()),
         id: None,
+        ..Entry::default()
     }
 }
 
@@ -172,7 +173,7 @@ fn portable_copies_warn_and_clear_a_stale_destination_entry_when_the_source_libr
         );
         assert!(
             warnings[0].ends_with(
-                "The copy of game didn't keep its favorite, hidden flag, or added date."
+                "The copy of game didn't keep its favorite, hidden flag, added date, progress, or notes."
             ),
             "{warnings:?}"
         );

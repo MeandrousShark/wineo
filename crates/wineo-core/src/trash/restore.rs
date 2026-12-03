@@ -246,25 +246,12 @@ fn restore_locked_noting(
         (false, Some(entry)) => crate::library::put(paths, &manifest.name, Some(entry))
             .err()
             .map(|err| {
-                let mut values = Vec::new();
-                if entry.favorite {
-                    values.push("favorite".to_owned());
-                }
-                if entry.hidden {
-                    values.push("hidden".to_owned());
-                }
-                if let Some(added) = entry.added {
-                    values.push(format!("added {}", added.strftime("%Y-%m-%d")));
-                }
-                let lost = if values.is_empty() {
-                    String::new()
-                } else {
-                    format!(" Values not restored: {}.", values.join(", "))
-                };
-                format!(
-                    "Can't restore {} in library.toml: {}.{lost}",
-                    manifest.name,
-                    crate::library_lifecycle::cause(&err),
+                crate::library_lifecycle::restore_warning(
+                    paths,
+                    &manifest.name,
+                    &manifest.id,
+                    entry,
+                    &err,
                 )
             }),
         _ => None,

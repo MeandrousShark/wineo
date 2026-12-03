@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -23,7 +24,9 @@ mod check;
 mod columns;
 mod id;
 mod input;
+mod notes;
 mod preset;
+mod progress;
 mod record;
 mod repair;
 mod sort;
@@ -33,10 +36,12 @@ pub(crate) use check::{FindingKind, inspect, remove_strays};
 pub use columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, set_list_column};
 pub use id::Id;
 pub use input::{Bindings, Conflict, Input, PadAction, PadButton, set_input};
+pub use notes::{NOTES_MAX_CHARS, NotesSaved, set_notes_for};
 pub use preset::{
     PRESET_NAME_MAX_CHARS, Preset, create_preset, normalize_preset_name, preset_name_problem,
     preset_name_taken, remove_preset, rename_preset, set_preset,
 };
+pub use progress::{Progress, set_progress_for};
 pub use record::{
     Claim, RecordChanges, Recorded, SteamRecord, apply_changes, claim_game, dismiss_game,
     dismiss_games, finish_import, mark_baselined, record_games, release_claim, set_auto_import,
@@ -442,6 +447,18 @@ pub struct Entry {
         skip_serializing_if = "Option::is_none"
     )]
     pub id: Option<Id>,
+    #[serde(
+        deserialize_with = "progress::lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub progress: Option<Progress>,
+    /// Shared, so the app's cache and its cards hold one copy.
+    #[serde(
+        deserialize_with = "notes::lenient",
+        serialize_with = "notes::serialize",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub notes: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -637,12 +654,7 @@ fn set_bool_for(
 ) -> Result<Guarded> {
     let mut gone = false;
     let changed = edit(paths, |document| {
-        let current = document
-            .get("environments")
-            .and_then(Item::as_table_like)
-            .and_then(|table| table.get(name))
-            .and_then(|item| read_entry(item).added);
-        if current != added || !paths.environment_config(name).exists() {
+        if !guard_matches(paths, document, name, added) {
             gone = true;
             return false;
         }
@@ -653,6 +665,22 @@ fn set_bool_for(
     } else {
         Guarded::Set(changed)
     })
+}
+
+/// Whether `name`'s entry still has `added` and its config is still there,
+/// the check every guarded write makes under the lock.
+fn guard_matches(
+    paths: &Paths,
+    document: &DocumentMut,
+    name: &str,
+    added: Option<Timestamp>,
+) -> bool {
+    let current = document
+        .get("environments")
+        .and_then(Item::as_table_like)
+        .and_then(|table| table.get(name))
+        .and_then(|item| read_entry(item).added);
+    current == added && paths.environment_config(name).exists()
 }
 
 pub fn set_sort(paths: &Paths, sort: SortKey) -> Result<bool> {
@@ -1181,6 +1209,8 @@ fn read_entry(item: &Item) -> Entry {
             .and_then(Item::as_datetime)
             .and_then(|value| value.to_string().parse().ok()),
         id: table.get("id").and_then(Item::as_str).and_then(Id::parse),
+        progress: progress::read(table.get("progress")),
+        notes: notes::read(table.get("notes")),
     }
 }
 
@@ -1419,6 +1449,8 @@ fn entry_matches(item: &Item, expected: &Entry) -> bool {
         && bool_matches(hidden, expected.hidden)
         && added_value == expected.added
         && id_matches
+        && progress::matches(table.get("progress"), expected.progress)
+        && notes::matches(table.get("notes"), expected.notes.as_deref())
 }
 
 fn entry_item(entry: &Entry) -> Item {
@@ -1438,6 +1470,13 @@ fn entry_item(entry: &Entry) -> Item {
     }
     if let Some(id) = entry.id {
         table.insert("id", Item::Value(Value::from(id.to_string())));
+    }
+    if let Some(progress) = entry.progress {
+        table.insert("progress", Item::Value(Value::from(progress.as_str())));
+    }
+    // The form `entry_matches` compares, so writing it again is a no-op.
+    if let Some(notes) = entry.notes.as_deref().and_then(notes::read_form) {
+        table.insert("notes", Item::Value(notes::value(&notes)));
     }
     Item::Table(table)
 }
