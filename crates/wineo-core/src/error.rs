@@ -129,8 +129,9 @@ pub enum Error {
     UnknownPreset(String),
 
     #[error(
-        "Notes can be at most {} characters long, and these are {length}.",
-        crate::library::NOTES_MAX_CHARS
+        "Notes can be at most {} characters long, and these are {}.",
+        with_thousands(crate::library::NOTES_MAX_CHARS),
+        with_thousands(*.length)
     )]
     NotesTooLong { length: usize },
 
@@ -507,6 +508,19 @@ pub fn chain(err: &dyn std::error::Error) -> String {
         source = err.source();
     }
     text
+}
+
+/// Groups digits in threes (`4,000`), so a long count reads at a glance.
+fn with_thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 fn library_unreadable_message(newer_version: bool) -> &'static str {

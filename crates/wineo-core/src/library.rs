@@ -843,16 +843,24 @@ pub fn stamp_added(paths: &Paths, name: &str) -> Result<bool> {
 }
 
 /// Stamps a new environment's entry with the time and a new id, which it
-/// returns.
+/// returns. Notes in an entry it replaces are saved to a file, but only
+/// `fresh_noting` says where, so this one is for tests: a caller that
+/// creates environments has to show that warning.
 pub fn fresh(paths: &Paths, name: &str) -> Result<Id> {
+    fresh_noting(paths, name).map(|(id, _)| id)
+}
+
+/// `fresh`, with the warning to show when the entry it replaced held notes
+/// (a stray entry, whose environment is gone): where they were saved.
+pub(crate) fn fresh_noting(paths: &Paths, name: &str) -> Result<(Id, Option<String>)> {
     let id = Id::mint().context(|| format!("failed to make an id for {name}"))?;
     let entry = Entry {
         added: Some(Timestamp::now()),
         id: Some(id),
         ..Entry::default()
     };
-    put(paths, name, Some(&entry))?;
-    Ok(id)
+    let (_, warning) = put_saving_notes(paths, name, Some(&entry))?;
+    Ok((id, warning))
 }
 
 /// The id `name`'s entry holds, read from the file itself.
@@ -926,7 +934,11 @@ pub fn remove(paths: &Paths, name: &str) -> Result<bool> {
 }
 
 pub fn put(paths: &Paths, name: &str, entry: Option<&Entry>) -> Result<bool> {
-    edit(paths, |document| match entry {
+    edit(paths, |document| replace_entry(document, name, entry))
+}
+
+fn replace_entry(document: &mut DocumentMut, name: &str, entry: Option<&Entry>) -> bool {
+    match entry {
         Some(entry) => {
             if document
                 .get("environments")
@@ -943,7 +955,54 @@ pub fn put(paths: &Paths, name: &str, entry: Option<&Entry>) -> Result<bool> {
             .get_mut("environments")
             .and_then(Item::as_table_like_mut)
             .is_some_and(|table| table.remove(name).is_some()),
-    })
+    }
+}
+
+/// `put` for an entry of a new environment, whose name may be one a stray
+/// entry still holds. Notes the replaced entry has and the new one doesn't
+/// are saved to a file before the swap, under the same lock, so notes
+/// written a moment earlier can't slip through. Also answers with the
+/// warning naming that file, or carrying the notes when it couldn't be
+/// written, and nothing when no notes were lost. A swap that fails leaves
+/// the old entry, so the file is taken back.
+pub(crate) fn put_saving_notes(
+    paths: &Paths,
+    name: &str,
+    entry: Option<&Entry>,
+) -> Result<(bool, Option<String>)> {
+    let kept = entry
+        .and_then(|entry| entry.notes.as_deref())
+        .and_then(notes::read_form);
+    let mut replaced = None;
+    let result = edit(paths, |document| {
+        let old = document
+            .get("environments")
+            .and_then(Item::as_table_like)
+            .and_then(|table| table.get(name))
+            .and_then(|item| read_entry(item).notes);
+        if let Some(old) = old
+            && Some(&old) != kept.as_ref()
+        {
+            let saved = crate::library_lifecycle::save_replaced_notes(paths, name, &old);
+            replaced = Some((old, saved));
+        }
+        replace_entry(document, name, entry)
+    });
+    match (result, replaced) {
+        (Ok(changed), None) => Ok((changed, None)),
+        (Ok(changed), Some((notes, saved))) => Ok((
+            changed,
+            Some(crate::library_lifecycle::replaced_notes_warning(
+                name, &notes, &saved,
+            )),
+        )),
+        (Err(error), replaced) => {
+            if let Some((_, Ok(path))) = replaced {
+                let _ = fs::remove_file(path);
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Reads, changes, and replaces the file under one lock. `change` returns

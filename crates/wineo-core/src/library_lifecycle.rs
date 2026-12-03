@@ -25,15 +25,23 @@ pub(crate) fn cause(error: &Error) -> String {
         .to_owned()
 }
 
-/// Stamps a new environment's library entry. The new id, or the warning to
-/// show when the stamp failed.
-pub(crate) fn fresh_warning(paths: &Paths, name: &str) -> Result<Id, String> {
-    crate::library::fresh(paths, name).map_err(|error| {
-        format!(
-            "Can't update library.toml: {}. {name} may show an old star, hidden flag, progress, or notes once it can be read.",
-            cause(&error)
-        )
-    })
+/// Stamps a new environment's library entry and returns the new id. Passes
+/// `warn` each warning to show: that the stamp failed, or where the notes of
+/// an entry the stamp replaced went.
+pub(crate) fn fresh_warning(paths: &Paths, name: &str, mut warn: impl FnMut(String)) -> Option<Id> {
+    match crate::library::fresh_noting(paths, name) {
+        Ok((id, warning)) => {
+            warning.into_iter().for_each(warn);
+            Some(id)
+        }
+        Err(error) => {
+            warn(format!(
+                "Can't update library.toml: {}. {name} may show an old star, hidden flag, progress, or notes once it can be read.",
+                cause(&error)
+            ));
+            None
+        }
+    }
 }
 
 /// How much of the notes a restore warning carries when they couldn't be
@@ -73,20 +81,13 @@ pub(crate) fn restore_warning(
     };
     let notes = match entry.notes.as_deref() {
         None => String::new(),
-        Some(notes) => match save_restore_notes(paths, name, trash_id, notes) {
+        Some(notes) => match save_notes_file(paths, name, trash_id, notes) {
             Ok(path) => format!(" The notes are saved in {}.", path.display()),
-            Err(save) => {
-                let cut: String = notes.chars().take(WARNING_NOTES_MAX_CHARS).collect();
-                let shown = if cut.len() < notes.len() {
-                    format!(" They begin, cut to {WARNING_NOTES_MAX_CHARS} characters:\n{cut}")
-                } else {
-                    format!(" Here they are:\n{cut}")
-                };
-                format!(
-                    " The notes couldn't be saved to a file either: {}.{shown}",
-                    crate::error::chain(&save).trim_end_matches('.')
-                )
-            }
+            Err(save) => format!(
+                " The notes couldn't be saved to a file either: {}.{}",
+                crate::error::chain(&save).trim_end_matches('.'),
+                notes_in_warning(notes)
+            ),
         },
     };
     format!(
@@ -95,12 +96,54 @@ pub(crate) fn restore_warning(
     )
 }
 
-/// Writes `notes` to a new file, readable only by the user, named after the
-/// environment and the trash entry. Never replaces a file already there.
-fn save_restore_notes(
+/// The notes themselves, for a warning when no file could hold them.
+fn notes_in_warning(notes: &str) -> String {
+    let cut: String = notes.chars().take(WARNING_NOTES_MAX_CHARS).collect();
+    if cut.len() < notes.len() {
+        format!(" They begin, cut to {WARNING_NOTES_MAX_CHARS} characters:\n{cut}")
+    } else {
+        format!(" Here they are:\n{cut}")
+    }
+}
+
+/// Saves the notes of a library entry that a new environment under the same
+/// name is about to replace, in the folder a failed restore uses. Named
+/// after the time, since there's no trash entry to name it by.
+pub(crate) fn save_replaced_notes(
     paths: &Paths,
     name: &str,
-    trash_id: &str,
+    notes: &str,
+) -> crate::error::Result<PathBuf> {
+    let stamp = jiff::Timestamp::now()
+        .strftime("%Y%m%dT%H%M%SZ")
+        .to_string();
+    save_notes_file(paths, name, &stamp, notes)
+}
+
+/// The warning for notes whose entry is replaced, given what saving them to
+/// a file gave. When the file couldn't be written, they ride in the warning.
+pub(crate) fn replaced_notes_warning(
+    name: &str,
+    notes: &str,
+    saved: &crate::error::Result<PathBuf>,
+) -> String {
+    let lead = format!("The name {name} had notes from an environment that's gone.");
+    match saved {
+        Ok(path) => format!("{lead} They're saved in {}.", path.display()),
+        Err(save) => format!(
+            "{lead} They couldn't be saved to a file: {}.{}",
+            crate::error::chain(save).trim_end_matches('.'),
+            notes_in_warning(notes)
+        ),
+    }
+}
+
+/// Writes `notes` to a new file, readable only by the user, named after the
+/// environment and `tag`. Never replaces a file already there.
+fn save_notes_file(
+    paths: &Paths,
+    name: &str,
+    tag: &str,
     notes: &str,
 ) -> crate::error::Result<PathBuf> {
     let dir = paths.restore_notes_dir();
@@ -112,9 +155,9 @@ fn save_restore_notes(
     let mut attempt = 1;
     loop {
         let suffix = if attempt == 1 {
-            format!("-{trash_id}.txt")
+            format!("-{tag}.txt")
         } else {
-            format!("-{trash_id}-{attempt}.txt")
+            format!("-{tag}-{attempt}.txt")
         };
         let path = dir.join(format!("{}{suffix}", fitting(name, suffix.len())));
         let mut file = match fs::OpenOptions::new()

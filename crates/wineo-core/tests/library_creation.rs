@@ -161,3 +161,132 @@ fn newer_library_warning_names_the_newer_wineo_not_a_repair() {
         ]
     );
 }
+
+fn set_notes(paths: &Paths, name: &str, notes: &str) {
+    let added = library::load(paths).environments[name].added;
+    let saved = library::replace_notes_for(paths, name, added, notes).unwrap();
+    assert_eq!(saved, library::Guarded::Set(true));
+}
+
+const NOTES: &str = "stuck on the \"third\" boss\nand then some";
+
+/// A library entry for `name` with notes, progress, and a star, whose
+/// environment is gone.
+fn stray(paths: &Paths, name: &str) {
+    let entry = library::Entry {
+        favorite: true,
+        progress: Some(library::Progress::Playing),
+        notes: Some(std::sync::Arc::from(NOTES)),
+        ..library::Entry::default()
+    };
+    library::put(paths, name, Some(&entry)).unwrap();
+}
+
+fn saved_files(paths: &Paths) -> Vec<(std::path::PathBuf, String)> {
+    match fs::read_dir(paths.restore_notes_dir()) {
+        Ok(entries) => entries
+            .map(|entry| {
+                let path = entry.unwrap().path();
+                (path.clone(), fs::read_to_string(path).unwrap())
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// The one warning, naming the one file that holds the stray's notes, and
+/// the new entry starting with neither progress nor notes.
+fn assert_notes_saved(paths: &Paths, name: &str, warnings: &[String]) {
+    let files = saved_files(paths);
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(files[0].1, format!("{NOTES}\n"));
+    assert_eq!(
+        warnings,
+        [format!(
+            "The name {name} had notes from an environment that's gone. They're saved in {}.",
+            files[0].0.display()
+        )]
+    );
+    let entry = &library::load(paths).environments[name];
+    assert_eq!(entry.progress, None);
+    assert_eq!(entry.notes, None);
+    assert!(!entry.favorite);
+    assert!(entry.id.is_some());
+}
+
+#[test]
+fn a_new_environment_over_a_stray_with_notes_saves_them() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    stray(&paths, "hades");
+    let warnings = create(&paths);
+    assert_notes_saved(&paths, "hades", &warnings);
+}
+
+#[test]
+fn a_new_environment_over_a_stray_without_notes_says_nothing() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    library::set_favorite(&paths, "hades", true).unwrap();
+    assert!(create(&paths).is_empty());
+    assert!(!paths.restore_notes_dir().exists());
+}
+
+#[test]
+fn creating_over_an_existing_environment_is_refused_and_keeps_its_notes() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    create(&paths);
+    set_notes(&paths, "hades", "mine");
+    let before = fs::read(paths.library_file()).unwrap();
+    let error = Environment::create_native(
+        &paths,
+        &GlobalConfig::default(),
+        "hades",
+        None,
+        false,
+        |_| {},
+    )
+    .map(|_| ())
+    .unwrap_err();
+    assert!(
+        matches!(error, wineo_core::Error::EnvironmentExists(_)),
+        "{error}"
+    );
+    assert_eq!(fs::read(paths.library_file()).unwrap(), before);
+    assert!(!paths.restore_notes_dir().exists());
+}
+
+#[test]
+fn a_registered_native_environment_over_a_stray_with_notes_saves_them() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    stray(&paths, "hades");
+    let mut warnings = Vec::new();
+    wineo_core::import::register_native(
+        &paths,
+        "hades",
+        &wineo_core::import::ImportedSettings::default(),
+        |warning| warnings.push(warning),
+    )
+    .unwrap();
+    assert_notes_saved(&paths, "hades", &warnings);
+}
+
+#[test]
+fn a_clone_over_a_stray_with_notes_saves_them() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    create(&paths);
+    set_notes(&paths, "hades", "the original's");
+    stray(&paths, "copy");
+    let review = clone::inspect_native(&paths, "hades", "copy").unwrap();
+    let mut warnings = Vec::new();
+    clone::execute_native(&paths, &review, |warning| warnings.push(warning)).unwrap();
+    assert_notes_saved(&paths, "copy", &warnings);
+    // The source keeps its own.
+    assert_eq!(
+        library::load(&paths).environments["hades"].notes.as_deref(),
+        Some("the original's")
+    );
+}
