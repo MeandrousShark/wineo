@@ -36,7 +36,10 @@ pub(crate) use check::{FindingKind, inspect, remove_strays};
 pub use columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, set_list_column};
 pub use id::Id;
 pub use input::{Bindings, Conflict, Input, PadAction, PadButton, set_input};
-pub use notes::{NOTES_MAX_CHARS, NotesSaved, set_notes_for};
+pub use notes::{
+    NOTES_MAX_CHARS, NotesSaved, clean as clean_notes, clear_stray_notes, replace_notes_for,
+    set_notes_for, write_edit_file as write_notes_edit_file,
+};
 pub use preset::{
     PRESET_NAME_MAX_CHARS, Preset, create_preset, normalize_preset_name, preset_name_problem,
     preset_name_taken, remove_preset, rename_preset, set_preset,

@@ -4,14 +4,18 @@
 //! or a stray control character never make them look changed.
 
 use std::fmt::Write as _;
+use std::fs;
+use std::io::{self, Write as _};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serializer};
 use toml_edit::{DocumentMut, Item, Value};
 
-use super::{edit, environment_table_mut, guard_matches, store_value};
-use crate::error::{Error, Result};
+use super::{Guarded, edit, environment_table_mut, guard_matches, store_value};
+use crate::error::{Error, IoContext, Result};
 use crate::paths::Paths;
 
 /// The most characters notes can be saved with. Longer notes are refused,
@@ -34,7 +38,7 @@ pub enum NotesSaved {
 /// Notes as they read: line breaks are LF, and control characters other
 /// than tab and line break are left out, so notes can't carry terminal
 /// escapes. None when nothing but whitespace is left.
-pub fn read_form(text: &str) -> Option<Arc<str>> {
+pub(super) fn read_form(text: &str) -> Option<Arc<str>> {
     let text = unify(text);
     (!text.trim().is_empty()).then(|| Arc::from(text))
 }
@@ -142,6 +146,10 @@ pub(super) fn lenient<'de, D: Deserializer<'de>>(
 /// the notes the caller started from. Empty notes remove the key. Notes
 /// longer than `NOTES_MAX_CHARS` once cleaned are refused before anything is
 /// read.
+///
+/// After `Set`, the stored notes read as `clean_notes(notes)`. A caller that
+/// saves again starts from that, never from the text it was given, which may
+/// have had blank lines at the ends that were never stored.
 pub fn set_notes_for(
     paths: &Paths,
     name: &str,
@@ -149,6 +157,45 @@ pub fn set_notes_for(
     from: Option<&str>,
     notes: &str,
 ) -> Result<NotesSaved> {
+    let notes = checked(notes)?;
+    let from = from.and_then(read_form);
+    save(paths, name, Guard::Environment(added), Some(from), notes)
+}
+
+/// `set_notes_for` without the compare: whatever is stored is replaced.
+pub fn replace_notes_for(
+    paths: &Paths,
+    name: &str,
+    added: Option<Timestamp>,
+    notes: &str,
+) -> Result<Guarded> {
+    let notes = checked(notes)?;
+    Ok(guarded(save(
+        paths,
+        name,
+        Guard::Environment(added),
+        None,
+        notes,
+    )?))
+}
+
+/// Removes the notes of a library entry whose environment is gone, which
+/// the guarded setters can't, since they need the config. Gone when there's
+/// no entry under `name`, or its `added` is no longer `added`.
+pub fn clear_stray_notes(paths: &Paths, name: &str, added: Option<Timestamp>) -> Result<Guarded> {
+    Ok(guarded(save(paths, name, Guard::Stray(added), None, None)?))
+}
+
+/// What has to still hold under the lock for a save to go ahead.
+enum Guard {
+    /// The entry still has `added`, and the config is there.
+    Environment(Option<Timestamp>),
+    /// The entry is there and still has `added`; the config may be gone.
+    Stray(Option<Timestamp>),
+}
+
+/// The cleaned notes, or the refusal of ones that are too long.
+fn checked(notes: &str) -> Result<Option<String>> {
     let notes = clean(notes);
     if let Some(notes) = &notes {
         let length = notes.chars().count();
@@ -156,28 +203,106 @@ pub fn set_notes_for(
             return Err(Error::NotesTooLong { length });
         }
     }
-    let from = from.and_then(read_form);
+    Ok(notes)
+}
+
+/// `from` is None to write over whatever is stored.
+fn save(
+    paths: &Paths,
+    name: &str,
+    guard: Guard,
+    from: Option<Option<Arc<str>>>,
+    notes: Option<String>,
+) -> Result<NotesSaved> {
     let mut answer = None;
     let changed = edit(paths, |document| {
-        if !guard_matches(paths, document, name, added) {
+        let holds = match guard {
+            Guard::Environment(added) => guard_matches(paths, document, name, added),
+            Guard::Stray(added) => entry_item(document, name)
+                .is_some_and(|item| super::read_entry(item).added == added),
+        };
+        if !holds {
             answer = Some(NotesSaved::Gone);
             return false;
         }
-        let current = read(notes_item(document, name));
-        if current != from {
-            answer = Some(NotesSaved::Changed(current));
-            return false;
+        if let Some(from) = from {
+            let current = read(notes_item(document, name));
+            if current != from {
+                answer = Some(NotesSaved::Changed(current));
+                return false;
+            }
         }
         set(document, name, notes.as_deref())
     })?;
     Ok(answer.unwrap_or(NotesSaved::Set(changed)))
 }
 
-fn notes_item<'a>(document: &'a DocumentMut, name: &str) -> Option<&'a Item> {
+fn guarded(saved: NotesSaved) -> Guarded {
+    match saved {
+        NotesSaved::Set(changed) => Guarded::Set(changed),
+        NotesSaved::Gone => Guarded::Gone,
+        NotesSaved::Changed(_) => unreachable!("only a save with `from` compares"),
+    }
+}
+
+/// Writes `notes` to a new file, readable only by the user, for an editor to
+/// open: `<name>-<random>.txt` in `Paths::notes_edit_dir`. Empty when there
+/// are no notes, and otherwise ending in a line break, as editors save it.
+pub fn write_edit_file(paths: &Paths, name: &str, notes: Option<&str>) -> Result<PathBuf> {
+    let dir = paths.notes_edit_dir();
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .context(|| format!("failed to create {}", dir.display()))?;
+    loop {
+        let mut random = [0u8; 4];
+        getrandom::fill(&mut random)
+            .map_err(|error| io::Error::other(format!("failed to get random bytes: {error}")))
+            .context(|| format!("failed to name a file in {}", dir.display()))?;
+        let mut suffix = String::from("-");
+        for byte in random {
+            let _ = write!(suffix, "{byte:02x}");
+        }
+        suffix.push_str(".txt");
+        let path = dir.join(format!(
+            "{}{suffix}",
+            crate::library_lifecycle::fitting(name, suffix.len())
+        ));
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(error).context(|| format!("failed to create {}", path.display()));
+            }
+        };
+        let text = notes.map(|notes| format!("{notes}\n")).unwrap_or_default();
+        if let Err(error) = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_all())
+        {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return Err(error).context(|| format!("failed to write {}", path.display()));
+        }
+        return Ok(path);
+    }
+}
+
+fn entry_item<'a>(document: &'a DocumentMut, name: &str) -> Option<&'a Item> {
     document
         .get("environments")
         .and_then(Item::as_table_like)
         .and_then(|table| table.get(name))
+}
+
+fn notes_item<'a>(document: &'a DocumentMut, name: &str) -> Option<&'a Item> {
+    entry_item(document, name)
         .and_then(Item::as_table_like)
         .and_then(|table| table.get("notes"))
 }

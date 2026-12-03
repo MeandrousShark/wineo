@@ -150,7 +150,7 @@ const FILE_NAME_MAX_BYTES: usize = 255;
 
 /// The start of `name` that leaves room for `suffix_len` more bytes in a
 /// file name, so a long environment name can't make the file unwritable.
-fn fitting(name: &str, suffix_len: usize) -> &str {
+pub(crate) fn fitting(name: &str, suffix_len: usize) -> &str {
     let room = FILE_NAME_MAX_BYTES.saturating_sub(suffix_len);
     if name.len() <= room {
         return name;
