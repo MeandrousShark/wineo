@@ -17,8 +17,11 @@ use crate::{App, Message, focus_button, rescan, ui};
 pub(crate) const BUTTON_ID: &str = "panel-progress";
 /// The menu's rows scroll in a window too short for all seven.
 const SCROLL_ID: &str = "panel-progress-scroll";
-/// Wide enough for the longest label, "Plan to play", and the arrow.
-const BUTTON_WIDTH: f32 = 160.0;
+/// The button is only as wide as its value, so the menu gets room for the
+/// longest label, "Plan to play".
+const MENU_WIDTH: f32 = 160.0;
+/// Less than a pick list's, so the row stays close to the panel's text rows.
+const BUTTON_PADDING: [u16; 2] = [4, 10];
 
 /// What the row and the menu call a value.
 pub(crate) fn label(progress: Option<Progress>) -> &'static str {
@@ -387,20 +390,19 @@ impl App {
         let open = self.progress_menu_shown();
         let control = button(
             row![
-                text(label(card.progress)).size(14).width(Fill),
+                text(label(card.progress)),
                 // Room for the arrow laid over the button.
                 Space::new().width(14),
             ]
             .spacing(8)
             .align_y(Center),
         )
-        .padding(ui::PICK_LIST_PADDING)
-        .width(BUTTON_WIDTH)
+        .padding(BUTTON_PADDING)
         .on_press(Message::Progress(Event::ToggleMenu))
         .style(move |_, status| ui::dropdown_style(palette, open, status));
         let control = stack![control, ui::dropdown_arrow(palette, open)];
         let control = focus_button::control(
-            container(control).width(BUTTON_WIDTH).into(),
+            control.into(),
             true,
             BUTTON_ID,
             Message::Progress(Event::ToggleMenu),
@@ -408,11 +410,12 @@ impl App {
         let popup = open.then(|| self.progress_popup(card.progress));
         let control =
             crate::dropdown::dropdown(control, popup, Message::Progress(Event::CloseMenu))
-                .escape_passes();
+                .escape_passes()
+                .popup_min_width(MENU_WIDTH);
         row![
             text("Progress").color(palette.muted),
             Space::new().width(Fill),
-            container(control).width(BUTTON_WIDTH),
+            control,
         ]
         .spacing(8)
         .align_y(Center)
