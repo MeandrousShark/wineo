@@ -19,9 +19,10 @@ fn once_per_press(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
     }
 }
 
-/// Keys a Library menu takes once per press, whatever the modifiers: Esc
-/// closes it, and Enter and Space pick a row. Held, their repeats would land
-/// on the Library once it closes, clearing the marks or starting a game.
+/// Keys a Library menu or a focused control takes once per press, whatever
+/// the modifiers: Esc closes a menu, and Enter and Space pick a row or press
+/// a button. Held, their repeats would land on the Library once the menu
+/// closes, clearing the marks or starting a game.
 fn menu_once_per_press(key: &keyboard::Key) -> bool {
     use iced::keyboard::{Key, key::Named};
     matches!(
@@ -33,25 +34,34 @@ fn menu_once_per_press(key: &keyboard::Key) -> bool {
 impl App {
     /// A held key's repeat as the press it repeats, or None when it's a
     /// number key, Esc, or Ctrl+Enter and a flow or the notes dialog is open,
-    /// or repeats the key one of them, or a Library menu, took the first
-    /// press of, whatever its modifiers are by now. Any other press forgets
-    /// the held key.
+    /// or Esc, Enter, or Space while a Library menu is open, or repeats the
+    /// key one of them took the first press of, whatever its modifiers are
+    /// by now. Any other press forgets the held key.
+    ///
+    /// In the Library, a press of Esc, Enter, or Space that a widget
+    /// captured is held too, menu or not: a menu row's pick reaches `update`
+    /// before the key does, so the menu is already closed by then, and the
+    /// controls drop repeats themselves. Text fields still get every repeat,
+    /// since a widget sees its keys before this does.
     pub(crate) fn unrepeated(&mut self, message: Message) -> Option<Message> {
         let guarded = self.flow.is_some() || self.notes.is_some();
-        let menu = self.section == sidebar::Section::Library
-            && (self.library_menu_shown() || self.action_menu.is_some());
+        // The Library itself, with no page or dialog over it.
+        let library = !self.panel_hidden();
+        let menu = library && (self.library_menu_shown() || self.action_menu.is_some());
         match message {
             Message::KeyRepeat(key, modifiers, status) => {
                 // The held key's repeats stay held whatever the modifiers do:
                 // Ctrl let go before Enter must not turn the rest of a held
                 // Ctrl+Enter into Enter presses.
                 let held = self.flow_held_key.as_ref() == Some(&key)
-                    || (guarded && once_per_press(&key, modifiers));
+                    || (guarded && once_per_press(&key, modifiers))
+                    || (menu && menu_once_per_press(&key));
                 (!held).then_some(Message::Key(key, modifiers, status))
             }
             Message::Key(key, modifiers, status) => {
+                let captured = library && status == iced::event::Status::Captured;
                 let taken = (guarded && once_per_press(&key, modifiers))
-                    || (menu && menu_once_per_press(&key));
+                    || ((menu || captured) && menu_once_per_press(&key));
                 self.flow_held_key = taken.then(|| key.clone());
                 Some(Message::Key(key, modifiers, status))
             }
