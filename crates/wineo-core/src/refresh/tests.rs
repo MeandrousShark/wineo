@@ -278,7 +278,7 @@ fn an_overview_and_discovery_share_one_read_of_steam() {
     crate::read_log::clear();
     let saved = crate::library::load(&paths);
     let snapshot = RefreshSnapshot::read(&paths).unwrap();
-    crate::report::overview_from_snapshot(&snapshot, Default::default());
+    crate::report::overview_from_snapshot(&snapshot, Default::default(), &saved);
     snapshot.discovery(&saved);
 
     assert_eq!(crate::read_log::count("libraryfolders.vdf"), 1);

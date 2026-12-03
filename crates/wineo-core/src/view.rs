@@ -1,4 +1,5 @@
 use crate::config::Emulation;
+use crate::library::Progress;
 use crate::operation::Operation;
 use crate::report::{ComponentReport, EnvironmentReport, KindReport, Played};
 use crate::runtime::{RunMode, RunState, State, Status};
@@ -35,6 +36,8 @@ impl<'a> From<&'a RunState> for RunOutput<'a> {
 pub struct StatusOutput<'a> {
     pub name: &'a str,
     pub tags: &'a [String],
+    /// Null when there's no value, or `library.toml` couldn't be read.
+    pub progress: Option<Progress>,
     pub state: State,
     pub lost: bool,
     pub busy: Option<Operation>,
@@ -82,6 +85,7 @@ impl<'a> StatusOutput<'a> {
         Self {
             name,
             tags,
+            progress: None,
             state: status.state,
             lost: status.lost || status.run.as_ref().is_some_and(|run| run.lost),
             busy,
@@ -130,6 +134,9 @@ pub struct NamedOutput<'a> {
     vkd3d: Option<&'a ComponentReport>,
     pub desktop: &'a [String],
     pub played: Option<PlayedOutput>,
+    /// Only here, not in every `StatusOutput` of a list. Null when there are
+    /// none, or `library.toml` couldn't be read.
+    pub notes: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -172,6 +179,7 @@ impl<'a> NamedOutput<'a> {
             status: StatusOutput {
                 hooks: HooksOutput::presence(report.hooks.as_ref()),
                 emulation: report.emulation.as_ref(),
+                progress: report.progress,
                 ..StatusOutput::new(
                     &report.name,
                     &report.status,
@@ -200,6 +208,7 @@ impl<'a> NamedOutput<'a> {
             vkd3d: report.vkd3d.as_ref(),
             desktop: &report.desktop,
             played: report.played.as_ref().map(PlayedOutput::from),
+            notes: report.notes.as_deref(),
         }
     }
 }
@@ -223,6 +232,41 @@ pub struct TagOutput<'a> {
     pub changed: Vec<&'a str>,
     pub unchanged: Vec<&'a str>,
     pub errors: Vec<CollectionError>,
+}
+
+/// `wineo progress set|clear --json`'s shape, like `TagOutput`'s. `progress`
+/// is null for `clear`.
+#[derive(Serialize)]
+pub struct ProgressOutput<'a> {
+    pub progress: Option<Progress>,
+    pub changed: Vec<&'a str>,
+    pub unchanged: Vec<&'a str>,
+    pub errors: Vec<CollectionError>,
+}
+
+/// `wineo notes clear --json`'s shape, like `ProgressOutput`'s without a
+/// value.
+#[derive(Serialize)]
+pub struct NotesClearOutput<'a> {
+    pub changed: Vec<&'a str>,
+    pub unchanged: Vec<&'a str>,
+    pub errors: Vec<CollectionError>,
+}
+
+/// `wineo notes show --json`'s shape. `notes` is null when there are none.
+#[derive(Serialize)]
+pub struct NotesOutput<'a> {
+    pub name: &'a str,
+    pub notes: Option<&'a str>,
+}
+
+/// `wineo notes set|edit --json`'s shape: the notes as stored, and whether
+/// saving them changed anything.
+#[derive(Serialize)]
+pub struct NotesSavedOutput<'a> {
+    pub name: &'a str,
+    pub notes: Option<&'a str>,
+    pub changed: bool,
 }
 
 /// `wineo stats [NAME] --json`'s shape, named or as one of a collection's
