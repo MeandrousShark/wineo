@@ -715,6 +715,7 @@ impl App {
             Message::Section,
             (self.toast.is_some()
                 && self.removal.is_none()
+                && self.notes.is_none()
                 && !self.trash_confirm_open()
                 && !self.downloads_confirm_open()
                 && self.hook_stop_confirm.is_none()
@@ -823,6 +824,14 @@ impl App {
                 .on_scroll(|_| Message::OverlayInput),
             ));
         }
+        if let Some(notes) = self.notes_view() {
+            page = page.push(iced::widget::opaque(
+                mouse_area(container(notes).center(Fill).style(|_| {
+                    container::Style::default().background(Color::BLACK.scale_alpha(0.55))
+                }))
+                .on_scroll(|_| Message::OverlayInput),
+            ));
+        }
         if self.trash_confirm_open() {
             page = page.push(iced::widget::opaque(
                 mouse_area(
@@ -882,6 +891,27 @@ impl App {
                 .push(iced::widget::opaque(
                     mouse_area(Space::new().width(Fill).height(Fill))
                         .on_scroll(|_| Message::OverlayInput),
+                ))
+                .into();
+        }
+        if self.close_prompt && self.close_notes {
+            let palette = self.palette;
+            let prompt = container(self.quit_notes_view())
+                .padding(24)
+                .style(move |_| {
+                    container::Style::default()
+                        .background(palette.surface)
+                        .border(border::rounded(8).width(1).color(palette.border))
+                });
+            return page
+                .push(iced::widget::opaque(
+                    container(prompt)
+                        .center(Fill)
+                        .width(Fill)
+                        .height(Fill)
+                        .style(|_| {
+                            container::Style::default().background(Color::BLACK.scale_alpha(0.6))
+                        }),
                 ))
                 .into();
         }

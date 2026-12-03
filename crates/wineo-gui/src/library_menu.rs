@@ -56,8 +56,8 @@ pub(crate) fn request_bounds(
 }
 
 impl App {
-    /// Any toolbar menu is open: Sort, Filters, the dice's, More, or the
-    /// action bar's tag popup.
+    /// Any toolbar menu is open: Sort, Filters, the dice's, More, the action
+    /// bar's tag popup, or the panel's Progress menu.
     pub(crate) fn library_menu_open(&self) -> bool {
         self.sort_menu
             || self.filter_menu
@@ -65,6 +65,7 @@ impl App {
             || self.more_menu
             || self.search_open
             || self.tag_menu
+            || self.progress_menu.is_some()
     }
 
     /// Any toolbar menu is showing over the Library.
@@ -75,6 +76,7 @@ impl App {
             || self.more_menu_shown()
             || self.search_dropdown_shown()
             || self.tag_menu_shown()
+            || self.progress_menu_shown()
     }
 
     /// Whether a menu can open: nothing took the window since it was asked
@@ -88,8 +90,10 @@ impl App {
             || self.more_menu
             || self.search_open
             || self.tag_menu
+            || self.progress_menu.is_some()
             || self.action_menu.is_some()
             || self.hook_stop_confirm.is_some()
+            || self.notes.is_some()
             || self.section != crate::sidebar::Section::Library
             || self.panel_hidden())
     }
@@ -103,6 +107,7 @@ impl App {
         self.more_menu = false;
         self.search_open = false;
         self.tag_menu = false;
+        self.progress_menu = None;
         self.sort_opening.cancel();
         self.filter_opening.cancel();
         self.random_opening.cancel();

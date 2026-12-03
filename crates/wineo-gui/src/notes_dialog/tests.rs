@@ -1,0 +1,994 @@
+use std::fs;
+
+use iced::keyboard::{self, Key, Modifiers, key::Named};
+use iced::widget::text_editor::Edit;
+
+use super::*;
+use crate::panel_progress::tests::opened;
+use crate::sort_control::tests::{answers, focus_after, run_counting};
+
+const ADDED: &str = "2026-11-02T18:04:11Z";
+
+/// `opened`, with `name`'s entry in the file holding `notes` and the card
+/// read from it, as a load would leave it.
+fn with_notes(name: &str, notes: Option<&str>) -> (tempfile::TempDir, App) {
+    let (root, mut app) = opened(name);
+    let mut text = format!("[environments.{name}]\nadded = {ADDED}\n");
+    if let Some(notes) = notes {
+        text.push_str(&format!("notes = {notes:?}\n"));
+    }
+    fs::write(app.paths.library_file(), text).unwrap();
+    let card = app.cards.iter_mut().find(|card| card.name == name).unwrap();
+    card.added = Some(ADDED.parse().unwrap());
+    card.notes = notes.map(Arc::from);
+    (root, app)
+}
+
+/// `with_notes` with the dialog open on `name`.
+fn editing(name: &str, notes: Option<&str>) -> (tempfile::TempDir, App) {
+    let (root, mut app) = with_notes(name, notes);
+    let _ = app.update(Message::Notes(Event::Open(name.into())));
+    assert!(app.notes.is_some());
+    (root, app)
+}
+
+fn draft(app: &App) -> &Draft {
+    app.notes.as_ref().expect("the dialog is open")
+}
+
+fn text_of(app: &App) -> String {
+    draft(app).text()
+}
+
+/// Types `text` at the end, as the editor would.
+fn type_text(app: &mut App, text: &str) {
+    let _ = app.update(Message::Notes(Event::Edit(Action::Move(
+        iced::widget::text_editor::Motion::DocumentEnd,
+    ))));
+    let _ = app.update(Message::Notes(Event::Edit(Action::Edit(Edit::Paste(
+        Arc::new(text.to_owned()),
+    )))));
+}
+
+fn stored(app: &App, name: &str) -> Option<Arc<str>> {
+    wineo_core::library::load(&app.paths)
+        .environments
+        .get(name)
+        .and_then(|entry| entry.notes.clone())
+}
+
+fn is_saved(message: &Message) -> bool {
+    matches!(message, Message::Notes(Event::Saved(..)))
+}
+
+/// Runs the save `task` started and hands its result back.
+fn finish(app: &mut App, task: Task<Message>) {
+    for message in run_counting(task, false, 1, is_saved).messages {
+        if is_saved(&message) {
+            let _ = app.update(message);
+        }
+    }
+}
+
+/// Runs what `task` asks of the window and hands back each message, as the
+/// runtime would.
+fn settle(app: &mut App, task: Task<Message>) {
+    for message in answers(app, task) {
+        let next = app.update(message);
+        settle(app, next);
+    }
+}
+
+fn press(app: &mut App, key: Key, modifiers: Modifiers, status: iced::event::Status) {
+    let task = app.update(Message::Key(key, modifiers, status));
+    settle(app, task);
+}
+
+fn press_named(app: &mut App, named: Named, modifiers: Modifiers) {
+    press(
+        app,
+        Key::Named(named),
+        modifiers,
+        iced::event::Status::Ignored,
+    );
+}
+
+fn key_event(key: Key, modifiers: Modifiers, text: Option<&str>) -> iced::Event {
+    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
+        location: keyboard::Location::Standard,
+        modifiers,
+        text: text.map(Into::into),
+        repeat: false,
+    })
+}
+
+/// A key press as the window delivers it with `focus` focused: through
+/// the widgets first, whose messages run, then to the app's key handler
+/// with whether a widget captured it.
+fn type_key(
+    app: &mut App,
+    focus: &'static str,
+    key: Key,
+    modifiers: Modifiers,
+    text: Option<&str>,
+) -> Vec<Message> {
+    let event = key_event(key.clone(), modifiers, text);
+    let (messages, status) = {
+        let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+        laid.run(Box::new(
+            iced::advanced::widget::operation::focusable::focus(iced::widget::Id::new(focus)),
+        ));
+        laid.event_with_status(&event, iced::mouse::Cursor::Unavailable)
+    };
+    for message in messages.clone() {
+        let task = app.update(message);
+        settle(app, task);
+    }
+    press(app, key, modifiers, status);
+    messages
+}
+
+fn character(app: &mut App, focus: &'static str, typed: &str, modifiers: Modifiers) {
+    let text = (!modifiers.control()).then_some(typed);
+    let _ = type_key(app, focus, Key::Character(typed.into()), modifiers, text);
+}
+
+/// A removed environment, so there's an Undo toast.
+fn with_toast(app: &mut App) {
+    let config = app.paths.environment_config("gone");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "kind = 'native'\n").unwrap();
+    let entry = wineo_core::trash::remove(&app.paths, "gone", false).unwrap();
+    app.toast = Some(crate::removal::Toast::new(entry));
+}
+
+fn focused_after(app: &App, task: Task<Message>) -> Vec<iced::widget::Id> {
+    let operations = run_counting(task, true, 0, is_saved).operations;
+    focus_after(app, operations).focused()
+}
+
+fn texts(app: &App) -> Vec<String> {
+    crate::layout_probe::texts(app.view(), app.window_size)
+}
+
+// The panel's block.
+
+#[test]
+fn the_panel_offers_add_notes_or_shows_them_with_edit() {
+    let (_root, app) = with_notes("bravo", None);
+    let shown = texts(&app);
+    assert!(shown.contains(&"Add notes".to_owned()), "{shown:?}");
+    assert!(!shown.contains(&"Edit".to_owned()));
+    let (_root, app) = with_notes("charlie", Some("Stuck on the third boss.\nTry the shield."));
+    let shown = texts(&app);
+    assert!(shown.contains(&"Notes".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"Edit".to_owned()));
+    assert!(shown.contains(&"Stuck on the third boss.\nTry the shield.".to_owned()));
+    assert!(!shown.contains(&"Add notes".to_owned()));
+}
+
+#[test]
+fn long_notes_are_cut_to_about_eight_lines_in_the_panel() {
+    let notes = (1..=30)
+        .map(|line| format!("Line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (_root, app) = with_notes("bravo", Some(&notes));
+    let card = app.cards.iter().find(|card| card.name == "bravo").unwrap();
+    let mut block = app.notes_block(card);
+    let node = crate::layout_probe::layout(&mut block, iced::Size::new(388.0, 2000.0));
+    let notes_box = crate::layout_probe::bounds_at(&node, &[1]);
+    assert!(
+        notes_box.height <= PANEL_NOTES_HEIGHT + 0.5,
+        "{notes_box:?}"
+    );
+    assert!(
+        notes_box.height > PANEL_NOTES_HEIGHT - 20.0,
+        "{notes_box:?}"
+    );
+}
+
+#[test]
+fn add_notes_opens_the_dialog_with_the_editor_focused() {
+    let (_root, mut app) = with_notes("bravo", None);
+    let messages = crate::library_states::tests::press_control(&app, PANEL_BUTTON_ID);
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Notes(Event::Open(name))] if name == "bravo"
+    ));
+    let task = app.update(messages.into_iter().next().unwrap());
+    assert_eq!(draft(&app).name, "bravo");
+    assert_eq!(draft(&app).title, "Bravo");
+    assert_eq!(text_of(&app), "");
+    assert_eq!(
+        focused_after(&app, task),
+        [iced::widget::Id::new(EDITOR_ID)]
+    );
+    // The panel stays behind it.
+    assert!(app.panel_open && !app.panel_hidden());
+    assert!(texts(&app).contains(&"Bravo".to_owned()));
+}
+
+#[test]
+fn edit_opens_on_the_stored_notes() {
+    let (_root, app) = editing("bravo", Some("one\ntwo"));
+    assert_eq!(text_of(&app), "one\ntwo");
+    assert_eq!(draft(&app).from.as_deref(), Some("one\ntwo"));
+    assert!(!draft(&app).changed());
+}
+
+// Keys.
+
+#[test]
+fn letters_space_slash_and_undo_change_only_the_text() {
+    let (_root, mut app) = editing("bravo", None);
+    with_toast(&mut app);
+    let selected = app.selected.clone();
+    for typed in ["f", "F", "r", "/"] {
+        character(&mut app, EDITOR_ID, typed, Modifiers::empty());
+    }
+    let _ = type_key(
+        &mut app,
+        EDITOR_ID,
+        Key::Named(Named::Space),
+        Modifiers::empty(),
+        Some(" "),
+    );
+    character(&mut app, EDITOR_ID, "z", Modifiers::CTRL);
+    assert_eq!(text_of(&app), "fFr/ ");
+    // F favorites, R picks at random, Space marks, / focuses search, and
+    // Ctrl+Z brings back what the toast names. None of them did.
+    assert!(app.cards.iter().all(|card| !card.favorite));
+    assert!(!app.flag_writes.pending());
+    assert_eq!(app.selected, selected);
+    assert!(app.marked.is_empty());
+    assert!(!app.search_focused);
+    assert!(app.change.is_none());
+    assert!(app.toast.as_ref().unwrap().trashed().is_some());
+    assert!(app.notes.is_some());
+}
+
+#[test]
+fn ctrl_digits_delete_and_undo_do_nothing_behind_the_dialog() {
+    let (_root, mut app) = editing("bravo", None);
+    with_toast(&mut app);
+    // The shortcut layer takes Ctrl+2 before the editor and asks for the
+    // section, which the dialog refuses.
+    let messages = type_key(
+        &mut app,
+        EDITOR_ID,
+        Key::Character("2".into()),
+        Modifiers::CTRL,
+        None,
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Section(_)))
+    );
+    assert_eq!(app.section, crate::sidebar::Section::Library);
+    // Delete with a button focused, which the editor doesn't take.
+    let _ = type_key(
+        &mut app,
+        CANCEL_ID,
+        Key::Named(Named::Delete),
+        Modifiers::empty(),
+        None,
+    );
+    assert!(app.removal.is_none());
+    // Ctrl+Z with the toast up: the shortcut layer leaves it alone.
+    let messages = type_key(
+        &mut app,
+        CANCEL_ID,
+        Key::Character("z".into()),
+        Modifiers::CTRL,
+        None,
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|message| matches!(message, Message::Undo)),
+        "{messages:?}"
+    );
+    assert!(app.change.is_none());
+    assert!(app.notes.is_some());
+    assert_eq!(text_of(&app), "");
+}
+
+#[test]
+fn the_editor_swallows_the_dialog_keys_and_nothing_else() {
+    let (_root, app) = editing("bravo", None);
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    laid.run(Box::new(
+        iced::advanced::widget::operation::focusable::focus(iced::widget::Id::new(EDITOR_ID)),
+    ));
+    for (key, modifiers) in [
+        (Key::Named(Named::Escape), Modifiers::empty()),
+        (Key::Named(Named::Tab), Modifiers::empty()),
+        (Key::Named(Named::Tab), Modifiers::SHIFT),
+        (Key::Named(Named::Enter), Modifiers::CTRL),
+    ] {
+        let event = key_event(key.clone(), modifiers, None);
+        let (messages, status) = laid.event_with_status(&event, iced::mouse::Cursor::Unavailable);
+        assert!(messages.is_empty(), "{key:?}: {messages:?}");
+        assert_eq!(status, iced::event::Status::Captured, "{key:?}");
+    }
+    // Escape didn't unfocus it.
+    assert_eq!(laid.focused(), [iced::widget::Id::new(EDITOR_ID)]);
+    // Enter is a new line.
+    let event = key_event(Key::Named(Named::Enter), Modifiers::empty(), None);
+    let messages = laid.event(&event);
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Notes(Event::Edit(Action::Edit(Edit::Enter)))]
+    ));
+}
+
+#[test]
+fn ctrl_enter_saves_and_closes() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "Stuck on the third boss.");
+    let task = app.update(Message::Key(
+        Key::Named(Named::Enter),
+        Modifiers::CTRL,
+        iced::event::Status::Captured,
+    ));
+    assert!(draft(&app).saving.is_some());
+    assert!(app.notes_saving());
+    finish(&mut app, task);
+    assert!(app.notes.is_none());
+    assert_eq!(
+        stored(&app, "bravo").as_deref(),
+        Some("Stuck on the third boss.")
+    );
+    let card = app.cards.iter().find(|card| card.name == "bravo").unwrap();
+    assert_eq!(card.notes.as_deref(), Some("Stuck on the third boss."));
+}
+
+#[test]
+fn the_save_button_saves() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "Needs the 4 GB patch.");
+    let messages = crate::library_states::tests::press_control(&app, SAVE_ID);
+    assert!(matches!(messages.as_slice(), [Message::Notes(Event::Save)]));
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert!(app.notes.is_none());
+    assert_eq!(
+        stored(&app, "bravo").as_deref(),
+        Some("Needs the 4 GB patch.")
+    );
+}
+
+#[test]
+fn the_next_compare_starts_from_the_stored_form() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "\n\n  hello\n\n\n");
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("  hello"));
+    let card = app.cards.iter().find(|card| card.name == "bravo").unwrap();
+    assert_eq!(card.notes.as_deref(), Some("  hello"), "not the raw text");
+    // Edited again, the save compares against what's stored, so it isn't
+    // refused as changed elsewhere.
+    let _ = app.update(Message::Notes(Event::Open("bravo".into())));
+    assert_eq!(draft(&app).from.as_deref(), Some("  hello"));
+    type_text(&mut app, " again");
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert!(app.notes.is_none(), "{:?}", app.notes);
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("  hello again"));
+}
+
+#[test]
+fn escape_without_changes_closes_and_with_changes_asks() {
+    let (_root, mut app) = editing("bravo", Some("one"));
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    assert!(app.notes.is_none());
+    assert!(app.panel_open, "Escape closed only the dialog");
+
+    let _ = app.update(Message::Notes(Event::Open("bravo".into())));
+    type_text(&mut app, " two");
+    let task = app.update(Message::Key(
+        Key::Named(Named::Escape),
+        Modifiers::empty(),
+        iced::event::Status::Captured,
+    ));
+    assert!(draft(&app).asking);
+    assert!(texts(&app).contains(&DISCARD_QUESTION.to_owned()));
+    // Keep editing is the default.
+    assert_eq!(focused_after(&app, task), [iced::widget::Id::new(KEEP_ID)]);
+    // Escape there keeps editing.
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    assert!(!draft(&app).asking);
+    assert_eq!(text_of(&app), "one two");
+    // So does Keep editing.
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    let _ = app.update(Message::Notes(Event::KeepEditing));
+    assert!(!draft(&app).asking);
+    // Discard throws the text away and writes nothing.
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    let _ = app.update(Message::Notes(Event::Discard));
+    assert!(app.notes.is_none());
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("one"));
+    assert!(app.panel_open);
+}
+
+#[test]
+fn cancel_asks_the_same_way() {
+    let (_root, mut app) = editing("bravo", None);
+    let _ = app.update(Message::Notes(Event::Cancel));
+    assert!(app.notes.is_none());
+    let _ = app.update(Message::Notes(Event::Open("bravo".into())));
+    type_text(&mut app, "x");
+    let _ = app.update(Message::Notes(Event::Cancel));
+    assert!(draft(&app).asking);
+}
+
+/// Where focus ends up when `task`'s operations run with `start` focused.
+fn focus_from(app: &App, start: &'static str, task: Task<Message>) -> Vec<iced::widget::Id> {
+    let operations = run_counting(task, true, 0, is_saved).operations;
+    let mut laid = focus_after(app, Vec::new());
+    laid.run(Box::new(
+        iced::advanced::widget::operation::focusable::focus(iced::widget::Id::new(start)),
+    ));
+    for operation in operations {
+        laid.run(operation);
+    }
+    laid.focused()
+}
+
+#[test]
+fn tab_moves_between_the_editor_and_the_buttons() {
+    let (_root, mut app) = editing("bravo", None);
+    let _ = crate::focus_button::take_cycles();
+    let task = app.update(Message::Key(
+        Key::Named(Named::Tab),
+        Modifiers::empty(),
+        iced::event::Status::Captured,
+    ));
+    assert_eq!(crate::focus_button::take_cycles().len(), 1, "once a press");
+    assert_eq!(
+        focus_from(&app, EDITOR_ID, task),
+        [iced::widget::Id::new(CANCEL_ID)]
+    );
+    assert_eq!(
+        controls(draft(&app)),
+        [EDITOR_ID, CANCEL_ID, SAVE_ID],
+        "the order Tab walks"
+    );
+    // Shift+Tab walks back.
+    let task = app.update(Message::Key(
+        Key::Named(Named::Tab),
+        Modifiers::SHIFT,
+        iced::event::Status::Ignored,
+    ));
+    assert_eq!(
+        focus_from(&app, EDITOR_ID, task),
+        [iced::widget::Id::new(SAVE_ID)]
+    );
+    // While asking, only the question's buttons.
+    type_text(&mut app, "x");
+    let _ = app.update(Message::Notes(Event::Cancel));
+    assert_eq!(controls(draft(&app)), [KEEP_ID, DISCARD_ID]);
+}
+
+#[test]
+fn a_held_ctrl_enter_saves_once_and_starts_no_game() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "Saved once.");
+    let save = app.update(Message::Key(
+        Key::Named(Named::Enter),
+        Modifiers::CTRL,
+        iced::event::Status::Captured,
+    ));
+    for _ in 0..3 {
+        let task = app.update(Message::KeyRepeat(
+            Key::Named(Named::Enter),
+            Modifiers::CTRL,
+            iced::event::Status::Captured,
+        ));
+        assert!(run_counting(task, false, 0, is_saved).messages.is_empty());
+    }
+    finish(&mut app, save);
+    assert!(app.notes.is_none());
+    // Still held once the dialog is gone: the panel's game isn't started.
+    for _ in 0..3 {
+        let task = app.update(Message::KeyRepeat(
+            Key::Named(Named::Enter),
+            Modifiers::CTRL,
+            iced::event::Status::Ignored,
+        ));
+        settle(&mut app, task);
+    }
+    assert!(app.operation.is_none());
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("Saved once."));
+    // A fresh press is the Library's again.
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    assert!(!app.panel_open);
+}
+
+#[test]
+fn save_is_off_past_the_limit() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, &"x".repeat(3500));
+    assert!(!texts(&app).iter().any(|text| text.contains(" / 4,000")));
+    type_text(&mut app, &"x".repeat(501));
+    assert_eq!(draft(&app).length(), 4001);
+    assert!(texts(&app).contains(&"4,001 / 4,000".to_owned()));
+    assert!(crate::library_states::tests::press_control(&app, SAVE_ID).is_empty());
+    let task = app.update(Message::Key(
+        Key::Named(Named::Enter),
+        Modifiers::CTRL,
+        iced::event::Status::Captured,
+    ));
+    assert!(draft(&app).saving.is_none());
+    assert!(run_counting(task, false, 0, is_saved).messages.is_empty());
+    // Back under it, Save comes back.
+    let _ = app.update(Message::Notes(Event::Edit(Action::Edit(Edit::Backspace))));
+    assert!(draft(&app).fits());
+    assert!(texts(&app).contains(&"4,000 / 4,000".to_owned()));
+    assert!(!crate::library_states::tests::press_control(&app, SAVE_ID).is_empty());
+}
+
+#[test]
+fn hand_written_notes_past_the_limit_open_with_save_off() {
+    let long = "y".repeat(4100);
+    let (_root, app) = editing("bravo", Some(&long));
+    assert_eq!(text_of(&app), long);
+    assert!(!draft(&app).fits());
+    assert!(crate::library_states::tests::press_control(&app, SAVE_ID).is_empty());
+}
+
+#[test]
+fn the_count_counts_what_would_be_stored() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, &format!("\n\n{}\r\n\n", "z".repeat(3999)));
+    assert_eq!(draft(&app).length(), 3999);
+    assert!(draft(&app).fits());
+    assert_eq!(thousands(0), "0");
+    assert_eq!(thousands(999), "999");
+    assert_eq!(thousands(4000), "4,000");
+    assert_eq!(thousands(1_234_567), "1,234,567");
+}
+
+// Rescans, failures, and changes made elsewhere.
+
+#[test]
+fn the_draft_survives_a_rescan_and_a_swap_under_the_name_is_gone() {
+    let (_root, mut app) = editing("bravo", Some("old"));
+    type_text(&mut app, " notes");
+    // A rescan that no longer has the game keeps the dialog as it is.
+    let without: Vec<Card> = app
+        .cards
+        .iter()
+        .filter(|card| card.name != "bravo")
+        .cloned()
+        .collect();
+    let _ = app.update(Message::Loaded(Ok(without)));
+    assert_eq!(text_of(&app), "old notes");
+    // The game is removed and made again under the same name.
+    let remade = "2026-12-01T00:00:00Z";
+    fs::write(
+        app.paths.library_file(),
+        format!("[environments.bravo]\nadded = {remade}\nnotes = \"old\"\n"),
+    )
+    .unwrap();
+    let mut cards = app.cards.clone();
+    let mut bravo = crate::tests::card("bravo", wineo_core::runtime::State::Inactive, 0);
+    bravo.added = Some(remade.parse().unwrap());
+    bravo.notes = Some(Arc::from("old"));
+    cards.push(bravo);
+    let _ = app.update(Message::Loaded(Ok(cards)));
+    assert_eq!(draft(&app).added, Some(ADDED.parse().unwrap()));
+    assert_eq!(text_of(&app), "old notes");
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert_eq!(draft(&app).problem, Some(Problem::Gone));
+    assert_eq!(text_of(&app), "old notes", "the text stays");
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("old"));
+    assert!(texts(&app).contains(&"Not saved: it's no longer in the library.".to_owned()));
+}
+
+#[test]
+fn a_failed_save_keeps_the_text_and_says_why() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "kept");
+    fs::write(app.paths.library_file(), "[environments\n").unwrap();
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert!(matches!(draft(&app).problem, Some(Problem::Failed(_))));
+    assert_eq!(text_of(&app), "kept");
+    assert!(
+        texts(&app)
+            .iter()
+            .any(|text| text.starts_with("Couldn't save the notes: "))
+    );
+    // Fixed, the next save goes through.
+    fs::write(
+        app.paths.library_file(),
+        format!("[environments.bravo]\nadded = {ADDED}\n"),
+    )
+    .unwrap();
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert!(app.notes.is_none());
+}
+
+#[test]
+fn notes_changed_elsewhere_offer_reload_and_save_anyway() {
+    let (_root, mut app) = editing("bravo", Some("one"));
+    type_text(&mut app, " mine");
+    let elsewhere = |app: &App, notes: &str| {
+        fs::write(
+            app.paths.library_file(),
+            format!("[environments.bravo]\nadded = {ADDED}\nnotes = {notes:?}\n"),
+        )
+        .unwrap();
+    };
+    elsewhere(&app, "theirs");
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert_eq!(
+        draft(&app).problem,
+        Some(Problem::Changed(Some(Arc::from("theirs"))))
+    );
+    let shown = texts(&app);
+    assert!(shown.contains(&"The notes were changed elsewhere.".to_owned()));
+    assert!(shown.contains(&"Reload".to_owned()) && shown.contains(&"Save anyway".to_owned()));
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("theirs"));
+    // Reload takes the stored notes.
+    let messages = crate::library_states::tests::press_control(&app, RELOAD_ID);
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Notes(Event::Reload)]
+    ));
+    let _ = app.update(Message::Notes(Event::Reload));
+    assert_eq!(text_of(&app), "theirs");
+    assert_eq!(draft(&app).from.as_deref(), Some("theirs"));
+    assert!(draft(&app).problem.is_none());
+
+    // Save anyway writes over them.
+    type_text(&mut app, " and mine");
+    elsewhere(&app, "third");
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert!(matches!(draft(&app).problem, Some(Problem::Changed(_))));
+    let messages = crate::library_states::tests::press_control(&app, SAVE_ANYWAY_ID);
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Notes(Event::SaveAnyway)]
+    ));
+    let task = app.update(Message::Notes(Event::SaveAnyway));
+    finish(&mut app, task);
+    assert!(app.notes.is_none());
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("theirs and mine"));
+}
+
+// Quitting.
+
+#[test]
+fn quitting_with_changed_notes_asks_first() {
+    let (_root, mut app) = editing("bravo", None);
+    // Unchanged, nothing is asked.
+    assert!(!app.notes_unsaved());
+    type_text(&mut app, "typed");
+    let task = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(app.close_prompt && app.close_notes);
+    assert!(!app.closing && !app.exiting);
+    assert!(texts(&app).contains(&DISCARD_QUESTION.to_owned()));
+    assert!(texts(&app).contains(&"Keep editing".to_owned()));
+    assert_eq!(
+        focused_after(&app, task),
+        [iced::widget::Id::new(QUIT_KEEP_ID)]
+    );
+    // Escape keeps editing, and goes no further.
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    assert!(!app.close_prompt && !app.close_notes);
+    assert!(!draft(&app).asking);
+    assert_eq!(text_of(&app), "typed");
+    // Keep editing does the same.
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    let _ = app.update(Message::Notes(Event::QuitKeep));
+    assert!(!app.close_prompt && app.notes.is_some());
+    // Discard quits.
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    let _ = app.update(Message::Notes(Event::QuitDiscard));
+    assert!(app.notes.is_none());
+    assert!(app.exiting);
+    assert_eq!(stored(&app, "bravo"), None);
+}
+
+#[test]
+fn quitting_with_unchanged_notes_just_quits() {
+    let (_root, mut app) = editing("bravo", Some("same"));
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(!app.close_notes);
+    assert!(app.exiting);
+}
+
+#[test]
+fn a_save_in_flight_holds_the_close_and_is_named() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "landing");
+    let task = app.update(Message::Notes(Event::Save));
+    assert!(app.library_writes_pending());
+    assert!(app.abandoned_work().contains(&"a library write".to_owned()));
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    // The text is being saved, so nothing is asked; the close waits.
+    assert!(!app.close_notes);
+    assert!(app.closing && app.close_quietly && !app.exiting);
+    finish(&mut app, task);
+    assert!(!app.library_writes_pending());
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("landing"));
+}
+
+#[test]
+fn the_editor_takes_no_typing_while_saving() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "first");
+    let _ = app.update(Message::Notes(Event::Save));
+    type_text(&mut app, " late");
+    assert_eq!(text_of(&app), "first");
+    // Nor do Escape and Cancel throw the save away.
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    let _ = app.update(Message::Notes(Event::Cancel));
+    assert!(app.notes.is_some() && !draft(&app).asking);
+}
+
+// One test per hand-kept gate (plan 0076, "The notes dialog").
+
+#[test]
+fn gate_library_keys_and_the_controller() {
+    let (_root, mut app) = editing("bravo", None);
+    assert!(app.dialog_open());
+    assert!(!app.pad_drives_library());
+    let _ = app.handle_key(Key::Character("f".into()), Modifiers::empty(), false, false);
+    assert!(!app.cards[1].favorite);
+    // Without the dialog the same key favorites.
+    app.notes = None;
+    let _ = app.handle_key(Key::Character("f".into()), Modifiers::empty(), false, false);
+    assert!(app.cards[1].favorite);
+}
+
+#[test]
+fn gate_the_sidebar_and_ctrl_digits() {
+    let (_root, mut app) = editing("bravo", None);
+    let _ = app.update(Message::Section(crate::sidebar::Section::Trash));
+    assert_eq!(app.section, crate::sidebar::Section::Library);
+    app.notes = None;
+    let _ = app.update(Message::Section(crate::sidebar::Section::Trash));
+    assert_eq!(app.section, crate::sidebar::Section::Trash);
+}
+
+#[test]
+fn gate_mouse_input_behind_it() {
+    let (_root, mut app) = editing("bravo", None);
+    assert!(app.input_covered());
+    let _ = app.update(Message::Select("alpha".into()));
+    assert_eq!(app.selected.as_deref(), Some("bravo"));
+    let _ = app.update(Message::Mark(crate::library_actions::Event::Toggle(
+        "bravo".into(),
+        crate::library_actions::Flag::Favorite,
+    )));
+    assert!(!app.cards[1].favorite);
+    // Nor can the panel open the menu or the dialog again.
+    let _ = app.update(Message::Progress(crate::panel_progress::Event::ToggleMenu));
+    assert!(app.progress_menu.is_none());
+    app.notes = None;
+    let _ = app.update(Message::Select("alpha".into()));
+    assert_eq!(app.selected.as_deref(), Some("alpha"));
+}
+
+#[test]
+fn gate_undo_the_toast_and_opening_remove() {
+    let (_root, mut app) = editing("bravo", None);
+    with_toast(&mut app);
+    // The shortcut layer has no Undo to send.
+    let messages = type_key(
+        &mut app,
+        EDITOR_ID,
+        Key::Character("z".into()),
+        Modifiers::CTRL,
+        None,
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|message| matches!(message, Message::Undo))
+    );
+    // Undo itself refuses.
+    let _ = app.update(Message::Undo);
+    assert!(app.change.is_none());
+    // The toast's button is off.
+    assert!(crate::library_states::tests::press_control(&app, focus_button::UNDO_ID).is_empty());
+    // Remove refuses, from the menu and from Delete.
+    let _ = app.update(Message::Remove("bravo".into()));
+    assert!(app.removal.is_none());
+    let _ = app.update(Message::RemoveFocus(
+        iced::event::Status::Ignored,
+        false,
+        false,
+    ));
+    assert!(app.removal.is_none());
+    assert_eq!(text_of(&app), "");
+
+    // Without the dialog each goes through.
+    app.notes = None;
+    assert!(!crate::library_states::tests::press_control(&app, focus_button::UNDO_ID).is_empty());
+    let _ = app.update(Message::RemoveFocus(
+        iced::event::Status::Ignored,
+        false,
+        false,
+    ));
+    assert!(app.removal.is_some());
+    let _ = app.update(Message::CancelRemove);
+    let _ = app.update(Message::Remove("bravo".into()));
+    assert!(app.removal.is_some());
+    let _ = app.update(Message::CancelRemove);
+    let _ = app.update(Message::Undo);
+    assert!(app.change.is_some());
+}
+
+#[test]
+fn gate_library_menus() {
+    let (_root, mut app) = editing("bravo", None);
+    assert!(!app.library_menu_may_open());
+    // A menu's late open, which only that check stops.
+    let request = app.random_opening.start();
+    let _ = app.update(Message::Random(crate::random_pick::Event::OpenUnder(
+        request,
+        Some(iced::Rectangle::new(
+            iced::Point::new(10.0, 10.0),
+            iced::Size::new(32.0, 32.0),
+        )),
+    )));
+    assert!(!app.random_menu);
+    app.notes = None;
+    let request = app.random_opening.start();
+    let _ = app.update(Message::Random(crate::random_pick::Event::OpenUnder(
+        request,
+        Some(iced::Rectangle::new(
+            iced::Point::new(10.0, 10.0),
+            iced::Size::new(32.0, 32.0),
+        )),
+    )));
+    assert!(app.random_menu);
+}
+
+#[test]
+fn gate_art_tools_the_version_picker_and_checkup() {
+    let (_root, mut app) = editing("bravo", None);
+    let mut gog = crate::tests::card("gog-game", wineo_core::runtime::State::Inactive, 0);
+    gog.kind = Some(crate::library::CardKind::Wine);
+    gog.gog = Some(crate::gog_library::GogCard {
+        gog_id: Some("1".into()),
+        unfinished: false,
+        blocked_by: None,
+        install: false,
+        version: None,
+    });
+    app.cards.push(gog);
+    let blocked = |app: &mut App| {
+        let _ = app.open_art("bravo".into());
+        assert!(app.art_page.is_none(), "art");
+        let _ = app.update(Message::SnapshotsEnvironment("bravo".into()));
+        assert!(app.snapshots_page.is_none(), "tools");
+        let _ = crate::version_picker::update(
+            app,
+            crate::version_picker::Event::Open("gog-game".into()),
+        );
+        assert!(app.version.is_none(), "version picker");
+        let _ = crate::checkup::update(
+            app,
+            crate::checkup::Event::Open(crate::checkup::Scope::Environment("bravo".into())),
+        );
+        assert!(!app.checkup_visible(), "checkup");
+        assert!(app.checkup_key_scope().is_none());
+    };
+    blocked(&mut app);
+    assert!(app.notes.is_some());
+    // Each opens without the dialog.
+    app.notes = None;
+    let _ = crate::checkup::update(
+        &mut app,
+        crate::checkup::Event::Open(crate::checkup::Scope::Environment("bravo".into())),
+    );
+    assert!(app.checkup_visible(), "checkup");
+    app.close_checkup();
+    let _ = crate::version_picker::update(
+        &mut app,
+        crate::version_picker::Event::Open("gog-game".into()),
+    );
+    assert!(app.version.is_some(), "version picker");
+    app.version = None;
+    let _ = app.open_art("bravo".into());
+    assert!(app.art_page.is_some(), "art");
+    app.art_page = None;
+    let _ = app.update(Message::SnapshotsEnvironment("bravo".into()));
+    assert!(app.snapshots_page.is_some(), "tools");
+}
+
+#[test]
+fn gate_drags_end() {
+    let (_root, mut app) = with_notes("bravo", None);
+    let _ = app.update(Message::Zoom(crate::zoom::Event::Drag(150.0)));
+    assert!(app.zooming.dragging());
+    let _ = app.update(Message::Notes(Event::Open("bravo".into())));
+    assert!(!app.zooming.dragging());
+    assert_eq!(app.view_writes.zoom, Some(150));
+}
+
+#[test]
+fn gate_the_panel_stays_visible() {
+    let (_root, app) = editing("bravo", None);
+    assert!(app.panel_open);
+    assert!(!app.panel_hidden());
+    // Drawn under the dialog.
+    assert!(texts(&app).contains(&"Last played".to_owned()));
+}
+
+#[test]
+fn gate_hiding_for_a_start_keeps_the_dialog() {
+    let mut app = crate::tray::tests::example();
+    crate::tray::tests::with_tray(&mut app);
+    app.desktop.on_start = wineo_core::library::OnStart::Hide;
+    let _ = app.update(Message::Notes(Event::Open("celeste".into())));
+    type_text(&mut app, "mid-run");
+    let _ = app.update(Message::Tray(crate::tray::Event::Play("stardew".into())));
+    assert!(app.operation.is_some());
+    let _ = app.update(Message::StartFinished(
+        "stardew".into(),
+        Ok(wineo_core::launch::StartOutcome::Started),
+    ));
+    assert!(app.main_window.is_none(), "hidden");
+    assert_eq!(text_of(&app), "mid-run");
+    assert_eq!(draft(&app).name, "celeste");
+}
+
+#[test]
+fn gate_its_key_arm_comes_after_the_close_prompt_and_keeps_every_key() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "x");
+    // The close prompt's Escape is the prompt's: the dialog doesn't ask.
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    assert!(!app.close_prompt);
+    assert!(!draft(&app).asking);
+    // Nothing falls through to the Library: Enter would play the panel's
+    // game, Delete would ask to remove it, Ctrl+N would open Add, and the
+    // arrows would move the selection.
+    for (key, modifiers) in [
+        (Key::Named(Named::Enter), Modifiers::empty()),
+        (Key::Named(Named::Delete), Modifiers::empty()),
+        (Key::Character("n".into()), Modifiers::CTRL),
+        (Key::Named(Named::ArrowRight), Modifiers::empty()),
+        (Key::Character("a".into()), Modifiers::CTRL),
+    ] {
+        press(&mut app, key, modifiers, iced::event::Status::Ignored);
+    }
+    assert!(app.operation.is_none());
+    assert!(app.removal.is_none());
+    assert!(app.flow.is_none());
+    assert_eq!(app.selected.as_deref(), Some("bravo"));
+    assert!(app.marked.is_empty());
+    assert_eq!(text_of(&app), "x");
+}
+
+#[test]
+fn gate_add() {
+    let (_root, mut app) = editing("bravo", None);
+    let _ = app.update(Message::Add);
+    assert!(app.flow.is_none());
+    let _ = app.update(Message::Tray(crate::tray::Event::Add));
+    assert!(app.flow.is_none());
+    assert!(app.notes.is_some());
+    app.notes = None;
+    let _ = app.update(Message::Add);
+    assert!(app.flow.is_some());
+}

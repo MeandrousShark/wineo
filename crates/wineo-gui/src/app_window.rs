@@ -98,6 +98,11 @@ impl App {
         if self.close_by.is_some() {
             // Asked again while waiting on library writes.
             self.exit_now()
+        } else if self.notes_unsaved() {
+            // Asked before running work, which its Discard comes back to.
+            self.close_prompt = true;
+            self.close_notes = true;
+            iced::widget::operation::focus(iced::widget::Id::new(crate::notes_dialog::QUIT_KEEP_ID))
         } else if self.foreground_busy() {
             self.close_prompt = true;
             Task::none()
@@ -206,7 +211,11 @@ impl App {
     /// prints. Read here because the watchdog thread can't see the app.
     pub(crate) fn abandoned_work(&self) -> Vec<String> {
         let mut work = Vec::new();
-        if self.view_writes.pending() || self.flag_writes.pending() {
+        if self.view_writes.pending()
+            || self.flag_writes.pending()
+            || self.progress_writes.pending()
+            || self.notes_saving()
+        {
             work.push("a library write".to_owned());
         }
         if self.tag_writes.pending() {

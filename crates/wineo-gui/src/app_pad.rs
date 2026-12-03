@@ -121,9 +121,11 @@ impl App {
         Instant::now()
     }
 
-    /// A confirm, the close prompt, or a flow takes every key.
+    /// A confirm, the close prompt, the notes dialog, or a flow takes every
+    /// key.
     pub(crate) fn dialog_open(&self) -> bool {
         self.close_prompt
+            || self.notes.is_some()
             || self.flow.is_some()
             || self.removal.is_some()
             || self.trash_confirm_open()

@@ -113,8 +113,9 @@ impl App {
         )
     }
 
-    fn sidebar_blocked(&self) -> bool {
+    pub(crate) fn sidebar_blocked(&self) -> bool {
         self.close_prompt
+            || self.notes.is_some()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
             || self.hook_stop_confirm.is_some()
