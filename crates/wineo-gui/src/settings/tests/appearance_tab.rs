@@ -739,13 +739,13 @@ fn min_size_updates(task: iced::Task<Message>, main: iced::window::Id) -> Vec<Op
 fn the_minimum_size_in_each_unit_follows_the_interface_size() {
     use crate::app_window::{live_min_size, open_min_size};
     let size = iced::Size::new;
-    assert_eq!(open_min_size(100), size(480.0, 300.0));
-    assert_eq!(open_min_size(150), size(720.0, 450.0));
-    assert_eq!(open_min_size(200), size(960.0, 600.0));
+    assert_eq!(open_min_size(100), size(500.0, 300.0));
+    assert_eq!(open_min_size(150), size(750.0, 450.0));
+    assert_eq!(open_min_size(200), size(1000.0, 600.0));
     // Between steps, as a hand-edited file can leave it.
-    assert_eq!(open_min_size(130), size(480.0 * 1.3, 300.0 * 1.3));
+    assert_eq!(open_min_size(130), size(500.0 * 1.3, 300.0 * 1.3));
     // The live one is in interface pixels, which iced scales itself.
-    assert_eq!(live_min_size(), size(480.0, 300.0));
+    assert_eq!(live_min_size(), size(500.0, 300.0));
 }
 
 #[test]
@@ -753,15 +753,15 @@ fn the_window_opens_with_the_minimum_for_the_interface_size() {
     let size = iced::Size::new;
     assert_eq!(
         crate::window_settings(size(1200.0, 800.0), 100).min_size,
-        Some(size(480.0, 300.0))
+        Some(size(500.0, 300.0))
     );
     assert_eq!(
         crate::window_settings(size(800.0, 533.0), 150).min_size,
-        Some(size(720.0, 450.0))
+        Some(size(750.0, 450.0))
     );
     assert_eq!(
         crate::window_settings(size(600.0, 400.0), 200).min_size,
-        Some(size(960.0, 600.0))
+        Some(size(1000.0, 600.0))
     );
     let (_root, paths) = setup();
     write_library(&paths, "[appearance]\ninterface_size = 150\n");
@@ -774,7 +774,7 @@ fn the_window_opens_with_the_minimum_for_the_interface_size() {
         panic!("boot's first action opens a window");
     };
     assert_eq!(Some(id), app.main_window);
-    assert_eq!(settings.min_size, Some(size(720.0, 450.0)));
+    assert_eq!(settings.min_size, Some(size(750.0, 450.0)));
 }
 
 #[test]
@@ -783,7 +783,7 @@ fn every_interface_size_change_resets_the_minimum_of_the_open_window() {
     let mut app = open_global_app(&paths);
     show_appearance(&mut app);
     let main = app.main_window.unwrap();
-    let min = Some(Some(iced::Size::new(480.0, 300.0)));
+    let min = Some(Some(iced::Size::new(500.0, 300.0)));
     let one = |task| min_size_updates(task, main).first().copied();
     let preview = |app: &mut App, size| {
         app.update(Message::Settings(Event::Appearance(Edit::InterfaceSize(

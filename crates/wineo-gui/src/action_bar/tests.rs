@@ -1440,19 +1440,27 @@ fn bar_whole(app: &mut App, width: f32) -> bool {
 }
 
 #[test]
-fn the_bar_fits_the_minimum_window_with_three_and_four_digit_counts() {
+fn the_bar_fits_the_minimum_window_with_its_widest_labels_and_four_digits() {
     let minimum = crate::app_window::live_min_size().width;
-    assert_eq!(minimum, 480.0);
-    let (_root, mut app) = flagged_library(&[], &[]);
-    for count in [100, 1000, 9999] {
+    // Every marked game favorited and hidden, so the bar reads Unfavorite
+    // and Show, its widest labels.
+    let all = ["alpha", "bravo", "charlie"];
+    let (_root, mut app) = flagged_library(&all, &all);
+    show_hidden(&mut app);
+    for count in [10, 100, 1000, 9999] {
         app.marked = (3..count).map(|index| format!("game-{index:04}")).collect();
         for name in ["alpha", "bravo", "charlie"] {
             app.marked.insert(name.into());
         }
         let marked = app.marked.len();
         assert_eq!(marked, count);
-        assert!(bar_whole(&mut app, minimum), "{marked} marked");
-        assert_eq!(app.bar_count_label("Favorite", "Hide"), marked.to_string());
+        assert!(app.flag_all(Flag::Favorite) && app.flag_all(Flag::Hidden));
+        let width = bar_width(&marked.to_string(), "Unfavorite", "Show");
+        assert!(bar_whole(&mut app, minimum), "{marked} marked, {width} wide");
+        assert_eq!(
+            app.bar_count_label("Unfavorite", "Show"),
+            marked.to_string()
+        );
     }
 }
 
