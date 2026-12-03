@@ -1003,7 +1003,7 @@ fn every_dialog_blocks_the_menu_and_its_picks() {
         // Nor would one whatever closed it missed.
         app.bulk_progress_menu = true;
         assert!(!app.bulk_progress_menu_shown(), "{name}: shown over it");
-        app.bulk_progress_menu = false;
+        // The pick comes with the flag still set, so only the dialog stops it.
         let task = app.update(Message::BulkProgress(Event::Pick(Some(Progress::Beaten))));
         assert!(
             run_counting(task, false, 0, is_saved).messages.is_empty(),
@@ -1011,5 +1011,50 @@ fn every_dialog_blocks_the_menu_and_its_picks() {
         );
         assert_eq!(shown(&app, "charlie"), None, "{name}");
         assert!(!app.progress_writes.pending(), "{name}");
+        assert!(app.dialog_open(), "{name}: the dialog stays");
     }
+}
+
+#[test]
+fn a_rescan_that_drops_every_marked_game_closes_the_menu() {
+    let (_root, mut app) = marked();
+    let _ = open(&mut app);
+    let left: Vec<Card> = library()
+        .into_iter()
+        .filter(|card| card.name == "delta")
+        .collect();
+    let _ = app.update(Message::Loaded(Ok(left)));
+    assert!(app.marked.is_empty());
+    assert!(!app.bulk_progress_menu);
+}
+
+#[test]
+fn a_search_that_hides_every_marked_game_closes_the_menu() {
+    let (_root, mut app) = marked();
+    let _ = open(&mut app);
+    let _ = app.update(Message::SearchChanged("delta".into()));
+    assert!(app.marked.is_empty());
+    assert!(!app.bulk_progress_menu);
+}
+
+#[test]
+fn a_reply_after_the_app_began_exiting_only_ends_its_writes() {
+    let (_root, mut app) = marked();
+    let task = pick(&mut app, Some(Progress::Beaten));
+    let saved = reply(task);
+    app.exiting = true;
+    app.refreshing = false;
+    let task = app.update(Message::BulkProgress(Event::Saved(Saved {
+        games: saved.games,
+        results: Ok(vec![
+            (Err("disk full".into()), None),
+            (Ok(Guarded::Gone), None),
+            (Ok(Guarded::Set(true)), Some(Progress::Beaten)),
+        ]),
+    })));
+    assert!(!app.progress_writes.pending(), "the close stops waiting");
+    assert!(notice(&app).is_none());
+    assert!(!app.refreshing, "no reload");
+    assert_eq!(shown(&app, "alpha"), Some(Progress::Beaten), "not put back");
+    assert!(run_counting(task, false, 0, is_saved).messages.is_empty());
 }
