@@ -94,6 +94,8 @@ fn everything() -> Preset {
         not_stores: set([Store::Epic, Store::Amazon]),
         not_platforms: set([Platform::Windows]),
         not_tags: tags(&["vr", "demo"]),
+        progress: set([Some(Progress::Playing), None]),
+        not_progress: set([Some(Progress::Abandoned)]),
         show_hidden: true,
         group: GroupBy::State,
         layout: ViewLayout::List,
@@ -142,6 +144,8 @@ tags = ["co-op", "rpg"]
 not_stores = ["amazon", "epic"]
 not_platforms = ["windows"]
 not_tags = ["demo", "vr"]
+progress = ["none", "playing"]
+not_progress = ["abandoned"]
 show_hidden = true
 group = "state"
 layout = "list"
@@ -214,6 +218,14 @@ fn every_field_round_trips_alone() {
             ..base.clone()
         },
         Preset {
+            progress: set(Progress::ALL.map(Some).into_iter().chain([None])),
+            ..base.clone()
+        },
+        Preset {
+            not_progress: set([None, Some(Progress::OnHold)]),
+            ..base.clone()
+        },
+        Preset {
             show_hidden: true,
             ..base.clone()
         },
@@ -240,13 +252,7 @@ fn every_field_round_trips_alone() {
         set_preset(&fixture.paths, "P", &preset).unwrap();
         assert_eq!(fixture.preset("P"), preset, "{sort:?}");
     }
-    for group in [
-        GroupBy::None,
-        GroupBy::Recent,
-        GroupBy::Tag,
-        GroupBy::Source,
-        GroupBy::State,
-    ] {
+    for group in GroupBy::ALL {
         let fixture = Fixture::new();
         let preset = Preset {
             group,
@@ -1459,4 +1465,60 @@ fn a_coverflow_preset_round_trips_and_an_unknown_layout_reads_as_grid() {
 
     fixture.write("schema_version = 1\n\n[presets.Couch]\nlayout = \"carousel\"\n");
     assert_eq!(fixture.preset("Couch").layout, ViewLayout::Grid);
+}
+
+#[test]
+fn progress_filters_read_none_and_known_keys_and_skip_the_rest() {
+    let fixture = Fixture::with(
+        r#"[presets.Backlog]
+progress = ["plan-to-play", "none", "replaying", "Playing", 3]
+not_progress = ["on-hold", "someday"]
+group = "progress"
+"#,
+    );
+    assert_eq!(
+        fixture.preset("Backlog"),
+        Preset {
+            progress: set([Some(Progress::PlanToPlay), None]),
+            not_progress: set([Some(Progress::OnHold)]),
+            group: GroupBy::Progress,
+            ..Preset::default()
+        }
+    );
+}
+
+#[test]
+fn a_progress_update_keeps_comments_unknown_keys_and_values_a_newer_wineo_wrote() {
+    let original = r#"[presets.Backlog]
+# What's left to play.
+progress = ["plan-to-play", "replaying"] # replaying is from later
+not_progress = ["none"]
+future = 1
+"#;
+    let fixture = Fixture::with(original);
+    let read = fixture.preset("Backlog");
+    assert_eq!(read.progress, set([Some(Progress::PlanToPlay)]));
+    assert_eq!(read.not_progress, set([None]));
+
+    // What the file already reads as writes nothing, byte for byte.
+    assert!(!set_preset(&fixture.paths, "Backlog", &read).unwrap());
+    assert_eq!(fixture.read(), original);
+
+    let changed = Preset {
+        progress: set([Some(Progress::PlanToPlay), Some(Progress::Playing)]),
+        not_progress: BTreeSet::new(),
+        ..read
+    };
+    assert!(set_preset(&fixture.paths, "Backlog", &changed).unwrap());
+    let text = fixture.read();
+    assert!(text.contains("# What's left to play.\n"), "{text}");
+    assert!(
+        text.contains(
+            r#"progress = ["plan-to-play", "replaying", "playing"] # replaying is from later"#
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("not_progress"), "{text}");
+    assert!(text.contains("future = 1\n"), "{text}");
+    assert_eq!(fixture.preset("Backlog"), changed);
 }

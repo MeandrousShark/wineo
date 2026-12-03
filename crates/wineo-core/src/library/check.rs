@@ -8,7 +8,7 @@ use toml_edit::{DocumentMut, Item, Key};
 
 use super::columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, read_width};
 use super::input::{PadAction, PadButton, read_input};
-use super::preset::{preset_name_rule, readable_name};
+use super::preset::{preset_name_rule, progress_filter, readable_name};
 use super::record::{Recorded, valid_app_id};
 use super::{
     CloseWindow, GroupBy, INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion, OnStart, OnStop,
@@ -296,6 +296,20 @@ fn inspect_presets(item: &Item, inspection: &mut Inspection) {
                 }
                 "tags" | "not_tags" => {
                     inspect_list(&path, value, "a list of tag names", |_| true, inspection);
+                    continue;
+                }
+                "progress" | "not_progress" => {
+                    let keys = std::iter::once("none")
+                        .chain(Progress::ALL.map(Progress::as_str))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    inspect_list(
+                        &path,
+                        value,
+                        &format!("a list of progress keys: {keys}"),
+                        |key| progress_filter(key).is_some(),
+                        inspection,
+                    );
                     continue;
                 }
                 _ => {

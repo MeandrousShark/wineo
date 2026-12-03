@@ -953,18 +953,17 @@ fn group_defaults_to_none_and_reads_every_value() {
     // An older file has no key.
     fixture.write("schema_version = 1\n\n[view]\nlayout = \"list\"\n");
     assert_eq!(load(&fixture.paths).view.group, GroupBy::None);
-    for (text, expected) in [
-        ("none", GroupBy::None),
-        ("recent", GroupBy::Recent),
-        ("tag", GroupBy::Tag),
-        ("source", GroupBy::Source),
-        ("state", GroupBy::State),
-    ] {
+    // The words the file holds, which a new grouping has to add to.
+    assert_eq!(
+        GroupBy::ALL.map(GroupBy::as_str),
+        ["none", "recent", "tag", "source", "state", "progress"]
+    );
+    for expected in GroupBy::ALL {
+        let text = expected.as_str();
         fixture.write(&format!(
             "schema_version = 1\n\n[view]\ngroup = \"{text}\"\n"
         ));
         assert_eq!(load(&fixture.paths).view.group, expected, "{text}");
-        assert_eq!(expected.as_str(), text);
         assert_eq!(GroupBy::parse(text), Some(expected));
     }
 }
@@ -992,12 +991,10 @@ fn set_group_round_trips_and_skips_no_ops() {
     assert!(!set_group(&fixture.paths, GroupBy::None).unwrap());
     assert!(!fixture.paths.library_file().exists());
 
-    for group in [
-        GroupBy::Recent,
-        GroupBy::Tag,
-        GroupBy::Source,
-        GroupBy::State,
-    ] {
+    for group in GroupBy::ALL
+        .into_iter()
+        .filter(|group| *group != GroupBy::None)
+    {
         assert!(set_group(&fixture.paths, group).unwrap());
         assert_eq!(load(&fixture.paths).view.group, group);
         assert!(

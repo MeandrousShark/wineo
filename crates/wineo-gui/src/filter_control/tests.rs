@@ -518,13 +518,22 @@ fn the_popup_lists_only_present_values_and_omits_empty_groups() {
 fn the_popup_rows_run_stores_then_platforms_then_tags() {
     let (_root, app) = loaded();
     let ids = app.filter_menu_ids();
+    // Progress sits between platforms and tags, all seven whatever the
+    // library holds, in the panel menu's order.
     assert_eq!(
-        ids[..6],
+        ids[..13],
         [
             "library-filter-store-gog",
             "library-filter-store-steam",
             "library-filter-platform-native",
             "library-filter-platform-windows",
+            "library-filter-progress-none",
+            "library-filter-progress-playing",
+            "library-filter-progress-on-hold",
+            "library-filter-progress-plan-to-play",
+            "library-filter-progress-beaten",
+            "library-filter-progress-completed",
+            "library-filter-progress-abandoned",
             "library-filter-tag-game",
             "library-filter-tag-Indie",
         ]
@@ -1617,5 +1626,138 @@ fn emulated_games_are_not_native() {
     assert_eq!(
         shown(&app),
         ["future", "galaxy", "metroid", "prime", "sunshine"]
+    );
+}
+
+/// The filter tests' library with progress: hades and the hidden old-demo
+/// playing, papers-please beaten, balatro and notepad with none.
+pub(crate) fn progressed() -> Vec<Card> {
+    let mut cards = library();
+    for card in &mut cards {
+        card.progress = match card.name.as_str() {
+            "hades" | "old-demo" => Some(Progress::Playing),
+            "papers-please" => Some(Progress::Beaten),
+            _ => None,
+        };
+    }
+    cards
+}
+
+fn progressed_app() -> (tempfile::TempDir, App) {
+    let (root, mut app) = fixture();
+    let _ = app.update(Message::Loaded(Ok(progressed())));
+    (root, app)
+}
+
+#[test]
+fn included_progress_values_keep_a_game_with_any_of_them_no_progress_included() {
+    let (_root, mut app) = progressed_app();
+    let _ = filter(&mut app, Event::ToggleProgress(Some(Progress::Playing)));
+    assert_eq!(shown(&app), ["hades"]);
+    let _ = filter(&mut app, Event::ToggleProgress(Some(Progress::Beaten)));
+    assert_eq!(shown(&app), ["hades", "papers-please"]);
+    let _ = filter(&mut app, Event::ToggleProgress(None));
+    assert_eq!(
+        shown(&app),
+        ["balatro", "hades", "notepad", "papers-please"]
+    );
+    assert_eq!(button_label(&app), "Filters (3)");
+
+    let _ = filter(&mut app, Event::Clear);
+    assert!(app.filters.progress.is_empty());
+    assert_eq!(button_label(&app), "Filters");
+    let _ = filter(&mut app, Event::ToggleProgress(None));
+    assert_eq!(shown(&app), ["balatro", "notepad"]);
+    // A click on an included row turns it off.
+    let _ = filter(&mut app, Event::ToggleProgress(None));
+    assert!(app.filters.progress.is_empty());
+    assert_eq!(
+        shown(&app),
+        ["balatro", "hades", "notepad", "papers-please"]
+    );
+}
+
+#[test]
+fn excluded_progress_values_take_games_out_and_no_progress_excluded_leaves_the_rest() {
+    let (_root, mut app) = progressed_app();
+    let _ = filter(&mut app, Event::ExcludeProgress(Some(Progress::Playing)));
+    assert_eq!(shown(&app), ["balatro", "notepad", "papers-please"]);
+    let _ = filter(&mut app, Event::ExcludeProgress(None));
+    assert_eq!(shown(&app), ["papers-please"]);
+    assert_eq!(button_label(&app), "Filters (2)");
+    // A hidden game is still out by its progress with Show hidden on.
+    let _ = filter(&mut app, Event::ToggleShowHidden);
+    assert_eq!(shown(&app), ["papers-please"]);
+    // Excluding an included row turns it off, never straight to excluded.
+    let _ = filter(&mut app, Event::ExcludeProgress(None));
+    let _ = filter(&mut app, Event::ToggleProgress(Some(Progress::Beaten)));
+    let _ = filter(&mut app, Event::ExcludeProgress(Some(Progress::Beaten)));
+    assert!(app.filters.progress.is_empty());
+    assert_eq!(app.filters.not_progress, [Some(Progress::Playing)].into());
+}
+
+#[test]
+fn progress_is_one_more_group_that_has_to_match_with_the_others() {
+    let (_root, mut app) = progressed_app();
+    let _ = filter(&mut app, Event::ToggleProgress(Some(Progress::Playing)));
+    let _ = filter(&mut app, Event::ToggleTag("Indie".into()));
+    assert!(shown(&app).is_empty());
+    let _ = filter(&mut app, Event::ToggleTag("rpg".into()));
+    assert_eq!(shown(&app), ["hades"]);
+    let _ = filter(&mut app, Event::ExcludeStore(Store::Steam));
+    assert!(shown(&app).is_empty());
+}
+
+#[test]
+fn the_popup_draws_the_progress_rows_between_platforms_and_tags() {
+    let (_root, mut app) = progressed_app();
+    app.window_size = iced::Size::new(1200.0, 1600.0);
+    open_filters(&mut app);
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    let mut top = |id: String| {
+        let found = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let sink = found.clone();
+        let id: &'static str = Box::leak(id.into_boxed_str());
+        laid.run(Box::new(iced::advanced::widget::operation::map(
+            crate::library_menu::bounds_of(id),
+            move |bounds| *sink.lock().unwrap() = bounds,
+        )));
+        let bounds = *found.lock().unwrap();
+        bounds.unwrap_or_else(|| panic!("{id} is drawn"))
+    };
+    let mut ids = vec!["library-filter-platform-windows".to_owned()];
+    ids.extend(crate::panel_progress::choices().map(progress_id));
+    ids.push("library-filter-tag-game".to_owned());
+    let rows: Vec<Rectangle> = ids.into_iter().map(&mut top).collect();
+    assert!(
+        rows.windows(2).all(|pair| pair[0].y < pair[1].y),
+        "{rows:?}"
+    );
+
+    // A click and a right-click on a row reach its filter.
+    let none = rows[1];
+    let cursor = iced::mouse::Cursor::Available(none.center());
+    let mut messages = Vec::new();
+    for event in [
+        iced::mouse::Event::CursorMoved {
+            position: none.center(),
+        },
+        iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+        iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+        iced::mouse::Event::ButtonPressed(iced::mouse::Button::Right),
+    ] {
+        messages.extend(laid.event_at(&iced::Event::Mouse(event), cursor));
+    }
+    assert!(
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Filter(Event::ToggleProgress(None)))),
+        "{messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Filter(Event::ExcludeProgress(None)))),
+        "{messages:?}"
     );
 }

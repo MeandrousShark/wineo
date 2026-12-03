@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use wineo_core::library::{self, GroupBy, SortFields, SortKey};
+use wineo_core::library::{self, GroupBy, Progress, SortFields, SortKey};
 use wineo_core::search::{Field, Search};
 use wineo_core::source::{Platform, Store};
 
@@ -50,29 +50,39 @@ pub(crate) struct Filters {
     pub(crate) not_platforms: BTreeSet<Platform>,
     /// A card with any of these tags is out.
     pub(crate) not_tags: BTreeSet<String>,
+    /// A card matches when its progress is one of these. None stands for
+    /// "No progress", so it's one choice among the rest.
+    pub(crate) progress: BTreeSet<Option<Progress>>,
+    /// Progress values, None included, that take a card out.
+    pub(crate) not_progress: BTreeSet<Option<Progress>>,
     pub(crate) show_hidden: bool,
 }
 
 impl Filters {
-    /// How many store, platform, and tag filters are on, included or
-    /// excluded, for the Filters button.
+    /// How many store, platform, progress, and tag filters are on,
+    /// included or excluded, for the Filters button.
     pub(crate) fn active(&self) -> usize {
         self.stores.len()
             + self.platforms.len()
             + self.tags.len()
+            + self.progress.len()
             + self.not_stores.len()
             + self.not_platforms.len()
             + self.not_tags.len()
+            + self.not_progress.len()
     }
 
-    /// Turns every store, platform, and tag filter off, leaving Show hidden.
+    /// Turns every store, platform, progress, and tag filter off, leaving
+    /// Show hidden.
     pub(crate) fn clear(&mut self) {
         self.stores.clear();
         self.platforms.clear();
         self.tags.clear();
+        self.progress.clear();
         self.not_stores.clear();
         self.not_platforms.clear();
         self.not_tags.clear();
+        self.not_progress.clear();
     }
 
     /// Any checked value within a group matches, every group with a check
@@ -83,9 +93,11 @@ impl Filters {
             && (self.platforms.is_empty()
                 || platform.is_some_and(|platform| self.platforms.contains(&platform)))
             && (self.tags.is_empty() || card.tags.iter().any(|tag| self.tags.contains(tag)))
+            && (self.progress.is_empty() || self.progress.contains(&card.progress))
             && !store.is_some_and(|store| self.not_stores.contains(&store))
             && !platform.is_some_and(|platform| self.not_platforms.contains(&platform))
             && !card.tags.iter().any(|tag| self.not_tags.contains(tag))
+            && !self.not_progress.contains(&card.progress)
     }
 }
 
@@ -684,11 +696,12 @@ pub(crate) const RECENT: usize = 10;
 
 /// The sections `indices`, already in shown order, fall into under
 /// `group`. A card with several tags sits in each of their sections (plan
-/// 0062, question 12). Sections run A to Z, with the catch-all last, keep
-/// the shown order inside, and only show with a card in them. Any grouping
-/// pins Recently played first and Hidden last (question 21): a hidden game
-/// sits only in Hidden, and a recent one in Recently played as well as its
-/// usual sections. Group by Recent is just the pinned sections around All,
+/// 0062, question 12). Tag and Source sections run A to Z with their
+/// catch-all last, and State and Progress sections keep a fixed order. Each
+/// keeps the shown order inside and only shows with a card in it. Any
+/// grouping pins Recently played first and Hidden last (question 21): a
+/// hidden game sits only in Hidden, and a recent one in Recently played as
+/// well as its usual sections. Group by Recent is just the pinned sections around All,
 /// which holds every game that isn't hidden, as the flat library does.
 fn sections(
     cards: &[Card],
@@ -773,6 +786,22 @@ fn sections(
             }
             states.into_iter().collect()
         }
+        GroupBy::Progress => {
+            let mut groups: Vec<(SectionKey, Vec<usize>)> = Progress::ALL
+                .into_iter()
+                .map(|progress| (SectionKey::Progress(progress), Vec::new()))
+                .chain([(SectionKey::NoProgress, Vec::new())])
+                .collect();
+            for &index in indices {
+                let key = cards[index]
+                    .progress
+                    .map_or(SectionKey::NoProgress, SectionKey::Progress);
+                if let Some((_, cards)) = groups.iter_mut().find(|(section, _)| *section == key) {
+                    cards.push(index);
+                }
+            }
+            groups
+        }
     };
     std::iter::once((SectionKey::Recent, recent))
         .chain(grouped)
@@ -817,4 +846,5 @@ fn same_order_inputs(a: &Card, b: &Card) -> bool {
         && a.hidden == b.hidden
         && a.source == b.source
         && a.tags == b.tags
+        && a.progress == b.progress
 }

@@ -17,12 +17,13 @@ use crate::{App, Message, focus_button, ui};
 pub(crate) const CHEVRON_RIGHT: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
 /// The Group by choices, in the Sort menu's order.
-pub(crate) const GROUPS: [GroupBy; 5] = [
+pub(crate) const GROUPS: [GroupBy; 6] = [
     GroupBy::None,
     GroupBy::Recent,
     GroupBy::Tag,
     GroupBy::Source,
     GroupBy::State,
+    GroupBy::Progress,
 ];
 
 pub(crate) fn label(group: GroupBy) -> &'static str {
@@ -32,6 +33,7 @@ pub(crate) fn label(group: GroupBy) -> &'static str {
         GroupBy::Tag => "Tag",
         GroupBy::Source => "Source",
         GroupBy::State => "State",
+        GroupBy::Progress => "Progress",
     }
 }
 
