@@ -3067,3 +3067,40 @@ fn a_restore_that_cant_save_the_strays_notes_carries_them_in_the_warning() {
         "{warnings:?}"
     );
 }
+
+#[test]
+fn a_restore_that_fails_after_saving_the_strays_notes_names_the_file_and_recovery_adds_none() {
+    let f = Fixture::new();
+    let saved = tracked_entry();
+    f.config("game", "kind = 'native'\n");
+    crate::library::put(&f.paths, "game", Some(&saved)).unwrap();
+    let entry = remove(&f.paths, "game", false).unwrap();
+    crate::library::put(
+        &f.paths,
+        "game",
+        Some(&stray_with_notes(Some("stray\nnotes"))),
+    )
+    .unwrap();
+
+    // The library is written by now, so the file is the only copy of the
+    // stray's notes, and the error is the only place that says where.
+    set_trash_failpoint(Some("marker.before_finish"));
+    let error = format!("{:#}", restore(&f.paths, &entry.id).unwrap_err());
+    assert!(error.contains("injected trash interruption"), "{error}");
+    let dir = f.paths.restore_notes_dir();
+    let files: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(fs::read_to_string(&files[0]).unwrap(), "stray\nnotes\n");
+    assert!(error.contains(&files[0].display().to_string()), "{error}");
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+
+    // The entry is written already, so finishing it has nothing to replace.
+    let notes = recover(&f.paths, &entry.id).unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    assert!(list(&f.paths).unwrap().is_empty());
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+}
