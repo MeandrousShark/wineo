@@ -716,3 +716,214 @@ fn clear_stray_notes_never_clears_a_real_environment() {
     );
     assert_eq!(fixture.entry("hades").notes, None);
 }
+
+/// A library entry for `hades` whose config is gone, with everything set.
+fn stray_with(fixture: &Fixture, notes: &str) -> Entry {
+    let entry = Entry {
+        favorite: true,
+        added: added(),
+        progress: Some(Progress::Playing),
+        notes: Some(Arc::from(notes)),
+        ..Entry::default()
+    };
+    put(&fixture.paths, "hades", Some(&entry)).unwrap();
+    entry
+}
+
+/// The files in the restore-notes folder, with their text.
+fn saved_notes(fixture: &Fixture) -> Vec<(std::path::PathBuf, String)> {
+    match fs::read_dir(fixture.paths.restore_notes_dir()) {
+        Ok(entries) => entries
+            .map(|entry| {
+                let path = entry.unwrap().path();
+                let text = fs::read_to_string(&path).unwrap();
+                (path, text)
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+#[test]
+fn a_new_entry_over_a_stray_with_notes_saves_them_and_names_the_file() {
+    let fixture = Fixture::new();
+    let notes = "line one\n\"two\" \\ three\ttab";
+    stray_with(&fixture, notes);
+
+    let (id, warning) = fresh_noting(&fixture.paths, "hades").unwrap();
+    let files = saved_notes(&fixture);
+    assert_eq!(files.len(), 1, "{files:?}");
+    let (path, text) = &files[0];
+    assert_eq!(text, &format!("{notes}\n"));
+    assert_eq!(fs::metadata(path).unwrap().mode() & 0o777, 0o600);
+    let file_name = path.file_name().unwrap().to_str().unwrap();
+    assert!(
+        file_name.starts_with("hades-") && file_name.ends_with(".txt"),
+        "{file_name}"
+    );
+    assert_eq!(
+        warning.as_deref(),
+        Some(
+            format!(
+                "The name hades had notes from an environment that's gone. They're saved in {}.",
+                path.display()
+            )
+            .as_str()
+        )
+    );
+    // The new environment starts with neither, and nothing else carries over.
+    let entry = fixture.entry("hades");
+    assert_eq!(entry.id, Some(id));
+    assert_eq!(entry.progress, None);
+    assert_eq!(entry.notes, None);
+    assert!(!entry.favorite);
+    assert!(!fixture.read().contains("notes"));
+}
+
+#[test]
+fn a_new_entry_over_a_stray_without_notes_warns_of_nothing_and_saves_no_file() {
+    let fixture = Fixture::new();
+    let entry = Entry {
+        favorite: true,
+        progress: Some(Progress::Beaten),
+        ..Entry::default()
+    };
+    put(&fixture.paths, "hades", Some(&entry)).unwrap();
+    let (_, warning) = fresh_noting(&fixture.paths, "hades").unwrap();
+    assert_eq!(warning, None);
+    assert!(!fixture.paths.restore_notes_dir().exists());
+    assert_eq!(fixture.entry("hades").progress, None);
+
+    // Notes that read as none (blank) aren't notes to save either.
+    fixture.write("schema_version = 1\n[environments.hades]\nnotes = \"  \\n \"\n");
+    let (_, warning) = fresh_noting(&fixture.paths, "hades").unwrap();
+    assert_eq!(warning, None);
+    assert!(!fixture.paths.restore_notes_dir().exists());
+}
+
+#[test]
+fn a_new_entry_with_no_old_one_saves_nothing() {
+    let fixture = Fixture::new();
+    let (_, warning) = fresh_noting(&fixture.paths, "hades").unwrap();
+    assert_eq!(warning, None);
+    assert!(!fixture.paths.restore_notes_dir().exists());
+}
+
+#[test]
+fn an_unwritable_notes_file_puts_the_notes_in_the_warning_and_still_replaces_the_entry() {
+    for (notes, shown) in [
+        (
+            "short\nnotes".to_owned(),
+            " Here they are:\nshort\nnotes".to_owned(),
+        ),
+        (
+            "x".repeat(600),
+            format!(" They begin, cut to 500 characters:\n{}", "x".repeat(500)),
+        ),
+        // Two bytes a character, so a cut by bytes would land mid-character.
+        (
+            "\u{e9}".repeat(501),
+            format!(
+                " They begin, cut to 500 characters:\n{}",
+                "\u{e9}".repeat(500)
+            ),
+        ),
+    ] {
+        let fixture = Fixture::new();
+        // A file where the folder would go, so it can't be made.
+        let dir = fixture.paths.restore_notes_dir();
+        fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        fs::write(&dir, "").unwrap();
+        stray_with(&fixture, &notes);
+
+        let (id, warning) = fresh_noting(&fixture.paths, "hades").unwrap();
+        let warning = warning.unwrap();
+        assert!(
+            warning.starts_with(
+                "The name hades had notes from an environment that's gone. They couldn't be saved to a file: failed to create "
+            ),
+            "{warning}"
+        );
+        assert!(warning.ends_with(&shown), "{warning}");
+        let entry = fixture.entry("hades");
+        assert_eq!(entry.id, Some(id));
+        assert_eq!(entry.notes, None);
+        assert_eq!(entry.progress, None);
+    }
+}
+
+#[test]
+fn a_failed_swap_takes_the_notes_file_back_and_keeps_the_old_entry() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    stray_with(&fixture, "mine");
+    let before = fixture.read();
+    let dir = fixture.paths.library_file().parent().unwrap().to_owned();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let result = fresh_noting(&fixture.paths, "hades");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    if result.is_ok() {
+        // Permissions don't bind this user (root), so the swap can't fail.
+        return;
+    }
+    assert_eq!(fixture.read(), before);
+    assert_eq!(saved_notes(&fixture), Vec::new());
+}
+
+#[test]
+fn copying_an_entry_replaces_a_strays_notes_only_when_they_differ() {
+    let fixture = Fixture::new();
+    let copied = Entry {
+        notes: Some(Arc::from("same")),
+        progress: Some(Progress::Completed),
+        ..Entry::default()
+    };
+    stray_with(&fixture, "same");
+    let (_, warning) = put_saving_notes(&fixture.paths, "hades", Some(&copied)).unwrap();
+    assert_eq!(warning, None);
+    assert_eq!(saved_notes(&fixture), Vec::new());
+    assert_eq!(fixture.entry("hades"), copied);
+
+    // Different notes are saved, and the copy's own replace them.
+    let other = Entry {
+        notes: Some(Arc::from("other")),
+        ..Entry::default()
+    };
+    let (changed, warning) = put_saving_notes(&fixture.paths, "hades", Some(&other)).unwrap();
+    assert!(changed);
+    assert!(warning.unwrap().contains("They're saved in "));
+    let files = saved_notes(&fixture);
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].1, "same\n");
+    assert_eq!(fixture.entry("hades"), other);
+
+    // A copy that has no entry at all clears the stray's, saving them too.
+    let (changed, warning) = put_saving_notes(&fixture.paths, "hades", None).unwrap();
+    assert!(changed);
+    assert!(warning.unwrap().contains("They're saved in "));
+    let mut texts: Vec<String> = saved_notes(&fixture)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    texts.sort();
+    assert_eq!(texts, ["other\n", "same\n"]);
+    assert!(!load(&fixture.paths).environments.contains_key("hades"));
+}
+
+#[test]
+fn a_long_name_is_cut_so_the_replaced_notes_file_still_fits() {
+    let fixture = Fixture::new();
+    let name = "n".repeat(225);
+    let entry = Entry {
+        notes: Some(Arc::from("mine")),
+        ..Entry::default()
+    };
+    put(&fixture.paths, &name, Some(&entry)).unwrap();
+    let (_, warning) = fresh_noting(&fixture.paths, &name).unwrap();
+    assert!(warning.unwrap().contains("They're saved in "));
+    let files = saved_notes(&fixture);
+    assert_eq!(files.len(), 1);
+    let file_name = files[0].0.file_name().unwrap().to_str().unwrap();
+    assert!(file_name.len() <= 255, "{}", file_name.len());
+    assert_eq!(files[0].1, "mine\n");
+}

@@ -544,13 +544,9 @@ pub fn execute_reviewed(
             config_path.display()
         )
     })?;
-    let stamped = match crate::library_lifecycle::fresh_warning(paths, &request.name) {
-        Ok(id) => Some(id),
-        Err(warning) => {
-            progress(ImportProgress::Warning(warning));
-            None
-        }
-    };
+    let stamped = crate::library_lifecycle::fresh_warning(paths, &request.name, |warning| {
+        progress(ImportProgress::Warning(warning));
+    });
     let identity = EnvironmentIdentity::created(paths, &request.name, stamped);
     Ok((environment, identity))
 }

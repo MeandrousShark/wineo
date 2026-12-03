@@ -156,9 +156,7 @@ pub fn register_native(
     let text = native_config_text(&stored_settings(paths, settings)?)?;
     let _operation = Locks::new(paths).acquire(Operation::Create, name, &[])?;
     let environment = write_native_config(paths, name, &text)?;
-    let stamped = crate::library_lifecycle::fresh_warning(paths, name)
-        .map_err(&mut warnings)
-        .ok();
+    let stamped = crate::library_lifecycle::fresh_warning(paths, name, &mut warnings);
     Ok((
         environment,
         EnvironmentIdentity::created(paths, name, stamped),

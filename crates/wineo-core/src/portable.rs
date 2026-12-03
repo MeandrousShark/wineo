@@ -864,11 +864,13 @@ fn transfer_library_entry(
     // The copy is new at the destination, so any entry there under its name
     // is stale and is cleared even when the source couldn't be read.
     let entry = source.environments.get(name).cloned();
-    if let Err(error) = library::put(to, name, entry.as_ref()) {
-        events(CopyEvent::Warning(format!(
+    match library::put_saving_notes(to, name, entry.as_ref()) {
+        Ok((_, Some(warning))) => events(CopyEvent::Warning(warning)),
+        Ok(_) => {}
+        Err(error) => events(CopyEvent::Warning(format!(
             "Can't update library.toml: {}. The copy of {name} may not keep its favorite, hidden flag, progress, or notes.",
             crate::library_lifecycle::cause(&error)
-        )));
+        ))),
     }
 }
 
