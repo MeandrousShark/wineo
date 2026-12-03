@@ -1000,6 +1000,10 @@ impl App {
             let [backdrop, menu] = self.tag_menu_view();
             return page.push(backdrop).push(menu).into();
         }
+        if self.bulk_progress_menu_shown() {
+            let [backdrop, menu] = self.bulk_progress_menu_view();
+            return page.push(backdrop).push(menu).into();
+        }
         if let Some(name) = &self.action_menu {
             let palette = self.palette;
             let wine_actions = self.wine_actions_with(&self.facts, name);

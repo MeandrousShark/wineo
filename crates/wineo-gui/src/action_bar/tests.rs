@@ -1269,7 +1269,8 @@ fn the_flag_buttons_press_through_their_ids_and_are_tab_stops_after_tags() {
     }
     let id = iced::widget::Id::new;
     let forward = [
-        (TAGS_BUTTON_ID, FAVORITE_BUTTON_ID),
+        (TAGS_BUTTON_ID, crate::bulk_progress::BUTTON_ID),
+        (crate::bulk_progress::BUTTON_ID, FAVORITE_BUTTON_ID),
         (FAVORITE_BUTTON_ID, HIDE_BUTTON_ID),
         (HIDE_BUTTON_ID, CLEAR_ID),
     ];
@@ -1307,7 +1308,13 @@ fn the_bar_with_its_four_buttons_fits_the_narrowest_window() {
         for width in [480.0, 720.0, 1200.0] {
             app.window_size = iced::Size::new(width, 500.0);
             let found = bar_bounds(&app);
-            let order = [TAGS_BUTTON_ID, FAVORITE_BUTTON_ID, HIDE_BUTTON_ID, CLEAR_ID];
+            let order = [
+                TAGS_BUTTON_ID,
+                crate::bulk_progress::BUTTON_ID,
+                FAVORITE_BUTTON_ID,
+                HIDE_BUTTON_ID,
+                CLEAR_ID,
+            ];
             for pair in order.windows(2) {
                 let (left, right) = (found[pair[0]], found[pair[1]]);
                 // The bar's 8 px spacing.
@@ -1330,6 +1337,42 @@ fn the_bar_with_its_four_buttons_fits_the_narrowest_window() {
                 assert_eq!(bounds.height, ui::BUTTON_HEIGHT);
             }
         }
+    }
+}
+
+#[test]
+fn the_count_shortens_to_a_number_only_when_the_whole_bar_does_not_fit() {
+    let all = ["alpha", "bravo", "charlie"];
+    // Unfavorite and Show are the widest labels.
+    for (favorites, hidden) in [(&[][..], &[][..]), (&all[..], &all[..])] {
+        let (_root, mut app) = flagged_library(favorites, hidden);
+        show_hidden(&mut app);
+        app.clear_marks();
+        for name in all {
+            app.toggle_mark(name);
+        }
+        let favorite = flag_label(Flag::Favorite, !favorites.is_empty());
+        let hide = flag_label(Flag::Hidden, !hidden.is_empty());
+        let full = bar_width("3 selected", favorite, hide);
+        let short = bar_width("3", favorite, hide);
+        for (width, label, expected) in [(1200.0, "3 selected", full), (480.0, "3", short)] {
+            app.window_size = iced::Size::new(width, 500.0);
+            assert_eq!(app.bar_count_label(favorite, hide), label, "at {width}");
+            // The bar is centered, so its laid out width shows whether the
+            // estimate the label is chosen by is right.
+            let clear = bar_bounds(&app)[CLEAR_ID];
+            let laid_out = 2.0 * (clear.x + clear.width + BAR_PADDING - width / 2.0);
+            assert!(
+                (laid_out - expected).abs() < 1.0,
+                "{laid_out} laid out, {expected} estimated, at {width}"
+            );
+        }
+        // The edge: the whole label as long as the bar fits inside the
+        // notes' 16 px margins.
+        app.window_size = iced::Size::new(full + 32.0, 500.0);
+        assert_eq!(app.bar_count_label(favorite, hide), "3 selected");
+        app.window_size = iced::Size::new(full + 31.0, 500.0);
+        assert_eq!(app.bar_count_label(favorite, hide), "3");
     }
 }
 
@@ -1359,18 +1402,24 @@ fn bar_bounds(app: &App) -> std::collections::BTreeMap<&'static str, Rectangle> 
     let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
     laid.run(Box::new(Bounds(std::sync::Arc::clone(&seen))));
     let seen = seen.lock().unwrap();
-    [TAGS_BUTTON_ID, FAVORITE_BUTTON_ID, HIDE_BUTTON_ID, CLEAR_ID]
-        .into_iter()
-        .map(|name| {
-            let id = iced::widget::Id::new(name);
-            let bounds = seen
-                .iter()
-                .find(|(seen, _)| *seen == id)
-                .unwrap_or_else(|| panic!("{name} is drawn"))
-                .1;
-            (name, bounds)
-        })
-        .collect()
+    [
+        TAGS_BUTTON_ID,
+        crate::bulk_progress::BUTTON_ID,
+        FAVORITE_BUTTON_ID,
+        HIDE_BUTTON_ID,
+        CLEAR_ID,
+    ]
+    .into_iter()
+    .map(|name| {
+        let id = iced::widget::Id::new(name);
+        let bounds = seen
+            .iter()
+            .find(|(seen, _)| *seen == id)
+            .unwrap_or_else(|| panic!("{name} is drawn"))
+            .1;
+        (name, bounds)
+    })
+    .collect()
 }
 
 // Selection when a batch hides the selected card.

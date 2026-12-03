@@ -228,6 +228,15 @@ fn failure_notice(verb: &str, failed: &[(String, String)], total: usize) -> Stri
     if total == 1 {
         return format!("Couldn't {verb} {}: {reason}", failed[0].0);
     }
+    format!(
+        "Couldn't {verb} {} of {total} ({}): {reason}",
+        failed.len(),
+        failed_titles(failed)
+    )
+}
+
+/// The first few failed games' titles, and a count of the rest.
+pub(crate) fn failed_titles(failed: &[(String, String)]) -> String {
     let mut titles: Vec<&str> = failed
         .iter()
         .take(NAMED_FAILURES)
@@ -238,11 +247,7 @@ fn failure_notice(verb: &str, failed: &[(String, String)], total: usize) -> Stri
     if failed.len() > NAMED_FAILURES {
         titles.push(&more);
     }
-    format!(
-        "Couldn't {verb} {} of {total} ({}): {reason}",
-        failed.len(),
-        titles.join(", ")
-    )
+    titles.join(", ")
 }
 
 impl App {

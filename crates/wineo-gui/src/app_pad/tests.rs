@@ -693,6 +693,10 @@ fn overlays() -> Vec<(&'static str, Part, Open)> {
             app.marked.insert("alpha".into());
             app.tag_menu = true;
         }),
+        ("bar progress menu", Part::Other, |app| {
+            app.marked.insert("alpha".into());
+            app.bulk_progress_menu = true;
+        }),
         ("context menu", Part::Panel, |app| {
             app.action_menu = Some("alpha".into())
         }),
