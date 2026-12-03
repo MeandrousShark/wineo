@@ -320,6 +320,16 @@ fn the_editor_swallows_the_dialog_keys_and_nothing_else() {
     }
     // Escape didn't unfocus it.
     assert_eq!(laid.focused(), [iced::widget::Id::new(EDITOR_ID)]);
+    // Not focused, it leaves them to whatever is.
+    laid.run(Box::new(
+        iced::advanced::widget::operation::focusable::focus(iced::widget::Id::new(CANCEL_ID)),
+    ));
+    let event = key_event(Key::Named(Named::Escape), Modifiers::empty(), None);
+    let (_, status) = laid.event_with_status(&event, iced::mouse::Cursor::Unavailable);
+    assert_eq!(status, iced::event::Status::Ignored);
+    laid.run(Box::new(
+        iced::advanced::widget::operation::focusable::focus(iced::widget::Id::new(EDITOR_ID)),
+    ));
     // Enter is a new line.
     let event = key_event(Key::Named(Named::Enter), Modifiers::empty(), None);
     let messages = laid.event(&event);
@@ -478,37 +488,57 @@ fn tab_moves_between_the_editor_and_the_buttons() {
     assert_eq!(controls(draft(&app)), [KEEP_ID, DISCARD_ID]);
 }
 
+fn held_ctrl_enter(app: &mut App, status: iced::event::Status) -> Task<Message> {
+    app.update(Message::KeyRepeat(
+        Key::Named(Named::Enter),
+        Modifiers::CTRL,
+        status,
+    ))
+}
+
 #[test]
 fn a_held_ctrl_enter_saves_once_and_starts_no_game() {
     let (_root, mut app) = editing("bravo", None);
     type_text(&mut app, "Saved once.");
+    // The first save fails, so the dialog stays open under the held key.
+    fs::write(app.paths.library_file(), "[environments\n").unwrap();
     let save = app.update(Message::Key(
         Key::Named(Named::Enter),
         Modifiers::CTRL,
         iced::event::Status::Captured,
     ));
     for _ in 0..3 {
-        let task = app.update(Message::KeyRepeat(
-            Key::Named(Named::Enter),
-            Modifiers::CTRL,
-            iced::event::Status::Captured,
-        ));
+        let task = held_ctrl_enter(&mut app, iced::event::Status::Captured);
         assert!(run_counting(task, false, 0, is_saved).messages.is_empty());
     }
     finish(&mut app, save);
-    assert!(app.notes.is_none());
-    // Still held once the dialog is gone: the panel's game isn't started.
+    assert!(matches!(draft(&app).problem, Some(Problem::Failed(_))));
+    // Fixed, the key still held doesn't save again.
+    fs::write(
+        app.paths.library_file(),
+        format!("[environments.bravo]\nadded = {ADDED}\n"),
+    )
+    .unwrap();
     for _ in 0..3 {
-        let task = app.update(Message::KeyRepeat(
-            Key::Named(Named::Enter),
-            Modifiers::CTRL,
-            iced::event::Status::Ignored,
-        ));
+        let task = held_ctrl_enter(&mut app, iced::event::Status::Captured);
+        assert!(draft(&app).saving.is_none(), "a repeat saved");
+        assert!(run_counting(task, false, 0, is_saved).messages.is_empty());
+    }
+    // A fresh press does, and the key held past the dialog starts nothing.
+    let save = app.update(Message::Key(
+        Key::Named(Named::Enter),
+        Modifiers::CTRL,
+        iced::event::Status::Captured,
+    ));
+    finish(&mut app, save);
+    assert!(app.notes.is_none());
+    for _ in 0..3 {
+        let task = held_ctrl_enter(&mut app, iced::event::Status::Ignored);
         settle(&mut app, task);
     }
     assert!(app.operation.is_none());
     assert_eq!(stored(&app, "bravo").as_deref(), Some("Saved once."));
-    // A fresh press is the Library's again.
+    // Another key is the Library's again.
     press_named(&mut app, Named::Escape, Modifiers::empty());
     assert!(!app.panel_open);
 }
@@ -991,4 +1021,94 @@ fn gate_add() {
     app.notes = None;
     let _ = app.update(Message::Add);
     assert!(app.flow.is_some());
+}
+
+#[test]
+fn open_is_refused_behind_a_dialog() {
+    let (_root, mut app) = with_notes("bravo", None);
+    let _ = app.update(Message::Remove("bravo".into()));
+    assert!(app.removal.is_some());
+    let _ = app.update(Message::Notes(Event::Open("bravo".into())));
+    assert!(app.notes.is_none());
+}
+
+#[test]
+fn only_what_a_save_would_change_counts_as_changed() {
+    let (_root, mut app) = editing("bravo", Some("one"));
+    // Blank lines a save would drop.
+    type_text(&mut app, "\n\n");
+    assert!(!draft(&app).changed());
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    assert!(app.notes.is_none(), "closed without asking");
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, "\n  \n");
+    assert!(!draft(&app).changed());
+    assert!(!app.notes_unsaved());
+}
+
+#[test]
+fn it_doesnt_open_while_the_window_closes() {
+    let (_root, mut app) = with_notes("bravo", None);
+    app.closing = true;
+    let _ = app.update(Message::Notes(Event::Open("bravo".into())));
+    assert!(app.notes.is_none());
+}
+
+#[test]
+fn gate_checkup_keys() {
+    let (_root, mut app) = with_notes("bravo", None);
+    let _ = crate::checkup::update(
+        &mut app,
+        crate::checkup::Event::Open(crate::checkup::Scope::Environment("bravo".into())),
+    );
+    assert!(app.checkup_key_scope().is_some());
+    let _ = app.update(Message::Notes(Event::Open("bravo".into())));
+    assert!(app.notes.is_some());
+    assert!(app.checkup_key_scope().is_none());
+}
+
+#[test]
+fn gate_delete() {
+    let (_root, mut app) = editing("bravo", None);
+    // The Delete key's message, which the window sends whatever is over it.
+    let _ = crate::removal::update(
+        &mut app,
+        Message::RemoveFocus(iced::event::Status::Ignored, false, false),
+    );
+    assert!(app.removal.is_none());
+    app.notes = None;
+    let _ = crate::removal::update(
+        &mut app,
+        Message::RemoveFocus(iced::event::Status::Ignored, false, false),
+    );
+    assert!(app.removal.is_some());
+}
+
+#[test]
+fn a_held_escape_closes_the_dialog_and_not_the_panel() {
+    let (_root, mut app) = editing("bravo", None);
+    press_named(&mut app, Named::Escape, Modifiers::empty());
+    assert!(app.notes.is_none());
+    for _ in 0..3 {
+        let task = app.update(Message::KeyRepeat(
+            Key::Named(Named::Escape),
+            Modifiers::empty(),
+            iced::event::Status::Ignored,
+        ));
+        settle(&mut app, task);
+    }
+    assert!(app.panel_open);
+}
+
+#[test]
+fn closing_to_the_tray_keeps_the_dialog() {
+    let mut app = crate::tray::tests::example();
+    crate::tray::tests::with_tray(&mut app);
+    app.desktop.close = wineo_core::library::CloseWindow::Tray;
+    let _ = app.update(Message::Notes(Event::Open("celeste".into())));
+    type_text(&mut app, "kept");
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert_eq!(app.main_window, None, "hidden");
+    assert!(!app.close_prompt && !app.exiting);
+    assert_eq!(text_of(&app), "kept");
 }
