@@ -601,3 +601,49 @@ impl iced::advanced::widget::Operation for Scrolls {
         self.0.lock().unwrap().push((bounds, content_bounds));
     }
 }
+
+/// The sections that hold `name` in the laid out grid.
+fn sections_of(app: &App, name: &str) -> Vec<crate::slot::SectionKey> {
+    app.grid_places()
+        .ids
+        .iter()
+        .filter(|slot| slot.name() == name)
+        .map(|slot| slot.section().clone())
+        .collect()
+}
+
+#[test]
+fn a_pick_regroups_and_refilters_the_view_at_once_and_a_failure_puts_it_back() {
+    use crate::slot::SectionKey;
+    let (_root, mut app) = opened("bravo");
+    app.viewport_width = 1000.0;
+    app.viewport_height = 800.0;
+    app.group = wineo_core::library::GroupBy::Progress;
+    app.filters.not_progress = [Some(Progress::Abandoned)].into();
+    app.reorder();
+    assert_eq!(sections_of(&app, "bravo"), [SectionKey::NoProgress]);
+
+    // Before the write lands, the card is already in its new section.
+    let _ = open_menu(&mut app);
+    let task = app.update(Message::Progress(Event::Pick(Some(Progress::Beaten))));
+    assert_eq!(
+        sections_of(&app, "bravo"),
+        [SectionKey::Progress(Progress::Beaten)]
+    );
+    finish(&mut app, task, 1);
+    assert_eq!(stored(&app, "bravo"), Some(Progress::Beaten));
+
+    // An excluded value takes the card out at once, and a failed write
+    // brings it back where it was.
+    fs::write(app.paths.library_file(), "[environments\n").unwrap();
+    let _ = open_menu(&mut app);
+    let task = app.update(Message::Progress(Event::Pick(Some(Progress::Abandoned))));
+    assert!(sections_of(&app, "bravo").is_empty());
+    assert!(!app.filtered().iter().any(|card| card.name == "bravo"));
+    finish(&mut app, task, 1);
+    assert_eq!(shown(&app, "bravo"), Some(Progress::Beaten), "undone");
+    assert_eq!(
+        sections_of(&app, "bravo"),
+        [SectionKey::Progress(Progress::Beaten)]
+    );
+}

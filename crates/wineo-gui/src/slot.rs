@@ -7,8 +7,8 @@
 use iced::advanced::widget::Id;
 
 /// The section a slot is drawn in. The flat library is one section; a
-/// grouped one has a section per tag, source, or state, with Recently
-/// played and Hidden pinned around them.
+/// grouped one has a section per tag, source, state, or progress value,
+/// with Recently played and Hidden pinned around them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum SectionKey {
     /// The whole shown library: ungrouped, with no header, or under Group
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn every_section_gives_its_copies_and_header_their_own_ids() {
-        let sections = [
+        let mut sections = vec![
             SectionKey::All,
             SectionKey::Recent,
             SectionKey::Tag("rpg".to_owned()),
@@ -201,8 +201,16 @@ mod tests {
             SectionKey::Running,
             SectionKey::OtherState,
             SectionKey::NotInstalled,
+            SectionKey::Tag("no-progress".to_owned()),
+            SectionKey::Tag("playing".to_owned()),
+            SectionKey::NoProgress,
             SectionKey::Hidden,
         ];
+        sections.extend(
+            wineo_core::library::Progress::ALL
+                .into_iter()
+                .map(SectionKey::Progress),
+        );
         let cards: std::collections::HashSet<Id> = sections
             .iter()
             .map(|section| SlotId::new(section.clone(), "hades").widget_id())
@@ -218,6 +226,10 @@ mod tests {
         assert_eq!(
             SectionKey::Recent.header_id(),
             Id::from("library-section:recent".to_owned())
+        );
+        assert_ne!(
+            SectionKey::NoProgress.header_id(),
+            SectionKey::Tag("no-progress".to_owned()).header_id()
         );
     }
 }

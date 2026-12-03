@@ -696,11 +696,12 @@ pub(crate) const RECENT: usize = 10;
 
 /// The sections `indices`, already in shown order, fall into under
 /// `group`. A card with several tags sits in each of their sections (plan
-/// 0062, question 12). Sections run A to Z, with the catch-all last, keep
-/// the shown order inside, and only show with a card in them. Any grouping
-/// pins Recently played first and Hidden last (question 21): a hidden game
-/// sits only in Hidden, and a recent one in Recently played as well as its
-/// usual sections. Group by Recent is just the pinned sections around All,
+/// 0062, question 12). Tag and Source sections run A to Z with their
+/// catch-all last, and State and Progress sections keep a fixed order. Each
+/// keeps the shown order inside and only shows with a card in it. Any
+/// grouping pins Recently played first and Hidden last (question 21): a
+/// hidden game sits only in Hidden, and a recent one in Recently played as
+/// well as its usual sections. Group by Recent is just the pinned sections around All,
 /// which holds every game that isn't hidden, as the flat library does.
 fn sections(
     cards: &[Card],

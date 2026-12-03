@@ -969,7 +969,7 @@ fn repair_keeps_a_valid_layout_and_drops_an_invalid_one() {
 }
 
 #[test]
-fn repair_keeps_a_valid_group_and_drops_an_invalid_one() {
+fn repair_keeps_any_group_text_and_drops_a_group_that_is_not_text() {
     for value in [
         "\"tag\"",
         "\"source\"",
