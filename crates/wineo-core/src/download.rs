@@ -351,7 +351,7 @@ impl Transport for Https {
         }
         let response = request
             .send()
-            .map_err(|err| Error::Network(err.into()))
+            .map_err(|err| Error::Network(err.without_url().into()))
             .with_context(|| format!("request failed: {url}"))?;
         let content_length = response.content_length();
         Ok((
@@ -364,23 +364,70 @@ impl Transport for Https {
     }
 
     fn get(&self, url: &str) -> Result<Box<dyn Read>> {
-        ensure!(self.allows(url)?, "download URL must use HTTPS");
+        self.get_retrying(url, &RETRY_WAITS)
+    }
+}
+
+/// Pauses before the second and third attempts at a download the server
+/// answered with a 5xx, which is usually a hiccup that clears on its own.
+const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(2)];
+
+/// How one attempt at a download failed.
+enum Attempt {
+    /// A 5xx answer, worth asking again.
+    Transient(anyhow::Error),
+    Failed(anyhow::Error),
+}
+
+impl Https {
+    /// Asks again after each of `waits` while the server answers 5xx. This is
+    /// safe because the body hasn't been handed out yet, so a retry can't
+    /// leave a half-read stream behind. Connect errors and timeouts aren't
+    /// retried.
+    fn get_retrying(&self, url: &str, waits: &[Duration]) -> Result<Box<dyn Read>> {
+        let mut waits = waits.iter();
+        loop {
+            match self.get_once(url) {
+                Ok(body) => return Ok(body),
+                Err(Attempt::Transient(error)) => match waits.next() {
+                    Some(wait) => std::thread::sleep(*wait),
+                    None => return Err(error),
+                },
+                Err(Attempt::Failed(error)) => return Err(error),
+            }
+        }
+    }
+
+    fn get_once(&self, url: &str) -> std::result::Result<Box<dyn Read>, Attempt> {
+        if !self.allows(url).map_err(Attempt::Failed)? {
+            return Err(Attempt::Failed(anyhow::anyhow!(
+                "download URL must use HTTPS"
+            )));
+        }
         let response = self
             .0
             .get(url)
             .send()
-            .map_err(|err| Error::Network(err.into()))
-            .with_context(|| format!("request failed: {url}"))?;
+            .map_err(|err| Error::Network(err.without_url().into()))
+            .with_context(|| format!("request failed: {url}"))
+            .map_err(Attempt::Failed)?;
         let status = response.status();
         if status.as_u16() == 403 || status.as_u16() == 429 {
-            return Err(RateLimited::status(status).to_error());
+            return Err(Attempt::Failed(RateLimited::status(status).to_error()));
         }
-        Ok(Box::new(
-            response
-                .error_for_status()
-                .map_err(|err| Error::Network(err.into()))
-                .with_context(|| format!("request failed: {url}"))?,
-        ))
+        if status.is_client_error() || status.is_server_error() {
+            // reqwest's own status error repeats the URL the context names.
+            let error = anyhow::Error::from(Error::Network(
+                std::io::Error::other(format!("server answered {status}")).into(),
+            ))
+            .context(format!("request failed: {url}"));
+            return Err(if status.is_server_error() {
+                Attempt::Transient(error)
+            } else {
+                Attempt::Failed(error)
+            });
+        }
+        Ok(Box::new(response))
     }
 }
 pub struct Client<T = Https> {

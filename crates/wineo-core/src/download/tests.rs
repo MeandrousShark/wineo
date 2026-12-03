@@ -934,3 +934,216 @@ fn redirects_never_leave_the_test_catalog() {
         Some(std::io::ErrorKind::WouldBlock)
     );
 }
+
+fn answer(status: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// A server that answers each connection with the next of `replies`, and
+/// counts the connections it got.
+struct Counting {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    server: Option<std::thread::JoinHandle<usize>>,
+}
+
+// A failed assertion skips `requests`, and the accept loop would spin on.
+impl Drop for Counting {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Counting {
+    /// Stops the server and says how many requests reached it. A request has
+    /// been accepted before its answer comes back, so call this after the
+    /// client is done.
+    fn requests(mut self) -> usize {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.server.take().unwrap().join().unwrap()
+    }
+}
+
+fn counting(listener: std::net::TcpListener, replies: Vec<Vec<u8>>) -> Counting {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let seen = stop.clone();
+    listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let mut count = 0;
+        while !seen.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    let mut request = [0; 4096];
+                    let _ = stream.read(&mut request).unwrap();
+                    // Past the last reply, keep repeating it.
+                    let reply = &replies[count.min(replies.len() - 1)];
+                    stream.write_all(reply).unwrap();
+                    count += 1;
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+        count
+    });
+    Counting {
+        stop,
+        server: Some(server),
+    }
+}
+
+fn flaky(replies: Vec<Vec<u8>>) -> (Https, String, Counting) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = local_origin(&listener);
+    let url = format!("http://127.0.0.1:{}/asset", origin.port);
+    let server = counting(listener, replies);
+    let https = Https(
+        http_client(false, Duration::from_secs(2)).unwrap(),
+        Some(origin),
+    );
+    (https, url, server)
+}
+
+fn reply(status: &str) -> Vec<u8> {
+    answer(status, "").into_bytes()
+}
+
+const NO_WAIT: [Duration; 2] = [Duration::ZERO, Duration::ZERO];
+
+#[test]
+fn a_server_error_names_the_url_once_and_the_status() {
+    let (https, url, server) = flaky(vec![reply("500 Internal Server Error")]);
+    let error = https.get_retrying(&url, &NO_WAIT).err().unwrap();
+    assert_eq!(
+        format!("{error:#}"),
+        format!("request failed: {url}: server answered 500 Internal Server Error")
+    );
+    assert_eq!(format!("{error:#}").matches(&url).count(), 1);
+    assert!(matches!(
+        error.downcast_ref::<Error>(),
+        Some(Error::Network(_))
+    ));
+    server.requests();
+}
+
+#[test]
+fn a_client_error_names_the_url_once_and_the_status() {
+    let (https, url, server) = flaky(vec![reply("404 Not Found")]);
+    let error = https.get_retrying(&url, &NO_WAIT).err().unwrap();
+    assert_eq!(
+        format!("{error:#}"),
+        format!("request failed: {url}: server answered 404 Not Found")
+    );
+    server.requests();
+}
+
+#[test]
+fn a_failed_connection_names_the_url_once() {
+    // Bind, note the port, then drop the listener so nothing answers there.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = local_origin(&listener);
+    let url = format!("http://127.0.0.1:{}/asset", origin.port);
+    drop(listener);
+    let https = Https(
+        http_client(false, Duration::from_secs(2)).unwrap(),
+        Some(origin),
+    );
+    let error = https.get_retrying(&url, &NO_WAIT).err().unwrap();
+    assert_eq!(format!("{error:#}").matches(&url).count(), 1, "{error:#}");
+    let error = https.request(&url, None).err().unwrap();
+    assert_eq!(format!("{error:#}").matches(&url).count(), 1, "{error:#}");
+}
+
+#[test]
+fn a_server_error_then_success_is_retried() {
+    let (https, url, server) = flaky(vec![
+        reply("500 Internal Server Error"),
+        reply("503 Service Unavailable"),
+        answer("200 OK", "fixture").into_bytes(),
+    ]);
+    let mut body = String::new();
+    https
+        .get_retrying(&url, &NO_WAIT)
+        .unwrap()
+        .read_to_string(&mut body)
+        .unwrap();
+    assert_eq!(body, "fixture");
+    assert_eq!(server.requests(), 3);
+}
+
+#[test]
+fn three_server_errors_fail_after_exactly_three_requests() {
+    let (https, url, server) = flaky(vec![reply("500 Internal Server Error")]);
+    assert!(https.get_retrying(&url, &NO_WAIT).is_err());
+    assert_eq!(server.requests(), 3);
+}
+
+#[test]
+fn a_client_error_is_never_retried() {
+    let (https, url, server) = flaky(vec![reply("404 Not Found")]);
+    assert!(https.get_retrying(&url, &NO_WAIT).is_err());
+    assert_eq!(server.requests(), 1);
+}
+
+#[test]
+fn a_retried_install_writes_the_whole_archive() {
+    let bytes = gzip(&tar_bytes(
+        &[
+            ("dxvk-2.6/x64/dxgi.dll", b"wide", 0o644),
+            ("dxvk-2.6/x32/dxgi.dll", b"narrow", 0o644),
+        ],
+        &[],
+    ));
+    let mut ok = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        bytes.len()
+    )
+    .into_bytes();
+    ok.extend_from_slice(&bytes);
+    let (https, url, server) = flaky(vec![
+        answer("500 Internal Server Error", "partial").into_bytes(),
+        ok,
+    ]);
+    let mut release = upstream("v2.6", &["dxvk-2.6.tar.gz"]);
+    release.assets[0].size = bytes.len() as u64;
+    release.assets[0].digest = Some(format!("sha256:{:x}", Sha256::digest(&bytes)));
+    release.assets[0].browser_download_url = url;
+    let release = select_asset(Provider::Dxvk, release).unwrap().unwrap();
+    // Production waits seconds between attempts; this keeps the real retry
+    // path but skips the sleep.
+    struct Quick(Https);
+    impl Transport for Quick {
+        fn get(&self, url: &str) -> Result<Box<dyn Read>> {
+            self.0.get_retrying(url, &NO_WAIT)
+        }
+    }
+    let client = Client::with_transport(Quick(https));
+    let temp = tempfile::tempdir().unwrap();
+    let paths = fixture_paths(temp.path());
+    let destination = client
+        .install(
+            &paths,
+            &GlobalConfig::default(),
+            &release,
+            &Token::new(),
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(fs::read(destination.join("x64/dxgi.dll")).unwrap(), b"wide");
+    assert_eq!(
+        fs::read(destination.join("x32/dxgi.dll")).unwrap(),
+        b"narrow"
+    );
+    assert_eq!(server.requests(), 2);
+}
+
+#[test]
+fn the_production_waits_are_one_then_two_seconds() {
+    assert_eq!(
+        RETRY_WAITS,
+        [Duration::from_secs(1), Duration::from_secs(2)]
+    );
+}
