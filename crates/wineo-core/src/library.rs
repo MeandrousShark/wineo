@@ -844,7 +844,8 @@ pub fn stamp_added(paths: &Paths, name: &str) -> Result<bool> {
 
 /// Stamps a new environment's entry with the time and a new id, which it
 /// returns. Notes in an entry it replaces are saved to a file, but only
-/// `fresh_noting` says where.
+/// `fresh_noting` says where, so this one is for tests: a caller that
+/// creates environments has to show that warning.
 pub fn fresh(paths: &Paths, name: &str) -> Result<Id> {
     fresh_noting(paths, name).map(|(id, _)| id)
 }

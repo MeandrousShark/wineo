@@ -913,7 +913,8 @@ fn copying_an_entry_replaces_a_strays_notes_only_when_they_differ() {
 #[test]
 fn a_long_name_is_cut_so_the_replaced_notes_file_still_fits() {
     let fixture = Fixture::new();
-    let name = "n".repeat(225);
+    // The longest name a config file allows; with the stamp it's past 255.
+    let name = "n".repeat(250);
     let entry = Entry {
         notes: Some(Arc::from("mine")),
         ..Entry::default()
@@ -924,6 +925,6 @@ fn a_long_name_is_cut_so_the_replaced_notes_file_still_fits() {
     let files = saved_notes(&fixture);
     assert_eq!(files.len(), 1);
     let file_name = files[0].0.file_name().unwrap().to_str().unwrap();
-    assert!(file_name.len() <= 255, "{}", file_name.len());
+    assert_eq!(file_name.len(), 255);
     assert_eq!(files[0].1, "mine\n");
 }
