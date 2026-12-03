@@ -63,6 +63,9 @@ fn load_and_write_in_place() {
     let paths = paths();
     let original = fs::read(paths.library_file()).unwrap();
     let size = original.len();
+    // On drop, so a failed assertion doesn't leave the root changed for
+    // the next run.
+    let _restore = Restore(paths.library_file(), original);
     let library = load(&paths);
     assert_eq!(library.problem, None);
     let with_notes: Vec<usize> = library
@@ -103,5 +106,12 @@ fn load_and_write_in_place() {
         .collect();
     report("star in place (lock, read, parse, write)", writes);
     assert_eq!(load(&paths).environments[name], *entry);
-    fs::write(paths.library_file(), &original).unwrap();
+}
+
+struct Restore(std::path::PathBuf, Vec<u8>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let _ = fs::write(&self.0, &self.1);
+    }
 }

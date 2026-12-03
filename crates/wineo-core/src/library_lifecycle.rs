@@ -161,3 +161,16 @@ fn fitting(name: &str, suffix_len: usize) -> &str {
         .unwrap_or(0);
     &name[..end]
 }
+
+#[cfg(test)]
+mod fitting_tests {
+    use super::fitting;
+
+    #[test]
+    fn a_cut_never_splits_a_character() {
+        let name = "\u{e9}".repeat(120);
+        // 223 bytes of room is an odd count, so the cut steps back one.
+        assert_eq!(fitting(&name, 32), "\u{e9}".repeat(111));
+        assert_eq!(fitting("short", 32), "short");
+    }
+}

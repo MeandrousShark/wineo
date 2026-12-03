@@ -127,6 +127,8 @@ AWK
     )
     local config
     for config in "$root"/.config/wineo/environments/*.toml; do
+        # With no configs the pattern stays as typed.
+        [[ -e $config ]] || continue
         config=${config##*/}
         printf '%s\n' "${config%.toml}"
     done | LC_ALL=C sort |
