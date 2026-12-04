@@ -194,6 +194,26 @@ fn long_notes_are_cut_to_about_eight_lines_in_the_panel() {
 }
 
 #[test]
+fn the_panel_draws_long_notes_cut_with_an_ellipsis() {
+    let notes = (1..=30)
+        .map(|line| format!("Line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let width = 388.0;
+    let cut = crate::tile_title::clamp(&notes, width, 14.0, iced::Font::DEFAULT, PANEL_NOTES_LINES)
+        .expect("too long for the panel");
+    assert!(cut.ends_with("Line 8..."), "{cut:?}");
+    // The cut fits, so a card holding it draws it as it is.
+    let draw = |notes: &str| {
+        let (_root, app) = with_notes("bravo", Some(notes));
+        let card = app.cards.iter().find(|card| card.name == "bravo").unwrap();
+        let mut block = app.notes_block(card);
+        crate::layout_probe::render(&mut block, iced::Size::new(width, 240.0))
+    };
+    assert!(draw(&notes) == draw(&cut), "the panel drew the notes uncut");
+}
+
+#[test]
 fn add_notes_opens_the_dialog_with_the_editor_focused() {
     let (_root, mut app) = with_notes("bravo", None);
     let messages = crate::library_states::tests::press_control(&app, PANEL_BUTTON_ID);

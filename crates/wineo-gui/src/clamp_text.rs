@@ -22,6 +22,9 @@ pub(crate) fn clamp_text<'a, Message: 'a>(
     })
 }
 
+/// Laid out without a height limit, so a last line that lands a fraction
+/// of a pixel past its caller's height is still shaped rather than dropped
+/// along with its ellipsis. The caller clips it to the height it allows.
 struct ClampText<'a> {
     content: &'a str,
     size: f32,
@@ -47,15 +50,15 @@ struct Cut {
 /// Width, size, font, its `fonts::generation`, and the line count.
 type Key = (u32, u32, Font, u64, usize);
 
-impl State {
-    fn shown(&mut self, content: &str, key: Key) -> &str {
-        let fresh = self
-            .cut
+impl Cut {
+    /// The text to draw, cut again only when `content` or `key` changed.
+    fn shown<'a>(cut: &'a mut Option<Cut>, content: &str, key: Key) -> &'a str {
+        let fresh = cut
             .as_ref()
             .is_some_and(|cut| cut.key == key && cut.content == content);
         if !fresh {
             let (width, size, font, _, lines) = key;
-            self.cut = Some(Cut {
+            *cut = Some(Cut {
                 content: content.to_owned(),
                 key,
                 shown: crate::tile_title::clamp(
@@ -67,7 +70,7 @@ impl State {
                 ),
             });
         }
-        let cut = self.cut.as_ref().expect("cut just set");
+        let cut = cut.as_ref().expect("cut just set");
         cut.shown.as_deref().unwrap_or(&cut.content)
     }
 }
@@ -100,17 +103,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ClampText<'_> {
             crate::fonts::generation(),
             self.lines,
         );
-        let state = tree.state.downcast_mut::<State>();
-        let shown = state.shown(self.content, key).to_owned();
-        // Laid out without the height limit, so a last line that lands a
-        // fraction of a pixel past it is still shaped and clipped rather
-        // than dropped along with its ellipsis.
+        let State { paragraph, cut } = tree.state.downcast_mut::<State>();
+        let shown = Cut::shown(cut, self.content, key);
         let unbounded = layout::Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
         let node = text::layout(
-            &mut state.paragraph,
+            paragraph,
             renderer,
             &unbounded,
-            &shown,
+            shown,
             text::Format {
                 width: Length::Fill,
                 size: Some(self.size.into()),
@@ -357,5 +357,73 @@ mod tests {
                 assert_eq!(cut[..], whole[..cut.len()], "{width}: {kept:?}");
             }
         }
+    }
+
+    #[test]
+    fn no_whitespace_or_punctuation_comes_before_the_ellipsis() {
+        // A link with nowhere to break, like a long query string.
+        let url = "x".repeat(300);
+        // A bullet whose long link wraps past the last line leaves only
+        // "- " on it, and the ellipsis goes on the line before instead of
+        // a line of its own.
+        let bullet = format!("{}\n- {url}", numbered(LINES - 1));
+        assert_eq!(
+            clamp(&bullet, PANEL),
+            Some(format!("{}...", numbered(LINES - 1)))
+        );
+        let tab = format!("{}\nfoo\t- {url}", numbered(LINES - 1));
+        assert_eq!(
+            clamp(&tab, PANEL),
+            Some(format!("{}\nfoo...", numbered(LINES - 1)))
+        );
+    }
+
+    #[test]
+    fn a_blank_last_line_puts_the_ellipsis_on_the_line_above() {
+        // The notes in scripts/acceptance-library.sh, whose eighth line is
+        // blank.
+        let notes = "Stuck on the third boss.\nTry the shield from the north tower.\n\nSave slots:\n1. Before the bridge\n2. After the lake\n3. Boss door\n\nRuns at 60 fps with DXVK.\nController works after a restart.\nThe launcher needs the 4 GB patch.\nLast line, past the cut.";
+        let shown = clamp(notes, PANEL).unwrap();
+        assert!(shown.ends_with("\n3. Boss door..."), "{shown:?}");
+        assert_eq!(shown.lines().count(), 7);
+    }
+
+    #[test]
+    fn a_zero_or_unbounded_width_is_cut_without_hanging() {
+        let notes = numbered(LINES + 1);
+        assert_eq!(
+            clamp(&notes, f32::INFINITY),
+            Some(format!("{}...", numbered(LINES)))
+        );
+        assert_eq!(clamp(&numbered(LINES), f32::INFINITY), None);
+        assert!(clamp(&notes, 0.0).is_some_and(|shown| shown.ends_with("...")));
+        // Too narrow for even the ellipsis on one or two lines, which the
+        // doc comment says comes back alone.
+        for lines in [1, 2] {
+            let shown = crate::tile_title::clamp(&notes, 0.0, 14.0, Font::DEFAULT, lines);
+            assert_eq!(shown.as_deref(), Some("..."));
+        }
+    }
+
+    #[test]
+    fn other_text_of_the_same_length_is_cut_again() {
+        let first = prose();
+        let second = first.replace("fox", "cat");
+        assert_eq!(first.len(), second.len());
+        let shown = |tree: &tree::Tree| {
+            let cut = tree.state.downcast_ref::<State>().cut.as_ref().unwrap();
+            cut.shown.clone()
+        };
+        let size = Size::new(PANEL, 400.0);
+        let laid = lay_out(clamp_text::<()>(&first, 14.0, LINES, Color::WHITE), size);
+        let tree = laid.into_tree();
+        assert_eq!(shown(&tree), clamp(&first, PANEL));
+        let laid = relay_out(
+            clamp_text::<()>(&second, 14.0, LINES, Color::WHITE),
+            tree,
+            size,
+        );
+        assert_eq!(shown(&laid.into_tree()), clamp(&second, PANEL));
+        assert_ne!(clamp(&first, PANEL), clamp(&second, PANEL));
     }
 }

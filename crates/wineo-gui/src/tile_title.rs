@@ -87,7 +87,9 @@ pub(crate) fn wrapped_size(content: &str, width: f32, size: f32, font: Font) -> 
 /// wrapping lays it out, cut so it takes at most `lines` lines with the last
 /// one ending in an ellipsis, or `None` when it already fits. Trailing blank
 /// lines don't count, since nothing in them is lost. Cuts fall between
-/// grapheme clusters, like `fit`'s.
+/// grapheme clusters, like `fit`'s. In a width too narrow for the ellipsis
+/// itself on `lines` lines, the result is the ellipsis alone, which then
+/// wraps onto more lines than asked for.
 pub(crate) fn clamp(
     content: &str,
     width: f32,
@@ -114,11 +116,8 @@ pub(crate) fn clamp(
         .iter()
         .map(|line| line.text().len() + line.ending().as_str().len())
         .sum();
-    let ends: Vec<usize> = content[..start + end]
-        .grapheme_indices(true)
-        .map(|(index, grapheme)| index + grapheme.len())
-        .collect();
-    let candidate = |end: usize| ellipsized(content[..end].trim_end());
+    let ends = cluster_ends(content, start + end);
+    let candidate = |end: usize| format!("{}{ELLIPSIS}", trim_cut(&content[..end]));
     let kept = ends.partition_point(|end| {
         wrap(&candidate(*end), width, size, font)
             .buffer()
@@ -130,6 +129,25 @@ pub(crate) fn clamp(
         0 => ELLIPSIS.to_owned(),
         kept => candidate(ends[kept - 1]),
     })
+}
+
+/// The ends of `content`'s grapheme clusters at or before `bound`. A shaped
+/// glyph's end isn't always a cluster boundary, since an emoji sequence the
+/// font can't join or a mark drawn from a fallback font shapes apart from
+/// its base, so the clusters come from the whole text.
+fn cluster_ends(content: &str, bound: usize) -> Vec<usize> {
+    content
+        .grapheme_indices(true)
+        .map(|(index, grapheme)| index + grapheme.len())
+        .take_while(|end| *end <= bound)
+        .collect()
+}
+
+/// A cut line without what reads oddly before an ellipsis: whitespace of
+/// any kind, including line breaks, so the ellipsis never starts a line of
+/// its own, and the punctuation `ellipsized` drops.
+fn trim_cut(line: &str) -> &str {
+    line.trim_end_matches(|c: char| c.is_whitespace() || [',', ':', ';', '-'].contains(&c))
 }
 
 fn wrap(
@@ -313,6 +331,33 @@ mod tests {
     /// Seven pixels a character keeps expected splits easy to reason about.
     fn chars(line: &str) -> f32 {
         line.chars().count() as f32 * 7.0
+    }
+
+    #[test]
+    fn cluster_ends_never_split_a_cluster_at_the_bound() {
+        // A flag, a joined family, and a base with its mark, each cut by a
+        // bound inside it, as a glyph end can be when they shape apart.
+        let flag = "ab\u{1f1ef}\u{1f1f5}c";
+        assert_eq!(cluster_ends(flag, 6), [1, 2]);
+        assert_eq!(cluster_ends(flag, 10), [1, 2, 10]);
+        let family = "a\u{1f468}\u{200d}\u{1f469}b";
+        assert_eq!(cluster_ends(family, 5), [1]);
+        assert_eq!(cluster_ends(family, 12), [1, 12]);
+        let accent = "xe\u{301}y";
+        assert_eq!(cluster_ends(accent, 2), [1]);
+        assert_eq!(cluster_ends(accent, 4), [1, 4]);
+        assert_eq!(cluster_ends(accent, 99), [1, 4, 5]);
+    }
+
+    #[test]
+    fn a_cut_drops_trailing_whitespace_and_punctuation_until_none_is_left() {
+        assert_eq!(trim_cut("foo\t-"), "foo");
+        assert_eq!(trim_cut("Line 7\n- "), "Line 7");
+        assert_eq!(trim_cut("a, - ;\u{a0}\n"), "a");
+        assert_eq!(trim_cut("done."), "done.");
+        assert_eq!(trim_cut(" - "), "");
+        // Titles keep what `ellipsized` always kept.
+        assert_eq!(ellipsized("foo\t-"), "foo\t...");
     }
 
     #[test]
