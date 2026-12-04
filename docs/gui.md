@@ -699,7 +699,8 @@ anything else that already has a value.
 
 Under the details, **Add notes** opens a dialog to write notes for the
 environment, the ones `wineo notes` shows. Once there are notes, the panel
-shows their first eight lines or so with **Edit** beside them.
+shows their first eight lines with **Edit** beside them, and longer notes
+end in `...`.
 
 In the dialog, Enter starts a new line and Ctrl+Enter saves. Esc and
 **Cancel** close it, asking "Discard changes to notes?" first if the text
