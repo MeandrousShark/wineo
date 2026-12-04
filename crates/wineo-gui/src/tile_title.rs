@@ -83,6 +83,74 @@ pub(crate) fn wrapped_size(content: &str, width: f32, size: f32, font: Font) -> 
     })
 }
 
+/// `content` wrapped within `width` as a text widget with `WordOrGlyph`
+/// wrapping lays it out, cut so it takes at most `lines` lines with the last
+/// one ending in an ellipsis, or `None` when it already fits. Trailing blank
+/// lines don't count, since nothing in them is lost. Cuts fall between
+/// grapheme clusters, like `fit`'s.
+pub(crate) fn clamp(
+    content: &str,
+    width: f32,
+    size: f32,
+    font: Font,
+    lines: usize,
+) -> Option<String> {
+    #[cfg(test)]
+    crate::fonts::install_once();
+    let lines = lines.max(1);
+    let content = content.trim_end();
+    let whole = wrap(content, width, size, font);
+    let buffer = whole.buffer();
+    let last = buffer.layout_runs().nth(lines - 1)?;
+    let (line, end) = (
+        last.line_i,
+        last.glyphs.iter().map(|glyph| glyph.end).max().unwrap_or(0),
+    );
+    // A line past the last one means there's more than is drawn.
+    buffer.layout_runs().nth(lines)?;
+    // Where the last line drawn ends bounds the search, so each try shapes
+    // only the lines kept rather than the whole text.
+    let start: usize = buffer.lines[..line]
+        .iter()
+        .map(|line| line.text().len() + line.ending().as_str().len())
+        .sum();
+    let ends: Vec<usize> = content[..start + end]
+        .grapheme_indices(true)
+        .map(|(index, grapheme)| index + grapheme.len())
+        .collect();
+    let candidate = |end: usize| ellipsized(content[..end].trim_end());
+    let kept = ends.partition_point(|end| {
+        wrap(&candidate(*end), width, size, font)
+            .buffer()
+            .layout_runs()
+            .nth(lines)
+            .is_none()
+    });
+    Some(match kept {
+        0 => ELLIPSIS.to_owned(),
+        kept => candidate(ends[kept - 1]),
+    })
+}
+
+fn wrap(
+    content: &str,
+    width: f32,
+    size: f32,
+    font: Font,
+) -> <iced::Renderer as text::Renderer>::Paragraph {
+    <iced::Renderer as text::Renderer>::Paragraph::with_text(text::Text {
+        content,
+        bounds: Size::new(width.max(0.0), f32::INFINITY),
+        size: Pixels(size),
+        line_height: text::LineHeight::default(),
+        font,
+        align_x: text::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: text::Shaping::default(),
+        wrapping: text::Wrapping::WordOrGlyph,
+    })
+}
+
 /// Comfortably more titles than one screen draws, so a redraw never evicts
 /// what it is about to reuse.
 const CACHE_LIMIT: usize = 8192;
