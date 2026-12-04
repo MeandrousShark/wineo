@@ -21,10 +21,11 @@ pub(crate) const LEAVE_WAIT: Duration = Duration::from_secs(1);
 /// The window's size at 100%, in logical pixels.
 const LAUNCH: iced::Size = iced::Size::new(1200.0, 800.0);
 
-/// The smallest window the layouts hold up in, in interface pixels: 480
-/// wide keeps the Library's action bar whole with its widest labels (plan
-/// 0076), and 300 high keeps the toolbar and a card row.
-const MIN_SIZE: iced::Size = iced::Size::new(480.0, 300.0);
+/// The smallest window the layouts hold up in, in interface pixels: 500
+/// wide keeps the Library's action bar whole with Unfavorite and Show and a
+/// four digit count (plan 0076), and 300 high keeps the toolbar and a card
+/// row.
+const MIN_SIZE: iced::Size = iced::Size::new(500.0, 300.0);
 
 /// What iced multiplies the desktop's own scale by for an interface size in
 /// percent.

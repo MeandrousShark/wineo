@@ -595,7 +595,7 @@ fn a_window_hidden_in_the_tray_gets_no_minimum_update_and_reopens_with_the_curre
     }
     let (id, settings) = opened.expect("the tray's Open opens the window");
     assert_eq!(Some(id), app.main_window);
-    assert_eq!(settings.min_size, Some(iced::Size::new(720.0, 450.0)));
+    assert_eq!(settings.min_size, Some(iced::Size::new(750.0, 450.0)));
 }
 
 #[test]
