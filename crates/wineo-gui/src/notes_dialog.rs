@@ -33,8 +33,10 @@ const SCROLL_ID: &str = "notes-scroll";
 pub(crate) const DISCARD_QUESTION: &str = "Discard changes to notes?";
 /// The count shows from here on, so it's there before the limit is near.
 const COUNT_FROM: usize = 3500;
-/// About eight lines of 14 px text in the panel.
-const PANEL_NOTES_HEIGHT: f32 = 8.0 * 14.0 * 1.3;
+/// The panel shows this many lines of notes before cutting them.
+const PANEL_NOTES_LINES: usize = 8;
+/// Eight lines of 14 px text at the default line height.
+const PANEL_NOTES_HEIGHT: f32 = PANEL_NOTES_LINES as f32 * 14.0 * 1.3;
 const EDITOR_HEIGHT: f32 = 240.0;
 const EDITOR_MIN_HEIGHT: f32 = 96.0;
 
@@ -433,8 +435,8 @@ impl App {
             .is_some_and(|draft| draft.saving.is_none() && draft.changed())
     }
 
-    /// The panel's Notes block: Add notes, or the notes cut to about eight
-    /// lines with Edit.
+    /// The panel's Notes block: Add notes, or the notes cut to eight lines
+    /// with Edit.
     pub(crate) fn notes_block<'a>(&self, card: &'a Card) -> Element<'a, Message> {
         let palette = self.palette;
         let open = Message::Notes(Event::Open(card.name.clone()));
@@ -448,12 +450,12 @@ impl App {
                 8.0,
                 crate::ends::MIN_LEFT,
             ),
-            container(
-                text(notes.as_ref())
-                    .size(14)
-                    .color(palette.foreground)
-                    .wrapping(text::Wrapping::WordOrGlyph),
-            )
+            container(crate::clamp_text::clamp_text(
+                notes.as_ref(),
+                14.0,
+                PANEL_NOTES_LINES,
+                palette.foreground,
+            ))
             .width(Fill)
             .max_height(PANEL_NOTES_HEIGHT)
             .clip(true),

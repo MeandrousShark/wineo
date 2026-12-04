@@ -20,6 +20,7 @@ mod bulk_tags;
 mod checkup;
 mod checkup_work;
 mod chips;
+mod clamp_text;
 mod clock;
 mod collapse;
 mod column_resize;
