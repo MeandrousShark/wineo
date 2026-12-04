@@ -1456,7 +1456,10 @@ fn the_bar_fits_the_minimum_window_with_its_widest_labels_and_four_digits() {
         assert_eq!(marked, count);
         assert!(app.flag_all(Flag::Favorite) && app.flag_all(Flag::Hidden));
         let width = bar_width(&marked.to_string(), "Unfavorite", "Show");
-        assert!(bar_whole(&mut app, minimum), "{marked} marked, {width} wide");
+        assert!(
+            bar_whole(&mut app, minimum),
+            "{marked} marked, {width} wide"
+        );
         assert_eq!(
             app.bar_count_label("Unfavorite", "Show"),
             marked.to_string()
