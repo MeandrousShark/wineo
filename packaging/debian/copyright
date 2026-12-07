@@ -37,7 +37,7 @@ Copyright: Kang Seonghoon
 License: 0BSD
 
 Files: third_party/cosmic-text/*
-Copyright: Jeremy Soller and the cosmic-text contributors
+Copyright: 2022 System76
 License: MIT or Apache-2.0
  The full texts are in third_party/cosmic-text/LICENSE-MIT and
  third_party/cosmic-text/LICENSE-APACHE.
