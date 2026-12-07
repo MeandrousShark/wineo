@@ -107,8 +107,8 @@ Anything else takes its color from a role.
 Buttons are compact rounded rectangles, 32 px high with 8 px corners and
 consistent horizontal padding. Play, Stop, and Log share an 82 px width.
 Play/Launch and Stop occupy the first panel action row. Log, Settings, Art,
-and Actions sit on a quieter row below. Use Play for the exact `game` tag and
-Launch otherwise. The target picker has a visible **Launch target:** label.
+and Actions sit on a quieter row below. Use Play for a game (the exact `game`
+tag, a store, a Heroic import, or an emulator) and Launch otherwise. The target picker has a visible **Launch target:** label.
 Primary actions use a filled accent; secondary actions use a neutral surface
 and border. Destructive actions use danger only where their consequence calls
 for it. Keep text labels visible. Every text action button in the app uses

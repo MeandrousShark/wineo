@@ -558,9 +558,10 @@ out. Closing takes effect immediately, including stopping log follows.
 Switching cards while open changes the details without replaying the entrance.
 
 - **Play** or **Launch** starts the environment's default target. The label
-  is Play for the exact `game` tag or an emulated game, and Launch otherwise,
-  including native applications and games. New environments from the built-in `gaming`
-  template receive the tag; existing environments can add it in Settings.
+  is Play for a game and Launch otherwise. A game is anything with the exact
+  `game` tag, from a store (Steam, GOG, Epic, Amazon), imported from Heroic,
+  or emulated. New environments from the built-in `gaming` template receive
+  the tag; anything else can add it in Settings.
   An environment with more than one target has a **Launch target:** dropdown.
 - **Stop** stops it, like `wineo stop`. If it's still running 3 seconds
   later, the button turns into **Force stop**, which kills it right away like
@@ -694,8 +695,8 @@ owns their prefix.
 The **Progress** row says where you are with a game: No progress, Playing,
 On hold, Plan to play, Beaten, Completed, or Abandoned. Pick one from its
 menu and it's saved right away, like the star. It's the value
-`wineo progress` sets. The row shows for anything tagged `game`, and for
-anything else that already has a value.
+`wineo progress` sets. The row shows for games, the same ones that say
+Play, and for anything else that already has a value.
 
 Under the details, **Add notes** opens a dialog to write notes for the
 environment, the ones `wineo notes` shows. Once there are notes, the panel

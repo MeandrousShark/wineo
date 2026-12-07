@@ -227,9 +227,10 @@ exactly, and can't repeat. They work on Wine and native environments and in
 templates, and needed no schema bump for the same reason as the launch
 options.
 
-The GUI uses **Play** for the exact `game` tag and **Launch** otherwise. This
-changes the label, not launch behavior. Future creations from the built-in
-`gaming` template receive the tag; existing environments are not retagged.
+The GUI uses **Play** for a game and **Launch** otherwise: the exact `game`
+tag, a store, a Heroic import, or an emulator makes a game. This changes the
+label, not launch behavior. Future creations from the built-in `gaming`
+template receive the tag; existing environments are not retagged.
 
 ```sh
 wineo set hades 'tags=["game", "co-op"]'
