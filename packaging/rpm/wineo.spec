@@ -14,7 +14,8 @@ Release:        1%{?dist}
 Summary:        Launcher for Wine and Proton programs, native games, Steam, and GOG
 # The crates compiled into the binaries, from `cargo deny list`, with each
 # "OR" resolved to a choice. 0BSD is the patched hexf-parse in third_party/,
-# and OFL-1.1 is the Noto Sans fonts embedded in wineo-gui.
+# and OFL-1.1 is the Noto Sans fonts embedded in wineo-gui. The patched
+# cosmic-text in third_party/ is MIT or Apache-2.0, already listed.
 License:        GPL-3.0-or-later AND 0BSD AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC AND MIT AND OFL-1.1 AND Unicode-3.0 AND Unlicense AND Zlib
 URL:            https://github.com/MeandrousShark/wineo
 Source0:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendored.tar.xz
