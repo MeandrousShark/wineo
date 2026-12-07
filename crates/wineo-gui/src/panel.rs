@@ -1254,18 +1254,22 @@ impl App {
         container(body)
             .width(PANEL_WIDTH)
             .height(Fill)
-            .style(move |_| {
-                container::Style::default()
-                    .background(palette.background)
-                    .border(border::rounded(0).width(1).color(palette.border))
-                    .shadow(iced::Shadow {
-                        color: Color::BLACK.scale_alpha(0.16),
-                        offset: iced::Vector::new(-6.0, 0.0),
-                        blur_radius: 16.0,
-                    })
-            })
+            .style(move |_| panel_style(palette))
             .into()
     }
+}
+
+/// The docked panel's frame, which the notes view shares while it stands in
+/// for the panel.
+pub(crate) fn panel_style(palette: Palette) -> container::Style {
+    container::Style::default()
+        .background(palette.background)
+        .border(border::rounded(0).width(1).color(palette.border))
+        .shadow(iced::Shadow {
+            color: Color::BLACK.scale_alpha(0.16),
+            offset: iced::Vector::new(-6.0, 0.0),
+            blur_radius: 16.0,
+        })
 }
 
 fn panel_action_button(

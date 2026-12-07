@@ -161,29 +161,33 @@ own that fits the longest choice and ends at the button's right edge
 
 ### Multi-line editors
 
-Text that runs over several lines is edited in a dialog over the page,
-never inline (plan 0076; the notes dialog in `notes_dialog.rs` is the
-model).
+Text that runs over several lines is edited in a view docked where the
+panel is, never inline (plan 0076; the notes view in `notes_dialog.rs` is
+the model). The view is the panel's width with its rail, the window's full
+height, in the panel's surface style with 16 px padding, and everything
+behind it dims and takes no input.
 
-- The dialog is titled with what's being edited, and has the editor, then
+- The view is titled with what's being edited, and has the editor, then
   Cancel and an accent Save. It opens with the editor focused.
-- The editor has a fixed height, so it follows the caret. It shows no
-  scrollbar; the wheel and the arrow keys scroll it. In a short window the
-  whole dialog scrolls.
+- The editor's height is whatever the view has left after its other rows,
+  measured with the wrapping each row is drawn with, at least 96 px. It's
+  fixed while the view is open, so it follows the caret. It shows no
+  scrollbar; the wheel and the arrow keys scroll it. When even 96 px
+  doesn't fit, the whole view scrolls.
 - Enter is a new line and Ctrl+Enter saves. Tab and Shift+Tab move between
   the editor and the buttons. The editor binds Esc, Ctrl+Enter, Tab, and
-  Shift+Tab only to swallow them; the dialog's own key arm acts on them,
-  and every button in the dialog leaves Ctrl+Enter to it, so no press is
+  Shift+Tab only to swallow them; the view's own key arm acts on them,
+  and every button in the view leaves Ctrl+Enter to it, so no press is
   handled twice.
 - Esc, Cancel, and a controller's Back ask "Discard changes to ...?" when
-  the text changed, in the dialog's button row, with **Keep editing** as
+  the text changed, in the view's button row, with **Keep editing** as
   the default and **Discard** beside it. The editor takes no edits while
   the question shows. Save with nothing changed just closes.
 - A limit never blocks typing or pasting. A muted count like
   `3,950 / 4,000` appears near the limit, turns to `warning` past it, and
   Save keeps its accent and dims until the text fits.
-- A failed save keeps the dialog and the text, with one line saying why:
-  `danger` for a failure, `warning` for one the dialog offers a way out
+- A failed save keeps the view and the text, with one line saying why:
+  `danger` for a failure, `warning` for one the view offers a way out
   of.
 - The draft lives in the app's state, so hiding the window keeps it.
   Quitting with changed text asks the discard question first, and nothing
