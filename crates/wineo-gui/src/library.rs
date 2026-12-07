@@ -120,7 +120,7 @@ pub(super) struct Card {
 impl Card {
     /// Whether this is a game. A store, a Heroic import, or an emulator
     /// makes it one without the `game` tag, which only Steam imports and the
-    /// game template add.
+    /// `gaming` template add.
     pub(super) fn is_game(&self) -> bool {
         self.tags.iter().any(|tag| tag == "game")
             || self.source.store.is_some()
