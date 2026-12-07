@@ -1028,3 +1028,22 @@ fn notes_complete_environments_and_for_clear_only_those_with_notes() {
     let names = complete(root.path(), "fish", &["wineo", "notes", "clear", "h"]);
     assert_eq!(names, ["halo", "hgone"]);
 }
+
+#[test]
+fn import_prefix_as_completes_its_two_answers() {
+    let root = tempfile::tempdir().unwrap();
+    let words = |args: &[&str]| -> Vec<String> {
+        complete(root.path(), "fish", args)
+            .into_iter()
+            .filter(|word| !word.starts_with('-'))
+            .collect()
+    };
+    assert_eq!(
+        words(&["wineo", "import", "prefix", "--as", ""]),
+        ["game", "software"]
+    );
+    assert_eq!(
+        words(&["wineo", "import", "prefix", "--as", "s"]),
+        ["software"]
+    );
+}

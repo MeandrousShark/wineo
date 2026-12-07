@@ -1503,3 +1503,73 @@ fn heroic_bulk_cancel_summary_uses_singular_for_one_game() {
     assert!(out.contains("1 game canceled."), "{out}");
     assert!(!f.config_dir().join("environments/alpha.toml").exists());
 }
+
+fn adopt_args<'a>(prefix: &'a Path, name: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec![
+        "import",
+        "prefix",
+        prefix.to_str().unwrap(),
+        "-n",
+        name,
+        "--runner",
+        "wine",
+        "--adopt",
+    ];
+    args.extend_from_slice(extra);
+    args
+}
+
+#[test]
+fn a_scripted_prefix_import_is_software_unless_told_otherwise() {
+    let f = Fixture::new();
+    let prefix = source(f.root.path());
+    let config = |name: &str| {
+        fs::read_to_string(f.config_dir().join(format!("environments/{name}.toml"))).unwrap()
+    };
+    assert_success(&f.run(&adopt_args(&prefix, "plain", &[])));
+    assert_success(&f.run(&adopt_args(&prefix, "soft", &["--as", "software"])));
+    assert_success(&f.run(&adopt_args(&prefix, "game", &["--as", "game"])));
+    let plain = config("plain");
+    // 1.11's config for the same request, byte for byte.
+    assert_eq!(
+        plain,
+        format!(
+            "schema_version = 1\nprefix = \"{}\"\nrunner = \"wine\"\narch = \"win64\"\n",
+            prefix.display()
+        )
+    );
+    assert_eq!(config("soft"), plain.replace("plain", "soft"));
+    assert_eq!(config("game"), format!("{plain}tags = [\"game\"]\n"));
+}
+
+#[test]
+fn an_unknown_as_value_is_refused_before_anything_is_written() {
+    let f = Fixture::new();
+    let prefix = source(f.root.path());
+    let output = f.run(&adopt_args(&prefix, "odd", &["--as", "tool"]));
+    assert_eq!(output.status.code(), Some(2));
+    let text = stderr(&output);
+    assert!(text.contains("invalid value 'tool'"), "{text}");
+    assert!(text.contains("game") && text.contains("software"), "{text}");
+    assert!(!f.config_dir().join("environments").exists());
+}
+
+#[test]
+fn a_prefix_dry_run_shows_the_answer_and_writes_nothing() {
+    let f = Fixture::new();
+    let prefix = source(f.root.path());
+    for (extra, shown) in [
+        (&[][..], "kind: Software"),
+        (&["--as", "software"][..], "kind: Software"),
+        (&["--as", "game"][..], "kind: Game"),
+    ] {
+        let mut args = adopt_args(&prefix, "preview", extra);
+        args.push("--dry-run");
+        let output = f.run(&args);
+        assert_success(&output);
+        let text = stdout(&output);
+        assert!(text.contains(shown), "{text}");
+        assert!(text.contains("Dry run, nothing was imported."), "{text}");
+        assert!(!f.config_dir().join("environments").exists());
+    }
+}
