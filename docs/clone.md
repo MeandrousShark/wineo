@@ -40,7 +40,9 @@ environment variables, target names, arguments, and default target. Absolute
 Unix target executable and working-directory paths inside the prefix are
 rebased to the clone. Windows paths and paths outside the prefix stay unchanged.
 The Heroic import ID, `gog_id`, and `epic_id` are removed (a clone shares the
-game's folder but doesn't own it). An Epic clone starts the game without
+game's folder but doesn't own it). Those IDs are what made the source count as
+a game, so a clone of one without the `game` tag gets it, and the review lists
+"game tag added". An Epic clone starts the game without
 Epic's login, so only a game that runs offline works from it, and the review
 says so. A running clone holds the game folder like the game does, so an
 update is refused until it exits, and the clone can't start while the game
