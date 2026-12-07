@@ -102,6 +102,88 @@ fn launch_button_label_uses_the_exact_game_tag() {
     assert_eq!(card(vec!["work"]).launch_button_label(), "Launch");
 }
 
+/// Cards with no `game` tag, each with the facts that decide its source.
+fn untagged_sources() -> [(&'static str, wineo_core::source::Facts<'static>, bool); 8] {
+    use wineo_core::source::Facts;
+    let facts = Facts::default;
+    [
+        (
+            "steam",
+            Facts {
+                steam: true,
+                ..facts()
+            },
+            true,
+        ),
+        (
+            "gog",
+            Facts {
+                gog_id: Some("1207658924"),
+                ..facts()
+            },
+            true,
+        ),
+        (
+            "epic",
+            Facts {
+                epic_id: Some("Sugar"),
+                ..facts()
+            },
+            true,
+        ),
+        (
+            "heroic sideload",
+            Facts {
+                heroic_id: Some("abc"),
+                ..facts()
+            },
+            true,
+        ),
+        (
+            "heroic amazon",
+            Facts {
+                heroic_id: Some("abc"),
+                store_hint: Some("amazon"),
+                ..facts()
+            },
+            true,
+        ),
+        (
+            "emulated",
+            Facts {
+                emulator: Some("dolphin"),
+                native: true,
+                ..facts()
+            },
+            true,
+        ),
+        ("plain windows", facts(), false),
+        (
+            "plain native",
+            Facts {
+                native: true,
+                ..facts()
+            },
+            false,
+        ),
+    ]
+}
+
+#[test]
+fn a_store_a_heroic_import_or_an_emulator_makes_a_game_without_the_tag() {
+    for (name, facts, game) in untagged_sources() {
+        let mut card = crate::tests::card("env", State::Inactive, 0);
+        card.source = Source::new(facts);
+        assert!(card.tags.is_empty(), "{name}");
+        assert_eq!(card.is_game(), game, "{name}");
+        assert_eq!(
+            card.launch_button_label(),
+            if game { "Play" } else { "Launch" },
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn cards_know_their_kind() {
     let root = tempfile::tempdir().unwrap();

@@ -261,7 +261,7 @@ pub(crate) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Messag
 /// Question 14: the row is for games, and for anything already given a
 /// value some other way.
 pub(crate) fn progress_row_shown(card: &Card) -> bool {
-    card.progress.is_some() || card.tags.iter().any(|tag| tag == "game")
+    card.progress.is_some() || card.is_game()
 }
 
 impl App {
