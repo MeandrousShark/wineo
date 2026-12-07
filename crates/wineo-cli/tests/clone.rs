@@ -225,3 +225,32 @@ fn clone_refuses_leftover_art_under_the_new_name() {
     assert_success(&removed);
     assert!(!stderr(&removed).contains("art"), "{}", stderr(&removed));
 }
+
+#[test]
+fn a_clone_of_a_store_game_says_it_added_the_game_tag() {
+    let f = Fixture::new();
+    source(&f);
+    let cloned = f.run(&["clone", "zomboid", "copy"]);
+    assert_success(&cloned);
+    assert!(
+        stdout(&cloned).contains("  change: game tag added\n"),
+        "{}",
+        stdout(&cloned)
+    );
+    assert!(f.created_config("copy").contains("tags = [\"game\"]"));
+    assert!(!f.created_config("zomboid").contains("tags"));
+}
+
+#[test]
+fn a_clone_that_needs_no_game_tag_does_not_mention_one() {
+    let f = Fixture::new();
+    source(&f);
+    let config = f
+        .created_config("zomboid")
+        .replace("heroic_id = 'source-id'\n", "");
+    fs::write(f.config_dir().join("environments/zomboid.toml"), config).unwrap();
+    let cloned = f.run(&["clone", "zomboid", "copy"]);
+    assert_success(&cloned);
+    assert!(!stdout(&cloned).contains("game tag"), "{}", stdout(&cloned));
+    assert!(!f.created_config("copy").contains("tags"));
+}

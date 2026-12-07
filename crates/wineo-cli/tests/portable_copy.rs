@@ -138,6 +138,39 @@ fn a_copy_carries_targets_and_snapshots_and_leaves_the_source_alone() {
 }
 
 #[test]
+fn a_copy_and_its_snapshots_keep_a_store_game_a_game() {
+    let Some((f, _)) = fixture() else { return };
+    let config = f.config_dir().join("environments/game.toml");
+    let text = read(&config);
+    fs::write(&config, format!("gog_id = '1207658924'\n{text}")).unwrap();
+    assert_success(&f.run(&["snapshot", "create", "game", "one"]));
+    let dir = f.root.path().join("usb");
+
+    let copied = copy(&f, "game", &dir);
+    assert_success(&copied);
+    assert!(
+        stdout(&copied).contains("  change: game tag added\n"),
+        "{}",
+        stdout(&copied)
+    );
+    let saved = read(dir.join("prefixes/.wineo-snapshots/game/one/config.toml"));
+    for config in [read(dir.join("config/environments/game.toml")), saved] {
+        assert!(!config.contains("gog_id"), "{config}");
+        assert_eq!(config.matches("tags = [\"game\"]").count(), 1, "{config}");
+    }
+}
+
+#[test]
+fn a_copy_of_other_software_does_not_mention_a_game_tag() {
+    let Some((f, _)) = fixture() else { return };
+    let dir = f.root.path().join("usb");
+    let copied = copy(&f, "game", &dir);
+    assert_success(&copied);
+    assert!(!stdout(&copied).contains("game tag"), "{}", stdout(&copied));
+    assert!(!read(dir.join("config/environments/game.toml")).contains("tags"));
+}
+
+#[test]
 fn later_copies_keep_the_folders_global_config_and_templates() {
     let Some((f, _)) = fixture() else { return };
     f.environment("other", "");
