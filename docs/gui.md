@@ -698,23 +698,26 @@ menu and it's saved right away, like the star. It's the value
 `wineo progress` sets. The row shows for games, the same ones that say
 Play, and for anything else that already has a value.
 
-Under the details, **Add notes** opens a dialog to write notes for the
-environment, the ones `wineo notes` shows. Once there are notes, the panel
+Under the details, **Add notes** turns the panel into the notes editor, a
+view as tall as the window over the panel, titled with the environment's
+name, to write the notes `wineo notes` shows. The rest of the Library dims
+until it closes. Once there are notes, the panel
 shows their first eight lines with **Edit** beside them, and longer notes
 end in `...`.
 
-In the dialog, Enter starts a new line and Ctrl+Enter saves. Esc and
+In the editor, Enter starts a new line and Ctrl+Enter saves. Esc and
 **Cancel** close it, asking "Discard changes to notes?" first if the text
 changed. Notes hold up to 4,000 characters. A count appears past 3,500,
 and past 4,000 it turns to the warning color and **Save** is off until the
-text fits. Long notes scroll with the mouse wheel or the arrow keys.
+text fits. The editor fills the view's height, so a taller window shows more
+lines; long notes scroll with the mouse wheel or the arrow keys.
 
-If a save can't finish, the dialog stays open with the text and one line
+If a save can't finish, the editor stays open with the text and one line
 saying why. When the notes were changed somewhere else in the meantime,
 like in a terminal, **Reload** takes the stored notes and **Save anyway**
 keeps yours.
 
-Closing the window to the tray, or a game starting, keeps the dialog and
+Closing the window to the tray, or a game starting, keeps the editor and
 its text. Quitting with unsaved changes asks the discard question first.
 A quit during a save waits for it; if the save takes more than a few
 seconds, the prompt says "Still saving notes. Force stop closes without
@@ -1599,7 +1602,7 @@ A key held down after it picks from or closes a Library menu does nothing
 more until you let go, so a held Enter can't start a game and a held Esc
 can't clear the marks.
 
-In the notes dialog:
+In the notes editor:
 
 | Key | Does |
 |---|---|
@@ -1608,7 +1611,7 @@ In the notes dialog:
 | Tab, Shift+Tab | Move between the editor and the buttons |
 | Esc | Cancel, asking first if the text changed; in that question, keep editing |
 
-Ctrl+Z does nothing while the notes dialog is open: the editor has no undo,
+Ctrl+Z does nothing while the notes editor is open: the editor has no undo,
 and it doesn't restore a removed game either.
 
 In the choice lists on **Add**, New's choice page and program list, the
