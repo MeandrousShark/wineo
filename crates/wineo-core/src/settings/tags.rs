@@ -87,14 +87,7 @@ fn change_tags_with_target(
     })?;
     let renamed = deprecated::rename_document(file_kind(file), &path, &mut doc)?;
     match change {
-        TagChange::Add(tag) => match doc.get_mut("tags").and_then(|item| item.as_array_mut()) {
-            Some(tags) => push_tag(tags, tag),
-            None => {
-                let mut tags = Array::new();
-                tags.push(tag);
-                doc["tags"] = toml_edit::value(tags);
-            }
-        },
+        TagChange::Add(tag) => add_tag(&mut doc, tag),
         TagChange::Remove(tag) => {
             if let Some(tags) = doc.get_mut("tags").and_then(|item| item.as_array_mut()) {
                 remove_tag(tags, tag);
@@ -107,6 +100,19 @@ fn change_tags_with_target(
     EnvironmentConfig::parse(&path, &updated)?;
     write(&path, guard.config_target(), &updated)?;
     Ok(Tagged::Changed)
+}
+
+/// Adds `tag` to the document's `tags`, which it creates if missing. The
+/// caller has checked the tag isn't there already.
+pub(crate) fn add_tag(doc: &mut DocumentMut, tag: &str) {
+    match doc.get_mut("tags").and_then(|item| item.as_array_mut()) {
+        Some(tags) => push_tag(tags, tag),
+        None => {
+            let mut tags = Array::new();
+            tags.push(tag);
+            doc["tags"] = toml_edit::value(tags);
+        }
+    }
 }
 
 // The rule for comments in a tags array: removing a tag drops only its own

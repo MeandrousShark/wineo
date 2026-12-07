@@ -833,3 +833,92 @@ fn portable_copies_over_a_stale_entry_without_notes_say_nothing() {
         assert!(!f.to.restore_notes_dir().exists());
     }
 }
+
+/// Copies the fixture's environment with `head` added to the config's root
+/// keys. Returns the review's changed settings and the copy's config text.
+fn copy_with(native: bool, head: &str) -> (Vec<String>, String) {
+    let f = Fixture::new(native);
+    let config = f.from.environment_config("game");
+    let text = fs::read_to_string(&config).unwrap();
+    let original = format!("{head}# source comment\n{text}");
+    fs::write(&config, &original).unwrap();
+    let changed = if native {
+        let review = inspect_native(&f.from, &f.to, "game").unwrap();
+        execute_native_with(&f.from, &f.to, &review, &Token::new(), |_| {}).unwrap();
+        review.changed_settings
+    } else {
+        let review = inspect(&f.from, &f.to, &f.global, "game").unwrap();
+        execute_reviewed_with(&f.from, &f.to, &f.global, &review, &Token::new(), |_| {}).unwrap();
+        review.changed_settings
+    };
+    assert_eq!(fs::read_to_string(&config).unwrap(), original);
+    let copied = fs::read_to_string(f.to.environment_config("game")).unwrap();
+    assert!(copied.contains("# source comment"), "{copied}");
+    (changed, copied)
+}
+
+fn game_tags(text: &str) -> usize {
+    EnvironmentConfig::parse(Path::new("<test>"), text)
+        .unwrap()
+        .tags
+        .iter()
+        .filter(|tag| *tag == "game")
+        .count()
+}
+
+fn game_tag_lines(changed: &[String]) -> usize {
+    changed
+        .iter()
+        .filter(|line| *line == clone::GAME_TAG_ADDED)
+        .count()
+}
+
+#[test]
+fn a_portable_copy_of_an_untagged_store_game_gets_one_game_tag() {
+    // The copy keeps a Heroic id, which already makes it a game, so only the
+    // GOG and Epic ones need the tag.
+    for (native, head, tagged) in [
+        (false, "gog_id = '1207658924'\n", true),
+        (false, "epic_id = 'abc'\n", true),
+        (false, "heroic_id = 'side'\n", false),
+        (true, "gog_id = '1207658924'\n", true),
+        (true, "heroic_id = 'side'\n", false),
+    ] {
+        let (changed, text) = copy_with(native, head);
+        assert_eq!(game_tags(&text), usize::from(tagged), "{head}: {text}");
+        assert_eq!(game_tag_lines(&changed), usize::from(tagged), "{changed:?}");
+    }
+}
+
+#[test]
+fn a_portable_copy_that_has_the_tag_or_is_not_a_game_gets_none() {
+    for native in [false, true] {
+        let (changed, text) = copy_with(native, "gog_id = '1'\ntags = ['game'] # mine\n");
+        assert_eq!(game_tags(&text), 1, "{text}");
+        assert!(text.contains("tags = ['game'] # mine\n"), "{text}");
+        assert_eq!(game_tag_lines(&changed), 0, "{changed:?}");
+
+        let (changed, text) = copy_with(native, "");
+        assert_eq!(game_tags(&text), 0, "{text}");
+        assert_eq!(game_tag_lines(&changed), 0, "{changed:?}");
+    }
+}
+
+#[test]
+fn a_portable_copy_of_an_emulated_game_gets_no_tag() {
+    let f = Fixture::new(true);
+    let config = f.from.environment_config("game");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        format!(
+            "gog_id = '1'\n{text}[emulation]\nemulator = 'dolphin'\nrom = '~/roms/prime.rvz'\n"
+        ),
+    )
+    .unwrap();
+    let review = inspect_native(&f.from, &f.to, "game").unwrap();
+    execute_native_with(&f.from, &f.to, &review, &Token::new(), |_| {}).unwrap();
+    let copied = fs::read_to_string(f.to.environment_config("game")).unwrap();
+    assert_eq!(game_tags(&copied), 0, "{copied}");
+    assert_eq!(game_tag_lines(&review.changed_settings), 0);
+}

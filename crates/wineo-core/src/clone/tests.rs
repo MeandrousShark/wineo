@@ -208,7 +208,7 @@ fn cloning_a_legacy_config_versions_only_the_copy() {
     let text = fs::read_to_string(paths.environment_config("copy")).unwrap();
     assert!(text.starts_with("# source comment\n"), "{text}");
     assert!(
-        text.contains("store = 'steam'\nschema_version = 1\n\n[env]"),
+        text.contains("store = 'steam'\nschema_version = 1\ntags = [\"game\"]\n\n[env]"),
         "{text}"
     );
     assert_eq!(fs::read_to_string(&source_config).unwrap(), original);
@@ -540,4 +540,147 @@ fn a_clone_starts_with_no_progress_and_no_notes() {
     let source = &library.environments["source"];
     assert_eq!(source.progress, entry.progress);
     assert_eq!(source.notes, entry.notes);
+}
+
+/// Clones a Wine environment whose config starts with `head`, which holds
+/// the root keys under test. Returns the review's changed settings and the
+/// copy's config text.
+fn clone_with(head: &str) -> (Vec<String>, String) {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let source = root.path().join("source");
+    prefix(&source, false);
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    let original = format!(
+        "{head}# source comment\nprefix = '{}'\nrunner = 'wine'\narch = 'win64'\n\n[targets.game]\nexe = '/bin/true' # exe comment\n",
+        source.display()
+    );
+    fs::write(paths.environment_config("source"), &original).unwrap();
+    let global = GlobalConfig::default();
+    let review = inspect(&paths, &global, "source", "copy", None).unwrap();
+    execute_reviewed(&paths, &global, &review, &Token::new(), |_| {}).unwrap();
+    assert_eq!(
+        fs::read_to_string(paths.environment_config("source")).unwrap(),
+        original
+    );
+    let text = fs::read_to_string(paths.environment_config("copy")).unwrap();
+    assert!(text.contains("# source comment"), "{text}");
+    assert!(text.contains("# exe comment"), "{text}");
+    (review.changed_settings, text)
+}
+
+/// The copy's tags, read the way wineo reads them.
+fn tags_of(text: &str) -> Vec<String> {
+    EnvironmentConfig::parse(Path::new("<test>"), text)
+        .unwrap()
+        .tags
+}
+
+fn game_tag_lines(changed: &[String]) -> usize {
+    changed
+        .iter()
+        .filter(|line| *line == GAME_TAG_ADDED)
+        .count()
+}
+
+#[test]
+fn a_clone_of_an_untagged_store_game_gets_one_game_tag() {
+    for head in [
+        "gog_id = '1207658924'\n",
+        "epic_id = 'abc'\n",
+        // A Heroic sideload has no store at all.
+        "heroic_id = 'side'\n",
+        "heroic_id = 'side'\nstore = 'gog'\n",
+        "gog_id = '1'\nheroic_id = '1'\n",
+    ] {
+        let (changed, text) = clone_with(head);
+        assert_eq!(tags_of(&text), ["game"], "{head}: {text}");
+        assert_eq!(text.matches("game\"").count(), 1, "{head}: {text}");
+        assert_eq!(game_tag_lines(&changed), 1, "{head}: {changed:?}");
+    }
+}
+
+#[test]
+fn a_clone_that_has_the_game_tag_keeps_exactly_one() {
+    for head in [
+        "gog_id = '1'\ntags = ['game'] # mine\n",
+        "heroic_id = 'side'\ntags = [\n  'a', # first\n  'game',\n]\n",
+        // Tagged, but never a store game.
+        "tags = ['game']\n",
+    ] {
+        let (changed, text) = clone_with(head);
+        let expected = head
+            .split_once("tags =")
+            .map(|(_, tags)| format!("tags ={tags}"));
+        assert!(text.contains(&expected.unwrap()), "{head}: {text}");
+        assert_eq!(
+            tags_of(&text).iter().filter(|tag| *tag == "game").count(),
+            1,
+            "{head}: {text}"
+        );
+        assert_eq!(game_tag_lines(&changed), 0, "{head}: {changed:?}");
+    }
+}
+
+#[test]
+fn the_game_tag_joins_the_tags_a_clone_already_has() {
+    let (changed, text) = clone_with("epic_id = 'abc'\ntags = [\n  'a', # first\n  'b',\n]\n");
+    assert_eq!(tags_of(&text), ["a", "b", "game"], "{text}");
+    assert!(text.contains("'a', # first"), "{text}");
+    assert_eq!(game_tag_lines(&changed), 1, "{changed:?}");
+}
+
+#[test]
+fn a_clone_of_a_plain_windows_environment_gets_no_game_tag() {
+    for head in ["", "tags = ['work']\n", "store = 'gog'\n"] {
+        let (changed, text) = clone_with(head);
+        assert!(!tags_of(&text).contains(&"game".to_owned()), "{text}");
+        assert_eq!(game_tag_lines(&changed), 0, "{changed:?}");
+    }
+}
+
+/// Clones a native environment whose config starts with `head`.
+fn clone_native_with(head: &str) -> (Vec<String>, String) {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    let original = format!(
+        "kind = 'native'\n{head}# source comment\n\n[targets.game]\nexe = '/bin/true' # exe comment\ndesktop = true\n"
+    );
+    fs::write(paths.environment_config("source"), &original).unwrap();
+    let review = inspect_native(&paths, "source", "copy").unwrap();
+    execute_native(&paths, &review, |_| {}).unwrap();
+    let text = fs::read_to_string(paths.environment_config("copy")).unwrap();
+    assert!(text.contains("# source comment"), "{text}");
+    assert!(text.contains("# exe comment"), "{text}");
+    (review.changed_settings, text)
+}
+
+#[test]
+fn a_native_clone_of_an_untagged_game_gets_one_game_tag() {
+    for head in ["gog_id = '1207658924'\n", "heroic_id = 'side'\n"] {
+        let (changed, text) = clone_native_with(head);
+        assert_eq!(tags_of(&text), ["game"], "{head}: {text}");
+        assert_eq!(game_tag_lines(&changed), 1, "{head}: {changed:?}");
+    }
+}
+
+#[test]
+fn a_native_clone_that_still_counts_or_has_the_tag_is_left_alone() {
+    let emulation = "[emulation]\nemulator = 'dolphin'\nrom = '~/roms/prime.rvz'\n";
+    for head in [
+        // The copy keeps its emulation, so it still counts.
+        &format!("gog_id = '1'\n{emulation}"),
+        "gog_id = '1'\ntags = ['game']\n",
+        // Not a game.
+        "",
+    ] {
+        let (changed, text) = clone_native_with(head);
+        assert_eq!(
+            tags_of(&text).iter().filter(|tag| *tag == "game").count(),
+            usize::from(head.contains("tags")),
+            "{head}: {text}"
+        );
+        assert_eq!(game_tag_lines(&changed), 0, "{head}: {changed:?}");
+    }
 }
