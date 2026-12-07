@@ -1446,13 +1446,234 @@ fn the_editor_keeps_its_height_so_it_scrolls_to_the_caret() {
         let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
         bounds(&mut laid, EDITOR_ID).height
     };
-    assert_eq!(height(&app), EDITOR_HEIGHT);
+    let fixed = height(&app);
+    assert_eq!(fixed, app.notes_editor_height(draft(&app)));
     let long = (1..=60)
         .map(|line| format!("Line {line}"))
         .collect::<Vec<_>>()
         .join("\n");
     type_text(&mut app, &long);
-    assert_eq!(height(&app), EDITOR_HEIGHT, "it doesn't grow past the view");
+    assert_eq!(height(&app), fixed, "it doesn't grow past the view");
+}
+
+/// The notes view's scrolling area, which fills the view, and its content.
+fn view_frame(
+    laid: &mut crate::layout_probe::Laid<'_, Message>,
+) -> (iced::Rectangle, iced::Rectangle) {
+    struct Frame(Arc<std::sync::Mutex<Option<(iced::Rectangle, iced::Rectangle)>>>);
+    impl iced::advanced::widget::Operation for Frame {
+        fn traverse(
+            &mut self,
+            operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+        ) {
+            operate(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            id: Option<&iced::widget::Id>,
+            bounds: iced::Rectangle,
+            content: iced::Rectangle,
+            _translation: iced::Vector,
+            _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+        ) {
+            if id == Some(&iced::widget::Id::new(SCROLL_ID)) {
+                *self.0.lock().unwrap() = Some((bounds, content));
+            }
+        }
+    }
+    let found = Arc::new(std::sync::Mutex::new(None));
+    laid.run(Box::new(Frame(found.clone())));
+    found.lock().unwrap().expect("the notes view")
+}
+
+fn docked(window: iced::Size) -> iced::Rectangle {
+    let width = crate::grid_motion::PANEL_WIDTH + crate::grid_motion::RAIL_WIDTH;
+    iced::Rectangle::new(
+        iced::Point::new(window.width - width, 0.0),
+        iced::Size::new(width, window.height),
+    )
+}
+
+/// The view is docked and fits the window exactly, with the control
+/// `last` at the bottom.
+fn assert_docked_and_filled(app: &App, last: &'static str, case: &str) {
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    let (view, content) = view_frame(&mut laid);
+    assert_eq!(view, docked(app.window_size), "{case}");
+    assert!(
+        content.height <= view.height + 0.01,
+        "{case}: {content:?} in {view:?}"
+    );
+    let last = bounds(&mut laid, last);
+    let bottom = view.height - (last.y + last.height);
+    assert!(
+        (16.0..17.0).contains(&bottom),
+        "{case}: {bottom} below {last:?}"
+    );
+    let editor = bounds(&mut laid, EDITOR_ID);
+    assert!(
+        crate::layout_probe::within(editor, view),
+        "{case}: {editor:?} in {view:?}"
+    );
+}
+
+#[test]
+fn the_view_docks_over_the_panel_at_the_windows_full_height() {
+    let (_root, mut app) = with_notes("bravo", Some("one"));
+    // The panel's button sits where the view will be.
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    let button = bounds(&mut laid, PANEL_BUTTON_ID);
+    drop(laid);
+    assert!(crate::layout_probe::within(button, docked(app.window_size)));
+    let _ = app.update(Message::Notes(Event::Open("bravo".into())));
+    for size in [(1200.0, 800.0), (1100.0, 800.0), (500.0, 800.0)] {
+        app.window_size = iced::Size::new(size.0, size.1);
+        assert_docked_and_filled(&app, SAVE_ID, &format!("{size:?}"));
+    }
+    // Every row the view can add still fits.
+    type_text(&mut app, &"x".repeat(3600));
+    assert_docked_and_filled(&app, SAVE_ID, "the count");
+    fs::write(
+        app.paths.library_file(),
+        format!("[environments.bravo]\nadded = {ADDED}\nnotes = \"theirs\"\n"),
+    )
+    .unwrap();
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert!(matches!(draft(&app).problem, Some(Problem::Changed(_))));
+    assert_docked_and_filled(&app, SAVE_ID, "changed elsewhere");
+    let _ = app.update(Message::Notes(Event::Cancel));
+    assert!(draft(&app).asking);
+    assert_docked_and_filled(&app, DISCARD_ID, "the discard question");
+}
+
+#[test]
+fn the_editor_takes_the_height_left_but_never_less_than_its_minimum() {
+    let (_root, mut app) = editing("bravo", Some("one"));
+    // At the smallest window the title and buttons alone leave it room.
+    app.window_size = iced::Size::new(500.0, 300.0);
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    let editor = bounds(&mut laid, EDITOR_ID);
+    assert!(editor.height > 180.0, "{editor:?}");
+    assert_eq!(editor.height, app.notes_editor_height(draft(&app)));
+    let (view, content) = view_frame(&mut laid);
+    assert_eq!(view, docked(app.window_size));
+    assert!(content.height <= view.height + 0.01, "{content:?}");
+    drop(laid);
+    // The count, a save problem, and Reload take the rest, so the editor
+    // stops at its minimum and the view scrolls.
+    type_text(&mut app, &"x".repeat(3600));
+    fs::write(
+        app.paths.library_file(),
+        format!("[environments.bravo]\nadded = {ADDED}\nnotes = \"theirs\"\n"),
+    )
+    .unwrap();
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    assert_eq!(bounds(&mut laid, EDITOR_ID).height, EDITOR_MIN_HEIGHT);
+    let (view, content) = view_frame(&mut laid);
+    assert!(content.height > view.height, "the rest scrolls");
+    drop(laid);
+    // A tall window gives it all but the rows around it.
+    app.window_size = iced::Size::new(1100.0, 1400.0);
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    let editor = bounds(&mut laid, EDITOR_ID);
+    assert!(editor.height > 1400.0 - 220.0, "{editor:?}");
+    assert_eq!(editor.height, app.notes_editor_height(draft(&app)));
+    let (view, content) = view_frame(&mut laid);
+    assert!(content.height <= view.height + 0.01, "{content:?}");
+}
+
+#[test]
+fn a_game_removed_mid_edit_leaves_the_view_drawn() {
+    let (_root, mut app) = editing("bravo", Some("old"));
+    type_text(&mut app, " notes");
+    let without: Vec<Card> = app
+        .cards
+        .iter()
+        .filter(|card| card.name != "bravo")
+        .cloned()
+        .collect();
+    let _ = app.update(Message::Loaded(Ok(without)));
+    assert!(!app.panel_open);
+    fs::write(app.paths.library_file(), "").unwrap();
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert_eq!(draft(&app).problem, Some(Problem::Gone));
+    let shown = texts(&app);
+    assert!(shown.contains(&"Bravo".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"Not saved: it's no longer in the library.".to_owned()));
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    assert_eq!(view_frame(&mut laid).0, docked(app.window_size));
+}
+
+#[test]
+fn a_game_broken_mid_edit_leaves_the_view_drawn() {
+    let (_root, mut app) = editing("bravo", Some("old"));
+    type_text(&mut app, " notes");
+    let mut cards = app.cards.clone();
+    let bravo = cards.iter_mut().find(|card| card.name == "bravo").unwrap();
+    bravo.error = Some("Couldn't read its config.".into());
+    let _ = app.update(Message::Loaded(Ok(cards)));
+    assert!(app.panel_open);
+    let shown = texts(&app);
+    assert!(shown.contains(&"Couldn't read its config.".to_owned()));
+    assert!(shown.contains(&"Save".to_owned()), "{shown:?}");
+    assert_eq!(text_of(&app), "old notes");
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    assert_eq!(view_frame(&mut laid).0, docked(app.window_size));
+    drop(laid);
+    fs::write(app.paths.library_file(), "").unwrap();
+    let task = app.update(Message::Notes(Event::Save));
+    finish(&mut app, task);
+    assert_eq!(text_of(&app), "old notes");
+    assert!(texts(&app).contains(&"Not saved: it's no longer in the library.".to_owned()));
+}
+
+/// Everything a left click at each point of `area`, every 10 px, publishes,
+/// but the press position the window always tracks for menus.
+fn clicks_in(app: &App, area: iced::Rectangle) -> Vec<Message> {
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    let left = iced::mouse::Button::Left;
+    let mut messages = Vec::new();
+    let mut y = area.y + 5.0;
+    while y < area.y + area.height {
+        let mut x = area.x + 5.0;
+        while x < area.x + area.width {
+            let cursor = iced::mouse::Cursor::Available(iced::Point::new(x, y));
+            for event in [
+                iced::mouse::Event::ButtonPressed(left),
+                iced::mouse::Event::ButtonReleased(left),
+            ] {
+                messages.extend(laid.event_at(&iced::Event::Mouse(event), cursor));
+            }
+            x += 10.0;
+        }
+        y += 10.0;
+    }
+    messages.retain(|message| !matches!(message, Message::MenuAnchor(_)));
+    messages
+}
+
+#[test]
+fn nothing_behind_the_view_can_be_reached() {
+    let (_root, mut app) = with_notes("bravo", Some("one"));
+    let area = docked(app.window_size);
+    // Without the view the panel and the top bar answer there.
+    assert!(
+        clicks_in(&app, area)
+            .iter()
+            .any(|message| !matches!(message, Message::Notes(_)))
+    );
+    let _ = app.update(Message::Notes(Event::Open("bravo".into())));
+    let leaked: Vec<String> = clicks_in(&app, area)
+        .iter()
+        .filter(|message| !matches!(message, Message::Notes(_)))
+        .map(|message| format!("{message:?}"))
+        .collect();
+    assert!(leaked.is_empty(), "{leaked:?}");
 }
 
 #[test]
@@ -1467,11 +1688,13 @@ fn every_control_stays_reachable_in_a_short_window() {
     let task = app.update(Message::Notes(Event::Save));
     finish(&mut app, task);
     type_text(&mut app, &"x".repeat(3600));
-    app.window_size = iced::Size::new(600.0, 300.0);
-    // The dialog scrolls as a whole, so nothing is cut off.
+    // Shorter than a window can be, so Save starts out of view even with
+    // the editor at its minimum.
+    app.window_size = iced::Size::new(500.0, 240.0);
+    // The view scrolls as a whole, so nothing is cut off.
     let mut dialog = app.notes_view().unwrap();
     let probe = crate::layout_probe::probe(&mut dialog, app.window_size);
-    assert!(probe.node.size().height <= 300.0, "{:?}", probe.node.size());
+    assert!(probe.node.size().height <= 240.0, "{:?}", probe.node.size());
     assert!(
         probe
             .scrollables
@@ -1507,23 +1730,23 @@ fn every_control_stays_reachable_in_a_short_window() {
 }
 
 #[test]
-fn the_discard_question_stacks_rather_than_squeezes_in_a_narrow_dialog() {
+fn the_discard_question_sits_in_the_button_row_unsqueezed() {
     let (_root, mut app) = editing("bravo", None);
     type_text(&mut app, "x");
     let _ = app.update(Message::Notes(Event::Cancel));
-    app.window_size = iced::Size::new(440.0, 800.0);
+    app.window_size = iced::Size::new(500.0, 800.0);
     let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
     let keep = bounds(&mut laid, KEEP_ID);
     let discard = bounds(&mut laid, DISCARD_ID);
     let editor = bounds(&mut laid, EDITOR_ID);
-    // The buttons sit under the question, at their own widths, inside the
-    // dialog.
+    // The buttons sit under the editor, at their own widths, inside the
+    // view.
     assert!(
         keep.width > 80.0 && discard.width > 60.0,
         "{keep:?} {discard:?}"
     );
     assert!(discard.x + discard.width <= editor.x + editor.width + 0.5);
-    assert!(keep.y > editor.y + editor.height + 30.0, "{keep:?}");
+    assert!(keep.y > editor.y + editor.height, "{keep:?}");
 }
 
 #[test]

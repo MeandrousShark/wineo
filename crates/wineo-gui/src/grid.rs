@@ -827,9 +827,11 @@ impl App {
                 .on_scroll(|_| Message::OverlayInput),
             ));
         }
+        // Docked where the panel is, over everything up to the window's top,
+        // with the rest dimmed as under a dialog.
         if let Some(notes) = self.notes_view() {
             page = page.push(iced::widget::opaque(
-                mouse_area(container(notes).center(Fill).style(|_| {
+                mouse_area(container(notes).align_right(Fill).height(Fill).style(|_| {
                     container::Style::default().background(Color::BLACK.scale_alpha(0.55))
                 }))
                 .on_scroll(|_| Message::OverlayInput),

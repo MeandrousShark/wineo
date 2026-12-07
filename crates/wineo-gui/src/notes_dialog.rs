@@ -1,6 +1,6 @@
-//! The panel's Notes block and the dialog that edits notes over the Library
-//! (plan 0076). The draft lives here, not in the window, so hiding the
-//! window or a rescan never touches it.
+//! The panel's Notes block and the notes view that takes the panel's place
+//! to edit them (plan 0076). The draft lives here, not in the window, so
+//! hiding the window or a rescan never touches it.
 
 use std::sync::Arc;
 
@@ -27,7 +27,7 @@ pub(crate) const RELOAD_ID: &str = "notes-reload";
 pub(crate) const SAVE_ANYWAY_ID: &str = "notes-save-anyway";
 pub(crate) const QUIT_KEEP_ID: &str = "notes-quit-keep";
 pub(crate) const QUIT_DISCARD_ID: &str = "notes-quit-discard";
-/// The dialog scrolls as a whole when the window is too short for it.
+/// The view scrolls as a whole when the window is too short for it.
 const SCROLL_ID: &str = "notes-scroll";
 
 pub(crate) const DISCARD_QUESTION: &str = "Discard changes to notes?";
@@ -37,8 +37,14 @@ const COUNT_FROM: usize = 3500;
 const PANEL_NOTES_LINES: usize = 8;
 /// Eight lines of 14 px text at the default line height.
 const PANEL_NOTES_HEIGHT: f32 = PANEL_NOTES_LINES as f32 * 14.0 * 1.3;
-const EDITOR_HEIGHT: f32 = 240.0;
 const EDITOR_MIN_HEIGHT: f32 = 96.0;
+/// The notes view covers the panel and its rail.
+const VIEW_WIDTH: f32 = crate::grid_motion::DOCK_WIDTH;
+const VIEW_PADDING: f32 = 16.0;
+const VIEW_SPACING: f32 = 12.0;
+const BUTTON_SPACING: f32 = 12.0;
+const TITLE_SIZE: f32 = 16.0;
+const LINE_SIZE: f32 = 13.0;
 
 /// The notes being edited.
 #[derive(Debug)]
@@ -464,14 +470,16 @@ impl App {
         .into()
     }
 
-    /// The dialog over the Library.
+    /// The notes view, docked to the window's right edge over the panel at
+    /// the window's full height. It draws from the draft alone, so it stays
+    /// when the game disappears or breaks mid-edit.
     pub(crate) fn notes_view(&self) -> Option<Element<'_, Message>> {
         let draft = self.notes.as_ref()?;
         let palette = self.palette;
         let saving = draft.saving.is_some();
         let length = draft.length();
         let fits = length <= NOTES_MAX_CHARS;
-        let height = (self.window_size.height - 280.0).clamp(EDITOR_MIN_HEIGHT, EDITOR_HEIGHT);
+        let height = self.notes_editor_height(draft);
         // A fixed height, so the editor scrolls itself to keep the caret in
         // view while typing and moving.
         let mut editor = iced::widget::text_editor(&draft.content)
@@ -483,7 +491,7 @@ impl App {
             .height(height)
             .style(move |_, status| editor_style(palette, status));
         // Read-only while saving, so nothing typed after the save started
-        // is lost when the dialog closes, and under a question.
+        // is lost when the view closes, and under a question.
         if !saving && !draft.asking && !self.close_prompt {
             editor = editor.on_action(|action| Message::Notes(Event::Edit(action)));
         }
@@ -495,28 +503,19 @@ impl App {
                     thousands(length),
                     thousands(NOTES_MAX_CHARS)
                 ))
-                .size(13)
+                .size(LINE_SIZE)
                 .color(if fits { palette.muted } else { palette.warning }),
             );
         }
         if let Some(problem) = &draft.problem {
-            let (line, color) = match problem {
-                Problem::Gone => (
-                    "Not saved: it's no longer in the library.".to_owned(),
-                    palette.danger,
-                ),
+            let color = match problem {
+                Problem::Gone | Problem::Failed(_) => palette.danger,
                 // Reload and Save anyway recover from it.
-                Problem::Changed(_) => (
-                    "The notes were changed elsewhere.".to_owned(),
-                    palette.warning,
-                ),
-                Problem::Failed(error) => {
-                    (format!("Couldn't save the notes: {error}"), palette.danger)
-                }
+                Problem::Changed(_) => palette.warning,
             };
             content = content.push(
-                text(line)
-                    .size(13)
+                text(problem_line(problem))
+                    .size(LINE_SIZE)
                     .color(color)
                     .wrapping(text::Wrapping::WordOrGlyph),
             );
@@ -561,8 +560,8 @@ impl App {
                         Message::Notes(Event::Discard)
                     ),
                 ]
-                .spacing(12),
-                12.0,
+                .spacing(BUTTON_SPACING),
+                BUTTON_SPACING,
                 crate::ends::MIN_LEFT,
             )
         } else {
@@ -606,17 +605,49 @@ impl App {
             )
         };
         content = content.push(controls);
+        // Styled as the panel it stands in for, not as a dialog card.
         Some(
             container(
-                scrollable(container(content.spacing(16)).padding(24))
+                scrollable(container(content.spacing(VIEW_SPACING)).padding(VIEW_PADDING))
                     .id(iced::widget::Id::new(SCROLL_ID))
-                    .wineo_style(palette),
+                    .wineo_style(palette)
+                    .height(Fill),
             )
-            .width((self.window_size.width - 40.0).clamp(280.0, 600.0))
-            .max_height((self.window_size.height - 32.0).max(0.0))
-            .style(move |_| ui::section_style(palette))
+            .width(VIEW_WIDTH)
+            .height(Fill)
+            .style(move |_| crate::panel::panel_style(palette))
             .into(),
         )
+    }
+
+    /// The window's height less everything else in the view, so the view
+    /// fits without scrolling unless the editor would drop below its
+    /// minimum. Fixed each frame, so the editor scrolls itself to keep the
+    /// caret in view, which an editor growing with its text wouldn't.
+    pub(crate) fn notes_editor_height(&self, draft: &Draft) -> f32 {
+        let inner = VIEW_WIDTH - 2.0 * VIEW_PADDING;
+        let line = |content: &str, size: f32, font: iced::Font| {
+            crate::tile_title::wrapped_size(content, inner, size, font).height
+        };
+        let mut rows = vec![line(&draft.title, TITLE_SIZE, crate::fonts::semibold())];
+        if draft.length() > COUNT_FROM {
+            rows.push(line("0", LINE_SIZE, iced::Font::DEFAULT));
+        }
+        if let Some(problem) = &draft.problem {
+            rows.push(line(&problem_line(problem), LINE_SIZE, iced::Font::DEFAULT));
+            if matches!(problem, Problem::Changed(_)) && !draft.asking {
+                rows.push(ui::BUTTON_HEIGHT);
+            }
+        }
+        rows.push(if draft.asking {
+            question_height(inner)
+        } else {
+            ui::BUTTON_HEIGHT
+        });
+        let others = rows.iter().sum::<f32>() + VIEW_SPACING * rows.len() as f32;
+        (self.window_size.height - 2.0 * VIEW_PADDING - others)
+            .floor()
+            .max(EDITOR_MIN_HEIGHT)
     }
 
     /// The close prompt's second wording, for typed notes.
@@ -645,6 +676,35 @@ impl App {
         .spacing(16)
         .into()
     }
+}
+
+fn problem_line(problem: &Problem) -> String {
+    match problem {
+        Problem::Gone => "Not saved: it's no longer in the library.".to_owned(),
+        Problem::Changed(_) => "The notes were changed elsewhere.".to_owned(),
+        Problem::Failed(error) => format!("Couldn't save the notes: {error}"),
+    }
+}
+
+/// The discard question's row as `ends` lays it out in `inner`: beside its
+/// buttons when they fit, or wrapped beside them, or above them.
+fn question_height(inner: f32) -> f32 {
+    let measure = |content: &str, width: f32| {
+        crate::tile_title::wrapped_size(content, width, 14.0, iced::Font::DEFAULT)
+    };
+    let button = |label: &str| measure(label, f32::INFINITY).width + ui::SECONDARY_PADDING_X * 2.0;
+    let buttons = button("Keep editing") + BUTTON_SPACING + button("Discard");
+    let question = measure(DISCARD_QUESTION, f32::INFINITY);
+    if question.width + BUTTON_SPACING + buttons <= inner + 0.01 {
+        return question.height.max(ui::BUTTON_HEIGHT);
+    }
+    let remainder = inner - BUTTON_SPACING - buttons;
+    if remainder >= crate::ends::MIN_LEFT {
+        return measure(DISCARD_QUESTION, remainder)
+            .height
+            .max(ui::BUTTON_HEIGHT);
+    }
+    measure(DISCARD_QUESTION, inner).height + BUTTON_SPACING + ui::BUTTON_HEIGHT
 }
 
 fn panel_button(
