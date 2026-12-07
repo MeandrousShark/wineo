@@ -12,7 +12,7 @@ use wineo_core::paths::Paths;
 use wineo_core::refresh::RefreshSnapshot;
 use wineo_core::report::{self, OverviewFilter};
 use wineo_core::runtime::State;
-use wineo_core::source::{Facts, Platform, Source};
+use wineo_core::source::{Facts, Integration, Platform, Source};
 use wineo_core::trash::PendingScan;
 use wineo_core::{stats, steam, time};
 
@@ -118,16 +118,19 @@ pub(super) struct Card {
 }
 
 impl Card {
-    /// "Play" for a game: one tagged `game`, or an emulated one, which gets
-    /// no tag for it.
-    pub(super) fn launch_button_label(&self) -> &'static str {
-        if self.tags.iter().any(|tag| tag == "game")
+    /// Whether this is a game. A store, a Heroic import, or an emulator
+    /// makes it one without the `game` tag, which only Steam imports and the
+    /// game template add.
+    pub(super) fn is_game(&self) -> bool {
+        self.tags.iter().any(|tag| tag == "game")
+            || self.source.store.is_some()
+            || self.source.integration == Integration::HeroicImport
             || matches!(self.source.platform, Some(Platform::Emulated(_)))
-        {
-            "Play"
-        } else {
-            "Launch"
-        }
+    }
+
+    /// "Play" for a game, "Launch" for anything else.
+    pub(super) fn launch_button_label(&self) -> &'static str {
+        if self.is_game() { "Play" } else { "Launch" }
     }
 
     pub(super) fn active(&self) -> bool {

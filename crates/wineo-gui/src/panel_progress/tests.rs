@@ -158,6 +158,67 @@ fn the_row_shows_for_a_game_or_a_value() {
 }
 
 #[test]
+fn the_row_shows_for_a_store_a_heroic_import_or_an_emulator_without_the_tag() {
+    use wineo_core::source::{Facts, Source};
+    let heroic = |hint| Facts {
+        heroic_id: Some("abc"),
+        store_hint: hint,
+        ..Facts::default()
+    };
+    for (name, facts, shown) in [
+        (
+            "steam",
+            Facts {
+                steam: true,
+                ..Facts::default()
+            },
+            true,
+        ),
+        (
+            "gog",
+            Facts {
+                gog_id: Some("1207658924"),
+                ..Facts::default()
+            },
+            true,
+        ),
+        (
+            "epic",
+            Facts {
+                epic_id: Some("Sugar"),
+                ..Facts::default()
+            },
+            true,
+        ),
+        ("heroic sideload", heroic(None), true),
+        ("heroic amazon", heroic(Some("amazon")), true),
+        (
+            "emulated",
+            Facts {
+                emulator: Some("dolphin"),
+                native: true,
+                ..Facts::default()
+            },
+            true,
+        ),
+        ("plain windows", Facts::default(), false),
+        (
+            "plain native",
+            Facts {
+                native: true,
+                ..Facts::default()
+            },
+            false,
+        ),
+    ] {
+        let mut card = card("app", State::Inactive, 0);
+        card.source = Source::new(facts);
+        assert!(card.tags.is_empty(), "{name}");
+        assert_eq!(progress_row_shown(&card), shown, "{name}");
+    }
+}
+
+#[test]
 fn the_panel_draws_the_row_only_where_it_shows() {
     let texts = |app: &App| crate::layout_probe::texts(app.view(), app.window_size);
     let (_root, mut app) = opened("alpha");
