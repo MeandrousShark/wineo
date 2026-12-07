@@ -1747,6 +1747,94 @@ fn the_discard_question_sits_in_the_button_row_unsqueezed() {
     );
     assert!(discard.x + discard.width <= editor.x + editor.width + 0.5);
     assert!(keep.y > editor.y + editor.height, "{keep:?}");
+    // One row: the question level with its buttons, not above them.
+    let question = text_bounds(&mut laid, DISCARD_QUESTION);
+    let middle = |bounds: iced::Rectangle| bounds.y + bounds.height / 2.0;
+    assert!(
+        (middle(question) - middle(keep)).abs() < 2.0,
+        "{question:?} {keep:?}"
+    );
+    assert!(
+        question.x + question.width < keep.x,
+        "{question:?} {keep:?}"
+    );
+}
+
+/// Where the text widget showing `content` is laid out.
+fn text_bounds(
+    laid: &mut crate::layout_probe::Laid<'_, Message>,
+    content: &'static str,
+) -> iced::Rectangle {
+    struct Find(&'static str, Arc<std::sync::Mutex<Option<iced::Rectangle>>>);
+    impl iced::advanced::widget::Operation for Find {
+        fn traverse(
+            &mut self,
+            operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+        ) {
+            operate(self);
+        }
+
+        fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
+            if text == self.0 {
+                *self.1.lock().unwrap() = Some(bounds);
+            }
+        }
+    }
+    let found = Arc::new(std::sync::Mutex::new(None));
+    laid.run(Box::new(Find(content, found.clone())));
+    found.lock().unwrap().expect(content)
+}
+
+#[test]
+fn a_long_error_with_nowhere_to_break_still_fits() {
+    let (_root, mut app) = editing("bravo", None);
+    let path = format!("/{}", "a".repeat(119));
+    app.notes.as_mut().unwrap().problem = Some(Problem::Failed(path));
+    assert_docked_and_filled(&app, SAVE_ID, "a long path");
+}
+
+#[test]
+fn a_long_title_with_nowhere_to_break_wraps_inside_the_view() {
+    let (_root, mut app) = editing("bravo", None);
+    let title: &'static str = "T".repeat(200).leak();
+    app.notes.as_mut().unwrap().title = title.to_owned();
+    assert_docked_and_filled(&app, SAVE_ID, "a long title");
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    let (view, _) = view_frame(&mut laid);
+    let shown = text_bounds(&mut laid, title);
+    assert!(shown.height > 3.0 * 16.0, "wrapped: {shown:?}");
+    assert!(
+        shown.x + shown.width <= view.x + view.width - 16.0 + 0.5,
+        "{shown:?} in {view:?}"
+    );
+}
+
+#[test]
+fn the_question_rows_height_matches_its_layout_in_each_arrangement() {
+    let (_root, app) = with_notes("bravo", None);
+    let palette = app.palette;
+    let long = "Discard the changes you made to these notes and close the editor now?";
+    // Beside the buttons, wrapped beside them, and above them.
+    for (question, inner, lines) in [
+        (DISCARD_QUESTION, 398.0, 1),
+        (long, 470.0, 2),
+        (DISCARD_QUESTION, 300.0, 1),
+    ] {
+        let mut row = question_row(question, palette);
+        let laid = crate::layout_probe::layout(&mut row, iced::Size::new(inner, 1000.0));
+        let height = question_height(question, inner);
+        assert!(
+            (laid.size().height - height).abs() < 0.5,
+            "{question} in {inner}: {:?} vs {height}",
+            laid.size()
+        );
+        if lines > 1 {
+            assert!(height > ui::BUTTON_HEIGHT, "{question} wraps beside");
+        }
+        if inner < 350.0 {
+            assert!(height > ui::BUTTON_HEIGHT + BUTTON_SPACING, "stacked");
+        }
+    }
 }
 
 #[test]

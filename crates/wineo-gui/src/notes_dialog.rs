@@ -495,7 +495,11 @@ impl App {
         if !saving && !draft.asking && !self.close_prompt {
             editor = editor.on_action(|action| Message::Notes(Event::Edit(action)));
         }
-        let mut content = column![ui::section_heading(&draft.title, palette), editor];
+        let mut content = column![
+            // A name with nowhere to break still wraps inside the view.
+            ui::section_heading(&draft.title, palette).wrapping(text::Wrapping::WordOrGlyph),
+            editor
+        ];
         if length > COUNT_FROM {
             content = content.push(
                 text(format!(
@@ -542,28 +546,7 @@ impl App {
             }
         }
         let controls = if draft.asking {
-            crate::ends::ends(
-                text(DISCARD_QUESTION).wrapping(text::Wrapping::WordOrGlyph),
-                row![
-                    dialog_button(
-                        "Keep editing",
-                        palette,
-                        KEEP_ID,
-                        true,
-                        Message::Notes(Event::KeepEditing)
-                    ),
-                    dialog_button(
-                        "Discard",
-                        palette,
-                        DISCARD_ID,
-                        true,
-                        Message::Notes(Event::Discard)
-                    ),
-                ]
-                .spacing(BUTTON_SPACING),
-                BUTTON_SPACING,
-                crate::ends::MIN_LEFT,
-            )
+            question_row(DISCARD_QUESTION, palette)
         } else {
             let can_save = !saving && fits;
             let status: Element<'_, Message> = if saving {
@@ -626,8 +609,9 @@ impl App {
     /// caret in view, which an editor growing with its text wouldn't.
     pub(crate) fn notes_editor_height(&self, draft: &Draft) -> f32 {
         let inner = VIEW_WIDTH - 2.0 * VIEW_PADDING;
+        // Measured with the wrapping each row is drawn with.
         let line = |content: &str, size: f32, font: iced::Font| {
-            crate::tile_title::wrapped_size(content, inner, size, font).height
+            crate::tile_title::glyph_wrapped_size(content, inner, size, font).height
         };
         let mut rows = vec![line(&draft.title, TITLE_SIZE, crate::fonts::semibold())];
         if draft.length() > COUNT_FROM {
@@ -640,7 +624,7 @@ impl App {
             }
         }
         rows.push(if draft.asking {
-            question_height(inner)
+            question_height(DISCARD_QUESTION, inner)
         } else {
             ui::BUTTON_HEIGHT
         });
@@ -686,25 +670,49 @@ fn problem_line(problem: &Problem) -> String {
     }
 }
 
-/// The discard question's row as `ends` lays it out in `inner`: beside its
+/// The discard question and its buttons, in the view's button row.
+fn question_row(question: &'static str, palette: Palette) -> Element<'static, Message> {
+    crate::ends::ends(
+        text(question).wrapping(text::Wrapping::WordOrGlyph),
+        row![
+            dialog_button(
+                "Keep editing",
+                palette,
+                KEEP_ID,
+                true,
+                Message::Notes(Event::KeepEditing)
+            ),
+            dialog_button(
+                "Discard",
+                palette,
+                DISCARD_ID,
+                true,
+                Message::Notes(Event::Discard)
+            ),
+        ]
+        .spacing(BUTTON_SPACING),
+        BUTTON_SPACING,
+        crate::ends::MIN_LEFT,
+    )
+}
+
+/// `question_row`'s height as `ends` lays it out in `inner`: beside its
 /// buttons when they fit, or wrapped beside them, or above them.
-fn question_height(inner: f32) -> f32 {
+fn question_height(question: &str, inner: f32) -> f32 {
     let measure = |content: &str, width: f32| {
-        crate::tile_title::wrapped_size(content, width, 14.0, iced::Font::DEFAULT)
+        crate::tile_title::glyph_wrapped_size(content, width, 14.0, iced::Font::DEFAULT)
     };
     let button = |label: &str| measure(label, f32::INFINITY).width + ui::SECONDARY_PADDING_X * 2.0;
     let buttons = button("Keep editing") + BUTTON_SPACING + button("Discard");
-    let question = measure(DISCARD_QUESTION, f32::INFINITY);
-    if question.width + BUTTON_SPACING + buttons <= inner + 0.01 {
-        return question.height.max(ui::BUTTON_HEIGHT);
+    let natural = measure(question, f32::INFINITY);
+    if natural.width + BUTTON_SPACING + buttons <= inner + 0.01 {
+        return natural.height.max(ui::BUTTON_HEIGHT);
     }
     let remainder = inner - BUTTON_SPACING - buttons;
     if remainder >= crate::ends::MIN_LEFT {
-        return measure(DISCARD_QUESTION, remainder)
-            .height
-            .max(ui::BUTTON_HEIGHT);
+        return measure(question, remainder).height.max(ui::BUTTON_HEIGHT);
     }
-    measure(DISCARD_QUESTION, inner).height + BUTTON_SPACING + ui::BUTTON_HEIGHT
+    measure(question, inner).height + BUTTON_SPACING + ui::BUTTON_HEIGHT
 }
 
 fn panel_button(

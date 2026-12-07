@@ -83,6 +83,24 @@ pub(crate) fn wrapped_size(content: &str, width: f32, size: f32, font: Font) -> 
     })
 }
 
+/// `wrapped_size` for a text widget with `WordOrGlyph` wrapping, which
+/// breaks a word too long for the line where the default would run past it.
+pub(crate) fn glyph_wrapped_size(content: &str, width: f32, size: f32, font: Font) -> Size {
+    #[cfg(test)]
+    crate::fonts::install_once();
+    thread_local! {
+        static CACHE: RefCell<Cache<Size>> = RefCell::new(Cache::new(CACHE_LIMIT));
+    }
+    let width = width.max(0.0);
+    let key = (content.to_owned(), width.to_bits(), size.to_bits(), font);
+    CACHE.with_borrow_mut(|cache| {
+        cache.get_or_insert_with(key, || {
+            let bounds = wrap(content, width, size, font).min_bounds();
+            Size::new(bounds.width.min(width), bounds.height)
+        })
+    })
+}
+
 /// `content` wrapped within `width` as a text widget with `WordOrGlyph`
 /// wrapping lays it out, cut so it takes at most `lines` lines with the last
 /// one ending in an ellipsis, or `None` when it already fits. Trailing blank
