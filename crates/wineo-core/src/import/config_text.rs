@@ -59,6 +59,10 @@ fn finish_config(mut doc: DocumentMut, settings: Option<&ImportedSettings>) -> R
         for (key, env_value) in &settings.env {
             validate_env_var(key, env_value).map_err(|message| anyhow!(message))?;
         }
+        if !settings.tags.is_empty() {
+            let tags: Array = settings.tags.iter().map(String::as_str).collect();
+            doc["tags"] = value(tags);
+        }
         if let Some(gamemode) = settings.gamemode {
             doc["gamemode"] = Value::from(gamemode).into();
         }

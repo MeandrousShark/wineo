@@ -122,6 +122,9 @@ pub struct ImportedSettings {
     pub heroic_id: Option<String>,
     /// The GOG game id, recorded only by migrating a GOG game from Heroic.
     pub gog_id: Option<String>,
+    /// Tags written with the config, so an import never lacks one it was
+    /// asked for. Only a prefix import's Game answer sets this today.
+    pub tags: Vec<String>,
 }
 
 /// Events emitted while checking and copying a prefix or runner tree.
