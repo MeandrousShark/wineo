@@ -1381,3 +1381,47 @@ fn a_software_answer_writes_the_config_a_prefix_import_always_did() {
     // Empty settings add no tags line either.
     assert_eq!(import_with(Some(&ImportedSettings::default())), expected);
 }
+
+#[test]
+fn the_retry_hint_after_a_failed_registration_carries_a_game_answer() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let runner_root = root.path().join("runners");
+    let prefix_root = root.path().join("prefixes");
+    wine_runner(&runner_root, "wine-build");
+    let source = root.path().join("source");
+    prefix(&source, "win64");
+    let mut global = base_global(&runner_root, &prefix_root);
+    global.defaults.dxvk_root = Some(root.path().join("dxvk").to_string_lossy().into_owned());
+    let reviewed = inspect(&source, None, None).unwrap();
+    let fail = |tags: Vec<String>, name: &str| {
+        let settings = ImportedSettings {
+            dxvk: Some("dxvk-2.7".to_owned()),
+            tags,
+            ..ImportedSettings::default()
+        };
+        execute_reviewed(
+            &paths,
+            &global,
+            ImportRequest {
+                source: source.clone(),
+                name: name.to_owned(),
+                runner: "wine-build".to_owned(),
+                destination: None,
+                adopt: false,
+                arch: None,
+            },
+            Some(&reviewed),
+            Some(&settings),
+            &Token::new(),
+            |_| {},
+        )
+        .unwrap_err()
+        .to_string()
+    };
+    assert!(
+        fail(vec!["game".to_owned()], "one")
+            .ends_with("Then retry this import with --adopt --as game."),
+    );
+    assert!(fail(Vec::new(), "two").ends_with("Then retry this import with --adopt."));
+}

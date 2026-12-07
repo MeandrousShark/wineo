@@ -361,6 +361,16 @@ pub fn preflight(
     Ok(destination)
 }
 
+/// The flags a retry after a failed registration needs: the prefix is kept in
+/// place, and a game answer has to be given again for the tag to be written.
+fn retry_flags(settings: Option<&ImportedSettings>) -> &'static str {
+    if settings.is_some_and(|settings| settings.tags.iter().any(|tag| tag == "game")) {
+        "--adopt --as game"
+    } else {
+        "--adopt"
+    }
+}
+
 /// Execute a reviewed import. If `reviewed` is supplied, its source and
 /// fingerprint must still match when locks are held and immediately before
 /// publication.
@@ -491,10 +501,11 @@ pub fn execute_reviewed(
     // Config writes happen after the prefix is complete. Keep the operation
     // lock while rechecking the name and writing the atomically-created file.
     let config_path = paths.environment_config(&request.name);
+    let retry = retry_flags(settings.as_ref());
     let _config_lock = lock.config(&config_path).map_err(|err| {
         if published {
             anyhow!(
-                "prefix {} is ready but registration could not lock {}: {err}; retry this import with --adopt",
+                "prefix {} is ready but registration could not lock {}: {err}; retry this import with {retry}",
                 destination.display(),
                 config_path.display()
             )
@@ -505,7 +516,7 @@ pub fn execute_reviewed(
     if config_path.exists() {
         if published {
             bail!(
-                "prefix {} is ready, but config {} appeared after publication; retry this import with --adopt",
+                "prefix {} is ready, but config {} appeared after publication; retry this import with {retry}",
                 destination.display(),
                 config_path.display(),
             );
@@ -523,13 +534,13 @@ pub fn execute_reviewed(
         &Wanted::from_config(&config),
     ) {
         bail!(
-            "prefix {} is ready, but registration failed: {err}\nThen retry this import with --adopt.",
+            "prefix {} is ready, but registration failed: {err}\nThen retry this import with {retry}.",
             destination.display(),
         );
     }
     if let Err(err) = write_config_once(&config_path, &config_text) {
         bail!(
-            "prefix {} is ready but registration failed: {err}; retry this import with --adopt",
+            "prefix {} is ready but registration failed: {err}; retry this import with {retry}",
             destination.display(),
         );
     }
