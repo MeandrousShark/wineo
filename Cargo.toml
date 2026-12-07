@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/wineo-core", "crates/wineo-cli", "crates/wineo-gog", "crates/wineo-gui"]
 # A path patch under the root would otherwise join the workspace, and with it
 # the workspace lints and `cargo test --workspace`.
-exclude = ["third_party/hexf-parse"]
+exclude = ["third_party/cosmic-text", "third_party/hexf-parse"]
 
 [workspace.package]
 version = "1.11.0"
@@ -55,6 +55,10 @@ zbus = { version = "5", default-features = false }
 # third_party/hexf-parse/README.md.
 [patch.crates-io]
 hexf-parse = { path = "third_party/hexf-parse" }
+# cosmic-text 0.15.0 lets the notes editor scroll past the end of its text
+# while the view's top is inside the first paragraph; see
+# third_party/cosmic-text/README.md.
+cosmic-text = { path = "third_party/cosmic-text" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
