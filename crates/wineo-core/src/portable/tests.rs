@@ -224,7 +224,19 @@ struct Fixture {
 
 impl Fixture {
     fn new(native: bool) -> Self {
-        let root = tempfile::tempdir().unwrap();
+        Self::in_root(native, tempfile::tempdir().unwrap())
+    }
+
+    /// Under the crate directory, whose filesystem snapshots need to
+    /// reflink on, unlike the usual temporary directory.
+    fn new_in_crate(native: bool) -> Self {
+        Self::in_root(
+            native,
+            tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap(),
+        )
+    }
+
+    fn in_root(native: bool, root: tempfile::TempDir) -> Self {
         let from = paths(root.path(), None);
         let to = paths(root.path(), Some(&root.path().join("usb")));
         let prefix = root.path().join("prefix");
@@ -921,4 +933,75 @@ fn a_portable_copy_of_an_emulated_game_gets_no_tag() {
     let copied = fs::read_to_string(f.to.environment_config("game")).unwrap();
     assert_eq!(game_tags(&copied), 0, "{copied}");
     assert_eq!(game_tag_lines(&review.changed_settings), 0);
+}
+
+#[test]
+fn a_portable_copy_with_gog_and_heroic_ids_keeps_heroic_and_adds_no_tag() {
+    for native in [false, true] {
+        let (changed, text) = copy_with(native, "gog_id = '1'\nheroic_id = '1'\n");
+        assert!(!text.contains("gog_id"), "{text}");
+        assert!(text.contains("heroic_id = '1'"), "{text}");
+        assert_eq!(game_tags(&text), 0, "{text}");
+        assert_eq!(game_tag_lines(&changed), 0, "{changed:?}");
+    }
+}
+
+#[test]
+fn a_portable_copy_fills_an_empty_tags_list_with_just_the_game_tag() {
+    for native in [false, true] {
+        let (changed, text) = copy_with(native, "tags = []\ngog_id = '1'\n");
+        assert!(text.contains("tags = [\"game\"]\n"), "{text}");
+        assert_eq!(game_tags(&text), 1, "{text}");
+        assert_eq!(game_tag_lines(&changed), 1, "{changed:?}");
+    }
+}
+
+#[test]
+fn a_snapshot_is_judged_by_its_own_saved_config_not_the_live_one() {
+    let f = Fixture::new_in_crate(false);
+    if !f.prefix.exists() || !reflinks_supported(&f.prefix) {
+        return;
+    }
+    let config = f.from.environment_config("game");
+    let plain = fs::read_to_string(&config).unwrap();
+    let store = format!("gog_id = '1'\n{plain}");
+    let snapshot = |label: &str| {
+        let review = snapshot::inspect_create(&f.from, &f.global, "game", label).unwrap();
+        snapshot::create_reviewed(&f.from, &f.global, &review, &Token::new(), |_| {}).unwrap();
+    };
+    // "store" was taken as a store game, "plain" as something else, and the
+    // live config has since swapped back to the store one.
+    fs::write(&config, &store).unwrap();
+    snapshot("store");
+    fs::write(&config, &plain).unwrap();
+    snapshot("plain");
+    fs::write(&config, &store).unwrap();
+
+    let review = inspect(&f.from, &f.to, &f.global, "game").unwrap();
+    execute_reviewed_with(&f.from, &f.to, &f.global, &review, &Token::new(), |_| {}).unwrap();
+    let saved = |label: &str| {
+        let path =
+            f.to.snapshot_root(&f.to.portable_root().unwrap().join("prefixes/game"), "game")
+                .join(label)
+                .join("config.toml");
+        fs::read_to_string(path).unwrap()
+    };
+    assert_eq!(game_tags(&saved("store")), 1, "{}", saved("store"));
+    assert_eq!(game_tags(&saved("plain")), 0, "{}", saved("plain"));
+    assert!(!saved("store").contains("gog_id"));
+    let live = fs::read_to_string(f.to.environment_config("game")).unwrap();
+    assert_eq!(game_tags(&live), 1, "{live}");
+}
+
+/// Whether `dir`'s filesystem can reflink, which snapshots need.
+fn reflinks_supported(dir: &Path) -> bool {
+    let source = dir.join("reflink-probe-source");
+    let destination = dir.join("reflink-probe");
+    fs::write(&source, "probe").unwrap();
+    let input = File::open(&source).unwrap();
+    let output = File::create(&destination).unwrap();
+    let supported = rustix::fs::ioctl_ficlone(&output, &input).is_ok();
+    fs::remove_file(source).unwrap();
+    fs::remove_file(destination).unwrap();
+    supported
 }

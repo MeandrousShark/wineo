@@ -684,3 +684,11 @@ fn a_native_clone_that_still_counts_or_has_the_tag_is_left_alone() {
         assert_eq!(game_tag_lines(&changed), 0, "{head}: {changed:?}");
     }
 }
+
+#[test]
+fn a_clone_fills_an_empty_tags_list_with_just_the_game_tag() {
+    let (changed, text) = clone_with("tags = []\ngog_id = '1'\n");
+    assert!(text.contains("tags = [\"game\"]\n"), "{text}");
+    assert_eq!(tags_of(&text), ["game"], "{text}");
+    assert_eq!(game_tag_lines(&changed), 1, "{changed:?}");
+}
