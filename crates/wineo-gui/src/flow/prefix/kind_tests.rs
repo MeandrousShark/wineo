@@ -1,0 +1,148 @@
+//! Import prefix's game or software choice: its start, what it marks, and
+//! what the import writes for each answer.
+
+use super::art_tests::{outputs, reviewed};
+use super::*;
+use crate::layout_probe::{bounds_at, click_at, lay_out, texts};
+use crate::theme::Palette;
+
+const SIZE: iced::Size = iced::Size::new(900.0, 720.0);
+
+fn config_after_import(game: bool) -> String {
+    let root = tempfile::tempdir().unwrap();
+    let (mut page, _calls) = reviewed(root.path());
+    let _ = page.update_with_key_availability(Event::Game(game), false);
+    // The choice is on Details, where Review is reached from.
+    page.review = Some(
+        inspect_review(
+            &page.paths,
+            &page.source,
+            &page.name,
+            &page.runner,
+            false,
+            "",
+            None,
+        )
+        .unwrap(),
+    );
+    page.step = Step::Review;
+    let task = page.update_with_key_availability(Event::Import, false);
+    let finished = outputs(task)
+        .into_iter()
+        .any(|event| matches!(event, Event::ImportFinished(_, Ok(_))));
+    assert!(finished, "the import should finish");
+    std::fs::read_to_string(page.paths.environment_config("imported")).unwrap()
+}
+
+#[test]
+fn the_page_starts_on_game_and_not_changed() {
+    let root = tempfile::tempdir().unwrap();
+    let page = Page::new(paths_for(root.path())).0;
+    assert!(page.game);
+    assert!(!page.dirty);
+}
+
+fn paths_for(root: &std::path::Path) -> Paths {
+    let home = root.to_owned();
+    Paths::from_lookup(move |key| {
+        (key == "HOME").then(|| std::ffi::OsString::from(home.as_os_str()))
+    })
+    .unwrap()
+}
+
+#[test]
+fn changing_it_marks_the_flow_changed_and_drops_a_stale_review() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut page, _calls) = reviewed(root.path());
+    let _ = page.update_with_key_availability(Event::Game(false), false);
+    assert!(!page.game);
+    assert!(page.dirty);
+    assert!(page.review.is_none());
+    assert_eq!(page.step, Step::Details);
+    // Back from there asks before discarding.
+    let _ = page.update_with_key_availability(Event::Back, false);
+    assert!(page.discard_prompt);
+}
+
+#[test]
+fn use_retained_keeps_the_answer() {
+    for game in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let (mut page, _calls) = reviewed(root.path());
+        page.game = game;
+        page.recovery_path = Some(root.path().join("retained"));
+        let _ = page.update_with_key_availability(Event::UseRetained, false);
+        assert!(page.adopt);
+        assert_eq!(page.game, game);
+    }
+}
+
+#[test]
+fn details_offers_both_answers_with_the_current_one_marked() {
+    let root = tempfile::tempdir().unwrap();
+    let mut page = Page::new(paths_for(root.path())).0;
+    let shown = |page: &Page| texts(page.view_with_key_availability(Palette::DARK, false), SIZE);
+    let found = shown(&page);
+    assert!(found.contains(&"Game (selected)".to_owned()), "{found:?}");
+    assert!(found.contains(&"Software".to_owned()), "{found:?}");
+    let _ = page.update_with_key_availability(Event::Game(false), false);
+    let found = shown(&page);
+    assert!(found.contains(&"Game".to_owned()), "{found:?}");
+    assert!(
+        found.contains(&"Software (selected)".to_owned()),
+        "{found:?}"
+    );
+}
+
+/// What pressing each widget on the page publishes, by walking its layout.
+fn presses(page: &Page) -> Vec<String> {
+    fn walk(node: &iced::advanced::layout::Node, path: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        out.push(path.clone());
+        for (index, child) in node.children().iter().enumerate() {
+            path.push(index);
+            walk(child, path, out);
+            path.pop();
+        }
+    }
+    let view = || page.view_with_key_availability(Palette::DARK, false);
+    let laid = lay_out(view(), SIZE);
+    let mut paths = Vec::new();
+    walk(&laid.node, &mut Vec::new(), &mut paths);
+    let mut found = Vec::new();
+    for path in paths {
+        let bounds = bounds_at(&laid.node, &path);
+        if bounds.width <= 0.0 || bounds.height <= 0.0 {
+            continue;
+        }
+        found.extend(click_at(view(), SIZE, &path));
+    }
+    found
+}
+
+#[test]
+fn both_answers_are_pressable() {
+    let root = tempfile::tempdir().unwrap();
+    let page = Page::new(paths_for(root.path())).0;
+    let found = presses(&page);
+    assert!(found.contains(&"Game(true)".to_owned()), "{found:?}");
+    assert!(found.contains(&"Game(false)".to_owned()), "{found:?}");
+}
+
+#[test]
+fn review_names_the_answer() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut page, _calls) = reviewed(root.path());
+    for (game, line) in [(true, "Game"), (false, "Software")] {
+        page.game = game;
+        let found = texts(page.view_with_key_availability(Palette::DARK, false), SIZE);
+        assert!(found.contains(&line.to_owned()), "{found:?}");
+    }
+}
+
+#[test]
+fn a_game_import_writes_its_tag_and_software_writes_none() {
+    let game = config_after_import(true);
+    assert!(game.contains("tags = [\"game\"]"), "{game}");
+    let software = config_after_import(false);
+    assert!(!software.contains("tags"), "{software}");
+}
