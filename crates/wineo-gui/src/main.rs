@@ -1003,6 +1003,14 @@ impl App {
         app.sync_motion();
         app.sync_interface_size();
         app.sync_font();
+        // Once, before the first frame, so nothing shows in a language it
+        // then leaves. Tests share the process's language, so only the real
+        // app switches it.
+        #[cfg(not(test))]
+        wineo_l10n::set_active(wineo_l10n::resolve(
+            |name| std::env::var_os(name),
+            app.appearance.language.as_deref(),
+        ));
         // The window opens the same size on screen at any interface size,
         // and these hold until its first size arrives.
         let launch = app_window::launch_size(app.interface_size);

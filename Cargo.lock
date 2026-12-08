@@ -5879,6 +5879,7 @@ dependencies = [
  "unicode-segmentation",
  "wineo-core",
  "wineo-gog",
+ "wineo-l10n",
  "zbus",
  "zip",
 ]

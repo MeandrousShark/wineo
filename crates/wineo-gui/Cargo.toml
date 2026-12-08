@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 wineo-core.workspace = true
+wineo-l10n.workspace = true
 anyhow.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
