@@ -777,3 +777,125 @@ fn j() { tr!("test-all"); }
         ]
     );
 }
+
+#[test]
+fn the_usage_check_skips_every_kind_of_test_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(src.join("helpers")).unwrap();
+    std::fs::create_dir_all(src.join("live")).unwrap();
+    let lib = r#####"
+mod live;
+#[cfg(test)]
+mod helpers;
+#[cfg(test)]
+#[path = "odd_name.rs"]
+mod oddly;
+#[cfg(any(test))]
+mod any_test;
+#[test]
+fn a() { tr!("x-test-attr"); }
+#[tokio::test]
+async fn b() { tr!("x-tokio-test"); }
+trait T {
+    #[cfg(test)]
+    fn c() { tr!("x-trait-default"); }
+    fn d() { tr!("live-trait"); }
+}
+fn e() {
+    #[cfg(test)]
+    let _ = tr!("x-let");
+    #[cfg(test)]
+    tr!("x-stmt-macro");
+    #[cfg(test)]
+    {
+        tr!("x-block");
+    }
+    match 1 {
+        #[cfg(test)]
+        0 => drop(tr!("x-arm")),
+        _ => drop(tr!("live-fn")),
+    }
+}
+#[cfg(any(test, unix))]
+fn f() { tr!("live-any-two"); }
+"#####;
+    std::fs::write(src.join("lib.rs"), lib).unwrap();
+    std::fs::write(
+        src.join("live.rs"),
+        "mod inner;\n#[cfg(test)]\nmod fixtures;\nfn g() { tr!(\"live-file\"); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("live/inner.rs"),
+        "fn h() { tr!(\"live-nested\"); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("live/fixtures.rs"),
+        "fn i() { tr!(\"x-nested-test-mod\"); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("helpers.rs"),
+        "mod deeper;\nfn j() { tr!(\"x-test-mod-file\"); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("helpers/deeper.rs"),
+        "fn k() { tr!(\"x-under-test-mod\"); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("odd_name.rs"),
+        "fn l() { tr!(\"x-path-attr\"); }\n",
+    )
+    .unwrap();
+    std::fs::write(src.join("any_test.rs"), "fn m() { tr!(\"x-any-test\"); }\n").unwrap();
+    std::fs::write(
+        src.join("marked.rs"),
+        "#![cfg(test)]\nfn n() { tr!(\"x-inner-attr\"); }\n",
+    )
+    .unwrap();
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/gui.ftl",
+        source: "live-trait = A\nlive-fn = B\nlive-any-two = C\nlive-file = D\nlive-nested = E\n",
+    };
+    // Each `x-` id is test code's, so it would be an unknown id if counted.
+    assert_eq!(check::usage(&[&src], &[english]), Vec::<String>::new());
+}
+
+#[test]
+fn the_catalog_check_formats_every_plural_branch() {
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/gui.ftl",
+        source: "count = { $n ->\n    [one] one\n   *[other] { $n }\n}\nnamed = { $who }\n",
+    };
+    let pirate = Catalog {
+        tag: "en-x-pirate",
+        file: "en-x-pirate/gui.ftl",
+        source: "count = { $n ->\n    [0] { -gone }\n    [5] { NOPE() }\n   *[other] { $n }\n}\nnamed = { $who ->\n    [word] { -word }\n   *[other] { $who }\n}\n",
+    };
+    let problems = check::catalogs(&[english, pirate]);
+    assert!(
+        has(
+            &problems,
+            "en-x-pirate: count doesn't format: Resolver error: Unknown term: -gone"
+        ),
+        "{problems:#?}"
+    );
+    assert!(
+        has(
+            &problems,
+            "en-x-pirate: count doesn't format: Resolver error: Unknown function: NOPE()"
+        ),
+        "{problems:#?}"
+    );
+    assert!(
+        has(&problems, "en-x-pirate: named doesn't format"),
+        "{problems:#?}"
+    );
+    assert!(!has(&problems, "en-US: "), "{problems:#?}");
+}

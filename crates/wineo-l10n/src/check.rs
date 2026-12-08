@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fluent_bundle::FluentArgs;
+use fluent_bundle::{FluentArgs, FluentValue};
 use fluent_syntax::ast::{Entry, Expression, InlineExpression, Pattern, PatternElement, Resource};
 use proc_macro2::{TokenStream, TokenTree};
 use syn::parse::{ParseStream, Parser};
@@ -28,6 +28,11 @@ struct Message {
 /// counting the shared catalogs; every message has a value and formats
 /// without a Fluent error; and every shipped language has every `en-US`
 /// message in `catalogs` and no others, with the same argument names.
+///
+/// Formatting runs once with every argument set to each of 0, 1, 2, and 5,
+/// which reaches each plural branch English and its relatives have, and once
+/// with every argument a word. A select on a string argument only runs its
+/// default variant, so its other variants aren't fully exercised.
 pub fn catalogs(catalogs: &[Catalog]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut all: Vec<Catalog> = SHARED.to_vec();
@@ -73,12 +78,18 @@ pub fn catalogs(catalogs: &[Catalog]) -> Vec<String> {
         let Some(language) = find(tag).filter(|language| language.tag == tag) else {
             continue;
         };
-        let mut values = FluentArgs::new();
-        // A number fills in anywhere a string does, and picks a plural too.
-        for arg in args {
-            values.set(arg, 1);
+        let numbers = [0, 1, 2, 5].map(FluentValue::from);
+        let mut found = BTreeSet::new();
+        for value in numbers.into_iter().chain([FluentValue::from("word")]) {
+            let mut values = FluentArgs::new();
+            for arg in &args {
+                values.set(arg.as_str(), value.clone());
+            }
+            if let Some(problem) = bundles.problem(language, &id, &values) {
+                found.insert(problem);
+            }
         }
-        if let Some(problem) = bundles.problem(language, &id, &values) {
+        for problem in found {
             problems.push(format!("{tag}: {id} doesn't format: {problem}"));
         }
     }
@@ -107,8 +118,15 @@ pub fn catalogs(catalogs: &[Catalog]) -> Vec<String> {
 
 /// Every `tr!` in the non-test `.rs` files under `sources` names its message
 /// with a string literal that `en-US` has, in `catalogs` or the shared ones,
-/// and every `en-US` message in `catalogs` is used. Test code is skipped:
-/// `#[cfg(test)]` items, `tests` directories, `tests.rs`, and `*_tests.rs`.
+/// and every `en-US` message in `catalogs` is used.
+///
+/// Test code doesn't count: items, statements, and expressions under
+/// `#[cfg(test)]` (or `all(test, ..)`, or `any(test)` alone), `#[test]` and
+/// `#[..::test]` functions, files with `#![cfg(test)]`, and files reached only
+/// through such code's `mod name;`, found the way rustc finds them
+/// (`name.rs`, `name/mod.rs`, or `#[path]`). So do `tests` directories,
+/// `tests.rs`, and `*_tests.rs`, which are test code by this workspace's
+/// naming.
 pub fn usage(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut files = Vec::new();
@@ -119,27 +137,34 @@ pub fn usage(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
             problems.push(format!("{}: doesn't exist", source.display()));
         }
     }
-    let mut known = messages_of(SHARED, EN_US.tag);
-    known.extend(messages_of(catalogs, EN_US.tag));
-    let mut used = BTreeSet::new();
+    let mut scanned: BTreeMap<PathBuf, Scan> = BTreeMap::new();
     for file in &files {
         let parsed = fs::read_to_string(file)
             .map_err(|error| error.to_string())
             .and_then(|text| syn::parse_file(&text).map_err(|error| error.to_string()));
-        let syntax = match parsed {
-            Ok(syntax) => syntax,
-            Err(error) => {
-                problems.push(format!("{}: can't be read: {error}", file.display()));
-                continue;
+        match parsed {
+            Ok(syntax) => {
+                let mut scan = Scan::new(file);
+                scan.test = is_test_only(&syntax.attrs);
+                scan.visit_file(&syntax);
+                scanned.insert(file.clone(), scan);
             }
-        };
-        let mut calls = Calls::default();
-        calls.visit_file(&syntax);
-        for (line, id) in calls.found {
+            Err(error) => problems.push(format!("{}: can't be read: {error}", file.display())),
+        }
+    }
+    let skipped = test_only_files(&scanned);
+    let mut known = messages_of(SHARED, EN_US.tag);
+    known.extend(messages_of(catalogs, EN_US.tag));
+    let mut used = BTreeSet::new();
+    for (file, scan) in &scanned {
+        if skipped.contains(file) {
+            continue;
+        }
+        for (line, id) in &scan.calls {
             let place = format!("{}:{line}", file.display());
             match id {
-                Some(id) if known.contains_key(&id) => {
-                    used.insert(id);
+                Some(id) if known.contains_key(id) => {
+                    used.insert(id.clone());
                 }
                 Some(id) => problems.push(format!("{place}: en-US has no message {id}")),
                 None => problems.push(format!("{place}: tr! needs a literal message id")),
@@ -152,6 +177,40 @@ pub fn usage(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
         }
     }
     problems
+}
+
+/// The files that are test code as a whole: marked so inside, or declared
+/// only from test code or from files that are themselves test code.
+fn test_only_files(scanned: &BTreeMap<PathBuf, Scan>) -> BTreeSet<PathBuf> {
+    let mut skipped: BTreeSet<PathBuf> = scanned
+        .iter()
+        .filter(|(_, scan)| scan.test)
+        .map(|(file, _)| file.clone())
+        .collect();
+    let mut declared: BTreeMap<&Path, Vec<(&Path, bool)>> = BTreeMap::new();
+    for (file, scan) in scanned {
+        for (target, test) in &scan.mods {
+            declared
+                .entry(target.as_path())
+                .or_default()
+                .push((file.as_path(), *test));
+        }
+    }
+    loop {
+        let newly: Vec<PathBuf> = declared
+            .iter()
+            .filter(|(target, _)| !skipped.contains(**target))
+            .filter(|(_, from)| {
+                from.iter()
+                    .all(|(file, test)| *test || skipped.contains(*file))
+            })
+            .map(|(target, _)| target.to_path_buf())
+            .collect();
+        if newly.is_empty() {
+            return skipped;
+        }
+        skipped.extend(newly);
+    }
 }
 
 fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
@@ -176,16 +235,114 @@ fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-/// Each `tr!` call, by line, with its id when that's a string literal.
-#[derive(Default)]
-struct Calls {
-    found: Vec<(usize, Option<String>)>,
+/// One file's live `tr!` calls, by line with the id when it's a string
+/// literal, and the files its `mod name;` declarations point at.
+struct Scan {
+    file: PathBuf,
+    /// Whether the code being visited is test code.
+    test: bool,
+    /// The inline modules around the code being visited, which nest the
+    /// files their `mod name;` declare.
+    inline: Vec<String>,
+    calls: Vec<(usize, Option<String>)>,
+    mods: Vec<(PathBuf, bool)>,
 }
 
-impl<'ast> Visit<'ast> for Calls {
+impl Scan {
+    fn new(file: &Path) -> Self {
+        Self {
+            file: file.to_owned(),
+            test: false,
+            inline: Vec::new(),
+            calls: Vec::new(),
+            mods: Vec::new(),
+        }
+    }
+
+    /// Visits what `visit` reaches as test code when `attrs` say so.
+    fn within(&mut self, attrs: &[syn::Attribute], visit: impl FnOnce(&mut Self)) {
+        let was = self.test;
+        self.test |= is_test_only(attrs);
+        visit(self);
+        self.test = was;
+    }
+
+    fn call(&mut self, line: usize, id: Option<String>) {
+        if !self.test {
+            self.calls.push((line, id));
+        }
+    }
+
+    /// Where `mod name;` here finds its file, as rustc looks.
+    fn module_file(&self, module: &syn::ItemMod) -> Option<PathBuf> {
+        let parent = self.file.parent()?;
+        let path = module.attrs.iter().find_map(|attr| match &attr.meta {
+            syn::Meta::NameValue(pair) if pair.path.is_ident("path") => match &pair.value {
+                syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(path),
+                    ..
+                }) => Some(path.value()),
+                _ => None,
+            },
+            _ => None,
+        });
+        let stem = self.file.file_stem()?.to_str()?;
+        let mut dir = if matches!(stem, "mod" | "lib" | "main") {
+            parent.to_owned()
+        } else {
+            parent.join(stem)
+        };
+        if let Some(path) = path {
+            // Outside inline modules a `#[path]` is relative to the file's
+            // own directory.
+            if self.inline.is_empty() {
+                return Some(parent.join(path));
+            }
+            dir.extend(&self.inline);
+            return Some(dir.join(path));
+        }
+        dir.extend(&self.inline);
+        let name = module.ident.to_string();
+        let flat = dir.join(format!("{name}.rs"));
+        let nested = dir.join(&name).join("mod.rs");
+        Some(if !flat.exists() && nested.exists() {
+            nested
+        } else {
+            flat
+        })
+    }
+
+    fn scan(&mut self, tokens: TokenStream) {
+        let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+        for (at, token) in tokens.iter().enumerate() {
+            match token {
+                TokenTree::Ident(ident) if ident == "tr" => {
+                    if let (Some(TokenTree::Punct(bang)), Some(TokenTree::Group(group))) =
+                        (tokens.get(at + 1), tokens.get(at + 2))
+                        && bang.as_char() == '!'
+                    {
+                        self.call(ident.span().start().line, literal_id(group.stream()));
+                    }
+                }
+                TokenTree::Group(group) => self.scan(group.stream()),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for Scan {
     fn visit_item(&mut self, item: &'ast syn::Item) {
-        if !is_test_only(item_attrs(item)) {
-            syn::visit::visit_item(self, item);
+        self.within(item_attrs(item), |scan| syn::visit::visit_item(scan, item));
+    }
+
+    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+        if module.content.is_some() {
+            self.inline.push(module.ident.to_string());
+            syn::visit::visit_item_mod(self, module);
+            self.inline.pop();
+        } else if let Some(file) = self.module_file(module) {
+            self.mods.push((file, self.test));
         }
     }
 
@@ -193,11 +350,36 @@ impl<'ast> Visit<'ast> for Calls {
         let attrs = match item {
             syn::ImplItem::Fn(item) => &item.attrs[..],
             syn::ImplItem::Const(item) => &item.attrs,
+            syn::ImplItem::Macro(item) => &item.attrs,
             _ => &[],
         };
-        if !is_test_only(attrs) {
-            syn::visit::visit_impl_item(self, item);
-        }
+        self.within(attrs, |scan| syn::visit::visit_impl_item(scan, item));
+    }
+
+    fn visit_trait_item(&mut self, item: &'ast syn::TraitItem) {
+        let attrs = match item {
+            syn::TraitItem::Fn(item) => &item.attrs[..],
+            syn::TraitItem::Const(item) => &item.attrs,
+            syn::TraitItem::Macro(item) => &item.attrs,
+            _ => &[],
+        };
+        self.within(attrs, |scan| syn::visit::visit_trait_item(scan, item));
+    }
+
+    fn visit_local(&mut self, local: &'ast syn::Local) {
+        self.within(&local.attrs, |scan| syn::visit::visit_local(scan, local));
+    }
+
+    fn visit_stmt_macro(&mut self, mac: &'ast syn::StmtMacro) {
+        self.within(&mac.attrs, |scan| syn::visit::visit_stmt_macro(scan, mac));
+    }
+
+    fn visit_expr(&mut self, expr: &'ast syn::Expr) {
+        self.within(expr_attrs(expr), |scan| syn::visit::visit_expr(scan, expr));
+    }
+
+    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        self.within(&arm.attrs, |scan| syn::visit::visit_arm(scan, arm));
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
@@ -212,32 +394,11 @@ impl<'ast> Visit<'ast> for Calls {
                 .segments
                 .first()
                 .map_or(0, |segment| segment.ident.span().start().line);
-            self.found.push((line, literal_id(mac.tokens.clone())));
+            self.call(line, literal_id(mac.tokens.clone()));
         }
         // syn leaves a macro's arguments as tokens, so a `tr!` inside
         // `format!`, or inside another `tr!`'s arguments, is found in them.
         self.scan(mac.tokens.clone());
-    }
-}
-
-impl Calls {
-    fn scan(&mut self, tokens: TokenStream) {
-        let tokens: Vec<TokenTree> = tokens.into_iter().collect();
-        for (at, token) in tokens.iter().enumerate() {
-            match token {
-                TokenTree::Ident(ident) if ident == "tr" => {
-                    if let (Some(TokenTree::Punct(bang)), Some(TokenTree::Group(group))) =
-                        (tokens.get(at + 1), tokens.get(at + 2))
-                        && bang.as_char() == '!'
-                    {
-                        let line = ident.span().start().line;
-                        self.found.push((line, literal_id(group.stream())));
-                    }
-                }
-                TokenTree::Group(group) => self.scan(group.stream()),
-                _ => {}
-            }
-        }
     }
 }
 
@@ -267,20 +428,55 @@ fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
     }
 }
 
-/// `#[cfg(test)]`, or `#[cfg(all(test, ...))]`, but not `#[cfg(not(test))]`.
+fn expr_attrs(expr: &syn::Expr) -> &[syn::Attribute] {
+    macro_rules! attrs {
+        ($($variant:ident),+) => {
+            match expr {
+                $(syn::Expr::$variant(expr) => &expr.attrs,)+
+                _ => &[],
+            }
+        };
+    }
+    attrs!(
+        Array, Assign, Async, Await, Binary, Block, Break, Call, Cast, Closure, Const, Continue,
+        Field, ForLoop, Group, If, Index, Infer, Let, Lit, Loop, Macro, Match, MethodCall, Paren,
+        Path, Range, RawAddr, Reference, Repeat, Return, Struct, Try, TryBlock, Tuple, Unary,
+        Unsafe, While, Yield
+    )
+}
+
+/// Code only tests build: `#[cfg(test)]`, `#[cfg(all(test, ..))]`,
+/// `#[cfg(any(test))]`, `#[test]`, or `#[..::test]`, but not
+/// `#[cfg(not(test))]`.
 fn is_test_only(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|attr| {
-        attr.path().is_ident("cfg")
-            && attr.parse_args::<syn::Meta>().is_ok_and(|meta| match meta {
-                syn::Meta::Path(path) => path.is_ident("test"),
-                syn::Meta::List(list) if list.path.is_ident("all") => list
-                    .parse_args_with(
-                        syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
-                    )
-                    .is_ok_and(|all| all.iter().any(|meta| meta.path().is_ident("test"))),
-                _ => false,
-            })
+        let is_test = attr
+            .path()
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "test");
+        is_test
+            || (attr.path().is_ident("cfg") && attr.parse_args().is_ok_and(|meta| cfg_test(&meta)))
     })
+}
+
+fn cfg_test(meta: &syn::Meta) -> bool {
+    match meta {
+        syn::Meta::Path(path) => path.is_ident("test"),
+        syn::Meta::List(list) if list.path.is_ident("all") || list.path.is_ident("any") => {
+            let arms = list.parse_args_with(
+                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            );
+            arms.is_ok_and(|arms| {
+                if list.path.is_ident("all") {
+                    arms.iter().any(cfg_test)
+                } else {
+                    arms.len() == 1 && arms.iter().all(cfg_test)
+                }
+            })
+        }
+        _ => false,
+    }
 }
 
 /// Each message id in the catalogs for `tag`, with its argument names. A
