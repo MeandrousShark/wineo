@@ -1766,3 +1766,21 @@ fn opening_the_font_popup_with_a_long_name_still_focuses_its_search() {
     laid.run_in_overlay(Box::new(Focus(found.clone())));
     assert_eq!(*found.lock().unwrap(), Some(true), "the search takes focus");
 }
+
+#[test]
+fn a_language_changed_outside_reaches_a_draft_with_other_edits() {
+    let loaded = crate::theme::Appearance::default();
+    let mut form = appearance::Form::new(loaded.clone(), Vec::new());
+    form.draft.font = Some("Inter".to_owned());
+    assert!(form.is_dirty());
+
+    let outside = crate::theme::Appearance {
+        language: Some("en-x-pirate".to_owned()),
+        ..loaded
+    };
+    form.rebase(outside, Vec::new());
+    assert_eq!(form.draft.language.as_deref(), Some("en-x-pirate"));
+    assert_eq!(form.draft.font.as_deref(), Some("Inter"));
+    let saved = form.edits().unwrap().appearance.unwrap();
+    assert_eq!(saved.language.as_deref(), Some("en-x-pirate"));
+}

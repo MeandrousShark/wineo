@@ -15,6 +15,27 @@ fn app_settings_carry_the_bundled_fonts() {
 }
 
 #[test]
+fn boot_language_follows_the_saved_setting_under_the_variable() {
+    let pirate = Appearance {
+        language: Some("en-x-pirate".to_owned()),
+        ..Appearance::default()
+    };
+    let env = |vars: &'static [(&'static str, &'static str)]| {
+        move |name: &str| {
+            vars.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| std::ffi::OsString::from(value))
+        }
+    };
+    let tag = |vars: &'static [(&'static str, &'static str)], appearance: &Appearance| {
+        boot_language(env(vars), appearance).tag
+    };
+    assert_eq!(tag(&[("LANG", "en_US.UTF-8")], &pirate), "en-x-pirate");
+    assert_eq!(tag(&[], &Appearance::default()), "en-US");
+    assert_eq!(tag(&[("WINEO_LANGUAGE", "en-US")], &pirate), "en-US");
+}
+
+#[test]
 fn boot_opens_the_main_window() {
     use iced_runtime::window::Action;
     let root = tempfile::tempdir().unwrap();

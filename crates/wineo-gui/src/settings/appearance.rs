@@ -580,6 +580,7 @@ impl Form {
             &new.interface_size,
         );
         pick(&old.font, &mut draft.font, &new.font);
+        pick(&old.language, &mut draft.language, &new.language);
     }
     /// A three-way merge of each theme against the old base, the new one,
     /// and the draft, so a change on disk shows unless the draft changed the

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/wineo-core", "crates/wineo-cli", "crates/wineo-gog", "crates/wineo-gui"]
+members = ["crates/wineo-core", "crates/wineo-cli", "crates/wineo-gog", "crates/wineo-gui", "crates/wineo-l10n"]
 # A path patch under the root would otherwise join the workspace, and with it
 # the workspace lints and `cargo test --workspace`.
 exclude = ["third_party/cosmic-text", "third_party/hexf-parse"]
@@ -14,6 +14,7 @@ repository = "https://github.com/MeandrousShark/wineo"
 [workspace.dependencies]
 wineo-core = { path = "crates/wineo-core" }
 wineo-gog = { path = "crates/wineo-gog" }
+wineo-l10n = { path = "crates/wineo-l10n" }
 anstream = "1.0"
 anstyle = "1.0"
 anyhow = "1"

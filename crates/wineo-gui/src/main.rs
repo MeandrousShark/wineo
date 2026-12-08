@@ -1003,6 +1003,14 @@ impl App {
         app.sync_motion();
         app.sync_interface_size();
         app.sync_font();
+        // Once, before the first frame, so nothing shows in a language it
+        // then leaves. Tests share the process's language, so only the real
+        // app switches it.
+        let language = boot_language(|name| std::env::var_os(name), &app.appearance);
+        #[cfg(not(test))]
+        wineo_l10n::set_active(language);
+        #[cfg(test)]
+        let _ = language;
         // The window opens the same size on screen at any interface size,
         // and these hold until its first size arrives.
         let launch = app_window::launch_size(app.interface_size);
@@ -2431,6 +2439,14 @@ impl App {
             || self.removal.is_some()
             || self.close_prompt
     }
+}
+
+/// The language the app opens in, from `env` and the saved appearance.
+fn boot_language(
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    appearance: &Appearance,
+) -> &'static wineo_l10n::Language {
+    wineo_l10n::resolve(env, appearance.language.as_deref())
 }
 
 // One value, because `Application::settings` replaces everything set before it.
