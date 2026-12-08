@@ -6,6 +6,15 @@ use super::*;
 use crate::config::EnvironmentConfig;
 use crate::runtime::{RunMode, RunState};
 
+/// The overviews these tests check never look at progress.
+fn overview(paths: &Paths, filter: OverviewFilter<'_>) -> Result<Overview> {
+    super::overview(paths, filter, &Library::default())
+}
+
+fn overview_with(paths: &Paths, filter: OverviewFilter<'_>, scan: &ReaperScan) -> Result<Overview> {
+    super::overview_with(paths, filter, &Library::default(), scan)
+}
+
 fn test_paths(root: &Path) -> Paths {
     let root = root.to_owned();
     Paths::from_lookup(move |key| match key {
@@ -630,4 +639,52 @@ fn titles_go_steam_name_then_title_then_desktop_name_then_name() {
     config.title = None;
     assert_eq!(title("env_id", &config, None, app), "Entry Name");
     assert_eq!(title("env_id", &config, None, None), "env_id");
+}
+
+#[test]
+fn progress_and_notes_come_from_the_library_given() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = test_paths(root.path());
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    for name in ["hades", "celeste"] {
+        fs::write(paths.environment_config(name), "kind = \"native\"\n").unwrap();
+    }
+    // Only in the file, which the report never reads when given a library.
+    fs::write(
+        paths.library_file(),
+        "[environments.celeste]\nprogress = \"beaten\"\nnotes = \"file\"\n",
+    )
+    .unwrap();
+    let mut library = Library::default();
+    library.environments.insert(
+        "hades".to_owned(),
+        crate::library::Entry {
+            progress: Some(Progress::Playing),
+            notes: Some(Arc::from("given")),
+            ..Default::default()
+        },
+    );
+
+    let snapshot = RefreshSnapshot::read(&paths).unwrap();
+    let overview = overview_from_snapshot(&snapshot, OverviewFilter::default(), &library);
+    let progress: Vec<_> = overview
+        .environments
+        .iter()
+        .map(|environment| (environment.name.as_str(), environment.progress))
+        .collect();
+    assert_eq!(
+        progress,
+        [("celeste", None), ("hades", Some(Progress::Playing))]
+    );
+
+    let hades = Environment::load(&paths, "hades").unwrap();
+    let (report, _) =
+        EnvironmentReport::load_with_warnings(&paths, &GlobalConfig::default(), &hades, &library);
+    let report = report.unwrap();
+    assert_eq!(report.progress, Some(Progress::Playing));
+    assert_eq!(report.notes.as_deref(), Some("given"));
+    let celeste = Environment::load(&paths, "celeste").unwrap();
+    let report = EnvironmentReport::load(&paths, &GlobalConfig::default(), &celeste).unwrap();
+    assert_eq!(report.progress, Some(Progress::Beaten));
+    assert_eq!(report.notes.as_deref(), Some("file"));
 }

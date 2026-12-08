@@ -6,7 +6,7 @@ use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
 use wineo_core::environment::EnvironmentIdentity;
 use wineo_core::external_runners::Source;
-use wineo_core::import::{self, ImportRequest, Inspection};
+use wineo_core::import::{self, ImportRequest, ImportedSettings, Inspection};
 use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 use wineo_core::runners::Runners;
@@ -28,6 +28,8 @@ pub(crate) enum Event {
     PickSource,
     SourcePicked(u64, Result<Option<PathBuf>, String>),
     Name(String),
+    /// True for Game, false for Software.
+    Game(bool),
     Runner(String),
     Mode(bool),
     Destination(String),
@@ -117,6 +119,8 @@ pub(crate) struct Page {
     paths: Paths,
     source: String,
     name: String,
+    /// Game or software, asked right after the name; Game to start.
+    game: bool,
     runner: String,
     runners: Vec<RunnerChoice>,
     adopt: bool,
@@ -172,6 +176,7 @@ impl Page {
             paths: paths.clone(),
             source: String::new(),
             name: String::new(),
+            game: true,
             runner: String::new(),
             runners: Vec::new(),
             adopt: false,
@@ -249,6 +254,16 @@ impl Page {
                 self.name = value;
                 self.dirty = true;
                 self.clear_review();
+                Task::none()
+            }
+            Event::Game(game) => {
+                // Picking what's already picked changes nothing, so it
+                // shouldn't ask before leaving or drop the review.
+                if self.game != game {
+                    self.game = game;
+                    self.dirty = true;
+                    self.clear_review();
+                }
                 Task::none()
             }
             Event::Runner(value) => {
@@ -792,6 +807,24 @@ impl Page {
                 .on_input(Event::Name)
                 .padding(8)
                 .style(move |_, status| input_style(palette, status)),
+            text("Game or software").color(palette.foreground),
+            row![
+                answer_button(
+                    if self.game { "Game (selected)" } else { "Game" },
+                    true,
+                    palette
+                ),
+                answer_button(
+                    if self.game {
+                        "Software"
+                    } else {
+                        "Software (selected)"
+                    },
+                    false,
+                    palette
+                ),
+            ]
+            .spacing(8),
             text("Compatible runner").color(palette.foreground),
             pick_list(runner_options, selected, |value| Event::Runner(
                 value.split(" -> ").next().unwrap_or(&value).to_owned()
@@ -862,6 +895,7 @@ impl Page {
         };
         let mut content = column![
             text(format!("Import {}", self.name)).size(18).color(palette.foreground),
+            text(format!("Game or software: {}", if self.game { "Game" } else { "Software" })).color(palette.foreground),
             text(format!("Source: {}", review.inspection.source_root.display())).color(palette.foreground),
             text(destination).color(palette.foreground),
             text(format!("Runner: {} -> {}", self.runner, review.runner_name)).color(palette.foreground),
@@ -970,6 +1004,7 @@ impl Page {
             adopt: self.adopt,
             arch: self.arch,
         };
+        let settings = import_settings(self.game);
         let paths = self.paths.clone();
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
         let progress_generation = generation;
@@ -983,7 +1018,7 @@ impl Page {
                             &global,
                             request,
                             Some(&review.inspection),
-                            None,
+                            settings.as_ref(),
                             &token,
                             {
                                 let mut copied = 0_u64;
@@ -1188,6 +1223,27 @@ fn runner_choices(paths: &Paths) -> Result<RunnerListing, String> {
     })
 }
 
+/// One of the Game or Software buttons, which Tab reaches like the newer
+/// flows' answers.
+fn answer_button(label: &'static str, game: bool, palette: Palette) -> Element<'static, Event> {
+    crate::focus_button::answer(
+        secondary_button(label, palette)
+            .on_press(Event::Game(game))
+            .into(),
+        true,
+        if game { GAME_ID } else { SOFTWARE_ID },
+        Event::Game(game),
+    )
+}
+
+/// Software passes nothing, so its config is what an import always wrote.
+fn import_settings(game: bool) -> Option<ImportedSettings> {
+    game.then(|| ImportedSettings {
+        tags: vec!["game".to_owned()],
+        ..ImportedSettings::default()
+    })
+}
+
 fn choice(paths: &Paths, runner: Runner) -> RunnerChoice {
     RunnerChoice {
         selection: runner.selection().to_owned(),
@@ -1246,6 +1302,9 @@ fn inspect_review(
     })
 }
 
+const GAME_ID: &str = "import-prefix-game";
+const SOFTWARE_ID: &str = "import-prefix-software";
+
 const DISCARD_BODY: &str = "Your prefix and name will be lost.";
 
 fn discard_prompt(palette: Palette) -> Element<'static, Event> {
@@ -1275,6 +1334,8 @@ fn discard_prompt(palette: Palette) -> Element<'static, Event> {
 
 #[cfg(test)]
 mod art_tests;
+#[cfg(test)]
+mod kind_tests;
 
 #[cfg(test)]
 mod tests {

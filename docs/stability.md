@@ -35,7 +35,11 @@ match the docs.
   issue codes are stable. See [JSON output](json-output.md). For Epic
   games that covers `epic_id`, `[epic] legendary`, `wineo import epic` and
   its flags, `import epic --list --json`, the Epic rows of `update --check
-  --json`, and the seven `epic_*` validate codes.
+  --json`, and the seven `epic_*` validate codes. For progress and notes
+  it covers `wineo progress` and `wineo notes` with their subcommands and
+  flags, `list --progress`, the six progress values and `none`, and the
+  `progress` and `notes` JSON fields. The `library.toml` keys that hold
+  them aren't promised, like the rest of that file.
 - **Where files live.** The config and data directories, and the
   [portable folder](portable.md) layout.
 - **Environment variables wineo reads.** `WINEO_PORTABLE_DIR`,

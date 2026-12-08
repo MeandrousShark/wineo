@@ -12,7 +12,7 @@ use wineo_core::paths::Paths;
 use wineo_core::refresh::RefreshSnapshot;
 use wineo_core::report::{self, OverviewFilter};
 use wineo_core::runtime::State;
-use wineo_core::source::{Facts, Platform, Source};
+use wineo_core::source::{Facts, Source};
 use wineo_core::trash::PendingScan;
 use wineo_core::{stats, steam, time};
 
@@ -101,6 +101,9 @@ pub(super) struct Card {
     pub(super) added: Option<Timestamp>,
     pub(super) favorite: bool,
     pub(super) hidden: bool,
+    pub(super) progress: Option<wineo_core::library::Progress>,
+    /// The cache's copy, shared rather than copied on every rescan.
+    pub(super) notes: Option<std::sync::Arc<str>>,
     pub(super) source: Source,
     pub(super) tags: Vec<String>,
     pub(super) targets: Vec<String>,
@@ -115,16 +118,14 @@ pub(super) struct Card {
 }
 
 impl Card {
-    /// "Play" for a game: one tagged `game`, or an emulated one, which gets
-    /// no tag for it.
+    /// Whether this is a game; core owns the rule so copies agree with it.
+    pub(super) fn is_game(&self) -> bool {
+        self.source.counts_as_game(&self.tags)
+    }
+
+    /// "Play" for a game, "Launch" for anything else.
     pub(super) fn launch_button_label(&self) -> &'static str {
-        if self.tags.iter().any(|tag| tag == "game")
-            || matches!(self.source.platform, Some(Platform::Emulated(_)))
-        {
-            "Play"
-        } else {
-            "Launch"
-        }
+        if self.is_game() { "Play" } else { "Launch" }
     }
 
     pub(super) fn active(&self) -> bool {
@@ -359,7 +360,7 @@ pub(super) fn load_library_with(
     // the run state that everything after it goes by.
     let snapshot = RefreshSnapshot::read_with(paths, appinfo)?;
     let pending = snapshot.pending();
-    let overview = report::overview_from_snapshot(&snapshot, OverviewFilter::default());
+    let overview = report::overview_from_snapshot(&snapshot, OverviewFilter::default(), saved);
     let tools = overview
         .steam
         .as_ref()
@@ -499,6 +500,8 @@ pub(super) fn load_library_with(
             added: entry.and_then(|entry| entry.added),
             favorite: entry.is_some_and(|entry| entry.favorite),
             hidden: entry.is_some_and(|entry| entry.hidden),
+            progress: entry.and_then(|entry| entry.progress),
+            notes: entry.and_then(|entry| entry.notes.clone()),
             source,
             tags: item.tags,
             name: item.name,
@@ -541,6 +544,8 @@ pub(super) fn load_library_with(
             added: entry.and_then(|entry| entry.added),
             favorite: entry.is_some_and(|entry| entry.favorite),
             hidden: entry.is_some_and(|entry| entry.hidden),
+            progress: entry.and_then(|entry| entry.progress),
+            notes: entry.and_then(|entry| entry.notes.clone()),
             source: Source::new(Facts::default()),
             tags: Vec::new(),
             name: error.name,

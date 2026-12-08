@@ -7,6 +7,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, symlink};
 use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -1030,6 +1031,8 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     pty.send("");
     pty.expect("Install name [prefix]: ");
     pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
     pty.expect("Copy the prefix, or use its original files?");
     pty.expect("Mode [1]: ");
     // Adopting skips the destination, in both directions.
@@ -1042,7 +1045,11 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     pty.esc();
     pty.expect("Mode [1]: ");
     pty.esc();
+    pty.expect("Game or software [1]: ");
+    pty.esc();
     pty.expect("Install name [prefix]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
     pty.send("");
     pty.expect("Mode [1]: ");
     pty.send("");
@@ -1064,6 +1071,8 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     pty.send("3");
     pty.expect("Install name [prefix]: ");
     pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
     pty.expect("Mode [1]: ");
     pty.send("");
     pty.expect("Copy destination [");
@@ -1071,7 +1080,7 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     pty.expect("Which runner?");
     pty.send("");
     pty.expect("Ready to import?");
-    pty.send("4");
+    pty.send("5");
     pty.expect("Mode [1]: ");
     pty.send("");
     pty.expect("Copy destination [");
@@ -1086,6 +1095,143 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     assert_eq!(status.code(), Some(130), "{output}");
     assert!(output.contains("Import canceled"), "{output}");
     assert!(!f.registered("prefix"));
+}
+
+/// A wine prefix for the guided import tests to point at.
+fn guided_prefix_source(f: &Fixture) -> PathBuf {
+    let source = f.root.path().join("prefix");
+    fs::create_dir_all(source.join("drive_c")).unwrap();
+    fs::write(
+        source.join("system.reg"),
+        "WINE REGISTRY Version 2\n\n#arch=win64\n",
+    )
+    .unwrap();
+    source
+}
+
+/// Adopts, so there's no destination, takes the suggested runner, and stops
+/// at the review, which has to show the answer.
+fn guided_prefix_to_review(pty: &mut Pty, answer: &str) {
+    pty.expect("Mode [");
+    pty.send("2");
+    pty.expect("Which runner?");
+    pty.send("");
+    pty.expect(&format!("game or software: {answer}"));
+    pty.expect("Ready to import?");
+}
+
+#[test]
+fn guided_import_prefix_asks_game_or_software_after_the_name_and_starts_on_game() {
+    let f = Fixture::new();
+    let source = guided_prefix_source(&f);
+    let mut command = f.wineo();
+    command
+        .args(["import", "prefix"])
+        .arg(&source)
+        .args(["--runner", "wine"]);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [prefix]: ");
+    pty.send("");
+    pty.expect("Is it a game or software?");
+    pty.expect("1) Game");
+    pty.expect("2) Software");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
+    guided_prefix_to_review(&mut pty, "Game");
+    pty.expect("Choice [1]: ");
+    pty.send("");
+    pty.expect("Set up launch targets now? [Y/n]: ");
+    pty.send("n");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    assert!(f.config("prefix").contains("tags = [\"game\"]"));
+}
+
+#[test]
+fn guided_import_prefix_software_writes_no_tag() {
+    let f = Fixture::new();
+    let source = guided_prefix_source(&f);
+    let mut command = f.wineo();
+    command
+        .args(["import", "prefix"])
+        .arg(&source)
+        .args(["--runner", "wine"]);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [prefix]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("2");
+    guided_prefix_to_review(&mut pty, "Software");
+    pty.expect("Choice [1]: ");
+    pty.send("");
+    pty.expect("Set up launch targets now? [Y/n]: ");
+    pty.send("n");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    assert!(!f.config("prefix").contains("tags"));
+}
+
+#[test]
+fn guided_import_prefix_as_preselects_the_answer_without_skipping_the_question() {
+    let f = Fixture::new();
+    let source = guided_prefix_source(&f);
+    let mut command = f.wineo();
+    command
+        .args(["import", "prefix", "--as", "software"])
+        .arg(&source)
+        .args(["--runner", "wine"]);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [prefix]: ");
+    pty.send("");
+    pty.expect("Is it a game or software?");
+    pty.expect("Game or software [2]: ");
+    pty.send("");
+    guided_prefix_to_review(&mut pty, "Software");
+    pty.expect("Choice [1]: ");
+    pty.send("");
+    pty.expect("Set up launch targets now? [Y/n]: ");
+    pty.send("n");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    assert!(!f.config("prefix").contains("tags"));
+}
+
+#[test]
+fn guided_import_prefix_change_game_or_software_returns_to_that_question() {
+    let f = Fixture::new();
+    let source = guided_prefix_source(&f);
+    let mut command = f.wineo();
+    command
+        .args(["import", "prefix"])
+        .arg(&source)
+        .args(["--runner", "wine"]);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [prefix]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
+    guided_prefix_to_review(&mut pty, "Game");
+    pty.expect("4) Change game or software");
+    pty.expect("Choice [1]: ");
+    pty.send("4");
+    pty.expect("Game or software [1]: ");
+    pty.send("2");
+    guided_prefix_to_review(&mut pty, "Software");
+    pty.expect("Choice [1]: ");
+    pty.send("");
+    pty.expect("Set up launch targets now? [Y/n]: ");
+    pty.send("n");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    assert!(!f.config("prefix").contains("tags"));
 }
 
 #[test]
@@ -1103,6 +1249,8 @@ fn guided_import_prefix_esc_at_the_architecture_question_returns_to_the_runner()
     pty.expect("Existing prefix [");
     pty.send("");
     pty.expect("Install name [prefix]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
     pty.send("");
     pty.expect("Mode [1]: ");
     pty.send("");

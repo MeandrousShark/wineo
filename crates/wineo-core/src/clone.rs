@@ -18,6 +18,8 @@ use crate::operation::{Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
+use crate::settings;
+use crate::source::{GAME_TAG, Source};
 use crate::stage::PrefixCopy;
 
 pub use crate::import::Cancelled as Canceled;
@@ -106,7 +108,7 @@ pub fn inspect(
         external_target_paths,
         literal_source_paths,
     } = review;
-    let config_text = transform_config(
+    let (config_text, game_tag) = transform_config(
         paths,
         paths,
         &source_config,
@@ -115,6 +117,10 @@ pub fn inspect(
         &destination,
         false,
     )?;
+    let mut changed_settings = changed_settings;
+    if game_tag {
+        changed_settings.push(GAME_TAG_ADDED.to_owned());
+    }
     Ok(CloneInspection {
         source_name: source_name.to_owned(),
         new_name: new_name.to_owned(),
@@ -246,9 +252,9 @@ pub fn execute_reviewed(
         )
     })?;
     let environment = Environment::load(paths, &reviewed.new_name)?;
-    if let Err(warning) = crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name) {
+    crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name, |warning| {
         progress(ImportProgress::Warning(warning));
-    }
+    });
     Ok(environment)
 }
 
@@ -267,6 +273,9 @@ fn ensure_same(expected: &CloneInspection, actual: &CloneInspection) -> Result<(
 /// The review's line for a copy of an Epic game. The copy runs the same game
 /// folder as a plain environment, which Epic's login never reaches.
 pub const EPIC_ID_REMOVED: &str = "epic_id removed (the copy starts the game without Epic's login, so only a game that runs offline works from it)";
+
+/// The review's line for a copy that was given the `game` tag.
+pub const GAME_TAG_ADDED: &str = "game tag added";
 
 /// What copying a config changes or leaves pointing elsewhere, for a review.
 pub(crate) struct ConfigReview {
@@ -334,7 +343,7 @@ pub(crate) fn transform_config(
     source_root: &Path,
     destination: &Path,
     keep_heroic_id: bool,
-) -> Result<String> {
+) -> Result<(String, bool)> {
     let mut doc: DocumentMut = source.parse()?;
     let prefix = to.store_prefix(destination)?;
     edit::store_value(doc.as_table_mut(), "prefix", Value::from(prefix));
@@ -367,9 +376,24 @@ pub(crate) fn transform_config(
         }
     }
     crate::config::stamp_schema(&mut doc);
-    let text = doc.to_string();
-    EnvironmentConfig::parse(Path::new("<clone>"), &text)?;
-    Ok(text)
+    let game_tag = keep_game(&mut doc, config)?;
+    Ok((doc.to_string(), game_tag))
+}
+
+/// Adds the `game` tag to a copy's `doc` when the source counted as a game
+/// and the copy, with its ids removed, wouldn't without it. Returns whether
+/// it did. The tag keeps the copy a game for the app, which reads Play and
+/// the Progress row from the ids a copy drops. A copy that counts already,
+/// or already has the tag, is left alone: a repeated tag fails validation.
+fn keep_game(doc: &mut DocumentMut, source: &EnvironmentConfig) -> Result<bool> {
+    let source_counts = Source::of(source, None).counts_as_game(&source.tags);
+    let copy = EnvironmentConfig::parse(Path::new("<clone>"), &doc.to_string())?;
+    let add = source_counts && !Source::of(&copy, None).counts_as_game(&copy.tags);
+    if add {
+        settings::add_tag(doc, GAME_TAG);
+        EnvironmentConfig::parse(Path::new("<clone>"), &doc.to_string())?;
+    }
+    Ok(add)
 }
 
 /// What copying a native environment's config changes, and its config for
@@ -406,9 +430,10 @@ pub(crate) fn native_config(
         }
     }
     crate::config::stamp_schema(&mut doc);
-    let text = doc.to_string();
-    EnvironmentConfig::parse(Path::new("<clone>"), &text)?;
-    Ok((changed, text))
+    if keep_game(&mut doc, config)? {
+        changed.push(GAME_TAG_ADDED.to_owned());
+    }
+    Ok((changed, doc.to_string()))
 }
 
 /// A reviewed copy of a native environment under a new name.
@@ -497,9 +522,7 @@ pub fn execute_native(
         None => err,
     })?;
     let environment = Environment::load(paths, &reviewed.new_name)?;
-    if let Err(warning) = crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name) {
-        warnings(warning);
-    }
+    crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name, &mut warnings);
     Ok(environment)
 }
 

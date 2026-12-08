@@ -214,7 +214,7 @@ changing anything. See [Dry runs](dry-run.md).
 ```sh
 wineo import
 wineo import prefix /path/to/prefix
-wineo import prefix /path/to/prefix -n my-game --runner GE-Proton-Latest
+wineo import prefix /path/to/prefix -n my-game --runner GE-Proton-Latest --as game
 wineo import prefix /path/to/prefix -n my-game --runner wine --adopt
 ```
 
@@ -224,6 +224,13 @@ Copying is the default. `--dir /destination` changes the copy destination.
 import includes the complete compatdata directory, even when its `pfx` path was
 supplied. Use `--arch win32` or `--arch win64` only when the registry has no
 architecture marker.
+
+A guided import asks whether the prefix holds a game or software, and the
+review shows the answer as `game or software: Game`. A game gets the `game`
+tag, so the desktop app shows Play and the Progress row for it; software
+gets no tag. `--as game` or `--as software` answers ahead of time, and in a
+guided import it picks which answer starts selected. Without `--as`, a
+non-guided import is software, as it was before 1.12.
 
 Import preserves prefix files and registry settings without running Wine.
 Symlinks are preserved, with internal absolute links rebased to the copy.
@@ -248,7 +255,8 @@ wineo setup my-game
 ```
 
 If registration fails after copying, the completed copy is retained. The error
-reports its location so it can be registered with `--adopt`.
+reports its location so it can be registered with `--adopt`, and with
+`--as game` when the import was a game.
 
 ## Import Steam games
 

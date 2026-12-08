@@ -99,14 +99,14 @@ fn tables_of_the_wrong_shape_are_bad_values() {
 #[test]
 fn unknown_keys_are_found_at_every_level() {
     let inspection = inspect_text(
-        "zoom = 2\n[view]\nfuture_view = \"grid\"\n[environments.hades]\nnotes = \"hi\"\n",
+        "zoom = 2\n[view]\nfuture_view = \"grid\"\n[environments.hades]\nfuture_entry = \"hi\"\n",
     );
     assert_eq!(
         messages(&inspection, FindingKind::KeyUnknown),
         [
             "library.toml: zoom: unknown key, ignored",
             "library.toml: view.future_view: unknown key, ignored",
-            "library.toml: environments.hades.notes: unknown key, ignored",
+            "library.toml: environments.hades.future_entry: unknown key, ignored",
         ]
     );
     assert_eq!(
@@ -259,7 +259,7 @@ fn group_is_a_known_view_key_and_a_bad_value_is_reported() {
     assert_eq!(
         messages(&inspection, FindingKind::FieldInvalid),
         [
-            "library.toml: view.group: expected one of none, recent, tag, source, state, found \"genre\""
+            "library.toml: view.group: expected one of none, recent, tag, source, state, progress, found \"genre\""
         ]
     );
     assert_eq!(messages(&inspection, FindingKind::KeyUnknown).len(), 0);
@@ -484,7 +484,7 @@ not_tags = 5
             r#"library.toml: presets."Couch co-op".descending: expected true or false, found "yes""#,
             r#"library.toml: presets."Couch co-op".favorites_first: expected true or false, found 1"#,
             r#"library.toml: presets."Couch co-op".show_hidden: expected true or false, found "no""#,
-            r#"library.toml: presets."Couch co-op".group: expected one of none, recent, tag, source, state, found "genre""#,
+            r#"library.toml: presets."Couch co-op".group: expected one of none, recent, tag, source, state, progress, found "genre""#,
             r#"library.toml: presets."Couch co-op".layout: expected one of grid, list, coverflow, found true"#,
             r#"library.toml: presets."Couch co-op".stores: expected a list of store ids: steam, gog, epic, amazon, found "steam""#,
             r#"library.toml: presets."Couch co-op".platforms: expected a list of platform ids: native, windows, dolphin, retroarch, cemu, pcsx2, duckstation, ppsspp, rpcs3, melonds, mgba, xemu, azahar, emulated, found "macos""#,
@@ -869,5 +869,91 @@ fn an_id_is_a_known_entry_key_and_a_malformed_one_is_a_field_finding() {
         [
             "library.toml: environments.celeste.id: expected 32 lowercase hex characters, which wineo writes itself, found \"nope\""
         ]
+    );
+}
+
+#[test]
+fn which_entries_hold_notes_is_recorded() {
+    let inspection = inspect_text(
+        "[environments.a]\nnotes = \"x\"\n[environments.b]\nnotes = \"\\n \"\n[environments.c]\nnotes = 1\n[environments.d]\n",
+    );
+    assert_eq!(inspection.entries, ["a", "b", "c", "d"]);
+    assert_eq!(inspection.with_notes.into_iter().collect::<Vec<_>>(), ["a"]);
+}
+
+#[test]
+fn a_found_progress_or_notes_is_cut_and_other_found_values_are_not() {
+    let long = "y".repeat(61);
+    let inspection = inspect_text(&format!(
+        "[environments.a]\nprogress = \"{long}\"\nnotes = [\"{long}\"]\nhidden = \"{long}\"\n"
+    ));
+    let cut = format!("{}...", "y".repeat(59));
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            format!(
+                "library.toml: environments.a.progress: expected one of playing, on-hold, plan-to-play, beaten, completed, abandoned, found \"{cut}"
+            ),
+            format!(
+                "library.toml: environments.a.notes: expected text, found [\"{}...",
+                "y".repeat(58)
+            ),
+            format!(
+                "library.toml: environments.a.hidden: expected true or false, found \"{long}\""
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_found_value_cut_counts_characters_not_bytes() {
+    // Two bytes each, so a cut by bytes would land mid-character or keep
+    // half as many.
+    let long = "\u{e9}".repeat(70);
+    let inspection = inspect_text(&format!("[environments.a]\nprogress = \"{long}\"\n"));
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [format!(
+            "library.toml: environments.a.progress: expected one of playing, on-hold, plan-to-play, beaten, completed, abandoned, found \"{}...",
+            "\u{e9}".repeat(59)
+        )]
+    );
+    let exact = "\u{e9}".repeat(58);
+    let inspection = inspect_text(&format!("[environments.a]\nprogress = \"{exact}\"\n"));
+    assert!(
+        messages(&inspection, FindingKind::FieldInvalid)[0]
+            .ends_with(&format!("found \"{exact}\"")),
+    );
+}
+
+#[test]
+fn preset_progress_filters_take_none_and_the_six_keys_and_name_any_other() {
+    let clean = inspect_text(
+        r#"[presets.Backlog]
+progress = ["none", "playing", "on-hold", "plan-to-play"]
+not_progress = ["beaten", "completed", "abandoned"]
+group = "progress"
+"#,
+    );
+    assert_eq!(clean.findings, []);
+
+    let inspection = inspect_text(
+        r#"[presets.Backlog]
+progress = ["playing", "replaying", "Playing"]
+not_progress = "none"
+"#,
+    );
+    let expected = "expected a list of progress keys: none, playing, on-hold, plan-to-play, beaten, completed, abandoned";
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            format!(r#"library.toml: presets.Backlog.progress: {expected}, found "replaying""#),
+            format!(r#"library.toml: presets.Backlog.progress: {expected}, found "Playing""#),
+            format!(r#"library.toml: presets.Backlog.not_progress: {expected}, found "none""#),
+        ]
+    );
+    assert_eq!(
+        messages(&inspection, FindingKind::KeyUnknown),
+        [] as [String; 0]
     );
 }

@@ -248,6 +248,8 @@ fn rescan_parts() {
     let iterations = iterations();
     let cards = library(&paths);
     let names: Vec<String> = cards.iter().map(|card| card.name.clone()).collect();
+    // The app's rescan gets this from its cache, so it isn't timed.
+    let saved = wineo_core::library::load(&paths);
 
     header("rescan parts", iterations);
     millis(
@@ -268,7 +270,7 @@ fn rescan_parts() {
         "report::overview_from_snapshot (with snapshot read)",
         time(iterations, || {
             let snapshot = RefreshSnapshot::read(&paths).unwrap();
-            report::overview_from_snapshot(&snapshot, OverviewFilter::default())
+            report::overview_from_snapshot(&snapshot, OverviewFilter::default(), &saved)
         }),
     );
     millis(
@@ -591,13 +593,7 @@ fn group_change() {
     let iterations = iterations() * 20;
 
     header("order rebuild and slots, per Group by", iterations);
-    for group in [
-        GroupBy::None,
-        GroupBy::Recent,
-        GroupBy::Tag,
-        GroupBy::Source,
-        GroupBy::State,
-    ] {
+    for group in GroupBy::ALL {
         let (mut orders, mut places) = (Vec::with_capacity(iterations), Vec::new());
         let mut slots = 0;
         for round in 0..iterations + 100 {

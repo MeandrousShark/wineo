@@ -148,6 +148,12 @@ impl App {
         if self.tag_menu_shown() {
             return crate::action_bar::key(self, &key, modifiers);
         }
+        if self.bulk_progress_menu_shown() {
+            return crate::bulk_progress::key(self, &key, modifiers);
+        }
+        if self.progress_menu_shown() {
+            return crate::panel_progress::key(self, &key, modifiers);
+        }
         if let Some(task) = crate::checkup::key(
             self,
             &key,

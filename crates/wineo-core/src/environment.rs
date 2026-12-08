@@ -491,14 +491,25 @@ impl Environment {
     /// Checks that an environment exists without parsing its config, for
     /// commands that shouldn't be blocked by a broken one.
     pub fn ensure_exists(paths: &Paths, name: &str) -> Result<()> {
+        if Self::check_config(paths, name)? {
+            Ok(())
+        } else {
+            Err(Error::UnknownEnvironment(name.to_owned()))
+        }
+    }
+
+    /// The checks `ensure_exists` makes, answering whether the config is
+    /// there instead of refusing a name without one, for a command that also
+    /// works on a library entry whose config is gone.
+    pub fn check_config(paths: &Paths, name: &str) -> Result<bool> {
         check_name(name)?;
         crate::trash::check_pending(paths, name, &[])
             .map_err(|err| Error::Unsettled(err.to_string()))?;
         if paths.environment_config(name).is_file() {
             crate::snapshot::check_recovery_marker(paths, name)?;
-            Ok(())
+            Ok(true)
         } else {
-            Err(Error::UnknownEnvironment(name.to_owned()))
+            Ok(false)
         }
     }
 
@@ -648,9 +659,7 @@ impl Environment {
         }
         let _guard = Locks::new(paths).config(&path)?;
         write_new(&path, &doc.to_string())?;
-        let stamped = crate::library_lifecycle::fresh_warning(paths, name)
-            .map_err(&mut warnings)
-            .ok();
+        let stamped = crate::library_lifecycle::fresh_warning(paths, name, &mut warnings);
         let environment = Self::load(paths, name)?;
         Ok((
             environment,

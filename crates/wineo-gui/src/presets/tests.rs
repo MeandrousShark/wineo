@@ -1752,3 +1752,65 @@ fn renaming_the_active_preset_after_another_window_deleted_it_clears_it() {
     assert_eq!(names(&app), ["Couch co-op"]);
     assert!(app.presets.failure.is_some());
 }
+
+#[test]
+fn a_preset_carries_progress_filters_and_grouping_both_ways() {
+    use wineo_core::library::Progress;
+    let (_root, mut app) = booted(
+        r#"schema_version = 1
+
+# Kept through every edit.
+[presets.Backlog]
+progress = ["none", "plan-to-play", "replaying"]
+not_progress = ["abandoned", "plan-to-play"]
+group = "progress"
+future = 1
+"#,
+    );
+    let _ = app.update(Message::Loaded(Ok(
+        crate::filter_control::tests::progressed(),
+    )));
+    open_filters(&mut app);
+    let _ = send(&mut app, Event::Apply("Backlog".into()));
+    // An include that's also excluded is left out, like any other filter.
+    assert_eq!(app.filters.progress, [None].into());
+    assert_eq!(
+        app.filters.not_progress,
+        [Some(Progress::Abandoned), Some(Progress::PlanToPlay)].into()
+    );
+    assert_eq!(app.group, GroupBy::Progress);
+    assert_eq!(shown(&app), ["balatro", "notepad"]);
+    assert_eq!(button_label(&app), "Filters (Backlog)");
+    assert!(app.preset_to_update().is_none());
+
+    // Changing a progress row offers Update, and Update saves it with the
+    // file's comment, unknown key, and unknown value kept.
+    let _ = filter(
+        &mut app,
+        FilterEvent::ToggleProgress(Some(Progress::Playing)),
+    );
+    assert_eq!(app.preset_to_update(), Some("Backlog"));
+    assert_eq!(shown(&app), ["balatro", "hades", "notepad"]);
+    open_filters(&mut app);
+    let _ = send(&mut app, Event::Update("Backlog".into()));
+    let _ = finish(&mut app);
+    let text = file(&app);
+    assert!(text.contains("# Kept through every edit."), "{text}");
+    assert!(text.contains("future = 1"), "{text}");
+    assert!(
+        text.contains(r#"progress = ["none", "replaying", "playing"]"#),
+        "{text}"
+    );
+    assert!(
+        text.contains(r#"not_progress = ["abandoned", "plan-to-play"]"#),
+        "{text}"
+    );
+    assert!(text.contains(r#"group = "progress""#), "{text}");
+    let saved = wineo_core::library::load(&app.paths)
+        .preset("Backlog")
+        .cloned()
+        .unwrap();
+    assert_eq!(filters_of(&saved), app.filters);
+    assert_eq!(saved.group, GroupBy::Progress);
+    assert_eq!(button_label(&app), "Filters (Backlog)");
+}

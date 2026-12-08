@@ -1,6 +1,7 @@
 # JSON output
 
-`status`, `list`, `validate`, `stats`, `tag`, `import gog --list`,
+`status`, `list`, `validate`, `stats`, `tag`, `progress`, `notes`,
+`import gog --list`,
 `import epic --list`, `import roms --list`, `import roms --emulators`,
 `update --check`, `runners update --check`, `dxvk update --check`, and
 `vkd3d update --check` accept `--json` for scripting:
@@ -12,6 +13,8 @@ wineo list --json
 wineo validate --json
 wineo stats --json
 wineo tag add co-op hades celeste --json
+wineo progress set playing hades celeste --json
+wineo notes show hades --json
 wineo import gog --list --json
 wineo import epic --list --json
 wineo import roms ~/Games/roms/gamecube --emulator dolphin --list --json
@@ -50,6 +53,7 @@ guarantee.
 {
   "name": "hades",
   "tags": ["game"],
+  "progress": "playing",
   "state": "running",
   "lost": false,
   "busy": null,
@@ -66,7 +70,13 @@ guarantee.
 }
 ```
 
-`tags` is the environment's tags, an empty array when it has none. `run` is
+`tags` is the environment's tags, an empty array when it has none.
+`progress` is where you are with it: `playing`, `on-hold`, `plan-to-play`,
+`beaten`, `completed`, or `abandoned`, and `null` when none is set, when
+`library.toml` holds a value this wineo doesn't know, or when that file
+can't be read (a warning on stderr says so). Named status also has `notes`,
+the environment's notes as one string with `\n` between lines, or `null`;
+collections leave `notes` out. `run` is
 `null` when there is no saved run. Its timestamps and exit code are nullable,
 and `mode` is `detached` or `attached`.
 
@@ -154,7 +164,9 @@ including `hooks`, plus `kind`, which is `null` for a config that can't be read,
 game's `launcher`, `app_id`, `install`, `install_progress`, `install_problem`,
 and `started_by`, and an emulated game's `emulation`.
 `list` includes every environment whose runtime status can be read,
-`list --tag` only those with every given tag, and `list SEARCH...` only those
+`list --tag` only those with every given tag, `list --progress` only those
+with any of the given values (`none` for those with no progress), and
+`list SEARCH...` only those
 whose title, name, or a tag matches the words, with the desktop app's search
 rules ([gui.md](gui.md#the-library)). The title is used for matching only and
 isn't in the output. Nameless `status` includes running, busy, or unresolved
@@ -593,6 +605,61 @@ others still apply. The command exits 1 when `errors` isn't empty, and 0
 otherwise, including when everything was unchanged. A tag that isn't valid
 fails before anything is written, exiting 1 with a diagnostic on stderr and no
 JSON on stdout.
+
+## Progress
+
+`wineo progress set VALUE` and `wineo progress clear` with `--json` report
+what happened to each name, in the order given, the way `tag` does:
+
+```json
+{
+  "progress": "playing",
+  "changed": ["celeste"],
+  "unchanged": ["hades"],
+  "errors": [
+    { "name": "missing", "message": "environment `missing` does not exist" }
+  ]
+}
+```
+
+`progress` is the value that was set, and `null` for `clear`. `changed`
+lists the environments whose progress was written, and `unchanged` those
+that already had that value (or, for `clear`, had none). A name that
+doesn't exist goes to `errors`, and the others still apply. The command
+exits 1 when `errors` isn't empty, and 0 otherwise. A value that isn't
+valid, or a `library.toml` that can't be read, fails before anything is
+written, exiting 1 with a diagnostic on stderr and no JSON on stdout.
+
+## Notes
+
+`wineo notes show NAME --json` returns the notes, `null` when there are
+none:
+
+```json
+{ "name": "hades", "notes": "Stuck on the third boss.\nTry the spear." }
+```
+
+`wineo notes set NAME TEXT --json` returns the notes as stored and whether
+anything was written. `wineo notes edit` has no JSON output: it needs a
+terminal, so use `notes set` in scripts.
+
+```json
+{ "name": "hades", "notes": "Stuck on the third boss.", "changed": true }
+```
+
+The stored notes can differ from the text given: line endings become `\n`,
+control characters are left out, and blank lines at either end are removed.
+Setting empty text clears the notes, and `notes` is then `null`.
+
+`wineo notes clear NAME... --json` takes several names and reports like
+`progress clear`, without a `progress` field:
+
+```json
+{ "changed": ["hades"], "unchanged": ["celeste"], "errors": [] }
+```
+
+Every failure of `show`, `set`, and `edit` exits 1 with a diagnostic on
+stderr and no JSON on stdout.
 
 ## Stats
 

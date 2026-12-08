@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use jiff::Timestamp;
 use serde::Serialize;
@@ -10,6 +11,7 @@ use crate::desktop;
 use crate::environment::Environment;
 use crate::error::{IoContext, Result, chain};
 use crate::install::{self, Wanted};
+use crate::library::{Library, Progress};
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
 use crate::refresh::{RefreshSnapshot, SteamFiles};
@@ -64,6 +66,11 @@ pub struct EnvironmentReport {
     /// None if the environment has never been played.
     pub played: Option<Played>,
     pub emulation: Option<crate::config::Emulation>,
+    /// From the library the report was given. None when there's no value,
+    /// or `library.toml` couldn't be read.
+    pub progress: Option<Progress>,
+    #[serde(skip)]
+    pub notes: Option<Arc<str>>,
 }
 
 /// What an environment runs on, for `status` and `list`.
@@ -282,6 +289,8 @@ pub struct OverviewEnvironment {
     pub tags: Vec<String>,
     pub hooks: Option<crate::view::HooksOutput>,
     pub emulation: Option<crate::config::Emulation>,
+    /// From the library the overview was given, like `EnvironmentReport`'s.
+    pub progress: Option<Progress>,
 }
 
 /// An environment that could not be included in an overview.
@@ -345,17 +354,22 @@ impl Serialize for ComponentReport {
 }
 
 impl EnvironmentReport {
+    /// `load_with_warnings` with `library.toml` read here.
     pub fn load(paths: &Paths, global: &GlobalConfig, environment: &Environment) -> Result<Self> {
-        Self::load_with_warnings(paths, global, environment).0
+        let library = crate::library::load(paths);
+        Self::load_with_warnings(paths, global, environment, &library).0
     }
 
+    /// Progress and notes come from `library`, which is the caller's to
+    /// read, so one that keeps the file cached never reads it again here.
     pub fn load_with_warnings(
         paths: &Paths,
         global: &GlobalConfig,
         environment: &Environment,
+        library: &Library,
     ) -> (Result<Self>, Vec<String>) {
         let mut warnings = Vec::new();
-        let report = Self::load_inner(paths, global, environment, &mut warnings);
+        let report = Self::load_inner(paths, global, environment, library, &mut warnings);
         (report, warnings)
     }
 
@@ -363,6 +377,7 @@ impl EnvironmentReport {
         paths: &Paths,
         global: &GlobalConfig,
         environment: &Environment,
+        library: &Library,
         warnings: &mut Vec<String>,
     ) -> Result<Self> {
         let busy = Locks::new(paths).busy_with(&environment.name)?;
@@ -474,6 +489,14 @@ impl EnvironmentReport {
                 .collect(),
             played,
             emulation: environment.config.emulation.clone(),
+            progress: library
+                .environments
+                .get(&environment.name)
+                .and_then(|entry| entry.progress),
+            notes: library
+                .environments
+                .get(&environment.name)
+                .and_then(|entry| entry.notes.clone()),
         })
     }
 }
@@ -575,9 +598,10 @@ fn status(
 }
 
 /// Reads the state, lock, installer record, and tags needed for every
-/// environment shown by `list` or `status` without a name.
-pub fn overview(paths: &Paths, filter: OverviewFilter<'_>) -> Result<Overview> {
-    overview_with(paths, filter, &crate::steam::reapers_by_app)
+/// environment shown by `list` or `status` without a name. Progress comes
+/// from `library`, as the caller read it.
+pub fn overview(paths: &Paths, filter: OverviewFilter<'_>, library: &Library) -> Result<Overview> {
+    overview_with(paths, filter, library, &crate::steam::reapers_by_app)
 }
 
 /// `overview` from a refresh's snapshot, for a caller that shares it with its
@@ -586,17 +610,29 @@ pub fn overview(paths: &Paths, filter: OverviewFilter<'_>) -> Result<Overview> {
 pub fn overview_from_snapshot(
     snapshot: &RefreshSnapshot<'_>,
     filter: OverviewFilter<'_>,
+    library: &Library,
 ) -> Overview {
-    overview_from(snapshot, filter, &crate::steam::reapers_by_app)
+    overview_from(snapshot, filter, library, &crate::steam::reapers_by_app)
 }
 
-fn overview_with(paths: &Paths, filter: OverviewFilter<'_>, scan: &ReaperScan) -> Result<Overview> {
-    Ok(overview_from(&RefreshSnapshot::read(paths)?, filter, scan))
+fn overview_with(
+    paths: &Paths,
+    filter: OverviewFilter<'_>,
+    library: &Library,
+    scan: &ReaperScan,
+) -> Result<Overview> {
+    Ok(overview_from(
+        &RefreshSnapshot::read(paths)?,
+        filter,
+        library,
+        scan,
+    ))
 }
 
 fn overview_from(
     snapshot: &RefreshSnapshot<'_>,
     filter: OverviewFilter<'_>,
+    library: &Library,
     scan: &ReaperScan,
 ) -> Overview {
     let paths = snapshot.paths();
@@ -615,6 +651,10 @@ fn overview_from(
     app_ids.dedup();
     let probe = SteamProbe::new(steam, app_ids, scan);
     for (name, environment) in snapshot.environments() {
+        let progress = library
+            .environments
+            .get(name)
+            .and_then(|entry| entry.progress);
         let busy = locks.busy_with(name).unwrap_or(None);
         let current = status(paths, name, busy, environment.ok(), &probe);
         let unresolved = busy.is_none() && unresolved(paths, name);
@@ -675,6 +715,7 @@ fn overview_from(
                                 unresolved,
                                 tags: tags.clone(),
                                 emulation: environment.config.emulation.clone(),
+                                progress,
                             });
                         }
                     }
@@ -692,6 +733,7 @@ fn overview_from(
                         tags: Vec::new(),
                         hooks: None,
                         emulation: None,
+                        progress,
                     }),
                 }
             }

@@ -853,7 +853,7 @@ fn clone_copies_a_native_config_and_art_with_desktop_entries_off() {
     assert_success(&cloned);
     assert_eq!(
         stdout(&cloned),
-        "Clone dusk as copy\n  kind: native\n  targets: game\n  art: copied\n  change: heroic_id removed\n  change: targets.game.desktop disabled\nCloned dusk as copy\n"
+        "Clone dusk as copy\n  kind: native\n  targets: game\n  art: copied\n  change: heroic_id removed\n  change: targets.game.desktop disabled\n  change: game tag added\nCloned dusk as copy\n"
     );
     let config = f.created_config("copy");
     assert!(config.contains("kind = \"native\""), "{config}");

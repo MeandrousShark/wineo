@@ -21,6 +21,8 @@ EGIT_BRANCH="main"
 LICENSE="GPL-3+"
 # pycargoebuild adds only crates.io licenses to the release ebuild. hexf-parse
 # is built from third_party/, and wineo-gui embeds the Noto Sans fonts.
+# cosmic-text is also built from third_party/, but other crates already bring
+# its MIT and Apache-2.0.
 LICENSE+=" 0BSD OFL-1.1"
 SLOT="0"
 

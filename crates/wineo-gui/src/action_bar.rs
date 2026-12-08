@@ -1,7 +1,8 @@
 //! The bar that floats at the bottom of the Library while games are marked:
-//! how many, **Tags**, a favorite and a hide button, and an x that clears the
-//! marks. **Tags** opens a popup above it with a box per tag across the
-//! marked games and a field for a new one.
+//! how many, **Tags**, **Progress**, a favorite and a hide button, and an x
+//! that clears the marks. **Tags** opens a popup above it with a box per tag
+//! across the marked games and a field for a new one; **Progress** is in
+//! `bulk_progress`.
 
 use std::collections::BTreeSet;
 
@@ -19,17 +20,19 @@ use crate::library_actions::Flag;
 use crate::library_menu::{check_box, icon, menu_row, mixed_box};
 use crate::theme::Palette;
 use crate::ui::{self, ScrollStyle};
-use crate::{App, Message, bulk_tags, focus_button};
+use crate::{App, Message, bulk_progress, bulk_tags, focus_button};
 
 pub(crate) const TAGS_BUTTON_ID: &str = "library-action-tags";
 pub(crate) const FAVORITE_BUTTON_ID: &str = "library-action-favorite";
 pub(crate) const HIDE_BUTTON_ID: &str = "library-action-hide";
 pub(crate) const CLEAR_ID: &str = "library-action-clear";
+/// The count's container, which tests find to check it stays on one line.
+pub(crate) const COUNT_ID: &str = "library-action-count";
 pub(crate) const NEW_TAG_ID: &str = "library-tag-new";
 const MENU_SCROLL_ID: &str = "library-tag-menu";
 pub(crate) const CLEAR_LABEL: &str = "Clear selection";
-/// The popup's distance above the Tags button.
-const GAP: f32 = 4.0;
+/// A popup's distance above its button.
+pub(crate) const GAP: f32 = 4.0;
 /// The bar's padding around its controls, top and bottom.
 const BAR_PADDING: f32 = 8.0;
 /// The bar's height: one row of controls and its padding.
@@ -302,6 +305,46 @@ pub(crate) fn count_label(count: usize) -> String {
     format!("{count} selected")
 }
 
+/// The bar's label for `count` marked games when the whole label leaves
+/// the bar too wide for the window (plan 0076): the count alone.
+pub(crate) fn short_count_label(count: usize) -> String {
+    count.to_string()
+}
+
+const TAGS_LABEL: &str = "Tags";
+const PROGRESS_LABEL: &str = "Progress";
+/// The space between the bar's controls.
+const SPACING: f32 = 8.0;
+/// The bar's padding left of the count.
+const LEFT_PADDING: f32 = 12.0;
+/// The count's own padding on each side.
+const COUNT_PADDING: f32 = 4.0;
+/// A text button's padding on each side.
+const BUTTON_PADDING: f32 = 12.0;
+const CHEVRON_GAP: f32 = 6.0;
+const CHEVRON_SIZE: f32 = 16.0;
+
+fn label_width(label: &str) -> f32 {
+    crate::tile_title::wrapped_size(label, f32::INFINITY, 14.0, iced::Font::DEFAULT).width
+}
+
+/// The bar's width with every control at its own size, from the labels it
+/// would show, so the count can shorten before anything is squeezed.
+pub(crate) fn bar_width(count: &str, favorite: &str, hide: &str) -> f32 {
+    let menu = |label: &str| 2.0 * BUTTON_PADDING + label_width(label) + CHEVRON_GAP + CHEVRON_SIZE;
+    let flag = |label: &str| 2.0 * BUTTON_PADDING + label_width(label);
+    let controls = [
+        2.0 * COUNT_PADDING + label_width(count),
+        menu(TAGS_LABEL),
+        menu(PROGRESS_LABEL),
+        flag(favorite),
+        flag(hide),
+        ui::BUTTON_HEIGHT,
+    ];
+    let gaps = SPACING * (controls.len() - 1) as f32;
+    LEFT_PADDING + controls.iter().sum::<f32>() + gaps + BAR_PADDING
+}
+
 /// The label of the bar's button for `flag`, which says what pressing it
 /// does to the marked games: `all` of them have the flag already.
 pub(crate) fn flag_label(flag: Flag, all: bool) -> &'static str {
@@ -313,6 +356,29 @@ pub(crate) fn flag_label(flag: Flag, all: bool) -> &'static str {
     }
 }
 
+/// A button of the bar that opens a menu above it.
+fn menu_button(
+    palette: Palette,
+    label: &'static str,
+    id: &'static str,
+    message: Message,
+) -> Element<'static, Message> {
+    let button = button(
+        row![
+            text(label).size(14),
+            icon(CHEVRON_UP, palette.muted, CHEVRON_SIZE)
+        ]
+        .spacing(CHEVRON_GAP)
+        .height(Fill)
+        .align_y(Center),
+    )
+    .height(ui::BUTTON_HEIGHT)
+    .padding([0.0, BUTTON_PADDING])
+    .on_press(message.clone())
+    .style(move |_, status| ui::secondary_style(palette, status));
+    focus_button::control(button.into(), true, id, message)
+}
+
 /// A text-only button of the bar.
 fn flag_button(
     palette: Palette,
@@ -322,7 +388,7 @@ fn flag_button(
 ) -> Element<'static, Message> {
     let button = button(text(label).size(14).height(Fill).align_y(Center))
         .height(ui::BUTTON_HEIGHT)
-        .padding([0, 12])
+        .padding([0.0, BUTTON_PADDING])
         .on_press(message.clone())
         .style(move |_, status| ui::secondary_style(palette, status));
     focus_button::control(button.into(), true, id, message)
@@ -350,30 +416,33 @@ fn all_flagged(marked: &[&Card], flag: Flag) -> bool {
 
 /// What the bar does to the marked games. Each action is one more button
 /// here, before the x, and Tab visits them in this order.
-fn actions(app: &App, marked: &[&Card]) -> Vec<Element<'static, Message>> {
-    let palette = app.palette;
-    let message = Message::Tags(Event::ToggleMenu);
-    let tags = button(
-        row![text("Tags").size(14), icon(CHEVRON_UP, palette.muted, 16.0)]
-            .spacing(6)
-            .height(Fill)
-            .align_y(Center),
-    )
-    .height(ui::BUTTON_HEIGHT)
-    .padding([0, 12])
-    .on_press(message.clone())
-    .style(move |_, status| ui::secondary_style(palette, status));
+fn actions(
+    palette: Palette,
+    favorite: &'static str,
+    hide: &'static str,
+) -> Vec<Element<'static, Message>> {
     vec![
-        focus_button::control(tags.into(), true, TAGS_BUTTON_ID, message),
+        menu_button(
+            palette,
+            TAGS_LABEL,
+            TAGS_BUTTON_ID,
+            Message::Tags(Event::ToggleMenu),
+        ),
+        menu_button(
+            palette,
+            PROGRESS_LABEL,
+            bulk_progress::BUTTON_ID,
+            Message::BulkProgress(bulk_progress::Event::ToggleMenu),
+        ),
         flag_button(
             palette,
-            flag_label(Flag::Favorite, all_flagged(marked, Flag::Favorite)),
+            favorite,
             FAVORITE_BUTTON_ID,
             Message::Tags(Event::ToggleFlag(Flag::Favorite)),
         ),
         flag_button(
             palette,
-            flag_label(Flag::Hidden, all_flagged(marked, Flag::Hidden)),
+            hide,
             HIDE_BUTTON_ID,
             Message::Tags(Event::ToggleFlag(Flag::Hidden)),
         ),
@@ -381,6 +450,19 @@ fn actions(app: &App, marked: &[&Card]) -> Vec<Element<'static, Message>> {
 }
 
 impl App {
+    /// "3 selected", or just "3" when the whole label leaves the bar wider
+    /// than the room between the notes' margins.
+    pub(crate) fn bar_count_label(&self, favorite: &str, hide: &str) -> String {
+        let count = self.marked.len();
+        let full = count_label(count);
+        let room = self.window_size.width - 2.0 * crate::grid::NOTES_MARGIN;
+        if bar_width(&full, favorite, hide) <= room {
+            full
+        } else {
+            short_count_label(count)
+        }
+    }
+
     /// The bar, for the bottom of the Library's notes.
     pub(crate) fn action_bar_view(&self) -> Element<'_, Message> {
         let marked = self.marked_cards();
@@ -405,22 +487,28 @@ impl App {
             CLEAR_ID,
             message,
         );
-        let count = text(count_label(self.marked.len()))
-            .size(14)
-            .color(palette.foreground);
+        let favorite = flag_label(Flag::Favorite, all_flagged(&marked, Flag::Favorite));
+        let hide = flag_label(Flag::Hidden, all_flagged(&marked, Flag::Hidden));
+        let count = self.bar_count_label(favorite, hide);
+        let count = text(count).size(14).color(palette.foreground);
         let content = Row::with_children(
-            std::iter::once(container(count).padding([0, 4]).into())
-                .chain(actions(self, &marked))
-                .chain(std::iter::once(clear)),
+            std::iter::once(
+                container(count)
+                    .id(iced::widget::Id::new(COUNT_ID))
+                    .padding([0.0, COUNT_PADDING])
+                    .into(),
+            )
+            .chain(actions(palette, favorite, hide))
+            .chain(std::iter::once(clear)),
         )
-        .spacing(8)
+        .spacing(SPACING)
         .align_y(Center);
         container(content)
             .padding(Padding {
                 top: BAR_PADDING,
                 right: BAR_PADDING,
                 bottom: BAR_PADDING,
-                left: 12.0,
+                left: LEFT_PADDING,
             })
             .height(BAR_HEIGHT)
             .style(move |_| crate::library_menu::surface_style(palette))

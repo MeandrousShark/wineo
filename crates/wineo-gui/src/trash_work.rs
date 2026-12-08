@@ -67,11 +67,24 @@ pub(crate) fn review_selection(
 
 pub(crate) fn restore(generation: u64, paths: Paths, id: String) -> Task<Message> {
     work(
-        move || {
-            trash::restore(&paths, &id).map_err(|error| paths.contract_text(&format!("{error:#}")))
-        },
+        move || restore_entry(&paths, &id),
         move |result| Event::Restored(generation, result),
     )
+}
+
+/// A restore for both app paths. Core can put a warning as the outermost
+/// context of a failure, so the whole chain is kept or the toast would show
+/// the warning and hide why the restore failed. Notes and errors alike are
+/// contracted, since only the CLI prints full home paths.
+pub(crate) fn restore_entry(paths: &Paths, id: &str) -> Result<Vec<String>, String> {
+    trash::restore(paths, id)
+        .map(|notes| {
+            notes
+                .into_iter()
+                .map(|note| paths.contract_text(&note))
+                .collect()
+        })
+        .map_err(|error| paths.contract_text(&format!("{error:#}")))
 }
 
 pub(crate) fn recover(generation: u64, paths: Paths, id: String) -> Task<Message> {
@@ -130,4 +143,64 @@ fn work<T: Send + 'static>(
     done: impl Fn(Result<T, String>) -> Event + Send + 'static,
 ) -> Task<Message> {
     task::blocking(run, move |result| Message::Trash(done(result)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::fs;
+    use std::sync::Arc;
+
+    use wineo_core::library;
+
+    use super::*;
+
+    fn removed_over_a_stray() -> (tempfile::TempDir, Paths, trash::Entry) {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().to_owned();
+        let paths = Paths::from_lookup(move |key| {
+            (key == "HOME").then(|| OsString::from(home.as_os_str()))
+        })
+        .unwrap();
+        fs::create_dir_all(paths.environments_dir()).unwrap();
+        fs::write(paths.environment_config("game"), "kind = 'native'\n").unwrap();
+        let notes = |text: &str| library::Entry {
+            notes: Some(Arc::from(text)),
+            ..library::Entry::default()
+        };
+        library::put(&paths, "game", Some(&notes("saved"))).unwrap();
+        let entry = trash::remove(&paths, "game", false).unwrap();
+        library::put(&paths, "game", Some(&notes("stray"))).unwrap();
+        (root, paths, entry)
+    }
+
+    #[test]
+    fn a_restore_note_names_the_notes_file_under_the_tilde() {
+        let (root, paths, entry) = removed_over_a_stray();
+
+        let notes = restore_entry(&paths, &entry.id).unwrap();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("saved in ~/.local/state/wineo/"),
+            "{notes:?}"
+        );
+        assert!(
+            !notes[0].contains(root.path().to_str().unwrap()),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn a_restore_failing_under_a_warning_gives_both_in_the_error() {
+        let (_root, paths, entry) = removed_over_a_stray();
+
+        // The failpoint is per thread, so this can't go through the worker.
+        trash::set_trash_failpoint(Some("marker.before_finish"));
+        let result = restore_entry(&paths, &entry.id);
+        trash::set_trash_failpoint(None);
+        let error = result.unwrap_err();
+        assert!(error.contains("had notes from an environment"), "{error}");
+        assert!(error.contains("injected trash interruption"), "{error}");
+        assert!(error.contains("~/.local/state/wineo/"), "{error}");
+    }
 }

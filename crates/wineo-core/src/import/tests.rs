@@ -1318,3 +1318,110 @@ fn preflight_refuses_a_destination_another_environment_names() {
     f.check(&f.request("game", Some(f.root.join("free")), false))
         .unwrap();
 }
+
+fn import_with(settings: Option<&ImportedSettings>) -> String {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let runner_root = root.path().join("runners");
+    wine_runner(&runner_root, "wine-build");
+    let source = root.path().join("old-prefix");
+    prefix(&source, "win64");
+    let global = base_global(&runner_root, &root.path().join("prefixes"));
+    let reviewed = inspect(&source, None, None).unwrap();
+    execute_reviewed(
+        &paths,
+        &global,
+        ImportRequest {
+            source,
+            name: "app".to_owned(),
+            runner: "wine-build".to_owned(),
+            destination: None,
+            adopt: true,
+            arch: None,
+        },
+        Some(&reviewed),
+        settings,
+        &Token::new(),
+        |_| {},
+    )
+    .unwrap();
+    let text = fs::read_to_string(paths.environment_config("app")).unwrap();
+    // The adopted prefix path is under a temp dir, so mask it.
+    text.lines()
+        .map(|line| {
+            if line.starts_with("prefix = ") {
+                "prefix = <path>"
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_game_answer_writes_its_tag_in_the_one_config_write() {
+    let settings = ImportedSettings {
+        tags: vec!["game".to_owned()],
+        ..ImportedSettings::default()
+    };
+    let text = import_with(Some(&settings));
+    let software = import_with(None);
+    let mut lines: Vec<&str> = software.lines().collect();
+    // The tag lands after the base keys and nothing else changes.
+    lines.insert(lines.len(), "tags = [\"game\"]");
+    assert_eq!(text.lines().collect::<Vec<_>>(), lines);
+}
+
+#[test]
+fn a_software_answer_writes_the_config_a_prefix_import_always_did() {
+    // The 1.11 output for the same request; no settings means no tags.
+    let expected = "schema_version = 1\nprefix = <path>\nrunner = \"wine-build\"\narch = \"win64\"";
+    assert_eq!(import_with(None), expected);
+    // Empty settings add no tags line either.
+    assert_eq!(import_with(Some(&ImportedSettings::default())), expected);
+}
+
+#[test]
+fn the_retry_hint_after_a_failed_registration_carries_a_game_answer() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let runner_root = root.path().join("runners");
+    let prefix_root = root.path().join("prefixes");
+    wine_runner(&runner_root, "wine-build");
+    let source = root.path().join("source");
+    prefix(&source, "win64");
+    let mut global = base_global(&runner_root, &prefix_root);
+    global.defaults.dxvk_root = Some(root.path().join("dxvk").to_string_lossy().into_owned());
+    let reviewed = inspect(&source, None, None).unwrap();
+    let fail = |tags: Vec<String>, name: &str| {
+        let settings = ImportedSettings {
+            dxvk: Some("dxvk-2.7".to_owned()),
+            tags,
+            ..ImportedSettings::default()
+        };
+        execute_reviewed(
+            &paths,
+            &global,
+            ImportRequest {
+                source: source.clone(),
+                name: name.to_owned(),
+                runner: "wine-build".to_owned(),
+                destination: None,
+                adopt: false,
+                arch: None,
+            },
+            Some(&reviewed),
+            Some(&settings),
+            &Token::new(),
+            |_| {},
+        )
+        .unwrap_err()
+        .to_string()
+    };
+    assert!(
+        fail(vec!["game".to_owned()], "one")
+            .ends_with("Then retry this import with --adopt --as game."),
+    );
+    assert!(fail(Vec::new(), "two").ends_with("Then retry this import with --adopt."));
+}

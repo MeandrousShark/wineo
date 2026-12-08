@@ -130,6 +130,9 @@ list each one. Copied targets are always written with `desktop = false`, and
 the review lists that change. `gog_id` and `epic_id` are removed too, from
 the config and from the configs saved in copied snapshots, since GOG and Epic
 games live in the host library and the copy shares the original game folder.
+A copy of a GOG or Epic game without the `game` tag gets it in both places, so
+it still counts as a game, and the review lists "game tag added". A Heroic
+import keeps its Heroic ID and counts as a game already.
 An Epic copy starts the game without Epic's login, so only a game that runs
 offline works from it. When `DIR/config/`
 does not exist yet, the copy also brings over the source's global config and

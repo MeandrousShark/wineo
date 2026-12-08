@@ -1106,9 +1106,13 @@ impl App {
             inner = inner.push(detail_row("Playtime", &card.playtime, palette));
             inner = inner.push(detail_row("Sessions", &card.sessions, palette));
             inner = inner.push(detail_row("Last played", &card.last_played, palette));
+            if self.progress_row_drawn(card) {
+                inner = inner.push(self.progress_row(card));
+            }
             if !card.tags.is_empty() {
                 inner = inner.push(detail_row("Tags", &card.tags.join(", "), palette));
             }
+            inner = inner.push(self.notes_block(card));
         }
         if !self.panel_log_visible() && !version_visible && !self.checkup_visible() {
             if let Some(target_picker) = target_picker {
@@ -1250,18 +1254,22 @@ impl App {
         container(body)
             .width(PANEL_WIDTH)
             .height(Fill)
-            .style(move |_| {
-                container::Style::default()
-                    .background(palette.background)
-                    .border(border::rounded(0).width(1).color(palette.border))
-                    .shadow(iced::Shadow {
-                        color: Color::BLACK.scale_alpha(0.16),
-                        offset: iced::Vector::new(-6.0, 0.0),
-                        blur_radius: 16.0,
-                    })
-            })
+            .style(move |_| panel_style(palette))
             .into()
     }
+}
+
+/// The docked panel's frame, which the notes view shares while it stands in
+/// for the panel.
+pub(crate) fn panel_style(palette: Palette) -> container::Style {
+    container::Style::default()
+        .background(palette.background)
+        .border(border::rounded(0).width(1).color(palette.border))
+        .shadow(iced::Shadow {
+            color: Color::BLACK.scale_alpha(0.16),
+            offset: iced::Vector::new(-6.0, 0.0),
+            blur_radius: 16.0,
+        })
 }
 
 fn panel_action_button(
@@ -1425,6 +1433,8 @@ mod tests {
             added: None,
             favorite: false,
             hidden: false,
+            progress: None,
+            notes: None,
             source: wineo_core::source::Source::new(Default::default()),
             tags: Vec::new(),
             targets: vec!["game".into()],

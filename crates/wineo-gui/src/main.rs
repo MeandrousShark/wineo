@@ -15,10 +15,12 @@ mod art_navigation;
 mod art_page;
 mod art_picker;
 mod artwork;
+mod bulk_progress;
 mod bulk_tags;
 mod checkup;
 mod checkup_work;
 mod chips;
+mod clamp_text;
 mod clock;
 mod collapse;
 mod column_resize;
@@ -68,10 +70,12 @@ mod menu_anchor;
 mod more_menu;
 mod motion;
 mod multi_select;
+mod notes_dialog;
 mod order;
 mod pad;
 mod panel;
 mod panel_motion;
+mod panel_progress;
 mod picker;
 mod portable_page;
 mod prefix_facts;
@@ -261,6 +265,14 @@ pub(crate) struct App {
     view_writes: sort_control::Writes,
     /// Favorite and hidden writes in flight.
     flag_writes: library_actions::Writes,
+    /// The panel's Progress menu, open for this environment.
+    progress_menu: Option<String>,
+    /// The panel's progress writes in flight.
+    progress_writes: panel_progress::Writes,
+    /// The notes dialog's draft, while it's open.
+    notes: Option<notes_dialog::Draft>,
+    /// Numbers the notes saves, so a late answer is told apart.
+    notes_generation: u64,
     sort_opening: library_menu::Opening,
     /// The Filters popup is open.
     filter_menu: bool,
@@ -289,6 +301,10 @@ pub(crate) struct App {
     tag_opening: library_menu::Opening,
     /// Tag writes in flight from the action bar.
     tag_writes: bulk_tags::Writes,
+    /// The action bar's Progress menu is open, above the button's bounds.
+    bulk_progress_menu: bool,
+    bulk_progress_anchor: iced::Rectangle,
+    bulk_progress_opening: library_menu::Opening,
     /// Saved presets, the one applied, and what the Filters popup is doing
     /// to them.
     presets: presets::Presets,
@@ -445,8 +461,13 @@ pub(crate) struct App {
     /// Why the switch's last write was refused, until one lands.
     advanced_settings_error: Option<sort_control::Refused>,
     close_prompt: bool,
-    /// A number key or Esc whose press reached an open flow, so its repeats
-    /// are dropped even after the flow closes.
+    /// The close prompt asks about typed notes rather than running work.
+    close_notes: bool,
+    /// A quit waits on the notes save in flight, and goes on only if the
+    /// text is stored.
+    quit_after_notes: bool,
+    /// A key whose press reached an open flow, the notes dialog, or a
+    /// Library menu, so its repeats are dropped even after that closes.
     flow_held_key: Option<keyboard::Key>,
     /// A close waiting only on sort writes, which shows no prompt.
     close_quietly: bool,
@@ -708,6 +729,10 @@ pub(crate) enum Message {
     Filter(filter_control::Event),
     /// Favoriting and hiding a card.
     Mark(library_actions::Event),
+    /// The panel's Progress row.
+    Progress(panel_progress::Event),
+    /// The panel's Notes block and the notes dialog.
+    Notes(notes_dialog::Event),
     Zoom(zoom::Event),
     /// The list header's column handles.
     Columns(column_resize::Event),
@@ -722,6 +747,8 @@ pub(crate) enum Message {
     Search(search_drop::Event),
     /// The action bar and its tag popup.
     Tags(action_bar::Event),
+    /// The action bar's Progress button and menu.
+    BulkProgress(bulk_progress::Event),
     /// The wait for `library.toml` writes on close is over, tagged with its
     /// wakeup.
     CloseWaitOver(u64),
@@ -817,11 +844,18 @@ impl App {
             tag_popup: action_bar::Popup::default(),
             tag_opening: library_menu::Opening::default(),
             tag_writes: bulk_tags::Writes::default(),
+            bulk_progress_menu: false,
+            bulk_progress_anchor: iced::Rectangle::default(),
+            bulk_progress_opening: library_menu::Opening::default(),
             presets: presets::Presets::default(),
             filter_button: None,
             sort_menu_position: iced::Point::ORIGIN,
             view_writes: sort_control::Writes::default(),
             flag_writes: library_actions::Writes::default(),
+            progress_menu: None,
+            progress_writes: panel_progress::Writes::default(),
+            notes: None,
+            notes_generation: 0,
             facts: prefix_facts::Stored::default(),
             selected: None,
             cursor: None,
@@ -927,6 +961,8 @@ impl App {
             advanced_settings: false,
             advanced_settings_error: None,
             close_prompt: false,
+            close_notes: false,
+            quit_after_notes: false,
             flow_held_key: None,
             close_quietly: false,
             closing: false,
@@ -1372,6 +1408,12 @@ impl App {
         if self.tag_menu && !self.tag_menu_shown() {
             self.tag_menu = false;
         }
+        if self.bulk_progress_menu && !self.bulk_progress_menu_shown() {
+            self.bulk_progress_menu = false;
+        }
+        if self.progress_menu.is_some() && !self.progress_menu_shown() {
+            self.progress_menu = None;
+        }
         // Whichever way a close got here, once only `library.toml` writes
         // are left they get a bounded wait.
         if self.closing
@@ -1479,12 +1521,15 @@ impl App {
                 || matches!(message, Message::Sort(event) if event.is_input())
                 || matches!(message, Message::Filter(event) if event.is_input())
                 || matches!(message, Message::Mark(event) if event.is_input())
+                || matches!(message, Message::Progress(event) if event.is_input())
+                || matches!(message, Message::Notes(event) if event.is_input())
                 || matches!(message, Message::Random(event) if event.is_input())
                 || matches!(message, Message::Layout(event) if event.is_input())
                 || matches!(message, Message::Strip(event) if event.is_input())
                 || matches!(message, Message::More(event) if event.is_input())
                 || matches!(message, Message::Search(event) if event.is_input())
                 || matches!(message, Message::Tags(event) if event.is_input())
+                || matches!(message, Message::BulkProgress(event) if event.is_input())
                 || matches!(message, Message::Zoom(event) if event.is_input())
                 || matches!(message, Message::Columns(event) if event.is_input()))
         {
@@ -1529,6 +1574,7 @@ impl App {
             || self.art_page.is_some()
             || self.tool_page.is_some()
             || self.portable_page.is_some()
+            || self.notes.is_some()
     }
 
     /// Routes one message to its handler. `Break` skips the bookkeeping
@@ -1548,6 +1594,8 @@ impl App {
             Message::Sort(event) => sort_control::update(self, event),
             Message::Filter(event) => filter_control::update(self, event),
             Message::Mark(event) => library_actions::update(self, event),
+            Message::Progress(event) => panel_progress::update(self, event),
+            Message::Notes(event) => notes_dialog::update(self, event),
             Message::Zoom(event) => zoom::update(self, event),
             Message::Columns(event) => column_resize::update(self, event),
             Message::Random(event) => random_pick::update(self, event),
@@ -1560,6 +1608,7 @@ impl App {
             Message::More(event) => more_menu::update(self, event),
             Message::Search(event) => search_drop::update(self, event),
             Message::Tags(event) => action_bar::update(self, event),
+            Message::BulkProgress(event) => bulk_progress::update(self, event),
             message @ (Message::Remove(_)
             | Message::RemovePrefix(_)
             | Message::RemoveSize(..)
@@ -1813,7 +1862,15 @@ impl App {
             Message::Window(_, window::Event::CloseRequested) => self.close_requested(),
             Message::CloseWaitOver(generation) => {
                 if self.close_wake.fired(generation) && self.close_by.is_some() {
-                    self.exit_now()
+                    if self.quit_after_notes {
+                        // Never leaves on its own with notes unstored: the
+                        // prompt says what's still running and offers Force.
+                        self.close_by = None;
+                        self.close_quietly = false;
+                        self.show_window()
+                    } else {
+                        self.exit_now()
+                    }
                 } else {
                     Task::none()
                 }
@@ -1868,11 +1925,20 @@ impl App {
                 self.zooming.modifiers_changed(modifiers);
                 Task::none()
             }
+            Message::Key(key, modifiers, _) if self.close_prompt && self.close_notes => {
+                notes_dialog::quit_key(self, &key, modifiers)
+            }
             Message::Key(key, _, _) if self.close_prompt => {
-                if key == keyboard::Key::Named(keyboard::key::Named::Escape) && !self.closing {
+                if key == keyboard::Key::Named(keyboard::key::Named::Escape)
+                    && !self.closing
+                    && !self.close_quietly
+                    && !self.quit_after_notes
+                {
                     self.close_prompt = false;
+                    self.notes_refocus()
+                } else {
+                    Task::none()
                 }
-                Task::none()
             }
             // A global key: no page or menu sees it, and the close prompt
             // above has already taken the input.
@@ -1880,6 +1946,12 @@ impl App {
                 if !(modifiers.control() || modifiers.alt() || modifiers.logo()) =>
             {
                 self.toggle_fullscreen()
+            }
+            // The editor's bindings only swallow the dialog's keys, so this
+            // acts on them captured or not, and nothing falls through to the
+            // Library's.
+            Message::Key(key, modifiers, _) if self.notes.is_some() => {
+                notes_dialog::key(self, &key, modifiers)
             }
             Message::Key(key, modifiers, _) if self.hook_stop_confirm.is_some() => {
                 self.hook_stop_key(&key, modifiers)
@@ -1915,6 +1987,12 @@ impl App {
             }
             Message::Key(key, modifiers, _) if self.tag_menu_shown() => {
                 action_bar::key(self, &key, modifiers)
+            }
+            Message::Key(key, modifiers, _) if self.bulk_progress_menu_shown() => {
+                bulk_progress::key(self, &key, modifiers)
+            }
+            Message::Key(key, modifiers, _) if self.progress_menu_shown() => {
+                panel_progress::key(self, &key, modifiers)
             }
             Message::Key(key, modifiers, status) if self.flow.is_some() => {
                 self.flow_key(key, modifiers, status)?
@@ -2038,7 +2116,7 @@ impl App {
             Message::FlowRead(..) => Task::none(),
             Message::KeepWorking => {
                 self.close_prompt = false;
-                Task::none()
+                self.notes_refocus()
             }
             event @ (Message::CancelAndClose | Message::ForceCloseWork) => {
                 self.cancel_and_close(event)
@@ -2092,8 +2170,17 @@ impl App {
         } else {
             task
         };
+        // So does the notes dialog's.
+        let task = if self.notes.is_some() && self.column_drag.is_some() {
+            let resized = self.end_column_drag();
+            task.chain(resized)
+        } else {
+            task
+        };
         // The zoom slider's release goes to the scrim too.
-        let task = if self.hook_stop_confirm.is_some() && self.zooming.dragging() {
+        let task = if (self.hook_stop_confirm.is_some() || self.notes.is_some())
+            && self.zooming.dragging()
+        {
             let zoomed = self.end_zoom_drag();
             task.chain(zoomed)
         } else {
@@ -2104,7 +2191,8 @@ impl App {
         if !self.collapse.idle() && (self.panel_hidden() || self.panel_open) {
             self.collapse.reset();
         }
-        let task = if panel_was_open && !self.panel_open {
+        // The notes dialog keeps its focus when a rescan drops the card.
+        let task = if panel_was_open && !self.panel_open && self.notes.is_none() {
             task.chain(iced::advanced::widget::operate(
                 iced::advanced::widget::operation::focusable::unfocus(),
             ))
@@ -2149,13 +2237,15 @@ impl App {
         self.library_writes_pending() || self.epic_calls.running()
     }
 
-    /// A sort, favorite, hidden, or tag write is in flight, or an
+    /// A sort, favorite, hidden, tag, progress, or notes write is in flight, or an
     /// auto-import pass, whose claims are writes too: one left behind keeps
     /// its game from being offered again.
     fn library_writes_pending(&self) -> bool {
         self.view_writes.pending()
             || self.flag_writes.pending()
             || self.tag_writes.pending()
+            || self.progress_writes.pending()
+            || self.notes_saving()
             || self.presets.writing.is_some()
             || self.steam_auto.running()
     }

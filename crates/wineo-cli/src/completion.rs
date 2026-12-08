@@ -9,6 +9,7 @@ use wineo_core::components::{Builds, Component};
 use wineo_core::config::GlobalConfig;
 use wineo_core::emulator::Emulator;
 use wineo_core::environment::{self, Environment};
+use wineo_core::library::{self, Progress};
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
 use wineo_core::snapshot;
@@ -213,6 +214,99 @@ pub fn tag_environments(current: &OsStr) -> Vec<CompletionCandidate> {
                 .ok();
             has.map_or(!wanted, |has| has == wanted)
         })
+        .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// Completes `progress set`'s value with the six keys, in their order.
+pub fn progress_values(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(prefix) = current.to_str() else {
+        return Vec::new();
+    };
+    Progress::ALL
+        .into_iter()
+        .map(Progress::as_str)
+        .filter(|key| key.starts_with(prefix))
+        .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// Completes `list --progress`: the six keys, then `none`.
+pub fn list_progress_values(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(prefix) = current.to_str() else {
+        return Vec::new();
+    };
+    Progress::ALL
+        .into_iter()
+        .map(Progress::as_str)
+        .chain(["none"])
+        .filter(|key| key.starts_with(prefix))
+        .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// Completes `wineo progress`'s names: for `clear`, only those with a
+/// `progress` key.
+pub fn progress_environments(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(Completing {
+        prefix,
+        words,
+        paths,
+    }) = Completing::new(current)
+    else {
+        return Vec::new();
+    };
+    let Some(("progress", args)) = command_args(&words) else {
+        return Vec::new();
+    };
+    let clearing = positionals(args)
+        .next()
+        .is_some_and(|action| action == "clear");
+    // `clear` removes a value this wineo doesn't know too, so any key counts.
+    let with_progress = clearing.then(|| library::names_with_progress(&paths));
+    environment::names(&paths)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|name| name.starts_with(prefix))
+        .filter(|name| {
+            with_progress
+                .as_ref()
+                .is_none_or(|names| names.contains(name))
+        })
+        .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// Completes `wineo notes`'s names: for `clear`, only those with notes,
+/// including a library entry whose environment is gone, which `clear` takes.
+pub fn notes_environments(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(Completing {
+        prefix,
+        words,
+        paths,
+    }) = Completing::new(current)
+    else {
+        return Vec::new();
+    };
+    let Some(("notes", args)) = command_args(&words) else {
+        return Vec::new();
+    };
+    let names = if positionals(args)
+        .next()
+        .is_some_and(|action| action == "clear")
+    {
+        library::load(&paths)
+            .environments
+            .into_iter()
+            .filter(|(name, entry)| entry.notes.is_some() && wineo_core::name::is_valid(name))
+            .map(|(name, _)| name)
+            .collect()
+    } else {
+        environment::names(&paths).unwrap_or_default()
+    };
+    names
+        .into_iter()
+        .filter(|name| name.starts_with(prefix))
         .map(CompletionCandidate::new)
         .collect()
 }

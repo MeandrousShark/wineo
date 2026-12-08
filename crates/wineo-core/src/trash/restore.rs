@@ -242,31 +242,23 @@ fn restore_locked_noting(
     // A manifest without an entry also covers a library.toml that was
     // unreadable at removal, when the real entry stayed in the file. Writing
     // None then would delete it once the file is repaired.
+    // The restored entry's own progress and notes win over a stray entry's
+    // under the same name. The stray's notes, when they differ, are saved to
+    // a file first, so replacing them isn't silent. A failed write leaves
+    // the stray entry as it was, so there's nothing saved to name.
     let library_warning = match (rollback, manifest.library.as_ref()) {
-        (false, Some(entry)) => crate::library::put(paths, &manifest.name, Some(entry))
-            .err()
-            .map(|err| {
-                let mut values = Vec::new();
-                if entry.favorite {
-                    values.push("favorite".to_owned());
-                }
-                if entry.hidden {
-                    values.push("hidden".to_owned());
-                }
-                if let Some(added) = entry.added {
-                    values.push(format!("added {}", added.strftime("%Y-%m-%d")));
-                }
-                let lost = if values.is_empty() {
-                    String::new()
-                } else {
-                    format!(" Values not restored: {}.", values.join(", "))
-                };
-                format!(
-                    "Can't restore {} in library.toml: {}.{lost}",
-                    manifest.name,
-                    crate::library_lifecycle::cause(&err),
-                )
-            }),
+        (false, Some(entry)) => {
+            match crate::library::put_saving_notes(paths, &manifest.name, Some(entry)) {
+                Ok((_, warning)) => warning,
+                Err(err) => Some(crate::library_lifecycle::restore_warning(
+                    paths,
+                    &manifest.name,
+                    &manifest.id,
+                    entry,
+                    &err,
+                )),
+            }
+        }
         _ => None,
     };
     let completed = if manifest.payloads.iter().any(|payload| payload.kept) {

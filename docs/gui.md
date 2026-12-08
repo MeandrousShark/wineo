@@ -174,7 +174,7 @@ the order you picked and says why.
 
 **Group by**, in the Sort menu between the sorts and **Favorites first**,
 splits the library into sections: by **Recently played**, **Tag**,
-**Source**, or **State**, or **None** for one flat grid as before. Press it, or Enter or Space on it, to
+**Source**, **State**, or **Progress**, or **None** for one flat grid as before. Press it, or Enter or Space on it, to
 open its list beside the menu; Esc or Left goes back.
 
 - **Recently played** keeps the whole library together in **All**, in the
@@ -187,6 +187,9 @@ open its list beside the menu; Esc or Left goes back.
 - **Source** follows the Source sort's labels, with **No source** last.
 - **State** shows **Running**, then **Other**, then **Not installed**. A game
   moves as it starts or stops, or as Steam installs or removes it.
+- **Progress** shows **Playing**, **On hold**, **Plan to play**, **Beaten**,
+  **Completed**, and **Abandoned**, in that order, then **No progress**. A
+  game moves as soon as its progress changes, in the panel or in a terminal.
 
 While grouped, **Recently played** comes first, with the ten games you played
 last, newest first, and hidden games sit together in **Hidden** at the end
@@ -207,9 +210,10 @@ grouped the same way.
 
 **Filters** opens a popup with the stores your games came from (Steam,
 GOG, Epic, Amazon), the platforms they run on (Native, Windows, and the
-emulators your emulated games use, with Emulated for a custom one), your
-tags, **Show hidden**, and **Clear filters**, listing only what's in your
-library. Within each group, a game has to match any of the checked
+emulators your emulated games use, with Emulated for a custom one),
+progress, your tags, **Show hidden**, and **Clear filters**. Stores,
+platforms, and tags list only what's in your library; **Progress** always
+lists **No progress** and the six values. Within each group, a game has to match any of the checked
 entries, and with checks in more than one group, it has to match each of
 them.
 
@@ -223,8 +227,8 @@ either off. A game with no store or platform doesn't match an exclude, so
 excluding Windows keeps a game that's not known to be Windows.
 
 The button counts checked and excluded entries, as in **Filters (2)**.
-Clear filters clears the search, stores, platforms, and tags, excludes
-included, and leaves the sort and Show hidden alone. Filters and Show
+Clear filters clears the search, stores, platforms, progress, and tags,
+excludes included, and leaves the sort and Show hidden alone. Filters and Show
 hidden start fresh at every launch, unless you save them in a preset.
 
 ### Presets
@@ -260,9 +264,12 @@ before its first run. See [Platforms](steam.md#platforms). One Steam doesn't
 say enough about has no platform, so only the Store filter finds it, and so
 does a game that isn't fully installed.
 
-While a store, platform, or tag filter is on, a tab hangs under
+While a store, platform, progress, or tag filter is on, a tab hangs under
 **Filters** with a chip for each, in the popup's order. An excluded one
-reads **Not co-op**, with a danger-colored border and tint. A chip's x
+reads **Not co-op**, with a danger-colored border and tint. An excluded
+progress value reads **Not playing**, **Not on hold**, **Not planned**,
+**Not beaten**, **Not completed**, or **Not abandoned**, and excluding No
+progress reads **Has progress**. A chip's x
 removes that filter, and the larger x at the end clears them all but
 leaves the search. When the chips don't fit, the last one becomes **+N**,
 which opens the popup. Tab reaches the x's right after Filters. The grid
@@ -320,9 +327,10 @@ removing it. Sorting, rescans, and tag changes keep the rest. Marks last
 until you close wineo and are never saved.
 
 While games are marked, a bar at the bottom of the Library says how many,
-like **3 selected**, with **Tags**, **Favorite**, **Hide**, and an x that
-clears the marks. The grid leaves room under its last row so the bar never
-covers a card.
+like **3 selected**, with **Tags**, **Progress**, **Favorite**, **Hide**,
+and an x that clears the marks. The grid leaves room under its last row so
+the bar never covers a card. When the window is too narrow for the whole
+bar, the count shows as the number alone.
 
 **Favorite** stars every marked game. Once they all are, it reads
 **Unfavorite** and takes the star off all of them. **Hide** and **Show** work
@@ -338,10 +346,17 @@ the list and press Enter to add it; a name wineo can't use says why under
 the field. A tag you just took off every marked game stays listed until the
 list closes, so you can put it back.
 
+**Progress** opens the same seven values as the panel's Progress row, No
+progress first. The one every marked game already has is highlighted; when
+they differ, none is. Pick a value and every marked game gets it, and the
+menu closes. If the Library
+is filtered or grouped by progress, the games move or leave right away, and
+a game that leaves the view loses its mark.
+
 Each change saves right away, like a single favorite. If some can't be
 saved, those go back to what they had and a notice names them,
 like `Couldn't tag 2 of 3 (Hades, Celeste): ...`, `Couldn't untag ...`, or
-`Couldn't favorite ...`.
+`Couldn't favorite ...`, or `Couldn't change the progress of ...`.
 
 ### List view
 
@@ -532,7 +547,7 @@ Click a card to open its panel, and click it again, click unused Library space,
 or press Esc to close it. Double-click a card to open it and launch it right
 away. The panel shows
 the hero art with the logo in its corner, the state, playtime, sessions,
-when it was last played, and its tags.
+when it was last played, its progress, its tags, and its notes.
 
 Play/Launch and Stop occupy the first action row, with Log, Settings, Art,
 and Actions on a quieter row below. They share compact rounded controls.
@@ -543,9 +558,10 @@ out. Closing takes effect immediately, including stopping log follows.
 Switching cards while open changes the details without replaying the entrance.
 
 - **Play** or **Launch** starts the environment's default target. The label
-  is Play for the exact `game` tag or an emulated game, and Launch otherwise,
-  including native applications and games. New environments from the built-in `gaming`
-  template receive the tag; existing environments can add it in Settings.
+  is Play for a game and Launch otherwise. A game is anything with the exact
+  `game` tag, from a store (Steam, GOG, Epic, Amazon), imported from Heroic,
+  or emulated. New environments from the built-in `gaming` template receive
+  the tag; anything else can add it in Settings.
   An environment with more than one target has a **Launch target:** dropdown.
 - **Stop** stops it, like `wineo stop`. If it's still running 3 seconds
   later, the button turns into **Force stop**, which kills it right away like
@@ -673,6 +689,39 @@ share the game files. Both keep external game paths, disable desktop
 entries, clear the Heroic id, and reset playtime. Steam games don't offer
 Snapshots, Run program, Winetricks, Clone, or Copy to portable, since Steam
 owns their prefix.
+
+### Progress and notes
+
+The **Progress** row says where you are with a game: No progress, Playing,
+On hold, Plan to play, Beaten, Completed, or Abandoned. Pick one from its
+menu and it's saved right away, like the star. It's the value
+`wineo progress` sets. The row shows for games, the same ones that say
+Play, and for anything else that already has a value.
+
+Under the details, **Add notes** turns the panel into the notes editor, a
+view as tall as the window over the panel, titled with the environment's
+name, to write the notes `wineo notes` shows. The rest of the Library dims
+until it closes. Once there are notes, the panel
+shows their first eight lines with **Edit** beside them, and longer notes
+end in `...`.
+
+In the editor, Enter starts a new line and Ctrl+Enter saves. Esc and
+**Cancel** close it, asking "Discard changes to notes?" first if the text
+changed. Notes hold up to 4,000 characters. A count appears past 3,500,
+and past 4,000 it turns to the warning color and **Save** is off until the
+text fits. The editor fills the view's height, so a taller window shows more
+lines; long notes scroll with the mouse wheel or the arrow keys.
+
+If a save can't finish, the editor stays open with the text and one line
+saying why. When the notes were changed somewhere else in the meantime,
+like in a terminal, **Reload** takes the stored notes and **Save anyway**
+keeps yours.
+
+Closing the window to the tray, or a game starting, keeps the editor and
+its text. Quitting with unsaved changes asks the discard question first.
+A quit during a save waits for it; if the save takes more than a few
+seconds, the prompt says "Still saving notes. Force stop closes without
+them."
 
 ### Removing
 
@@ -1025,7 +1074,9 @@ installed, the Summary offers **Download GE-Proton** or **Download
 Proton-CachyOS**. It already shows what that Proton build will use, 64-bit,
 the prefix it adopts, and the template components Proton leaves out, so
 only the runner row changes after the download. Prefix imports can copy a Wine prefix or Proton
-compatdata, or register it in place. **Set up targets** opens Settings' Add
+compatdata, or register it in place. Details asks **Game** or **Software**,
+with Game picked to start, and Review shows the answer as "Game or software:
+Game". A game gets the `game` tag; software gets none. **Set up targets** opens Settings' Add
 target editor after import. Target setup can be skipped and done later.
 
 Heroic import discovers native and Flatpak configs, and supports manually
@@ -1525,11 +1576,45 @@ Tags list, which take every key while open:
 | Arrow keys, Tab, Shift+Tab | Move between rows |
 | Enter, Space | Pick a sort, or toggle a check box or tag |
 | Enter (in the Tags list's field) | Add the typed tag to every marked game |
-| X (in Filters) | Exclude the focused store, platform, or tag, or turn it off if it's checked or excluded |
+| X (in Filters) | Exclude the focused store, platform, progress value, or tag, or turn it off if it's checked or excluded |
 | Enter (in a preset's name field) | Save the view as that preset, or rename it |
 | R, Delete (on a preset) | Rename it, or delete it after asking |
 | Shift+F10, Menu, right-click (on a preset) | Show Rename and Delete under it |
 | Esc | Close a preset's name field or question first, then the menu, going back to its button |
+
+In the panel's Progress menu:
+
+| Key | Does |
+|---|---|
+| Enter, Space (on the Progress button) | Open the menu on the current value |
+| Arrow keys, Tab, Shift+Tab | Move between values |
+| Enter, Space | Pick the value and save it |
+| Esc | Close the menu, leaving the panel open |
+
+In the action bar's Progress menu:
+
+| Key | Does |
+|---|---|
+| Enter, Space (on the Progress button) | Open the menu |
+| Arrow keys, Tab, Shift+Tab | Move between values |
+| Enter, Space | Give every marked game the value |
+| Esc | Close the menu, keeping the marks |
+
+A key held down after it picks from or closes a Library menu does nothing
+more until you let go, so a held Enter can't start a game and a held Esc
+can't clear the marks.
+
+In the notes editor:
+
+| Key | Does |
+|---|---|
+| Enter | Start a new line |
+| Ctrl+Enter | Save |
+| Tab, Shift+Tab | Move between the editor and the buttons |
+| Esc | Cancel, asking first if the text changed; in that question, keep editing |
+
+Ctrl+Z does nothing while the notes editor is open: the editor has no undo,
+and it doesn't restore a removed game either.
 
 In the choice lists on **Add**, New's choice page and program list, the
 Heroic and GOG lists, and the version picker:

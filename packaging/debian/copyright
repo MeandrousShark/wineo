@@ -36,6 +36,12 @@ Files: third_party/hexf-parse/*
 Copyright: Kang Seonghoon
 License: 0BSD
 
+Files: third_party/cosmic-text/*
+Copyright: 2022 System76
+License: MIT or Apache-2.0
+ The full texts are in third_party/cosmic-text/LICENSE-MIT and
+ third_party/cosmic-text/LICENSE-APACHE.
+
 Files: debian/* packaging/*
 Copyright: 2026 Michael Hannon
 License: 0BSD

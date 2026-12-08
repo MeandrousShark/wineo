@@ -693,6 +693,10 @@ fn overlays() -> Vec<(&'static str, Part, Open)> {
             app.marked.insert("alpha".into());
             app.tag_menu = true;
         }),
+        ("bar progress menu", Part::Other, |app| {
+            app.marked.insert("alpha".into());
+            app.bulk_progress_menu = true;
+        }),
         ("context menu", Part::Panel, |app| {
             app.action_menu = Some("alpha".into())
         }),
@@ -721,6 +725,19 @@ fn overlays() -> Vec<(&'static str, Part, Open)> {
         }),
         ("hook stop confirm", Part::Dialog, |app| {
             app.hook_stop_confirm = Some("alpha".into());
+        }),
+        ("notes dialog", Part::Dialog, |app| {
+            let _ = app.update(Message::Notes(crate::notes_dialog::Event::Open(
+                "alpha".into(),
+            )));
+        }),
+        ("progress menu", Part::Other, |app| {
+            let _ = app.update(Message::Select("alpha".into()));
+            app.panel_motion.snap(true);
+            let alpha = app.cards.iter_mut().find(|card| card.name == "alpha");
+            alpha.unwrap().tags = vec!["game".into()];
+            let _ = app.update(Message::Progress(crate::panel_progress::Event::ToggleMenu));
+            assert!(app.progress_menu_shown());
         }),
     ]
 }

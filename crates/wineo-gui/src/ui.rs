@@ -175,13 +175,16 @@ pub(crate) fn scroll_style(
     style
 }
 
+/// A secondary button's padding on each side of its label.
+pub(crate) const SECONDARY_PADDING_X: f32 = 12.0;
+
 pub(crate) fn secondary_button<'a, M: 'a>(
     label: impl text::IntoFragment<'a>,
     palette: Palette,
 ) -> Button<'a, M> {
     button(text(label).size(14).center())
         .height(BUTTON_HEIGHT)
-        .padding([0, 12])
+        .padding([0.0, SECONDARY_PADDING_X])
         .style(move |_, status| secondary_style(palette, status))
 }
 

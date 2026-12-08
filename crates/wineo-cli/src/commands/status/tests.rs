@@ -63,6 +63,8 @@ fn report(status: wineo_core::runtime::Status) -> EnvironmentReport {
         desktop: Vec::new(),
         played: None,
         emulation: None,
+        progress: None,
+        notes: None,
     }
 }
 
@@ -397,4 +399,16 @@ fn launch_settings_show_next_to_gamemode_when_on() {
         text.contains("  gamemode    on\n  gamescope   on\n  mangohud    on\n  wayland     on\n"),
         "{text}"
     );
+}
+
+#[test]
+fn the_notes_line_cuts_by_character_and_skips_blank_lines_at_the_ends() {
+    let first = "\u{e9}".repeat(61);
+    assert_eq!(
+        notes_value(&format!("\n \n{first}\nsecond\n\n")),
+        Some(format!("{}... (1 more line)", "\u{e9}".repeat(60)))
+    );
+    assert_eq!(notes_value(&"\u{e9}".repeat(60)), Some("\u{e9}".repeat(60)));
+    assert_eq!(notes_value("a\n\n\nb"), Some("a (3 more lines)".to_owned()));
+    assert_eq!(notes_value(" \n\t"), None);
 }

@@ -240,6 +240,7 @@ fn group_row_id(group: GroupBy) -> &'static str {
         GroupBy::Tag => "library-group-tag",
         GroupBy::Source => "library-group-source",
         GroupBy::State => "library-group-state",
+        GroupBy::Progress => "library-group-progress",
     }
 }
 

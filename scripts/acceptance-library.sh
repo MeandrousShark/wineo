@@ -266,6 +266,9 @@ daily() {
 #   app_id=ID                a Steam game's id
 #   favorite hidden          library.toml flags
 #   added=TIMESTAMP          library.toml date added; left out for none
+#   progress=KEY             library.toml progress (playing, on-hold, ...)
+#   notes=TEXT               library.toml notes; \n starts a new line (no
+#                            quote or other backslash)
 #   sessions="START@SECONDS ..."  play sessions in the stats log
 #   imported=SECONDS[@LAST_PLAYED]  a Heroic playtime import
 #   art=0..7                 a poster from the embedded list
@@ -284,7 +287,7 @@ add() {
     shift
     local kind=wine title='' tags='' gog_id='' heroic_id='' store='' app_id='' added=''
     local sessions='' imported='' art='' prefix=1 favorite=0 hidden=0 run='' target=''
-    local emulator='' system='' rom='' prefix_at='' epic_art=''
+    local emulator='' system='' rom='' prefix_at='' epic_art='' progress='' notes=''
     local arg tag first
     for arg in "$@"; do
         case $arg in
@@ -305,6 +308,8 @@ add() {
             emulator=*) emulator=${arg#emulator=} ;;
             system=*) system=${arg#system=} ;;
             rom=*) rom=${arg#rom=} ;;
+            progress=*) progress=${arg#progress=} ;;
+            notes=*) notes=${arg#notes=} ;;
             noprefix) prefix=0 ;;
             prefix_at=*) prefix_at=${arg#prefix_at=} ;;
             favorite) favorite=1 ;;
@@ -316,6 +321,11 @@ add() {
     if [[ -e $config/environments/$name.toml ]]; then die "bug: $name is listed twice"; fi
     [[ $title != *[\"\\]* ]] || die "bug: $name's title needs TOML escaping"
     [[ $target != *[\"\\]* ]] || die "bug: $name's target name needs TOML escaping"
+    [[ ${notes//\\n/} != *[\"\\]* ]] || die "bug: $name's notes need TOML escaping"
+    case $progress in
+        '' | playing | on-hold | plan-to-play | beaten | completed | abandoned) ;;
+        *) die "bug: $name has an unknown progress $progress" ;;
+    esac
     [[ -z $target || $kind != steam ]] || die "bug: $name is a Steam game, which has no targets"
     [[ -z $emulator || $kind == native ]] || die "bug: $name is emulated, which only a native game can be"
     [[ -z $emulator || -n $rom ]] || die "bug: $name is emulated but has no rom"
@@ -450,11 +460,14 @@ add() {
         done
     fi
 
-    if ((favorite || hidden)) || [[ -n $added ]]; then
+    if ((favorite || hidden)) || [[ -n $added$progress$notes ]]; then
         library+=$'\n'"[environments.$name]"$'\n'
         if ((favorite)); then library+=$'favorite = true\n'; fi
         if ((hidden)); then library+=$'hidden = true\n'; fi
         if [[ -n $added ]]; then library+="added = $added"$'\n'; fi
+        if [[ -n $progress ]]; then library+="progress = \"$progress\""$'\n'; fi
+        # A TOML basic string, so each \n in the option is a new line.
+        if [[ -n $notes ]]; then library+="notes = \"$notes\""$'\n'; fi
     fi
 }
 
@@ -824,6 +837,55 @@ add cf-badge-poster title="Badges On A Poster" tags=cf-test favorite added=2026-
 # source: Windows; favorite; coverflow: the favorite star badge on a name card (no poster), and a card to mark with Space
 add cf-badge-card title="Badges On A Name Card" tags=cf-test favorite added=2026-11-10T09:24:00Z
 
+# Progress and notes (plan 0076). The panel shows a Progress row for a game
+# or for anything that already has a value, and a Notes block for everyone.
+
+# source: Windows; tags: one; progress Playing and notes over several lines, cut to about eight in the panel
+add notes-several-lines tags=game title="Notes Over Several Lines" added=2026-11-25T10:00:00Z \
+    progress=playing \
+    notes="Stuck on the third boss.\nTry the shield from the north tower.\n\nSave slots:\n1. Before the bridge\n2. After the lake\n3. Boss door\n\nRuns at 60 fps with DXVK.\nController works after a restart.\nThe launcher needs the 4 GB patch.\nLast line, past the cut."
+
+# 3,950 characters: past the 3,500 where the dialog starts counting, 50 short
+# of the 4,000 limit, so typing a little more turns Save off.
+near_limit=''
+while ((${#near_limit} < 3950)); do near_limit+="Filler that brings these notes close to the limit. "; done
+near_limit=${near_limit:0:3950}
+
+# source: Windows; tags: one; notes of 3,950 characters, so the dialog shows its count and 51 more turn Save off
+add notes-near-limit tags=game title="Notes Near The Limit" added=2026-11-25T10:01:00Z \
+    notes="$near_limit"
+
+# source: Windows; tags: one; progress Beaten and no notes, so the panel offers Add notes
+add progress-no-notes tags=game title="Progress Without Notes" added=2026-11-25T10:02:00Z \
+    progress=beaten
+
+# source: Windows; tags: one that isn't game (work); progress On hold, so the row shows on a non-game that has a value
+add nongame-with-progress tags=work title="Not A Game With Progress" added=2026-11-25T10:03:00Z \
+    progress=on-hold
+
+# source: Windows; tags: one that isn't game (work); no progress, so the panel has no Progress row
+add nongame-without-progress tags=work title="Not A Game Without Progress" added=2026-11-25T10:04:00Z
+
+# The Library's progress filter and Group by Progress (plan 0076 step 4). With
+# the games above, every value has a game, so grouping by Progress shows all
+# six sections in the panel menu's order, then No progress.
+
+# source: Windows; tags: one; progress Plan to play, its own section under Group by Progress and a match for the "Still to finish" preset
+add progress-plan-to-play tags=game title="Progress Plan To Play" added=2026-11-25T10:06:00Z \
+    progress=plan-to-play
+
+# source: Windows; tags: one; progress Completed, its own section under Group by Progress
+add progress-completed tags=game title="Progress Completed" added=2026-11-25T10:07:00Z \
+    progress=completed
+
+# source: Windows; tags: one; progress Abandoned, the last value's section, and one the "Has progress" preset leaves out
+add progress-abandoned tags=game title="Progress Abandoned" added=2026-11-25T10:08:00Z \
+    progress=abandoned
+
+# source: Windows; tags: one; progress Playing, a second game in the Playing section beside Notes Over Several Lines
+add progress-playing-too tags=game title="Progress Playing Too" added=2026-11-25T10:09:00Z \
+    progress=playing
+
 # Add emulated games (plan 0068 step 6). Imports refuse a portable folder, so
 # these live in DIR/host, a throwaway HOME. The one absolute path, the
 # imported game's ROM argument, is where DIR will be after the final rename.
@@ -1098,6 +1160,11 @@ shown=$(printf '%s\n' "$summary" | wc -l)
     printf 'sort = "name"\ndescending = false\nfavorites_first = false\n'
     printf 'zoom = 100\nposter_only = false\nrandom = "launchable"\n'
     printf '%s' "$library"
+    # Plan 0076, DELIBERATE validate warning: a stray entry, with no
+    # environment, that holds notes, so validate reports it, --fix keeps it,
+    # and Checkup lists it among the strays.
+    printf '\n[environments.stray-with-notes]\nadded = 2026-11-25T10:05:00Z\n'
+    printf 'progress = "completed"\nnotes = "Notes left behind by a removed game."\n'
     # Saved views (plan 0062): the whole view, defaults left out, Show hidden
     # with a grouping, a name long enough to be cut off, ids and a tag this
     # library doesn't have, lowercase beside uppercase for the A to Z order,
@@ -1127,11 +1194,27 @@ group = "state"
 sort = "playtime"
 descending = true
 
-# DELIBERATE validate warnings: Odd's itch and amiga are ids no wineo knows.
+# DELIBERATE validate warnings: Odd's itch, amiga, and someday are ids no
+# wineo knows.
 [presets.Odd]
 stores = ["gog", "itch"]
 platforms = ["amiga"]
 tags = ["no-such-tag"]
+not_progress = ["someday"]
+
+# Plan 0076: a stored group = "progress", so applying it groups by Progress.
+[presets."By progress"]
+group = "progress"
+
+# Plan 0076: three included progress values, so Filters (Still to finish)
+# matches and the tab shows a chip for each.
+[presets."Still to finish"]
+progress = ["playing", "on-hold", "plan-to-play"]
+
+# Plan 0076: "No progress" excluded, whose chip reads "Has progress", beside
+# an excluded value, whose chip reads "Not abandoned".
+[presets."Has progress"]
+not_progress = ["none", "abandoned"]
 
 # Plan 0063: a name wider than the Filters button's 120 px cut, so "Filters
 # (Name)" is as wide as it gets and the toolbar folds into More sooner. Picking

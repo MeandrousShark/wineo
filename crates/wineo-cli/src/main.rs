@@ -87,6 +87,10 @@ enum Command {
     Set(commands::set::Args),
     /// Add a tag to environments or remove one
     Tag(commands::tag::Args),
+    /// Set or clear where you are with environments, like playing or beaten
+    Progress(commands::progress::Args),
+    /// Show, edit, set, or clear an environment's notes
+    Notes(commands::notes::Args),
     /// Pick, edit, and remove an environment's targets, or run an installer in it
     Setup(commands::setup::Args),
     /// Print an environment's config, or the global config
@@ -217,6 +221,8 @@ fn run() -> anyhow::Result<ExitCode> {
         Command::Snapshot(args) => commands::snapshot::run(&paths, args, verbose),
         Command::Set(args) => commands::set::run(&paths, args),
         Command::Tag(args) => commands::tag::run(&paths, args),
+        Command::Progress(args) => commands::progress::run(&paths, args),
+        Command::Notes(args) => commands::notes::run(&paths, args),
         Command::Setup(args) => commands::setup::run(&paths, args),
         Command::Config(args) => commands::config::run(&paths, args),
         Command::Start(args) => commands::start::run(&paths, args),

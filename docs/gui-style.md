@@ -107,8 +107,8 @@ Anything else takes its color from a role.
 Buttons are compact rounded rectangles, 32 px high with 8 px corners and
 consistent horizontal padding. Play, Stop, and Log share an 82 px width.
 Play/Launch and Stop occupy the first panel action row. Log, Settings, Art,
-and Actions sit on a quieter row below. Use Play for the exact `game` tag and
-Launch otherwise. The target picker has a visible **Launch target:** label.
+and Actions sit on a quieter row below. Use Play for a game (the exact `game`
+tag, a store, a Heroic import, or an emulator) and Launch otherwise. The target picker has a visible **Launch target:** label.
 Primary actions use a filled accent; secondary actions use a neutral surface
 and border. Destructive actions use danger only where their consequence calls
 for it. Keep text labels visible. Every text action button in the app uses
@@ -152,13 +152,55 @@ between action groups, and a danger treatment for Remove. Bound long content
 to the window and keep the Close control reachable. A card's context menu
 grows to 600 px before it scrolls; the window bounds it below that.
 
+A dropdown inside a row of plain values, like the panel's Progress, is
+sized to its value, not to a fixed width, with 4 px of padding above and
+below and the row's own text size, so the row stays close to its
+neighbors' height (maintainer, 2026-12-03). Its popup keeps a width of its
+own that fits the longest choice and ends at the button's right edge
+(`popup_min_width` in `dropdown.rs`).
+
+### Multi-line editors
+
+Text that runs over several lines is edited in a view docked where the
+panel is, never inline (plan 0076; the notes view in `notes_dialog.rs` is
+the model). The view is the panel's width with its rail, the window's full
+height, in the panel's surface style with 16 px padding, and everything
+behind it dims and takes no input.
+
+- The view is titled with what's being edited, and has the editor, then
+  Cancel and an accent Save. It opens with the editor focused.
+- The editor's height is whatever the view has left after its other rows,
+  measured with the wrapping each row is drawn with, at least 96 px. It's
+  fixed while the view is open, so it follows the caret. It shows no
+  scrollbar; the wheel and the arrow keys scroll it. When even 96 px
+  doesn't fit, the whole view scrolls.
+- Enter is a new line and Ctrl+Enter saves. Tab and Shift+Tab move between
+  the editor and the buttons. The editor binds Esc, Ctrl+Enter, Tab, and
+  Shift+Tab only to swallow them; the view's own key arm acts on them,
+  and every button in the view leaves Ctrl+Enter to it, so no press is
+  handled twice.
+- Esc, Cancel, and a controller's Back ask "Discard changes to ...?" when
+  the text changed, in the view's button row, with **Keep editing** as
+  the default and **Discard** beside it. The editor takes no edits while
+  the question shows. Save with nothing changed just closes.
+- A limit never blocks typing or pasting. A muted count like
+  `3,950 / 4,000` appears near the limit, turns to `warning` past it, and
+  Save keeps its accent and dims until the text fits.
+- A failed save keeps the view and the text, with one line saying why:
+  `danger` for a failure, `warning` for one the view offers a way out
+  of.
+- The draft lives in the app's state, so hiding the window keeps it.
+  Quitting with changed text asks the discard question first, and nothing
+  but Force stop exits with unsaved text.
+
 ## Library toolbar and marks
 
 Plan 0054 added these.
 
 - The toolbar reads the wordmark, the accent **Add**, search, **Sort:
   <key>** with a chevron, a 32 px square direction button, **Filters** (or
-  **Filters (N)** with N chosen or excluded stores, platforms, and tags,
+  **Filters (N)** with N chosen or excluded stores, platforms, progress
+  values, and tags,
   or **Filters (Name)** while the view matches a preset, its name cut at
   120 px),
   the 32 px square dice, the layout switch, the zoom slider, and the
@@ -281,7 +323,11 @@ Plan 0054 added these.
   danger tint, and a danger border. The keyboard focus ring stays a
   separate outline outside the chip.
 - An excluded value's chip in the filter tab reads **Not <value>**, with
-  the usual x, a danger border, and a faint danger tint.
+  the usual x, a danger border, and a faint danger tint. A value with a
+  fixed set of labels gets a whole string of its own for each, never "Not"
+  joined to the label, so each can be worded and translated on its own:
+  progress reads **Not playing**, **Not planned** for Plan to play, and
+  **Has progress** for No progress (maintainer, 2026-12-03).
 - An empty grid shows one grouped surface over the grid area, at most
   440 px wide and clear of the docked panel: a muted SVG icon, a 16 px
   semibold heading, one muted line, and one accent action. A secondary

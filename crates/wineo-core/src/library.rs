@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -23,7 +24,9 @@ mod check;
 mod columns;
 mod id;
 mod input;
+mod notes;
 mod preset;
+mod progress;
 mod record;
 mod repair;
 mod sort;
@@ -33,10 +36,15 @@ pub(crate) use check::{FindingKind, inspect, remove_strays};
 pub use columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, set_list_column};
 pub use id::Id;
 pub use input::{Bindings, Conflict, Input, PadAction, PadButton, set_input};
+pub use notes::{
+    NOTES_MAX_CHARS, NotesSaved, clean as clean_notes, clear_stray_notes, replace_notes_for,
+    set_notes_for, write_edit_file as write_notes_edit_file,
+};
 pub use preset::{
     PRESET_NAME_MAX_CHARS, Preset, create_preset, normalize_preset_name, preset_name_problem,
     preset_name_taken, remove_preset, rename_preset, set_preset,
 };
+pub use progress::{Progress, names_with_progress, set_progress_for};
 pub use record::{
     Claim, RecordChanges, Recorded, SteamRecord, apply_changes, claim_game, dismiss_game,
     dismiss_games, finish_import, mark_baselined, record_games, release_claim, set_auto_import,
@@ -167,15 +175,19 @@ pub enum GroupBy {
     Source,
     /// Running, not installed, and everything else.
     State,
+    /// A section per progress value in `Progress::ALL`'s order, then the
+    /// games with none.
+    Progress,
 }
 
 impl GroupBy {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::None,
         Self::Recent,
         Self::Tag,
         Self::Source,
         Self::State,
+        Self::Progress,
     ];
 
     /// The value `library.toml` holds.
@@ -186,6 +198,7 @@ impl GroupBy {
             Self::Tag => "tag",
             Self::Source => "source",
             Self::State => "state",
+            Self::Progress => "progress",
         }
     }
 
@@ -196,6 +209,7 @@ impl GroupBy {
             "tag" => Some(Self::Tag),
             "source" => Some(Self::Source),
             "state" => Some(Self::State),
+            "progress" => Some(Self::Progress),
             _ => None,
         }
     }
@@ -442,6 +456,18 @@ pub struct Entry {
         skip_serializing_if = "Option::is_none"
     )]
     pub id: Option<Id>,
+    #[serde(
+        deserialize_with = "progress::lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub progress: Option<Progress>,
+    /// Shared, so the app's cache and its cards hold one copy.
+    #[serde(
+        deserialize_with = "notes::lenient",
+        serialize_with = "notes::serialize",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub notes: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -637,12 +663,7 @@ fn set_bool_for(
 ) -> Result<Guarded> {
     let mut gone = false;
     let changed = edit(paths, |document| {
-        let current = document
-            .get("environments")
-            .and_then(Item::as_table_like)
-            .and_then(|table| table.get(name))
-            .and_then(|item| read_entry(item).added);
-        if current != added || !paths.environment_config(name).exists() {
+        if !guard_matches(paths, document, name, added) {
             gone = true;
             return false;
         }
@@ -653,6 +674,22 @@ fn set_bool_for(
     } else {
         Guarded::Set(changed)
     })
+}
+
+/// Whether `name`'s entry still has `added` and its config is still there,
+/// the check every guarded write makes under the lock.
+fn guard_matches(
+    paths: &Paths,
+    document: &DocumentMut,
+    name: &str,
+    added: Option<Timestamp>,
+) -> bool {
+    let current = document
+        .get("environments")
+        .and_then(Item::as_table_like)
+        .and_then(|table| table.get(name))
+        .and_then(|item| read_entry(item).added);
+    current == added && paths.environment_config(name).exists()
 }
 
 pub fn set_sort(paths: &Paths, sort: SortKey) -> Result<bool> {
@@ -812,16 +849,24 @@ pub fn stamp_added(paths: &Paths, name: &str) -> Result<bool> {
 }
 
 /// Stamps a new environment's entry with the time and a new id, which it
-/// returns.
+/// returns. Notes in an entry it replaces are saved to a file, but only
+/// `fresh_noting` says where, so this one is for tests: a caller that
+/// creates environments has to show that warning.
 pub fn fresh(paths: &Paths, name: &str) -> Result<Id> {
+    fresh_noting(paths, name).map(|(id, _)| id)
+}
+
+/// `fresh`, with the warning to show when the entry it replaced held notes
+/// (a stray entry, whose environment is gone): where they were saved.
+pub(crate) fn fresh_noting(paths: &Paths, name: &str) -> Result<(Id, Option<String>)> {
     let id = Id::mint().context(|| format!("failed to make an id for {name}"))?;
     let entry = Entry {
         added: Some(Timestamp::now()),
         id: Some(id),
         ..Entry::default()
     };
-    put(paths, name, Some(&entry))?;
-    Ok(id)
+    let (_, warning) = put_saving_notes(paths, name, Some(&entry))?;
+    Ok((id, warning))
 }
 
 /// The id `name`'s entry holds, read from the file itself.
@@ -895,7 +940,11 @@ pub fn remove(paths: &Paths, name: &str) -> Result<bool> {
 }
 
 pub fn put(paths: &Paths, name: &str, entry: Option<&Entry>) -> Result<bool> {
-    edit(paths, |document| match entry {
+    edit(paths, |document| replace_entry(document, name, entry))
+}
+
+fn replace_entry(document: &mut DocumentMut, name: &str, entry: Option<&Entry>) -> bool {
+    match entry {
         Some(entry) => {
             if document
                 .get("environments")
@@ -912,7 +961,54 @@ pub fn put(paths: &Paths, name: &str, entry: Option<&Entry>) -> Result<bool> {
             .get_mut("environments")
             .and_then(Item::as_table_like_mut)
             .is_some_and(|table| table.remove(name).is_some()),
-    })
+    }
+}
+
+/// `put` for an entry of a new environment, whose name may be one a stray
+/// entry still holds. Notes the replaced entry has and the new one doesn't
+/// are saved to a file before the swap, under the same lock, so notes
+/// written a moment earlier can't slip through. Also answers with the
+/// warning naming that file, or carrying the notes when it couldn't be
+/// written, and nothing when no notes were lost. A swap that fails leaves
+/// the old entry, so the file is taken back.
+pub(crate) fn put_saving_notes(
+    paths: &Paths,
+    name: &str,
+    entry: Option<&Entry>,
+) -> Result<(bool, Option<String>)> {
+    let kept = entry
+        .and_then(|entry| entry.notes.as_deref())
+        .and_then(notes::read_form);
+    let mut replaced = None;
+    let result = edit(paths, |document| {
+        let old = document
+            .get("environments")
+            .and_then(Item::as_table_like)
+            .and_then(|table| table.get(name))
+            .and_then(|item| read_entry(item).notes);
+        if let Some(old) = old
+            && Some(&old) != kept.as_ref()
+        {
+            let saved = crate::library_lifecycle::save_replaced_notes(paths, name, &old);
+            replaced = Some((old, saved));
+        }
+        replace_entry(document, name, entry)
+    });
+    match (result, replaced) {
+        (Ok(changed), None) => Ok((changed, None)),
+        (Ok(changed), Some((notes, saved))) => Ok((
+            changed,
+            Some(crate::library_lifecycle::replaced_notes_warning(
+                name, &notes, &saved,
+            )),
+        )),
+        (Err(error), replaced) => {
+            if let Some((_, Ok(path))) = replaced {
+                let _ = fs::remove_file(path);
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Reads, changes, and replaces the file under one lock. `change` returns
@@ -1181,6 +1277,8 @@ fn read_entry(item: &Item) -> Entry {
             .and_then(Item::as_datetime)
             .and_then(|value| value.to_string().parse().ok()),
         id: table.get("id").and_then(Item::as_str).and_then(Id::parse),
+        progress: progress::read(table.get("progress")),
+        notes: notes::read(table.get("notes")),
     }
 }
 
@@ -1419,6 +1517,8 @@ fn entry_matches(item: &Item, expected: &Entry) -> bool {
         && bool_matches(hidden, expected.hidden)
         && added_value == expected.added
         && id_matches
+        && progress::matches(table.get("progress"), expected.progress)
+        && notes::matches(table.get("notes"), expected.notes.as_deref())
 }
 
 fn entry_item(entry: &Entry) -> Item {
@@ -1438,6 +1538,13 @@ fn entry_item(entry: &Entry) -> Item {
     }
     if let Some(id) = entry.id {
         table.insert("id", Item::Value(Value::from(id.to_string())));
+    }
+    if let Some(progress) = entry.progress {
+        table.insert("progress", Item::Value(Value::from(progress.as_str())));
+    }
+    // The form `entry_matches` compares, so writing it again is a no-op.
+    if let Some(notes) = entry.notes.as_deref().and_then(notes::read_form) {
+        table.insert("notes", Item::Value(notes::value(&notes)));
     }
     Item::Table(table)
 }
@@ -1509,4 +1616,8 @@ fn sort_name(sort: SortKey) -> &'static str {
 }
 
 #[cfg(test)]
+mod bench;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tracking_tests;

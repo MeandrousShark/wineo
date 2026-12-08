@@ -122,7 +122,7 @@ async fn remove_worker(
 }
 
 async fn restore_worker(paths: Paths, id: String) -> Result<Vec<String>, String> {
-    task::join_string(move || trash::restore(&paths, &id).map_err(|error| error.to_string())).await
+    task::join_string(move || crate::trash_work::restore_entry(&paths, &id)).await
 }
 
 fn measure_size(root: &Path, token: &Token) -> Result<u64, String> {
@@ -408,6 +408,47 @@ mod tests {
         assert_eq!(
             fs::read_to_string(paths.environment_config("game")).unwrap(),
             original
+        );
+    }
+
+    /// Removes `game` with saved notes, then leaves a stray entry with other
+    /// notes under the name, so restoring it saves the stray's notes to a file.
+    fn removed_over_a_stray(paths: &Paths) -> Entry {
+        write_config(paths, "game", "kind = 'native'\n");
+        let notes = |text: &str| wineo_core::library::Entry {
+            notes: Some(std::sync::Arc::from(text)),
+            ..wineo_core::library::Entry::default()
+        };
+        wineo_core::library::put(paths, "game", Some(&notes("saved"))).unwrap();
+        let entry = runtime()
+            .block_on(remove_worker(
+                paths.clone(),
+                "game".to_owned(),
+                false,
+                Token::new(),
+                |_| {},
+            ))
+            .unwrap();
+        wineo_core::library::put(paths, "game", Some(&notes("stray"))).unwrap();
+        entry
+    }
+
+    #[test]
+    fn a_restore_note_names_the_notes_file_under_the_tilde() {
+        let (root, paths) = fixture();
+        let entry = removed_over_a_stray(&paths);
+
+        let notes = runtime()
+            .block_on(restore_worker(paths.clone(), entry.id))
+            .unwrap();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("saved in ~/.local/state/wineo/"),
+            "{notes:?}"
+        );
+        assert!(
+            !notes[0].contains(root.path().to_str().unwrap()),
+            "{notes:?}"
         );
     }
 }

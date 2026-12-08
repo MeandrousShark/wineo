@@ -147,6 +147,21 @@ impl Watch {
             .unwrap_or_default()
     }
 
+    /// `refresh_library` once, returning each of `names`' entries as they
+    /// are on disk now, in order, so a batch reads the file once.
+    pub(crate) fn refresh_library_entries<'a>(
+        &self,
+        paths: &Paths,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<saved::Entry> {
+        let mut caches = self.0.caches.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = caches.library.refresh(paths);
+        names
+            .into_iter()
+            .map(|name| library.environments.get(name).cloned().unwrap_or_default())
+            .collect()
+    }
+
     /// Holds the rescan's caches, as a stalled scan would.
     #[cfg(test)]
     pub(crate) fn hold_caches(&self) -> std::sync::MutexGuard<'_, RescanCaches> {

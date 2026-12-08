@@ -253,6 +253,7 @@ pub(crate) fn update(app: &mut App, message: Message) -> Task<Message> {
                 && app.flow.is_none()
                 && app.removal.is_none()
                 && app.hook_stop_confirm.is_none()
+                && app.notes.is_none()
                 && !app.close_prompt
             {
                 delete_key(app, search, any || status == iced::event::Status::Captured)
@@ -488,6 +489,7 @@ impl App {
             || self.settings.is_some()
             || self.art_page.is_some()
             || self.close_prompt
+            || self.notes.is_some()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
             || self.hook_stop_confirm.is_some()
@@ -641,6 +643,7 @@ impl App {
             || self.settings.is_some()
             || self.art_page.is_some()
             || self.close_prompt
+            || self.notes.is_some()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
             || self.hook_stop_confirm.is_some()
@@ -689,7 +692,12 @@ impl App {
                     toast.last = Instant::now();
                 }
                 Err(error) => {
-                    toast.text = error;
+                    // A failure can span lines, which the toast can't.
+                    toast.text = format!(
+                        "Couldn't restore {}: {}",
+                        toast.name,
+                        wineo_core::error::one_line(error)
+                    );
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();
                 }
@@ -828,6 +836,7 @@ impl App {
         let toast = self.toast.as_ref().unwrap();
         let palette = self.palette;
         let enabled = !self.management_busy()
+            && self.notes.is_none()
             && !self.trash_confirm_open()
             && !self.downloads_confirm_open()
             && self.hook_stop_confirm.is_none()

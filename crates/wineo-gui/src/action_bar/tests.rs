@@ -1269,7 +1269,8 @@ fn the_flag_buttons_press_through_their_ids_and_are_tab_stops_after_tags() {
     }
     let id = iced::widget::Id::new;
     let forward = [
-        (TAGS_BUTTON_ID, FAVORITE_BUTTON_ID),
+        (TAGS_BUTTON_ID, crate::bulk_progress::BUTTON_ID),
+        (crate::bulk_progress::BUTTON_ID, FAVORITE_BUTTON_ID),
         (FAVORITE_BUTTON_ID, HIDE_BUTTON_ID),
         (HIDE_BUTTON_ID, CLEAR_ID),
     ];
@@ -1293,7 +1294,7 @@ fn the_flag_buttons_do_nothing_without_the_bar() {
 }
 
 #[test]
-fn the_bar_with_its_four_buttons_fits_the_narrowest_window() {
+fn the_bar_fits_the_narrowest_window_with_its_widest_labels() {
     let all = ["alpha", "bravo", "charlie"];
     // Unfavorite and Show are the widest labels.
     for (favorites, hidden) in [(&[][..], &[][..]), (&all[..], &all[..])] {
@@ -1307,7 +1308,13 @@ fn the_bar_with_its_four_buttons_fits_the_narrowest_window() {
         for width in [480.0, 720.0, 1200.0] {
             app.window_size = iced::Size::new(width, 500.0);
             let found = bar_bounds(&app);
-            let order = [TAGS_BUTTON_ID, FAVORITE_BUTTON_ID, HIDE_BUTTON_ID, CLEAR_ID];
+            let order = [
+                TAGS_BUTTON_ID,
+                crate::bulk_progress::BUTTON_ID,
+                FAVORITE_BUTTON_ID,
+                HIDE_BUTTON_ID,
+                CLEAR_ID,
+            ];
             for pair in order.windows(2) {
                 let (left, right) = (found[pair[0]], found[pair[1]]);
                 // The bar's 8 px spacing.
@@ -1330,6 +1337,146 @@ fn the_bar_with_its_four_buttons_fits_the_narrowest_window() {
                 assert_eq!(bounds.height, ui::BUTTON_HEIGHT);
             }
         }
+    }
+}
+
+#[test]
+fn the_count_shortens_to_a_number_only_when_the_whole_bar_does_not_fit() {
+    let all = ["alpha", "bravo", "charlie"];
+    // Unfavorite and Show are the widest labels.
+    for (favorites, hidden) in [(&[][..], &[][..]), (&all[..], &all[..])] {
+        let (_root, mut app) = flagged_library(favorites, hidden);
+        show_hidden(&mut app);
+        app.clear_marks();
+        for name in all {
+            app.toggle_mark(name);
+        }
+        let favorite = flag_label(Flag::Favorite, !favorites.is_empty());
+        let hide = flag_label(Flag::Hidden, !hidden.is_empty());
+        let full = bar_width("3 selected", favorite, hide);
+        let short = bar_width("3", favorite, hide);
+        for (width, label, expected) in [(1200.0, "3 selected", full), (480.0, "3", short)] {
+            app.window_size = iced::Size::new(width, 500.0);
+            assert_eq!(app.bar_count_label(favorite, hide), label, "at {width}");
+            // The bar is centered, so its laid out width shows whether the
+            // estimate the label is chosen by is right.
+            let clear = bar_bounds(&app)[CLEAR_ID];
+            let laid_out = 2.0 * (clear.x + clear.width + BAR_PADDING - width / 2.0);
+            assert!(
+                (laid_out - expected).abs() < 1.0,
+                "{laid_out} laid out, {expected} estimated, at {width}"
+            );
+        }
+        // The edge: the whole label as long as the bar fits inside the
+        // notes' 16 px margins.
+        app.window_size = iced::Size::new(full + 32.0, 500.0);
+        assert_eq!(app.bar_count_label(favorite, hide), "3 selected");
+        app.window_size = iced::Size::new(full + 31.0, 500.0);
+        assert_eq!(app.bar_count_label(favorite, hide), "3");
+    }
+}
+
+/// The count's bounds in the laid out window.
+fn count_bounds(app: &App) -> Rectangle {
+    struct Count(std::sync::Arc<std::sync::Mutex<Option<Rectangle>>>);
+    impl iced::advanced::widget::Operation for Count {
+        fn traverse(
+            &mut self,
+            operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+        ) {
+            operate(self);
+        }
+
+        fn container(&mut self, id: Option<&iced::widget::Id>, bounds: Rectangle) {
+            if id == Some(&iced::widget::Id::new(COUNT_ID)) {
+                *self.0.lock().unwrap() = Some(bounds);
+            }
+        }
+    }
+    let seen = std::sync::Arc::default();
+    let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
+    laid.run(Box::new(Count(std::sync::Arc::clone(&seen))));
+    let found = *seen.lock().unwrap();
+    found.expect("the count is drawn")
+}
+
+/// Whether the bar's controls are laid out at their own sizes, 8 px apart,
+/// inside the notes' 16 px margins, with the count on one line and 8 px
+/// before Tags, in a window `width` wide.
+fn bar_whole(app: &mut App, width: f32) -> bool {
+    // Each control's own size, as it lays out with room to spare.
+    app.window_size = iced::Size::new(4000.0, 500.0);
+    let own_count = count_bounds(app);
+    let own = bar_bounds(app);
+    app.window_size = iced::Size::new(width, 500.0);
+    let count = count_bounds(app);
+    let found = bar_bounds(app);
+    let same = |a: Rectangle, b: Rectangle| {
+        (a.width - b.width).abs() < 0.5 && (a.height - b.height).abs() < 0.5
+    };
+    // The count's text changes with the width, so its own width comes from
+    // the label shown; its height is one line at any width.
+    let label = app.bar_count_label(
+        flag_label(Flag::Favorite, app.flag_all(Flag::Favorite)),
+        flag_label(Flag::Hidden, app.flag_all(Flag::Hidden)),
+    );
+    let count_whole = (count.height - own_count.height).abs() < 0.5
+        && (count.width - (label_width(&label) + 2.0 * COUNT_PADDING)).abs() < 0.5;
+    let sized = count_whole && found.iter().all(|(id, bounds)| same(*bounds, own[id]));
+    let order = [
+        TAGS_BUTTON_ID,
+        crate::bulk_progress::BUTTON_ID,
+        FAVORITE_BUTTON_ID,
+        HIDE_BUTTON_ID,
+        CLEAR_ID,
+    ];
+    let spaced = (found[TAGS_BUTTON_ID].x - (count.x + count.width) - 8.0).abs() < 0.5
+        && order.windows(2).all(|pair| {
+            let (left, right) = (found[pair[0]], found[pair[1]]);
+            (right.x - (left.x + left.width) - 8.0).abs() < 0.5
+        });
+    let clear = found[CLEAR_ID];
+    sized && spaced && clear.x + clear.width + BAR_PADDING <= width - 16.0
+}
+
+#[test]
+fn the_bar_fits_the_minimum_window_with_its_widest_labels_and_four_digits() {
+    let minimum = crate::app_window::live_min_size().width;
+    // Every marked game favorited and hidden, so the bar reads Unfavorite
+    // and Show, its widest labels.
+    let all = ["alpha", "bravo", "charlie"];
+    let (_root, mut app) = flagged_library(&all, &all);
+    show_hidden(&mut app);
+    for count in [10, 100, 1000, 9999] {
+        app.marked = (3..count).map(|index| format!("game-{index:04}")).collect();
+        for name in ["alpha", "bravo", "charlie"] {
+            app.marked.insert(name.into());
+        }
+        let marked = app.marked.len();
+        assert_eq!(marked, count);
+        assert!(app.flag_all(Flag::Favorite) && app.flag_all(Flag::Hidden));
+        let width = bar_width(&marked.to_string(), "Unfavorite", "Show");
+        assert!(
+            bar_whole(&mut app, minimum),
+            "{marked} marked, {width} wide"
+        );
+        assert_eq!(
+            app.bar_count_label("Unfavorite", "Show"),
+            marked.to_string()
+        );
+    }
+}
+
+#[test]
+fn the_count_switches_at_the_width_where_the_whole_label_fits() {
+    let (_root, mut app) = flagged_library(&[], &[]);
+    let full = bar_width("3 selected", "Favorite", "Hide");
+    // Exactly the bar and the two margins, and a hundredth less.
+    let edge = full + 32.0;
+    for (width, label) in [(edge, "3 selected"), (edge - 0.01, "3")] {
+        app.window_size = iced::Size::new(width, 500.0);
+        assert_eq!(app.bar_count_label("Favorite", "Hide"), label, "at {width}");
+        assert!(bar_whole(&mut app, width), "at {width}");
     }
 }
 
@@ -1359,18 +1506,24 @@ fn bar_bounds(app: &App) -> std::collections::BTreeMap<&'static str, Rectangle> 
     let mut laid = crate::layout_probe::lay_out(app.view(), app.window_size);
     laid.run(Box::new(Bounds(std::sync::Arc::clone(&seen))));
     let seen = seen.lock().unwrap();
-    [TAGS_BUTTON_ID, FAVORITE_BUTTON_ID, HIDE_BUTTON_ID, CLEAR_ID]
-        .into_iter()
-        .map(|name| {
-            let id = iced::widget::Id::new(name);
-            let bounds = seen
-                .iter()
-                .find(|(seen, _)| *seen == id)
-                .unwrap_or_else(|| panic!("{name} is drawn"))
-                .1;
-            (name, bounds)
-        })
-        .collect()
+    [
+        TAGS_BUTTON_ID,
+        crate::bulk_progress::BUTTON_ID,
+        FAVORITE_BUTTON_ID,
+        HIDE_BUTTON_ID,
+        CLEAR_ID,
+    ]
+    .into_iter()
+    .map(|name| {
+        let id = iced::widget::Id::new(name);
+        let bounds = seen
+            .iter()
+            .find(|(seen, _)| *seen == id)
+            .unwrap_or_else(|| panic!("{name} is drawn"))
+            .1;
+        (name, bounds)
+    })
+    .collect()
 }
 
 // Selection when a batch hides the selected card.

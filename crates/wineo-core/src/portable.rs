@@ -188,7 +188,7 @@ pub fn inspect_with(
         external_target_paths,
         literal_source_paths,
     } = clone::review_config(from, &config, &source_root);
-    let config_text = clone::transform_config(
+    let (config_text, game_tag) = clone::transform_config(
         from,
         to,
         &source_config,
@@ -197,6 +197,10 @@ pub fn inspect_with(
         &destination,
         true,
     )?;
+    let mut changed_settings = changed_settings;
+    if game_tag {
+        changed_settings.push(clone::GAME_TAG_ADDED.to_owned());
+    }
 
     let FirstCopy {
         first_copy,
@@ -371,7 +375,7 @@ pub fn execute_reviewed_with(
         let saved_path = staged.join("config.toml");
         let saved_text = fs::read_to_string(&saved_path)?;
         let saved = EnvironmentConfig::parse(&saved_path, &saved_text)?;
-        let relocated = clone::transform_config(
+        let (relocated, _) = clone::transform_config(
             from,
             to,
             &saved_text,
@@ -858,17 +862,19 @@ fn transfer_library_entry(
             problem.reason.trim_end().trim_end_matches('.').to_owned()
         };
         events(CopyEvent::Warning(format!(
-            "Can't read the source library.toml: {reason}. The copy of {name} didn't keep its favorite, hidden flag, or added date."
+            "Can't read the source library.toml: {reason}. The copy of {name} didn't keep its favorite, hidden flag, added date, progress, or notes."
         )));
     }
     // The copy is new at the destination, so any entry there under its name
     // is stale and is cleared even when the source couldn't be read.
     let entry = source.environments.get(name).cloned();
-    if let Err(error) = library::put(to, name, entry.as_ref()) {
-        events(CopyEvent::Warning(format!(
-            "Can't update library.toml: {}. The copy of {name} may not keep its favorite or hidden flag.",
+    match library::put_saving_notes(to, name, entry.as_ref()) {
+        Ok((_, Some(warning))) => events(CopyEvent::Warning(warning)),
+        Ok(_) => {}
+        Err(error) => events(CopyEvent::Warning(format!(
+            "Can't update library.toml: {}. The copy of {name} may not keep its favorite, hidden flag, progress, or notes.",
             crate::library_lifecycle::cause(&error)
-        )));
+        ))),
     }
 }
 

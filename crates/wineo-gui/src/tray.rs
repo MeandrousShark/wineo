@@ -413,12 +413,14 @@ pub(crate) fn poll(poll: &Poll) -> impl Stream<Item = Message> + use<> {
 /// lock check per environment and at most one Steam process scan. None when
 /// the library can't be read.
 pub(crate) fn running(paths: &Paths) -> Option<BTreeSet<String>> {
+    // Only run state is used here, so `library.toml` isn't read for progress.
     let overview = report::overview(
         paths,
         OverviewFilter {
             tags: None,
             running_only: true,
         },
+        &wineo_core::library::Library::default(),
     )
     .ok()?;
     Some(

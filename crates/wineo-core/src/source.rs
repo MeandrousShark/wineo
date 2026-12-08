@@ -90,6 +90,9 @@ impl Platform {
     }
 }
 
+/// The tag that marks an environment as a game.
+pub const GAME_TAG: &str = "game";
+
 /// How wineo knows about an environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Integration {
@@ -136,6 +139,17 @@ impl Source {
         self.store
             .map(Store::label)
             .or_else(|| self.platform.map(Platform::label))
+    }
+
+    /// Whether this is a game, as opposed to other software. A store, a
+    /// Heroic import, or an emulator makes it one without the `game` tag,
+    /// which only Steam imports and the `gaming` template add. The app and
+    /// the copies of an environment both ask here, so they can't drift.
+    pub fn counts_as_game(&self, tags: &[String]) -> bool {
+        tags.iter().any(|tag| tag == GAME_TAG)
+            || self.store.is_some()
+            || self.integration == Integration::HeroicImport
+            || matches!(self.platform, Some(Platform::Emulated(_)))
     }
 
     /// The first matching rule wins: Steam, then a GOG id, then an Epic id,
