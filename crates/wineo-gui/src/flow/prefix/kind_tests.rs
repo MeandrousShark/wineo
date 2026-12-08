@@ -132,10 +132,60 @@ fn both_answers_are_pressable() {
 fn review_names_the_answer() {
     let root = tempfile::tempdir().unwrap();
     let (mut page, _calls) = reviewed(root.path());
-    for (game, line) in [(true, "Game"), (false, "Software")] {
+    for (game, line) in [
+        (true, "Game or software: Game"),
+        (false, "Game or software: Software"),
+    ] {
         page.game = game;
         let found = texts(page.view_with_key_availability(Palette::DARK, false), SIZE);
         assert!(found.contains(&line.to_owned()), "{found:?}");
+        // Never a bare word, which doesn't say what it answers.
+        let bare = line.rsplit(": ").next().unwrap().to_owned();
+        assert!(!found.contains(&bare), "{found:?}");
+    }
+}
+
+#[test]
+fn picking_the_answer_already_picked_changes_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let mut page = Page::new(paths_for(root.path())).0;
+    let _ = page.update_with_key_availability(Event::Game(true), false);
+    assert!(!page.dirty);
+    let (mut page, _calls) = reviewed(root.path());
+    page.dirty = false;
+    let _ = page.update_with_key_availability(Event::Game(page.game), false);
+    assert!(!page.dirty);
+    assert!(page.review.is_some());
+    // A real change still counts.
+    let _ = page.update_with_key_availability(Event::Game(!page.game), false);
+    assert!(page.dirty);
+    assert!(page.review.is_none());
+}
+
+#[test]
+fn tab_reaches_both_answers_in_order_and_enter_picks_the_focused_one() {
+    use crate::focus_button::{focusables, press};
+    use iced::advanced::widget::operation::focusable;
+    use iced::keyboard::{Modifiers, key::Named};
+
+    let root = tempfile::tempdir().unwrap();
+    let page = Page::new(paths_for(root.path())).0;
+    let view = || page.view_with_key_availability(Palette::DARK, false);
+    let mut laid = lay_out(view(), SIZE);
+    let ids: Vec<Option<String>> = focusables(&mut laid);
+    let at = |id: &'static str| {
+        ids.iter()
+            .position(|found| *found == Some(format!("{:?}", iced::widget::Id::new(id))))
+    };
+    let (game, software) = (at(GAME_ID), at(SOFTWARE_ID));
+    assert!(game.is_some() && software.is_some(), "{ids:?}");
+    assert!(game < software, "{ids:?}");
+    for (id, answer) in [(GAME_ID, "Game(true)"), (SOFTWARE_ID, "Game(false)")] {
+        let mut laid = lay_out(view(), SIZE);
+        laid.run(Box::new(focusable::focus::<()>(iced::widget::Id::new(id))));
+        let (messages, _) = press(&mut laid, Named::Enter, Modifiers::empty());
+        let messages: Vec<String> = messages.iter().map(|m| format!("{m:?}")).collect();
+        assert_eq!(messages, [answer], "{id}");
     }
 }
 

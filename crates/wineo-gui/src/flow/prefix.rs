@@ -257,9 +257,13 @@ impl Page {
                 Task::none()
             }
             Event::Game(game) => {
-                self.game = game;
-                self.dirty = true;
-                self.clear_review();
+                // Picking what's already picked changes nothing, so it
+                // shouldn't ask before leaving or drop the review.
+                if self.game != game {
+                    self.game = game;
+                    self.dirty = true;
+                    self.clear_review();
+                }
                 Task::none()
             }
             Event::Runner(value) => {
@@ -805,17 +809,20 @@ impl Page {
                 .style(move |_, status| input_style(palette, status)),
             text("Game or software").color(palette.foreground),
             row![
-                secondary_button(if self.game { "Game (selected)" } else { "Game" }, palette)
-                    .on_press(Event::Game(true)),
-                secondary_button(
+                answer_button(
+                    if self.game { "Game (selected)" } else { "Game" },
+                    true,
+                    palette
+                ),
+                answer_button(
                     if self.game {
                         "Software"
                     } else {
                         "Software (selected)"
                     },
+                    false,
                     palette
-                )
-                .on_press(Event::Game(false))
+                ),
             ]
             .spacing(8),
             text("Compatible runner").color(palette.foreground),
@@ -888,7 +895,7 @@ impl Page {
         };
         let mut content = column![
             text(format!("Import {}", self.name)).size(18).color(palette.foreground),
-            text(if self.game { "Game" } else { "Software" }).color(palette.foreground),
+            text(format!("Game or software: {}", if self.game { "Game" } else { "Software" })).color(palette.foreground),
             text(format!("Source: {}", review.inspection.source_root.display())).color(palette.foreground),
             text(destination).color(palette.foreground),
             text(format!("Runner: {} -> {}", self.runner, review.runner_name)).color(palette.foreground),
@@ -1216,6 +1223,19 @@ fn runner_choices(paths: &Paths) -> Result<RunnerListing, String> {
     })
 }
 
+/// One of the Game or Software buttons, which Tab reaches like the newer
+/// flows' answers.
+fn answer_button(label: &'static str, game: bool, palette: Palette) -> Element<'static, Event> {
+    crate::focus_button::answer(
+        secondary_button(label, palette)
+            .on_press(Event::Game(game))
+            .into(),
+        true,
+        if game { GAME_ID } else { SOFTWARE_ID },
+        Event::Game(game),
+    )
+}
+
 /// Software passes nothing, so its config is what an import always wrote.
 fn import_settings(game: bool) -> Option<ImportedSettings> {
     game.then(|| ImportedSettings {
@@ -1281,6 +1301,9 @@ fn inspect_review(
         arch_missing: inspection.1,
     })
 }
+
+const GAME_ID: &str = "import-prefix-game";
+const SOFTWARE_ID: &str = "import-prefix-software";
 
 const DISCARD_BODY: &str = "Your prefix and name will be lost.";
 
