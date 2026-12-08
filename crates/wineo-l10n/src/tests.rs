@@ -784,6 +784,12 @@ fn the_usage_check_skips_every_kind_of_test_code() {
     let src = dir.path().join("src");
     std::fs::create_dir_all(src.join("helpers")).unwrap();
     std::fs::create_dir_all(src.join("live")).unwrap();
+    std::fs::create_dir_all(src.join("outer")).unwrap();
+    std::fs::write(
+        src.join("outer/nested_fixture.rs"),
+        "fn o() { tr!(\"x-inline-nested\"); }\n",
+    )
+    .unwrap();
     let lib = r#####"
 mod live;
 #[cfg(test)]
@@ -793,6 +799,10 @@ mod helpers;
 mod oddly;
 #[cfg(any(test))]
 mod any_test;
+mod outer {
+    #[cfg(test)]
+    mod nested_fixture;
+}
 #[test]
 fn a() { tr!("x-test-attr"); }
 #[tokio::test]
