@@ -41,7 +41,7 @@ fn source_prefix(root: &Path) -> PathBuf {
 
 /// What a fake fetcher saw on a call.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Call {
+pub(super) struct Call {
     name: String,
     title: String,
     /// Whether the environment was registered when the fetch ran.
@@ -53,7 +53,7 @@ struct Call {
     identity: Option<EnvironmentIdentity>,
 }
 
-type Calls = Arc<std::sync::Mutex<Vec<Call>>>;
+pub(super) type Calls = Arc<std::sync::Mutex<Vec<Call>>>;
 
 /// A fetcher that records each call and answers `answer`, or an error once
 /// its token is canceled. It writes a file only when it isn't canceled, as
@@ -98,7 +98,7 @@ fn call_count(calls: &Calls) -> usize {
 
 /// Runs `task` to its end and returns the events it produced, giving up
 /// after a few seconds so a stuck worker fails the test instead of hanging.
-fn outputs(task: Task<Event>) -> Vec<Event> {
+pub(super) fn outputs(task: Task<Event>) -> Vec<Event> {
     use iced::futures::StreamExt;
     let Some(mut stream) = iced_runtime::task::into_stream(task) else {
         return Vec::new();
@@ -136,7 +136,7 @@ fn drive(page: &mut Page, task: Task<Event>, key_available: bool) {
 
 /// A page reviewed and ready to import, with the settings read as if a key
 /// were set and Art to fetch had a kind on.
-fn reviewed(root: &Path) -> (Page, Calls) {
+pub(super) fn reviewed(root: &Path) -> (Page, Calls) {
     let paths = paths(root);
     fake_runner(&paths);
     let source = source_prefix(root);
