@@ -1,0 +1,22 @@
+schema_version = 1
+
+[environments.plain]
+added = 2026-12-08T19:19:23.332848822Z
+id = "ae1198c87a1d4148b4ddcfc95997d9fe"
+progress = "playing"
+notes = "Stuck on the third boss."
+
+[environments.templated]
+added = 2026-12-08T19:19:23.34479504Z
+id = "600f0ce31e0e5223bc969da846aa6813"
+
+[environments.lazy]
+added = 2026-12-08T19:19:23.357810836Z
+id = "081d7b3d56214c9da7a60b6c8ac0ecc1"
+
+[environments.tool]
+added = 2026-12-08T19:19:23.401802069Z
+id = "53fa34d6803ab502ca6f0d309821fa9a"
+
+[input]
+gamecube_adapter = true

@@ -1,0 +1,145 @@
+version = 1
+id = "20261208T191926Z-d0c1b370"
+name = "doomed-prefix"
+removed_at = "2026-12-08T19:19:26.644977214Z"
+include_prefix = true
+prefix_present = true
+prefix_reference = "prefixes/doomed-prefix"
+phase = "trashed"
+
+[entry_identity]
+device = 53
+inode = 114311117
+mount = 56
+birth = [
+    1796757566,
+    642300211,
+]
+fsid = 6632707880272169117
+
+[prefix_identity]
+device = 53
+inode = 114311092
+mount = 56
+birth = [
+    1796757566,
+    591299877,
+]
+fsid = 6632707880272169117
+
+[[payloads]]
+kind = "config"
+original = "config/environments/doomed-prefix.toml"
+retained = "data/trash/20261208T191926Z-d0c1b370/config.toml"
+digest = "v2:03b79a38b7c75e15b56950721bc622381ffe3fb8d6b8b6b4ed1240df6b7e81a5"
+step = "retained"
+
+[payloads.identity]
+device = 53
+inode = 114311102
+mount = 56
+birth = [
+    1796757566,
+    597299917,
+]
+fsid = 6632707880272169117
+
+[payloads.source_parent]
+device = 53
+inode = 114310967
+mount = 56
+birth = [
+    1796757563,
+    332278528,
+]
+fsid = 6632707880272169117
+
+[payloads.destination_parent]
+device = 53
+inode = 114311117
+mount = 56
+birth = [
+    1796757566,
+    642300211,
+]
+fsid = 6632707880272169117
+
+[[payloads]]
+kind = "prefix"
+original = "prefixes/doomed-prefix"
+retained = "prefixes/.wineo-trash/20261208T191926Z-d0c1b370/prefix"
+digest = "v2:39f0ee9e31b572e8873629386365c9ceaaad31870f060ea0c454275709e61530"
+step = "retained"
+
+[payloads.identity]
+device = 53
+inode = 114311092
+mount = 56
+birth = [
+    1796757566,
+    591299877,
+]
+fsid = 6632707880272169117
+
+[payloads.source_parent]
+device = 53
+inode = 114310956
+mount = 56
+birth = [
+    1796757563,
+    326278488,
+]
+fsid = 6632707880272169117
+
+[payloads.destination_parent]
+device = 53
+inode = 114311119
+mount = 56
+birth = [
+    1796757566,
+    643300217,
+]
+fsid = 6632707880272169117
+
+[[payloads]]
+kind = "snapshots"
+original = "prefixes/.wineo-snapshots/doomed-prefix"
+retained = "prefixes/.wineo-trash/20261208T191926Z-d0c1b370/snapshots"
+digest = "v2:0013079ba6f616c1c567fa52dabc763f47cebba8d09230880b58b756c7e0b9f3"
+step = "retained"
+
+[payloads.identity]
+device = 53
+inode = 114311104
+mount = 56
+birth = [
+    1796757566,
+    616300041,
+]
+fsid = 6632707880272169117
+
+[payloads.source_parent]
+device = 53
+inode = 114311028
+mount = 56
+birth = [
+    1796757563,
+    436279210,
+]
+fsid = 6632707880272169117
+
+[payloads.destination_parent]
+device = 53
+inode = 114311119
+mount = 56
+birth = [
+    1796757566,
+    643300217,
+]
+fsid = 6632707880272169117
+
+[library]
+favorite = false
+hidden = false
+added = "2026-12-08T19:19:26.59799448Z"
+id = "f5b8349fb2c8b1f20f446f8df7a6cef7"

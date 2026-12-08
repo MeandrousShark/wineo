@@ -1,0 +1,71 @@
+version = 1
+id = "20261208T191926Z-d59e3976"
+name = "doomed"
+removed_at = "2026-12-08T19:19:26.572749105Z"
+include_prefix = false
+prefix_present = true
+prefix_reference = "prefixes/doomed"
+phase = "trashed"
+
+[entry_identity]
+device = 53
+inode = 114311081
+mount = 56
+birth = [
+    1796757566,
+    571299747,
+]
+fsid = 6632707880272169117
+
+[prefix_identity]
+device = 53
+inode = 114311065
+mount = 56
+birth = [
+    1796757566,
+    558299662,
+]
+fsid = 6632707880272169117
+
+[[payloads]]
+kind = "config"
+original = "config/environments/doomed.toml"
+retained = "data/trash/20261208T191926Z-d59e3976/config.toml"
+digest = "v2:78dfb323c0ced8fc46c8c4fccb349b40172c2f2c258a0703b49d888b6d7367dd"
+step = "retained"
+
+[payloads.identity]
+device = 53
+inode = 114311075
+mount = 56
+birth = [
+    1796757566,
+    564299701,
+]
+fsid = 6632707880272169117
+
+[payloads.source_parent]
+device = 53
+inode = 114310967
+mount = 56
+birth = [
+    1796757563,
+    332278528,
+]
+fsid = 6632707880272169117
+
+[payloads.destination_parent]
+device = 53
+inode = 114311081
+mount = 56
+birth = [
+    1796757566,
+    571299747,
+]
+fsid = 6632707880272169117
+
+[library]
+favorite = false
+hidden = false
+added = "2026-12-08T19:19:26.564766066Z"
+id = "1cc10152f4209ef7c2e03bbfc6c42af8"
