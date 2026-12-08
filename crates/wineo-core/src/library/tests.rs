@@ -1089,6 +1089,7 @@ fn custom_appearance() -> Appearance {
         motion: Motion::Reduced,
         interface_size: 150,
         font: Some("Atkinson Hyperlegible".to_owned()),
+        language: Some("en-x-pirate".to_owned()),
     }
 }
 
@@ -1109,6 +1110,7 @@ fn a_library_without_appearance_reads_as_the_defaults() {
             motion: Motion::System,
             interface_size: 100,
             font: None,
+            language: None,
         }
     );
 }
@@ -1128,6 +1130,7 @@ improve_readability = true
 motion = "reduced"
 interface_size = 150
 font = "Atkinson Hyperlegible"
+language = "en-x-pirate"
 future_key = "ignored"
 "#,
     );
@@ -1380,6 +1383,114 @@ fn set_appearance_writes_a_font_and_removes_it_for_the_built_in_one() {
     assert_eq!(fixture.read(), text);
     assert!(set_appearance(&fixture.paths, &inter).unwrap());
     assert!(fixture.read().contains("font = \"Inter\""));
+}
+
+#[test]
+fn language_reads_a_tag_as_written_and_anything_else_as_unset() {
+    let fixture = Fixture::new();
+    for (value, read) in [
+        ("\"en-x-pirate\"", Some("en-x-pirate")),
+        // Which tags mean something is each front end's business.
+        ("\"de\"", Some("de")),
+        ("\"not a tag\"", Some("not a tag")),
+        ("\"\"", None),
+        ("\"  \"", None),
+        ("3", None),
+        ("[\"en-US\"]", None),
+    ] {
+        fixture.write(&format!(
+            "schema_version = 1\n[appearance]\nlanguage = {value}\n"
+        ));
+        let library = load(&fixture.paths);
+        assert_eq!(library.appearance.language.as_deref(), read, "{value}");
+        assert_eq!(library.problem, None);
+    }
+}
+
+#[test]
+fn an_older_library_without_a_language_follows_the_system() {
+    let fixture = Fixture::new();
+    let text =
+        "# from 1.12\nschema_version = 1\n\n[appearance]\ntheme = \"cellar\"\nfont = \"Inter\"\n";
+    fixture.write(text);
+    let path = fixture.paths.library_file();
+    let inode = fs::metadata(&path).unwrap().ino();
+    let library = load(&fixture.paths);
+    assert_eq!(library.appearance.language, None);
+    assert!(!set_language(&fixture.paths, None).unwrap());
+    assert!(!set_appearance(&fixture.paths, &library.appearance).unwrap());
+    assert_eq!(fixture.read(), text);
+    assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+}
+
+#[test]
+fn set_language_writes_only_the_language_and_removes_it_to_follow_the_system() {
+    let fixture = Fixture::new();
+    let text = "# mine\nschema_version = 1\n\n[view]\nzoom = 120\n\n[appearance]\n# which theme\ntheme   =   \"cellar\" # trailing\nfont = \"Inter\"\nfuture = \"kept\"\n";
+    fixture.write(text);
+    assert!(set_language(&fixture.paths, Some("en-x-pirate")).unwrap());
+    assert_eq!(
+        fixture.read(),
+        format!("{text}language = \"en-x-pirate\"\n")
+    );
+    assert_eq!(
+        load(&fixture.paths).appearance.language.as_deref(),
+        Some("en-x-pirate")
+    );
+
+    let path = fixture.paths.library_file();
+    let inode = fs::metadata(&path).unwrap().ino();
+    assert!(!set_language(&fixture.paths, Some("en-x-pirate")).unwrap());
+    assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+
+    assert!(set_language(&fixture.paths, None).unwrap());
+    assert_eq!(fixture.read(), text);
+
+    let missing = Fixture::new();
+    assert!(!set_language(&missing.paths, None).unwrap());
+    assert!(!missing.paths.library_file().exists());
+    assert!(set_language(&missing.paths, Some("en-US")).unwrap());
+    assert_eq!(
+        missing.read(),
+        "schema_version = 1\n\n[appearance]\nlanguage = \"en-US\"\n"
+    );
+}
+
+#[test]
+fn a_language_that_is_not_a_name_stays_until_one_is_picked() {
+    let fixture = Fixture::new();
+    let text = "schema_version = 1\n\n[appearance]\nlanguage = 3\n";
+    fixture.write(text);
+    assert!(!set_language(&fixture.paths, None).unwrap());
+    assert!(!set_appearance(&fixture.paths, &Appearance::default()).unwrap());
+    assert_eq!(fixture.read(), text);
+    assert!(set_language(&fixture.paths, Some("en-x-pirate")).unwrap());
+    assert!(fixture.read().contains("language = \"en-x-pirate\""));
+}
+
+#[test]
+fn set_appearance_saves_the_language_and_keeps_one_it_was_given() {
+    let fixture = Fixture::new();
+    let pirate = Appearance {
+        language: Some("en-x-pirate".to_owned()),
+        ..Appearance::default()
+    };
+    assert!(set_appearance(&fixture.paths, &pirate).unwrap());
+    assert_eq!(
+        fixture.read(),
+        "schema_version = 1\n\n[appearance]\nlanguage = \"en-x-pirate\"\n"
+    );
+
+    // A save of other fields, from an appearance read with the language,
+    // leaves it as it is.
+    let mut saved = load(&fixture.paths).appearance;
+    saved.font = Some("Inter".to_owned());
+    assert!(set_appearance(&fixture.paths, &saved).unwrap());
+    let text = fixture.read();
+    assert!(text.contains("language = \"en-x-pirate\""), "{text}");
+
+    assert!(set_appearance(&fixture.paths, &Appearance::default()).unwrap());
+    assert_eq!(fixture.read(), "schema_version = 1\n\n[appearance]\n");
 }
 
 #[test]

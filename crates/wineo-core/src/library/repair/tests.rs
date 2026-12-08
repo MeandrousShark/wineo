@@ -1086,6 +1086,36 @@ fn repair_keeps_a_motion_string_and_drops_another_type() {
 }
 
 #[test]
+fn repair_keeps_a_language_string_and_drops_other_types() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "schema_version = 1\n[appearance]\nlanguage = \"en-x-pirate\"\n[appearance]\ntheme = \"cellar\"\n",
+    );
+    repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+    assert_eq!(
+        load(&fixture.paths).appearance.language.as_deref(),
+        Some("en-x-pirate")
+    );
+
+    // A malformed tag is a string all the same, and `validate` names it.
+    let fixture = Fixture::new();
+    fixture.write(
+        "schema_version = 1\n[appearance]\nlanguage = \"pirate\"\n[appearance]\ntheme = \"cellar\"\n",
+    );
+    repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+    assert!(fixture.read().contains("language = \"pirate\""));
+
+    let fixture = Fixture::new();
+    fixture.write(
+        "schema_version = 1\n[appearance]\nlanguage = 3\ndark = \"dracula\"\n[appearance]\ntheme = \"cellar\"\n",
+    );
+    let report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+    assert_eq!(report.appearance, ViewRecovery::Partly);
+    let text = fixture.read();
+    assert!(!text.contains("language"), "{text}");
+}
+
+#[test]
 fn repair_keeps_a_size_number_and_a_font_string_and_drops_other_types() {
     let fixture = Fixture::new();
     fixture.write(
