@@ -56,7 +56,7 @@ pub fn resolve(env: impl Fn(&str) -> Option<OsString>, setting: Option<&str>) ->
 /// As gettext picks a message language: the locale from `LC_ALL`,
 /// `LC_MESSAGES`, then `LANG`, with a `LANGUAGE` list ahead of it unless the
 /// locale is `C` or `POSIX`, which mean English. No locale at all is `C`.
-fn system(var: &impl Fn(&str) -> Option<String>) -> Option<&'static Language> {
+pub(crate) fn system(var: &impl Fn(&str) -> Option<String>) -> Option<&'static Language> {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .find_map(var)?;
@@ -73,7 +73,7 @@ fn system(var: &impl Fn(&str) -> Option<String>) -> Option<&'static Language> {
 }
 
 /// `de_DE.UTF-8@euro` to `de-DE`.
-fn posix_tag(locale: &str) -> String {
+pub(crate) fn posix_tag(locale: &str) -> String {
     locale
         .split(['.', '@'])
         .next()

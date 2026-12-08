@@ -27,6 +27,22 @@ fn nothing_set_is_us_english() {
 
 #[test]
 fn a_posix_locale_becomes_a_tag() {
+    assert_eq!(negotiate::posix_tag("de_DE.UTF-8"), "de-DE");
+    assert_eq!(negotiate::posix_tag("sr_RS.UTF-8@latin"), "sr-RS");
+    assert_eq!(negotiate::posix_tag("en_GB@euro"), "en-GB");
+    assert_eq!(negotiate::posix_tag("fr"), "fr");
+    let system = |vars: &[(&str, &str)]| {
+        let env = env(vars);
+        negotiate::system(&|name: &str| {
+            env(name)
+                .and_then(|value| value.into_string().ok())
+                .filter(|value| !value.is_empty())
+        })
+        .map(|language| language.tag)
+    };
+    // The system step itself matches, rather than leaving it to the last.
+    assert_eq!(system(&[("LANG", "en_GB.UTF-8@euro")]), Some("en-US"));
+    assert_eq!(system(&[("LANG", "de_DE.UTF-8")]), None);
     // Nothing ships in German, so only the region-less fallback to English
     // shows the conversion; `en_GB.UTF-8` must reach `en-US` through it.
     assert_eq!(resolved(&[("LANG", "de_DE.UTF-8")], None), "en-US");
