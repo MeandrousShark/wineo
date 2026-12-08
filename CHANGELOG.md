@@ -4,6 +4,34 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.12.0 - 2026-12-08
+
+Completion status and notes (plan 0076, done).
+
+New in this release:
+
+- Progress for each game (Playing, On hold, Plan to play, Beaten, Completed, Abandoned), through `wineo progress` and the panel's **Progress** row.
+- Notes for each environment, through `wineo notes` and a notes view that takes the panel's place.
+- The Library filters, groups, and saves presets by progress, and the action bar sets it for every marked game.
+- `wineo list --progress` and `progress` in `status --json` and `list --json`; `notes` in named `status --json`.
+
+Behavior changes:
+
+- Store, Heroic, and emulated games say Play and get the Progress row without the `game` tag.
+- Copies of games made by `clone` and `portable` keep the `game` tag.
+- `import prefix` asks whether it's a game or software, with `--as` to answer ahead.
+- The window's minimum width is 500, up from 400, so the action bar always fits.
+
+Fixes:
+
+- Restoring over a stray folder keeps the stray's notes in a `.restore-notes` file and says so.
+- A failed undo says which game it couldn't restore and why.
+- A key held down after it picks from or closes a Library menu no longer acts on the Library.
+- Long notes in the panel end in `...`.
+- A download is retried on a 5xx, and download errors name the URL once.
+- The notes editor no longer scrolls past the end of its text (cosmic-text is built from a patched copy in `third_party/`).
+- serde_json updated to 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659.
+
 ## 1.11.0 - 2026-12-02
 
 The Epic Games library (plan 0073, done) and updating installed runners

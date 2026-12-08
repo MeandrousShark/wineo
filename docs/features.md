@@ -22,16 +22,15 @@ views part 5 (plan 0066), shipped in 1.6.0, Resizable list columns
 (plan 0067) with Emulated games (plan 0068) in 1.7.0, Not so fuzzy
 search (plan 0069) in 1.8.0, Settings in tabs (plan 0070) in 1.9.0,
 Stable environment identity (plan 0071) with the GameCube adapter as a
-controller (plan 0072) in 1.10.0, and the Epic Games library (plan 0073)
-with Update installed runners (plan 0074) in 1.11.0. The rest get a plan
-when they come up, and the rows below have the details.
+controller (plan 0072) in 1.10.0, the Epic Games library (plan 0073)
+with Update installed runners (plan 0074) in 1.11.0, and Completion status
+and notes (plan 0076) in 1.12.0. The rest get a plan when they come up, and
+the rows below have the details.
 
-1. Completion status and notes: track where you are with each game and
-   keep notes beside it, in 1.12.0 (plan 0076).
-2. Localization: wineo in more than one language, Pirate English first,
+1. Localization: wineo in more than one language, Pirate English first,
    in two parts: the desktop app in 1.13.0, the terminal in 1.14.0
    (plan 0075).
-3. Hooks in the app, and a `started` hook that runs once the game is up
+2. Hooks in the app, and a `started` hook that runs once the game is up
    (plan 0077).
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
