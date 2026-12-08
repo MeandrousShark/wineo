@@ -190,6 +190,25 @@ fn tab_reaches_both_answers_in_order_and_enter_picks_the_focused_one() {
 }
 
 #[test]
+fn ctrl_enter_on_a_focused_answer_is_left_for_the_flows_submit() {
+    use crate::focus_button::press;
+    use iced::advanced::widget::operation::focusable;
+    use iced::event::Status;
+    use iced::keyboard::{Modifiers, key::Named};
+
+    let root = tempfile::tempdir().unwrap();
+    let page = Page::new(paths_for(root.path())).0;
+    for id in [GAME_ID, SOFTWARE_ID] {
+        let mut laid = lay_out(page.view_with_key_availability(Palette::DARK, false), SIZE);
+        laid.run(Box::new(focusable::focus::<()>(iced::widget::Id::new(id))));
+        let (messages, status) = press(&mut laid, Named::Enter, Modifiers::CTRL);
+        // Submitting must not also pick the answer under focus.
+        assert!(messages.is_empty(), "{id}: {messages:?}");
+        assert_eq!(status, Status::Ignored, "{id}");
+    }
+}
+
+#[test]
 fn a_game_import_writes_its_tag_and_software_writes_none() {
     let game = config_after_import(true);
     assert!(game.contains("tags = [\"game\"]"), "{game}");
