@@ -809,10 +809,12 @@ pub fn set_appearance(paths: &Paths, appearance: &Appearance) -> Result<bool> {
     })
 }
 
-/// Sets `[appearance] language` alone; None removes it, to follow the
-/// system. Checking the tag is the caller's business, since the catalogs
-/// live in the front ends.
+/// Sets `[appearance] language` alone; None or a blank tag removes it, to
+/// follow the system, since a blank one would read as unset and be written
+/// again on every call. Checking the tag is the caller's business, since the
+/// catalogs live in the front ends.
 pub fn set_language(paths: &Paths, language: Option<&str>) -> Result<bool> {
+    let language = language.filter(|tag| !tag.trim().is_empty());
     edit(paths, |document| {
         set_appearance_name(document, "language", language)
     })

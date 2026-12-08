@@ -1457,6 +1457,25 @@ fn set_language_writes_only_the_language_and_removes_it_to_follow_the_system() {
 }
 
 #[test]
+fn a_blank_language_removes_the_key_once() {
+    let fixture = Fixture::new();
+    let text = "schema_version = 1\n\n[appearance]\nfont = \"Inter\"\n";
+    fixture.write(&format!("{text}language = \"en-x-pirate\"\n"));
+    assert!(set_language(&fixture.paths, Some("  ")).unwrap());
+    assert_eq!(fixture.read(), text);
+    let path = fixture.paths.library_file();
+    let inode = fs::metadata(&path).unwrap().ino();
+    for blank in ["", " ", "\t"] {
+        assert!(
+            !set_language(&fixture.paths, Some(blank)).unwrap(),
+            "{blank:?}"
+        );
+    }
+    assert_eq!(fixture.read(), text);
+    assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+}
+
+#[test]
 fn a_language_that_is_not_a_name_stays_until_one_is_picked() {
     let fixture = Fixture::new();
     let text = "schema_version = 1\n\n[appearance]\nlanguage = 3\n";
