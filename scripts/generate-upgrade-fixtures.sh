@@ -273,7 +273,7 @@ fake_exe() {
 # Waits until nothing is running in the portable root.
 wait_idle() {
     for _ in $(seq 40); do
-        if isolated "$bin" --portable "$root" status 2>&1 | grep -q 'Nothing is running'; then
+        if grep -q 'Nothing is running' < <(isolated "$bin" --portable "$root" status 2>&1); then
             return 0
         fi
         sleep 0.5
