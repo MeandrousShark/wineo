@@ -1,0 +1,20 @@
+[package]
+name = "wineo-l10n"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+fluent-bundle = "0.16"
+fluent-syntax = "0.12"
+jiff.workspace = true
+unic-langid = "0.9"
+
+[dev-dependencies]
+# The shared helpers must match core's English formatters exactly.
+wineo-core.workspace = true
+
+[lints]
+workspace = true

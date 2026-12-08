@@ -1,0 +1,162 @@
+//! wineo's message catalogs and which language they speak, on Fluent.
+//!
+//! One language is active per process. It starts as `en-US`, and the
+//! library never reads the environment itself: each binary calls `resolve`
+//! with its own lookup and passes the result to `set_active`. Front ends
+//! embed their catalogs with `catalog!` and add them with `register`, and
+//! `tr!` looks a message up in the active language.
+
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{LazyLock, PoisonError, RwLock};
+
+mod bundles;
+pub mod check;
+mod languages;
+mod negotiate;
+pub mod shared;
+
+pub use languages::{EN_US, Language, find, listed};
+pub use negotiate::{matching, resolve};
+
+#[doc(hidden)]
+pub use fluent_bundle::FluentArgs;
+
+use bundles::Bundles;
+use languages::LANGUAGES;
+
+/// One embedded `.ftl` file for one language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Catalog {
+    pub tag: &'static str,
+    /// Where it came from, for the guard checks' messages.
+    pub file: &'static str,
+    pub source: &'static str,
+}
+
+/// Embeds `locales/<tag>/<file>` from the calling crate's directory:
+/// `catalog!("en-US", "gui.ftl")`.
+#[macro_export]
+macro_rules! catalog {
+    ($tag:literal, $file:literal) => {
+        $crate::Catalog {
+            tag: $tag,
+            file: concat!($tag, "/", $file),
+            source: include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/locales/",
+                $tag,
+                "/",
+                $file
+            )),
+        }
+    };
+}
+
+/// The message `id` in the active language, with named arguments:
+/// `tr!("library-empty")`, `tr!("import-done", count = n, title = name)`.
+/// A missing message or argument falls back to `en-US`, then to the id
+/// itself. The id is always a literal, so the guard checks can find it.
+#[macro_export]
+macro_rules! tr {
+    ($id:literal $(,)?) => {
+        $crate::__message($id, None)
+    };
+    ($id:literal, $($name:ident = $value:expr),+ $(,)?) => {{
+        let mut args = $crate::FluentArgs::new();
+        $(args.set(stringify!($name), $value);)+
+        $crate::__message($id, Some(&args))
+    }};
+}
+
+const SHARED: &[Catalog] = &[
+    catalog!("en-US", "shared.ftl"),
+    catalog!("en-x-pirate", "shared.ftl"),
+];
+
+struct Registry {
+    catalogs: Vec<Catalog>,
+    bundles: Bundles,
+}
+
+static REGISTRY: LazyLock<RwLock<Registry>> = LazyLock::new(|| {
+    let catalogs = SHARED.to_vec();
+    RwLock::new(Registry {
+        bundles: Bundles::new(&catalogs),
+        catalogs,
+    })
+});
+
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    static OVERRIDE: Cell<Option<&'static Language>> = const { Cell::new(None) };
+}
+
+/// Adds a front end's catalogs beside the shared ones, once at startup.
+/// Adding one already there does nothing.
+pub fn register(catalogs: &[Catalog]) {
+    let mut registry = REGISTRY.write().unwrap_or_else(PoisonError::into_inner);
+    let before = registry.catalogs.len();
+    for catalog in catalogs {
+        if !registry.catalogs.contains(catalog) {
+            registry.catalogs.push(*catalog);
+        }
+    }
+    if registry.catalogs.len() != before {
+        registry.bundles = Bundles::new(&registry.catalogs);
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// Switches the whole process to `language`. Text made before the switch
+/// keeps its language; a change of `generation` says to remake it.
+pub fn set_active(language: &'static Language) {
+    if ACTIVE.swap(language.index(), Ordering::SeqCst) != language.index() {
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// The language `tr!` speaks on this thread: `with_language`'s while one
+/// runs, else the process's.
+pub fn active() -> &'static Language {
+    OVERRIDE
+        .get()
+        .unwrap_or(&LANGUAGES[ACTIVE.load(Ordering::SeqCst)])
+}
+
+/// Changes whenever the process's language or catalogs do, for caches of
+/// text to key on.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::SeqCst)
+}
+
+/// Runs `f` with `tr!` speaking the shipped language `tag` on this thread
+/// only, for tests, which share the process. Text made on another thread
+/// meanwhile is unaffected.
+///
+/// # Panics
+///
+/// When no shipped language has exactly that tag, so a misspelled test
+/// can't pass in English.
+pub fn with_language<T>(tag: &str, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<&'static Language>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OVERRIDE.set(self.0);
+        }
+    }
+    let language = find(tag).unwrap_or_else(|| panic!("no shipped language {tag}"));
+    let _restore = Restore(OVERRIDE.replace(Some(language)));
+    f()
+}
+
+#[doc(hidden)]
+pub fn __message(id: &str, args: Option<&FluentArgs>) -> String {
+    let registry = REGISTRY.read().unwrap_or_else(PoisonError::into_inner);
+    registry.bundles.format(active(), id, args)
+}
+
+#[cfg(test)]
+mod tests;
