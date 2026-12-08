@@ -2441,7 +2441,6 @@ impl App {
     }
 }
 
-// One value, because `Application::settings` replaces everything set before it.
 /// The language the app opens in, from `env` and the saved appearance.
 fn boot_language(
     env: impl Fn(&str) -> Option<std::ffi::OsString>,
@@ -2450,6 +2449,7 @@ fn boot_language(
     wineo_l10n::resolve(env, appearance.language.as_deref())
 }
 
+// One value, because `Application::settings` replaces everything set before it.
 fn app_settings() -> Settings {
     Settings {
         fonts: vec![fonts::REGULAR.into(), fonts::SEMIBOLD.into()],
