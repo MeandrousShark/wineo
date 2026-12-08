@@ -1559,9 +1559,9 @@ fn a_prefix_dry_run_shows_the_answer_and_writes_nothing() {
     let f = Fixture::new();
     let prefix = source(f.root.path());
     for (extra, shown) in [
-        (&[][..], "kind: Software"),
-        (&["--as", "software"][..], "kind: Software"),
-        (&["--as", "game"][..], "kind: Game"),
+        (&[][..], "game or software: Software"),
+        (&["--as", "software"][..], "game or software: Software"),
+        (&["--as", "game"][..], "game or software: Game"),
     ] {
         let mut args = adopt_args(&prefix, "preview", extra);
         args.push("--dry-run");
@@ -1572,4 +1572,14 @@ fn a_prefix_dry_run_shows_the_answer_and_writes_nothing() {
         assert!(text.contains("Dry run, nothing was imported."), "{text}");
         assert!(!f.config_dir().join("environments").exists());
     }
+}
+
+#[test]
+fn the_as_flag_help_names_its_value_not_a_kind() {
+    let f = Fixture::new();
+    let output = f.run(&["import", "prefix", "--help"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("--as <VALUE>"), "{text}");
+    assert!(!text.contains("<KIND>"), "{text}");
 }

@@ -71,8 +71,8 @@ struct PrefixArgs {
     #[arg(long)]
     arch: Option<Arch>,
     /// Whether it's a game or software; without it a scripted import is software
-    #[arg(long = "as", value_enum)]
-    kind: Option<Kind>,
+    #[arg(long = "as", value_enum, value_name = "VALUE")]
+    import_as: Option<ImportAs>,
     /// Review and edit choices even when flags supply all required values
     #[arg(long)]
     interactive: bool,
@@ -83,27 +83,27 @@ struct PrefixArgs {
 
 /// What `--as` takes: the answer to "Is it a game or software?".
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-enum Kind {
+enum ImportAs {
     Game,
     Software,
 }
 
-impl Kind {
+impl ImportAs {
     fn label(self) -> &'static str {
         match self {
-            Kind::Game => "Game",
-            Kind::Software => "Software",
+            ImportAs::Game => "Game",
+            ImportAs::Software => "Software",
         }
     }
 
     /// Software passes nothing, so its config is what an import always wrote.
     fn settings(self) -> Option<ImportedSettings> {
         match self {
-            Kind::Game => Some(ImportedSettings {
+            ImportAs::Game => Some(ImportedSettings {
                 tags: vec!["game".to_owned()],
                 ..ImportedSettings::default()
             }),
-            Kind::Software => None,
+            ImportAs::Software => None,
         }
     }
 }
@@ -227,7 +227,7 @@ fn prefix(
             adopt: args.adopt,
             arch: args.arch,
         };
-        let kind = args.kind.unwrap_or(Kind::Software);
+        let import_as = args.import_as.unwrap_or(ImportAs::Software);
         let runner = Runners::new(paths, &global)?.resolve(&request.runner)?;
         let inspection = import::inspect(&request.source, Some(&runner), request.arch)?;
         print_review(
@@ -235,7 +235,7 @@ fn prefix(
             &global,
             &request,
             &inspection,
-            kind,
+            import_as,
             &mut Prompt::new(NoInput, crate::output::stdout()),
             verbose,
         )?;
@@ -249,7 +249,7 @@ fn prefix(
             &global,
             request,
             &inspection,
-            kind.settings().as_ref(),
+            import_as.settings().as_ref(),
         ) {
             Ok(environment) => {
                 println!(
@@ -306,7 +306,7 @@ enum Step {
     Source,
     Name,
     /// Game or software.
-    Kind,
+    GameOrSoftware,
     /// Copy or adopt in place.
     Mode,
     Destination,
@@ -325,7 +325,7 @@ fn guided_prefix<I: Input, W: Write>(
     let mut source = args.source.unwrap_or_default();
     let mut name = args.name.unwrap_or_default();
     let mut runner = args.runner;
-    let mut kind = args.kind;
+    let mut import_as = args.import_as;
     let mut adopt = args.adopt;
     let mut dir = args.dir;
     let mut arch = args.arch;
@@ -375,20 +375,20 @@ fn guided_prefix<I: Input, W: Write>(
                 )? {
                     Reply::Value(value) => {
                         name = value;
-                        step = Step::Kind;
+                        step = Step::GameOrSoftware;
                     }
                     Reply::Back => step = Step::Source,
                 }
             }
-            Step::Kind => {
+            Step::GameOrSoftware => {
                 match prompt.choose(
                     "Is it a game or software?",
-                    "Kind",
+                    "Game or software",
                     &numbered([
-                        (Kind::Game.label().to_owned(), Kind::Game),
-                        (Kind::Software.label().to_owned(), Kind::Software),
+                        (ImportAs::Game.label().to_owned(), ImportAs::Game),
+                        (ImportAs::Software.label().to_owned(), ImportAs::Software),
                     ]),
-                    Some(if kind == Some(Kind::Software) {
+                    Some(if import_as == Some(ImportAs::Software) {
                         "2"
                     } else {
                         "1"
@@ -396,7 +396,7 @@ fn guided_prefix<I: Input, W: Write>(
                     true,
                 )? {
                     Reply::Value(value) => {
-                        kind = Some(value);
+                        import_as = Some(value);
                         step = Step::Mode;
                     }
                     Reply::Back => step = Step::Name,
@@ -424,7 +424,7 @@ fn guided_prefix<I: Input, W: Write>(
                             Step::Destination
                         };
                     }
-                    Reply::Back => step = Step::Kind,
+                    Reply::Back => step = Step::GameOrSoftware,
                 }
             }
             Step::Destination => {
@@ -499,7 +499,7 @@ fn guided_prefix<I: Input, W: Write>(
                         continue;
                     }
                 };
-                let answer = kind.unwrap_or(Kind::Game);
+                let answer = import_as.unwrap_or(ImportAs::Game);
                 print_review(
                     paths,
                     global,
@@ -514,7 +514,7 @@ fn guided_prefix<I: Input, W: Write>(
                     Import,
                     Source,
                     Name,
-                    Kind,
+                    GameOrSoftware,
                     Mode,
                     Runner,
                 }
@@ -525,7 +525,7 @@ fn guided_prefix<I: Input, W: Write>(
                         ("Import".to_owned(), Review::Import),
                         ("Change source".to_owned(), Review::Source),
                         ("Change name".to_owned(), Review::Name),
-                        ("Change game or software".to_owned(), Review::Kind),
+                        ("Change game or software".to_owned(), Review::GameOrSoftware),
                         ("Change destination or mode".to_owned(), Review::Mode),
                         ("Change runner".to_owned(), Review::Runner),
                     ]),
@@ -535,7 +535,7 @@ fn guided_prefix<I: Input, W: Write>(
                     Reply::Back | Reply::Value(Review::Runner) => step = Step::Runner,
                     Reply::Value(Review::Source) => step = Step::Source,
                     Reply::Value(Review::Name) => step = Step::Name,
-                    Reply::Value(Review::Kind) => step = Step::Kind,
+                    Reply::Value(Review::GameOrSoftware) => step = Step::GameOrSoftware,
                     Reply::Value(Review::Mode) => step = Step::Mode,
                     Reply::Value(Review::Import) => {
                         match import_reviewed(
@@ -627,7 +627,7 @@ fn print_review<I: Input, W: Write>(
     global: &GlobalConfig,
     request: &ImportRequest,
     inspection: &Inspection,
-    kind: Kind,
+    import_as: ImportAs,
     prompt: &mut Prompt<I, W>,
     verbose: bool,
 ) -> anyhow::Result<()> {
@@ -641,9 +641,9 @@ fn print_review<I: Input, W: Write>(
     };
     let runner = Runners::new(paths, global)?.resolve(&request.runner)?;
     prompt.say(format!(
-        "Import {}\n  kind: {}\n  source: {}\n  {}: {}\n  runner: {} -> {}\n  layout: {:?}, {}",
+        "Import {}\n  game or software: {}\n  source: {}\n  {}: {}\n  runner: {} -> {}\n  layout: {:?}, {}",
         request.name,
-        kind.label(),
+        import_as.label(),
         inspection.source_root.display(),
         if request.adopt {
             "adopt in place"

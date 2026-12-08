@@ -1031,7 +1031,7 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     pty.send("");
     pty.expect("Install name [prefix]: ");
     pty.send("");
-    pty.expect("Kind [1]: ");
+    pty.expect("Game or software [1]: ");
     pty.send("");
     pty.expect("Copy the prefix, or use its original files?");
     pty.expect("Mode [1]: ");
@@ -1045,11 +1045,11 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     pty.esc();
     pty.expect("Mode [1]: ");
     pty.esc();
-    pty.expect("Kind [1]: ");
+    pty.expect("Game or software [1]: ");
     pty.esc();
     pty.expect("Install name [prefix]: ");
     pty.send("");
-    pty.expect("Kind [1]: ");
+    pty.expect("Game or software [1]: ");
     pty.send("");
     pty.expect("Mode [1]: ");
     pty.send("");
@@ -1071,7 +1071,7 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     pty.send("3");
     pty.expect("Install name [prefix]: ");
     pty.send("");
-    pty.expect("Kind [1]: ");
+    pty.expect("Game or software [1]: ");
     pty.send("");
     pty.expect("Mode [1]: ");
     pty.send("");
@@ -1110,13 +1110,13 @@ fn guided_prefix_source(f: &Fixture) -> PathBuf {
 }
 
 /// Adopts, so there's no destination, takes the suggested runner, and stops
-/// at the review, which has to show `kind`.
-fn guided_prefix_to_review(pty: &mut Pty, kind: &str) {
+/// at the review, which has to show the answer.
+fn guided_prefix_to_review(pty: &mut Pty, answer: &str) {
     pty.expect("Mode [");
     pty.send("2");
     pty.expect("Which runner?");
     pty.send("");
-    pty.expect(&format!("kind: {kind}"));
+    pty.expect(&format!("game or software: {answer}"));
     pty.expect("Ready to import?");
 }
 
@@ -1137,7 +1137,7 @@ fn guided_import_prefix_asks_game_or_software_after_the_name_and_starts_on_game(
     pty.expect("Is it a game or software?");
     pty.expect("1) Game");
     pty.expect("2) Software");
-    pty.expect("Kind [1]: ");
+    pty.expect("Game or software [1]: ");
     pty.send("");
     guided_prefix_to_review(&mut pty, "Game");
     pty.expect("Choice [1]: ");
@@ -1163,7 +1163,7 @@ fn guided_import_prefix_software_writes_no_tag() {
     pty.send("");
     pty.expect("Install name [prefix]: ");
     pty.send("");
-    pty.expect("Kind [1]: ");
+    pty.expect("Game or software [1]: ");
     pty.send("2");
     guided_prefix_to_review(&mut pty, "Software");
     pty.expect("Choice [1]: ");
@@ -1190,7 +1190,7 @@ fn guided_import_prefix_as_preselects_the_answer_without_skipping_the_question()
     pty.expect("Install name [prefix]: ");
     pty.send("");
     pty.expect("Is it a game or software?");
-    pty.expect("Kind [2]: ");
+    pty.expect("Game or software [2]: ");
     pty.send("");
     guided_prefix_to_review(&mut pty, "Software");
     pty.expect("Choice [1]: ");
@@ -1216,13 +1216,13 @@ fn guided_import_prefix_change_game_or_software_returns_to_that_question() {
     pty.send("");
     pty.expect("Install name [prefix]: ");
     pty.send("");
-    pty.expect("Kind [1]: ");
+    pty.expect("Game or software [1]: ");
     pty.send("");
     guided_prefix_to_review(&mut pty, "Game");
     pty.expect("4) Change game or software");
     pty.expect("Choice [1]: ");
     pty.send("4");
-    pty.expect("Kind [1]: ");
+    pty.expect("Game or software [1]: ");
     pty.send("2");
     guided_prefix_to_review(&mut pty, "Software");
     pty.expect("Choice [1]: ");
@@ -1250,7 +1250,7 @@ fn guided_import_prefix_esc_at_the_architecture_question_returns_to_the_runner()
     pty.send("");
     pty.expect("Install name [prefix]: ");
     pty.send("");
-    pty.expect("Kind [1]: ");
+    pty.expect("Game or software [1]: ");
     pty.send("");
     pty.expect("Mode [1]: ");
     pty.send("");
