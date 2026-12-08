@@ -7,9 +7,12 @@ use crate::languages::{EN_US, LANGUAGES, Language, find, has_private_use};
 /// The shipped language a tag gets: its own catalog when there is one, else
 /// one in the same language (`en-GB` gets `en-US`). A private-use tag
 /// matches only its own catalog. None for a malformed tag or one nothing
-/// matches.
+/// matches. Underscores and spaces make a tag malformed, as `validate`
+/// says, even though unic-langid would take them.
 pub fn matching(tag: &str) -> Option<&'static Language> {
-    let tag = tag.trim();
+    if tag.contains(|c: char| c == '_' || c.is_whitespace()) {
+        return None;
+    }
     if let Some(language) = find(tag) {
         return Some(language);
     }
@@ -55,13 +58,13 @@ pub fn resolve(env: impl Fn(&str) -> Option<OsString>, setting: Option<&str>) ->
 
 /// As gettext picks a message language: the locale from `LC_ALL`,
 /// `LC_MESSAGES`, then `LANG`, with a `LANGUAGE` list ahead of it unless the
-/// locale is `C` or `POSIX`, which mean English. No locale at all is `C`.
+/// locale is `C` or `POSIX`, which mean English. No locale at all is `C`, and
+/// a `C` or `POSIX` entry in the list ends it in English.
 pub(crate) fn system(var: &impl Fn(&str) -> Option<String>) -> Option<&'static Language> {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .find_map(var)?;
-    let name = locale.split(['.', '@']).next().unwrap_or_default();
-    if name == "C" || name == "POSIX" {
+    if is_c(&locale) {
         return Some(EN_US);
     }
     let listed = var("LANGUAGE").unwrap_or_default();
@@ -69,7 +72,18 @@ pub(crate) fn system(var: &impl Fn(&str) -> Option<String>) -> Option<&'static L
         .split(':')
         .filter(|entry| !entry.is_empty())
         .chain([locale.as_str()])
-        .find_map(|entry| matching(&posix_tag(entry)))
+        .find_map(|entry| {
+            if is_c(entry) {
+                Some(EN_US)
+            } else {
+                matching(&posix_tag(entry))
+            }
+        })
+}
+
+fn is_c(locale: &str) -> bool {
+    let name = locale.split(['.', '@']).next().unwrap_or_default();
+    name == "C" || name == "POSIX"
 }
 
 /// `de_DE.UTF-8@euro` to `de-DE`.

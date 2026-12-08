@@ -6,13 +6,24 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# The guard checks over catalogs and source, for tests only, so syn never
+# ships in a binary. Front ends enable it from dev-dependencies.
+check = ["dep:fluent-syntax", "dep:proc-macro2", "dep:syn"]
+
 [dependencies]
 fluent-bundle = "0.16"
-fluent-syntax = "0.12"
+fluent-syntax = { version = "0.12", optional = true }
 jiff.workspace = true
+# Line numbers for the source check need span locations outside a proc macro.
+proc-macro2 = { version = "1", optional = true, features = ["span-locations"] }
+syn = { version = "2", optional = true, features = ["full", "visit"] }
 unic-langid = "0.9"
 
 [dev-dependencies]
+# Its own tests run the guard checks too.
+wineo-l10n = { path = ".", features = ["check"] }
+tempfile.workspace = true
 # The shared helpers must match core's English formatters exactly.
 wineo-core.workspace = true
 

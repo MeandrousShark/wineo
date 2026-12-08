@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, PoisonError, RwLock};
 
 mod bundles;
+#[cfg(feature = "check")]
 pub mod check;
 mod languages;
 mod negotiate;
@@ -92,6 +93,9 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     static OVERRIDE: Cell<Option<&'static Language>> = const { Cell::new(None) };
+    /// How many times this thread's override changed, so caches a test
+    /// builds see `with_language` the way they'd see a switch.
+    static OVERRIDES: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Adds a front end's catalogs beside the shared ones, once at startup.
@@ -126,10 +130,10 @@ pub fn active() -> &'static Language {
         .unwrap_or(&LANGUAGES[ACTIVE.load(Ordering::SeqCst)])
 }
 
-/// Changes whenever the process's language or catalogs do, for caches of
-/// text to key on.
+/// Changes whenever the process's language or catalogs do, or this thread's
+/// `with_language` starts or ends, for caches of text to key on.
 pub fn generation() -> u64 {
-    GENERATION.load(Ordering::SeqCst)
+    GENERATION.load(Ordering::SeqCst) + OVERRIDES.get()
 }
 
 /// Runs `f` with `tr!` speaking the shipped language `tag` on this thread
@@ -145,10 +149,12 @@ pub fn with_language<T>(tag: &str, f: impl FnOnce() -> T) -> T {
     impl Drop for Restore {
         fn drop(&mut self) {
             OVERRIDE.set(self.0);
+            OVERRIDES.set(OVERRIDES.get() + 1);
         }
     }
     let language = find(tag).unwrap_or_else(|| panic!("no shipped language {tag}"));
     let _restore = Restore(OVERRIDE.replace(Some(language)));
+    OVERRIDES.set(OVERRIDES.get() + 1);
     f()
 }
 

@@ -73,24 +73,7 @@ pub fn day_label(now: Timestamp, ts: Timestamp, tz: &TimeZone) -> String {
     } else if date == today.yesterday().unwrap_or(today) {
         tr!("day-yesterday")
     } else {
-        tr!("day-date", month = month(date.month()), day = date.day())
-    }
-}
-
-fn month(month: i8) -> String {
-    match month {
-        1 => tr!("month-jan"),
-        2 => tr!("month-feb"),
-        3 => tr!("month-mar"),
-        4 => tr!("month-apr"),
-        5 => tr!("month-may"),
-        6 => tr!("month-jun"),
-        7 => tr!("month-jul"),
-        8 => tr!("month-aug"),
-        9 => tr!("month-sep"),
-        10 => tr!("month-oct"),
-        11 => tr!("month-nov"),
-        _ => tr!("month-dec"),
+        tr!("day-date", month = date.month(), day = date.day())
     }
 }
 

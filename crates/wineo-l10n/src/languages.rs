@@ -77,5 +77,5 @@ pub fn listed() -> impl Iterator<Item = &'static Language> {
 pub fn find(tag: &str) -> Option<&'static Language> {
     LANGUAGES
         .iter()
-        .find(|language| language.tag.eq_ignore_ascii_case(tag.trim()))
+        .find(|language| language.tag.eq_ignore_ascii_case(tag))
 }

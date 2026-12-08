@@ -28,23 +28,26 @@ ago-days =
        *[other] { $count } days ago
     }
 
-## The day something last happened. $day is the day of the month.
+## The day something last happened. $month is its number, 1 to 12, and
+## $day the day of the month.
 
 day-today = today
 day-yesterday = yesterday
-day-date = { $month } { $day }
-month-jan = Jan
-month-feb = Feb
-month-mar = Mar
-month-apr = Apr
-month-may = May
-month-jun = Jun
-month-jul = Jul
-month-aug = Aug
-month-sep = Sep
-month-oct = Oct
-month-nov = Nov
-month-dec = Dec
+day-date =
+    { $month ->
+        [1] Jan { $day }
+        [2] Feb { $day }
+        [3] Mar { $day }
+        [4] Apr { $day }
+        [5] May { $day }
+        [6] Jun { $day }
+        [7] Jul { $day }
+        [8] Aug { $day }
+        [9] Sep { $day }
+        [10] Oct { $day }
+        [11] Nov { $day }
+       *[12] Dec { $day }
+    }
 
 ## The words a yes-or-no question accepts.
 

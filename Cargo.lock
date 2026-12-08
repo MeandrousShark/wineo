@@ -5891,8 +5891,12 @@ dependencies = [
  "fluent-bundle",
  "fluent-syntax",
  "jiff",
+ "proc-macro2",
+ "syn 2.0.119",
+ "tempfile",
  "unic-langid",
  "wineo-core",
+ "wineo-l10n",
 ]
 
 [[package]]

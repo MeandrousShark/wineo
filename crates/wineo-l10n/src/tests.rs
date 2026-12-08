@@ -199,6 +199,58 @@ fn a_malformed_tag_is_ignored() {
 }
 
 #[test]
+fn underscores_and_spaces_make_a_tag_malformed() {
+    for bad in [
+        "en_US",
+        "en_x_pirate",
+        " en-x-pirate",
+        "en-US ",
+        "en -US",
+        "en-x-pirate\n",
+    ] {
+        assert_eq!(matching(bad), None, "{bad:?}");
+        assert_eq!(
+            resolved(&[("WINEO_LANGUAGE", bad)], Some("en-x-pirate")),
+            "en-x-pirate",
+            "{bad:?}"
+        );
+        assert_eq!(
+            resolved(&[("LANGUAGE", "en-x-pirate"), ("LANG", "de_DE")], Some(bad)),
+            "en-x-pirate",
+            "{bad:?}"
+        );
+    }
+    // The system's POSIX names still convert.
+    assert_eq!(
+        resolved(&[("LANG", "de_DE"), ("LANGUAGE", "en_GB")], None),
+        "en-US"
+    );
+    assert_eq!(
+        negotiate::system(&|name: &str| (name == "LANG").then(|| "en_GB".to_owned())),
+        Some(EN_US)
+    );
+}
+
+#[test]
+fn a_c_entry_in_the_language_list_ends_it_in_english() {
+    for c in ["C", "POSIX", "C.UTF-8"] {
+        let list = format!("fr:{c}:en-x-pirate");
+        let vars = [("LANG", "de_DE.UTF-8"), ("LANGUAGE", list.as_str())];
+        let env = env(&vars);
+        let var = |name: &str| env(name).and_then(|value| value.into_string().ok());
+        assert_eq!(negotiate::system(&var), Some(EN_US), "{list}");
+        assert_eq!(resolve(&env, None).tag, "en-US", "{list}");
+    }
+    assert_eq!(
+        resolved(
+            &[("LANG", "de_DE.UTF-8"), ("LANGUAGE", "fr:en-x-pirate:C")],
+            None
+        ),
+        "en-x-pirate"
+    );
+}
+
+#[test]
 fn only_real_languages_are_listed() {
     let listed: Vec<(&str, &str)> = listed()
         .map(|language| (language.tag, language.name))
@@ -342,10 +394,13 @@ fn tr_takes_named_arguments_of_any_kind() {
         assert_eq!(tr!("ago-days", count = 1), "1 day ago");
         assert_eq!(tr!("ago-days", count = 3_u64), "3 days ago");
         assert_eq!(
-            tr!("day-date", month = title.as_str(), day = 4),
-            "Half-Life 4"
+            tr!("day-date", month = 9, day = title.as_str()),
+            "Sep Half-Life"
         );
-        assert_eq!(tr!("day-date", month = &title, day = 4_i8,), "Half-Life 4");
+        assert_eq!(
+            tr!("day-date", month = 9_i8, day = &title,),
+            "Sep Half-Life"
+        );
         assert_eq!(tr!("ago-days"), "ago-days");
     });
 }
@@ -363,6 +418,23 @@ fn the_override_stays_on_its_own_thread() {
         assert_eq!(active().tag, "en-x-pirate");
     });
     assert_eq!(active().tag, "en-US");
+}
+
+#[test]
+fn the_override_changes_this_threads_generation() {
+    let before = generation();
+    let inside = with_language("en-x-pirate", generation);
+    assert_ne!(inside, before);
+    let after = generation();
+    assert_ne!(after, inside);
+    assert_ne!(after, before);
+    let nested = with_language("en-x-pirate", || {
+        let outer = generation();
+        let inner = with_language("en-x-pseudo", generation);
+        (outer, inner, generation())
+    });
+    assert_ne!(nested.0, nested.1);
+    assert_ne!(nested.1, nested.2);
 }
 
 #[test]
@@ -436,7 +508,8 @@ fn shared_helpers_match_cores_english_byte_for_byte() {
             );
         }
         for zone in &zones {
-            for hours in 0..(400 * 24) {
+            // Clock skew can put a time after now.
+            for hours in -72..(400 * 24) {
                 let then = now - jiff::SignedDuration::from_hours(hours);
                 assert_eq!(
                     shared::day_label(now, then, zone),
@@ -446,6 +519,40 @@ fn shared_helpers_match_cores_english_byte_for_byte() {
             }
         }
     });
+}
+
+#[test]
+fn a_pseudo_day_label_is_bracketed_once() {
+    let now = ts("2026-09-26T20:00:00Z");
+    with_language("en-x-pseudo", || {
+        let label = shared::day_label(now, ts("2026-09-04T09:00:00Z"), &TimeZone::UTC);
+        assert!(label.starts_with("[Šéþ 4"), "{label}");
+        assert_eq!(label.matches('[').count(), 1, "{label}");
+        assert_eq!(label.matches(']').count(), 1, "{label}");
+    });
+}
+
+#[test]
+fn bad_fluent_at_runtime_falls_back_without_a_panic() {
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/test.ftl",
+        source: "brand = { -ship } ahoy\nplain = Plain\nlater = Later\n",
+    };
+    let pirate = Catalog {
+        tag: "en-x-pirate",
+        file: "en-x-pirate/test.ftl",
+        source: "plain = { NOPE() } arr\n{ broken\nlater = { other-message } arr\n",
+    };
+    let bundles = Bundles::new(&[english, pirate]);
+    assert_eq!(bundles.format(pirate_language(), "plain", None), "Plain");
+    assert_eq!(bundles.format(pirate_language(), "later", None), "Later");
+    assert_eq!(bundles.format(pirate_language(), "brand", None), "brand");
+    assert_eq!(bundles.format(EN_US, "brand", None), "brand");
+}
+
+fn pirate_language() -> &'static Language {
+    find("en-x-pirate").unwrap()
 }
 
 #[test]
@@ -489,6 +596,10 @@ fn every_shared_message_is_used_and_every_use_exists() {
     assert_eq!(check::usage(&[&source], SHARED), Vec::<String>::new());
 }
 
+fn has(problems: &[String], needle: &str) -> bool {
+    problems.iter().any(|problem| problem.contains(needle))
+}
+
 #[test]
 fn the_catalog_check_finds_each_kind_of_problem() {
     let broken = Catalog {
@@ -504,7 +615,7 @@ fn the_catalog_check_finds_each_kind_of_problem() {
     let pirate = Catalog {
         tag: "en-x-pirate",
         file: "en-x-pirate/gui.ftl",
-        source: "a = Arr { $y }\nc = C\nyes-again = { $n ->\n   *[other] { $n }\n}\n",
+        source: "a = Arr { $y }\nc = C\nyes-again = { $n ->\n   *[other] { $n }\n}\nfine = Fine\n",
     };
     let pseudo = Catalog {
         tag: "en-x-pseudo",
@@ -512,51 +623,156 @@ fn the_catalog_check_finds_each_kind_of_problem() {
         source: "",
     };
     let problems = check::catalogs(&[broken, english, pirate, pseudo]);
-    let has = |needle: &str| problems.iter().any(|problem| problem.contains(needle));
-    assert!(has("en-US/broken.ftl: "), "{problems:#?}");
+    assert!(has(&problems, "en-US/broken.ftl: "), "{problems:#?}");
     assert!(
-        has("en-x-pirate: a takes {\"y\"}, but en-US's takes {\"x\"}"),
+        has(
+            &problems,
+            "en-x-pirate: a takes {\"y\"}, but en-US's takes {\"x\"}"
+        ),
         "{problems:#?}"
     );
-    assert!(has("en-x-pirate: b is missing"), "{problems:#?}");
-    assert!(has("en-x-pirate: c isn't in en-US"), "{problems:#?}");
+    assert!(has(&problems, "en-x-pirate: b is missing"), "{problems:#?}");
     assert!(
-        has("en-US/gui.ftl: day-today is already in en-US/shared.ftl"),
+        has(&problems, "en-x-pirate: c isn't in en-US"),
         "{problems:#?}"
     );
     assert!(
-        has("en-x-pseudo/gui.ftl: no shipped language en-x-pseudo"),
+        has(
+            &problems,
+            "en-US/gui.ftl: day-today is already in en-US/shared.ftl"
+        ),
         "{problems:#?}"
     );
-    assert!(!has("yes-again"), "{problems:#?}");
+    assert!(
+        has(
+            &problems,
+            "en-x-pseudo/gui.ftl: no shipped language en-x-pseudo"
+        ),
+        "{problems:#?}"
+    );
+    assert!(!has(&problems, "yes-again"), "{problems:#?}");
 }
 
 #[test]
-fn the_usage_check_finds_unknown_unused_and_built_ids() {
-    let dir = std::env::temp_dir().join(format!("wineo-l10n-usage-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("nested")).unwrap();
-    let fake = "tr";
-    std::fs::write(
-        dir.join("nested/view.rs"),
-        format!(
-            "fn a() {{ {fake}!(\"used\"); }}\n// {fake}!(\"in-a-comment\")\nfn b() {{ {fake}!(\n    \"ghost\", n = 1); }}\nfn c(id: &str) {{ {fake}!(id); }}\nfn d() {{ wineo_l10n::{fake}!(\"day-today\"); str!(\"other\"); }}\n"
-        ),
-    )
-    .unwrap();
-    std::fs::write(dir.join("notes.txt"), format!("{fake}!(\"ignored\")")).unwrap();
+fn a_language_with_no_catalog_misses_every_message() {
     let english = Catalog {
         tag: "en-US",
         file: "en-US/gui.ftl",
-        source: "used = Used\nidle = Idle\n",
+        source: "first = First\nsecond = Second { $n }\n",
     };
-    let problems = check::usage(&[&dir], &[english]);
-    std::fs::remove_dir_all(&dir).unwrap();
-    let view = dir.join("nested/view.rs");
+    assert_eq!(
+        check::catalogs(&[english]),
+        [
+            "en-x-pirate: first is missing",
+            "en-x-pirate: second is missing"
+        ]
+    );
+}
+
+#[test]
+fn the_catalog_check_finds_a_repeat_in_one_file_and_a_message_without_a_value() {
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/gui.ftl",
+        source: "twice = First { $a }\ntwice = Second { $b }\nlabel =\n    .title = Only an attribute\n",
+    };
+    let pirate = Catalog {
+        tag: "en-x-pirate",
+        file: "en-x-pirate/gui.ftl",
+        source: "twice = Arr { $a }\nlabel =\n    .title = Only an attribute\n",
+    };
+    let problems = check::catalogs(&[english, pirate]);
+    assert!(
+        has(
+            &problems,
+            "en-US/gui.ftl: twice is already in en-US/gui.ftl"
+        ),
+        "{problems:#?}"
+    );
+    assert!(
+        has(&problems, "en-US/gui.ftl: label has no value"),
+        "{problems:#?}"
+    );
+    assert!(
+        has(&problems, "en-x-pirate/gui.ftl: label has no value"),
+        "{problems:#?}"
+    );
+    // Parity checks the first, which is the one the bundles keep.
+    assert!(!has(&problems, "takes"), "{problems:#?}");
+}
+
+#[test]
+fn the_catalog_check_formats_every_message() {
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/gui.ftl",
+        source: "brand = { -ship } ahoy\n-ship = Ship\ncount = { $n } { $n ->\n    [one] item\n   *[other] items\n}\n",
+    };
+    let pirate = Catalog {
+        tag: "en-x-pirate",
+        file: "en-x-pirate/gui.ftl",
+        source: "brand = { -vessel } ahoy\ncount = { NOPE($n) } { gone }\n",
+    };
+    let problems = check::catalogs(&[english, pirate]);
+    assert!(
+        has(&problems, "en-x-pirate: brand doesn't format"),
+        "{problems:#?}"
+    );
+    assert!(
+        has(&problems, "en-x-pirate: count doesn't format"),
+        "{problems:#?}"
+    );
+    assert!(!has(&problems, "en-US: "), "{problems:#?}");
+}
+
+#[test]
+fn the_usage_check_reads_only_real_tr_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("nested/tests")).unwrap();
+    let source = r###"
+fn a() { tr!("used"); } // tr!("trailing")
+/* tr!("block") */
+fn b() {
+    tr!(
+        "ghost", n = 1);
+}
+fn c(id: &str) { tr!(id); }
+fn d() { wineo_l10n::tr!["square"]; tr!{"curly"}; tr! ("spaced"); tr!(r"raw"); }
+fn e() -> String { format!("{}", tr!("nested")) }
+fn f() { let _ = "tr!(\"in-a-string\")"; }
+#[cfg(not(test))]
+fn g() { tr!("real-only"); }
+#[cfg(test)]
+fn h() { tr!("test-fn"); }
+#[cfg(test)]
+mod inline { fn i() { tr!("test-mod"); } }
+#[cfg(all(test, unix))]
+fn j() { tr!("test-all"); }
+"###;
+    std::fs::write(root.join("nested/view.rs"), source).unwrap();
+    for file in [
+        "nested/tests.rs",
+        "nested/view_tests.rs",
+        "nested/tests/more.rs",
+    ] {
+        std::fs::write(root.join(file), "fn t() { tr!(\"test-file\"); }").unwrap();
+    }
+    std::fs::write(root.join("notes.txt"), "tr!(\"ignored\")").unwrap();
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/gui.ftl",
+        source: "used = U\nsquare = S\ncurly = C\nspaced = P\nraw = R\nnested = N\nreal-only = O\nidle = I\n",
+    };
+    let missing = root.join("nowhere");
+    let problems = check::usage(&[root, &missing], &[english]);
+    let view = root.join("nested/view.rs");
     assert_eq!(
         problems,
         [
-            format!("{}:3: en-US has no message ghost", view.display()),
-            format!("{}:5: tr! needs a literal message id", view.display()),
+            format!("{}: doesn't exist", missing.display()),
+            format!("{}:5: en-US has no message ghost", view.display()),
+            format!("{}:8: tr! needs a literal message id", view.display()),
             "en-US: idle is never used".to_owned(),
         ]
     );

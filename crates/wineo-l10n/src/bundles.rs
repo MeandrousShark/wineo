@@ -88,6 +88,30 @@ impl Bundles {
         let text = bundle.format_pattern(pattern, args, &mut errors);
         errors.is_empty().then(|| text.into_owned())
     }
+
+    /// What goes wrong formatting `id` in `language` with `args`: None when
+    /// it formats cleanly, else why not.
+    #[cfg(feature = "check")]
+    pub(crate) fn problem(
+        &self,
+        language: &Language,
+        id: &str,
+        args: &FluentArgs,
+    ) -> Option<String> {
+        let bundle = &self.bundles[language.index()];
+        let Some(pattern) = bundle.get_message(id).and_then(|message| message.value()) else {
+            return Some("has no value".to_owned());
+        };
+        let mut errors = Vec::new();
+        let _ = bundle.format_pattern(pattern, Some(args), &mut errors);
+        (!errors.is_empty()).then(|| {
+            errors
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+    }
 }
 
 /// A catalog with syntax errors still gives the messages that parsed.
