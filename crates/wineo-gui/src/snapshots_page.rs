@@ -156,6 +156,8 @@ pub(crate) struct Page {
     error: Option<String>,
     result: Option<String>,
     result_log: LogView,
+    /// The result is a restore's, which offers a checkup.
+    restored: bool,
     outcome: Option<Outcome>,
     action: Option<Action>,
     generation: u64,
@@ -200,6 +202,7 @@ impl Page {
             error: None,
             result: None,
             result_log: LogView::default(),
+            restored: false,
             outcome: None,
             action: None,
             generation: 0,
@@ -426,6 +429,7 @@ impl Page {
                             Outcome::Failed => unreachable!(),
                         };
                         self.set_result(result);
+                        self.restored = matches!(outcome, Outcome::Restored { .. });
                         self.error = None;
                         self.outcome = Some(outcome);
                     }
@@ -478,6 +482,7 @@ impl Page {
         self.error = None;
         self.result = None;
         self.result_log = LogView::default();
+        self.restored = false;
         let token = Token::new();
         self.token = Some(token.clone());
         (self.generation, token)
@@ -515,6 +520,7 @@ impl Page {
     }
 
     fn set_result(&mut self, result: String) {
+        self.restored = false;
         self.result = Some(result.clone());
         self.result_log = LogView::default();
         let _ = self.result_log.resync(&result);
@@ -844,7 +850,7 @@ impl Page {
                 palette,
                 72.0,
             ));
-            if result.starts_with("Restored snapshot") {
+            if self.restored {
                 feedback = feedback
                     .push(secondary_button("Check for problems", palette).on_press(Event::Checkup));
             }

@@ -1726,24 +1726,24 @@ impl Page {
                 column![
                     text("Template"),
                     pick_list(
-                        std::iter::once("None".to_owned())
+                        std::iter::once(TemplateChoice::None)
                             .chain(
                                 self.options
                                     .as_ref()
                                     .into_iter()
-                                    .flat_map(|o| o.templates.iter().cloned()),
+                                    .flat_map(|o| o.templates.iter().cloned())
+                                    .map(TemplateChoice::Named),
                             )
                             .collect::<Vec<_>>(),
                         Some(if self.draft.template.is_empty() {
-                            "None".to_owned()
+                            TemplateChoice::None
                         } else {
-                            self.draft.template.clone()
+                            TemplateChoice::Named(self.draft.template.clone())
                         }),
-                        |value| {
-                            Event::Template(if value == "None" {
-                                String::new()
-                            } else {
-                                value
+                        |choice| {
+                            Event::Template(match choice {
+                                TemplateChoice::None => String::new(),
+                                TemplateChoice::Named(name) => name,
                             })
                         },
                     )
@@ -2974,6 +2974,23 @@ fn pump_log(path: &std::path::Path, offset: &mut usize, output: &mut impl FnMut(
         if bytes.len() > *offset {
             output(String::from_utf8_lossy(&bytes[*offset..]).into_owned());
             *offset = bytes.len();
+        }
+    }
+}
+
+/// A Template choice. No template is its own value, so a template that
+/// happens to be named like its label still picks itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TemplateChoice {
+    None,
+    Named(String),
+}
+
+impl std::fmt::Display for TemplateChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Named(name) => f.write_str(name),
         }
     }
 }

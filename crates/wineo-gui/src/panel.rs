@@ -1313,12 +1313,9 @@ fn panel_log_button(
     id: &'static str,
     message: Message,
 ) -> Element<'static, Message> {
+    // As wide as the actions above it, or wider when the word needs it.
     let content = ui::secondary_button(label, palette)
-        .width(if label == "Log" {
-            iced::Length::Fixed(PANEL_ACTION_WIDTH)
-        } else {
-            iced::Length::Shrink
-        })
+        .width(panel_action_width(label))
         .on_press(message.clone())
         .into();
     focus_button::control(content, true, id, message)

@@ -203,25 +203,35 @@ impl Card {
             })
     }
 
-    pub(super) fn state_word(&self) -> &'static str {
+    /// Where the state row's word comes from.
+    fn state_shown(&self) -> StateShown<'_> {
         if self.error.is_some() {
-            "error"
+            StateShown::Error
         } else if self.busy {
-            "busy"
+            StateShown::Busy
         } else if !self.active()
             && let Some(steam) = &self.steam
             && steam.install.state != "installed"
         {
-            steam.install.display()
+            StateShown::Install(&steam.install)
         } else {
-            self.state.as_str()
+            StateShown::Run(self.state)
+        }
+    }
+
+    pub(super) fn state_word(&self) -> &'static str {
+        match self.state_shown() {
+            StateShown::Error => "error",
+            StateShown::Busy => "busy",
+            StateShown::Install(install) => install.display(),
+            StateShown::Run(state) => state.as_str(),
         }
     }
 
     /// `state_word` with an install's percent, for the panel.
     pub(super) fn state_label(&self) -> String {
-        match &self.steam {
-            Some(steam) if self.state_word() == steam.install.display() => steam.install.label(),
+        match self.state_shown() {
+            StateShown::Install(install) => install.label(),
             _ => self.state_word().to_owned(),
         }
     }
@@ -267,6 +277,15 @@ pub(super) fn playtime_label(seconds: i64) -> String {
     } else {
         time::duration_hm(seconds)
     }
+}
+
+/// What a card's state row names.
+enum StateShown<'a> {
+    Error,
+    Busy,
+    /// Steam's install, when the game isn't running and isn't fully installed.
+    Install(&'a report::InstallReport),
+    Run(State),
 }
 
 /// A card's playtime fields, as labels and raw values.

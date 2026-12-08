@@ -44,12 +44,17 @@ pub(crate) enum Change {
 
 impl Change {
     pub(crate) fn reason(&self) -> String {
+        format!("Busy: {}", self.work())
+    }
+
+    /// What it's doing, which other busy messages name.
+    pub(crate) fn work(&self) -> String {
         match self {
-            Self::Remove { name, .. } => format!("Busy: removing {name}"),
-            Self::Restore { name, .. } => format!("Busy: restoring {name}"),
-            Self::Trash(change) => change.reason(),
-            Self::Downloads(change) => change.reason(),
-            Self::Checkup(change) => format!("Busy: fixing {}", change.scope.label()),
+            Self::Remove { name, .. } => format!("removing {name}"),
+            Self::Restore { name, .. } => format!("restoring {name}"),
+            Self::Trash(change) => change.work(),
+            Self::Downloads(change) => change.work(),
+            Self::Checkup(change) => format!("fixing {}", change.scope.label()),
         }
     }
 }

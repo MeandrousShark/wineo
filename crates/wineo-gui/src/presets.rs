@@ -747,9 +747,15 @@ fn fit(name: &str, width: f32) -> String {
 }
 
 /// The label of **Update "X"**, with the name cut to fit the row.
+/// The words around the name are measured from the same text the row shows,
+/// so a wording with a longer frame still fits.
 fn update_label(name: &str) -> String {
-    let frame = crate::tile_title::line_width("Update \"\"", 14.0, Font::DEFAULT);
-    format!("Update \"{}\"", fit(name, ROW_TEXT - frame))
+    let frame = crate::tile_title::line_width(&update_text(""), 14.0, Font::DEFAULT);
+    update_text(&fit(name, ROW_TEXT - frame))
+}
+
+fn update_text(name: &str) -> String {
+    format!("Update \"{name}\"")
 }
 
 fn danger_line(words: String, palette: Palette) -> Element<'static, Message> {
