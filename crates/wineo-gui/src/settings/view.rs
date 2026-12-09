@@ -1567,7 +1567,7 @@ fn gog_install_rows<'a>(
     rows.into()
 }
 
-fn gog_row<'a>(
+pub(super) fn gog_row<'a>(
     settings: &'a super::gog::Settings,
     locked: bool,
     palette: Palette,

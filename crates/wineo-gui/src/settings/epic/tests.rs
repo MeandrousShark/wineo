@@ -428,3 +428,107 @@ fn log_out_is_refused_in_a_portable_session_like_the_terminals() {
     );
     assert!(user.exists(), "the host's login stays");
 }
+
+/// Under the pseudo-locale the Epic account row shows only catalog text,
+/// besides the account, Legendary's path and version, and core's English,
+/// in each state: checking, each account and Legendary, each busy step,
+/// the login form, the Legendary offer, and a failure.
+#[test]
+fn the_epic_row_in_each_state_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let epic = Epic::new();
+        let in_use = match status_with(&epic.paths, &Token::new()).unwrap().legendary {
+            Program::InUse(in_use) => in_use,
+            other => panic!("{other:?}"),
+        };
+        let legendary = epic.legendary.display().to_string();
+        let python = wineo_core::epic::Error::Python.to_string();
+        let data = [
+            legendary.as_str(),
+            python.as_str(),
+            "/usr/bin/legendary",
+            "0.20.34",
+            "0.21.1",
+            "player",
+            "Epic said no",
+            "https://legendary.gl/epiclogin",
+        ];
+        let size = iced::Size::new(700.0, 900.0);
+        let mut sweep = Sweep::default();
+        let mut row = Settings::default();
+        sweep.look(
+            "checking",
+            super::super::view::epic_row(&row, false, Palette::DARK),
+            size,
+            &data,
+        );
+        for account in [
+            Account::LoggedOut,
+            Account::LoggedIn("player".into()),
+            Account::Unread,
+        ] {
+            for legendary in [
+                Program::InUse(in_use.clone()),
+                Program::Missing,
+                Program::Unusable(python.clone()),
+            ] {
+                row.status = Some(Status {
+                    account: account.clone(),
+                    legendary: legendary.clone(),
+                });
+                sweep.look(
+                    &format!("{account:?}, {legendary:?}"),
+                    super::super::view::epic_row(&row, false, Palette::DARK),
+                    size,
+                    &data,
+                );
+            }
+        }
+        row.status = Some(Status {
+            account: Account::LoggedOut,
+            legendary: Program::InUse(in_use),
+        });
+        for busy in [
+            Busy::Opening,
+            Busy::LoggingIn,
+            Busy::LoggingOut,
+            Busy::Downloading,
+        ] {
+            row.busy = Some(busy);
+            sweep.look(
+                &format!("{busy:?}"),
+                super::super::view::epic_row(&row, false, Palette::DARK),
+                size,
+                &data,
+            );
+        }
+        row.busy = None;
+        row.input_open = true;
+        sweep.look(
+            "the login form",
+            super::super::view::epic_row(&row, false, Palette::DARK),
+            size,
+            &data,
+        );
+        row.input_open = false;
+        row.offer = Some(Offer::new(&missing()));
+        sweep.look(
+            "the Legendary offer",
+            super::super::view::epic_row(&row, false, Palette::DARK),
+            size,
+            &data,
+        );
+        row.offer = None;
+        row.error = Some("Epic said no".into());
+        row.status_error = Some("Epic said no".into());
+        sweep.look(
+            "a failure",
+            super::super::view::epic_row(&row, true, Palette::DARK),
+            size,
+            &data,
+        );
+        sweep.done();
+        assert!(epic.sweep().is_empty());
+    });
+}
