@@ -78,9 +78,11 @@ panel-busy-after-hook = Environment is busy running its after hook
 panel-no-wayland = No Wayland session is available
 panel-asked-steam-install = Asked Steam to install { $name }.
 panel-asked-steam-uninstall = Asked Steam to uninstall { $name }.
+
 ## Lines and buttons several flows share. $name is a runner's,
 ## build's, or prerequisite's name, $path a folder, $count how many,
 ## and $error, $reason what went wrong, from wineo's core, in English.
+
 flows-force-stop-requested = Force stop requested...
 flows-download-ge-proton = Download latest GE-Proton
 flows-heroic-has-runner = Heroic has runner { $name } at { $path }

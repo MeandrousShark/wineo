@@ -1,6 +1,7 @@
 # Pirate messages that may read exactly like en-US: the glossary's bare
 # names (pages, tabs, sections, features, field and column labels, group-by
-# and progress values, state words, and store, tool, and product names).
+# and progress values, state words, and store, tool, and product names),
+# and labels with values.
 # Messages made only of placeables and punctuation have nothing to translate
 # and aren't listed. Everything else must be flavored in its wording. A
 # trailing ", arr", "matey", or "!" alone still counts as the same, so a
@@ -12,7 +13,6 @@ sidebar-trash
 sidebar-checkup
 sidebar-downloads
 sidebar-snapshots
-toolbar-search
 toolbar-add
 toolbar-filters
 toolbar-filters-count
@@ -226,14 +226,9 @@ art-kind-hero
 art-kind-logo
 
 # flows.ftl
-# flows.ftl (step 4a lists these too; drop the duplicates when its branch merges)
+flows-name
 flows-add-emulated
-flows-add-epic
-flows-add-gog
-flows-add-heroic
 flows-add-new
-flows-add-prefix
-flows-add-steam
 flows-environment-name
 
 # flow-stores.ftl
@@ -241,23 +236,17 @@ store-platform-linux
 gog-track-galaxy
 gog-track-installer
 gog-product-label
-gog-row-installs-in
 epic-row-record
 epic-not-installed
 epic-tile-installed
 epic-tile-not-installed
 gog-tile-not-installed
-version-branch-default
 version-branch-label
-version-branch-private
 version-mark-installed
-version-mark-pinned
-version-mark-private
 store-row-arch
 store-row-branch
 store-row-check
 store-row-dlc
-store-row-download
 store-row-downloads
 store-row-environment
 store-row-folder
@@ -295,31 +284,24 @@ new-field-program
 new-field-runner
 new-field-architecture
 new-field-prefix
-flows-name
 
 # flow-imports.ftl
 flow-artwork-kind-error
 flow-artwork-kind-label
-flow-artwork-search
 flow-artwork-tile-grid
 flow-artwork-tile-hero
 flow-artwork-tile-icon
 flow-artwork-tile-logo
 flow-artwork-title
-flow-clone-changed
 flow-clone-name-placeholder
 flow-clone-prefix
 flow-clone-runner
 flow-clone-source
 flow-clone-targets
 flow-emulated-arguments
-flow-emulated-art-none
 flow-emulated-command
-flow-emulated-core-in-folder
 flow-emulated-custom
 flow-emulated-custom-emulator
-flow-emulated-either
-flow-emulated-either-many
 flow-emulated-emulator
 flow-emulated-emulator-file
 flow-emulated-file-types
@@ -328,20 +310,15 @@ flow-emulated-folder-or-file
 flow-emulated-other
 flow-emulated-system-optional
 flow-emulated-title-custom
-flow-emulated-with-core
 flow-heroic-arguments
 flow-heroic-config-path
-flow-heroic-default
 flow-heroic-environment-variables
 flow-heroic-executable
 flow-heroic-filter
-flow-heroic-gamescope-on
 flow-heroic-hook-after
 flow-heroic-hook-before
 flow-heroic-how-native
 flow-heroic-launch-settings
-flow-heroic-off
-flow-heroic-on
 flow-heroic-origin-flatpak
 flow-heroic-origin-folder
 flow-heroic-origin-native
@@ -366,7 +343,6 @@ flow-heroic-scope-output-width
 flow-heroic-window
 flow-heroic-windows-runner
 flow-heroic-working-directory
-flow-import-desktop-off
 flow-import-games
 flow-import-source
 flow-import-tags
@@ -379,13 +355,12 @@ flow-prefix-runner-line
 flow-prefix-software
 flow-prefix-source-label
 flow-prefix-source-line
-flow-prefix-title
 flow-steam-art-cache
 flow-steam-not-installed
-flow-steam-refresh
 flow-steam-size
 flow-steam-unreadable
 flow-heroic-gamemode
 flow-heroic-mangohud
 flow-heroic-wine-wayland
 flow-heroic-gamescope
+flow-emulated-fullscreen

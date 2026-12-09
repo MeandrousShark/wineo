@@ -1029,7 +1029,7 @@ fn every_steam_step_reads_in_pirate_english_with_one_game_and_several() {
     has(&shown(&mut page, Step::Games), "Haul in 1 game");
     has(&shown(&mut page, Step::Details), "Haul details");
     let review = shown(&mut page, Step::Review);
-    has(&review, "Inspect the Steam haul");
+    has(&review, "Look over the Steam haul");
     has(&review, "Already hauled in as portal-2.");
     has(&shown(&mut page, Step::Working), "Haulin' in from Steam");
     page.report = Some(report(&["half-life-2"], 3));

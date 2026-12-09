@@ -175,7 +175,7 @@ fn an_update_reads_in_pirate_english_from_review_to_report() {
     wineo_l10n::with_language("en-x-pirate", || {
         let shown =
             crate::layout_probe::texts(page.view(Palette::DARK), iced::Size::new(800.0, 1000.0));
-        for line in ["Bring rimworld up to date", "Update it"] {
+        for line in ["Bring rimworld up to date", "Refit"] {
             assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
         }
         let _ = page.update(Event::Update);
@@ -187,14 +187,14 @@ fn an_update_reads_in_pirate_english_from_review_to_report() {
         for line in [
             "Brought rimworld up to date.",
             "rimworld now claims /games/rimworld.",
-            "Stowed yer files aside where the new version has files:",
+            "Shifted yer files aside where the new version has files:",
             "Wrote over these files that differed from the new version:",
         ] {
             assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
         }
         assert_eq!(
             Failure::Canceled { journal: true }.message("rimworld"),
-            "The update were interrupted. Hit Finish update on rimworld to finish the job."
+            "The update were interrupted. Use Finish refittin' on rimworld to finish the job."
         );
     });
 }

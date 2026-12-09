@@ -12,7 +12,7 @@ new-title-windows-existing = New environment - a Windows install already aboard
 new-title-windows-empty = New environment - an empty Windows hold
 new-title-native-existing = New environment - a Native Linux install already aboard
 new-title-native-empty = New environment - an empty Native Linux hold
-new-title-downloading = Haulin' in what it needs
+new-title-downloading = Haulin' down what it needs
 new-title-fetching = Fetchin' the artwork
 new-title-creating = Buildin' the environment
 new-title-target = Pick a target
@@ -40,10 +40,10 @@ new-edit = Change it
 new-open-existing = Head to that environment's Settings
 new-installer-path = Path to the installer
 new-template = Template
-new-template-none = Nary a one
+new-template-none = Nothin'
 new-template-sets = This template be settin':
 new-wine-options = More wine riggin'
-new-wine-options-hide = More wine riggin' (stow it)
+new-wine-options-hide = More wine riggin' (stow below)
 new-runner-override = Runner override
 new-use-default = Use the template's or the global default
 new-global-default = Global default be { $runner } ({ $arch })
@@ -118,13 +118,13 @@ new-no-provider = There be no download provider fer { $component }
 ## A missing runner or component, with its downloads. $build is a build's
 ## own name.
 
-new-runner-unavailable = Runner { $runner } ain't to be found. Pick a provider to haul in its latest release:
-new-component-missing-latest = { $provider }'s latest release ain't aboard. Haul it in afore buildin' this environment?
-new-component-missing-build = { $provider } build { $build } ain't aboard. Haul it in afore buildin' this environment?
-new-download-ge-proton = Haul in GE-Proton
-new-download-cachyos = Haul in Proton-CachyOS
-new-download-dxvk = Haul in DXVK
-new-download-vkd3d = Haul in vkd3d
+new-runner-unavailable = Runner { $runner } ain't to be found. Pick a provider to haul down its latest release:
+new-component-missing-latest = { $provider }'s latest release ain't aboard. Haul it down afore buildin' this environment?
+new-component-missing-build = { $provider } build { $build } ain't aboard. Haul it down afore buildin' this environment?
+new-download-ge-proton = Haul down GE-Proton
+new-download-cachyos = Haul down Proton-CachyOS
+new-download-dxvk = Haul down DXVK
+new-download-vkd3d = Haul down vkd3d
 
 ## Working. $tag is a release's tag and $verification how it was checked,
 ## from wineo's core, in English.
@@ -132,7 +132,7 @@ new-download-vkd3d = Haul in vkd3d
 new-canceling = Turnin' back an' waitin' fer the swabbin'...
 new-creating = Buildin' the environment...
 new-finding-release = Lookin' fer a { $provider } release...
-new-downloading-release = Haulin' in { $tag } ({ $verification })
+new-downloading-release = Haulin' down { $tag } ({ $verification })
 new-adding-target = Addin' the target...
 new-cleaning-up = Swabbin' up after the installer...
 new-registered = Environment logged in the books

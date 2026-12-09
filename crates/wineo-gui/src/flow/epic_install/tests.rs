@@ -124,9 +124,9 @@ fn the_review_and_its_progress_read_in_pirate_english() {
     wineo_l10n::with_language("en-x-pirate", || {
         let shown = texts(&page);
         for line in [
-            "Review the Epic install",
+            "Look over the Epic install",
             "dlc-game (a fresh Windows environment)",
-            "Install it",
+            "Bring aboard",
         ] {
             assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
         }

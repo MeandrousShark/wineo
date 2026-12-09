@@ -179,7 +179,7 @@ fn the_picker_and_the_version_row_read_in_pirate_english() {
     wineo_l10n::with_language("en-x-pirate", || {
         let size = iced::Size::new(388.0, 2000.0);
         let shown = crate::layout_probe::texts(app.version_content(), size);
-        for line in ["Patch up", "Sail to offline installers", "Take a look"] {
+        for line in ["Patch up", "Sail to offline installers", "Look it over"] {
             assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
         }
         assert!(

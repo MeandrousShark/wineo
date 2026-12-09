@@ -2306,7 +2306,7 @@ pub(super) mod tests {
                 footer.unwrap(),
                 iced::Size::new(800.0, 100.0),
             ));
-            for line in ["Review the GOG install", "Install it"] {
+            for line in ["Look over the GOG install", "Bring aboard"] {
                 assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
             }
             let _ = page.update(Event::Install);

@@ -9,15 +9,15 @@
 flows-add-title = Add to yer library
 flows-add-new = 1 - New environment
 flows-add-new-detail = An installer, an executable already aboard, or an empty environment
-flows-add-prefix = 2 - Import prefix
+flows-add-prefix = 2 - Haul in a prefix
 flows-add-prefix-detail = Copy or register a Wine prefix or Proton compatdata ye already have
-flows-add-heroic = 3 - Import from Heroic
+flows-add-heroic = 3 - Haul in from Heroic
 flows-add-heroic-detail = Windows an' native Linux games ye added by hand
-flows-add-steam = 4 - Import from Steam
+flows-add-steam = 4 - Haul in from Steam
 flows-add-steam-detail = Steam games ye've installed an' own
-flows-add-gog = 5 - Import from GOG
+flows-add-gog = 5 - Haul in from GOG
 flows-add-gog-detail = Install the games ye own, or bring Heroic's aboard
-flows-add-epic = 6 - Import from Epic
+flows-add-epic = 6 - Haul in from Epic
 flows-add-epic-detail = Install the Epic games ye own
 flows-add-emulated = 7 - Add emulated games
 flows-add-emulated-detail = A hold o' games fer Dolphin, RetroArch, or another emulator
@@ -61,7 +61,7 @@ remove-measuring = sizin' it up...
 remove-size-unavailable = Couldn't size it up: { $error }
 remove-moving = Haulin' it to the trash...
 remove-waiting-for-wine = Waitin' fer wine to shove off
-remove-removing = Castin' it off...
+remove-removing = Castin' off...
 remove-confirm = Cast off
 remove-unfinished =
     Castin' off { $name } didn't finish. Fish it back out o' Trash.
@@ -78,9 +78,11 @@ panel-busy-after-hook = The environment be busy runnin' its after hook
 panel-no-wayland = There be no Wayland session to sail on
 panel-asked-steam-install = Asked Steam to bring { $name } aboard.
 panel-asked-steam-uninstall = Asked Steam to put { $name } ashore.
+
 ## Lines and buttons several flows share. $name is a runner's,
 ## build's, or prerequisite's name, $path a folder, $count how many,
 ## and $error, $reason what went wrong, from wineo's core, in English.
+
 flows-force-stop-requested = Cuttin' the line, as ordered...
 flows-download-ge-proton = Haul down the latest GE-Proton
 flows-heroic-has-runner = Heroic has the runner { $name } at { $path }

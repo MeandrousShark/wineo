@@ -233,7 +233,7 @@ fn the_prefix_flow_reads_in_pirate_english_with_one_dependency_and_two() {
         );
     };
     let review = shown(&page);
-    has(&review, "Import prefix");
+    has(&review, "Haul in a prefix");
     has(&review, "Haulin' in imported");
     has(&review, "Game or software: Game");
     has(&review, "Runner: fake-wine -> fake-wine");

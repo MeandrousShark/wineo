@@ -2872,7 +2872,7 @@ fn every_heroic_step_reads_in_pirate_english() {
     has(&pirate("games"), "Haul in 2 games");
     has(&pirate("single details"), "Haul details");
     has(&pirate("single details"), "Nary an argument");
-    has(&pirate("single review"), "Inspect the Heroic haul");
+    has(&pirate("single review"), "Look over the Heroic haul");
     has(&pirate("single review"), "Desktop entry: nay");
     has(
         &pirate("single review"),
@@ -2905,8 +2905,8 @@ fn heroic_counts_and_progress_read_in_pirate_english() {
                 count = count
             )
         };
-        assert_eq!(download(1), "Download DXVK fer 1 game");
-        assert_eq!(download(3), "Download DXVK fer 3 games");
+        assert_eq!(download(1), "Haul down DXVK fer 1 game");
+        assert_eq!(download(3), "Haul down DXVK fer 3 games");
         assert_eq!(
             import_status(
                 "Subverse",

@@ -1686,7 +1686,7 @@ fn the_emulated_flow_reads_in_pirate_english_with_one_game_and_two() {
     assert!(page_of(&two, "folder").contains(&"Rummage fer a folder...".to_owned()));
     assert!(page_of(&two, "games").contains(&"Haul in 2 games".to_owned()));
     assert!(page_of(&one, "games").contains(&"Haul in 1 game".to_owned()));
-    assert!(page_of(&two, "review").contains(&"Inspect the haul".to_owned()));
+    assert!(page_of(&two, "review").contains(&"Look over the haul".to_owned()));
     assert!(page_of(&two, "working").contains(&"Haulin' in games".to_owned()));
     assert!(
         page_of(&two, "working")
