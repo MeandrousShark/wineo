@@ -52,6 +52,21 @@ fn wrapping_app() -> App {
     app
 }
 
+#[test]
+fn a_language_switch_puts_the_grid_at_rest_in_its_new_slots() {
+    let mut app = wrapping_app();
+    app.snap_grid();
+    crate::settings::open_global_loaded(&mut app);
+    live::take();
+    let before = app.grid_motion.generation();
+    let _ = app.update(Message::Settings(SettingsEvent::Appearance(
+        Edit::Language(Some(PIRATE.to_owned())),
+    )));
+    assert_eq!(live::take(), [PIRATE]);
+    assert_ne!(app.grid_motion.generation(), before, "snapped");
+    assert!(!app.grid_motion.active());
+}
+
 fn height_of(places: &crate::grid_motion::Places, name: &str) -> f32 {
     let slot = places
         .ids
@@ -139,7 +154,12 @@ fn the_tray_menu_changes_with_the_language_with_nothing_playing() {
         );
         assert_eq!(
             pirate.labels(),
-            ["Board wineo", "Stow in the hold...", "-", "Abandon ship"]
+            [
+                "Board wineo",
+                "Bring aboard yer library...",
+                "-",
+                "Abandon ship"
+            ]
         );
         app.sync_tray_menu();
     });
@@ -171,7 +191,13 @@ fn child_process_scenario() {
 fn switch_through_appearance() {
     let mut app = wrapping_app();
     let english_height = height_of(&app.grid_places(), "never");
+    // The tray's up, so each update pushes the menu its host shows.
+    app.tray.service = true;
+    app.desktop.tray = true;
     crate::settings::open_global_loaded(&mut app);
+    app.sync_tray_menu();
+    let mut host = app.tray.menu.subscribe();
+    host.mark_unchanged();
     let _ = app.update(Message::Settings(SettingsEvent::Appearance(
         Edit::Language(Some(PIRATE.to_owned())),
     )));
@@ -183,6 +209,11 @@ fn switch_through_appearance() {
     assert_eq!(app.order.misses.get(), misses);
     assert_ne!(height_of(&pirate, "never"), english_height);
     assert_eq!(app.cards[0].playtime(), "ne'er set sail");
+    assert!(host.has_changed().unwrap(), "the switch pushed the menu");
+    assert_eq!(
+        host.borrow_and_update().labels().last().map(String::as_str),
+        Some("Abandon ship")
+    );
 
     // Text made on another thread, as the tray's host and a launch's
     // progress make it, follows the process.
@@ -200,6 +231,11 @@ fn switch_through_appearance() {
     assert_eq!(wineo_l10n::active().tag, "en-US");
     assert_eq!(height_of(&app.grid_places(), "never"), english_height);
     assert_eq!(app.cards[0].playtime(), "never played");
+    assert!(host.has_changed().unwrap(), "Revert pushed the menu");
+    assert_eq!(
+        host.borrow_and_update().labels().last().map(String::as_str),
+        Some("Quit")
+    );
 }
 
 fn run_child(scenario: &str) {

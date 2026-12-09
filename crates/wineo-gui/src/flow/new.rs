@@ -1735,17 +1735,8 @@ impl Page {
                                     .map(TemplateChoice::Named),
                             )
                             .collect::<Vec<_>>(),
-                        Some(if self.draft.template.is_empty() {
-                            TemplateChoice::None
-                        } else {
-                            TemplateChoice::Named(self.draft.template.clone())
-                        }),
-                        |choice| {
-                            Event::Template(match choice {
-                                TemplateChoice::None => String::new(),
-                                TemplateChoice::Named(name) => name,
-                            })
-                        },
+                        Some(TemplateChoice::of(&self.draft.template)),
+                        |choice| Event::Template(choice.template()),
                     )
                     .wineo_style(palette)
                 ]
@@ -2984,6 +2975,25 @@ fn pump_log(path: &std::path::Path, offset: &mut usize, output: &mut impl FnMut(
 enum TemplateChoice {
     None,
     Named(String),
+}
+
+impl TemplateChoice {
+    /// What a draft's template shows as; empty is no template.
+    fn of(template: &str) -> Self {
+        if template.is_empty() {
+            Self::None
+        } else {
+            Self::Named(template.to_owned())
+        }
+    }
+
+    /// The draft's template for this choice.
+    fn template(self) -> String {
+        match self {
+            Self::None => String::new(),
+            Self::Named(name) => name,
+        }
+    }
 }
 
 impl std::fmt::Display for TemplateChoice {

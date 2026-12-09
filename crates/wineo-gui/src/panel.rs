@@ -1042,7 +1042,11 @@ impl App {
                     ));
                 }
                 if card.state == State::Starting {
-                    inner = inner.push(text("Waiting for Steam...").size(14).color(palette.muted));
+                    inner = inner.push(
+                        text(tr!("status-waiting-steam"))
+                            .size(14)
+                            .color(palette.muted),
+                    );
                 }
                 if let Some(warning) = card.install_warning() {
                     inner = inner.push(text(warning).size(14).color(palette.warning));
@@ -1200,7 +1204,9 @@ impl App {
             inner = inner.push(
                 row![
                     crate::spinner::spinner(palette, 16.0),
-                    text("Asking Steam...").size(14).color(palette.muted)
+                    text(tr!("status-asking-steam"))
+                        .size(14)
+                        .color(palette.muted)
                 ]
                 .spacing(8)
                 .align_y(Center),

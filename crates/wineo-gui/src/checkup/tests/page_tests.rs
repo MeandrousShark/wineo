@@ -773,3 +773,45 @@ fn page_check_failure_keeps_only_check_again_available() {
     accept(&mut app, Scope::Global, Report::default());
     assert!(app.checkups[&Scope::Global].error.is_none());
 }
+
+#[test]
+fn a_rollback_is_drawn_as_a_warning_and_a_trash_entry_delete_as_danger() {
+    let (_root, mut app) = fixture();
+    page(&mut app);
+    let report = Report {
+        problems: vec![
+            problem(
+                Code::BuildMissing,
+                Some(Fix::RecoverSnapshot {
+                    environment: "game".into(),
+                }),
+            ),
+            problem(
+                Code::BuildMissing,
+                Some(Fix::DeleteTrashEntry { id: "entry".into() }),
+            ),
+        ],
+        ..Report::default()
+    };
+    accept(&mut app, Scope::Global, report);
+    let palette = app.palette;
+    let size = app.window_size;
+    let mut laid = crate::layout_probe::lay_out(app.checkup_page(), size);
+    // A button takes its status, enabled or not, from its first redraw.
+    let _ = laid.event(&crate::more_menu::tests::redraw());
+    let pixels = laid.draw_at(iced::mouse::Cursor::Unavailable);
+    // The fill just inside the button's left padding, clear of its label.
+    let fill = |laid: &mut crate::layout_probe::Laid<'_, Message>, index: usize| {
+        let id: &'static str = Scope::Global.id(&format!("fix-{index}")).leak();
+        let bounds = crate::more_menu::tests::bounds(laid, id).expect(id);
+        let (x, y) = (bounds.x + 6.0, bounds.y + bounds.height / 2.0);
+        let at = ((y as usize) * size.width as usize + x as usize) * 4;
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    };
+    let rgb = |color: iced::Color| {
+        let [r, g, b, _] = color.into_rgba8();
+        [r, g, b]
+    };
+    assert_eq!(fill(&mut laid, 0), rgb(palette.warning));
+    assert_eq!(fill(&mut laid, 1), rgb(palette.danger));
+}

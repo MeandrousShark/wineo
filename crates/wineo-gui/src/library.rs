@@ -293,7 +293,7 @@ impl Card {
     pub(super) fn last_played_label(&self) -> String {
         match self.last_played_at {
             Some(when) => {
-                wineo_l10n::shared::day_label(Timestamp::now(), when, &TimeZone::system())
+                wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &TimeZone::system())
             }
             None if self.last_played_unknown => tr!("card-last-played-unknown"),
             None => tr!("card-last-played-never"),
