@@ -59,6 +59,7 @@ panel-log-install = Install log
 panel-log-output = Game output
 panel-hook-kill-title = Kill the after hook?
 panel-hook-kill = Kill
+panel-after-hook-ended = The after hook already ended.
 
 ## A GOG or Epic game's update status in the panel.
 

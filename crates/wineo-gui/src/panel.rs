@@ -631,7 +631,7 @@ impl App {
             return Task::none();
         }
         let Some(expected) = expected else {
-            self.panel_note = Some(worker::AFTER_HOOK_ENDED_NOTE.to_owned());
+            self.panel_note = Some(worker::after_hook_ended_note());
             return Task::none();
         };
         let own_start = self.operation.as_ref().is_some_and(|operation| {

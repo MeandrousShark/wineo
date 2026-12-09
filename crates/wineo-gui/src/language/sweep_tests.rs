@@ -358,6 +358,78 @@ fn the_panel_in_each_state_is_all_from_catalogs() {
                 &data,
             );
         }
+        // Each operation a running game's panel shows, and the note a stop
+        // leaves when the after hook had ended.
+        use crate::language::tr;
+        use crate::{Operation, OperationKind};
+        let running = crate::tests::card("dusk", State::Running, 60);
+        for (place, kind, status, cancelled, after_hook) in [
+            (
+                "starting",
+                OperationKind::Start,
+                tr!("status-starting"),
+                false,
+                false,
+            ),
+            (
+                "stopping",
+                OperationKind::Stop,
+                tr!("status-stopping"),
+                false,
+                false,
+            ),
+            (
+                "force stopping",
+                OperationKind::Stop,
+                tr!("status-force-stopping"),
+                true,
+                false,
+            ),
+            (
+                "canceling",
+                OperationKind::Start,
+                tr!("status-canceling"),
+                true,
+                false,
+            ),
+            (
+                "an after hook",
+                OperationKind::Stop,
+                tr!("status-after-hook"),
+                false,
+                true,
+            ),
+        ] {
+            app.cards = vec![running.clone()];
+            app.selected = Some("dusk".into());
+            app.operation = Some(Operation {
+                name: "dusk".into(),
+                kind,
+                token: Some(wineo_core::cancel::Token::new()),
+                cancelled,
+                status,
+                install_done: None,
+                installing: false,
+                after_hook,
+            });
+            app.force_stop_at = (place == "stopping")
+                .then(|| ("dusk".into(), Instant::now() - Duration::from_secs(1)));
+            sweep.look(
+                &format!("the panel, {place}"),
+                app.panel(&app.cards[0]),
+                iced::Size::new(420.0, 900.0),
+                &data,
+            );
+        }
+        app.operation = None;
+        app.force_stop_at = None;
+        app.panel_note = Some(crate::worker::after_hook_ended_note());
+        sweep.look(
+            "the panel, after hook ended",
+            app.panel(&app.cards[0]),
+            iced::Size::new(420.0, 900.0),
+            &data,
+        );
         sweep.done();
     });
 }

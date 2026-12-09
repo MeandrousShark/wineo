@@ -2487,7 +2487,7 @@ fn confirm_after_without_matching_hook_shows_note() {
     assert_eq!(task.units(), 0);
     assert_eq!(
         app.panel_note.as_deref(),
-        Some(worker::AFTER_HOOK_ENDED_NOTE)
+        Some("The after hook already ended.")
     );
     assert!(app.operation.is_none());
 }

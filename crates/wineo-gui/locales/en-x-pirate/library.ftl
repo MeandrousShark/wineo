@@ -59,6 +59,7 @@ panel-log-install = Install logbook
 panel-log-output = Game's chatter
 panel-hook-kill-title = Finish off the after hook?
 panel-hook-kill = Finish it off
+panel-after-hook-ended = The after hook be done already.
 
 ## A GOG or Epic game's update status in the panel.
 
