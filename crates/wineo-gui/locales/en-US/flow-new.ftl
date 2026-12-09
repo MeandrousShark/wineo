@@ -132,11 +132,8 @@ new-canceling = Canceling and waiting for cleanup...
 new-creating = Creating environment...
 new-finding-release = Finding { $provider } release...
 new-downloading-release = Downloading { $tag } ({ $verification })
-new-fetching-art = Fetching artwork...
-new-skipping-art = Skipping artwork...
 new-adding-target = Adding target...
 new-cleaning-up = Cleaning up installer...
-new-building-prefix = Building prefix in { $path }
 new-registered = Environment registered
 new-native-registered = Native environment registered
 new-components-omitted = Template components bundled by Proton were omitted
@@ -152,14 +149,10 @@ new-desktop-changes =
     }
 new-target-checked = Default target checked
 new-running-installer = Running installer...
-new-canceling-installer = Canceling installer...
-new-force-stopping-installer = Force stopping installer...
-new-installer-warning = Installer warning: { $error }
 
 ## Choosing a target after an installer.
 
 new-target-explain = Choose the program to run. The installer itself is not a target.
-new-targets-changed = Targets changed on disk. Open Settings and review them.
 
 ## Finished, with notes on how it went.
 
@@ -169,8 +162,6 @@ new-clean-up = Clean up installer
 new-launch-on-close = Launch it when this page closes
 new-back-to-details = Back to details
 new-discard-draft = Discard this new environment draft?
-new-desktop-entry-error = Desktop entry: { $error }
-new-art-skipped = Artwork skipped
 new-cleaned-up = Installer cleaned up
 new-cleanup-unresolved = Installer cleanup is still unresolved
 new-missing-runner = Missing resolved runner

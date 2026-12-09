@@ -277,12 +277,9 @@ fn the_prefix_flow_reads_in_pirate_english_with_one_dependency_and_two() {
     has(&shown(&page), "Set up yer targets");
 
     wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(tr!("flows-copied", count = 1), "Copied 1 file so far...");
         assert_eq!(
-            tr!("flow-prefix-copied", count = 1),
-            "Copied 1 file so far..."
-        );
-        assert_eq!(
-            tr!("flow-prefix-copied", count = 250),
+            tr!("flows-copied", count = 250),
             "Copied 250 files so far..."
         );
     });

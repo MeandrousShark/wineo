@@ -444,7 +444,7 @@ impl Draft {
                     .get(kind)
                     .is_none_or(|local| local.path.is_empty())
         }) {
-            return Err(tr!("flow-artwork-fetching"));
+            return Err(tr!("flows-fetching-art"));
         }
         Ok(())
     }

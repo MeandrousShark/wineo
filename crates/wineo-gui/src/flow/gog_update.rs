@@ -345,7 +345,7 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("store-force-stop-requested");
+                self.status = tr!("flows-force-stop-requested");
             } else {
                 token.cancel();
                 self.status = tr!("status-canceling");
@@ -806,7 +806,7 @@ pub(crate) fn setup_window_buttons<'a, E: Clone + 'a>(
     answer: impl Fn(bool) -> E,
 ) -> Element<'a, E> {
     row![
-        secondary_button(tr!("store-no"), palette).on_press(answer(false)),
+        secondary_button(tr!("flows-no"), palette).on_press(answer(false)),
         accent_base(tr!("gog-setup-run"), palette.primary).on_press(answer(true)),
     ]
     .spacing(12)

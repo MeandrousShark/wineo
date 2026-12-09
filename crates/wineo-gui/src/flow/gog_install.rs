@@ -428,7 +428,7 @@ impl Install {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("store-force-stop-requested");
+                self.status = tr!("flows-force-stop-requested");
             } else {
                 token.cancel();
                 self.status = tr!("status-canceling");
@@ -1241,7 +1241,7 @@ impl Install {
         // A failed plan may be missing its runner, so one can be fetched.
         if self.offers_runner_download() {
             body = body.push(
-                secondary_button(tr!("store-download-ge-proton"), palette)
+                secondary_button(tr!("flows-download-ge-proton"), palette)
                     .on_press_maybe(idle.then_some(Event::DownloadRunner)),
             );
         }
@@ -1691,20 +1691,20 @@ fn event_line(event: WindowsEvent, labels: &HashMap<u64, String>) -> Option<Stri
             })
         }
         WindowsEvent::Create(CreateEvent::BuildingPrefix { dir, .. }) => Some(tr!(
-            "store-building-prefix",
-            dir = dir.display().to_string()
+            "flows-building-prefix",
+            path = dir.display().to_string()
         )),
         WindowsEvent::Create(CreateEvent::Fetching { build }) => {
             Some(tr!("store-downloading-build", build = build))
         }
         WindowsEvent::Watched(Watched::Notice(Notice::Stopping)) => {
-            Some(tr!("gog-installer-canceling"))
+            Some(tr!("flows-canceling-installer"))
         }
         WindowsEvent::Watched(Watched::Notice(Notice::Killing)) => {
-            Some(tr!("gog-installer-killing"))
+            Some(tr!("flows-force-stopping-installer"))
         }
         WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => {
-            Some(tr!("gog-installer-warning", error = error.to_string()))
+            Some(tr!("flows-installer-warning", error = error.to_string()))
         }
         _ => None,
     }
@@ -1949,14 +1949,14 @@ fn add_program(paths: &Paths, name: &str, title: &str, exe: &str) -> Result<Vec<
     match targets::write(paths, name, &batch).map_err(|error| error.to_string())? {
         Written::Saved => {}
         Written::Changed(_) => {
-            return Err(tr!("gog-targets-changed"));
+            return Err(tr!("flows-targets-changed"));
         }
     }
     let environment = Environment::load(paths, name).map_err(|error| error.to_string())?;
     Ok(
         desktop::reconcile(paths, &global, &environment, Some(&runner), &prefix)
             .err()
-            .map(|error| tr!("store-desktop-entry-failed", error = error.to_string()))
+            .map(|error| tr!("flows-desktop-entry-error", error = error.to_string()))
             .into_iter()
             .collect(),
     )

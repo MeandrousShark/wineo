@@ -5,18 +5,14 @@
 
 ## Words the store flows share.
 
-store-force-stop-requested = Cuttin' the line...
 store-install-canceled = Install belayed.
 store-update-canceled = Update belayed.
 store-up-to-date = Shipshape already.
 store-pick-folder = Pick a folder to stow it in
-store-no = Nay
 store-password = Yer password
 store-continue = Press on
 store-choose-runner = Pick a runner
 store-choose-arch = Pick an arch
-store-download-ge-proton = Haul down the latest GE-Proton
-store-building-prefix = Buildin' the prefix in { $dir }
 store-downloading-build = Haulin' down { $build }
 store-env-new-native = { $name } (a fresh native environment)
 store-env-new-windows = { $name } (a fresh Windows environment)
@@ -33,7 +29,6 @@ store-done-repaired = Patched up { $name }.
 store-done-repair-finished = Finished the interrupted repair o' { $name }.
 store-label-value = { $label }: { $change }
 store-list-owned-failed = Couldn't list the games ye own: { $error }
-store-desktop-entry-failed = Desktop entry trouble: { $error }
 store-desktop-entries-failed = Couldn't update the desktop entries: { $error }
 store-skipped-steamgriddb = Passed over SteamGridDB art: { $error }
 store-gamemode-off = Off (not aboard)
@@ -92,14 +87,7 @@ gog-issue-conflict =
     } places: { $places }.
 gog-discard-ask = Toss this GOG import draft?
 gog-migrate = Move it over
-gog-heroic-runner = Heroic keeps runner { $name } at { $path }
-gog-copy-runner = Copy the Heroic runner
-gog-choose-proton = Pick a compatible Proton runner
-gog-choose-wine = Pick a compatible Wine runner
-gog-copy-blocked = Can't copy the Heroic runner: { $reason }
 gog-build-missing = { $name } ain't installed yet.
-gog-build-download = Haul down { $name } build
-gog-prerequisite-installed = Installed { $name }. It stays aboard if ye belay this import.
 gog-import-canceled = Import belayed.
 gog-already-migrated = It be migrated already. { $name } owns { $folder }.
 gog-migrated = Moved { $title } over as { $name }.
@@ -145,13 +133,9 @@ gog-choose-program-first = Pick a program first.
 gog-adding-program = Addin' the program...
 gog-add-program-hint = Add a program in { $name }'s settings afore ye play it.
 gog-not-windows = { $name } ain't a Windows environment.
-gog-targets-changed = Targets changed on disk. Head to Settings and review them.
 gog-product-label = GOG product { $id }
 gog-installer-opening = Openin' { $label }'s setup window
 gog-installer-running = Runnin' { $label }'s installer
-gog-installer-canceling = Turnin' back the installer...
-gog-installer-killing = Cuttin' the line on the installer...
-gog-installer-warning = The installer warns: { $error }
 gog-install-canceled-hint = Install belayed. { $hint }
 gog-installer-stopped-early = { $label }'s installer stopped afore installin' anythin' (exit code { $code }). { $hint }
 gog-setup-stopped-early = { $label }'s installer stopped afore installin' anythin'. { $hint }

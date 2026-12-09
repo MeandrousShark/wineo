@@ -20,7 +20,7 @@ impl Page {
         match result {
             Ok(name) => {
                 self.notes
-                    .push(tr!("flow-heroic-installed", name = name.as_str()));
+                    .push(tr!("flows-prerequisite-installed", name = name.as_str()));
                 if self.draft.runner.is_empty()
                     || self.prepared.as_ref().is_some_and(|prepared| {
                         matches!(prepared.suggested, Some(RunnerSuggestion::Copy(_)))
@@ -175,7 +175,7 @@ impl Page {
             Ok(notes) => self.notes.extend(notes),
             Err(error) => self
                 .notes
-                .push(tr!("flow-heroic-desktop-entry", error = error.as_str())),
+                .push(tr!("flows-desktop-entry-error", error = error.as_str())),
         }
         if self.error.is_some() {
             self.step = Step::Working;

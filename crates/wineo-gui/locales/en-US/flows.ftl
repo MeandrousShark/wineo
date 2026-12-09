@@ -1,6 +1,7 @@
-# Words every Add flow shares: the Add choices, the buttons on each flow's
-# pages, the log's controls, and the question about other launchers'
-# builds. Each flow's own words are in its own file.
+# Words the Add flows share: the Add choices, the buttons and lines on
+# several flows' pages, the question about other launchers' builds, the
+# Remove dialog, and the panel's words around core's errors. Each flow's
+# own words are in its own file.
 
 ## The Add dialog's first page. Each choice has a name and a line on what
 ## it does; the number is the key that picks it.
@@ -42,11 +43,10 @@ flows-name = Name
 flows-environment-name = Environment name
 flows-executable-path = Executable path
 
-## The one-time question about runners other launchers installed.
+## The one-time question about runners other launchers installed. Its
+## answers are flows-no and flows-yes.
 
 flows-external-runners = Use Proton and Wine builds from Steam, Heroic, and Lutris too?
-flows-external-runners-no = No
-flows-external-runners-yes = Yes
 
 ## The Remove dialog, which moves an environment to the trash. $name is
 ## the environment's name, $error what went wrong, from wineo's core, in
@@ -78,3 +78,44 @@ panel-busy-after-hook = Environment is busy running its after hook
 panel-no-wayland = No Wayland session is available
 panel-asked-steam-install = Asked Steam to install { $name }.
 panel-asked-steam-uninstall = Asked Steam to uninstall { $name }.
+## Lines and buttons several flows share. $name is a runner's,
+## build's, or prerequisite's name, $path a folder, $count how many,
+## and $error, $reason what went wrong, from wineo's core, in English.
+flows-force-stop-requested = Force stop requested...
+flows-download-ge-proton = Download latest GE-Proton
+flows-heroic-has-runner = Heroic has runner { $name } at { $path }
+flows-copy-heroic-runner = Copy Heroic runner
+flows-choose-proton = Choose a compatible Proton runner
+flows-choose-wine = Choose a compatible Wine runner
+flows-heroic-copy-blocked = Heroic runner cannot be copied: { $reason }
+flows-download-build = Download { $name } build
+flows-targets-changed = Targets changed on disk. Open Settings and review them.
+flows-desktop-entry-error = Desktop entry: { $error }
+flows-building-prefix = Building prefix in { $path }
+flows-no = No
+flows-yes = Yes
+flows-hide-dependencies =
+    { $count ->
+        [one] Hide { $count } external dependency
+       *[other] Hide { $count } external dependencies
+    }
+flows-show-dependencies =
+    { $count ->
+        [one] Show { $count } external dependency
+       *[other] Show all { $count } external dependencies
+    }
+flows-copied =
+    { $count ->
+        [one] Copied { $count } file...
+       *[other] Copied { $count } files...
+    }
+flows-copy-to = Copy to: { $path }
+flows-preparing-review = Preparing review...
+flows-destination-placeholder = Default: configured prefix root/name
+flows-fetching-art = Fetching artwork...
+flows-skipping-art = Skipping artwork...
+flows-art-skipped = Artwork skipped
+flows-canceling-installer = Canceling installer...
+flows-force-stopping-installer = Force stopping installer...
+flows-installer-warning = Installer warning: { $error }
+flows-prerequisite-installed = Installed { $name }. It stays installed if this import is canceled.

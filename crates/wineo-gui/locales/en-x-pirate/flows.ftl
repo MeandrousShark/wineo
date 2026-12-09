@@ -1,6 +1,7 @@
-# Words every Add flow shares: the Add choices, the buttons on each flow's
-# pages, the log's controls, and the question about other launchers'
-# builds. Each flow's own words are in its own file.
+# Words the Add flows share: the Add choices, the buttons and lines on
+# several flows' pages, the question about other launchers' builds, the
+# Remove dialog, and the panel's words around core's errors. Each flow's
+# own words are in its own file.
 
 ## The Add dialog's first page. Each choice has a name and a line on what
 ## it does; the number is the key that picks it.
@@ -42,11 +43,10 @@ flows-name = Name
 flows-environment-name = Environment name
 flows-executable-path = Path to the executable
 
-## The one-time question about runners other launchers installed.
+## The one-time question about runners other launchers installed. Its
+## answers are flows-no and flows-yes.
 
 flows-external-runners = Use Proton an' Wine builds from Steam, Heroic, an' Lutris too?
-flows-external-runners-no = Nay
-flows-external-runners-yes = Aye
 
 ## The Remove dialog, which moves an environment to the trash. $name is
 ## the environment's name, $error what went wrong, from wineo's core, in
@@ -78,3 +78,44 @@ panel-busy-after-hook = The environment be busy runnin' its after hook
 panel-no-wayland = There be no Wayland session to sail on
 panel-asked-steam-install = Asked Steam to bring { $name } aboard.
 panel-asked-steam-uninstall = Asked Steam to put { $name } ashore.
+## Lines and buttons several flows share. $name is a runner's,
+## build's, or prerequisite's name, $path a folder, $count how many,
+## and $error, $reason what went wrong, from wineo's core, in English.
+flows-force-stop-requested = Cuttin' the line, as ordered...
+flows-download-ge-proton = Haul down the latest GE-Proton
+flows-heroic-has-runner = Heroic has the runner { $name } at { $path }
+flows-copy-heroic-runner = Copy the Heroic runner
+flows-choose-proton = Pick a compatible Proton runner
+flows-choose-wine = Pick a compatible Wine runner
+flows-heroic-copy-blocked = The Heroic runner can't be copied: { $reason }
+flows-download-build = Haul down the { $name } build
+flows-targets-changed = The targets changed on disk. Head to Settings an' look 'em over.
+flows-desktop-entry-error = Desktop entry ran aground: { $error }
+flows-building-prefix = Buildin' the prefix in { $path }
+flows-no = Nay
+flows-yes = Aye
+flows-hide-dependencies =
+    { $count ->
+        [one] Stow below { $count } external dependency
+       *[other] Stow below { $count } external dependencies
+    }
+flows-show-dependencies =
+    { $count ->
+        [one] Show me { $count } external dependency
+       *[other] Show me all { $count } external dependencies
+    }
+flows-copied =
+    { $count ->
+        [one] Copied { $count } file so far...
+       *[other] Copied { $count } files so far...
+    }
+flows-copy-to = Copyin' to: { $path }
+flows-preparing-review = Preparin' the review...
+flows-destination-placeholder = Standard: the configured prefix root/name
+flows-fetching-art = Fetchin' artwork...
+flows-skipping-art = Skippin' artwork...
+flows-art-skipped = Artwork be skipped
+flows-canceling-installer = Belayin' the installer...
+flows-force-stopping-installer = Cuttin' the line on the installer...
+flows-installer-warning = The installer warns: { $error }
+flows-prerequisite-installed = Installed { $name }. It stays installed if this haul be belayed.

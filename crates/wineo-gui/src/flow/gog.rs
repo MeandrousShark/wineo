@@ -306,7 +306,7 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("store-force-stop-requested");
+                self.status = tr!("flows-force-stop-requested");
             } else {
                 token.cancel();
                 self.status = tr!("status-canceling");
@@ -778,7 +778,7 @@ impl Page {
                 match result {
                     Ok(name) => {
                         self.notes
-                            .push(tr!("gog-prerequisite-installed", name = name.as_str()));
+                            .push(tr!("flows-prerequisite-installed", name = name.as_str()));
                         // A copied or first runner becomes the pick; a build
                         // leaves the runner as it was.
                         let runner = self.prepared.as_ref().and_then(|prepared| {
@@ -1096,14 +1096,14 @@ impl Page {
             Some(RunnerSuggestion::Copy(copy)) => {
                 body = body.push(
                     text(tr!(
-                        "gog-heroic-runner",
+                        "flows-heroic-has-runner",
                         name = copy.name.as_str(),
                         path = copy.source.display().to_string()
                     ))
                     .color(palette.muted),
                 );
                 body = body.push(
-                    secondary_button(tr!("gog-copy-runner"), palette)
+                    secondary_button(tr!("flows-copy-heroic-runner"), palette)
                         .on_press_maybe((!self.waiting()).then_some(Event::CopyRunner)),
                 );
             }
@@ -1113,15 +1113,15 @@ impl Page {
             }) if prepared.runner.is_empty() => {
                 body = body.push(
                     text(if *proton {
-                        tr!("gog-choose-proton")
+                        tr!("flows-choose-proton")
                     } else {
-                        tr!("gog-choose-wine")
+                        tr!("flows-choose-wine")
                     })
                     .color(palette.muted),
                 );
                 if let Some(reason) = copy_blocked {
                     body = body.push(
-                        text(tr!("gog-copy-blocked", reason = reason.as_str()))
+                        text(tr!("flows-heroic-copy-blocked", reason = reason.as_str()))
                             .color(palette.warning),
                     );
                 }
@@ -1132,7 +1132,7 @@ impl Page {
             && prepared.runner.is_empty()
         {
             body = body.push(
-                secondary_button(tr!("store-download-ge-proton"), palette)
+                secondary_button(tr!("flows-download-ge-proton"), palette)
                     .on_press_maybe((!self.waiting()).then_some(Event::DownloadRunner)),
             );
         }
@@ -1148,11 +1148,13 @@ impl Page {
                     .color(palette.warning),
             );
             body = body.push(
-                secondary_button(tr!("gog-build-download", name = component.label()), palette)
-                    .on_press_maybe(
-                        (!self.waiting())
-                            .then(|| Event::DownloadBuild(*component, version.clone())),
-                    ),
+                secondary_button(
+                    tr!("flows-download-build", name = component.label()),
+                    palette,
+                )
+                .on_press_maybe(
+                    (!self.waiting()).then(|| Event::DownloadBuild(*component, version.clone())),
+                ),
             );
         }
         if let Some(blocking) = &prepared.blocking {
@@ -1497,7 +1499,7 @@ fn run(
                 .extend(changes.iter().map(crate::settings::desktop_line)),
             Err(error) => report
                 .warnings
-                .push(tr!("store-desktop-entry-failed", error = error.to_string())),
+                .push(tr!("flows-desktop-entry-error", error = error.to_string())),
         },
         None if icon && wineo_core::desktop::supported(paths).is_ok() => {
             if let Err(error) = wineo_core::desktop::apply(paths, &migrated.environment, false) {

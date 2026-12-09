@@ -133,11 +133,8 @@ new-canceling = Turnin' back an' waitin' fer the swabbin'...
 new-creating = Buildin' the environment...
 new-finding-release = Lookin' fer a { $provider } release...
 new-downloading-release = Haulin' in { $tag } ({ $verification })
-new-fetching-art = Fetchin' the artwork...
-new-skipping-art = Leavin' the artwork be...
 new-adding-target = Addin' the target...
 new-cleaning-up = Swabbin' up after the installer...
-new-building-prefix = Buildin' the prefix in { $path }
 new-registered = Environment logged in the books
 new-native-registered = Native environment logged in the books
 new-components-omitted = Template components Proton carries were left ashore
@@ -153,14 +150,10 @@ new-desktop-changes =
     }
 new-target-checked = Default target looked over
 new-running-installer = Runnin' the installer...
-new-canceling-installer = Callin' off the installer...
-new-force-stopping-installer = Forcin' the installer to a halt...
-new-installer-warning = The installer warns: { $error }
 
 ## Choosing a target after an installer.
 
 new-target-explain = Pick the program to run. The installer itself ain't a target.
-new-targets-changed = The targets changed on disk. Open Settings an' look 'em over.
 
 ## Finished, with notes on how it went.
 
@@ -170,8 +163,6 @@ new-clean-up = Swab up after the installer
 new-launch-on-close = Launch it once this page shuts
 new-back-to-details = Back to the details
 new-discard-draft = Toss this new environment draft?
-new-desktop-entry-error = Desktop entry ran aground: { $error }
-new-art-skipped = Artwork left be
 new-cleaned-up = Swabbed up after the installer
 new-cleanup-unresolved = The installer's swabbin' still ain't settled
 new-missing-runner = No runner was found fer it

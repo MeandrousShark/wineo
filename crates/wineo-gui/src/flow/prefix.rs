@@ -438,7 +438,7 @@ impl Page {
                 self.error = result.err().map(|error| error.to_string());
                 // Only art that was still to be fetched is skipped.
                 if self.fetch_art && !self.fetch_done {
-                    self.notes.push(tr!("flow-prefix-art-skipped"));
+                    self.notes.push(tr!("flows-art-skipped"));
                 }
                 Task::none()
             }
@@ -476,7 +476,7 @@ impl Page {
                         }
                     }
                     (Err(_), _) if skipped => {
-                        self.notes.push(tr!("flow-prefix-art-skipped"));
+                        self.notes.push(tr!("flows-art-skipped"));
                         self.error = None;
                         self.step = Step::Finished;
                     }
@@ -876,14 +876,11 @@ impl Page {
                 .push(text(tr!("flow-prefix-destination-label")).color(palette.foreground))
                 .push(
                     row![
-                        text_input(
-                            &tr!("flow-prefix-destination-placeholder"),
-                            &self.destination
-                        )
-                        .on_input(Event::Destination)
-                        .width(Fill)
-                        .padding(8)
-                        .style(move |_, status| input_style(palette, status)),
+                        text_input(&tr!("flows-destination-placeholder"), &self.destination)
+                            .on_input(Event::Destination)
+                            .width(Fill)
+                            .padding(8)
+                            .style(move |_, status| input_style(palette, status)),
                         secondary_button(tr!("flows-browse"), palette)
                             .on_press(Event::PickDestination)
                     ]
@@ -900,7 +897,7 @@ impl Page {
 
     fn review_view(&self, palette: Palette) -> Element<'_, Event> {
         let Some(review) = &self.review else {
-            return text(tr!("flow-prefix-preparing")).into();
+            return text(tr!("flows-preparing-review")).into();
         };
         let destination = if self.adopt {
             tr!(
@@ -909,7 +906,7 @@ impl Page {
             )
         } else {
             tr!(
-                "flow-prefix-copy-to",
+                "flows-copy-to",
                 path = review.destination.display().to_string()
             )
         };
@@ -964,9 +961,9 @@ impl Page {
             content = content.push(
                 secondary_button(
                     if self.show_dependencies {
-                        tr!("flow-prefix-hide-dependencies", count = count)
+                        tr!("flows-hide-dependencies", count = count)
                     } else {
-                        tr!("flow-prefix-show-dependencies", count = count)
+                        tr!("flows-show-dependencies", count = count)
                     },
                     palette,
                 )
@@ -1084,7 +1081,7 @@ impl Page {
                                         if copied.is_multiple_of(250) {
                                             let _ = sender.unbounded_send(Event::Progress(
                                                 progress_generation,
-                                                tr!("flow-prefix-copied", count = copied),
+                                                tr!("flows-copied", count = copied),
                                             ));
                                         }
                                     }
@@ -1159,7 +1156,7 @@ impl Page {
         self.fetch_failed = false;
         self.fetch_changed = false;
         self.step = Step::Working;
-        self.status = tr!("flow-prefix-fetching");
+        self.status = tr!("flows-fetching-art");
         self.error = None;
         let paths = self.paths.clone();
         // The Name as typed, since Import prefix has no separate title.
@@ -1190,7 +1187,7 @@ impl Page {
             && !token.is_canceled()
         {
             token.cancel();
-            self.status = tr!("flow-prefix-skipping");
+            self.status = tr!("flows-skipping-art");
         }
     }
 
@@ -1208,7 +1205,7 @@ impl Page {
             self.entries_unreadable = false;
             self.error = None;
             if self.fetch_art && !self.fetch_done {
-                self.notes.push(tr!("flow-prefix-art-skipped"));
+                self.notes.push(tr!("flows-art-skipped"));
             }
             self.step = Step::Finished;
             return Task::none();

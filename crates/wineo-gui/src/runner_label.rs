@@ -121,7 +121,7 @@ pub(crate) fn offer_card<'a, M: Clone + 'static>(
             row![
                 Space::new().width(Fill),
                 crate::focus_button::answer(
-                    ui::secondary_button(tr!("flows-external-runners-no"), palette)
+                    ui::secondary_button(tr!("flows-no"), palette)
                         .on_press_maybe(enabled.then(|| no.clone()))
                         .into(),
                     enabled,
@@ -129,12 +129,7 @@ pub(crate) fn offer_card<'a, M: Clone + 'static>(
                     no,
                 ),
                 crate::focus_button::answer(
-                    ui::accent_button(
-                        tr!("flows-external-runners-yes"),
-                        palette.primary,
-                        enabled,
-                        yes.clone()
-                    ),
+                    ui::accent_button(tr!("flows-yes"), palette.primary, enabled, yes.clone()),
                     enabled,
                     YES_ID,
                     yes,

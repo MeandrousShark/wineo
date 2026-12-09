@@ -165,7 +165,7 @@ impl Page {
                     }
                     if self.draft.runner.is_empty() {
                         body = body.push(
-                            secondary_button(tr!("flow-heroic-download-ge"), palette)
+                            secondary_button(tr!("flows-download-ge-proton"), palette)
                                 .on_press(Event::DownloadRunner),
                         );
                     }
@@ -278,14 +278,14 @@ impl Page {
                             if let Some(RunnerSuggestion::Copy(copy)) = &prepared.suggested {
                                 body = body.push(
                                     text(tr!(
-                                        "flow-heroic-has-runner",
+                                        "flows-heroic-has-runner",
                                         name = copy.name.as_str(),
                                         path = copy.source.display().to_string()
                                     ))
                                     .color(palette.muted),
                                 );
                                 body = body.push(
-                                    secondary_button(tr!("flow-heroic-copy-runner"), palette)
+                                    secondary_button(tr!("flows-copy-heroic-runner"), palette)
                                         .on_press(Event::CopyRunner),
                                 );
                             } else if let Some(RunnerSuggestion::Choose {
@@ -295,16 +295,16 @@ impl Page {
                             {
                                 body = body.push(
                                     text(if *proton {
-                                        tr!("flow-heroic-choose-proton")
+                                        tr!("flows-choose-proton")
                                     } else {
-                                        tr!("flow-heroic-choose-wine")
+                                        tr!("flows-choose-wine")
                                     })
                                     .color(palette.muted),
                                 );
                                 if let Some(reason) = copy_blocked {
                                     body = body.push(
                                         text(tr!(
-                                            "flow-heroic-copy-blocked",
+                                            "flows-heroic-copy-blocked",
                                             reason = reason.as_str()
                                         ))
                                         .color(palette.warning),
@@ -314,7 +314,7 @@ impl Page {
                         }
                         if self.draft.runner.is_empty() {
                             body = body.push(
-                                secondary_button(tr!("flow-heroic-download-ge"), palette)
+                                secondary_button(tr!("flows-download-ge-proton"), palette)
                                     .on_press(Event::DownloadRunner),
                             );
                         }
@@ -469,7 +469,7 @@ impl Page {
                             if let Some((component, version)) = missing_build {
                                 body = body.push(
                                     secondary_button(
-                                        tr!("flow-heroic-download-build", name = component.label()),
+                                        tr!("flows-download-build", name = component.label()),
                                         palette,
                                     )
                                     .on_press(Event::DownloadBuild(*component, version.clone())),

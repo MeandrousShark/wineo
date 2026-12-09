@@ -13,21 +13,13 @@ flow-clone-source = Source: { $source }
 flow-clone-name-label = New environment name
 flow-clone-name-placeholder = Name
 flow-clone-destination-label = Optional prefix destination
-flow-clone-destination-placeholder = Default: configured prefix root/name
 flow-clone-name-needed = Choose a name for the clone.
-flow-clone-preparing = Preparing review...
 flow-clone-waiting = Waiting for the source to become idle...
 flow-clone-cloning = Cloning environment...
-flow-clone-copied =
-    { $count ->
-        [one] Copied { $count } file...
-       *[other] Copied { $count } files...
-    }
 flow-clone-canceled-waiting = clone canceled while waiting for the source to become idle
 flow-clone-cloned = Cloned { $source } as { $name }.
 flow-clone-review-heading = Clone { $source } as { $name }
 flow-clone-prefix = Prefix: { $path }
-flow-clone-copy-to = Copy to: { $path }
 flow-clone-runner = Runner: { $runner } | layout: { $layout }
 flow-clone-targets = Targets: { $targets }
 flow-clone-no-targets = (none)
@@ -39,16 +31,6 @@ flow-clone-resets = Playtime starts at zero. Desktop entries are disabled and th
 flow-clone-changed = Changed: { $change }
 flow-clone-external-target = External target stays in place: { $target }
 flow-clone-literal-path = Literal source path needs review: { $path }
-flow-clone-hide-dependencies =
-    { $count ->
-        [one] Hide { $count } external dependency
-       *[other] Hide { $count } external dependencies
-    }
-flow-clone-show-dependencies =
-    { $count ->
-        [one] Show { $count } external dependency
-       *[other] Show all { $count } external dependencies
-    }
 
 ## The poster grids Heroic, Steam, and GOG share. $count is how many games are picked.
 
@@ -105,7 +87,6 @@ flow-artwork-checking = Checking { $kind ->
        *[logo] logo
     } artwork...
 flow-artwork-checking-image = Checking image...
-flow-artwork-fetching = Fetching artwork...
 flow-artwork-fetching-kind = Fetching...
 flow-artwork-from-steamgriddb = From SteamGridDB
 flow-artwork-none-found = No { $kind ->
@@ -191,43 +172,22 @@ flow-prefix-copy = Copy
 flow-prefix-copy-default = Copy (default)
 flow-prefix-in-place-warning = Later launches will modify the original prefix.
 flow-prefix-destination-label = Copy destination
-flow-prefix-destination-placeholder = Default: configured prefix root/name
-flow-prefix-preparing = Preparing review...
 flow-prefix-review-heading = Import { $name }
 flow-prefix-kind-line = Game or software: { $kind }
 flow-prefix-source-line = Source: { $path }
 flow-prefix-use-in-place-line = Use in place: { $path }
-flow-prefix-copy-to = Copy to: { $path }
 flow-prefix-runner-line = Runner: { $selection } -> { $name }
 flow-prefix-layout-line = Layout: { $layout }, { $arch }
 flow-prefix-idle-warning = The source game and external launcher must stay idle during import. External game files and saves stay where they are.
 flow-prefix-arch-missing = Architecture was not detected. Choose one:
 flow-prefix-arch-placeholder = Choose architecture
 flow-prefix-no-arch = The prefix has no architecture marker. Choose win64 or win32 and review again.
-flow-prefix-hide-dependencies =
-    { $count ->
-        [one] Hide { $count } external dependency
-       *[other] Hide { $count } external dependencies
-    }
-flow-prefix-show-dependencies =
-    { $count ->
-        [one] Show { $count } external dependency
-       *[other] Show all { $count } external dependencies
-    }
 flow-prefix-retained-note = A complete copy was retained. Review it with Use in place to register that folder.
 flow-prefix-fields-needed = Choose a source, name, and runner before reviewing.
 flow-prefix-arch-needed = Choose the prefix architecture before importing.
 flow-prefix-inspecting = Inspecting the prefix...
 flow-prefix-importing = Importing prefix...
-flow-prefix-copied =
-    { $count ->
-        [one] Copied { $count } file...
-       *[other] Copied { $count } files...
-    }
 flow-prefix-refreshing = Refreshing desktop entries...
-flow-prefix-fetching = Fetching artwork...
-flow-prefix-skipping = Skipping artwork...
-flow-prefix-art-skipped = Artwork skipped
 flow-prefix-imported = Imported { $name }.
 flow-prefix-imported-unnamed = Imported environment.
 flow-prefix-targets-note = Scan installed programs and choose game targets now, or add them later in Settings.
@@ -256,7 +216,6 @@ flow-emulated-looking-cores = Looking for RetroArch cores...
 flow-emulated-looking-games = Looking for games...
 flow-emulated-checking = Checking games...
 flow-emulated-importing = Importing games...
-flow-import-force-requested = Force stop requested...
 flow-emulated-none-found = wineo found no emulators on this computer.
 flow-emulated-other = Other...
 flow-emulated-other-detail = An emulator wineo knows, run from a file like an AppImage
@@ -380,7 +339,6 @@ flow-heroic-picker-working-directory = Working directory
 flow-heroic-batch-runner-note = Windows games use the selected runner. Native games need no runner.
 flow-heroic-windows-runner = Windows runner
 flow-heroic-runner = Runner
-flow-heroic-download-ge = Download latest GE-Proton
 flow-heroic-adopt-batch = Use Heroic prefixes in place (otherwise copy)
 flow-heroic-adopt-single = Use Heroic prefix in place (otherwise copy)
 flow-heroic-desktop-batch = Create desktop entries
@@ -395,15 +353,9 @@ flow-heroic-one-argument = One argument
 flow-heroic-no-arguments = No arguments
 flow-heroic-working-directory = Working directory
 flow-heroic-browse-working-directory = Browse working directory...
-flow-heroic-has-runner = Heroic has runner { $name } at { $path }
-flow-heroic-copy-runner = Copy Heroic runner
-flow-heroic-choose-proton = Choose a compatible Proton runner
-flow-heroic-choose-wine = Choose a compatible Wine runner
-flow-heroic-copy-blocked = Heroic runner cannot be copied: { $reason }
 flow-heroic-next-review = Next: Review
 flow-heroic-import = Import
 flow-heroic-discard-title = Discard this Heroic import draft?
-flow-heroic-download-build = Download { $name } build
 flow-heroic-download-for-games =
     { $count ->
         [one] Download { $name } for { $count } game
@@ -490,14 +442,12 @@ flow-heroic-finalizing = Finalizing desktop entries...
 flow-heroic-finished = Import finished
 flow-heroic-art-issue = Imported with an artwork issue
 flow-heroic-adding-art = Imported { $title }. Adding artwork...
-flow-heroic-installed = Installed { $name }. It stays installed if this import is canceled.
 flow-heroic-settings-changed-plan = Heroic settings changed. Review the refreshed plan before importing.
 flow-heroic-settings-changed-games = Heroic settings changed. Review the remaining games again.
 flow-heroic-batch-canceled = Batch import canceled. Completed imports remain.
 flow-heroic-batch-finished = Batch import finished
 flow-heroic-art-registered = { $error } The environment is registered. Retry or skip artwork.
 flow-heroic-art-failed = Artwork failed: { $error }. The environment is registered. Retry or skip artwork.
-flow-heroic-desktop-entry = Desktop entry: { $error }
 flow-heroic-poster-failed = Heroic poster: { $error }
 flow-heroic-from-heroic = From Heroic
 flow-heroic-backfill = Heroic ID backfill: { $error }

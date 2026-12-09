@@ -216,7 +216,7 @@ impl Install {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("store-force-stop-requested");
+                self.status = tr!("flows-force-stop-requested");
             } else {
                 token.cancel();
                 self.status = tr!("status-canceling");
@@ -840,7 +840,7 @@ impl Lines {
             }
             InstallEvent::Stalled { minutes, .. } => Some(Said::Stalled(minutes)),
             InstallEvent::Create(CreateEvent::BuildingPrefix { ref dir, .. }) => Some(Said::Line(
-                tr!("store-building-prefix", dir = dir.display().to_string()),
+                tr!("flows-building-prefix", path = dir.display().to_string()),
             )),
             InstallEvent::Create(CreateEvent::Fetching { ref build }) => Some(Said::Line(tr!(
                 "store-downloading-build",

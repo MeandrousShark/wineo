@@ -1066,7 +1066,7 @@ impl Page {
         self.token = None;
         self.fetching = true;
         self.stage = Stage::Working;
-        self.status = tr!("new-fetching-art");
+        self.status = tr!("flows-fetching-art");
         let paths = self.paths.clone();
         let name = self.draft.environment_name();
         let title = self.draft.target_title().unwrap_or_else(|| name.clone());
@@ -1091,7 +1091,7 @@ impl Page {
             && !token.is_canceled()
         {
             token.cancel();
-            self.status = tr!("new-skipping-art");
+            self.status = tr!("flows-skipping-art");
         }
     }
 
@@ -1181,7 +1181,7 @@ impl Page {
         match targets::write(paths, name, &batch).map_err(|e| e.to_string())? {
             Written::Saved => {}
             Written::Changed(_) => {
-                return Err(tr!("new-targets-changed"));
+                return Err(tr!("flows-targets-changed"));
             }
         }
         // Gone since the write, it keeps the one it had, which then reads
@@ -1198,11 +1198,11 @@ impl Page {
             let prefix = environment.prefix(paths).map_err(|e| e.to_string())?;
             desktop::reconcile(paths, &global, &environment, Some(&runner), &prefix)
                 .err()
-                .map(|error| tr!("new-desktop-entry-error", error = error.to_string()))
+                .map(|error| tr!("flows-desktop-entry-error", error = error.to_string()))
         } else {
             desktop::reconcile_native(paths, &global, &environment)
                 .err()
-                .map(|error| tr!("new-desktop-entry-error", error = error.to_string()))
+                .map(|error| tr!("flows-desktop-entry-error", error = error.to_string()))
         };
         Ok(note.into_iter().collect())
     }
@@ -1523,7 +1523,7 @@ impl Page {
                         }
                         Err(_) if skipped => {
                             report.art_error = None;
-                            report.notes.push(tr!("new-art-skipped"));
+                            report.notes.push(tr!("flows-art-skipped"));
                         }
                         Err(error) => report.art_error = Some(error),
                     }
@@ -1588,7 +1588,7 @@ impl Page {
                 if let Some(report) = &mut self.report
                     && report.art_error.take().is_some()
                 {
-                    report.notes.push(tr!("new-art-skipped"));
+                    report.notes.push(tr!("flows-art-skipped"));
                 }
             }
             Event::RetryArt
@@ -2932,9 +2932,10 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         let progress = &mut self.progress;
         match event {
             CreateEvent::Warning(warning) => self.report.notes.push(warning),
-            CreateEvent::BuildingPrefix { dir, .. } => {
-                progress(tr!("new-building-prefix", path = dir.display().to_string()))
-            }
+            CreateEvent::BuildingPrefix { dir, .. } => progress(tr!(
+                "flows-building-prefix",
+                path = dir.display().to_string()
+            )),
             CreateEvent::Saved => progress(tr!("new-registered")),
             CreateEvent::TemplateComponentsOmitted { .. } => {
                 progress(tr!("new-components-omitted"))
@@ -2968,7 +2969,7 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         ) {
             report
                 .notes
-                .push(tr!("new-desktop-entry-error", error = error.to_string()));
+                .push(tr!("flows-desktop-entry-error", error = error.to_string()));
         }
         Ok(())
     }
@@ -2985,10 +2986,10 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         pump_log(self.log, &mut self.log_offset, &mut self.log_output);
         let progress = &mut self.progress;
         match watched {
-            Watched::Notice(Notice::Stopping) => progress(tr!("new-canceling-installer")),
-            Watched::Notice(Notice::Killing) => progress(tr!("new-force-stopping-installer")),
+            Watched::Notice(Notice::Stopping) => progress(tr!("flows-canceling-installer")),
+            Watched::Notice(Notice::Killing) => progress(tr!("flows-force-stopping-installer")),
             Watched::Notice(Notice::Warning(error)) => {
-                progress(tr!("new-installer-warning", error = error.to_string()))
+                progress(tr!("flows-installer-warning", error = error.to_string()))
             }
             Watched::Notice(Notice::Heartbeat) | Watched::Exited(_) => {}
         }

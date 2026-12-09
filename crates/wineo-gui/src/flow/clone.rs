@@ -410,14 +410,11 @@ impl Page {
                 .push(text(tr!("flow-clone-destination-label")).color(palette.foreground))
                 .push(
                     row![
-                        text_input(
-                            &tr!("flow-clone-destination-placeholder"),
-                            &self.destination
-                        )
-                        .on_input(Event::Destination)
-                        .width(Fill)
-                        .padding(8)
-                        .style(move |_, status| input_style(palette, status)),
+                        text_input(&tr!("flows-destination-placeholder"), &self.destination)
+                            .on_input(Event::Destination)
+                            .width(Fill)
+                            .padding(8)
+                            .style(move |_, status| input_style(palette, status)),
                         secondary_button(tr!("flows-browse"), palette)
                             .on_press(Event::PickDestination),
                     ]
@@ -450,7 +447,7 @@ impl Page {
                     )
                     .push(
                         text(tr!(
-                            "flow-clone-copy-to",
+                            "flows-copy-to",
                             path = review.destination.display().to_string()
                         ))
                         .color(palette.foreground),
@@ -514,7 +511,7 @@ impl Page {
                     palette,
                 );
             }
-            None => return text(tr!("flow-clone-preparing")).into(),
+            None => return text(tr!("flows-preparing-review")).into(),
         }
         content.into()
     }
@@ -594,7 +591,7 @@ impl Page {
                                             if copied.is_multiple_of(250) {
                                                 let _ = sender.unbounded_send(Event::Progress(
                                                     progress_generation,
-                                                    tr!("flow-clone-copied", count = copied),
+                                                    tr!("flows-copied", count = copied),
                                                 ));
                                             }
                                         }
@@ -745,9 +742,9 @@ fn dependencies<'a>(
     content = content.push(
         secondary_button(
             if show {
-                tr!("flow-clone-hide-dependencies", count = dependencies.len())
+                tr!("flows-hide-dependencies", count = dependencies.len())
             } else {
-                tr!("flow-clone-show-dependencies", count = dependencies.len())
+                tr!("flows-show-dependencies", count = dependencies.len())
             },
             palette,
         )

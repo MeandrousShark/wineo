@@ -137,7 +137,7 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("store-force-stop-requested");
+                self.status = tr!("flows-force-stop-requested");
             } else {
                 token.cancel();
                 self.status = tr!("status-canceling");

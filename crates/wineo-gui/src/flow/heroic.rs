@@ -467,7 +467,7 @@ impl Page {
                 token.cancel()
             }
             self.status = if force {
-                tr!("flow-import-force-requested")
+                tr!("flows-force-stop-requested")
             } else {
                 tr!("status-canceling")
             };
