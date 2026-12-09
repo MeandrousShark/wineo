@@ -362,7 +362,7 @@ impl App {
                 .filter(|card| change.present(card) != value)
                 .map(|card| (card.display_title.clone(), refused.to_string()))
                 .collect();
-            let notice = failure_notice(&change, value, &failed, failed.len());
+            let notice = failure_notice(change, value, &failed, failed.len());
             self.flag_notice(notice);
             return Task::none();
         }
