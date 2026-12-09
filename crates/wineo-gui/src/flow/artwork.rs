@@ -972,8 +972,8 @@ fn preview_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, String> {
             .min(1.0);
         let width = (size.width() * scale).ceil().max(1.0) as u32;
         let height = (size.height() * scale).ceil().max(1.0) as u32;
-        let mut pixels =
-            resvg::tiny_skia::Pixmap::new(width, height).ok_or_else(|| tr!("flow-artwork-bad-size"))?;
+        let mut pixels = resvg::tiny_skia::Pixmap::new(width, height)
+            .ok_or_else(|| tr!("flow-artwork-bad-size"))?;
         resvg::render(
             &tree,
             resvg::tiny_skia::Transform::from_scale(scale, scale),
@@ -1113,13 +1113,11 @@ fn fetch_with(
     let mut icon = false;
     for (kind, result) in fetched {
         match result {
-            Ok(art_fetch::Fetched::NoneFound) => {
-                notes.push(tr!(
-                    "flow-artwork-none-found-for",
-                    kind = kind_noun(kind),
-                    game = game.name.as_str()
-                ))
-            }
+            Ok(art_fetch::Fetched::NoneFound) => notes.push(tr!(
+                "flow-artwork-none-found-for",
+                kind = kind_noun(kind),
+                game = game.name.as_str()
+            )),
             Ok(art_fetch::Fetched::Stored { .. }) => icon |= kind == Kind::Icon,
             Ok(_) => {}
             Err(error) => failures.push(FetchError::from_error(&error, held_id, |error| {
@@ -1422,13 +1420,11 @@ impl FetchError {
     /// This failure with the desktop entries' after it, in one message.
     pub(crate) fn with_entries(self, entries: &EntriesError) -> Self {
         match (self, entries) {
-            (Self::Other(error), EntriesError::Failed(entry)) => {
-                Self::Other(tr!(
-                    "flow-artwork-with-entry",
-                    error = error.as_str(),
-                    entry = entry.as_str()
-                ))
-            }
+            (Self::Other(error), EntriesError::Failed(entry)) => Self::Other(tr!(
+                "flow-artwork-with-entry",
+                error = error.as_str(),
+                entry = entry.as_str()
+            )),
             (Self::LibraryUnreadable(error), EntriesError::Failed(entry)) => {
                 Self::LibraryUnreadable(tr!(
                     "flow-artwork-with-entry",

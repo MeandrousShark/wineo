@@ -694,7 +694,7 @@ fn local_tiles_are_stored_only_in_the_environment_they_started_with() {
                 path: poster.display().to_string(),
                 prefilled: Some(Prefilled {
                     original: "heroic-game.png".to_owned(),
-                    note: "From Heroic",
+                    note: "From Heroic".to_owned(),
                 }),
                 ..Local::default()
             },

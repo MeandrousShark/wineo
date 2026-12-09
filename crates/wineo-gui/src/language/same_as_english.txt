@@ -212,3 +212,27 @@ flows-add-epic
 flows-add-emulated
 flows-name
 flows-environment-name
+
+# flow-imports.ftl
+flow-artwork-search
+flow-artwork-tile-grid
+flow-artwork-tile-hero
+flow-artwork-tile-icon
+flow-artwork-tile-logo
+flow-artwork-title
+flow-clone-name-placeholder
+flow-clone-prefix
+flow-clone-runner
+flow-clone-source
+flow-clone-targets
+flow-clone-title
+flow-prefix-game
+flow-prefix-kind-label
+flow-prefix-kind-line
+flow-prefix-layout-line
+flow-prefix-runner-label
+flow-prefix-runner-line
+flow-prefix-software
+flow-prefix-source-label
+flow-prefix-source-line
+flow-prefix-title

@@ -4,15 +4,8 @@
 ## Cloning an environment. $source and $name are environments, $path a folder, $runner a runner's name, $layout how its prefix is laid out, $targets a list of programs, $change a change core made, and $target and $path files.
 
 flow-clone-title = Clone environment
-flow-clone-back = Back
 flow-clone-review = Review
 flow-clone-clone = Clone
-flow-clone-cancel = Cancel
-flow-clone-force-stop = Force stop
-flow-clone-browse = Browse...
-flow-clone-back-to-library = Back to library
-flow-clone-keep-editing = Keep editing
-flow-clone-discard = Discard
 flow-clone-discard-title = Discard this clone?
 flow-clone-discard-note = Your clone name and destination will be lost.
 flow-clone-picker-title = Choose a prefix destination
@@ -25,8 +18,6 @@ flow-clone-name-needed = Choose a name for the clone.
 flow-clone-preparing = Preparing review...
 flow-clone-waiting = Waiting for the source to become idle...
 flow-clone-cloning = Cloning environment...
-flow-clone-canceling = Canceling...
-flow-clone-force-stopping = Force stopping...
 flow-clone-canceled-waiting = Clone canceled while waiting for the source to become idle.
 flow-clone-copied =
     { $count ->
@@ -72,3 +63,130 @@ flow-import-grid-import =
 ## Preparing the grids' posters. $done and $total say how far along it is.
 
 flow-posters-preparing = Preparing art... { $done } of { $total }
+
+## The artwork draft the Add flows share. $kind is the kind of art (icon, grid, hero, or logo), $error what went wrong, $game a SteamGridDB game's name, $title the title searched for, $name an environment, $button the flow's last button, $warning a warning from the config, and $entry what the desktop entry said.
+
+flow-artwork-title = Artwork
+flow-artwork-intro = Click a tile to choose an image. All four are optional.
+flow-artwork-tile-hero = Hero
+flow-artwork-tile-logo = Logo
+flow-artwork-tile-icon = Icon
+flow-artwork-tile-grid = Poster
+flow-artwork-hint-hero = Wide background
+flow-artwork-hint-logo = Title graphic
+flow-artwork-hint-icon = Small square
+flow-artwork-hint-grid = Cover art
+flow-artwork-choose-image = Choose image
+flow-artwork-remove = Remove
+flow-artwork-select = Select { $kind } artwork
+flow-artwork-show-paths = Enter a file path instead
+flow-artwork-hide-paths = Hide file paths
+flow-artwork-path-placeholder = Image file path
+flow-artwork-absolute-path = Enter an absolute file path
+flow-artwork-fetch-missing = Fetch missing artwork from SteamGridDB
+flow-artwork-fetch-top-match = Fetch art using the top SteamGridDB match
+flow-artwork-fetch-off = Art to fetch is off in Settings.
+flow-artwork-no-key = Add a SteamGridDB key in Settings to fetch art, or choose it after { $button }.
+flow-artwork-needs-key = SteamGridDB fetching needs a configured key. Local artwork is always available.
+flow-artwork-game-title = Game title
+flow-artwork-search = Search
+flow-artwork-searching = Searching...
+flow-artwork-no-matches = No matches found
+flow-artwork-choose-match = Search SteamGridDB and choose a match, or turn fetching off
+flow-artwork-checking = Checking { $kind } artwork...
+flow-artwork-checking-image = Checking image...
+flow-artwork-fetching = Fetching artwork...
+flow-artwork-fetching-kind = Fetching...
+flow-artwork-from-steamgriddb = From SteamGridDB
+flow-artwork-none-found = No { $kind } artwork found
+flow-artwork-none-found-for = No { $kind } artwork found for { $game }
+flow-artwork-no-match = No artwork match for { $title }
+flow-artwork-kind-error = { $kind }: { $error }
+flow-artwork-could-not-store = Could not store { $kind }: { $error }
+flow-artwork-could-not-fetch = Could not fetch { $kind }: { $error }
+flow-artwork-fetch-failed = Art fetching failed: { $error }
+flow-artwork-warning = Warning: { $warning }
+flow-artwork-too-big = Artwork exceeds { $size }
+flow-artwork-unsupported = Unsupported image format for { $kind }
+flow-artwork-bad-size = Invalid image dimensions
+
+## Why art or a target wasn't stored. The first three are what wasn't done, and follow what's said about the environment.
+
+flow-artwork-not-stored = Artwork wasn't stored.
+flow-artwork-not-removed = Artwork wasn't removed.
+flow-artwork-target-not-added = The target wasn't added.
+flow-artwork-replaced = `{ $name }` was replaced. { $outcome }
+flow-artwork-changed = `{ $name }` changed. { $outcome }
+flow-artwork-entries-unreadable = library.toml can't be read. The desktop entries for `{ $name }` weren't updated.
+flow-artwork-note = Artwork: { $error }
+flow-artwork-with-entry = { $error }; desktop entry: { $entry }
+
+## Importing a prefix. $name is an environment's name, $path a folder or file, $kind the word Game or Software, $selection the runner as picked, $layout and $arch how the prefix is laid out, and $count a number of files or dependencies.
+
+flow-prefix-title = Import prefix
+flow-prefix-review = Review
+flow-prefix-import = Import
+flow-prefix-use-retained = Use retained copy in place
+flow-prefix-set-up-targets = Set up targets
+flow-prefix-source-label = Source folder
+flow-prefix-source-placeholder = Path to Wine prefix or Proton compatdata
+flow-prefix-picker-source = Choose a prefix folder
+flow-prefix-picker-destination = Choose a copy destination
+flow-prefix-kind-label = Game or software
+flow-prefix-game = Game
+flow-prefix-game-selected = Game (selected)
+flow-prefix-software = Software
+flow-prefix-software-selected = Software (selected)
+flow-prefix-runner-label = Compatible runner
+flow-prefix-runner-placeholder = Choose a runner
+flow-prefix-in-place = Use in place
+flow-prefix-in-place-selected = Use in place (selected)
+flow-prefix-copy = Copy
+flow-prefix-copy-default = Copy (default)
+flow-prefix-in-place-warning = Later launches will modify the original prefix.
+flow-prefix-destination-label = Copy destination
+flow-prefix-destination-placeholder = Default: configured prefix root/name
+flow-prefix-preparing = Preparing review...
+flow-prefix-review-heading = Import { $name }
+flow-prefix-kind-line = Game or software: { $kind }
+flow-prefix-source-line = Source: { $path }
+flow-prefix-use-in-place-line = Use in place: { $path }
+flow-prefix-copy-to = Copy to: { $path }
+flow-prefix-runner-line = Runner: { $selection } -> { $name }
+flow-prefix-layout-line = Layout: { $layout }, { $arch }
+flow-prefix-idle-warning = The source game and external launcher must stay idle during import. External game files and saves stay where they are.
+flow-prefix-arch-missing = Architecture was not detected. Choose one:
+flow-prefix-arch-placeholder = Choose architecture
+flow-prefix-no-arch = The prefix has no architecture marker. Choose win64 or win32 and review again.
+flow-prefix-hide-dependencies =
+    { $count ->
+        [one] Hide { $count } external dependency
+       *[other] Hide { $count } external dependencies
+    }
+flow-prefix-show-dependencies =
+    { $count ->
+        [one] Show { $count } external dependency
+       *[other] Show all { $count } external dependencies
+    }
+flow-prefix-retained-note = A complete copy was retained. Review it with Use in place to register that folder.
+flow-prefix-fields-needed = Choose a source, name, and runner before reviewing.
+flow-prefix-arch-needed = Choose the prefix architecture before importing.
+flow-prefix-inspecting = Inspecting the prefix...
+flow-prefix-importing = Importing prefix...
+flow-prefix-copied =
+    { $count ->
+        [one] Copied { $count } file...
+       *[other] Copied { $count } files...
+    }
+flow-prefix-refreshing = Refreshing desktop entries...
+flow-prefix-fetching = Fetching artwork...
+flow-prefix-skipping = Skipping artwork...
+flow-prefix-art-skipped = Artwork skipped
+flow-prefix-imported = Imported { $name }.
+flow-prefix-imported-unnamed = Imported environment.
+flow-prefix-targets-note = Scan installed programs and choose game targets now, or add them later in Settings.
+flow-prefix-unnamed = Environment
+flow-prefix-fetch-failed = { $name } was imported, but fetching its artwork failed.
+flow-prefix-entry-failed = { $name } was imported, but its desktop entry could not be refreshed.
+flow-prefix-discard-title = Discard this import?
+flow-prefix-discard-body = Your prefix and name will be lost.

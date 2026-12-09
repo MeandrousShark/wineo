@@ -253,9 +253,9 @@ impl Page {
                 text(self.status.as_str()).color(palette.muted),
                 self.token.as_ref().map(|token| {
                     let (label, event) = if token.is_canceled() {
-                        (tr!("flow-clone-force-stop"), Event::ForceStop)
+                        (tr!("flows-force-stop"), Event::ForceStop)
                     } else {
-                        (tr!("flow-clone-cancel"), Event::Cancel)
+                        (tr!("flows-cancel"), Event::Cancel)
                     };
                     secondary_button(label, palette).on_press(event)
                 }),
@@ -269,8 +269,7 @@ impl Page {
                     name = self.name.as_str()
                 ))
                 .color(palette.success),
-                secondary_button(tr!("flow-clone-back-to-library"), palette)
-                    .on_press(Event::Library),
+                secondary_button(tr!("flows-back-to-library"), palette).on_press(Event::Library),
             ]
             .spacing(12)
             .into(),
@@ -309,7 +308,7 @@ impl Page {
             .height(Fill);
         if footer.is_some() {
             page = page.push(row![
-                secondary_button(tr!("flow-clone-back"), palette).on_press(Event::Back)
+                secondary_button(tr!("flows-back"), palette).on_press(Event::Back)
             ]);
         }
         page = page.push(frame::scroll_body(content, None, palette));
@@ -332,10 +331,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("flow-clone-force-stopping");
+                self.status = tr!("status-force-stopping");
             } else {
                 token.cancel();
-                self.status = tr!("flow-clone-canceling");
+                self.status = tr!("status-canceling");
             }
         }
     }
@@ -419,7 +418,7 @@ impl Page {
                         .width(Fill)
                         .padding(8)
                         .style(move |_, status| input_style(palette, status)),
-                        secondary_button(tr!("flow-clone-browse"), palette)
+                        secondary_button(tr!("flows-browse"), palette)
                             .on_press(Event::PickDestination),
                     ]
                     .spacing(8),
@@ -778,9 +777,8 @@ fn discard_prompt(palette: Palette) -> Element<'static, Event> {
                 .color(palette.foreground),
             text(tr!("flow-clone-discard-note")).color(palette.muted),
             row![
-                secondary_button(tr!("flow-clone-keep-editing"), palette)
-                    .on_press(Event::KeepEditing),
-                secondary_button(tr!("flow-clone-discard"), palette).on_press(Event::Discard)
+                secondary_button(tr!("flows-keep-editing"), palette).on_press(Event::KeepEditing),
+                secondary_button(tr!("flows-discard"), palette).on_press(Event::Discard)
             ]
             .spacing(8),
         ]
