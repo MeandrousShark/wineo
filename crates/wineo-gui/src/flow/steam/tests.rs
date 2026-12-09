@@ -1041,3 +1041,84 @@ fn every_steam_step_reads_in_pirate_english_with_one_game_and_several() {
     page.report = Some(report(&["half-life-2"], 1));
     has(&shown(&mut page, Step::Finished), "Hauled in 1 o' 1 game.");
 }
+
+/// Under the pseudo-locale every step of Haul in from Steam shows only
+/// catalog text, besides titles, names, ids, and core's English.
+#[test]
+fn every_step_of_the_steam_import_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let temp = TempDir::new().unwrap();
+        let (mut page, _) = Page::new(paths(temp.path(), false));
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(900.0, 1600.0);
+        let titles: Vec<String> = (0..12).map(|index| format!("Game {index}")).collect();
+        let mut data: Vec<&str> = titles.iter().map(String::as_str).collect();
+        let reason =
+            "Steam no longer lists the install folder for this game, so it can't be imported";
+        data.extend([
+            "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City",
+            "grand-theft-auto-iv-the-complete-edition",
+            "12210",
+            "portal-2",
+            "half-life-2",
+            reason,
+            "Desktop entry: the menu folder couldn't be written",
+            "A Steam library folder couldn't be read.",
+        ]);
+        sweep.look(
+            "reading Steam",
+            page.view(Palette::DARK, 900.0),
+            size,
+            &data,
+        );
+        page.status.clear();
+        let mut listing = listed(12);
+        listing.games[0].title =
+            "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City".to_owned();
+        listing.games[3].installed = false;
+        listing.games[3].note = Some(Note::Updating);
+        listing.issues = vec!["A Steam library folder couldn't be read.".to_owned()];
+        page.listing = Some(listing);
+        page.grid.chosen = ["0", "3", "7"].map(str::to_owned).into();
+        page.name = "grand-theft-auto-iv-the-complete-edition".to_owned();
+        let failure = Failure {
+            app_id: "12210".to_owned(),
+            name: "grand-theft-auto-iv-the-complete-edition".to_owned(),
+            reason: reason.to_owned(),
+        };
+        page.review = Some(Review {
+            ready: Vec::new(),
+            already: vec!["portal-2".to_owned()],
+            failures: vec![failure.clone()],
+        });
+        page.report = Some(Report {
+            done: vec!["half-life-2".to_owned()],
+            total: 3,
+            already: vec!["portal-2".to_owned()],
+            failures: vec![failure],
+            warnings: vec!["Desktop entry: the menu folder couldn't be written".to_owned()],
+            canceled: true,
+        });
+        for step in [
+            Step::Games,
+            Step::Details,
+            Step::Review,
+            Step::Working,
+            Step::Finished,
+        ] {
+            page.step = step;
+            page.token = (step == Step::Working).then(Token::new);
+            if step == Step::Working {
+                page.status = tr!("flow-steam-importing");
+            }
+            sweep.look(
+                &format!("{step:?}"),
+                page.view(Palette::DARK, 900.0),
+                size,
+                &data,
+            );
+        }
+        sweep.done();
+    });
+}
