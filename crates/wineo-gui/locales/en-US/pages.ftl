@@ -447,3 +447,87 @@ art-no-preview = No preview
 art-best-match = Best match
 art-other-size = Other size
 art-selected = Selected
+
+
+## The Checkup page. $environment is an environment's name, $count a number of problems, errors, or fixes, and $error comes from wineo's core in English.
+
+checkup-summary = Summary
+checkup-none-found = No problems found.
+checkup-none-in =
+    { $count ->
+        [one] No problems in { $count } environment.
+       *[other] No problems in { $count } environments.
+    }
+checkup-errors =
+    { $count ->
+        [one] { $count } error
+       *[other] { $count } errors
+    }
+checkup-warnings =
+    { $count ->
+        [one] { $count } warning
+       *[other] { $count } warnings
+    }
+checkup-fix =
+    { $count ->
+        [one] Fix { $count } problem
+       *[other] Fix { $count } problems
+    }
+checkup-roll-back = Roll back restore
+checkup-install-log = Install log
+checkup-recover-title = Recover interrupted restore
+checkup-recover-ask = Roll back the interrupted restore for { $environment }?
+checkup-recover-note = This restores the old prefix and config. The rollback must finish before closing.
+checkup-delete-title = Delete unreadable trash entry
+checkup-delete-ask = Permanently delete trash entry { $id }?
+checkup-delete-note = This deletes everything it kept and can't be undone.
+
+## What the Checkup page reports while it fixes and when it is done.
+
+checkup-fixing = Fixing...
+checkup-deleting-entry = Deleting trash entry...
+checkup-rolling-back = Rolling back restore...
+checkup-canceling = Canceling...
+checkup-force-stopping = Force stopping...
+checkup-nothing-fixed = Nothing was fixed.
+checkup-fixed =
+    { $count ->
+        [one] Fixed { $count } problem.
+       *[other] Fixed { $count } problems.
+    }
+checkup-fix-failed = error: { $fix } failed: { $error }
+checkup-warning = warning: { $warning }
+checkup-canceled = Canceled.
+checkup-canceled-skipped =
+    { $count ->
+        [one] Canceled. { $count } fix skipped.
+       *[other] Canceled. { $count } fixes skipped.
+    }
+checkup-downloading = Downloading { $tag } ({ $verification })
+
+## What each fix does, in a few words. These match core's own labels; $component, $kind, $target, and $folder name what they act on.
+
+checkup-fix-install-winetricks = Install { $environment }'s missing winetricks verbs
+checkup-fix-download = Download { $component } { $version }
+checkup-fix-download-latest = Download the latest { $component }
+checkup-fix-lost-run = Clean up { $environment }'s lost run
+checkup-fix-installer = Clean up after { $environment }'s unfinished installer
+checkup-fix-state = Remove { $environment }'s leftover state
+checkup-fix-desktop = Remove { $environment }'s desktop entry
+checkup-fix-desktop-target = Remove { $environment }'s desktop entry for { $target }
+checkup-fix-rewrite = Rewrite { $environment }'s desktop entries
+checkup-fix-art-record-target = Drop { $environment }'s missing { $kind } record for { $target }
+checkup-fix-art-record = Drop { $environment }'s missing { $kind } record
+checkup-fix-art-target = Drop { $environment }'s art records for { $target }
+checkup-fix-stats = Remove { $environment }'s leftover play stats
+checkup-fix-recover-trash = Recover interrupted trash entry { $id }
+checkup-fix-delete-trash = Delete unreadable trash entry { $id }
+checkup-fix-snapshot = Roll back { $environment }'s interrupted snapshot restore
+checkup-fix-forget-gog = Forget the deleted GOG folder { $folder }
+checkup-fix-release-gog = Clear { $owner } as the owner of { $folder }
+checkup-fix-rename-global = Rename the global config's deprecated keys
+checkup-fix-rename-environment = Rename { $name }'s deprecated keys
+checkup-fix-rename-template = Rename template { $name }'s deprecated keys
+checkup-fix-rename-art = Rename { $name }'s deprecated art keys
+checkup-fix-repair-library = Repair library.toml, keeping a copy of the original
+checkup-fix-stray-library = Remove library.toml entries for environments that don't exist
