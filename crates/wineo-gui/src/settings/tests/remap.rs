@@ -902,3 +902,22 @@ fn a_locked_rows_glyph_is_dimmed() {
     let _ = page.update(&paths, Event::GlobalController(false));
     assert_eq!(shown(&page), [false, false], "dimmed while locked");
 }
+
+/// Under the pseudo-locale the Controller tab shows only catalog text and
+/// the buttons' own labels, while capturing a button and after a swap.
+#[test]
+fn the_remap_rows_are_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use crate::theme::Palette;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (_root, paths) = setup();
+        let mut page = controller_page(&paths);
+        let size = iced::Size::new(900.0, 2000.0);
+        let mut sweep = Sweep::default();
+        capture(&mut page, PadAction::Favorite);
+        sweep.look("capturing", page.view(&paths, Palette::DARK), size, &[]);
+        assert!(page.take_capture(PadButton::A));
+        sweep.look("after a swap", page.view(&paths, Palette::DARK), size, &[]);
+        sweep.done();
+    });
+}

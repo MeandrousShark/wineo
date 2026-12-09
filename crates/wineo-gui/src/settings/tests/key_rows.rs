@@ -244,7 +244,7 @@ fn the_key_rows_in_each_state_are_all_from_catalogs() {
         let size = iced::Size::new(700.0, 600.0);
         let mut sweep = Sweep::default();
         let mut page = global_page(&paths);
-        let mut look = |sweep: &mut Sweep, place: &str, page: &Page| {
+        let look = |sweep: &mut Sweep, place: &str, page: &Page| {
             sweep.look(
                 &format!("SteamGridDB, {place}"),
                 view::key_row(

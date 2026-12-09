@@ -46,17 +46,6 @@ pub(crate) fn unbracketed(texts: &[String], data: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// Fails with every text in `texts` that `unbracketed` finds, naming
-/// `place`.
-#[track_caller]
-pub(crate) fn assert_bracketed(place: &str, texts: &[String], data: &[&str]) {
-    let found = unbracketed(texts, data);
-    assert!(
-        found.is_empty(),
-        "{place} shows text that isn't from a catalog: {found:#?}\nall of it: {texts:#?}"
-    );
-}
-
 /// A color as `#rrggbb`, which reads the same in every language.
 fn is_color(text: &str) -> bool {
     text.strip_prefix('#')
