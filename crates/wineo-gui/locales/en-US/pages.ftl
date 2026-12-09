@@ -525,3 +525,22 @@ checkup-fix-rename-template = Rename template { $name }'s deprecated keys
 checkup-fix-rename-art = Rename { $name }'s deprecated art keys
 checkup-fix-repair-library = Repair library.toml, keeping a copy of the original
 checkup-fix-stray-library = Remove library.toml entries for environments that don't exist
+
+## Log panels: the library panel, Snapshots reports, and Tools output.
+
+log-copy = Copy
+log-copied = Copied
+log-jump-to-end = Jump to end
+
+## Legendary, on Settings, Stores, and the Epic pages. The offer says what
+## the terminal says.
+
+legendary-own = Legendary { $version }, downloaded by wineo
+legendary-setting = Legendary { $version }, from [epic] legendary ({ $path })
+legendary-path = Legendary { $version }, on PATH ({ $path })
+legendary-older = The legendary on PATH ({ $path }) is { $version }, older than { $floor }.
+legendary-question = Epic needs Legendary { $version } ({ $megabytes } MB, from its GitHub releases). Download it?
+legendary-no = No
+legendary-yes = Yes
+legendary-canceling = Canceling...
+legendary-downloading = Downloading Legendary { $version }: { $received } of { $size }
