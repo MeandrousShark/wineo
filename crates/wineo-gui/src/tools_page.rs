@@ -17,6 +17,7 @@ use wineo_core::runtime::Runtime;
 use wineo_core::winetricks::{self, EnsureEvent, EnsureOutput, WinetricksEvent};
 
 use crate::chips::{self, Chips};
+use crate::language::tr;
 use crate::logview::{self, LogView};
 use crate::task;
 use crate::theme::Palette;
@@ -201,10 +202,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = Some("Stopping now...".into());
+                self.status = Some(tr!("tools-stopping-now"));
             } else {
                 token.cancel();
-                self.status = Some("Stopping...".into());
+                self.status = Some(tr!("tools-stopping"));
             }
         }
     }
@@ -238,7 +239,7 @@ impl Page {
                 self.picker_generation = self.picker_generation.wrapping_add(1);
                 let generation = self.picker_generation;
                 return Task::perform(
-                    crate::picker::pick("Choose program".into(), false),
+                    crate::picker::pick(tr!("tools-choose-program"), false),
                     move |result| Event::Picked(generation, result),
                 );
             }
@@ -318,13 +319,15 @@ impl Page {
                 self.status = None;
                 self.outcome = true;
                 self.result = Some(match result {
-                    Ok(Some(0)) if self.kind == Kind::Exec => "Program exited with code 0. Other programs may still be running in the prefix.".into(),
-                    Ok(Some(0)) => "Winetricks finished.".into(),
-                    Ok(Some(code)) if self.kind == Kind::Exec => format!("Program exited with code {code}. Other programs may still be running in the prefix."),
-                    Ok(Some(code)) => format!("Winetricks exited with code {code}."),
-                    Ok(None) => "Missing declared verbs installed.".into(),
-                    Err(error) if error.canceled => "Canceled.".into(),
-                    Err(error) => format!("Failed: {}", error.message),
+                    Ok(Some(0)) if self.kind == Kind::Exec => tr!("tools-exec-exited-zero"),
+                    Ok(Some(0)) => tr!("tools-winetricks-finished"),
+                    Ok(Some(code)) if self.kind == Kind::Exec => {
+                        tr!("tools-exec-exited", code = code)
+                    }
+                    Ok(Some(code)) => tr!("tools-winetricks-exited", code = code),
+                    Ok(None) => tr!("tools-installed-missing"),
+                    Err(error) if error.canceled => tr!("tools-canceled"),
+                    Err(error) => tr!("tools-failed", error = error.message.as_str()),
                 });
                 return if self.kind == Kind::Winetricks {
                     self.refresh(paths)
@@ -394,7 +397,7 @@ impl Page {
         self.error = None;
         if matches!(work, Work::Exec) {
             if self.program.trim().is_empty() {
-                self.error = Some("Choose a program.".into());
+                self.error = Some(tr!("tools-choose-program-error"));
                 return Task::none();
             }
             if let Err(error) = check_exec(paths, &self.name, &self.program, &self.variables) {
@@ -403,7 +406,7 @@ impl Page {
             }
         }
         if matches!(work, Work::Run) && self.verbs.is_empty() && self.extras.is_empty() {
-            self.error = Some("Add a verb or argument.".into());
+            self.error = Some(tr!("tools-add-verb-error"));
             return Task::none();
         }
         if matches!(work, Work::Run) && self.kind == Kind::Winetricks {
@@ -419,7 +422,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.started = true;
-        self.status = Some("Preparing...".into());
+        self.status = Some(tr!("tools-preparing"));
         self.result = None;
         self.output.clear();
         let _ = self.log.resync("");
@@ -503,16 +506,16 @@ impl Page {
         let enabled = !blocked && !self.busy();
         let mut body = column![
             row![
-                secondary_button("Back", palette).on_press(Event::Back),
+                secondary_button(tr!("pages-back"), palette).on_press(Event::Back),
                 text(match self.kind {
-                    Kind::Exec => "Run program",
-                    Kind::Winetricks => "Winetricks",
+                    Kind::Exec => tr!("tools-run-program"),
+                    Kind::Winetricks => tr!("tools-winetricks"),
                 })
                 .size(24)
             ]
             .spacing(16)
             .align_y(Center),
-            text(format!("Environment: {}", self.name)).color(palette.muted),
+            text(tr!("tools-environment", name = self.name.as_str())).color(palette.muted),
         ]
         .spacing(12)
         .width(Fill);
@@ -520,21 +523,21 @@ impl Page {
             Kind::Exec => {
                 body = body.push(
                     row![
-                        text_input("winecfg or /path/to/program.exe", &self.program)
+                        text_input(&tr!("tools-program-placeholder"), &self.program)
                             .on_input_maybe(enabled.then_some(Event::Program))
                             .on_submit_maybe(enabled.then_some(Event::Submit))
                             .style(move |_, status| chips::input_style(palette, status)),
-                        secondary_button("Browse...", palette)
+                        secondary_button(tr!("pages-browse"), palette)
                             .on_press_maybe(enabled.then_some(Event::Browse)),
                     ]
                     .spacing(8),
                 );
-                body = body.push(text("Arguments (each chip is one exact argument)").size(14));
+                body = body.push(text(tr!("tools-arguments")).size(14));
                 body = body.push(
                     Chips {
                         items: &self.arguments,
                         input: &self.argument,
-                        placeholder: "Add argument".into(),
+                        placeholder: tr!("tools-add-argument").into(),
                         error: None,
                         on_input: Box::new(Event::Argument),
                         on_add: Event::AddArgument,
@@ -555,22 +558,23 @@ impl Page {
                 );
             }
             Kind::Winetricks => {
-                body = body.push(text("Declared verbs").size(17));
+                body = body.push(text(tr!("tools-declared")).size(17));
                 match &self.declared {
-                    Ok(verbs) if verbs.is_empty() => body = body.push(text("No verbs declared.")),
+                    Ok(verbs) if verbs.is_empty() => body = body.push(text(tr!("tools-no-verbs"))),
                     Ok(verbs) => {
                         for (verb, installed) in verbs {
-                            body = body.push(text(format!(
-                                "{verb}: {}",
-                                if *installed { "Installed" } else { "Missing" }
-                            )));
+                            body = body.push(text(if *installed {
+                                tr!("tools-verb-installed", verb = verb.as_str())
+                            } else {
+                                tr!("tools-verb-missing", verb = verb.as_str())
+                            }));
                         }
                     }
                     Err(error) => body = body.push(text(error).color(palette.danger)),
                 }
                 body = body.push(
                     row![
-                        secondary_button("Install missing", palette).on_press_maybe(
+                        secondary_button(tr!("tools-install-missing"), palette).on_press_maybe(
                             (enabled
                                 && self
                                     .declared
@@ -578,17 +582,18 @@ impl Page {
                                     .is_ok_and(|v| v.iter().any(|(_, installed)| !installed)))
                             .then_some(Event::InstallMissing)
                         ),
-                        secondary_button("Edit in Settings", palette).on_press(Event::Settings),
-                        secondary_button("Refresh", palette).on_press(Event::Refresh),
+                        secondary_button(tr!("tools-edit-settings"), palette)
+                            .on_press(Event::Settings),
+                        secondary_button(tr!("pages-refresh"), palette).on_press(Event::Refresh),
                     ]
                     .spacing(8),
                 );
-                body = body.push(text("One-off verbs").size(17));
+                body = body.push(text(tr!("tools-one-off")).size(17));
                 body = body.push(
                     Chips {
                         items: &self.verbs,
                         input: &self.verb,
-                        placeholder: "Add verb".into(),
+                        placeholder: tr!("tools-add-verb").into(),
                         error: (!self.verb.is_empty())
                             .then(|| winetricks::validate_verb(&self.verb).err())
                             .flatten()
@@ -600,12 +605,12 @@ impl Page {
                     }
                     .view(palette),
                 );
-                body = body.push(text("Additional arguments").size(14));
+                body = body.push(text(tr!("tools-additional")).size(14));
                 body = body.push(
                     Chips {
                         items: &self.extras,
                         input: &self.extra,
-                        placeholder: "Add exact argument".into(),
+                        placeholder: tr!("tools-add-exact").into(),
                         error: None,
                         on_input: Box::new(Event::Extra),
                         on_add: Event::AddExtra,
@@ -615,13 +620,13 @@ impl Page {
                     .view(palette),
                 );
                 body = body.push(
-                    text("An installer window may open.")
+                    text(tr!("tools-installer-note"))
                         .size(12)
                         .color(palette.muted),
                 );
             }
         }
-        body = body.push(text("Temporary environment variables").size(14));
+        body = body.push(text(tr!("tools-variables")).size(14));
         for (key, value) in &self.variables {
             body = body.push(
                 row![
@@ -634,30 +639,32 @@ impl Page {
         }
         body = body.push(
             row![
-                text_input("KEY", &self.variable_key)
+                text_input(&tr!("tools-key"), &self.variable_key)
                     .on_input_maybe(enabled.then_some(Event::VariableKey))
                     .style(move |_, status| chips::input_style(palette, status)),
-                text_input("VALUE", &self.variable_value)
+                text_input(&tr!("tools-value"), &self.variable_value)
                     .on_input_maybe(enabled.then_some(Event::VariableValue))
                     .style(move |_, status| chips::input_style(palette, status)),
-                secondary_button("Add variable", palette)
+                secondary_button(tr!("tools-add-variable"), palette)
                     .on_press_maybe(enabled.then_some(Event::AddVariable)),
             ]
             .spacing(8),
         );
         let mut controls = row![].spacing(8);
         if self.busy() {
-            controls = controls.push(secondary_button("Cancel", palette).on_press(Event::Cancel));
+            controls = controls
+                .push(secondary_button(tr!("pages-cancel"), palette).on_press(Event::Cancel));
             if self.force_available() {
-                controls =
-                    controls.push(secondary_button("Force stop", palette).on_press(Event::Force));
+                controls = controls.push(
+                    secondary_button(tr!("tools-force-stop"), palette).on_press(Event::Force),
+                );
             }
         } else {
             controls = controls.push(
                 accent_base(
                     match self.kind {
-                        Kind::Exec => "Run",
-                        Kind::Winetricks => "Run verbs",
+                        Kind::Exec => tr!("tools-run"),
+                        Kind::Winetricks => tr!("tools-run-verbs"),
                     },
                     palette.primary,
                 )
@@ -665,7 +672,7 @@ impl Page {
             );
             if self.kind == Kind::Winetricks {
                 controls = controls.push(
-                    secondary_button("Open winetricks", palette)
+                    secondary_button(tr!("tools-open-winetricks"), palette)
                         .on_press_maybe(enabled.then_some(Event::OpenWinetricks)),
                 );
             }
@@ -681,7 +688,7 @@ impl Page {
             body = body.push(text(error).color(palette.danger));
         }
         if self.busy() || !self.output.is_empty() {
-            body = body.push(text("Output").size(17));
+            body = body.push(text(tr!("tools-output")).size(17));
             body = body.push(logview::controls(
                 &self.log,
                 !self.output.is_empty(),
@@ -698,11 +705,7 @@ impl Page {
                 Event::LogScrolled,
             ));
         }
-        body = body.push(
-            text("Press Enter to run it, Esc to go back.")
-                .size(12)
-                .color(palette.muted),
-        );
+        body = body.push(text(tr!("tools-hint")).size(12).color(palette.muted));
         container(scrollable(body).wineo_style(palette).height(Fill))
             .padding(20)
             .width(Fill)
@@ -777,10 +780,10 @@ fn send_exec(
         ExecEvent::Launch(event) => {
             launch_status(&event).map(|status| Event::Progress(generation, status))
         }
-        ExecEvent::Started => Some(Event::Progress(generation, "Running...".into())),
+        ExecEvent::Started => Some(Event::Progress(generation, tr!("tools-running"))),
         ExecEvent::OutputLine(line) => Some(Event::Output(generation, line)),
-        ExecEvent::Stopping => Some(Event::Progress(generation, "Stopping...".into())),
-        ExecEvent::Killing => Some(Event::Progress(generation, "Stopping now...".into())),
+        ExecEvent::Stopping => Some(Event::Progress(generation, tr!("tools-stopping"))),
+        ExecEvent::Killing => Some(Event::Progress(generation, tr!("tools-stopping-now"))),
         ExecEvent::Exited { .. } => None,
     };
     if let Some(message) = message {
@@ -800,22 +803,27 @@ fn send_ensure(
         EnsureEvent::Winetricks(event) => match event {
             WinetricksEvent::Installing(verbs) => Some(Event::Progress(
                 generation,
-                format!("Installing {}...", verbs.join(", ")),
+                tr!("tools-installing", verbs = verbs.join(", ")),
             )),
             WinetricksEvent::OutputLine(line) => Some(Event::Output(generation, line)),
             WinetricksEvent::Progress(step) => Some(Event::Progress(
                 generation,
-                format!(
-                    "Installing {} ({} of {})...",
-                    step.verb, step.position, step.total
+                tr!(
+                    "tools-installing-step",
+                    verb = step.verb.as_str(),
+                    position = step.position,
+                    total = step.total
                 ),
             )),
             WinetricksEvent::LogStarted => Some(Event::LogStarted(generation)),
-            WinetricksEvent::Stopping => Some(Event::Progress(generation, "Stopping...".into())),
-            WinetricksEvent::Killing => Some(Event::Progress(generation, "Stopping now...".into())),
-            WinetricksEvent::Warning(note) => {
-                Some(Event::Output(generation, format!("Warning: {note}")))
+            WinetricksEvent::Stopping => Some(Event::Progress(generation, tr!("tools-stopping"))),
+            WinetricksEvent::Killing => {
+                Some(Event::Progress(generation, tr!("tools-stopping-now")))
             }
+            WinetricksEvent::Warning(note) => Some(Event::Output(
+                generation,
+                tr!("tools-warning", note = note.as_str()),
+            )),
             WinetricksEvent::Done(_) => None,
         },
     };
@@ -826,12 +834,12 @@ fn send_ensure(
 
 fn launch_status(event: &LaunchEvent) -> Option<String> {
     match event {
-        LaunchEvent::BuildingPrefix { .. } => Some("Building prefix...".into()),
-        LaunchEvent::Components(_) => Some("Preparing components...".into()),
-        LaunchEvent::Desktop(_) => Some("Updating desktop entries...".into()),
-        LaunchEvent::Winetricks(_) => Some("Preparing winetricks...".into()),
-        LaunchEvent::AskingEpic => Some("Asking Epic...".into()),
-        LaunchEvent::Starting | LaunchEvent::Started => Some("Starting...".into()),
+        LaunchEvent::BuildingPrefix { .. } => Some(tr!("tools-building-prefix")),
+        LaunchEvent::Components(_) => Some(tr!("tools-preparing-components")),
+        LaunchEvent::Desktop(_) => Some(tr!("tools-updating-desktop")),
+        LaunchEvent::Winetricks(_) => Some(tr!("tools-preparing-winetricks")),
+        LaunchEvent::AskingEpic => Some(tr!("tools-asking-epic")),
+        LaunchEvent::Starting | LaunchEvent::Started => Some(tr!("tools-starting")),
         LaunchEvent::NoWaylandSession
         | LaunchEvent::AfterHook(_)
         | LaunchEvent::Warning(_)

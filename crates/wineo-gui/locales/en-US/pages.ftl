@@ -236,3 +236,143 @@ snapshots-report-restore =
     Layout: { $layout }
 snapshots-report-current-config = Current config:
 snapshots-report-saved-config = Saved config:
+
+
+## The Tools pages (Run program and Winetricks). $name is an environment, $verb a winetricks verb, $code an exit code, $error what went wrong.
+
+tools-run-program = Run program
+tools-winetricks = Winetricks
+tools-environment = Environment: { $name }
+tools-program-placeholder = winecfg or /path/to/program.exe
+tools-choose-program = Choose program
+tools-arguments = Arguments (each chip is one exact argument)
+tools-add-argument = Add argument
+tools-declared = Declared verbs
+tools-no-verbs = No verbs declared.
+tools-verb-installed = { $verb }: Installed
+tools-verb-missing = { $verb }: Missing
+tools-install-missing = Install missing
+tools-edit-settings = Edit in Settings
+tools-one-off = One-off verbs
+tools-add-verb = Add verb
+tools-additional = Additional arguments
+tools-add-exact = Add exact argument
+tools-installer-note = An installer window may open.
+tools-variables = Temporary environment variables
+tools-key = KEY
+tools-value = VALUE
+tools-add-variable = Add variable
+tools-force-stop = Force stop
+tools-run = Run
+tools-run-verbs = Run verbs
+tools-open-winetricks = Open winetricks
+tools-output = Output
+tools-hint = Press Enter to run it, Esc to go back.
+
+## What the Tools pages report while a run goes and when it ends.
+
+tools-stopping = Stopping...
+tools-stopping-now = Stopping now...
+tools-preparing = Preparing...
+tools-running = Running...
+tools-starting = Starting...
+tools-building-prefix = Building prefix...
+tools-preparing-components = Preparing components...
+tools-updating-desktop = Updating desktop entries...
+tools-preparing-winetricks = Preparing winetricks...
+tools-asking-epic = Asking Epic...
+tools-installing = Installing { $verbs }...
+tools-installing-step = Installing { $verb } ({ $position } of { $total })...
+tools-warning = Warning: { $note }
+tools-choose-program-error = Choose a program.
+tools-add-verb-error = Add a verb or argument.
+tools-exec-exited-zero = Program exited with code 0. Other programs may still be running in the prefix.
+tools-exec-exited = Program exited with code { $code }. Other programs may still be running in the prefix.
+tools-winetricks-finished = Winetricks finished.
+tools-winetricks-exited = Winetricks exited with code { $code }.
+tools-installed-missing = Missing declared verbs installed.
+tools-canceled = Canceled.
+tools-failed = Failed: { $error }
+
+pages-none = None
+
+## The Portable page. $name is an environment, $folder and $path are folders, $list is a list of names, $count a number of files.
+
+portable-title = Copy to portable folder
+portable-choose-folder = Choose a portable folder
+portable-finishing = Finishing changes...
+portable-canceling = Canceling...
+portable-source = Source: { $name }
+portable-folder = Portable folder
+portable-folder-placeholder = Choose a folder or enter a path
+portable-from-standard = Copy from the standard library.
+portable-review = Review
+portable-review-again = Review again
+portable-copy = Copy
+portable-copy-name = Copy { $name }
+portable-preparing = Preparing review...
+portable-copied = Copied { $name } to the portable folder.
+portable-copied-to = Copied { $name } to { $folder }.
+portable-unchanged = The source environment is unchanged.
+portable-warning = Warning: { $warning }
+portable-another = Copy to another folder...
+portable-source-failed = The source environment could not be loaded.
+portable-choose-error = Choose a portable folder.
+portable-waiting = Waiting for the source to become idle...
+portable-rechecking = Checking that the review is still current...
+
+## Progress while a portable copy is reviewed and made.
+
+portable-progress-checking = Checking source files... { $count } checked
+portable-progress-copying =
+    { $count ->
+        [one] Copying { $count } file...
+       *[other] Copying { $count } files...
+    }
+portable-progress-checked =
+    { $count ->
+        [one] Checked { $count } file.
+       *[other] Checked { $count } files.
+    }
+portable-progress-copied-so-far =
+    { $count ->
+        [one] Copied { $count } file...
+       *[other] Copied { $count } files...
+    }
+portable-progress-copied =
+    { $count ->
+        [one] Copied { $count } file.
+       *[other] Copied { $count } files.
+    }
+
+## The review of a portable copy. Headings end in a colon, and $list is a comma-separated list or the word for none.
+
+portable-source-prefix = Source prefix: { $path }
+portable-folder-line = Portable folder: { $path }
+portable-destination-prefix = Destination prefix: { $path }
+portable-runner-layout = Runner: { $runner } | layout: { $layout }
+portable-targets = Targets: { $list }
+portable-snapshots = Snapshots: { $list }
+portable-art-copied = Art and playtime are copied.
+portable-desktop-disabled = Desktop entries stay disabled.
+portable-program-files = Program files stay where they are.
+portable-full-space = This copy takes full space.
+portable-reflink-unknown = Reflink support is unknown.
+portable-snapshots-reflinks = Copied snapshots need reflinks for future create or restore.
+portable-changed-settings = Changed settings:
+portable-external-paths = External paths:
+portable-literal-paths = Literal source paths:
+portable-external-files = External files and links (they stay at the source):
+portable-snapshot-links = External links in snapshots:
+portable-templates = Copied templates:
+portable-first-with-config = First copy: the source global config comes along.
+portable-first-no-config = First copy: the portable folder has no existing config directory.
+portable-keeps-config = The folder keeps its own global config and templates.
+portable-took-full-space = This copy took full space.
+portable-reflink-was-unknown = Reflink support was unknown during review.
+portable-still-original = Some source paths and external files still point to the original locations.
+portable-still-snapshot-links = Some copied snapshot links still point outside the portable folder.
+portable-still-outside = Some target or ROM paths still point outside the portable folder.
+portable-discard-title = Discard portable copy details?
+portable-discard-note = The folder path will be cleared.
+portable-keep-editing = Keep editing

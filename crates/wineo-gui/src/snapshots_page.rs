@@ -415,16 +415,14 @@ impl Page {
                             Outcome::Restored {
                                 label,
                                 retained_old_prefix,
-                            } => {
-                                match retained_old_prefix {
-                                    Some(path) => tr!(
-                                        "snapshots-restored-keep-prefix",
-                                        label = label.as_str(),
-                                        path = self.paths.contract_text(&path.display().to_string())
-                                    ),
-                                    None => tr!("snapshots-restored", label = label.as_str()),
-                                }
-                            }
+                            } => match retained_old_prefix {
+                                Some(path) => tr!(
+                                    "snapshots-restored-keep-prefix",
+                                    label = label.as_str(),
+                                    path = self.paths.contract_text(&path.display().to_string())
+                                ),
+                                None => tr!("snapshots-restored", label = label.as_str()),
+                            },
                             Outcome::Deleted(label) => {
                                 tr!("snapshots-deleted", label = label.as_str())
                             }
@@ -711,9 +709,8 @@ impl Page {
             if let Some(loaded) = &self.loaded {
                 match &loaded.recovery {
                     Recovery::Ready => {
-                        snapshot_rows = snapshot_rows.push(
-                            text(tr!("snapshots-needs-recovery")).color(palette.warning),
-                        );
+                        snapshot_rows = snapshot_rows
+                            .push(text(tr!("snapshots-needs-recovery")).color(palette.warning));
                         snapshot_rows = snapshot_rows.push(accent_button(
                             tr!("snapshots-roll-back"),
                             palette.warning,
@@ -723,7 +720,8 @@ impl Page {
                     }
                     Recovery::Invalid(error) => {
                         snapshot_rows = snapshot_rows.push(
-                            text(tr!("snapshots-marker-error", error = error.as_str())).color(palette.danger),
+                            text(tr!("snapshots-marker-error", error = error.as_str()))
+                                .color(palette.danger),
                         )
                     }
                     Recovery::None => {}
@@ -731,8 +729,8 @@ impl Page {
                 match &loaded.snapshots {
                     Ok(snapshots) => {
                         if snapshots.is_empty() {
-                            snapshot_rows =
-                                snapshot_rows.push(text(tr!("snapshots-none")).color(palette.muted));
+                            snapshot_rows = snapshot_rows
+                                .push(text(tr!("snapshots-none")).color(palette.muted));
                         } else {
                             let mut rows = column![].spacing(8);
                             for (index, info) in snapshots.iter().enumerate() {
@@ -745,11 +743,10 @@ impl Page {
                                             text(info.label.as_str())
                                                 .width(Fill)
                                                 .color(palette.foreground),
-                                            secondary_button(tr!("snapshots-restore"), palette).on_press_maybe(
-                                                enabled.then(|| {
+                                            secondary_button(tr!("snapshots-restore"), palette)
+                                                .on_press_maybe(enabled.then(|| {
                                                     Event::RestoreReview(info.label.clone())
-                                                })
-                                            ),
+                                                })),
                                             accent_button(
                                                 tr!("snapshots-delete"),
                                                 palette.danger,
@@ -787,8 +784,8 @@ impl Page {
                     snapshot_rows.push(text(tr!("snapshots-loading")).color(palette.muted));
             }
             if !self.loading && self.selected.is_none() {
-                snapshot_rows = snapshot_rows
-                    .push(text(tr!("snapshots-no-environments")).color(palette.muted));
+                snapshot_rows =
+                    snapshot_rows.push(text(tr!("snapshots-no-environments")).color(palette.muted));
             }
             content = content.push(section(snapshot_rows, palette));
 
@@ -834,8 +831,8 @@ impl Page {
         if let Some(status) = &self.status {
             feedback = feedback.push(text(status).color(palette.muted));
             if self.working && !self.finishing {
-                feedback =
-                    feedback.push(secondary_button(tr!("pages-cancel"), palette).on_press(Event::Cancel));
+                feedback = feedback
+                    .push(secondary_button(tr!("pages-cancel"), palette).on_press(Event::Cancel));
             }
         }
         if let Some(error) = &self.error {
@@ -845,7 +842,8 @@ impl Page {
             );
         }
         if let Some(result) = &self.result {
-            feedback = feedback.push(section_heading(tr!("snapshots-result"), palette).color(palette.success));
+            feedback = feedback
+                .push(section_heading(tr!("snapshots-result"), palette).color(palette.success));
             feedback = feedback.push(report_panel(
                 &self.result_log,
                 result,
@@ -854,8 +852,9 @@ impl Page {
                 72.0,
             ));
             if self.restored {
-                feedback = feedback
-                    .push(secondary_button(tr!("snapshots-check"), palette).on_press(Event::Checkup));
+                feedback = feedback.push(
+                    secondary_button(tr!("snapshots-check"), palette).on_press(Event::Checkup),
+                );
             }
         }
         if self.status.is_some() || self.error.is_some() || self.result.is_some() {
@@ -920,10 +919,15 @@ fn wait_idle(
 
 fn progress_status(progress: &ImportProgress) -> String {
     match progress {
-        ImportProgress::Checking { entries } => tr!("snapshots-progress-checking", count = *entries),
+        ImportProgress::Checking { entries } => {
+            tr!("snapshots-progress-checking", count = *entries)
+        }
         ImportProgress::Started { entries } => tr!("snapshots-progress-started", count = *entries),
         ImportProgress::Copied { path } => {
-            tr!("snapshots-progress-copied", path = path.display().to_string())
+            tr!(
+                "snapshots-progress-copied",
+                path = path.display().to_string()
+            )
         }
         ImportProgress::Finished { .. } => tr!("snapshots-progress-finished"),
         ImportProgress::Warning(warning) => warning.clone(),
@@ -959,7 +963,10 @@ fn review_view<'a>(
         Review::Create(review) => {
             content = content
                 .push(section_heading(tr!("snapshots-create-title"), palette))
-                .push(text(tr!("snapshots-create-ask", label = review.label.as_str())))
+                .push(text(tr!(
+                    "snapshots-create-ask",
+                    label = review.label.as_str()
+                )))
                 .push(text(tr!("snapshots-create-note")).color(palette.warning))
                 .push(report_panel(
                     report_log,
