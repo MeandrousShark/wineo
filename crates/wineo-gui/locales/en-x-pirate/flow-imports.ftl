@@ -244,21 +244,21 @@ flow-emulated-already-imported-tile = Already hauled in as { $name }
 flow-emulated-fullscreen = Start in full screen
 flow-emulated-art-disabled = Automatic artwork be disabled in Global Settings
 flow-emulated-needs-key = SteamGridDB needs a configured key. Art can be picked after the haul.
-flow-emulated-games = Games
+flow-import-games = Games
 flow-emulated-plan = { $name }: { $title }
 flow-emulated-plan-system = { $name }: { $title } - { $system }
-flow-emulated-source = Source: { $source }
-flow-emulated-tags = Tags: { $tags }
+flow-import-source = Source: { $source }
+flow-import-tags = Tags: { $tags }
 flow-emulated-emulator = Emulator: { $emulator }
 flow-emulated-fullscreen-on = Full screen: on
 flow-emulated-fullscreen-off = Full screen: off
-flow-emulated-desktop-off = Desktop: off
+flow-import-desktop-off = Desktop: off
 flow-emulated-art-top-match = Art: SteamGridDB, top match
 flow-emulated-art-none = Art: none
-flow-emulated-already-imported = Already hauled in as { $name }.
-flow-emulated-failed = Couldn't haul in { $title }: { $reason }
-flow-emulated-none-ready = No games be ready to haul in.
-flow-emulated-canceled = Completed hauls remain after belayin'.
+flow-import-already-imported = Already hauled in as { $name }.
+flow-import-failed = Couldn't haul in { $what }: { $reason }
+flow-import-none-ready = No games be ready to haul in.
+flow-import-canceled = Completed hauls remain after belayin'.
 flow-emulated-with-core = { $emulator }, core { $core }
 flow-emulated-custom-emulator = Custom ({ $exe })
 flow-emulated-flatpak = { $emulator } (Flatpak)
@@ -271,13 +271,41 @@ flow-emulated-missing = { $path } be nowhere to be found.
 flow-emulated-no-cores = Not a single RetroArch core was found.
 flow-emulated-no-matching-core = Not a RetroArch core aboard plays the files in { $folder }.
 flow-emulated-importing-one-of = ({ $position } o' { $count }) Haulin' in { $title }...
-flow-emulated-importing-one = Haulin' in { $title }...
+flow-import-importing-one = Haulin' in { $title }...
 flow-emulated-note = { $name }: { $note }
 flow-emulated-art-canceled = Artwork belayed
-flow-emulated-report-imported =
+flow-import-report-imported =
     { $total ->
         [one] Hauled in { $done } o' { $total } game.
        *[other] Hauled in { $done } o' { $total } games.
     }
-flow-emulated-report-already = { $count } already hauled in: { $names }
-flow-emulated-report-failed = { $count } didn't make it aboard: { $names }
+flow-import-report-already = { $count } already hauled in: { $names }
+flow-import-report-failed = { $count } didn't make it aboard: { $names }
+
+## Importing from Steam. $id is a Steam app id, $name an environment, $title a game, $size a size or the words for not installed, $reason why something couldn't be read, and $source and $tags what the import records.
+
+flow-steam-title-games = Pick Steam games
+flow-steam-title-details = Haul details
+flow-steam-title-review = Inspect the Steam haul
+flow-steam-title-working = Haulin' in from Steam
+flow-steam-title-finished = Steam haul complete
+flow-steam-review = Inspect
+flow-steam-import = Haul in
+flow-steam-refresh = Refresh
+flow-steam-reading = Readin' Steam games...
+flow-steam-checking = Checkin' Steam games...
+flow-steam-importing = Haulin' in from Steam...
+flow-steam-getting-owned = Fetchin' the games ye own...
+flow-steam-no-key = Add a Steam Web API key to see games not installed.
+flow-steam-none-ready = No Steam games be ready to haul in.
+flow-steam-size = Size: { $size }
+flow-steam-not-installed = Not installed
+flow-steam-plan = { $name }: { $title } ({ $id }) - { $size }
+flow-steam-art-cache = Art: Steam cache
+flow-steam-import-name = Steam haul
+flow-steam-portable-refusal = Steam games can't be hauled into a portable folder.
+flow-steam-unreadable = Steam app { $id }: { $reason }
+flow-steam-note-updating = Updatin' in Steam
+flow-steam-note-installing = Installin' in Steam
+flow-steam-note-queued = Install queued
+flow-steam-note-uninstalling = Uninstallin'

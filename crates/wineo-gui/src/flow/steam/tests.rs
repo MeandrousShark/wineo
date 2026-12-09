@@ -197,10 +197,7 @@ fn notes_tell_installing_from_updating() {
         .iter()
         .map(|game| game.note)
         .collect();
-    assert_eq!(
-        notes,
-        [None, Some("Updating in Steam"), Some("Installing in Steam"),]
-    );
+    assert_eq!(notes, [None, Some(Note::Updating), Some(Note::Installing),]);
 }
 
 #[test]
@@ -258,7 +255,7 @@ fn every_step_sits_inside_the_dialog_padding() {
     listing.games[0].title =
         "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City".to_owned();
     listing.games[3].installed = false;
-    listing.games[3].note = Some("Updating in Steam");
+    listing.games[3].note = Some(Note::Updating);
     listing.issues = vec!["A Steam library folder couldn't be read.".to_owned()];
     page.listing = Some(listing);
     page.grid.chosen = ["0", "3", "7"].map(str::to_owned).into();
@@ -417,7 +414,7 @@ fn grid_keys_toggle_and_select_every_listed_game() {
                 app_id: "2".to_owned(),
                 title: "Beta".to_owned(),
                 size: 2,
-                note: Some("Updating in Steam"),
+                note: Some(Note::Updating),
                 installed: true,
                 poster: None,
             },

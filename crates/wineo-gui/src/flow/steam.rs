@@ -12,13 +12,14 @@ use wineo_core::heroic_import::default_name;
 use wineo_core::paths::Paths;
 use wineo_core::steam;
 use wineo_core::steam::InstallState;
-use wineo_core::steam_import::{
-    self, Applying, EntryState, Failure, NO_KEY_HINT, OwnedData, Wanted,
-};
+#[cfg(test)]
+use wineo_core::steam_import::NO_KEY_HINT;
+use wineo_core::steam_import::{self, Applying, EntryState, Failure, OwnedData, Wanted};
 
 use super::frame;
 use super::import_grid::{GridKey, ImportGrid, Tile};
 use super::{Action, posters};
+use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
@@ -43,10 +44,30 @@ struct Candidate {
     app_id: String,
     title: String,
     size: u64,
-    note: Option<&'static str>,
+    note: Option<Note>,
     /// False for an owned game Steam doesn't have on disk, which is dimmed.
     installed: bool,
     poster: Option<PathBuf>,
+}
+
+/// What Steam is doing with a game, shown under its tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Note {
+    Updating,
+    Installing,
+    InstallQueued,
+    Uninstalling,
+}
+
+impl Note {
+    fn words(self) -> String {
+        match self {
+            Self::Updating => tr!("flow-steam-note-updating"),
+            Self::Installing => tr!("flow-steam-note-installing"),
+            Self::InstallQueued => tr!("flow-steam-note-queued"),
+            Self::Uninstalling => tr!("flow-steam-note-uninstalling"),
+        }
+    }
 }
 
 /// What the page says about the owned games, beside the listing.
@@ -66,29 +87,28 @@ pub(crate) type Review = steam_import::Batch;
 pub(crate) type Report = steam_import::BatchReport;
 
 fn report_lines(report: &Report) -> Vec<String> {
-    let noun = if report.total == 1 { "game" } else { "games" };
-    let mut lines = vec![format!(
-        "Imported {} of {} {noun}.",
-        report.done.len(),
-        report.total
+    let mut lines = vec![tr!(
+        "flow-import-report-imported",
+        done = report.done.len(),
+        total = report.total
     )];
     if !report.already.is_empty() {
-        lines.push(format!(
-            "{} already imported: {}",
-            report.already.len(),
-            report.already.join(", ")
+        lines.push(tr!(
+            "flow-import-report-already",
+            count = report.already.len(),
+            names = report.already.join(&tr!("pages-separator"))
         ));
     }
     if !report.failures.is_empty() {
-        lines.push(format!(
-            "{} failed: {}",
-            report.failures.len(),
-            report
+        lines.push(tr!(
+            "flow-import-report-failed",
+            count = report.failures.len(),
+            names = report
                 .failures
                 .iter()
                 .map(|failure| failure.name.as_str())
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(&tr!("pages-separator"))
         ));
     }
     lines
@@ -208,10 +228,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = "Force stop requested...".to_owned();
+                self.status = tr!("flow-emulated-force-requested");
             } else {
                 token.cancel();
-                self.status = "Canceling...".to_owned();
+                self.status = tr!("status-canceling");
             }
         }
     }
@@ -270,7 +290,7 @@ impl Page {
         self.review = None;
         self.report = None;
         self.error = None;
-        self.status = "Reading Steam games...".to_owned();
+        self.status = tr!("flow-steam-reading");
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -376,7 +396,7 @@ impl Page {
             .collect();
         let name = (selected.len() == 1).then(|| self.name.clone());
         self.error = None;
-        self.status = "Checking Steam games...".to_owned();
+        self.status = tr!("flow-steam-checking");
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -388,7 +408,7 @@ impl Page {
                     .unwrap_or_else(|error| Review {
                         failures: vec![Failure {
                             app_id: String::new(),
-                            name: "Steam import".to_owned(),
+                            name: tr!("flow-steam-import-name"),
                             reason: error.to_string(),
                         }],
                         ..Review::default()
@@ -409,7 +429,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = "Importing from Steam...".to_owned();
+        self.status = tr!("flow-steam-importing");
         self.error = None;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -616,7 +636,7 @@ impl Page {
                         .get(&(game.app_id.clone(), !game.installed))
                         .and_then(Option::as_ref),
                     reason: None,
-                    note: game.note.map(str::to_owned),
+                    note: game.note.map(Note::words),
                     chosen: self.grid.chosen.contains(&game.app_id),
                     focus_ring: self.grid.focus_ring(index),
                     dimmed: !game.installed,
@@ -629,11 +649,11 @@ impl Page {
 
     pub(crate) fn view(&self, palette: Palette, width: f32) -> Element<'_, Event> {
         let title = match self.step {
-            Step::Games => "Choose Steam games",
-            Step::Details => "Import details",
-            Step::Review => "Review Steam import",
-            Step::Working => "Importing from Steam",
-            Step::Finished => "Steam import finished",
+            Step::Games => tr!("flow-steam-title-games"),
+            Step::Details => tr!("flow-steam-title-details"),
+            Step::Review => tr!("flow-steam-title-review"),
+            Step::Working => tr!("flow-steam-title-working"),
+            Step::Finished => tr!("flow-steam-title-finished"),
         };
         let mut body = column![crate::ui::page_title(title, palette)]
             .spacing(14)
@@ -663,7 +683,9 @@ impl Page {
                         body = body.push(
                             row![
                                 crate::spinner::spinner(palette, 16.0),
-                                text("Getting owned games...").size(12).color(palette.muted)
+                                text(tr!("flow-steam-getting-owned"))
+                                    .size(12)
+                                    .color(palette.muted)
                             ]
                             .spacing(8)
                             .align_y(Center),
@@ -673,10 +695,11 @@ impl Page {
                         Some(OwnedNote::NoKey) => {
                             body = body.push(
                                 row![
-                                    text(NO_KEY_HINT).size(12).color(palette.muted),
-                                    secondary_button("Open Settings", palette).on_press_maybe(
-                                        (!self.waiting()).then_some(Event::OpenSteamKey),
-                                    ),
+                                    text(tr!("flow-steam-no-key")).size(12).color(palette.muted),
+                                    secondary_button(tr!("flows-open-settings"), palette)
+                                        .on_press_maybe(
+                                            (!self.waiting()).then_some(Event::OpenSteamKey),
+                                        ),
                                 ]
                                 .spacing(8)
                                 .align_y(Center),
@@ -690,14 +713,13 @@ impl Page {
                     let refresh = (self.only.is_none()
                         && self.owned_note != Some(OwnedNote::NoKey))
                     .then(|| {
-                        secondary_button("Refresh", palette)
+                        secondary_button(tr!("flow-steam-refresh"), palette)
                             .on_press_maybe(self.refresh_available().then_some(Event::Refresh))
                     });
                     if listing.games.is_empty() {
                         if !self.owned_loading {
-                            body = body.push(
-                                text("No Steam games are ready to import.").color(palette.muted),
-                            );
+                            body =
+                                body.push(text(tr!("flow-steam-none-ready")).color(palette.muted));
                         }
                         if let Some(refresh) = refresh {
                             body = body.push(refresh);
@@ -723,14 +745,18 @@ impl Page {
                 }) {
                     body = body.push(text(format!("{} ({})", game.title, game.app_id)));
                     body = body.push(text(if game.installed {
-                        format!("Size: {}", crate::size::format_bytes(game.size))
+                        tr!(
+                            "flow-steam-size",
+                            size = crate::size::format_bytes(game.size)
+                        )
                     } else {
-                        "Not installed".to_owned()
+                        tr!("flow-steam-not-installed")
                     }));
                     body = body.push(
                         column![
-                            text("Environment name").size(13),
-                            text_input("Environment name", &self.name).on_input(Event::Name)
+                            text(tr!("flows-environment-name")).size(13),
+                            text_input(&tr!("flows-environment-name"), &self.name)
+                                .on_input(Event::Name)
                         ]
                         .spacing(4),
                     );
@@ -738,42 +764,53 @@ impl Page {
             }
             Step::Review => {
                 if let Some(review) = &self.review {
-                    let mut summary =
-                        column![crate::ui::section_heading("Games", palette)].spacing(8);
+                    let mut summary = column![crate::ui::section_heading(
+                        tr!("flow-import-games"),
+                        palette
+                    )]
+                    .spacing(8);
                     for plan in &review.ready {
                         let size = if plan.state() == InstallState::NotInstalled {
-                            "not installed".to_owned()
+                            tr!("install-not-installed")
                         } else {
                             crate::size::format_bytes(plan.size_on_disk())
                         };
-                        summary = summary.push(text(format!(
-                            "{}: {} ({}) - {size}",
-                            plan.name(),
-                            plan.title(),
-                            plan.app_id(),
+                        summary = summary.push(text(tr!(
+                            "flow-steam-plan",
+                            name = plan.name(),
+                            title = plan.title(),
+                            id = plan.app_id(),
+                            size = size
                         )));
                     }
                     if !review.ready.is_empty() {
-                        summary = summary.push(text("Source: Steam"));
-                        summary = summary.push(text("Tags: game"));
-                        summary = summary.push(text("Desktop: off"));
-                        summary = summary.push(text("Art: Steam cache"));
+                        summary = summary.push(text(tr!("flow-import-source", source = "Steam")));
+                        summary = summary.push(text(tr!("flow-import-tags", tags = "game")));
+                        summary = summary.push(text(tr!("flow-import-desktop-off")));
+                        summary = summary.push(text(tr!("flow-steam-art-cache")));
                     }
                     for name in &review.already {
-                        summary = summary.push(text(format!("Already imported as {name}.")));
+                        summary = summary.push(text(tr!(
+                            "flow-import-already-imported",
+                            name = name.as_str()
+                        )));
                     }
                     for failure in &review.failures {
                         summary = summary.push(
-                            text(format!("Failed {}: {}", failure.app_id, failure.reason))
-                                .color(palette.warning),
+                            text(tr!(
+                                "flow-import-failed",
+                                what = failure.app_id.as_str(),
+                                reason = failure.reason.as_str()
+                            ))
+                            .color(palette.warning),
                         );
                     }
                     if review.ready.is_empty()
                         && review.failures.is_empty()
                         && review.already.is_empty()
                     {
-                        summary = summary
-                            .push(text("No games are ready to import.").color(palette.muted));
+                        summary =
+                            summary.push(text(tr!("flow-import-none-ready")).color(palette.muted));
                     }
                     body = body.push(container(summary).padding(16).width(Fill).style(move |_| {
                         container::Style::default()
@@ -786,16 +823,20 @@ impl Page {
             Step::Finished => {
                 if let Some(report) = &self.report {
                     if report.canceled {
-                        body = body.push(text("Completed imports remain after canceling."));
+                        body = body.push(text(tr!("flow-import-canceled")));
                     }
                     for line in report_lines(report) {
                         body = body.push(text(line));
                     }
                     for failure in &report.failures {
                         body = body.push(
-                            text(format!("Failed {}: {}", failure.app_id, failure.reason))
-                                .size(12)
-                                .color(palette.warning),
+                            text(tr!(
+                                "flow-import-failed",
+                                what = failure.app_id.as_str(),
+                                reason = failure.reason.as_str()
+                            ))
+                            .size(12)
+                            .color(palette.warning),
                         );
                     }
                     for warning in &report.warnings {
@@ -804,7 +845,7 @@ impl Page {
                 }
             }
         }
-        let back = secondary_button("Back", palette)
+        let back = secondary_button(tr!("flows-back"), palette)
             .on_press_maybe((!self.busy() && self.step != Step::Finished).then_some(Event::Back));
         let content: Element<'_, Event> = match (&self.listing, self.step) {
             // The title and notes scroll with the grid, above the fixed action row.
@@ -824,12 +865,12 @@ impl Page {
             .height(Fill);
         let footer: Option<Element<'_, Event>> = match self.step {
             Step::Details => Some(
-                accent_base("Review", palette.primary)
+                accent_base(tr!("flow-steam-review"), palette.primary)
                     .on_press(Event::Review)
                     .into(),
             ),
             Step::Review => self.review.as_ref().map(|review| {
-                accent_base("Import", palette.primary)
+                accent_base(tr!("flow-steam-import"), palette.primary)
                     .on_press_maybe(
                         (!review.ready.is_empty() || !review.failures.is_empty())
                             .then_some(Event::Import),
@@ -838,14 +879,14 @@ impl Page {
             }),
             Step::Working => self.token.as_ref().map(|token| {
                 let (label, event) = if token.is_canceled() {
-                    ("Force stop", Event::Force)
+                    (tr!("flows-force-stop"), Event::Force)
                 } else {
-                    ("Cancel", Event::Cancel)
+                    (tr!("flows-cancel"), Event::Cancel)
                 };
                 secondary_button(label, palette).on_press(event).into()
             }),
             Step::Finished => Some(
-                secondary_button("Back to library", palette)
+                secondary_button(tr!("flows-back-to-library"), palette)
                     .on_press(Event::BackToLibrary)
                     .into(),
             ),
@@ -875,7 +916,7 @@ fn load_listing(paths: &Paths) -> Result<Listing, String> {
 /// the owned list is loaded.
 fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, String> {
     if paths.portable_root().is_some() {
-        return Err("Steam games can't be imported into a portable folder.".to_owned());
+        return Err(tr!("flow-steam-portable-refusal"));
     }
     let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
     let entries =
@@ -888,15 +929,17 @@ fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, String
         }
         let (installed, note) = match &entry.state {
             EntryState::Installed => (true, None),
-            EntryState::Updating => (true, Some("Updating in Steam")),
-            EntryState::Installing => (true, Some("Installing in Steam")),
+            EntryState::Updating => (true, Some(Note::Updating)),
+            EntryState::Installing => (true, Some(Note::Installing)),
             EntryState::NotInstalled => (false, None),
-            EntryState::InstallQueued => (false, Some("Install queued")),
-            EntryState::Uninstalling => (false, Some("Uninstalling")),
+            EntryState::InstallQueued => (false, Some(Note::InstallQueued)),
+            EntryState::Uninstalling => (false, Some(Note::Uninstalling)),
             EntryState::Unreadable(reason) => {
-                listing
-                    .issues
-                    .push(format!("Steam app {}: {reason}", entry.app_id));
+                listing.issues.push(tr!(
+                    "flow-steam-unreadable",
+                    id = entry.app_id.as_str(),
+                    reason = reason.as_str()
+                ));
                 continue;
             }
         };
@@ -969,7 +1012,7 @@ fn plan_review(
         Err(error) => Review {
             failures: vec![Failure {
                 app_id: String::new(),
-                name: "Steam import".to_owned(),
+                name: tr!("flow-steam-import-name"),
                 reason: error.to_string(),
             }],
             ..Review::default()
@@ -987,7 +1030,7 @@ fn run_import(
     let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
     steam_import::apply_batch(paths, &global, owned.games(), review, token, |applying| {
         if let Applying::Starting(plan) = applying {
-            progress(format!("Importing {}...", plan.title()));
+            progress(tr!("flow-import-importing-one", title = plan.title()));
         }
         Ok(())
     })

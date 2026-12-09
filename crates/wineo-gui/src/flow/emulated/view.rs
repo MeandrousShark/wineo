@@ -368,7 +368,7 @@ impl Page {
             Step::Review => {
                 if let Some(review) = &self.review {
                     let mut summary = column![crate::ui::section_heading(
-                        tr!("flow-emulated-games"),
+                        tr!("flow-import-games"),
                         palette
                     )]
                     .spacing(8);
@@ -389,11 +389,11 @@ impl Page {
                     }
                     if !review.ready.is_empty() {
                         let source = self.chosen.as_ref().map(Chosen::source).unwrap_or_default();
-                        summary = summary.push(text(tr!("flow-emulated-source", source = source)));
+                        summary = summary.push(text(tr!("flow-import-source", source = source)));
                         let tags = super::tags(&review.ready);
                         if !tags.is_empty() {
                             summary = summary.push(text(tr!(
-                                "flow-emulated-tags",
+                                "flow-import-tags",
                                 tags = tags.join(&tr!("pages-separator"))
                             )));
                         }
@@ -408,7 +408,7 @@ impl Page {
                                 tr!("flow-emulated-fullscreen-off")
                             }));
                         }
-                        summary = summary.push(text(tr!("flow-emulated-desktop-off")));
+                        summary = summary.push(text(tr!("flow-import-desktop-off")));
                         summary = summary.push(text(if self.fetch_art {
                             tr!("flow-emulated-art-top-match")
                         } else {
@@ -417,23 +417,23 @@ impl Page {
                     }
                     for already in &review.already {
                         summary = summary.push(text(tr!(
-                            "flow-emulated-already-imported",
+                            "flow-import-already-imported",
                             name = already.name.as_str()
                         )));
                     }
                     for failure in &review.failures {
                         summary = summary.push(
                             text(tr!(
-                                "flow-emulated-failed",
-                                title = failure.title.as_str(),
+                                "flow-import-failed",
+                                what = failure.title.as_str(),
                                 reason = failure.reason.as_str()
                             ))
                             .color(palette.warning),
                         );
                     }
                     if review.ready.is_empty() {
-                        summary = summary
-                            .push(text(tr!("flow-emulated-none-ready")).color(palette.muted));
+                        summary =
+                            summary.push(text(tr!("flow-import-none-ready")).color(palette.muted));
                     }
                     body = body.push(container(summary).padding(16).width(Fill).style(move |_| {
                         container::Style::default()
@@ -446,7 +446,7 @@ impl Page {
             Step::Finished => {
                 if let Some(report) = &self.report {
                     if report.canceled {
-                        body = body.push(text(tr!("flow-emulated-canceled")));
+                        body = body.push(text(tr!("flow-import-canceled")));
                     }
                     for line in work::report_lines(report) {
                         body = body.push(text(line));
@@ -454,8 +454,8 @@ impl Page {
                     for failure in &report.failures {
                         body = body.push(
                             text(tr!(
-                                "flow-emulated-failed",
-                                title = failure.title.as_str(),
+                                "flow-import-failed",
+                                what = failure.title.as_str(),
                                 reason = failure.reason.as_str()
                             ))
                             .size(12)

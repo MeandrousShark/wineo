@@ -323,7 +323,7 @@ pub(super) fn run_import(
                         title = plan.title.as_str()
                     )
                 } else {
-                    tr!("flow-emulated-importing-one", title = plan.title.as_str())
+                    tr!("flow-import-importing-one", title = plan.title.as_str())
                 });
             }
             Applying::Imported(plan, applied) => {
@@ -353,13 +353,13 @@ pub(super) fn run_import(
 /// The finish page's lines, counted like `wineo import roms --all`.
 pub(super) fn report_lines(report: &BatchReport) -> Vec<String> {
     let mut lines = vec![tr!(
-        "flow-emulated-report-imported",
+        "flow-import-report-imported",
         done = report.done.len(),
         total = report.total
     )];
     if !report.already.is_empty() {
         lines.push(tr!(
-            "flow-emulated-report-already",
+            "flow-import-report-already",
             count = report.already.len(),
             names = report.already.join(&tr!("pages-separator"))
         ));
@@ -371,7 +371,7 @@ pub(super) fn report_lines(report: &BatchReport) -> Vec<String> {
             .map(|failure| failure.name.as_deref().unwrap_or(&failure.title))
             .collect();
         lines.push(tr!(
-            "flow-emulated-report-failed",
+            "flow-import-report-failed",
             count = report.failures.len(),
             names = names.join(&tr!("pages-separator"))
         ));
