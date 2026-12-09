@@ -47,6 +47,9 @@ isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
 - Core's errors and warnings, and `wineo validate`'s messages. In the app
   they appear inside a translated sentence: in English (Pirate), "Arr,
   couldn't load yer library: " and then the error in English. A later plan gives core errors the app can phrase.
+- Values core puts together itself, like the rows of a GOG update or
+  migration review and Galaxy's progress lines; the labels beside them are
+  translated.
 - Logs, stderr lines, and `--json` output.
 - Anything wineo saves: environment names it makes up (like "GOG game
   1207658924"), a copied theme's name ("<Name> copy"), config values,
