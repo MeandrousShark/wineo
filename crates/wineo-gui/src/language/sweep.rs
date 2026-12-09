@@ -40,7 +40,7 @@ pub(crate) fn unbracketed(texts: &[String], data: &[&str]) -> Vec<String> {
     texts
         .iter()
         .filter(|text| !KEPT.contains(&text.trim()) && !is_color(text))
-        .filter(|text| has_words(&outside(text), &data))
+        .filter(|text| has_words(&outside(&without(text, &data))))
         .cloned()
         .collect()
 }
@@ -113,9 +113,9 @@ fn outside(text: &str) -> String {
     kept
 }
 
-/// Whether `text`, with `data` taken out, still has two letters in a row,
-/// the shape of a word.
-fn has_words(text: &str, data: &[&str]) -> bool {
+/// `text` with each of `data` taken out wherever it appears, first, so
+/// data holding brackets of its own, like core's `[env]`, goes whole.
+fn without(text: &str, data: &[&str]) -> String {
     let mut rest = text.to_owned();
     // Longest first, so a name inside another doesn't split it.
     let mut data: Vec<&str> = data
@@ -127,8 +127,13 @@ fn has_words(text: &str, data: &[&str]) -> bool {
     for item in data {
         rest = rest.replace(item, " ");
     }
+    rest
+}
+
+/// Whether `text` has two letters in a row, the shape of a word.
+fn has_words(text: &str) -> bool {
     let mut run = 0;
-    for c in rest.chars() {
+    for c in text.chars() {
         if c.is_alphabetic() {
             run += 1;
             if run >= 2 {
@@ -161,6 +166,7 @@ mod tests {
                     "Half-Life 2",
                     "~/Games/half-life",
                     "[Þļåý Half-Life 2~~]",
+                    "Can't be set in [env]",
                     "3 / 10",
                     "x",
                     "wineo",
@@ -168,7 +174,7 @@ mod tests {
                     "#6d8cff",
                     "",
                 ],
-                &["Half-Life 2", "~/Games/half-life"],
+                &["Half-Life 2", "~/Games/half-life", "Can't be set in [env]"],
             ),
             Vec::<String>::new()
         );

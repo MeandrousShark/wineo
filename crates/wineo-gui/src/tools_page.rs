@@ -937,6 +937,132 @@ mod tests {
 mod language_tests {
     use super::*;
 
+    /// Under the pseudo-locale both tools show only catalog text, besides
+    /// names, what was typed, and output: filled in, refused, running, and
+    /// each way a run ends.
+    #[test]
+    fn the_tools_are_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let root = tempfile::tempdir().unwrap();
+            let paths = Paths::from_lookup(|key| {
+                (key == "HOME").then(|| root.path().as_os_str().to_owned())
+            })
+            .unwrap();
+            let size = iced::Size::new(1000.0, 1600.0);
+            let data = [
+                "notes",
+                "C:/setup.exe",
+                "/quiet",
+                "FAKE_VAR",
+                "/tmp/other",
+                "corefonts",
+                "vcrun2019",
+                "-q",
+                "output line",
+                "test failure",
+                "no winetricks",
+                // Core's refusal, which stays English like its errors.
+                "WINEPREFIX is managed by wineo and can't be set in [env]",
+            ];
+            let mut sweep = Sweep::default();
+            for kind in [Kind::Exec, Kind::Winetricks] {
+                let (mut page, _) = Page::new(&paths, "notes".into(), kind);
+                let label = format!("{kind:?}");
+                sweep.look(&label, page.view(Palette::DARK, false), size, &data);
+                let _ = page.submit(&paths);
+                sweep.look(
+                    &format!("{label}, refused"),
+                    page.view(Palette::DARK, false),
+                    size,
+                    &data,
+                );
+                for event in [
+                    Event::Program("C:/setup.exe".into()),
+                    Event::Argument("/quiet".into()),
+                    Event::AddArgument,
+                    Event::VariableKey("FAKE_VAR".into()),
+                    Event::VariableValue("/tmp/other".into()),
+                    Event::AddVariable,
+                    Event::Verb("corefonts".into()),
+                    Event::AddVerb,
+                    Event::Extra("-q".into()),
+                    Event::AddExtra,
+                    Event::Loaded(
+                        page.generation,
+                        Ok(vec![
+                            ("corefonts".into(), true),
+                            ("vcrun2019".into(), false),
+                        ]),
+                    ),
+                ] {
+                    let _ = page.update(&paths, event);
+                }
+                sweep.look(
+                    &format!("{label}, filled in"),
+                    page.view(Palette::DARK, false),
+                    size,
+                    &data,
+                );
+                let _ = page.update(&paths, Event::VariableKey("WINEPREFIX".into()));
+                let _ = page.update(&paths, Event::AddVariable);
+                sweep.look(
+                    &format!("{label}, a refused variable"),
+                    page.view(Palette::DARK, false),
+                    size,
+                    &data,
+                );
+                for result in [
+                    Ok(Some(0)),
+                    Ok(Some(3)),
+                    Ok(None),
+                    Err(Failure {
+                        canceled: true,
+                        message: String::new(),
+                    }),
+                    Err(Failure {
+                        canceled: false,
+                        message: "test failure".into(),
+                    }),
+                ] {
+                    page.generation += 1;
+                    let generation = page.generation;
+                    page.token = Some(Token::new());
+                    let _ = page.update(&paths, Event::LogStarted(generation));
+                    let _ = page.update(
+                        &paths,
+                        Event::Progress(
+                            generation,
+                            launch_status(&LaunchEvent::AskingEpic).unwrap(),
+                        ),
+                    );
+                    let _ = page.update(&paths, Event::Output(generation, "output line".into()));
+                    sweep.look(
+                        &format!("{label}, running"),
+                        page.view(Palette::DARK, true),
+                        size,
+                        &data,
+                    );
+                    let place = format!("{label}, ended {result:?}");
+                    let _ = page.update(&paths, Event::Finished(generation, result));
+                    sweep.look(&place, page.view(Palette::DARK, false), size, &data);
+                }
+                let generation = page.generation;
+                let _ = page.update(
+                    &paths,
+                    Event::Loaded(generation, Err("no winetricks".into())),
+                );
+                sweep.look(
+                    &format!("{label}, verbs unreadable"),
+                    page.view(Palette::DARK, false),
+                    size,
+                    &data,
+                );
+            }
+            sweep.done();
+        });
+    }
+
     #[test]
     fn launch_steps_read_in_the_language_and_quiet_ones_stay_quiet() {
         assert_eq!(
