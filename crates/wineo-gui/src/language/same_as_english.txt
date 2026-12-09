@@ -212,3 +212,23 @@ flows-add-epic
 flows-add-emulated
 flows-name
 flows-environment-name
+
+# flow-new.ftl
+new-title
+new-kind-windows
+new-kind-native
+new-template
+new-runner-override
+new-arch-override
+new-prefix-override
+new-summary
+new-notes
+new-group-application
+new-group-source
+new-group-runtime
+new-field-environment
+new-field-type
+new-field-program
+new-field-runner
+new-field-architecture
+new-field-prefix

@@ -598,6 +598,32 @@ mod tests {
     }
 
     #[test]
+    fn the_add_choices_read_in_pirate_english() {
+        use crate::layout_probe::texts;
+        let root = tempfile::tempdir().unwrap();
+        let paths =
+            Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(root.path()))).unwrap();
+        let page = Page::choose(paths);
+        let shown = wineo_l10n::with_language("en-x-pirate", || {
+            texts(
+                page.view(Palette::DARK, 680.0, false),
+                iced::Size::new(680.0, 560.0),
+            )
+        });
+        for expected in [
+            "Back out",
+            "Add to yer library",
+            "1 - New environment",
+            "Steam games ye've installed an' own",
+        ] {
+            assert!(
+                shown.iter().any(|text| text == expected),
+                "{expected}: {shown:?}"
+            );
+        }
+    }
+
+    #[test]
     fn all_six_add_choices_fit_the_add_dialog_without_scrolling() {
         use crate::layout_probe::probe;
         let root = tempfile::tempdir().unwrap();

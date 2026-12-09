@@ -2712,7 +2712,7 @@ fn ctrl_enter_while_checking_does_nothing_and_never_fires_later() {
 
 #[test]
 fn reasons_for_untouched_fields_are_quiet_until_they_are_touched() {
-    let quiet = |reason| Some(Problem::Untouched(reason));
+    let quiet = |reason: &str| Some(Problem::Untouched(reason.to_owned()));
     let loud = |reason: &str| Some(Problem::Error(reason.to_owned()));
     let mut page = choosing();
     let _ = page.update(Event::Start(Kind::Windows, Source::Installer));
@@ -2751,7 +2751,10 @@ fn reasons_for_untouched_fields_are_quiet_until_they_are_touched() {
     // The strip says it quietly, as the Summary does.
     let palette = Palette::DARK;
     let shown = |problem| hold_text(Hold::Problem(problem), palette).1;
-    assert_eq!(shown(Problem::Untouched("Enter a name")), palette.muted);
+    assert_eq!(
+        shown(Problem::Untouched("Enter a name".to_owned())),
+        palette.muted
+    );
     assert_eq!(
         shown(Problem::Error("Enter a name".to_owned())),
         palette.danger
@@ -2801,7 +2804,7 @@ fn the_notes_that_change_create_show_beside_it_once_it_is_ready() {
         );
         // The Summary says them in full, in the scrolling body.
         for note in consequences(&review) {
-            let bounds = labeled(&texts, note);
+            let bounds = labeled(&texts, &note);
             assert_eq!(bounds.len(), 1, "{note}");
             assert!(
                 crate::layout_probe::within(bounds[0], content),
@@ -4645,4 +4648,140 @@ fn no_template_is_an_empty_template_even_beside_one_named_none() {
     assert_eq!(named, TemplateChoice::Named("None".into()));
     assert_eq!(named.to_string(), TemplateChoice::None.to_string());
     assert_eq!(named.template(), "None");
+}
+
+#[test]
+fn the_flow_reads_in_pirate_english_from_the_choice_page_to_finished() {
+    let size = iced::Size::new(900.0, 720.0);
+    let shown = |page: &Page| -> Vec<String> {
+        texts(page, size)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect()
+    };
+    wineo_l10n::with_language("en-x-pirate", || {
+        let mut page = choosing();
+        let choice = shown(&page);
+        for expected in [
+            "Back out",
+            "1 - Fire up an installer",
+            "Rig a prefix, then run its setup.",
+            "2 - Already aboard",
+            "3 - Empty hold",
+            "Native Linux",
+        ] {
+            assert!(
+                choice.iter().any(|text| text == expected),
+                "{expected}: {choice:?}"
+            );
+        }
+
+        let _ = page.update(Event::Start(Kind::Windows, Source::Installer));
+        let details = shown(&page);
+        for expected in [
+            "New environment - a Windows installer",
+            "Give it a name",
+            "Build it",
+            "Environment: (nothin' yet)",
+        ] {
+            assert!(
+                details.iter().any(|text| text == expected),
+                "{expected}: {details:?}"
+            );
+        }
+        assert_eq!(
+            page.validate(),
+            Err("The name be needin' letters or digits.".to_owned())
+        );
+
+        let _ = page.update(Event::Name("Hades".to_owned()));
+        assert_eq!(
+            page.validate(),
+            Err("Pick an executable or installer".to_owned())
+        );
+        land(&mut page, ready_review());
+        let summary = shown(&page);
+        for expected in [
+            "Startin' point",
+            "Fire up an installer",
+            "Environment be hades",
+        ] {
+            assert!(
+                summary.iter().any(|text| text == expected),
+                "{expected}: {summary:?}"
+            );
+        }
+
+        let finished = Page::finished_for_tests(page.paths.clone(), "hades");
+        let finished = shown(&finished);
+        for expected in [
+            "hades be in yer library.",
+            "Head to Settings",
+            "Back to yer library",
+        ] {
+            assert!(
+                finished.iter().any(|text| text == expected),
+                "{expected}: {finished:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn creation_progress_counts_its_changes_in_pirate_english() {
+    use create::Hooks as _;
+    let root = tempfile::tempdir().unwrap();
+    let paths =
+        Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(root.path()))).unwrap();
+    let change = |target: &str| wineo_core::desktop::Change::Updated {
+        target: target.to_owned(),
+    };
+    let mut report = Report::new();
+    let mut lines = Vec::new();
+    let mut progress = |line: String| lines.push(line);
+    let mut log_output = |_: String| {};
+    let log = root.path().join("install.log");
+    let mut hooks = Hooks {
+        paths: &paths,
+        report: &mut report,
+        progress: &mut progress,
+        log_output: &mut log_output,
+        log: &log,
+        log_offset: 0,
+    };
+    wineo_l10n::with_language("en-x-pirate", || {
+        hooks.event(CreateEvent::Desktop(vec![change("a")]));
+        hooks.event(CreateEvent::Desktop(vec![change("a"), change("b")]));
+        hooks.event(CreateEvent::Saved);
+    });
+    hooks.event(CreateEvent::Desktop(vec![change("a")]));
+    assert_eq!(
+        lines,
+        [
+            "Made 1 desktop change",
+            "Made 2 desktop changes",
+            "Environment logged in the books",
+            "Applied 1 desktop change",
+        ]
+    );
+}
+
+#[test]
+fn a_template_says_what_it_sets_in_pirate_english() {
+    let draft = Draft::default();
+    let template = Template {
+        gamemode: Some(true),
+        wayland: Some(false),
+        tags: vec!["game".to_owned()],
+        ..Template::default()
+    };
+    let effects = wineo_l10n::with_language("en-x-pirate", || template_effects(&template, &draft));
+    assert_eq!(
+        effects,
+        ["GameMode: aye", "Wayland: nay", "Tags nailed on: game"]
+    );
+    assert_eq!(
+        template_effects(&template, &draft),
+        ["GameMode: on", "Wayland: off", "Tags: game"]
+    );
 }
