@@ -5,6 +5,8 @@ use tokio::task::JoinError;
 
 /// Runs `work` on the blocking pool. `join_error` turns a panicked or
 /// aborted worker into the caller's error type.
+/// Unlike `blocking`, it doesn't carry a test's language, so direct
+/// callers run in English under test.
 pub(crate) async fn join<T, E>(
     work: impl FnOnce() -> Result<T, E> + Send + 'static,
     join_error: impl FnOnce(JoinError) -> E,
@@ -20,6 +22,7 @@ where
 
 /// `join` for the usual `Result<T, String>` work, with the join error's text
 /// as the message.
+/// Like `join`, it doesn't carry a test's language.
 pub(crate) async fn join_string<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {

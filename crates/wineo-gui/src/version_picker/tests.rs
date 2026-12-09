@@ -194,7 +194,7 @@ fn the_picker_and_the_version_row_read_in_pirate_english() {
                 .any(|text| text.ends_with("gets its updates from offline installers.")),
             "{shown:?}"
         );
-        assert_eq!(described("1.0".to_owned(), None, true), "1.0 (pinned down)");
+        assert_eq!(described("1.0".to_owned(), None, true), "1.0 (nailed down)");
         assert_eq!(
             described("1.0".to_owned(), Some("beta"), false),
             "1.0 (on branch beta)"

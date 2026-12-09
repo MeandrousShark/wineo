@@ -3,10 +3,10 @@
 ## The tray icon's menu. $title is a game's or program's name.
 
 tray-open = Board wineo
-tray-add = Bring aboard yer library...
+tray-add = Add to library...
 tray-more = More aboard wineo...
 tray-quit = Abandon ship
-tray-play = Sail { $title }
+tray-play = Set sail { $title }
 tray-stop = Halt { $title }
 tray-play-blocked = Close this page to set sail.
 tray-stop-blocked = Close this page to halt it.

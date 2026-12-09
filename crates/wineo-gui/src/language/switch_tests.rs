@@ -154,12 +154,7 @@ fn the_tray_menu_changes_with_the_language_with_nothing_playing() {
         );
         assert_eq!(
             pirate.labels(),
-            [
-                "Board wineo",
-                "Bring aboard yer library...",
-                "-",
-                "Abandon ship"
-            ]
+            ["Board wineo", "Add to library...", "-", "Abandon ship"]
         );
         app.sync_tray_menu();
     });

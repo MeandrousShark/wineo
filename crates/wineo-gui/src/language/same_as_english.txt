@@ -14,6 +14,7 @@ sidebar-checkup
 sidebar-downloads
 sidebar-snapshots
 toolbar-add
+tray-add
 toolbar-filters
 toolbar-filters-count
 toolbar-filters-preset
@@ -363,4 +364,3 @@ flow-heroic-gamemode
 flow-heroic-mangohud
 flow-heroic-wine-wayland
 flow-heroic-gamescope
-flow-emulated-fullscreen

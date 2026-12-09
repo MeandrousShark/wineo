@@ -2321,7 +2321,7 @@ pub(super) mod tests {
             );
             assert_eq!(
                 finish_hint(&world.paths, ""),
-                "Install it again here to finish the job."
+                "Use Bring aboard here again to finish the job."
             );
         });
     }
