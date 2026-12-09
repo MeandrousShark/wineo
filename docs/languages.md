@@ -15,8 +15,8 @@ system removes it.
 
 wineo picks the language in this order:
 
-1. `WINEO_LANGUAGE`, if it names a language wineo has. While it's set, the
-   Language row is locked and says so.
+1. `WINEO_LANGUAGE`, if it names a language wineo has. Then the Language
+   row is locked and says so; a value that matches nothing is ignored.
 2. The saved setting.
 3. The system: `LC_ALL`, `LC_MESSAGES`, then `LANG`, with a `LANGUAGE`
    list ahead of them, the way gettext reads them. A `C` or `POSIX` locale
@@ -51,9 +51,10 @@ isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
   migration review and Galaxy's progress lines; the labels beside them are
   translated.
 - Logs, stderr lines, and `--json` output.
-- Anything wineo saves: environment names it makes up (like "GOG game
-  1207658924"), a copied theme's name ("<Name> copy"), config values,
-  desktop entries, and art records.
+- Anything wineo saves: the title it gives a game it knows nothing about
+  (like "GOG game 1207658924", and the environment name made from it), a
+  copied theme's name ("<Name> copy"), config values, desktop entries, and
+  art records.
 - Names: store, tool, and product names (GOG, Epic, Legendary, DXVK,
   GameMode), emulator names, the built-in themes' names, controller button
   labels, game titles, tags, paths, versions, and anything you typed.
@@ -80,13 +81,15 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    `crates/wineo-l10n/src/languages.rs`. A real language uses its plain
    tag (`de`, `pt-BR`); a made-up one uses a private-use tag (`en-x-...`),
    which only ever matches exactly.
-2. Copy each front end's `locales/en-US/` folder to `locales/<tag>/` and
-   translate the messages. The desktop app's catalogs are in
+2. Copy each `locales/en-US/` folder to `locales/<tag>/` and translate the
+   messages: the shared words (sizes, times, yes and no) in
+   `crates/wineo-l10n/locales/`, and the desktop app's catalogs in
    `crates/wineo-gui/locales/`. Keep every message id and every
    `{ $argument }` name; reorder arguments freely, and write plurals and
    other forms with Fluent's selectors rather than splitting sentences.
-3. Register the files in the front end's catalog list (`CATALOGS` in
-   `crates/wineo-gui/src/language.rs`).
+3. Register the files: the shared one in `SHARED` in
+   `crates/wineo-l10n/src/lib.rs`, the app's in `CATALOGS` in
+   `crates/wineo-gui/src/language.rs`.
 4. Run `cargo test`. The guard tests check that:
    - every catalog parses, has every `en-US` message with the same argument
      names and no others, and every `en-US` message is used by the code;
