@@ -2032,3 +2032,114 @@ fn a_row_without_art_names_its_source_in_the_language() {
         assert_eq!(Showing(Some("alt".into())).to_string(), "Target: alt");
     });
 }
+
+/// Under the pseudo-locale the Art page shows only catalog text, besides
+/// names, sizes, file names, and core's English: loaded, filled in with an
+/// error, choosing a game, and the picker with images and an error.
+#[test]
+fn the_art_page_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(1200.0, 1600.0);
+        let data = [
+            "game",
+            "alt",
+            "art.png",
+            "Picked",
+            "2004",
+            "offline",
+            "asset 8 is not a PNG or JPEG image",
+            "the file isn't an image",
+        ];
+        let (_root, paths, mut page) = fixture();
+        sweep.look(
+            "loading",
+            page.view_with_key_availability(Palette::DARK, true),
+            size,
+            &data,
+        );
+        snapshot(&mut page, &paths);
+        for key in [true, false] {
+            sweep.look(
+                &format!("loaded, key {key}"),
+                page.view_with_key_availability(Palette::DARK, key),
+                size,
+                &data,
+            );
+        }
+        page.game_id = Some(123);
+        let _ = page.lookup_game(&paths, true);
+        sweep.look(
+            "looking up the game",
+            page.view_with_key_availability(Palette::DARK, true),
+            size,
+            &data,
+        );
+        let sequence = page.lookup_sequence;
+        let _ = page.update_with_key_availability(
+            &paths,
+            Event::GameLoaded(sequence, 123, Err("offline".into())),
+            decodes(),
+            true,
+        );
+        sweep.look(
+            "a failed lookup",
+            page.view_with_key_availability(Palette::DARK, true),
+            size,
+            &data,
+        );
+        page.game = Some(Game {
+            id: 123,
+            name: "Picked".into(),
+            year: Some(2004),
+        });
+        sweep.look(
+            "a picked game",
+            page.view_with_key_availability(Palette::DARK, true),
+            size,
+            &data,
+        );
+
+        let (_root, page) = rich_page("the file isn't an image");
+        sweep.look(
+            "every kind set",
+            page.view_with_key_availability(Palette::DARK, true),
+            size,
+            &data,
+        );
+
+        let (_root, paths, mut page) = fixture();
+        let visit = load_picker(&mut page, &paths);
+        sweep.look(
+            "the picker",
+            page.view_with_key_availability(Palette::DARK, true),
+            size,
+            &data,
+        );
+        let _ = page.update(
+            &paths,
+            Event::Picker(visit, art_picker::Event::UseSelected(7)),
+            decodes(),
+        );
+        sweep.look(
+            "the picker using an image",
+            page.view_with_key_availability(Palette::DARK, true),
+            size,
+            &data,
+        );
+        let outcome = WriteOutcome::failed("asset 8 is not a PNG or JPEG image".into());
+        let _ = page.update(
+            &paths,
+            Event::Used(page.write_sequence, visit, (None, Kind::Grid), outcome),
+            decodes(),
+        );
+        sweep.look(
+            "the picker after a refused image",
+            page.view_with_key_availability(Palette::DARK, true),
+            size,
+            &data,
+        );
+        sweep.done();
+    });
+}
