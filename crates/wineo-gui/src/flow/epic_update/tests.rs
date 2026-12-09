@@ -261,3 +261,69 @@ fn up_to_date_tells_the_library_to_check_the_card_again() {
     let mut page = page_with(&epic, Planning::UpToDate);
     assert_eq!(page.take_updated().as_deref(), Some("offline-game"));
 }
+
+/// Under the pseudo-locale every stage of an Epic update shows only
+/// catalog text, besides titles, names, paths, and versions.
+#[test]
+fn every_stage_of_an_epic_update_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let epic = installed();
+        let plan = ready(&epic);
+        let data = [
+            "Offline Game",
+            "offline-game",
+            "~/Games/Offline Game",
+            "1.0",
+            "0.24",
+            "0.21.1",
+        ];
+        let mut sweep = Sweep::default();
+        let look = |sweep: &mut Sweep, place: &str, page: &Page| {
+            sweep.look(
+                place,
+                page.view(Palette::DARK),
+                iced::Size::new(900.0, 2000.0),
+                &data,
+            );
+        };
+        let (planning, _) = Page::new(epic.paths.clone(), "offline-game".to_owned());
+        look(&mut sweep, "planning", &planning);
+        look(
+            &mut sweep,
+            "up to date",
+            &page_with(&epic, Planning::UpToDate),
+        );
+        let mut asking = page_with(
+            &epic,
+            Planning::Offer(Missing {
+                older_on_path: None,
+            }),
+        );
+        look(&mut sweep, "the Legendary offer", &asking);
+        let _ = asking.update(Event::Offer(OfferEvent::Decline));
+        look(&mut sweep, "declining Legendary", &asking);
+        let mut page = page_with(&epic, Planning::Ready(Box::new(plan.clone())));
+        look(&mut sweep, "the review", &page);
+        let _ = page.update(Event::Update);
+        look(&mut sweep, "updating", &page);
+        let generation = page.generation;
+        let _ = page.update(Event::Stalled(generation, 5));
+        look(&mut sweep, "stalled", &page);
+        let _ = page.update(Event::Cancel);
+        look(&mut sweep, "canceling", &page);
+        let _ = page.update(Event::Finished(
+            generation,
+            Err(interrupted("offline-game", Work::Update)),
+        ));
+        look(&mut sweep, "interrupted", &page);
+        let done = update_with(&epic.paths, &plan, install::STALL, &Token::new(), |_| {}).unwrap();
+        let mut finished = page_with(&epic, Planning::Ready(Box::new(plan)));
+        let _ = finished.update(Event::Update);
+        let generation = finished.generation;
+        let _ = finished.update(Event::Finished(generation, Ok(done)));
+        look(&mut sweep, "updated", &finished);
+        sweep.done();
+        assert!(epic.sweep().is_empty());
+    });
+}
