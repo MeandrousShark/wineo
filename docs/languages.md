@@ -55,8 +55,8 @@ isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
   1207658924"), a copied theme's name ("<Name> copy"), config values,
   desktop entries, and art records.
 - Names: store, tool, and product names (GOG, Epic, Legendary, DXVK,
-  GameMode), emulator names, game titles, tags, paths, and anything you
-  typed.
+  GameMode), emulator names, the built-in themes' names, controller button
+  labels, game titles, tags, paths, versions, and anything you typed.
 - A message the app showed once, like a notice, keeps the language it was
   made in until it's replaced. Everything on screen that the app draws
   again (labels, buttons, menus, pages, the tray) switches right away.
@@ -87,10 +87,22 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    other forms with Fluent's selectors rather than splitting sentences.
 3. Register the files in the front end's catalog list (`CATALOGS` in
    `crates/wineo-gui/src/language.rs`).
-4. Run `cargo test`. The guard tests check that every catalog parses, that
-   it has every `en-US` message with the same argument names and no others,
-   that every message the code uses exists, and that the app renders with
-   no text outside the catalogs (under `en-x-pseudo`).
+4. Run `cargo test`. The guard tests check that:
+   - every catalog parses, has every `en-US` message with the same argument
+     names and no others, and every `en-US` message is used by the code;
+   - every page, flow, dialog, and menu renders under `en-x-pseudo` with no
+     text that skipped the catalogs (`cargo test -p wineo-gui
+     all_from_catalogs`);
+   - no code decides anything by comparing display text. Comparisons the
+     scan allows (core's English, file names, ids, config keys) are listed
+     with a reason in `crates/wineo-gui/src/language/compared_text.txt`.
+
+   English (Pirate) has one more check: a message that reads the same as
+   English must be a bare name listed in
+   `crates/wineo-gui/src/language/same_as_english.txt`, a change that only
+   adds ", arr" or "matey" counts as the same, and the list stays under a
+   quarter of the messages. Messages made only of `{ $arguments }` and
+   punctuation don't count.
 
 A language in a script Noto Sans doesn't cover needs a font first, and
 right-to-left languages aren't supported yet.
