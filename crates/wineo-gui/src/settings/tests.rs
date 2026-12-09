@@ -822,8 +822,8 @@ fn the_auto_import_row_explains_itself_and_fits_a_small_window() {
     steam_install(&root);
     let app = open_global_app(&paths);
     let _ = crate::layout_probe::layout(&mut app.view(), iced::Size::new(760.0, 520.0));
-    assert!(view::AUTO_IMPORT_NOTE.contains("offering now"));
-    assert!(view::AUTO_IMPORT_NOTE.contains("aren't touched"));
+    assert!(view::auto_import_note().contains("offering now"));
+    assert!(view::auto_import_note().contains("aren't touched"));
 }
 
 #[test]
@@ -1511,7 +1511,7 @@ fn a_kind_mismatch_at_save_gets_the_gui_wording() {
     };
     assert_eq!(
         load::save(&paths, "game", &edits),
-        Err(load::KIND_MISMATCH.to_owned())
+        Err(load::kind_mismatch())
     );
 }
 
@@ -2054,7 +2054,7 @@ fn stale_builds_on_proton_can_only_be_removed() {
     let shown = editor(&page);
     assert_eq!(
         shown.build_refusal.as_deref(),
-        Some(form::REMOVE_VKD3D_FIRST)
+        Some(form::remove_vkd3d_first().as_str())
     );
     assert_eq!(shown.form.draft.dxvk.as_deref(), Some("latest"));
     let _ = page.update(&paths, Event::BuildRemoved(Component::Vkd3d));
@@ -2172,7 +2172,10 @@ fn vkd3d_without_dxvk_blocks_saving_only_when_core_checks_it() {
         proton: Some(false),
     };
     let _ = page.update(&paths, Event::RunnerPicked(wine));
-    assert_eq!(page.problem().as_deref(), Some(form::VKD3D_NEEDS_DXVK));
+    assert_eq!(
+        page.problem().as_deref(),
+        Some(form::vkd3d_needs_dxvk().as_str())
+    );
     assert!(!page.can_save());
 }
 
@@ -2193,7 +2196,7 @@ fn dropping_dxvk_under_vkd3d_is_refused_with_the_reason() {
     let editor = editor(&page);
     assert_eq!(
         editor.build_refusal.as_deref(),
-        Some(form::VKD3D_NEEDS_DXVK)
+        Some(form::vkd3d_needs_dxvk().as_str())
     );
     assert_eq!(editor.form.draft.dxvk.as_deref(), Some("latest"));
     assert!(page.can_save());

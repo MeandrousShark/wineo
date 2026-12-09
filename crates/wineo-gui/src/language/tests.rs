@@ -73,3 +73,86 @@ fn a_switch_in_a_test_only_records_it() {
     assert_eq!(key(), "en-US");
     assert_eq!(tr!("tray-quit"), "Quit");
 }
+
+/// Reads `id = value` pairs from one catalog file, with a message's later
+/// lines folded in, so a plural compares as a whole.
+fn messages(path: &Path) -> std::collections::BTreeMap<String, String> {
+    let mut found: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let mut current: Option<String> = None;
+    for line in std::fs::read_to_string(path).unwrap().lines() {
+        let id = line.split_once(" =").filter(|(id, _)| {
+            id.starts_with(|c: char| c.is_ascii_lowercase())
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        });
+        if let Some((id, rest)) = id {
+            found.insert(id.to_owned(), vec![rest.trim().to_owned()]);
+            current = Some(id.to_owned());
+        } else if line.starts_with('#') {
+            current = None;
+        } else if let Some(id) = &current {
+            found.get_mut(id).unwrap().push(line.to_owned());
+        }
+    }
+    found
+        .into_iter()
+        .map(|(id, lines)| (id, lines.join("\n").trim().to_owned()))
+        .collect()
+}
+
+/// Every message the pirate catalog leaves word for word as en-US, which is
+/// how a string nobody translated would look.
+fn same_as_english() -> (Vec<String>, usize) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
+    let mut same = Vec::new();
+    let mut total = 0;
+    for file in std::fs::read_dir(root.join("en-US")).unwrap() {
+        let name = file.unwrap().file_name();
+        let english = messages(&root.join("en-US").join(&name));
+        let pirate = messages(&root.join("en-x-pirate").join(&name));
+        total += english.len();
+        same.extend(
+            english
+                .iter()
+                .filter(|(id, text)| pirate.get(*id) == Some(*text))
+                .map(|(id, _)| id.clone()),
+        );
+    }
+    same.sort();
+    (same, total)
+}
+
+fn allowed_same() -> Vec<String> {
+    include_str!("same_as_english.txt")
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The most messages, in tenths of a percent, the list may hold. Flavor the
+/// next message instead of raising this.
+const MOST_SAME_PER_MILLE: usize = 200;
+
+#[test]
+fn pirate_english_reads_differently_unless_the_message_is_a_listed_bare_name() {
+    let (same, total) = same_as_english();
+    let allowed = allowed_same();
+    let unlisted: Vec<_> = same.iter().filter(|id| !allowed.contains(id)).collect();
+    assert!(
+        unlisted.is_empty(),
+        "these pirate messages match en-US word for word; flavor them, or list a bare name in same_as_english.txt: {unlisted:?}"
+    );
+    let stale: Vec<_> = allowed.iter().filter(|id| !same.contains(id)).collect();
+    assert!(
+        stale.is_empty(),
+        "these listed messages now differ (or are gone); take them off the list: {stale:?}"
+    );
+    assert!(
+        allowed.len() * 1000 <= total * MOST_SAME_PER_MILLE,
+        "{} of {total} messages are listed as the same as en-US",
+        allowed.len()
+    );
+}

@@ -4,6 +4,7 @@ use iced::Task;
 use wineo_core::paths::Paths;
 
 use crate::Message;
+use crate::language::tr;
 use crate::settings::{Event, Page, Step, TargetEdit, View, global};
 
 impl Page {
@@ -28,11 +29,10 @@ impl Page {
         Step::task(Task::perform(
             crate::picker::pick(
                 if cwd {
-                    "Select working directory"
+                    tr!("settings-pick-cwd")
                 } else {
-                    "Select executable"
-                }
-                .to_owned(),
+                    tr!("settings-pick-exe")
+                },
                 cwd,
             ),
             move |result| {
@@ -103,7 +103,7 @@ impl Page {
         let previous = editor.form.draft.games_root.clone();
         let generation = self.generation;
         Step::task(Task::perform(
-            crate::picker::pick("Select games folder".to_owned(), true),
+            crate::picker::pick(tr!("settings-pick-games"), true),
             move |result| {
                 Message::Settings(Event::PickedGamesRoot(generation, previous.clone(), result))
             },

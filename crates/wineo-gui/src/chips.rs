@@ -8,7 +8,7 @@ use crate::theme::Palette;
 pub(crate) struct Chips<'a, Message> {
     pub(crate) items: &'a [String],
     pub(crate) input: &'a str,
-    pub(crate) placeholder: &'a str,
+    pub(crate) placeholder: std::borrow::Cow<'a, str>,
     /// Why the typed value can't be added, shown under the field.
     pub(crate) error: Option<String>,
     pub(crate) on_input: Box<dyn Fn(String) -> Message + 'a>,
@@ -42,7 +42,7 @@ impl<'a, Message: Clone + 'a> Chips<'a, Message> {
         }
         let can_add = self.enabled && self.error.is_none() && !self.input.is_empty();
         let add = self.on_add.clone();
-        let input = text_input(self.placeholder, self.input)
+        let input = text_input(&self.placeholder, self.input)
             .on_input_maybe(self.enabled.then_some(self.on_input))
             .on_submit_maybe(can_add.then_some(add))
             .width(180)

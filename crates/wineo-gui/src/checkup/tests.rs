@@ -946,3 +946,124 @@ fn a_view_warning_is_under_library_toml_and_an_entry_warning_under_its_environme
             .all(|(_, codes)| !codes.contains(&Code::LibraryFieldInvalid))
     );
 }
+
+#[test]
+fn every_fix_reads_as_core_says_it_in_english_and_follows_the_language() {
+    use wineo_core::art::Kind as ArtKind;
+    use wineo_core::deprecated::Config;
+    let entry = |target: &str| wineo_core::desktop::Entry {
+        environment: "game".into(),
+        target: target.into(),
+        name: "Game".into(),
+        path: "/tmp/game.desktop".into(),
+    };
+    let environment = || "game".to_owned();
+    let fixes = [
+        Fix::Download {
+            component: Component::Dxvk,
+            version: Some("2.5".into()),
+        },
+        Fix::Download {
+            component: Component::Vkd3d,
+            version: None,
+        },
+        Fix::InstallWinetricks {
+            environment: environment(),
+        },
+        Fix::CleanUpLostRun {
+            environment: environment(),
+        },
+        Fix::CleanUpInstaller {
+            environment: environment(),
+        },
+        Fix::RemoveStateDir {
+            environment: environment(),
+        },
+        Fix::RemoveDesktopEntry(entry("game")),
+        Fix::RemoveDesktopEntry(entry("tool")),
+        Fix::RewriteDesktop {
+            environment: environment(),
+        },
+        Fix::DropArtRecord {
+            environment: environment(),
+            target: Some("tool".into()),
+            kind: ArtKind::Hero,
+        },
+        Fix::DropArtRecord {
+            environment: environment(),
+            target: None,
+            kind: ArtKind::Logo,
+        },
+        Fix::DropArtTarget {
+            environment: environment(),
+            target: "tool".into(),
+        },
+        Fix::RemoveStatsLog {
+            environment: environment(),
+        },
+        Fix::RecoverTrash { id: "id".into() },
+        Fix::DeleteTrashEntry { id: "id".into() },
+        Fix::RecoverSnapshot {
+            environment: environment(),
+        },
+        Fix::ForgetGogFolder {
+            folder: "/tmp/gog".into(),
+        },
+        Fix::ReleaseGogFolder {
+            folder: "/tmp/gog".into(),
+            owner: "game".into(),
+        },
+        Fix::RenameDeprecatedKeys(Config::Global),
+        Fix::RenameDeprecatedKeys(Config::Environment("game".into())),
+        Fix::RenameDeprecatedKeys(Config::Template("base".into())),
+        Fix::RenameDeprecatedKeys(Config::Art("game".into())),
+        Fix::RepairLibrary,
+        Fix::RemoveStrayLibraryEntries,
+    ];
+    for fix in &fixes {
+        assert_eq!(fix_label(fix), fix.label());
+    }
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            fix_label(&Fix::RemoveDesktopEntry(entry("tool"))),
+            "Remove game's desktop entry fer tool"
+        );
+        assert_eq!(
+            fix_label(&Fix::DeleteTrashEntry { id: "id".into() }),
+            "Scuttle unreadable trash entry id"
+        );
+        // The core label the JSON carries doesn't change with the language.
+        assert_eq!(
+            Fix::DeleteTrashEntry { id: "id".into() }.label(),
+            "Delete unreadable trash entry id"
+        );
+    });
+}
+
+#[test]
+fn counts_take_their_singular_and_the_pirate_forms() {
+    let outcome = |skipped| Outcome {
+        canceled: true,
+        skipped,
+        ..Outcome::default()
+    };
+    assert_eq!(outcome(1).lines(1)[0].0, "Fixed 1 problem.");
+    assert_eq!(outcome(1).lines(2)[0].0, "Fixed 2 problems.");
+    assert_eq!(outcome(1).lines(0)[0].0, "Nothing was fixed.");
+    assert_eq!(
+        outcome(1).lines(0).last().unwrap().0,
+        "Canceled. 1 fix skipped."
+    );
+    assert_eq!(
+        outcome(2).lines(0).last().unwrap().0,
+        "Canceled. 2 fixes skipped."
+    );
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(outcome(0).lines(0)[0].0, "Nothin' was fixed.");
+        assert_eq!(outcome(0).lines(0).last().unwrap().0, "Belayed.");
+        assert_eq!(
+            outcome(2).lines(0).last().unwrap().0,
+            "Belayed. 2 fixes skipped."
+        );
+    });
+}

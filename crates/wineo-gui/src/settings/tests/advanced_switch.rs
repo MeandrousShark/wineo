@@ -5,7 +5,7 @@ use super::*;
 use crate::layout_probe::{lay_out, relay_out};
 use crate::sort_control::{self, Field as ViewField};
 use crate::theme::Palette;
-use view::{ADVANCED_NOTE, ADVANCED_SWITCH, PREFIX_ID};
+use view::{PREFIX_ID, advanced_note, advanced_switch_label};
 
 const SIZE: iced::Size = iced::Size::new(900.0, 3000.0);
 
@@ -114,8 +114,8 @@ fn the_switch_starts_off_with_only_itself_on_advanced() {
     assert!(!app.advanced_settings);
     assert!(!page_of(&app).advanced_settings);
     let shown = texts(&app, &paths);
-    assert!(shown.iter().any(|text| text == ADVANCED_SWITCH));
-    assert!(shown.iter().any(|text| text == ADVANCED_NOTE));
+    assert!(shown.iter().any(|text| *text == advanced_switch_label()));
+    assert!(shown.iter().any(|text| *text == advanced_note()));
     for label in SECTIONS {
         assert!(!shown.iter().any(|text| text == label), "{label}");
     }
@@ -139,7 +139,7 @@ fn turning_it_on_shows_the_sections_and_writes_at_once() {
     for label in SECTIONS {
         assert!(shown.iter().any(|text| text == label), "{label}");
     }
-    assert!(!shown.iter().any(|text| text == ADVANCED_NOTE));
+    assert!(!shown.iter().any(|text| *text == advanced_note()));
     finish_write(&mut app);
     assert!(!app.library_writes_pending());
     assert!(remembered(&paths));
@@ -179,15 +179,19 @@ fn an_unsaved_advanced_edit_keeps_it_on_until_save_or_revert() {
     ];
     for edit in edits {
         let _ = send(&mut app, edit.clone());
-        assert_eq!(page_of(&app).advanced_hold(), Some(HOLD_EDITS), "{edit:?}");
+        assert_eq!(
+            page_of(&app).advanced_hold(),
+            Some(hold_edits()),
+            "{edit:?}"
+        );
         assert!(!page_of(&app).advanced_switch_enabled());
-        assert!(shows(&app, &paths, HOLD_EDITS));
+        assert!(shows(&app, &paths, &hold_edits()));
         flip(&mut app, false);
         assert!(app.advanced_settings && page_of(&app).advanced_settings);
         assert!(app.view_writes.advanced_settings.is_none());
         let _ = send(&mut app, Event::Revert);
         assert!(page_of(&app).advanced_switch_enabled(), "{edit:?}");
-        assert!(!shows(&app, &paths, HOLD_EDITS));
+        assert!(!shows(&app, &paths, &hold_edits()));
     }
 
     let _ = send(
@@ -227,7 +231,7 @@ fn a_duplicate_variable_with_no_edit_keeps_it_on() {
     }
     // Both rows collapse to the loaded A=1, so nothing counts as edited.
     assert_eq!(page_of(&app).changes(), 0);
-    assert_eq!(page_of(&app).advanced_hold(), Some(HOLD_EDITS));
+    assert_eq!(page_of(&app).advanced_hold(), Some(hold_edits()));
     assert!(!page_of(&app).advanced_switch_enabled());
     let _ = send(&mut app, Event::EnvRemove(1));
     assert!(page_of(&app).advanced_switch_enabled());
@@ -240,9 +244,9 @@ fn a_typed_new_variable_keeps_it_on_with_its_own_note() {
     flip(&mut app, true);
     for typed in [Event::NewEnvKey("X".into()), Event::NewEnvValue("1".into())] {
         let _ = send(&mut app, typed);
-        assert_eq!(page_of(&app).advanced_hold(), Some(HOLD_NEW_ENV));
+        assert_eq!(page_of(&app).advanced_hold(), Some(hold_new_env()));
         assert!(!page_of(&app).advanced_switch_enabled());
-        assert!(shows(&app, &paths, HOLD_NEW_ENV));
+        assert!(shows(&app, &paths, &hold_new_env()));
         assert!(!page_of(&app).is_dirty());
     }
     // Clearing it lets go.
@@ -252,7 +256,7 @@ fn a_typed_new_variable_keeps_it_on_with_its_own_note() {
     // Adding it moves the hold to the edit it made, which Revert clears.
     let _ = send(&mut app, Event::NewEnvKey("X".into()));
     let _ = send(&mut app, Event::EnvAdd);
-    assert_eq!(page_of(&app).advanced_hold(), Some(HOLD_EDITS));
+    assert_eq!(page_of(&app).advanced_hold(), Some(hold_edits()));
     let _ = send(&mut app, Event::Revert);
     assert!(page_of(&app).advanced_switch_enabled());
 }
@@ -442,7 +446,7 @@ fn a_click_flips_it_and_the_keyboard_never_reaches_it() {
     let (_root, paths) = setup();
     let mut app = open_advanced(&paths);
     for on in [true, false, true] {
-        let messages = click_toggler(&app, &paths, ADVANCED_SWITCH);
+        let messages = click_toggler(&app, &paths, &advanced_switch_label());
         assert!(
             matches!(
                 messages.as_slice(),
@@ -501,11 +505,20 @@ fn a_click_does_nothing_while_it_is_held_on_or_behind_the_leave_prompt() {
         Event::GlobalField(global::Field::PrefixRoot, "~/prefixes".into()),
     );
     assert!(!page_of(&app).advanced_switch_enabled());
-    assert_eq!(click_toggler(&app, &paths, ADVANCED_SWITCH).len(), 0);
+    assert_eq!(
+        click_toggler(&app, &paths, &advanced_switch_label()).len(),
+        0
+    );
     let _ = send(&mut app, Event::Revert);
-    assert_eq!(click_toggler(&app, &paths, ADVANCED_SWITCH).len(), 1);
+    assert_eq!(
+        click_toggler(&app, &paths, &advanced_switch_label()).len(),
+        1
+    );
     app.settings.as_mut().unwrap().leave_prompt = true;
-    assert_eq!(click_toggler(&app, &paths, ADVANCED_SWITCH).len(), 0);
+    assert_eq!(
+        click_toggler(&app, &paths, &advanced_switch_label()).len(),
+        0
+    );
 }
 
 #[test]
@@ -622,10 +635,10 @@ fn the_environment_page_hides_advanced_until_its_button_shows_it() {
     assert!(shown.iter().any(|text| text == "Environment variables"));
     // At the bottom of the page, above the save bar.
     let at = |label: &str| shown.iter().position(|text| text == label).unwrap();
-    assert_eq!(at(ADVANCED_SWITCH), at("No changes") - 1);
-    assert!(at("Targets") < at(ADVANCED_SWITCH));
+    assert_eq!(at(&advanced_switch_label()), at("No changes") - 1);
+    assert!(at("Targets") < at(&advanced_switch_label()));
 
-    let messages = click_label(&app, &paths, ADVANCED_SWITCH);
+    let messages = click_label(&app, &paths, &advanced_switch_label());
     assert!(
         matches!(
             messages.as_slice(),
@@ -652,7 +665,7 @@ fn the_environment_page_hides_advanced_until_its_button_shows_it() {
     let shown = texts(&app, &paths);
     assert!(shown.iter().any(|text| text == "Advanced"));
     assert!(shown.iter().any(|text| text == "Prefix"));
-    assert!(!shown.iter().any(|text| text == ADVANCED_SWITCH));
+    assert!(!shown.iter().any(|text| *text == advanced_switch_label()));
     for message in results {
         let _ = app.update(message);
     }
@@ -671,7 +684,7 @@ fn a_native_page_hides_advanced_with_no_button() {
             .iter()
             .any(|text| text == "Advanced" || text == "Kind")
     );
-    assert!(!shown.iter().any(|text| text == ADVANCED_SWITCH));
+    assert!(!shown.iter().any(|text| *text == advanced_switch_label()));
     let _ = send(&mut app, Event::ShowAdvanced);
     assert!(!app.advanced_settings);
     assert!(app.view_writes.advanced_settings.is_none());
@@ -685,7 +698,7 @@ fn a_proxied_page_shows_no_button() {
         "kind = 'proxied'\nlauncher = 'steam'\napp_id = '1086940'\n",
     );
     let mut app = open_app(&paths);
-    assert!(!shows(&app, &paths, ADVANCED_SWITCH));
+    assert!(!shows(&app, &paths, &advanced_switch_label()));
     let _ = send(&mut app, Event::ShowAdvanced);
     assert!(!app.advanced_settings);
     // And with the switch on, nothing changes there.
@@ -697,7 +710,7 @@ fn a_proxied_page_shows_no_button() {
         Event::Loaded(generation, load::snapshot(&paths, "game")),
     );
     assert!(!shows(&app, &paths, "Advanced"));
-    assert!(!shows(&app, &paths, ADVANCED_SWITCH));
+    assert!(!shows(&app, &paths, &advanced_switch_label()));
 }
 
 #[test]
@@ -718,7 +731,7 @@ fn the_environment_pages_button_waits_behind_the_leave_prompt() {
     app.settings.as_mut().unwrap().leave_prompt = true;
     // Neither a click nor the keyboard reaches it, and the event itself does
     // nothing.
-    assert!(click_label(&app, &paths, ADVANCED_SWITCH).is_empty());
+    assert!(click_label(&app, &paths, &advanced_switch_label()).is_empty());
     let mut laid = lay_out(page_of(&app).view(&paths, Palette::DARK), SIZE);
     assert!(!crate::focus_button::focusables(&mut laid).contains(&id(view::SHOW_ADVANCED_ID)));
     drop(laid);
@@ -727,10 +740,10 @@ fn the_environment_pages_button_waits_behind_the_leave_prompt() {
     assert!(!app.advanced_settings && !page_of(&app).advanced_settings);
     assert!(app.view_writes.advanced_settings.is_none());
     assert!(!shows(&app, &paths, "Prefix"));
-    assert!(shows(&app, &paths, ADVANCED_SWITCH));
+    assert!(shows(&app, &paths, &advanced_switch_label()));
     // With the prompt gone it works again.
     app.settings.as_mut().unwrap().leave_prompt = false;
-    assert_eq!(click_label(&app, &paths, ADVANCED_SWITCH).len(), 1);
+    assert_eq!(click_label(&app, &paths, &advanced_switch_label()).len(), 1);
     let _ = send(&mut app, Event::ShowAdvanced);
     assert!(app.advanced_settings && page_of(&app).advanced_settings);
 }

@@ -8,6 +8,8 @@ use std::path::Path;
 use wineo_core::key_store::{Key, KeySource, Removed as CoreRemoved, Saved as CoreSaved};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
+
 pub(super) use wineo_core::error::one_line;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,9 +97,9 @@ pub(crate) struct Removed<S> {
 }
 
 pub(crate) fn plain_text_warning(path: &Path) -> String {
-    format!(
-        "warning: no keyring, so the key is stored in plain text in {}",
-        path.display()
+    tr!(
+        "settings-key-plain-text-warning",
+        path = path.display().to_string()
     )
 }
 

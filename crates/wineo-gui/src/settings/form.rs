@@ -9,6 +9,8 @@ use wineo_core::config::{self, EnvironmentConfig, Kind, Target};
 use wineo_core::gamescope::{self, GamescopeSetting};
 use wineo_core::{name, targets, winpath};
 
+use crate::language::tr;
+
 /// The on/off launch settings an environment can override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Switch {
@@ -27,11 +29,11 @@ impl Switch {
             Switch::Wayland => "wayland",
         }
     }
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Switch::Gamemode => "Gamemode",
-            Switch::Mangohud => "MangoHud",
-            Switch::Wayland => "Wayland",
+            Switch::Gamemode => tr!("settings-switch-gamemode"),
+            Switch::Mangohud => tr!("settings-switch-mangohud"),
+            Switch::Wayland => tr!("settings-switch-wayland"),
         }
     }
 }
@@ -46,11 +48,11 @@ pub(crate) enum Source {
 }
 
 impl Source {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Source::Global => "global",
-            Source::Environment => "environment",
-            Source::Here => "set here",
+            Source::Global => tr!("settings-source-global"),
+            Source::Environment => tr!("settings-source-environment"),
+            Source::Here => tr!("settings-source-here"),
         }
     }
 }
@@ -99,19 +101,19 @@ impl Field {
             Field::Args => "args",
         }
     }
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Field::Width => "Width",
-            Field::Height => "Height",
-            Field::OutputWidth => "Output width",
-            Field::OutputHeight => "Output height",
-            Field::Filter => "Filter",
-            Field::Scaler => "Scaler",
-            Field::Window => "Window",
-            Field::FpsLimit => "FPS limit",
-            Field::FpsLimitUnfocused => "FPS limit unfocused",
-            Field::GrabCursor => "Grab cursor",
-            Field::Args => "Extra args",
+            Field::Width => tr!("settings-gamescope-width"),
+            Field::Height => tr!("settings-gamescope-height"),
+            Field::OutputWidth => tr!("settings-gamescope-output-width"),
+            Field::OutputHeight => tr!("settings-gamescope-output-height"),
+            Field::Filter => tr!("settings-gamescope-filter"),
+            Field::Scaler => tr!("settings-gamescope-scaler"),
+            Field::Window => tr!("settings-gamescope-window"),
+            Field::FpsLimit => tr!("settings-gamescope-fps-limit"),
+            Field::FpsLimitUnfocused => tr!("settings-gamescope-fps-limit-unfocused"),
+            Field::GrabCursor => tr!("settings-gamescope-grab-cursor"),
+            Field::Args => tr!("settings-gamescope-args"),
         }
     }
     /// The values a choice field offers, not counting unset.
@@ -137,7 +139,10 @@ pub(crate) struct Choice(pub(crate) Option<&'static str>);
 
 impl fmt::Display for Choice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0.unwrap_or("Default"))
+        match self.0 {
+            Some(value) => f.write_str(value),
+            None => f.write_str(&tr!("settings-choice-default")),
+        }
     }
 }
 
@@ -282,7 +287,7 @@ pub(crate) struct EnvRow {
 /// so only the later of two duplicates is marked.
 pub(crate) fn env_problem(key: &str, value: &str, wine: bool, others: &[&str]) -> Option<String> {
     if key.is_empty() {
-        return Some("Name can't be empty.".to_owned());
+        return Some(tr!("settings-env-name-empty"));
     }
     if let Err(error) =
         config::validate_env_key(key, wine).and_then(|()| config::validate_env_var(key, value))
@@ -291,7 +296,16 @@ pub(crate) fn env_problem(key: &str, value: &str, wine: bool, others: &[&str]) -
     }
     others
         .contains(&key)
-        .then(|| format!("Duplicate variable {key:?}."))
+        .then(|| tr!("settings-env-duplicate", key = format!("{key:?}")))
+}
+
+/// A component's name, which no language changes but a page still draws
+/// through its catalog.
+pub(crate) fn component_label(component: Component) -> String {
+    match component {
+        Component::Dxvk => tr!("settings-component-dxvk"),
+        Component::Vkd3d => tr!("settings-component-vkd3d"),
+    }
 }
 
 /// A DXVK or vkd3d-proton build in a pick list. `None` leaves it unset.
@@ -300,11 +314,11 @@ pub(crate) struct Build(pub(crate) Option<String>);
 
 impl fmt::Display for Build {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self.0.as_deref() {
-            None => "None",
-            Some(LATEST) => "Latest",
-            Some(name) => name,
-        })
+        match self.0.as_deref() {
+            None => f.write_str(&tr!("settings-build-none")),
+            Some(LATEST) => f.write_str(&tr!("settings-build-latest")),
+            Some(name) => f.write_str(name),
+        }
     }
 }
 
@@ -324,12 +338,15 @@ pub(crate) fn build_choices(installed: &[String], current: Option<&str>) -> Vec<
 }
 
 /// Why DXVK can't be dropped while vkd3d-proton is set.
-pub(crate) const VKD3D_NEEDS_DXVK: &str =
-    "vkd3d-proton needs DXVK. Set vkd3d-proton to None first.";
+pub(crate) fn vkd3d_needs_dxvk() -> String {
+    tr!("settings-vkd3d-needs-dxvk")
+}
 
 /// Why DXVK can't be removed while vkd3d-proton is set, where there's no
 /// picker to set it with.
-pub(crate) const REMOVE_VKD3D_FIRST: &str = "vkd3d-proton needs DXVK. Remove vkd3d-proton first.";
+pub(crate) fn remove_vkd3d_first() -> String {
+    tr!("settings-remove-vkd3d-first")
+}
 
 /// Every control's value, read from a config or edited on the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -673,7 +690,9 @@ fn relative_path(value: &str, exe: bool) -> bool {
 
 /// Why several targets can't be saved without a default: `wineo start`
 /// with no `--target` refuses to guess, so `setup` asks for one.
-pub(crate) const NEEDS_DEFAULT: &str = "Several targets need a default. Mark one as the default.";
+pub(crate) fn needs_default() -> String {
+    tr!("settings-needs-default")
+}
 
 /// What a save writes. A reset or emptied control unsets its key.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -818,12 +837,12 @@ impl Form {
             return Some(problem);
         }
         if let Some(problem) = self.prefix_problem() {
-            return Some(problem.to_owned());
+            return Some(problem);
         }
         // Only reachable from a hand-written config, since picking DXVK's
         // None is refused while vkd3d-proton is set.
         if runner_known && draft.vkd3d.is_some() && draft.dxvk.is_none() {
-            return Some(VKD3D_NEEDS_DXVK.to_owned());
+            return Some(vkd3d_needs_dxvk());
         }
         if let Some(Some(title)) = self.title_edit() {
             return wineo_core::config::normalize_title(&title).err();
@@ -847,28 +866,26 @@ impl Form {
             .filter(|title| !title.is_empty());
         (typed != loaded.title.as_deref()).then(|| typed.map(str::to_owned))
     }
-    pub(crate) fn protonfixes_problem(&self) -> Option<&'static str> {
+    pub(crate) fn protonfixes_problem(&self) -> Option<String> {
         let (loaded, draft) = (&self.loaded, &self.draft);
         ((draft.gameid != loaded.gameid && !draft.gameid.is_empty())
             || (draft.store != loaded.store && !draft.store.is_empty()))
-        .then_some(
-            "Game id and store only apply to Proton runners. Pick a Proton runner or clear them.",
-        )
+        .then(|| tr!("settings-protonfixes-problem"))
     }
     /// Why an edited prefix can't be saved. A typed relative path would be
     /// resolved from wherever the GUI was started, so it's refused the way
     /// the example config asks. A hand-written one that isn't edited is left
     /// alone, so it can't block unrelated saves.
-    pub(crate) fn prefix_problem(&self) -> Option<&'static str> {
+    pub(crate) fn prefix_problem(&self) -> Option<String> {
         let prefix = &self.draft.prefix;
         if !self.draft.wine() || *prefix == self.loaded.prefix {
             return None;
         }
         if prefix.is_empty() {
-            return Some("The prefix can't be empty.");
+            return Some(tr!("settings-prefix-empty"));
         }
         if !std::path::Path::new(prefix).is_absolute() && !prefix.starts_with("~/") {
-            return Some("The prefix must be absolute or start with ~/.");
+            return Some(tr!("settings-prefix-relative"));
         }
         None
     }
@@ -879,19 +896,22 @@ impl Form {
         for (name, target) in &self.draft.targets {
             let before = self.loaded.targets.get(name);
             if target.exe.is_empty() {
-                return Some(format!("Target {name} needs an exe."));
+                return Some(tr!("settings-target-needs-exe", name = name.as_str()));
             }
             if portable {
                 continue;
             }
-            for (label, value, old) in [
-                ("exe", &target.exe, before.map(|before| &before.exe)),
-                ("working dir", &target.cwd, before.map(|before| &before.cwd)),
+            for (is_exe, value, old) in [
+                (true, &target.exe, before.map(|before| &before.exe)),
+                (false, &target.cwd, before.map(|before| &before.cwd)),
             ] {
-                if Some(value) != old && relative_path(value, label == "exe") {
-                    return Some(format!(
-                        "Target {name}'s {label} must be absolute or start with ~/."
-                    ));
+                if Some(value) != old && relative_path(value, is_exe) {
+                    let name = name.as_str();
+                    return Some(if is_exe {
+                        tr!("settings-target-exe-relative", name = name)
+                    } else {
+                        tr!("settings-target-cwd-relative", name = name)
+                    });
                 }
             }
         }
@@ -900,7 +920,7 @@ impl Form {
             && self.draft.targets.len() > 1
             && self.draft.default_target.is_none()
         {
-            return Some(NEEDS_DEFAULT.to_owned());
+            return Some(needs_default());
         }
         None
     }
@@ -1017,13 +1037,13 @@ impl Form {
             return None;
         }
         if let Some(reason) = name::problem(name) {
-            return Some(format!("Invalid input: {reason}."));
+            return Some(tr!("settings-target-invalid-name", reason = reason));
         }
         if self.draft.targets.contains_key(name) {
-            return Some(format!("There is already a target called `{name}`."));
+            return Some(tr!("settings-target-exists", name = name));
         }
         (self.loaded.targets.contains_key(name))
-            .then(|| format!("`{name}` was removed. Save first to reuse its name."))
+            .then(|| tr!("settings-target-removed-name", name = name))
     }
     pub(crate) fn using_exe(&self, exe: &str) -> Option<&str> {
         self.draft
@@ -1041,7 +1061,7 @@ impl Form {
     }
     pub(crate) fn add_target(&mut self, name: &str, values: TargetValues) -> Result<(), String> {
         if name.is_empty() {
-            return Err("Enter a name.".to_owned());
+            return Err(tr!("settings-target-enter-name"));
         }
         if let Some(problem) = self.new_target_problem(name) {
             return Err(problem);
@@ -1063,11 +1083,11 @@ impl Form {
         &mut self,
         component: Component,
         build: Option<String>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), String> {
         let draft = &mut self.draft;
         match component {
             Component::Dxvk if build.is_none() && draft.vkd3d.is_some() => {
-                return Err(VKD3D_NEEDS_DXVK);
+                return Err(vkd3d_needs_dxvk());
             }
             Component::Dxvk => draft.dxvk = build,
             Component::Vkd3d => draft.vkd3d = build,
@@ -1075,9 +1095,9 @@ impl Form {
         Ok(())
     }
     /// Unsets a build, which is all a Proton environment can do with one.
-    pub(crate) fn remove_build(&mut self, component: Component) -> Result<(), &'static str> {
+    pub(crate) fn remove_build(&mut self, component: Component) -> Result<(), String> {
         match component {
-            Component::Dxvk if self.draft.vkd3d.is_some() => Err(REMOVE_VKD3D_FIRST),
+            Component::Dxvk if self.draft.vkd3d.is_some() => Err(remove_vkd3d_first()),
             Component::Dxvk => {
                 self.draft.dxvk = None;
                 Ok(())

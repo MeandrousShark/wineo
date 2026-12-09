@@ -225,7 +225,7 @@ impl Page {
                         Chips {
                             items: &self.draft.arguments,
                             input: &self.draft.argument_input,
-                            placeholder: "One argument",
+                            placeholder: "One argument".into(),
                             error: None,
                             on_input: Box::new(Event::ArgumentInput),
                             on_add: Event::ArgumentAdd,
@@ -703,7 +703,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
         Chips {
             items: &draft.environment,
             input: &draft.environment_input,
-            placeholder: "KEY=VALUE",
+            placeholder: "KEY=VALUE".into(),
             error: None,
             on_input: Box::new(Event::EnvironmentInput),
             on_add: Event::EnvironmentAdd,
@@ -803,7 +803,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
             Chips {
                 items: &draft.gamescope.args,
                 input: &draft.gamescope.args_input,
-                placeholder: "One argument",
+                placeholder: "One argument".into(),
                 error: None,
                 on_input: Box::new(Event::GamescopeArgInput),
                 on_add: Event::GamescopeArgAdd,

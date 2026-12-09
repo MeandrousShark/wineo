@@ -14,6 +14,7 @@ use wineo_core::steam::{self, key, owned};
 use super::Event;
 use super::key_settings::{self, KeyStatus, Secret, one_line, plain_text_warning};
 use crate::Message;
+use crate::language::tr;
 use crate::task;
 
 pub(crate) const KEY_PAGE: &str = "https://steamcommunity.com/dev/apikey";
@@ -46,13 +47,13 @@ impl KeyStatus for Status {
 
     fn label(&self, paths: &Paths) -> String {
         match self.source {
-            Some(KeySource::Variable) => format!("From {}", key::KEY_VAR),
-            Some(KeySource::Keyring) => "Saved in the keyring".to_owned(),
-            Some(KeySource::File) => format!(
-                "Saved in a plain text file: {}",
-                key::key_file(paths).display()
+            Some(KeySource::Variable) => tr!("settings-key-from-variable", variable = key::KEY_VAR),
+            Some(KeySource::Keyring) => tr!("settings-key-in-keyring"),
+            Some(KeySource::File) => tr!(
+                "settings-key-in-file",
+                path = key::key_file(paths).display().to_string()
             ),
-            None => "No key".to_owned(),
+            None => tr!("settings-key-none"),
         }
     }
 
@@ -100,7 +101,7 @@ fn save_with(
     Ok(key_settings::saved(
         saved,
         override_note,
-        "Saved the Steam Web API key to the keyring",
+        &tr!("settings-steam-key-saved"),
     ))
 }
 
@@ -114,18 +115,19 @@ fn remove_with(
     Ok(key_settings::removed(
         &removed,
         override_note,
-        "Removed the Steam Web API key",
-        "No Steam Web API key was saved",
+        &tr!("settings-steam-key-removed"),
+        &tr!("settings-steam-key-absent"),
     ))
 }
 
 /// The online check `import steam --key` makes, with its messages.
 fn check_online(paths: &Paths, key: &str) -> Result<(), String> {
     let global = GlobalConfig::load(paths).map_err(one_line)?;
-    let install = steam::active_for(paths, &global).ok_or("Steam wasn't found.")?;
+    let install =
+        steam::active_for(paths, &global).ok_or_else(|| tr!("settings-steam-not-found"))?;
     let api = SteamApi::from_env().map_err(|error| error.to_string())?;
     owned::check_key(&api, &install, key)
-        .map_err(|error| format!("Couldn't check the key: {error}"))
+        .map_err(|error| tr!("settings-steam-key-check-failed", error = error.to_string()))
 }
 
 pub(crate) fn status_task(paths: Paths, generation: u64, sequence: u64) -> Task<Message> {

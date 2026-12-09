@@ -89,12 +89,12 @@ const SECTIONS: [(Tab, &[&str]); 5] = [
     (
         Tab::Controller,
         &[
-            view::CONTROLLER_SWITCH,
-            view::HINT_BAR_SWITCH,
-            view::GAMECUBE_ADAPTER_SWITCH,
-            view::NO_CONTROLLER,
+            "Use a controller in the Library",
+            "Show button hints",
+            "Use a GameCube adapter",
+            "No controller found.",
             "Open or play",
-            view::RESET_BUTTONS,
+            "Reset to defaults",
         ],
     ),
     (
@@ -367,7 +367,7 @@ fn tab_bounds(
                 .1;
             let label = texts
                 .iter()
-                .find(|(text, bounds)| text == tab.label() && button.contains(bounds.center()))
+                .find(|(text, bounds)| *text == tab.label() && button.contains(bounds.center()))
                 .unwrap_or_else(|| panic!("no {tab:?} label"))
                 .1;
             (tab, button, label)

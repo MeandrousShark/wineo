@@ -17,6 +17,7 @@ use wineo_core::winetricks::{EnsureOutput, WinetricksEvent};
 
 use crate::Message;
 use crate::checkup::{Event, Outcome, Scope};
+use crate::language::tr;
 use crate::task;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -162,7 +163,7 @@ fn apply_one(
     generation: u64,
     sender: &UnboundedSender<Event>,
 ) -> anyhow::Result<Vec<Note>> {
-    let _ = sender.unbounded_send(Event::Progress(generation, fix.label()));
+    let _ = sender.unbounded_send(Event::Progress(generation, crate::checkup::fix_label(fix)));
     let install_log = match fix {
         Fix::InstallWinetricks { environment } => {
             Some(Runtime::new(paths, environment).install_log_path())
@@ -252,7 +253,11 @@ fn download_build(
     }?;
     let _ = sender.unbounded_send(Event::Progress(
         generation,
-        format!("Downloading {} ({})", release.tag, release.verification()),
+        tr!(
+            "checkup-downloading",
+            tag = release.tag.as_str(),
+            verification = release.verification()
+        ),
     ));
 
     crate::download_progress::install(

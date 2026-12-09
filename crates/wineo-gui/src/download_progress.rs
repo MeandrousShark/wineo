@@ -5,6 +5,8 @@ use wineo_core::config::GlobalConfig;
 use wineo_core::download::{Client, Progress, Provider, Release, Transport};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
+
 /// Throttles progress so a fast download doesn't flood the UI in the new, Heroic,
 /// and checkup flows. Backdating lets the first Downloading event through immediately.
 pub(crate) fn install<T: Transport>(
@@ -53,16 +55,27 @@ impl Throttle {
 
 pub(crate) fn download_line(provider: Provider, progress: Progress) -> String {
     match progress {
-        Progress::Downloading { received, total } => {
-            format!(
-                "Downloading {provider}: {} of {}",
-                crate::size::format_bytes(received),
-                crate::size::format_bytes(total)
+        Progress::Downloading { received, total } => tr!(
+            "downloads-progress-downloading",
+            provider = provider.to_string(),
+            received = crate::size::format_bytes(received),
+            total = crate::size::format_bytes(total)
+        ),
+        Progress::Verifying => tr!(
+            "downloads-progress-verifying",
+            provider = provider.to_string()
+        ),
+        Progress::Extracting => {
+            tr!(
+                "downloads-progress-extracting",
+                provider = provider.to_string()
             )
         }
-        Progress::Verifying => format!("Verifying {provider}"),
-        Progress::Extracting => format!("Extracting {provider}"),
-        Progress::Installed(path) => format!("Installed in {}", path.display()),
-        Progress::AlreadyInstalled(path) => format!("Already installed in {}", path.display()),
+        Progress::Installed(path) => {
+            tr!("downloads-installed-in", path = path.display().to_string())
+        }
+        Progress::AlreadyInstalled(path) => {
+            tr!("downloads-already-in", path = path.display().to_string())
+        }
     }
 }

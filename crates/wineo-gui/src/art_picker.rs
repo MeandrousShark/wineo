@@ -15,6 +15,7 @@ use wineo_core::steamgriddb::{self, Api, Filters, Image};
 use crate::artwork;
 use crate::ends::{MIN_LEFT, ends};
 use crate::keys::{self, Direction};
+use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, accent_base, secondary_button};
@@ -377,18 +378,28 @@ impl Picker {
 
     pub(crate) fn details(&self) -> Option<String> {
         let image = self.selected()?;
-        let author = image.author.as_deref().unwrap_or("Unknown author");
+        let author = image
+            .author
+            .clone()
+            .unwrap_or_else(|| tr!("art-unknown-author"));
         let dimensions = match (image.width, image.height) {
             (Some(width), Some(height)) => format!("{width}x{height}"),
-            _ => "Unknown size".to_owned(),
+            _ => tr!("art-unknown-size"),
         };
-        let style = image.style.as_deref().unwrap_or("Unknown style");
+        let style = image
+            .style
+            .clone()
+            .unwrap_or_else(|| tr!("art-unknown-style"));
         let score = image
             .score
-            .map_or_else(|| "Unknown score".to_owned(), |score| score.to_string());
-        Some(format!(
-            "SteamGridDB #{} by {author} - {dimensions} - {style} - score {score}",
-            image.id
+            .map_or_else(|| tr!("art-unknown-score"), |score| score.to_string());
+        Some(tr!(
+            "art-details",
+            id = image.id,
+            author = author,
+            dimensions = dimensions,
+            style = style,
+            score = score
         ))
     }
 
@@ -402,12 +413,12 @@ impl Picker {
         // grid share one scrollable, so a short window still reaches the
         // images, and the footer keeps only the progress line and Use.
         let header = ends(
-            secondary_button("Back", palette).on_press(Event::Back),
+            secondary_button(tr!("pages-back"), palette).on_press(Event::Back),
             secondary_button(
                 if self.filters_open {
-                    "Filters ^"
+                    tr!("art-filters-open")
                 } else {
-                    "Filters v"
+                    tr!("art-filters-closed")
                 },
                 palette,
             )
@@ -423,7 +434,7 @@ impl Picker {
             scrolled = scrolled.push(self.filters_view(palette));
         }
         if self.loading && self.images.is_empty() {
-            scrolled = scrolled.push(text("Loading SteamGridDB images...").color(palette.muted));
+            scrolled = scrolled.push(text(tr!("art-loading-images")).color(palette.muted));
         }
         if let Some(error) = &self.error
             && self.selected().is_none()
@@ -431,11 +442,11 @@ impl Picker {
             scrolled = scrolled.push(text(error).size(13).color(palette.danger));
         }
         if !self.loading && self.filtered_indices.is_empty() && self.error.is_none() {
-            scrolled = scrolled.push(text("No images found.").color(palette.muted));
+            scrolled = scrolled.push(text(tr!("art-no-images")).color(palette.muted));
         }
         let selected = self.details();
         let mut details = column![
-            text(selected.unwrap_or_else(|| "Select an image to see its details.".to_owned()))
+            text(selected.unwrap_or_else(|| tr!("art-select-image")))
                 .size(13)
                 .color(palette.foreground),
         ]
@@ -453,7 +464,7 @@ impl Picker {
             .width(Fill)
             .height(Fill);
         let has_progress = progress.is_some();
-        let use_button = accent_base("Use", palette.primary).on_press_maybe(
+        let use_button = accent_base(tr!("art-use"), palette.primary).on_press_maybe(
             (!has_progress)
                 .then(|| self.selected().map(|_| Event::Use))
                 .flatten(),
@@ -461,7 +472,7 @@ impl Picker {
         let status: Element<'_, Event> = match progress {
             Some(status) => row![
                 text(status.to_owned()).size(12).color(palette.muted),
-                secondary_button("Cancel", palette).on_press(Event::Cancel),
+                secondary_button(tr!("pages-cancel"), palette).on_press(Event::Cancel),
             ]
             .spacing(10)
             .align_y(Center)
@@ -518,22 +529,22 @@ impl Picker {
     }
 
     fn filters_view(&self, palette: Palette) -> Element<'_, Event> {
-        let switch = |label: &'static str, enabled: bool, filter: Filter| {
+        let switch = |label: String, enabled: bool, filter: Filter| {
             toggler(enabled)
                 .label(label)
                 .on_toggle(move |value| Event::Filter(filter, value))
                 .text_size(13)
         };
         let mut filters = row![
-            switch("Animated", self.filters.animated, Filter::Animated),
-            switch("NSFW", self.filters.nsfw, Filter::Nsfw),
-            switch("Humor", self.filters.humor, Filter::Humor),
+            switch(tr!("art-animated"), self.filters.animated, Filter::Animated),
+            switch(tr!("art-nsfw"), self.filters.nsfw, Filter::Nsfw),
+            switch(tr!("art-humor"), self.filters.humor, Filter::Humor),
         ]
         .spacing(22)
         .align_y(Center);
         if self.kind == Kind::Grid {
             filters = filters.push(switch(
-                "Other sizes",
+                tr!("art-other-sizes"),
                 self.filters.other_sizes,
                 Filter::OtherSizes,
             ));
@@ -578,7 +589,10 @@ impl Picker {
         if self.visible_count < indices.len() {
             grid = grid.push(
                 row![iced::widget::Space::new().width(Fill),]
-                    .push(secondary_button("Load more", palette).on_press(Event::LoadMore))
+                    .push(
+                        secondary_button(tr!("downloads-load-more"), palette)
+                            .on_press(Event::LoadMore),
+                    )
                     .push(iced::widget::Space::new().width(Fill)),
             );
         }
@@ -607,16 +621,18 @@ impl Picker {
                 .height(Fill)
                 .content_fit(ContentFit::Contain)
                 .into(),
-            None if self.failed_thumbnails.contains(url) => {
-                container(text("Preview unavailable").size(11).color(palette.muted))
-                    .center(Fill)
-                    .into()
-            }
+            None if self.failed_thumbnails.contains(url) => container(
+                text(tr!("art-preview-unavailable"))
+                    .size(11)
+                    .color(palette.muted),
+            )
+            .center(Fill)
+            .into(),
             None => container(
                 text(if self.pending_thumbnails.contains(url) {
-                    "Loading preview..."
+                    tr!("art-loading-preview")
                 } else {
-                    "No preview"
+                    tr!("art-no-preview")
                 })
                 .size(11)
                 .color(palette.muted),
@@ -639,26 +655,26 @@ impl Picker {
             });
         let mut tags: Vec<Element<'_, Event>> = Vec::new();
         if first {
-            tags.push(badge("Best match", palette.primary, palette));
+            tags.push(badge(tr!("art-best-match"), palette.primary, palette));
         }
         if item.animated {
-            tags.push(badge("Animated", palette.muted, palette));
+            tags.push(badge(tr!("art-animated"), palette.muted, palette));
         }
         if item.nsfw {
-            tags.push(badge("NSFW", palette.warning, palette));
+            tags.push(badge(tr!("art-nsfw"), palette.warning, palette));
         }
         if item.humor {
-            tags.push(badge("Humor", palette.muted, palette));
+            tags.push(badge(tr!("art-humor"), palette.muted, palette));
         }
         if self.kind == Kind::Grid && is_other_grid_size(item) {
-            tags.push(badge("Other size", palette.warning, palette));
+            tags.push(badge(tr!("art-other-size"), palette.warning, palette));
         }
         let tags = Row::with_children(tags).spacing(4).wrap();
         let mut content = column![preview, tags]
             .spacing(5)
             .width(Length::FillPortion(1));
         if selected {
-            content = content.push(text("Selected").size(10).color(palette.primary));
+            content = content.push(text(tr!("art-selected")).size(10).color(palette.primary));
         }
         mouse_area(content)
             .on_press(Event::Select(index))
@@ -981,7 +997,7 @@ fn tile_size(kind: Kind) -> (u32, u32) {
     (width.round() as u32, (width / aspect).round() as u32)
 }
 
-fn badge<'a>(label: &'a str, color: Color, palette: Palette) -> Element<'a, Event> {
+fn badge<'a>(label: String, color: Color, palette: Palette) -> Element<'a, Event> {
     container(text(label).size(10).color(palette.foreground))
         .padding([2, 5])
         .style(move |_| {

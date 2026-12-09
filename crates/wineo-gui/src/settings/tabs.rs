@@ -9,6 +9,7 @@ use iced::widget::{Id, Space, button, container, row, stack, text};
 use iced::{Bottom, Color, Element, Fill, Length, Rectangle, Size, Vector};
 
 use super::{Event, Page};
+use crate::language::tr;
 use crate::theme::Palette;
 use crate::ui::{BUTTON_HEIGHT, list_row_style};
 use crate::{Message, focus_button};
@@ -45,13 +46,13 @@ impl Tab {
         }
     }
 
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Self::General => "General",
-            Self::Appearance => "Appearance",
-            Self::Controller => "Controller",
-            Self::Stores => "Stores",
-            Self::Advanced => "Advanced",
+            Self::General => tr!("settings-tab-general"),
+            Self::Appearance => tr!("settings-tab-appearance"),
+            Self::Controller => tr!("settings-tab-controller"),
+            Self::Stores => tr!("settings-tab-stores"),
+            Self::Advanced => tr!("settings-tab-advanced"),
         }
     }
 
