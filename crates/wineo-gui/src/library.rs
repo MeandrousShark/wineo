@@ -235,12 +235,19 @@ impl Card {
     }
 
     pub(super) fn state_word(&self) -> String {
-        match self.state_shown() {
+        let shown = self.state_shown();
+        let key = match shown {
+            StateShown::Error => Shown::Error,
+            StateShown::Busy => Shown::Busy,
+            StateShown::Install(install) => Shown::Install(install.state),
+            StateShown::Run(state) => Shown::Run(state as u8),
+        };
+        memo(Memo::State(key), || match shown {
             StateShown::Error => tr!("card-state-error"),
             StateShown::Busy => tr!("card-state-busy"),
             StateShown::Install(install) => crate::words::install(install),
             StateShown::Run(state) => crate::words::state(state),
-        }
+        })
     }
 
     /// `state_word` with an install's percent, for the panel.
@@ -287,9 +294,11 @@ impl Card {
             return text.clone();
         }
         if self.playtime_unknown {
-            tr!("card-playtime-unknown")
+            memo(Memo::PlaytimeUnknown, || tr!("card-playtime-unknown"))
         } else {
-            playtime_label(self.seconds)
+            memo(Memo::Playtime(self.seconds), || {
+                playtime_label(self.seconds)
+            })
         }
     }
     pub(super) fn sessions_label(&self) -> String {
@@ -298,13 +307,80 @@ impl Card {
     }
     pub(super) fn last_played_label(&self) -> String {
         match self.last_played_at {
-            Some(when) => {
+            Some(when) => memo(Memo::LastPlayed(when.as_second(), today()), || {
                 wineo_l10n::shared::day_label(Timestamp::now(), when, &TimeZone::system())
+            }),
+            None if self.last_played_unknown => {
+                memo(Memo::LastPlayedUnknown, || tr!("card-last-played-unknown"))
             }
-            None if self.last_played_unknown => tr!("card-last-played-unknown"),
-            None => tr!("card-last-played-never"),
+            None => memo(Memo::LastPlayedNever, || tr!("card-last-played-never")),
         }
     }
+}
+
+/// A card's words, which the grid and the list ask for each frame for every
+/// card they draw, keyed by what they're made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Memo {
+    State(Shown),
+    Playtime(i64),
+    PlaytimeUnknown,
+    /// When it last played, and the day it is, which "today" depends on.
+    LastPlayed(i64, jiff::civil::Date),
+    LastPlayedUnknown,
+    LastPlayedNever,
+}
+
+/// `StateShown` as a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Shown {
+    Error,
+    Busy,
+    Install(&'static str),
+    Run(u8),
+}
+
+/// Words made once per language and key on this thread, since formatting
+/// them for every card on every frame showed in the list view's bench.
+fn memo(key: Memo, make: impl FnOnce() -> String) -> String {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    // Plenty for a large library's distinct playtimes and days.
+    const LIMIT: usize = 4096;
+    thread_local! {
+        static WORDS: RefCell<HashMap<(&'static str, Memo), String>> =
+            RefCell::new(HashMap::new());
+    }
+    let key = (crate::language::key(), key);
+    if let Some(words) = WORDS.with_borrow(|words| words.get(&key).cloned()) {
+        return words;
+    }
+    let words = make();
+    WORDS.with_borrow_mut(|cache| {
+        if cache.len() >= LIMIT {
+            cache.clear();
+        }
+        cache.insert(key, words.clone());
+    });
+    words
+}
+
+/// Today in the system's time zone, looked up at most once a second, so
+/// each card's last played day doesn't ask for the zone again.
+fn today() -> jiff::civil::Date {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+    thread_local! {
+        static TODAY: Cell<Option<(Instant, jiff::civil::Date)>> = const { Cell::new(None) };
+    }
+    TODAY.with(|today| match today.get() {
+        Some((at, date)) if at.elapsed() < Duration::from_secs(1) => date,
+        _ => {
+            let date = Timestamp::now().to_zoned(TimeZone::system()).date();
+            today.set(Some((Instant::now(), date)));
+            date
+        }
+    })
 }
 
 pub(super) fn playtime_label(seconds: i64) -> String {

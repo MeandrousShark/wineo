@@ -1354,3 +1354,26 @@ fn appinfo_is_not_read_for_games_that_do_not_need_it() {
 
     assert_eq!(appinfo_reads(&paths, &mut stats, &appinfo), 0);
 }
+
+/// The grid and the list ask for a card's words every frame, which come
+/// from a cache that must still follow the language and the card.
+#[test]
+fn a_cards_cached_words_follow_the_language_and_the_card() {
+    let mut card = crate::tests::card("game", State::Stopped, 3600);
+    let words = |card: &Card| (card.state_word(), card.playtime(), card.last_played_label());
+    let english = words(&card);
+    assert_eq!(english.0, "stopped");
+    assert_eq!(english.2, "never");
+    let pirate = wineo_l10n::with_language("en-x-pirate", || words(&card));
+    assert_eq!(pirate.0, "anchored");
+    assert_eq!(pirate.2, "ne'er");
+    assert_eq!(words(&card), english);
+
+    card.state = State::Running;
+    card.seconds = 7200;
+    card.last_played_at = Some(Timestamp::now());
+    let changed = words(&card);
+    assert_eq!(changed.0, "running");
+    assert_eq!(changed.1, wineo_l10n::shared::duration_hm(7200));
+    assert_eq!(changed.2, "today");
+}
