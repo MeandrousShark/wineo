@@ -1288,6 +1288,126 @@ mod language_tests {
         });
     }
 
+    /// Under the pseudo-locale the page shows only catalog text, besides
+    /// names, labels, and paths: environments, snapshots, a review, work,
+    /// each outcome, and errors.
+    #[test]
+    fn the_snapshots_page_is_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let mut sweep = Sweep::default();
+            let size = iced::Size::new(1200.0, 2000.0);
+            let data = [
+                "game",
+                "broken",
+                "before",
+                "2026-01-02T03:04:05Z",
+                "/tmp/old-prefix",
+                "config is invalid",
+                "marker is malformed",
+                "disk full",
+            ];
+            let paths = Paths::from_lookup(|key| (key == "HOME").then(|| "/tmp".into())).unwrap();
+            let (mut page, _) = Page::new(paths);
+            sweep.look("loading", page.view(Palette::DARK, false), size, &data);
+            let generation = page.generation;
+            let _ = page.update(Event::EnvironmentsLoaded(
+                generation,
+                Ok(vec![
+                    Choice {
+                        name: "game".into(),
+                        problem: None,
+                    },
+                    Choice {
+                        name: "broken".into(),
+                        problem: Some("config is invalid".into()),
+                    },
+                ]),
+            ));
+            let generation = page.generation;
+            let _ = page.update(Event::Loaded(
+                generation,
+                Ok(Loaded {
+                    snapshots: Ok(vec![SnapshotInfo {
+                        label: "before".into(),
+                        created_at: "2026-01-02T03:04:05Z".into(),
+                        path: "/tmp/snapshots/before".into(),
+                    }]),
+                    recovery: Recovery::Ready,
+                }),
+            ));
+            sweep.look("snapshots", page.view(Palette::DARK, false), size, &data);
+            let _ = page.update(Event::DeleteReview("before".into()));
+            sweep.look(
+                "reviewing a delete",
+                page.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+            let _ = page.update(Event::Dismiss);
+            let _ = page.update(Event::RecoverReview);
+            sweep.look(
+                "reviewing a recovery",
+                page.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+            let _ = page.update(Event::Dismiss);
+            for outcome in [
+                Ok(Outcome::Created("before".into())),
+                Ok(Outcome::Restored {
+                    label: "before".into(),
+                    retained_old_prefix: None,
+                }),
+                Ok(Outcome::Restored {
+                    label: "before".into(),
+                    retained_old_prefix: Some("/tmp/old-prefix".into()),
+                }),
+                Ok(Outcome::Deleted("before".into())),
+                Ok(Outcome::Recovered),
+                Err("disk full".into()),
+            ] {
+                let (generation, _) = page.begin_work(tr!("snapshots-finishing"), true);
+                let _ = page.update(Event::Progress(
+                    generation,
+                    progress_status(&ImportProgress::Checking { entries: 3 }),
+                ));
+                sweep.look("working", page.view(Palette::DARK, true), size, &data);
+                page.cancel();
+                sweep.look("canceling", page.view(Palette::DARK, true), size, &data);
+                let place = format!("finished: {outcome:?}");
+                let _ = page.update(Event::Finished(generation, outcome));
+                sweep.look(&place, page.view(Palette::DARK, false), size, &data);
+            }
+            let generation = page.generation;
+            let _ = page.update(Event::Loaded(
+                generation,
+                Ok(Loaded {
+                    snapshots: Err("disk full".into()),
+                    recovery: Recovery::Invalid("marker is malformed".into()),
+                }),
+            ));
+            sweep.look(
+                "unreadable snapshots",
+                page.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+            let generation = page.generation;
+            let _ = page.update(Event::EnvironmentsLoaded(
+                generation,
+                Err("disk full".into()),
+            ));
+            sweep.look(
+                "unreadable environments",
+                page.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+            sweep.done();
+        });
+    }
+
     #[test]
     fn a_delete_has_no_report_and_a_broken_environment_says_so() {
         let paths = Paths::from_lookup(|key| (key == "HOME").then(|| "/tmp".into())).unwrap();
