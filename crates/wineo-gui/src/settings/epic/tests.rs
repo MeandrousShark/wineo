@@ -205,7 +205,11 @@ fn the_form_takes_the_code_and_forgets_it() {
             status_sequence,
             Ok(Status {
                 account: Account::LoggedIn("REDACTED".to_owned()),
-                legendary: Program::InUse("Legendary 0.21.1, downloaded by wineo".to_owned()),
+                legendary: Program::InUse(crate::epic_legendary::InUse {
+                    source: wineo_core::epic::legendary::Source::Own,
+                    version: "0.21.1".to_owned(),
+                    path: String::new(),
+                }),
             }),
         ),
     );
