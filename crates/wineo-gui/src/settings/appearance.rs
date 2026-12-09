@@ -16,6 +16,7 @@ use super::Event;
 use crate::Message;
 use crate::chips::input_style;
 use crate::dropdown::dropdown;
+use crate::language::tr;
 use crate::library_menu::{CHECK, check_box, icon};
 use crate::motion::Choice as MotionChoice;
 use crate::theme::{self, Appearance, Custom, PRESETS, Palette, PresetKind, Shown};
@@ -48,6 +49,8 @@ pub(crate) enum Edit {
     FontMove(bool),
     /// Picks the highlighted row.
     FontSubmit,
+    /// A language tag, or None to follow the system.
+    Language(Option<String>),
     /// Copies the theme the slot shows to a new custom theme, which the slot
     /// then shows.
     Copy(Slot),
@@ -140,6 +143,9 @@ pub(crate) struct Form {
     /// when the family changes. The closed dropdown shows the built-in
     /// font otherwise.
     pub(crate) font_in_use_draws_name: bool,
+    /// `WINEO_LANGUAGE` picks the language, which the app decides, so the
+    /// Language row can't change what shows.
+    pub(crate) language_overridden: bool,
 }
 
 /// The open Font dropdown.
@@ -230,6 +236,7 @@ impl Form {
             font_picker: None,
             font_in_use: crate::fonts::BUILT_IN,
             font_in_use_draws_name: true,
+            language_overridden: false,
         }
     }
     /// The draft appearance and themes, which a load compares to tell edits
@@ -278,6 +285,7 @@ impl Form {
                 self.font_picker = Some(picker);
             }
             Edit::FontClose => self.font_picker = None,
+            Edit::Language(language) => self.draft.language = language,
             Edit::FontQuery(query) => {
                 if let Some(picker) = &mut self.font_picker {
                     picker.query = query;
@@ -489,6 +497,7 @@ impl Form {
             before.motion != after.motion,
             before.interface_size != after.interface_size,
             before.font != after.font,
+            before.language != after.language,
         ]
         .into_iter()
         .filter(|changed| *changed)
@@ -883,6 +892,7 @@ pub(super) fn tab(
                         None,
                         palette,
                     ),
+                    language_row(form, locked, palette),
                     super::view::setting_row(
                         "Motion",
                         motion_choice(draft.motion, locked, palette),
@@ -1099,6 +1109,92 @@ fn font_row(
         }
     });
     crate::dropdown::tagged(row, font_row_id(label), highlighted)
+}
+
+/// A Language choice: following the system, or a tag as the setting
+/// names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LanguageChoice {
+    System,
+    Tag(String),
+}
+
+impl LanguageChoice {
+    /// What the draft's setting shows as. A shipped language is named by its
+    /// own tag, so a setting in other letter case still shows as chosen.
+    pub(crate) fn of(setting: Option<&str>) -> Self {
+        match setting {
+            None => Self::System,
+            Some(tag) => Self::Tag(
+                wineo_l10n::find(tag)
+                    .map_or_else(|| tag.to_owned(), |language| language.tag.to_owned()),
+            ),
+        }
+    }
+
+    fn setting(self) -> Option<String> {
+        match self {
+            Self::System => None,
+            Self::Tag(tag) => Some(tag),
+        }
+    }
+}
+
+impl std::fmt::Display for LanguageChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::System => f.write_str(&tr!("appearance-language-system")),
+            Self::Tag(tag) => match wineo_l10n::find(tag) {
+                // Each named in itself, so a person can find their own.
+                Some(language) if language.listed => f.write_str(language.name),
+                // Chosen only by tag, so it shows as one.
+                Some(language) => f.write_str(language.tag),
+                None => f.write_str(&tr!("appearance-language-unshipped", tag = tag.as_str())),
+            },
+        }
+    }
+}
+
+/// Following the system, then every listed language, then the draft's
+/// setting when it isn't one of them.
+pub(crate) fn language_choices(current: &LanguageChoice) -> Vec<LanguageChoice> {
+    let mut choices: Vec<LanguageChoice> = std::iter::once(LanguageChoice::System)
+        .chain(wineo_l10n::listed().map(|language| LanguageChoice::Tag(language.tag.to_owned())))
+        .collect();
+    if !choices.contains(current) {
+        choices.push(current.clone());
+    }
+    choices
+}
+
+fn language_row(form: &Form, locked: bool, palette: Palette) -> Element<'static, Message> {
+    let current = LanguageChoice::of(form.draft.language.as_deref());
+    let label = tr!("appearance-language");
+    if locked || form.language_overridden {
+        let note = form.language_overridden.then(|| {
+            text(tr!(
+                "appearance-language-overridden",
+                variable = crate::language::VARIABLE
+            ))
+            .size(13)
+            .color(palette.muted)
+            .into()
+        });
+        return super::view::setting_row_owned(
+            label,
+            super::view::locked_choice(&current.to_string(), palette),
+            note,
+            palette,
+        );
+    }
+    let control = pick_list(language_choices(&current), Some(current), |choice| {
+        send(Edit::Language(choice.setting()))
+    })
+    .on_open(Message::Settings(Event::MenuOpened))
+    .on_close(Message::Settings(Event::MenuClosed))
+    .width(super::view::CONTROL_WIDTH)
+    .wineo_style(palette);
+    super::view::setting_row_owned(label, control.into(), None, palette)
 }
 
 pub(super) fn motion_choice(

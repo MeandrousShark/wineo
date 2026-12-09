@@ -371,6 +371,8 @@ pub(crate) struct PlacesKey {
     pub(crate) width: f32,
     /// `fonts::generation`, since card heights come from measured text.
     pub(crate) font: u64,
+    /// `language::key`, since that text is in the language showing.
+    pub(crate) language: &'static str,
 }
 
 impl Places {

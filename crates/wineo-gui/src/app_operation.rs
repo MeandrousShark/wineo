@@ -4,6 +4,7 @@ use iced::Task;
 use wineo_core::cancel::Token;
 use wineo_core::launch::StartOutcome;
 
+use crate::language::tr;
 use crate::panel::PanelError;
 use crate::{App, Message, OperationKind};
 
@@ -31,7 +32,7 @@ impl App {
             && operation.kind == OperationKind::Start
         {
             operation.token = Some(token);
-            operation.status = "Running its after hook".to_owned();
+            operation.status = tr!("status-after-hook");
             operation.after_hook = true;
         }
         Task::none()
@@ -44,10 +45,10 @@ impl App {
             if let Some(token) = &operation.token {
                 if operation.cancelled {
                     token.force();
-                    operation.status = "Force stopping...".to_owned();
+                    operation.status = tr!("status-force-stopping");
                 } else {
                     token.cancel();
-                    operation.status = "Canceling...".to_owned();
+                    operation.status = tr!("status-canceling");
                 }
             }
             operation.cancelled = true;

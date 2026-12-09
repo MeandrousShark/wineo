@@ -7,6 +7,7 @@ use iced::{Center, Element, Fill, Point, Rectangle, Task};
 
 use crate::grid::{ACTION_MENU_DIVIDER, ACTION_MENU_PADDING, ACTION_MENU_SPACING, menu_position};
 use crate::grid_motion::ViewLayout;
+use crate::language::tr;
 use crate::library_menu::{check_box, icon, menu_row};
 use crate::toolbar_squeeze::{Control, Fit, Folds};
 use crate::{App, Message, focus_button, ui, zoom_control};
@@ -17,8 +18,9 @@ pub(crate) const RANDOM_ID: &str = "library-more-random";
 pub(crate) const LAYOUT_ID: &str = "library-more-layout";
 pub(crate) const ZOOM_ID: &str = "library-more-zoom";
 pub(crate) const TITLES_ID: &str = "library-more-titles";
-pub(crate) const LABEL: &str = "More";
-const TITLES_LABEL: &str = "Hide titles";
+pub(crate) fn label() -> String {
+    tr!("toolbar-more")
+}
 pub(crate) const WIDTH: f32 = crate::grid::ACTION_MENU_WIDTH;
 
 /// Three dots in a row.
@@ -370,7 +372,7 @@ pub(crate) fn toolbar(app: &App) -> Element<'_, Message> {
             style
         });
     focus_button::control(
-        zoom_control::with_tooltip(more.into(), LABEL, palette),
+        zoom_control::with_tooltip(more.into(), label(), palette),
         true,
         MORE_ID,
         Message::More(Event::ToggleMenu),
@@ -378,7 +380,7 @@ pub(crate) fn toolbar(app: &App) -> Element<'_, Message> {
 }
 
 /// A row that isn't a button: its label, with its control at the right.
-fn control_row<'a>(label: &'a str, control: Element<'a, Message>) -> Element<'a, Message> {
+fn control_row(label: String, control: Element<'_, Message>) -> Element<'_, Message> {
     container(
         row![text(label).size(14).width(Fill), control]
             .spacing(8)
@@ -415,10 +417,13 @@ impl App {
                     Message::More(Event::OpenFilters),
                 ),
                 Control::Dice => self.random_row(),
-                Control::Layout => {
-                    control_row("Layout", crate::layout_switch::segment(self, LAYOUT_ID))
+                Control::Layout => control_row(
+                    tr!("toolbar-more-layout"),
+                    crate::layout_switch::segment(self, LAYOUT_ID),
+                ),
+                Control::Zoom => {
+                    control_row(tr!("toolbar-zoom"), zoom_control::slider(self, ZOOM_ID))
                 }
-                Control::Zoom => control_row("Zoom", zoom_control::slider(self, ZOOM_ID)),
                 Control::Titles => {
                     if !rows.is_empty() {
                         rows.push(ui::separator(palette).into());
@@ -429,7 +434,7 @@ impl App {
                     menu_row(
                         row![
                             check_box(self.poster_only, palette),
-                            text(TITLES_LABEL).size(14),
+                            text(tr!("toolbar-hide-titles")).size(14),
                         ]
                         .spacing(8)
                         .align_y(Center)
@@ -473,7 +478,7 @@ impl App {
             container(
                 row![
                     icon(crate::random_pick::DICE, ink, 16.0),
-                    text("Pick one at random").size(14).color(ink),
+                    text(tr!("toolbar-more-random")).size(14).color(ink),
                 ]
                 .spacing(8)
                 .align_y(Center),

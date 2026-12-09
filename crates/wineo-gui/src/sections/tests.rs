@@ -16,7 +16,7 @@ use crate::grid_motion::{self, GridLayout, HEADER_HEIGHT, PADDING, Places, ViewL
 use crate::keys::{Direction, Spot, move_index, walk};
 use crate::library::Card;
 use crate::order::{self, Filters, Of, Order, Query, RECENT};
-use crate::slot::{SectionKey, SlotId};
+use crate::slot::{SectionKey, SlotId, SourceKey};
 use crate::sort_control::Event;
 use crate::tests::{art_file, card, settle_grid, steam_card};
 use crate::{App, GAP, Message, artwork};
@@ -256,7 +256,7 @@ fn sources_run_a_to_z_by_store_else_platform_with_no_source_last() {
     assert_eq!(labels.len(), 3, "{labels:?}");
     let mut expected: Vec<SectionKey> = labels
         .iter()
-        .map(|label| SectionKey::Source(label))
+        .map(|label| SectionKey::Source(SourceKey::named(label)))
         .collect();
     expected.sort_by_key(|key| key.title().to_lowercase());
     expected.push(SectionKey::NoSource);
@@ -301,14 +301,26 @@ fn each_emulator_gets_a_source_section_and_a_store_still_wins() {
             &Filters::default()
         ),
         [
-            (SectionKey::Source("Dolphin"), names(&["galaxy", "prime"])),
             (
-                SectionKey::Source("Emulated"),
+                SectionKey::Source(SourceKey::named("Dolphin")),
+                names(&["galaxy", "prime"])
+            ),
+            (
+                SectionKey::Source(SourceKey::named("Emulated")),
                 names(&["future", "sunshine"])
             ),
-            (SectionKey::Source("GOG"), names(&["owned"])),
-            (SectionKey::Source("Native"), names(&["balatro"])),
-            (SectionKey::Source("RetroArch"), names(&["metroid"])),
+            (
+                SectionKey::Source(SourceKey::named("GOG")),
+                names(&["owned"])
+            ),
+            (
+                SectionKey::Source(SourceKey::named("Native")),
+                names(&["balatro"])
+            ),
+            (
+                SectionKey::Source(SourceKey::named("RetroArch")),
+                names(&["metroid"])
+            ),
         ]
     );
 }

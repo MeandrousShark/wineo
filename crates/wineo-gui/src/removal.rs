@@ -8,6 +8,7 @@ use wineo_core::cancel::Token;
 use wineo_core::runtime::State;
 use wineo_core::trash::{Entry, RemoveEvent};
 
+use crate::language::tr;
 use crate::prefix_facts::{Facts, Live};
 use crate::ui::{accent_base, secondary_button};
 use crate::{App, Message, focus_button, remove_work, spinner};
@@ -59,6 +60,15 @@ impl Change {
     }
 }
 
+/// One warning core gave, which stays English, in a sentence of the
+/// toast's.
+fn toast_warning(warning: impl std::fmt::Display) -> String {
+    tr!(
+        "toast-warning",
+        warning = wineo_core::error::one_line(warning)
+    )
+}
+
 pub(crate) struct Toast {
     pub(crate) id: String,
     /// Tells this toast from a later one, for answers still in flight.
@@ -85,33 +95,28 @@ impl Toast {
     }
 
     pub(crate) fn new(entry: Entry) -> Self {
-        let mut text = format!("Removed {} to the trash.", entry.name);
+        // Whole sentences, each its own message, so a language words each
+        // one its own way.
+        let mut sentences = vec![tr!("toast-removed", name = entry.name.as_str())];
         if entry.prefix_left.is_some() && entry.prefix_present == Some(true) {
-            text.push_str(" Prefix kept.");
+            sentences.push(tr!("toast-prefix-kept"));
         }
         if entry.desktop_removed > 0 {
-            text.push_str(&format!(
-                " {} desktop entr{} removed.",
-                entry.desktop_removed,
-                if entry.desktop_removed == 1 {
-                    "y"
-                } else {
-                    "ies"
-                }
+            sentences.push(tr!(
+                "toast-desktop-entries-removed",
+                count = entry.desktop_removed
             ));
         }
         for warning in &entry.warnings {
-            text.push_str(&format!(
-                " Warning: {}",
-                wineo_core::error::one_line(warning)
-            ));
+            sentences.push(toast_warning(warning));
         }
         if let Some(snapshots) = &entry.snapshots_left
             && snapshots.is_dir()
             && std::fs::read_dir(snapshots).is_ok_and(|mut entries| entries.next().is_some())
         {
-            text.push_str(" Snapshots kept.");
+            sentences.push(tr!("toast-snapshots-kept"));
         }
+        let text = sentences.join(" ");
         static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self {
             id: entry.id,
@@ -683,25 +688,20 @@ impl App {
                 Ok(notes) if notes.is_empty() => self.toast = None,
                 // Kept up for a moment so what the restore said isn't lost.
                 Ok(notes) => {
-                    toast.text = format!(
-                        "Restored {}. {}",
-                        toast.name,
-                        notes
-                            .iter()
-                            .map(|note| format!("Warning: {}", wineo_core::error::one_line(note)))
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                    );
+                    toast.text = std::iter::once(tr!("toast-restored", name = toast.name.as_str()))
+                        .chain(notes.iter().map(toast_warning))
+                        .collect::<Vec<_>>()
+                        .join(" ");
                     toast.restored = true;
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();
                 }
                 Err(error) => {
                     // A failure can span lines, which the toast can't.
-                    toast.text = format!(
-                        "Couldn't restore {}: {}",
-                        toast.name,
-                        wineo_core::error::one_line(error)
+                    toast.text = tr!(
+                        "toast-restore-failed",
+                        name = toast.name.as_str(),
+                        error = wineo_core::error::one_line(error)
                     );
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();
@@ -855,7 +855,7 @@ impl App {
             .align_y(Center);
         if !toast.restored {
             content = content.push(crate::focus_button::undo(
-                secondary_button("Undo", palette)
+                secondary_button(tr!("toast-undo"), palette)
                     .on_press_maybe(enabled.then_some(Message::Undo))
                     .into(),
                 enabled,

@@ -923,8 +923,13 @@ fn the_hint_bar_follows_the_last_pad_and_hides_on_mouse_or_keys() {
 }
 
 /// Each hint's word, in the bar's order.
+/// Leaked, so the tests compare with literals as they did when each word was
+/// one.
 fn words(hints: &[crate::pad::glyph::Hint]) -> Vec<&'static str> {
-    hints.iter().map(|hint| hint.word).collect()
+    hints
+        .iter()
+        .map(|hint| &*Box::leak(hint.word.clone().into_boxed_str()))
+        .collect()
 }
 
 /// What the app asks iced to listen to, which is all a test can know of
@@ -1077,9 +1082,9 @@ fn a_remap_changes_what_a_press_does_and_what_the_hints_say() {
     tap(&mut app, Raw::West);
     assert!(app.panel_open);
     let hints = crate::pad::glyph::hints(&app.input.bindings(), true, false);
-    let hint = |button, word| crate::pad::glyph::Hint {
+    let hint = |button, word: &str| crate::pad::glyph::Hint {
         buttons: vec![button],
-        word,
+        word: word.to_owned(),
     };
     assert_eq!(hints[0], hint(PadButton::X, "Play"));
     assert!(hints.contains(&hint(PadButton::A, "Mark")));

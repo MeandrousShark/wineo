@@ -10,7 +10,7 @@ use wineo_core::search::{Field, Search};
 use wineo_core::source::{Platform, Store};
 
 use crate::library::Card;
-use crate::slot::SectionKey;
+use crate::slot::{SectionKey, SourceKey};
 
 /// How the library is sorted. Search stays `App::search`, which most of the
 /// app reads directly.
@@ -130,14 +130,15 @@ impl Options {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        stores.sort_unstable_by_key(|store| store.label().to_lowercase());
+        stores.sort_by_cached_key(|store| SourceKey::Store(*store).name().to_lowercase());
         let mut platforms: Vec<Platform> = cards
             .iter()
             .filter_map(|card| card.source.platform)
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        platforms.sort_unstable_by_key(|platform| platform.label().to_lowercase());
+        platforms
+            .sort_by_cached_key(|platform| SourceKey::Platform(*platform).name().to_lowercase());
         let mut tags: Vec<String> = cards
             .iter()
             .flat_map(|card| card.tags.iter().cloned())
@@ -400,6 +401,9 @@ struct Inputs {
     filters: Filters,
     group: GroupBy,
     collapsed: BTreeSet<SectionKey>,
+    /// `language::key`, since sources and filter values sort by their shown
+    /// names.
+    language: &'static str,
 }
 
 /// Everything the shown order depends on, borrowed from the app.
@@ -429,6 +433,7 @@ impl Inputs {
             filters: of.filters.clone(),
             group: of.group,
             collapsed: of.collapsed.clone(),
+            language: crate::language::key(),
         }
     }
 
@@ -439,6 +444,7 @@ impl Inputs {
             && self.filters == *of.filters
             && self.group == of.group
             && self.collapsed == *of.collapsed
+            && self.language == crate::language::key()
     }
 }
 
@@ -493,7 +499,7 @@ impl Order {
         let sources: Vec<Option<String>> = if query.sort == SortKey::Source {
             cards
                 .iter()
-                .map(|card| card.source.label().map(str::to_lowercase))
+                .map(|card| SourceKey::of(&card.source).map(|source| source.name().to_lowercase()))
                 .collect()
         } else {
             Vec::new()
@@ -566,8 +572,10 @@ impl Order {
             self.rebuilds += 1;
         }
         // A search, sort, or filter change keeps the cards and what they
-        // offer.
-        if self.built_from.cards != of.cards_key() {
+        // offer, which only a language sorts differently.
+        if self.built_from.cards != of.cards_key()
+            || self.built_from.language != crate::language::key()
+        {
             self.options = Options::of(of.cards);
         }
         self.keep(of);
@@ -755,12 +763,13 @@ fn sections(
                 .collect()
         }
         GroupBy::Source => {
-            let mut sources: BTreeMap<(String, &'static str), Vec<usize>> = BTreeMap::new();
+            // A to Z by the shown name, which the language decides.
+            let mut sources: BTreeMap<(String, SourceKey), Vec<usize>> = BTreeMap::new();
             let mut unknown = Vec::new();
             for &index in indices {
-                match cards[index].source.label() {
-                    Some(label) => sources
-                        .entry((label.to_lowercase(), label))
+                match SourceKey::of(&cards[index].source) {
+                    Some(source) => sources
+                        .entry((source.name().to_lowercase(), source))
                         .or_default()
                         .push(index),
                     None => unknown.push(index),
@@ -768,7 +777,7 @@ fn sections(
             }
             sources
                 .into_iter()
-                .map(|((_, label), cards)| (SectionKey::Source(label), cards))
+                .map(|((_, source), cards)| (SectionKey::Source(source), cards))
                 .chain([(SectionKey::NoSource, unknown)])
                 .collect()
         }

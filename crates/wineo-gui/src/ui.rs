@@ -435,15 +435,18 @@ pub(crate) fn section_style(palette: Palette) -> container::Style {
         )
 }
 
-pub(crate) fn page_title(label: &str, palette: Palette) -> Text<'_> {
+pub(crate) fn page_title<'a>(label: impl text::IntoFragment<'a>, palette: Palette) -> Text<'a> {
     heading(label, palette, 22)
 }
 
-pub(crate) fn section_heading(label: &str, palette: Palette) -> Text<'_> {
+pub(crate) fn section_heading<'a>(
+    label: impl text::IntoFragment<'a>,
+    palette: Palette,
+) -> Text<'a> {
     heading(label, palette, 16)
 }
 
-fn heading(label: &str, palette: Palette, size: u32) -> Text<'_> {
+fn heading<'a>(label: impl text::IntoFragment<'a>, palette: Palette, size: u32) -> Text<'a> {
     text(label)
         .size(size)
         .font(crate::fonts::semibold())

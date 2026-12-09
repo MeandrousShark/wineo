@@ -8,6 +8,7 @@ use iced::widget::{Space, button, container, row, scrollable, stack};
 use iced::{Element, Fill, Padding, Task, border};
 
 use crate::grid_motion::ViewLayout;
+use crate::language::tr;
 use crate::library_menu::icon;
 use crate::slot::SlotId;
 use crate::sort_control::Field;
@@ -44,11 +45,11 @@ impl Event {
 }
 
 /// What pressing a side does, for its tooltip.
-pub(crate) fn label(layout: ViewLayout) -> &'static str {
+pub(crate) fn label(layout: ViewLayout) -> String {
     match layout {
-        ViewLayout::List => "Show as list",
-        ViewLayout::Grid => "Show as grid",
-        ViewLayout::Coverflow => "Show as coverflow",
+        ViewLayout::List => tr!("toolbar-show-list"),
+        ViewLayout::Grid => tr!("toolbar-show-grid"),
+        ViewLayout::Coverflow => tr!("toolbar-show-coverflow"),
     }
 }
 

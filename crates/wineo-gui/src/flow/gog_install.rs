@@ -1289,7 +1289,7 @@ impl Install {
             body = body.push(text(line));
         }
         for (heading, items) in &done.lists {
-            let mut list = column![crate::ui::section_heading(heading, palette)].spacing(4);
+            let mut list = column![crate::ui::section_heading(*heading, palette)].spacing(4);
             for item in items {
                 list = list.push(text(item).size(13));
             }

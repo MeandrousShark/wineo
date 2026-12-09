@@ -37,6 +37,7 @@ fn child_menu() -> Menu {
         ],
         stop: vec![Row::stop("hollow", "Hollow Knight")],
         more: false,
+        ..Menu::default()
     }
 }
 

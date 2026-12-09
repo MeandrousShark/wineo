@@ -13,6 +13,7 @@ use crate::grid::{
     ACTION_MENU_HEADER_HEIGHT, ACTION_MENU_MARGIN, ACTION_MENU_PADDING, ACTION_MENU_SPACING,
     ACTION_MENU_WIDTH, context_menu_style, menu_position,
 };
+use crate::language::tr;
 use crate::library_menu::{CHECK, CHEVRON, anchor_under, check_box, icon, menu_row, menu_row_with};
 use crate::theme::Palette;
 use crate::ui::{self, ScrollStyle};
@@ -153,14 +154,11 @@ fn press_row<T: Ord>(include: &mut BTreeSet<T>, exclude: &mut BTreeSet<T>, value
 }
 
 fn store_id(store: Store) -> String {
-    format!("library-filter-store-{}", store.label().to_lowercase())
+    format!("library-filter-store-{}", store.id())
 }
 
 fn platform_id(platform: Platform) -> String {
-    format!(
-        "library-filter-platform-{}",
-        platform.label().to_lowercase()
-    )
+    format!("library-filter-platform-{}", platform.id())
 }
 
 /// What the popup offers, each group A to Z by label.
@@ -435,11 +433,11 @@ pub(crate) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Messag
 pub(crate) fn button_label(app: &App) -> String {
     if let Some(name) = app.preset_shown() {
         let name = crate::tile_title::fit(name, crate::presets::BUTTON_NAME, 14.0, Font::DEFAULT);
-        return format!("Filters ({name})");
+        return tr!("toolbar-filters-preset", name = name);
     }
     match app.filters.active() {
-        0 => "Filters".to_owned(),
-        count => format!("Filters ({count})"),
+        0 => tr!("toolbar-filters"),
+        count => tr!("toolbar-filters-count", count = count),
     }
 }
 

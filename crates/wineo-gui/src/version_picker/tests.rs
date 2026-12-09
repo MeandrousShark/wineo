@@ -877,7 +877,7 @@ fn unchanged_or_first_seen_cards_ask_gog_nothing() {
     assert_eq!(asked, 0);
     // Unchanged, though another field of the card did change.
     let mut same = recorded("1.2.76");
-    same.playtime = "1 hour".to_owned();
+    same.playtime_text = Some("1 hour".to_owned());
     assert!(crate::gog_library::local_changes(&app.cards, &[same.clone()]).is_empty());
     app.merge(vec![same]);
     assert_eq!(app.gog_updates.asked(NAME), asked);
@@ -885,7 +885,7 @@ fn unchanged_or_first_seen_cards_ask_gog_nothing() {
     let mut plain = card("notes", State::Inactive, 0);
     plain.kind = Some(CardKind::Wine);
     app.merge(vec![recorded("1.2.76"), plain.clone()]);
-    plain.playtime = "2 hours".to_owned();
+    plain.playtime_text = Some("2 hours".to_owned());
     assert!(crate::gog_library::local_changes(&app.cards, &[recorded("1.2.76"), plain]).is_empty());
 }
 

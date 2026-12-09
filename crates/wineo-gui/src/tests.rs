@@ -80,12 +80,12 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         busy_holder: None,
         unresolved: false,
         error: None,
-        playtime: playtime_label(seconds),
-        sessions: "0".to_owned(),
-        last_played: "never".into(),
         seconds,
         playtime_unknown: false,
         last_played_at: None,
+        sessions: Some(0),
+        last_played_unknown: false,
+        playtime_text: None,
         added: None,
         favorite: false,
         hidden: false,
@@ -1248,7 +1248,7 @@ fn deep_scrolls_load_art_for_every_visible_row_of_mixed_heights() {
                 card.state = State::SteamRunning;
             }
             if row % 7 == 2 && index % columns == 2 {
-                card.playtime = "1234 hours 56 minutes across many sessions".to_owned();
+                card.playtime_text = Some("1234 hours 56 minutes across many sessions".to_owned());
             }
             card.art = Some(art_file(&format!("/tmp/art-{index}.png"), index as u64));
             card

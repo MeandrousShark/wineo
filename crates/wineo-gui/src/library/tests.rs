@@ -52,12 +52,26 @@ fn card_titles_put_the_persons_title_first() {
 
 #[test]
 fn missing_stats_use_the_kind_specific_fallback() {
+    let shown = |kind| {
+        let played = fallback_played(kind);
+        let mut card = crate::tests::card("game", State::Inactive, 0);
+        card.seconds = played.seconds;
+        card.playtime_unknown = played.playtime_unknown;
+        card.sessions = played.sessions;
+        card.last_played_at = played.last_played_at;
+        card.last_played_unknown = played.last_played_unknown;
+        (
+            card.playtime(),
+            card.sessions_label(),
+            card.last_played_label(),
+        )
+    };
     let never = ("never played".into(), "0".into(), "never".into());
-    assert_eq!(fallback_stats(Some(CardKind::Wine)), never);
-    assert_eq!(fallback_stats(Some(CardKind::Native)), never);
-    assert_eq!(fallback_stats(None), never);
+    assert_eq!(shown(Some(CardKind::Wine)), never);
+    assert_eq!(shown(Some(CardKind::Native)), never);
+    assert_eq!(shown(None), never);
     assert_eq!(
-        fallback_stats(Some(CardKind::Proxied)),
+        shown(Some(CardKind::Proxied)),
         ("unknown".into(), "-".into(), "unknown".into())
     );
 }
@@ -76,12 +90,12 @@ fn launch_button_label_uses_the_exact_game_tag() {
         busy_holder: None,
         unresolved: false,
         error: None,
-        playtime: "never played".into(),
-        sessions: "0".to_owned(),
-        last_played: "never".into(),
         seconds: 0,
         playtime_unknown: false,
         last_played_at: None,
+        sessions: Some(0),
+        last_played_unknown: false,
+        playtime_text: None,
         added: None,
         favorite: false,
         hidden: false,
@@ -651,7 +665,7 @@ fn cards_carry_raw_sort_fields_and_their_source() {
     let notes = card("notes");
     assert_eq!((notes.seconds, notes.last_played_at), (0, None));
     assert!(!notes.playtime_unknown);
-    assert_eq!(notes.playtime, "never played");
+    assert_eq!(notes.playtime(), "never played");
     assert!(notes.hidden && !notes.favorite);
     assert_eq!(notes.added, None);
 
@@ -882,7 +896,7 @@ fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     let good = load_library(&paths).unwrap().remove(0);
     assert_eq!(good.display_title, "Live title");
     assert_eq!(good.steam.as_ref().unwrap().install.state, "installed");
-    assert_eq!(good.playtime, time::duration_hm(3600));
+    assert_eq!(good.playtime(), wineo_l10n::shared::duration_hm(3600));
     assert!(!good.playtime_unknown);
 
     fs::create_dir_all(paths.global_config().parent().unwrap()).unwrap();
@@ -898,9 +912,9 @@ fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     assert_eq!(details.size, None);
     assert_eq!(details.proton, None);
     assert_eq!(bad.source.platform, None);
-    assert_eq!(bad.playtime, "unknown");
-    assert_eq!(bad.sessions, "-");
-    assert_eq!(bad.last_played, "never");
+    assert_eq!(bad.playtime(), "unknown");
+    assert_eq!(bad.sessions, None);
+    assert_eq!(bad.last_played_label(), "never");
     assert!(bad.playtime_unknown);
 }
 
@@ -930,7 +944,7 @@ fn a_refresh_cleans_up_a_lost_steam_run_and_shows_it_stopped() {
     let run = runtime.read_state().unwrap().unwrap();
     assert_eq!(run.status, RunStatus::Stopped);
     assert!(run.lost);
-    assert_eq!(card.playtime, time::duration_hm(3600));
+    assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
 }
 
 #[test]
@@ -961,8 +975,8 @@ fn a_bad_config_keeps_its_error_and_its_logged_playtime() {
         assert_eq!(card.steam, None);
         assert_eq!(card.tags, Vec::<String>::new());
         assert_eq!(card.state, State::Inactive);
-        assert_eq!(card.playtime, time::duration_hm(3600));
-        assert_eq!(card.sessions, "1");
+        assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
+        assert_eq!(card.sessions, Some(1));
     }
 }
 
@@ -976,12 +990,12 @@ fn a_refused_steam_game_shows_its_error_with_steams_playtime() {
 
     let card = load_library(&paths).unwrap().remove(0);
 
-    assert!(card.error.unwrap().contains("snapshot recover"));
+    assert!(card.error.as_ref().unwrap().contains("snapshot recover"));
     assert_eq!(card.kind, None);
     assert_eq!(card.steam, None);
     assert_eq!(card.display_title, "game");
-    assert_eq!(card.playtime, time::duration_hm(3600));
-    assert_eq!(card.sessions, "-");
+    assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
+    assert_eq!(card.sessions, None);
 }
 
 #[test]
@@ -999,7 +1013,7 @@ fn a_trash_blocked_steam_game_keeps_steams_playtime() {
 
     assert_eq!(card.error.as_deref(), Some(TRASH_BLOCKED));
     assert_eq!(card.kind, None);
-    assert_eq!(card.playtime, time::duration_hm(3600));
+    assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
 }
 
 /// Reads per file name in one `load_library_with`, with and without caches.
