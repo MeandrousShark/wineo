@@ -3,6 +3,8 @@
 //! stay for core's text and its JSON; the app words the same values here.
 //! Sizes, times, days, and durations come from `wineo_l10n::shared`.
 
+use wineo_core::hooks::Phase;
+use wineo_core::operation::Operation;
 use wineo_core::report::InstallReport;
 use wineo_core::runtime::State;
 use wineo_core::source::{Platform, Store};
@@ -53,6 +55,26 @@ pub(crate) fn platform(platform: Platform) -> String {
         Platform::Native => tr!("platform-native"),
         Platform::Windows => tr!("platform-windows"),
         Platform::Emulated(emulator) => emulator.name().to_owned(),
+    }
+}
+
+/// What holds an environment's lock, as the panel says it.
+pub(crate) fn busy_with(operation: Operation) -> String {
+    match operation {
+        Operation::Create => tr!("busy-with-create"),
+        Operation::Remove => tr!("busy-with-remove"),
+        Operation::Winetricks => tr!("busy-with-winetricks"),
+        Operation::Configure => tr!("busy-with-configure"),
+        Operation::Launch => tr!("busy-with-launch"),
+        Operation::Install => tr!("busy-with-install"),
+        Operation::Cleanup => tr!("busy-with-cleanup"),
+        Operation::Snapshot => tr!("busy-with-snapshot"),
+        Operation::Copy => tr!("busy-with-copy"),
+        Operation::Trash => tr!("busy-with-trash"),
+        Operation::Migrate => tr!("busy-with-migrate"),
+        Operation::Update => tr!("busy-with-update"),
+        Operation::Hook(Phase::Before) => tr!("busy-before-hook"),
+        Operation::Hook(Phase::After) => tr!("busy-after-hook"),
     }
 }
 

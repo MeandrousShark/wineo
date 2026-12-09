@@ -604,9 +604,9 @@ fn a_third_header_click_goes_back_to_the_default_sort() {
 
 /// Which header cells show a sort arrow at `size`: the button's row holds
 /// the label alone, or the label and the arrow.
-fn arrows(app: &App, size: Size) -> Vec<(&'static str, bool)> {
+fn arrows(app: &App, size: Size) -> Vec<(String, bool)> {
     let node = layout(&mut app.list_header(), size);
-    let mut cells = vec![("Title", 0)];
+    let mut cells = vec![("Title".to_owned(), 0)];
     cells.extend(
         columns(app.slot_width(), &app.list_widths)
             .iter()
@@ -637,7 +637,7 @@ fn the_sorted_source_and_tags_headers_alone_show_the_arrow_and_it_flips() {
     let size = Size::new(1400.0, 100.0);
     let only = |label: &str| {
         ["Title", "Playtime", "Last played", "Source", "Tags"]
-            .map(|name| (name, name == label))
+            .map(|name| (name.to_owned(), name == label))
             .to_vec()
     };
     // Name leads at first, as the library boots.

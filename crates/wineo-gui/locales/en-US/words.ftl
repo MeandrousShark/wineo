@@ -31,3 +31,21 @@ platform-windows = Windows
 ## A program's path, when none was typed.
 
 target-path-empty = Enter the path to the program.
+
+## What holds an environment, under its panel's actions. Each names the
+## work core reports by its own word.
+
+busy-with-create = Busy with create
+busy-with-remove = Busy with remove
+busy-with-winetricks = Busy with winetricks
+busy-with-configure = Busy with configure
+busy-with-launch = Busy with launch
+busy-with-install = Busy with install
+busy-with-cleanup = Busy with cleanup
+busy-with-snapshot = Busy with snapshot
+busy-with-copy = Busy with copy
+busy-with-trash = Busy with trash
+busy-with-migrate = Busy with migrate
+busy-with-update = Busy with update
+busy-before-hook = Running its before hook
+busy-after-hook = Running its after hook

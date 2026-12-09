@@ -7,6 +7,8 @@
 use iced::advanced::widget::Id;
 use wineo_core::source::{Platform, Source, Store};
 
+use crate::language::tr;
+
 /// The section a slot is drawn in. The flat library is one section; a
 /// grouped one has a section per tag, source, state, or progress value,
 /// with Recently played and Hidden pinned around them.
@@ -46,18 +48,18 @@ impl SectionKey {
     /// The section's name in its header.
     pub(crate) fn title(&self) -> String {
         match self {
-            Self::All => "All".to_owned(),
-            Self::Recent => "Recently played".to_owned(),
+            Self::All => tr!("section-all"),
+            Self::Recent => tr!("section-recent"),
             Self::Tag(tag) => tag.clone(),
-            Self::NoTag => "No tag".to_owned(),
+            Self::NoTag => tr!("section-no-tag"),
             Self::Source(source) => source.name(),
-            Self::NoSource => "No source".to_owned(),
-            Self::Running => "Running".to_owned(),
-            Self::OtherState => "Other".to_owned(),
-            Self::NotInstalled => "Not installed".to_owned(),
-            Self::Progress(progress) => crate::panel_progress::label(Some(*progress)).to_owned(),
-            Self::NoProgress => crate::panel_progress::label(None).to_owned(),
-            Self::Hidden => "Hidden".to_owned(),
+            Self::NoSource => tr!("section-no-source"),
+            Self::Running => tr!("section-running"),
+            Self::OtherState => tr!("section-other"),
+            Self::NotInstalled => tr!("section-not-installed"),
+            Self::Progress(progress) => crate::panel_progress::label(Some(*progress)),
+            Self::NoProgress => crate::panel_progress::label(None),
+            Self::Hidden => tr!("section-hidden"),
             #[cfg(test)]
             Self::Test(section) => (*section).to_owned(),
         }

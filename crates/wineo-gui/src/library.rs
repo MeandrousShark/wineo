@@ -133,8 +133,12 @@ impl Card {
     }
 
     /// "Play" for a game, "Launch" for anything else.
-    pub(super) fn launch_button_label(&self) -> &'static str {
-        if self.is_game() { "Play" } else { "Launch" }
+    pub(super) fn launch_button_label(&self) -> String {
+        if self.is_game() {
+            tr!("panel-play")
+        } else {
+            tr!("panel-launch")
+        }
     }
 
     pub(super) fn active(&self) -> bool {
@@ -344,13 +348,14 @@ fn fallback_played(kind: Option<CardKind>) -> Played {
     }
 }
 
-pub(crate) const TRASH_BLOCKED: &str =
-    "Blocked by an unreadable trash entry; open Checkup to fix it.";
+pub(crate) fn trash_blocked() -> String {
+    tr!("card-trash-blocked")
+}
 
 /// What a card says when `name` can't load.
 fn load_error(paths: &Paths, pending: &PendingScan, name: &str, error: String) -> String {
     match pending.blocking_unreadable(paths, name) {
-        Some(_) => TRASH_BLOCKED.to_owned(),
+        Some(_) => trash_blocked(),
         None => error,
     }
 }

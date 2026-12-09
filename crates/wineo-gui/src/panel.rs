@@ -45,7 +45,6 @@ const PANEL_CANCEL_ID: &str = "panel-cancel";
 const PANEL_FORCE_STOP_ID: &str = "panel-force-stop";
 const HOOK_CANCEL_ID: &str = "hook-stop-cancel";
 const HOOK_CONFIRM_ID: &str = "hook-stop-confirm";
-const HOOK_CONFIRM_TEXT: &str = "Kill the after hook?";
 const PANEL_CLEANUP_ID: &str = "panel-cleanup";
 /// Stop turns into Force stop only after this long, so a double-click on
 /// Stop can't kill a game that was about to close.
@@ -282,19 +281,9 @@ pub(crate) fn stop_enabled(card: &Card, operation_busy: bool) -> bool {
 
 fn busy_notice(card: &Card, operation_busy: bool) -> Option<(String, bool)> {
     if let Some(holder) = &card.busy_holder {
-        Some((
-            match holder {
-                CoreOperation::Hook(Phase::Before) => "Running its before hook".to_owned(),
-                CoreOperation::Hook(Phase::After) => "Running its after hook".to_owned(),
-                _ => format!("Busy with {}", holder.as_str()),
-            },
-            false,
-        ))
+        Some((crate::words::busy_with(*holder), false))
     } else if card.unresolved {
-        Some((
-            "an installer did not finish cleanly".to_owned(),
-            !operation_busy,
-        ))
+        Some((tr!("panel-unresolved"), !operation_busy))
     } else {
         None
     }
@@ -690,14 +679,14 @@ impl App {
     pub(crate) fn hook_stop_view(&self) -> Element<'_, Message> {
         let palette = self.palette;
         let content = column![
-            ui::section_heading(HOOK_CONFIRM_TEXT, palette),
+            ui::section_heading(tr!("panel-hook-kill-title"), palette),
             text(self.hook_stop_confirm.as_deref().unwrap_or_default())
                 .size(14)
                 .color(palette.muted),
             row![
                 Space::new().width(Fill),
                 focus_button::control(
-                    ui::secondary_button("Cancel", palette)
+                    ui::secondary_button(tr!("panel-cancel"), palette)
                         .on_press(Message::CancelHookStop)
                         .into(),
                     true,
@@ -705,7 +694,12 @@ impl App {
                     Message::CancelHookStop,
                 ),
                 focus_button::control(
-                    ui::accent_button("Kill", palette.danger, true, Message::ConfirmHookStop),
+                    ui::accent_button(
+                        tr!("panel-hook-kill"),
+                        palette.danger,
+                        true,
+                        Message::ConfirmHookStop,
+                    ),
                     true,
                     HOOK_CONFIRM_ID,
                     Message::ConfirmHookStop,
@@ -748,7 +742,7 @@ impl App {
         let palette = self.palette;
         let mut body = column![].spacing(8).push(
             row![
-                secondary_button("Back", palette).on_press(Message::CloseLog),
+                secondary_button(tr!("panel-log-back"), palette).on_press(Message::CloseLog),
                 logview::controls(
                     self.log_buffer.view(),
                     self.log_buffer.has_text(),
@@ -757,9 +751,9 @@ impl App {
                     palette,
                 ),
                 text(if self.log_install {
-                    "Install log"
+                    tr!("panel-log-install")
                 } else {
-                    "Game output"
+                    tr!("panel-log-output")
                 })
                 .size(14)
                 .color(palette.muted)
@@ -942,7 +936,7 @@ impl App {
         if card.error.is_none() {
             let play = if card.installable() {
                 panel_action_button(
-                    "Install",
+                    tr!("panel-install"),
                     palette.primary,
                     install_enabled(card, self.steam_request.is_some()),
                     Message::Install,
@@ -977,7 +971,7 @@ impl App {
             if card.targets.len() > 1 {
                 target_picker = Some(
                     row![
-                        text("Launch target:").size(14),
+                        text(tr!("panel-launch-target")).size(14),
                         pick_list(
                             card.targets.clone(),
                             self.drawn_target(card).map(str::to_owned),
@@ -1009,7 +1003,11 @@ impl App {
             || own_starting
             || stop_enabled(card, operation_busy);
         actions = actions.push(panel_action_button(
-            if force_ready { "Force stop" } else { "Stop" },
+            if force_ready {
+                tr!("panel-force-stop")
+            } else {
+                tr!("panel-stop")
+            },
             palette.danger,
             enabled,
             Message::Stop,
@@ -1028,21 +1026,33 @@ impl App {
         } else if let Some(error) = &card.error {
             inner = inner.push(error_box(error, palette));
         } else {
-            inner = inner.push(detail_row("State", &card.state_label(), palette));
+            inner = inner.push(detail_row(
+                &tr!("panel-state"),
+                &card.state_label(),
+                palette,
+            ));
             if let Some(steam) = &card.steam {
-                inner = inner.push(detail_row("Launcher", "Steam", palette));
+                inner = inner.push(detail_row(
+                    &tr!("panel-launcher"),
+                    &crate::words::store(wineo_core::source::Store::Steam),
+                    palette,
+                ));
                 if let Some(proton) = &steam.proton {
-                    inner = inner.push(detail_row("Proton", proton, palette));
+                    inner = inner.push(detail_row(&tr!("panel-proton"), proton, palette));
                 }
                 if let Some(size) = steam.size {
                     inner = inner.push(detail_row(
-                        "Install size",
+                        &tr!("panel-install-size"),
                         &crate::size::format_bytes(size),
                         palette,
                     ));
                 }
                 if card.state == State::Starting {
-                    inner = inner.push(text("Waiting for Steam...").size(14).color(palette.muted));
+                    inner = inner.push(
+                        text(tr!("panel-waiting-for-steam"))
+                            .size(14)
+                            .color(palette.muted),
+                    );
                 }
                 if let Some(warning) = card.install_warning() {
                     inner = inner.push(text(warning).size(14).color(palette.warning));
@@ -1053,13 +1063,9 @@ impl App {
             }
             if let Some(gog) = card.gog.as_ref().filter(|_| card.finish_update()) {
                 inner = inner.push(
-                    text(if gog.install {
-                        "Its install was interrupted. Finish it before playing."
-                    } else {
-                        "Its last update was interrupted. Finish it before playing."
-                    })
-                    .size(14)
-                    .color(palette.warning),
+                    text(crate::gog_library::interrupted_note(gog.install))
+                        .size(14)
+                        .color(palette.warning),
                 );
             }
             if let Some(epic) = card.epic.as_ref().filter(|_| card.epic_unfinished()) {
@@ -1073,8 +1079,8 @@ impl App {
                 && let Some(status) = self.epic_updates.status(&card.name)
             {
                 inner = inner.push(detail_row(
-                    "Update",
-                    crate::epic_library::status_label(status),
+                    &tr!("panel-update"),
+                    &crate::epic_library::status_label(status),
                     palette,
                 ));
                 if let Some(reason) = &status.reason {
@@ -1092,8 +1098,8 @@ impl App {
                 && let Some(status) = self.gog_updates.status(&card.name)
             {
                 inner = inner.push(detail_row(
-                    "Update",
-                    crate::gog_library::status_label(status),
+                    &tr!("panel-update"),
+                    &crate::gog_library::status_label(status),
                     palette,
                 ));
                 if let Some(reason) = &status.reason {
@@ -1107,10 +1113,18 @@ impl App {
                     inner = inner.push(text(note).size(13).color(palette.muted));
                 }
             }
-            inner = inner.push(detail_row("Playtime", &card.playtime(), palette));
-            inner = inner.push(detail_row("Sessions", &card.sessions_label(), palette));
             inner = inner.push(detail_row(
-                "Last played",
+                &tr!("panel-playtime"),
+                &card.playtime(),
+                palette,
+            ));
+            inner = inner.push(detail_row(
+                &tr!("panel-sessions"),
+                &card.sessions_label(),
+                palette,
+            ));
+            inner = inner.push(detail_row(
+                &tr!("panel-last-played"),
                 &card.last_played_label(),
                 palette,
             ));
@@ -1118,7 +1132,11 @@ impl App {
                 inner = inner.push(self.progress_row(card));
             }
             if !card.tags.is_empty() {
-                inner = inner.push(detail_row("Tags", &card.tags.join(", "), palette));
+                inner = inner.push(detail_row(
+                    &tr!("panel-tags"),
+                    &card.tags.join(", "),
+                    palette,
+                ));
             }
             inner = inner.push(self.notes_block(card));
         }
@@ -1131,26 +1149,26 @@ impl App {
             let mut extra = row![].spacing(8);
             if has_log {
                 extra = extra.push(panel_log_button(
-                    "Log",
+                    tr!("panel-log"),
                     palette,
                     PANEL_LOG_ID,
                     Message::OpenLog,
                 ));
             }
             extra = extra.push(panel_secondary_button(
-                "Settings",
+                tr!("panel-settings"),
                 palette,
                 PANEL_SETTINGS_ID,
                 Message::OpenSettings,
             ));
             extra = extra.push(panel_secondary_button(
-                "Art",
+                tr!("panel-art"),
                 palette,
                 PANEL_ART_ID,
                 Message::OpenArt,
             ));
             extra = extra.push(panel_secondary_button(
-                "Actions",
+                tr!("panel-actions"),
                 palette,
                 PANEL_ACTIONS_ID,
                 Message::Context(card.name.clone()),
@@ -1179,9 +1197,9 @@ impl App {
                 && !operation.after_hook
             {
                 let label = if operation.cancelled {
-                    "Force stop"
+                    tr!("panel-force-stop")
                 } else {
-                    "Cancel"
+                    tr!("panel-cancel")
                 };
                 let id = if operation.cancelled {
                     PANEL_FORCE_STOP_ID
@@ -1200,7 +1218,9 @@ impl App {
             inner = inner.push(
                 row![
                     crate::spinner::spinner(palette, 16.0),
-                    text("Asking Steam...").size(14).color(palette.muted)
+                    text(tr!("panel-asking-steam"))
+                        .size(14)
+                        .color(palette.muted)
                 ]
                 .spacing(8)
                 .align_y(Center),
@@ -1213,7 +1233,7 @@ impl App {
             inner = inner.push(text(notice).size(12).color(palette.muted));
             if cleanup {
                 inner = inner.push(panel_secondary_button(
-                    "Clean up",
+                    tr!("panel-clean-up"),
                     palette,
                     PANEL_CLEANUP_ID,
                     Message::CleanUp,
@@ -1233,7 +1253,7 @@ impl App {
             }
             if error.cleanup && !card.unresolved && card.busy_holder.is_none() && !operation_busy {
                 box_content = box_content.push(panel_secondary_button(
-                    "Clean up",
+                    tr!("panel-clean-up"),
                     palette,
                     PANEL_CLEANUP_ID,
                     Message::CleanUp,
@@ -1281,14 +1301,16 @@ pub(crate) fn panel_style(palette: Palette) -> container::Style {
 }
 
 fn panel_action_button(
-    label: &'static str,
+    label: impl Into<String>,
     color: Color,
     enabled: bool,
     message: Message,
     id: &'static str,
 ) -> Element<'static, Message> {
+    let label = label.into();
+    let width = panel_action_width(&label);
     let content = ui::accent_control(label, color, enabled, message.clone())
-        .width(panel_action_width(label))
+        .width(width)
         .into();
     focus_button::control(content, enabled, id, message)
 }
@@ -1304,7 +1326,7 @@ fn panel_action_width(label: &str) -> f32 {
 }
 
 fn panel_secondary_button(
-    label: &'static str,
+    label: String,
     palette: Palette,
     id: &'static str,
     message: Message,
@@ -1316,14 +1338,15 @@ fn panel_secondary_button(
 }
 
 fn panel_log_button(
-    label: &'static str,
+    label: String,
     palette: Palette,
     id: &'static str,
     message: Message,
 ) -> Element<'static, Message> {
     // As wide as the actions above it, or wider when the word needs it.
+    let width = panel_action_width(&label);
     let content = ui::secondary_button(label, palette)
-        .width(panel_action_width(label))
+        .width(width)
         .on_press(message.clone())
         .into();
     focus_button::control(content, true, id, message)
@@ -1333,7 +1356,7 @@ fn panel_log_button(
 fn version_row(value: String, change: Message, palette: Palette) -> Element<'static, Message> {
     crate::ends::ends(
         row![
-            text("Version").color(palette.muted),
+            text(tr!("panel-version")).color(palette.muted),
             Space::new().width(Fill),
             text(value)
                 .color(palette.foreground)
@@ -1342,7 +1365,12 @@ fn version_row(value: String, change: Message, palette: Palette) -> Element<'sta
         .spacing(8)
         .align_y(Center)
         .width(Fill),
-        panel_secondary_button("Change", palette, PANEL_VERSION_ID, change),
+        panel_secondary_button(
+            tr!("panel-version-change"),
+            palette,
+            PANEL_VERSION_ID,
+            change,
+        ),
         8.0,
         160.0,
     )
@@ -1372,7 +1400,7 @@ pub(crate) fn error_box<'a>(error: &'a str, palette: Palette) -> Element<'a, Mes
 }
 
 pub(crate) fn action_button(
-    label: &'static str,
+    label: impl iced::widget::text::IntoFragment<'static>,
     color: Color,
     enabled: bool,
     message: Message,

@@ -20,6 +20,7 @@ use wineo_core::key_store::Keyring;
 use wineo_core::paths::Paths;
 
 use crate::focus_button::ListRows;
+use crate::language::tr;
 use crate::library::{Card, CardKind};
 use crate::prefix_facts::Facts;
 use crate::progress::Delayed;
@@ -347,7 +348,7 @@ impl App {
             .map(str::to_owned)
             .or_else(|| self.gog_updates.status(&card.name).and_then(status_value))
             .or_else(|| card.gog.as_ref()?.version.clone())
-            .unwrap_or_else(|| "Unknown".to_owned())
+            .unwrap_or_else(|| tr!("panel-version-unknown"))
     }
 
     fn version_card(&self, name: &str) -> Option<&Card> {

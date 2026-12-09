@@ -12,6 +12,7 @@ use jiff::Timestamp;
 use wineo_core::library::{self, NOTES_MAX_CHARS, NotesSaved};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
 use crate::library::Card;
 use crate::theme::Palette;
 use crate::ui::ScrollStyle;
@@ -30,7 +31,10 @@ pub(crate) const QUIT_DISCARD_ID: &str = "notes-quit-discard";
 /// The view scrolls as a whole when the window is too short for it.
 const SCROLL_ID: &str = "notes-scroll";
 
-pub(crate) const DISCARD_QUESTION: &str = "Discard changes to notes?";
+/// "Discard changes to notes?"
+pub(crate) fn discard_question() -> String {
+    tr!("notes-discard-question")
+}
 /// The count shows from here on, so it's there before the limit is near.
 const COUNT_FROM: usize = 3500;
 /// The panel shows this many lines of notes before cutting them.
@@ -447,12 +451,12 @@ impl App {
         let palette = self.palette;
         let open = Message::Notes(Event::Open(card.name.clone()));
         let Some(notes) = &card.notes else {
-            return row![panel_button("Add notes", palette, open)].into();
+            return row![panel_button(tr!("notes-add"), palette, open)].into();
         };
         column![
             crate::ends::ends(
-                text("Notes").color(palette.muted).width(Fill),
-                panel_button("Edit", palette, open),
+                text(tr!("notes-title")).color(palette.muted).width(Fill),
+                panel_button(tr!("notes-edit"), palette, open),
                 8.0,
                 crate::ends::MIN_LEFT,
             ),
@@ -527,14 +531,14 @@ impl App {
                 content = content.push(
                     row![
                         dialog_button(
-                            "Reload",
+                            tr!("notes-reload"),
                             palette,
                             RELOAD_ID,
                             !saving,
                             Message::Notes(Event::Reload)
                         ),
                         dialog_button(
-                            "Save anyway",
+                            tr!("notes-save-anyway"),
                             palette,
                             SAVE_ANYWAY_ID,
                             !saving && fits,
@@ -546,13 +550,13 @@ impl App {
             }
         }
         let controls = if draft.asking {
-            question_row(DISCARD_QUESTION, palette)
+            question_row(discard_question(), palette)
         } else {
             let can_save = !saving && fits;
             let status: Element<'_, Message> = if saving {
                 row![
                     crate::spinner::spinner(palette, 16.0),
-                    text("Saving...").size(14).color(palette.muted),
+                    text(tr!("notes-saving")).size(14).color(palette.muted),
                 ]
                 .spacing(8)
                 .align_y(iced::Center)
@@ -564,7 +568,7 @@ impl App {
                 status,
                 row![
                     dialog_button(
-                        "Cancel",
+                        tr!("notes-cancel"),
                         palette,
                         CANCEL_ID,
                         !saving,
@@ -572,7 +576,7 @@ impl App {
                     ),
                     focus_button::answer(
                         ui::accent_button(
-                            "Save",
+                            tr!("notes-save"),
                             palette.primary,
                             can_save,
                             Message::Notes(Event::Save)
@@ -624,7 +628,7 @@ impl App {
             }
         }
         rows.push(if draft.asking {
-            question_height(DISCARD_QUESTION, inner)
+            question_height(&discard_question(), inner)
         } else {
             ui::BUTTON_HEIGHT
         });
@@ -638,17 +642,17 @@ impl App {
     pub(crate) fn quit_notes_view(&self) -> Element<'_, Message> {
         let palette = self.palette;
         column![
-            text(DISCARD_QUESTION),
+            text(discard_question()),
             row![
                 dialog_button(
-                    "Keep editing",
+                    tr!("notes-keep-editing"),
                     palette,
                     QUIT_KEEP_ID,
                     true,
                     Message::Notes(Event::QuitKeep)
                 ),
                 dialog_button(
-                    "Discard",
+                    tr!("notes-discard"),
                     palette,
                     QUIT_DISCARD_ID,
                     true,
@@ -664,26 +668,26 @@ impl App {
 
 fn problem_line(problem: &Problem) -> String {
     match problem {
-        Problem::Gone => "Not saved: it's no longer in the library.".to_owned(),
-        Problem::Changed(_) => "The notes were changed elsewhere.".to_owned(),
-        Problem::Failed(error) => format!("Couldn't save the notes: {error}"),
+        Problem::Gone => tr!("notes-gone"),
+        Problem::Changed(_) => tr!("notes-changed-elsewhere"),
+        Problem::Failed(error) => tr!("notes-save-failed", error = error.as_str()),
     }
 }
 
 /// The discard question and its buttons, in the view's button row.
-fn question_row(question: &'static str, palette: Palette) -> Element<'static, Message> {
+fn question_row(question: String, palette: Palette) -> Element<'static, Message> {
     crate::ends::ends(
         text(question).wrapping(text::Wrapping::WordOrGlyph),
         row![
             dialog_button(
-                "Keep editing",
+                tr!("notes-keep-editing"),
                 palette,
                 KEEP_ID,
                 true,
                 Message::Notes(Event::KeepEditing)
             ),
             dialog_button(
-                "Discard",
+                tr!("notes-discard"),
                 palette,
                 DISCARD_ID,
                 true,
@@ -703,7 +707,8 @@ fn question_height(question: &str, inner: f32) -> f32 {
         crate::tile_title::glyph_wrapped_size(content, width, 14.0, iced::Font::DEFAULT)
     };
     let button = |label: &str| measure(label, f32::INFINITY).width + ui::SECONDARY_PADDING_X * 2.0;
-    let buttons = button("Keep editing") + BUTTON_SPACING + button("Discard");
+    let buttons =
+        button(&tr!("notes-keep-editing")) + BUTTON_SPACING + button(&tr!("notes-discard"));
     let natural = measure(question, f32::INFINITY);
     if natural.width + BUTTON_SPACING + buttons <= inner + 0.01 {
         return natural.height.max(ui::BUTTON_HEIGHT);
@@ -715,11 +720,7 @@ fn question_height(question: &str, inner: f32) -> f32 {
     measure(question, inner).height + BUTTON_SPACING + ui::BUTTON_HEIGHT
 }
 
-fn panel_button(
-    label: &'static str,
-    palette: Palette,
-    message: Message,
-) -> Element<'static, Message> {
+fn panel_button(label: String, palette: Palette, message: Message) -> Element<'static, Message> {
     focus_button::control(
         ui::secondary_button(label, palette)
             .on_press(message.clone())
@@ -733,7 +734,7 @@ fn panel_button(
 /// Every button in the dialog and its questions leaves Ctrl+Enter to the
 /// dialog's key arm, so the key never also presses the focused button.
 fn dialog_button(
-    label: &'static str,
+    label: String,
     palette: Palette,
     id: &'static str,
     enabled: bool,

@@ -10,6 +10,7 @@ use jiff::Timestamp;
 use wineo_core::library::{self, Progress};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
 use crate::library::Card;
 use crate::ui::ScrollStyle;
 use crate::{App, Message, focus_button, rescan, ui};
@@ -24,15 +25,15 @@ const MENU_WIDTH: f32 = 160.0;
 const BUTTON_PADDING: [u16; 2] = [4, 10];
 
 /// What the row and the menu call a value.
-pub(crate) fn label(progress: Option<Progress>) -> &'static str {
+pub(crate) fn label(progress: Option<Progress>) -> String {
     match progress {
-        None => "No progress",
-        Some(Progress::Playing) => "Playing",
-        Some(Progress::OnHold) => "On hold",
-        Some(Progress::PlanToPlay) => "Plan to play",
-        Some(Progress::Beaten) => "Beaten",
-        Some(Progress::Completed) => "Completed",
-        Some(Progress::Abandoned) => "Abandoned",
+        None => tr!("progress-none"),
+        Some(Progress::Playing) => tr!("progress-playing"),
+        Some(Progress::OnHold) => tr!("progress-on-hold"),
+        Some(Progress::PlanToPlay) => tr!("progress-plan-to-play"),
+        Some(Progress::Beaten) => tr!("progress-beaten"),
+        Some(Progress::Completed) => tr!("progress-completed"),
+        Some(Progress::Abandoned) => tr!("progress-abandoned"),
     }
 }
 
@@ -319,9 +320,10 @@ impl App {
                 newer_version: problem.newer_version,
                 source: problem.message().into(),
             };
-            let notice = format!(
-                "Couldn't change the progress of {}: {refused}",
-                card.display_title
+            let notice = tr!(
+                "notice-progress-failed",
+                title = card.display_title.as_str(),
+                error = refused.to_string()
             );
             self.flag_notice(notice);
             return Task::none();
@@ -397,7 +399,11 @@ impl App {
                     .iter()
                     .find(|card| card.name == saved.name)
                     .map_or(saved.name.as_str(), |card| card.display_title.as_str());
-                let notice = format!("Couldn't change the progress of {title}: {error}");
+                let notice = tr!(
+                    "notice-progress-failed",
+                    title = title,
+                    error = error.to_string()
+                );
                 self.flag_notice(notice);
                 // A pick queued behind the failed write goes too.
                 self.show_progress(&saved.name, pending.before)
@@ -448,7 +454,7 @@ impl App {
                 .escape_passes()
                 .popup_min_width(MENU_WIDTH);
         row![
-            text("Progress").color(palette.muted),
+            text(tr!("panel-progress")).color(palette.muted),
             Space::new().width(Fill),
             control,
         ]

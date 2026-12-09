@@ -784,7 +784,10 @@ fn an_unreadable_trash_entry_blocks_only_the_card_it_names() {
 
     let cards = load_library(&paths).unwrap();
     let card = |name: &str| cards.iter().find(|card| card.name == name).unwrap();
-    assert_eq!(card("game").error.as_deref(), Some(TRASH_BLOCKED));
+    assert_eq!(
+        card("game").error.as_deref(),
+        Some(trash_blocked().as_str())
+    );
     assert_eq!(card("other").error, None);
     assert_eq!(card("other").kind, Some(CardKind::Native));
 
@@ -804,7 +807,12 @@ fn an_unparseable_trash_entry_blocks_every_card_and_shows_the_banner() {
     let cards = load_library(&paths).unwrap();
     assert_eq!(cards.len(), 2);
     for card in &cards {
-        assert_eq!(card.error.as_deref(), Some(TRASH_BLOCKED), "{}", card.name);
+        assert_eq!(
+            card.error.as_deref(),
+            Some(trash_blocked().as_str()),
+            "{}",
+            card.name
+        );
     }
     let mut app = crate::App::boot(paths.clone()).0;
     assert_eq!(app.trash_banner_text(), None);
@@ -1011,7 +1019,7 @@ fn a_trash_blocked_steam_game_keeps_steams_playtime() {
 
     let card = load_library(&paths).unwrap().remove(0);
 
-    assert_eq!(card.error.as_deref(), Some(TRASH_BLOCKED));
+    assert_eq!(card.error.as_deref(), Some(trash_blocked().as_str()));
     assert_eq!(card.kind, None);
     assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
 }

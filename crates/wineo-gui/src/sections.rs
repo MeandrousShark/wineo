@@ -8,6 +8,7 @@ use iced::{Center, Element, Fill, Task};
 use wineo_core::library::GroupBy;
 
 use crate::grid_motion::{HEADER_HEIGHT, Header};
+use crate::language::tr;
 use crate::library_menu::{CHEVRON, icon};
 use crate::slot::SectionKey;
 use crate::theme::Palette;
@@ -26,14 +27,14 @@ pub(crate) const GROUPS: [GroupBy; 6] = [
     GroupBy::Progress,
 ];
 
-pub(crate) fn label(group: GroupBy) -> &'static str {
+pub(crate) fn label(group: GroupBy) -> String {
     match group {
-        GroupBy::None => "None",
-        GroupBy::Recent => "Recently played",
-        GroupBy::Tag => "Tag",
-        GroupBy::Source => "Source",
-        GroupBy::State => "State",
-        GroupBy::Progress => "Progress",
+        GroupBy::None => tr!("group-none"),
+        GroupBy::Recent => tr!("group-recent"),
+        GroupBy::Tag => tr!("group-tag"),
+        GroupBy::Source => tr!("group-source"),
+        GroupBy::State => tr!("group-state"),
+        GroupBy::Progress => tr!("group-progress"),
     }
 }
 

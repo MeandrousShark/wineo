@@ -308,7 +308,7 @@ fn chips_fold_into_more_before_the_window_edge() {
     assert_eq!(more, Some(tab.hidden()));
     assert!(right <= 1000.0 - MARGIN, "{right}");
     // One more chip in place of +N wouldn't have fit.
-    let next = chip_width(tab.chips[tab.visible].label());
+    let next = chip_width(&tab.chips[tab.visible].label());
     let grown = right - more_width(tab.hidden())
         + next
         + if tab.hidden() > 1 {

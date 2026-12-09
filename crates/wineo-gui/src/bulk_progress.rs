@@ -19,6 +19,7 @@ use wineo_core::library::{self, Guarded, Progress};
 use wineo_core::paths::Paths;
 
 use crate::grid::{ACTION_MENU_MARGIN, ACTION_MENU_PADDING, menu_position_of};
+use crate::language::tr;
 use crate::panel_progress::{choices, label};
 use crate::ui::ScrollStyle;
 use crate::{App, Message, rescan};
@@ -103,14 +104,20 @@ pub(crate) fn save(
 /// The notice for a batch where `failed` of `total` games couldn't be
 /// written, naming them and the first reason.
 fn failure_notice(failed: &[(String, String)], total: usize) -> String {
-    let reason = &failed[0].1;
+    let reason = failed[0].1.as_str();
     if total == 1 {
-        return format!("Couldn't change the progress of {}: {reason}", failed[0].0);
+        return tr!(
+            "notice-progress-failed",
+            title = failed[0].0.as_str(),
+            error = reason
+        );
     }
-    format!(
-        "Couldn't change the progress of {} of {total} ({}): {reason}",
-        failed.len(),
-        crate::bulk_tags::failed_titles(failed)
+    tr!(
+        "bulk-progress-failed-some",
+        count = failed.len(),
+        total = total,
+        titles = crate::bulk_tags::failed_titles(failed),
+        reason = reason
     )
 }
 
