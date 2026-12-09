@@ -695,3 +695,142 @@ fn an_interrupted_install_shows_finish_install_and_finishes_here() {
 }
 
 mod galaxy;
+
+/// Under the pseudo-locale every step of a GOG update on the installer
+/// track shows only catalog text, besides names, paths, versions, and
+/// core's English.
+#[test]
+fn every_step_of_a_gog_update_is_all_from_catalogs() {
+    use super::super::gog_install::tests::{World, disco, inno};
+    use crate::language::sweep::Sweep;
+    use wineo_core::gog::update::windows::set_graphical_session;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (root, paths, pending) = planned();
+        let shown_root = root.path().display().to_string();
+        // Core-composed values: the review's value cells and each product's
+        // change, taken from where the page gets them.
+        let mut core_composed: Vec<String> = review_rows(&pending)
+            .into_iter()
+            .map(|(_, value)| value)
+            .collect();
+        core_composed.extend(
+            pending
+                .changes(&updated())
+                .into_iter()
+                .map(|(_, change)| change),
+        );
+        let mut data: Vec<&str> = vec![
+            shown_root.as_str(),
+            "rimworld",
+            "RimWorld",
+            "/games/rimworld",
+            "Data/Core/About.xml",
+            "Data/Core/About.xml.wineo-saved",
+            "Mods/old.dll",
+            "RimWorldLinux",
+            "Kept the downloaded GOG packages",
+            "Downloading RimWorld: 1.0 MiB / 7.0 MiB",
+        ];
+        data.extend(core_composed.iter().map(String::as_str));
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(900.0, 2000.0);
+        let look = |sweep: &mut Sweep, place: &str, page: &Page, data: &[&str]| {
+            sweep.look(place, page.view(Palette::DARK), size, data);
+        };
+        let (planning, _) = Page::new(paths.clone(), "rimworld".to_owned());
+        look(&mut sweep, "planning", &planning, &data);
+        let mut failed = Page::new(paths.clone(), "rimworld".to_owned()).0;
+        let generation = failed.generation;
+        let _ = failed.update(Event::Planned(generation, Err(logged_out())));
+        look(&mut sweep, "a failed plan", &failed, &data);
+        let mut current = Page::new(paths.clone(), "rimworld".to_owned()).0;
+        let generation = current.generation;
+        let _ = current.update(Event::Planned(generation, Ok(Planned::UpToDate)));
+        look(&mut sweep, "up to date", &current, &data);
+
+        let mut page = page_with(pending.clone(), paths.clone());
+        look(&mut sweep, "the review", &page, &data);
+        let _ = page.update(Event::Update);
+        look(&mut sweep, "updating", &page, &data);
+        let generation = page.generation;
+        let _ = page.update(Event::Progress(
+            generation,
+            "Downloading RimWorld: 1.0 MiB / 7.0 MiB".to_owned(),
+        ));
+        look(&mut sweep, "a progress line", &page, &data);
+        let _ = page.update(Event::Cancel);
+        look(&mut sweep, "canceling", &page, &data);
+        let _ = page.update(Event::Finished(generation, Ok(Box::new(updated()))));
+        look(&mut sweep, "updated", &page, &data);
+        for journal in [true, false] {
+            let mut page = page_with(pending.clone(), paths.clone());
+            let _ = page.update(Event::Update);
+            let generation = page.generation;
+            let _ = page.update(Event::Finished(
+                generation,
+                Err(Failure::Canceled { journal }),
+            ));
+            look(
+                &mut sweep,
+                &format!("canceled, journal {journal}"),
+                &page,
+                &data,
+            );
+        }
+
+        let world = World::new();
+        set_graphical_session(Some(true));
+        world.installed(&disco(), &inno()).unwrap();
+        world.disco("2", &world.fails_once(3), true);
+        let refresh = Options {
+            refresh: true,
+            ..Options::default()
+        };
+        let Ok(Planned::Update(windows)) = plan_with_options(
+            &world.paths,
+            &world.keyring,
+            world.server.client(),
+            "disco-elysium",
+            refresh,
+            &Token::new(),
+        ) else {
+            panic!("expected an update");
+        };
+        let first = apply_with(
+            &world.paths,
+            &world.keyring,
+            world.server.client(),
+            &windows,
+            &Token::new(),
+            |_| {},
+        )
+        .unwrap_err();
+        set_graphical_session(None);
+        let Failure::NotStarted { message, .. } = &first else {
+            panic!("expected the installer not to start");
+        };
+        let world_root = world.root.path().display().to_string();
+        let mut windows_data: Vec<String> = review_rows(&windows)
+            .into_iter()
+            .map(|(_, value)| value)
+            .collect();
+        windows_data.extend([world_root, message.clone()]);
+        let mut windows_data: Vec<&str> = windows_data.iter().map(String::as_str).collect();
+        windows_data.extend(["Disco Elysium", "disco-elysium"]);
+        let mut question = Page::new(world.paths.clone(), "disco-elysium".to_owned()).0;
+        let generation = question.generation;
+        let _ = question.update(Event::Planned(generation, Ok(Planned::Update(windows))));
+        look(&mut sweep, "a Windows review", &question, &windows_data);
+        let _ = question.update(Event::Update);
+        let generation = question.generation;
+        let _ = question.update(Event::Finished(generation, Err(first)));
+        assert_eq!(question.step, Step::Question);
+        look(
+            &mut sweep,
+            "the setup window question",
+            &question,
+            &windows_data,
+        );
+        sweep.done();
+    });
+}
