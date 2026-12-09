@@ -1518,6 +1518,13 @@ same bar as the other tabs' edits, and one **Save** writes them all.
     neither, so it never comes from another font. Monospace text keeps the
     system's font. A family that's been uninstalled falls back to the
     built-in font.
+  - **Language**: **Follow the system** (the default), English, or
+    English (Pirate) (plan 0075). Picking one switches the whole app at
+    once, and **Save** keeps it. With `WINEO_LANGUAGE` set, the row is
+    locked and says the variable overrides it. A saved tag this version
+    has no catalog for shows as "<tag> (not in this version)" and is kept.
+    See [Languages](languages.md) for how the language is chosen and what
+    stays English.
   - **Motion**: **Follow the system** (the default), **Full**, or
     **Reduced**. Follow the system uses the desktop's animation switch and
     picks up a change without a restart. Reduced snaps everything that

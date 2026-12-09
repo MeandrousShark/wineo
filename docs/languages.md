@@ -1,0 +1,93 @@
+# Languages
+
+wineo's desktop app speaks English and English (Pirate) (plan 0075). The
+words change; what wineo does, what it saves, and what scripts read don't.
+
+## Choosing a language
+
+In the desktop app, **Settings**, **Appearance**, **Accessibility** has a
+**Language** row. It starts on **Follow the system**; picking a language
+switches the whole app at once, the way picking a theme does, so you can
+look before you **Save**. **Revert**, or leaving and choosing **Discard**,
+puts back what was saved. Save writes the choice to `library.toml` as
+[`[appearance] language`](config-files.md#library-state), and Follow the
+system removes it.
+
+wineo picks the language in this order:
+
+1. `WINEO_LANGUAGE`, if it names a language wineo has. While it's set, the
+   Language row is locked and says so.
+2. The saved setting.
+3. The system: `LC_ALL`, `LC_MESSAGES`, then `LANG`, with a `LANGUAGE`
+   list ahead of them, the way gettext reads them. A `C` or `POSIX` locale
+   means English and ignores `LANGUAGE`, and a `C` entry in `LANGUAGE`
+   ends the list in English. Locale names like `de_DE.UTF-8` are read as
+   `de-DE`.
+4. English.
+
+A tag matches a language wineo has exactly, or by its language: `en-GB`
+gets English, and so would `en` or `en-AU`. A tag wineo has no catalog for,
+like `de`, falls through to the next step, and the Language row shows it as
+"de (not in this version)" so the setting isn't lost. Tags use hyphens
+(`en-US`), not underscores, and a value with an underscore or a space never
+matches. The tags are:
+
+| Tag | Language |
+|---|---|
+| `en-US` | English |
+| `en-x-pirate` | English (Pirate) |
+| `en-x-pseudo` | Pseudo (unlisted, for testing) |
+
+`en-x-pseudo` wraps every message in brackets and lengthens it, so text that
+didn't come from a catalog, or that clips when it grows, stands out. It
+isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
+
+## What stays English
+
+- Core's errors and warnings, and `wineo validate`'s messages. In the app
+  they appear inside a translated sentence: in English (Pirate), "Arr,
+  couldn't load yer library: " and then the error in English. A later plan gives core errors the app can phrase.
+- Logs, stderr lines, and `--json` output.
+- Anything wineo saves: environment names it makes up (like "GOG game
+  1207658924"), a copied theme's name ("<Name> copy"), config values,
+  desktop entries, and art records.
+- Names: store, tool, and product names (GOG, Epic, Legendary, DXVK,
+  GameMode), emulator names, game titles, tags, paths, and anything you
+  typed.
+- A message the app showed once, like a notice, keeps the language it was
+  made in until it's replaced. Everything on screen that the app draws
+  again (labels, buttons, menus, pages, the tray) switches right away.
+
+## English (Pirate)
+
+Pirate English is a full second catalog, and it's how wineo keeps itself
+honest: a string that skipped the catalogs shows up as plain English among
+the pirate. Page, tab, section, and field names stay recognizable
+(**Library**, **Trash**, **Playtime**), and so do progress values, state
+words, and product names. The flavor goes into verbs, sentences, and
+buttons: **Belay that** cancels, **Bring aboard** installs, **Haul down**
+downloads. Each control has one pirate label everywhere, and a message that
+points at a control uses that label.
+
+## Adding a language
+
+Catalogs ship inside wineo; there's no folder to drop one into.
+
+1. Add the tag and its name to the table in
+   `crates/wineo-l10n/src/languages.rs`. A real language uses its plain
+   tag (`de`, `pt-BR`); a made-up one uses a private-use tag (`en-x-...`),
+   which only ever matches exactly.
+2. Copy each front end's `locales/en-US/` folder to `locales/<tag>/` and
+   translate the messages. The desktop app's catalogs are in
+   `crates/wineo-gui/locales/`. Keep every message id and every
+   `{ $argument }` name; reorder arguments freely, and write plurals and
+   other forms with Fluent's selectors rather than splitting sentences.
+3. Register the files in the front end's catalog list (`CATALOGS` in
+   `crates/wineo-gui/src/language.rs`).
+4. Run `cargo test`. The guard tests check that every catalog parses, that
+   it has every `en-US` message with the same argument names and no others,
+   that every message the code uses exists, and that the app renders with
+   no text outside the catalogs (under `en-x-pseudo`).
+
+A language in a script Noto Sans doesn't cover needs a font first, and
+right-to-left languages aren't supported yet.
