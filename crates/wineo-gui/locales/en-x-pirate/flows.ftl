@@ -53,3 +53,34 @@ flows-log-jump-to-end = Jump to the end
 flows-external-runners = Use Proton an' Wine builds from Steam, Heroic, an' Lutris too?
 flows-external-runners-no = Nay
 flows-external-runners-yes = Aye
+
+## The Remove dialog, which moves an environment to the trash. $name is
+## the environment's name, $error what went wrong, from wineo's core, in
+## English.
+
+remove-title = Make { $name } walk the plank?
+remove-explain =
+    Its config, art, an' playtime go to the trash.
+    Ye can bring 'em back from Trash.
+remove-include-prefix = Toss the prefix an' snapshots in the trash too
+remove-measuring = sizin' it up...
+remove-size-unavailable = Couldn't size it up: { $error }
+remove-moving = Haulin' it to the trash...
+remove-waiting-for-wine = Waitin' fer wine to shove off
+remove-removing = Sendin' it down the plank...
+remove-confirm = Walk the plank
+remove-unfinished =
+    Sendin' { $name } down the plank didn't finish. Fish it back out o' Trash.
+    { $error }
+
+## The panel's words around what core says when a launch or stop can't
+## go ahead. $holder and $operation are core's own words for what holds
+## the environment, in English, and $name is an environment's name.
+
+panel-busy-holder = The environment be busy: { $holder }
+panel-busy-with = The environment be busy with { $operation }
+panel-busy-before-hook = The environment be busy runnin' its before hook
+panel-busy-after-hook = The environment be busy runnin' its after hook
+panel-no-wayland = There be no Wayland session to sail on
+panel-asked-steam-install = Asked Steam to bring { $name } aboard.
+panel-asked-steam-uninstall = Asked Steam to put { $name } ashore.
