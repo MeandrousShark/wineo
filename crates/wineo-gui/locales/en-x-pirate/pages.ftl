@@ -77,3 +77,82 @@ trash-review-failed = Could not review trash entry { $id }: { $error }
 trash-work-restoring = restorin' { $name }
 trash-work-deleting = scuttlin' trash entries
 trash-work-recovering = recoverin' { $name }
+
+
+## Lists of names. $first, $second, $rest, and $last are names, $names a list of them.
+
+pages-separator = { ", " }
+pages-list-two = { $first } and { $second }
+pages-list-many = { $rest }, and { $last }
+
+## The Downloads page. $name is a build's folder, $size a size, $source a launcher, $path a folder, $provider a runner source, and $error or $reason what went wrong.
+
+downloads-runners = Runners
+downloads-dxvk = DXVK
+downloads-vkd3d = vkd3d-proton
+downloads-external = From Steam, Heroic, and Lutris
+downloads-unused = unused
+downloads-used-by = used by { $users }
+downloads-different-one = { $source } has a different build
+downloads-different-many = { $sources } have different builds
+downloads-none-installed = Nothin' installed
+downloads-delete = Scuttle
+downloads-refresh = Refresh
+downloads-update-all = Update all
+downloads-choose = Plunder...
+downloads-choose-title = Choose a download
+downloads-provider = Provider
+downloads-release = Release
+downloads-load-more = Load more
+downloads-install = Install
+downloads-download = Download
+downloads-loading = Loadin' builds...
+downloads-loading-releases = Loadin' releases...
+downloads-warnings = Warnin's
+downloads-not-usable = Not usable
+downloads-try-again = Try again
+downloads-update-title = Update downloads
+downloads-update-ask =
+    { $count ->
+        [one] Download this newer build?
+       *[other] Download these { $count } newer builds?
+    }
+downloads-older-kept = Older builds be kept.
+downloads-offer-name = { $name } ({ $size })
+downloads-offer-replacing = { $provider }, replacin' { $installed }
+downloads-delete-title = Scuttle download
+downloads-delete-ask = Scuttle { $name }?
+downloads-frees = This frees { $size }.
+downloads-measuring = Measurin' size...
+
+## What the Downloads page reports. Each is one sentence, shown until another replaces it.
+
+downloads-starting = Startin' download...
+downloads-canceling-check = Cancelin' check...
+downloads-canceling-download = Cancelin' download...
+downloads-checking = Checkin' fer newer builds
+downloads-check-canceled = Check canceled.
+downloads-canceled = Download canceled.
+downloads-nothing-to-update = Nothin' to update.
+downloads-up-to-date = Everythin' be up to date.
+downloads-no-releases = No supported stable releases found.
+downloads-deleted = Scuttled { $name }. { $size } freed.
+downloads-installed = Installed { $names }.
+downloads-already = Already installed: { $names }.
+downloads-update-canceled = Update canceled.
+downloads-installed-in = Installed in { $path }
+downloads-already-in = Already installed in { $path }
+downloads-warning-skipped = Skipped { $path }: { $message }
+downloads-skipped-runner = Runners / { $name }: { $reason }
+downloads-skipped-external = { $source } / { $folder }: { $reason }
+downloads-skipped-component = { $component } / { $name }: { $reason }
+downloads-check-failed = Couldn't check { $provider }: { $error }
+downloads-download-failed = Couldn't download { $name }: { $error }
+downloads-step-downloaded = Downloaded { $received } of { $total }
+downloads-step = { $index } of { $count }: { $line }
+downloads-progress-downloading = Downloadin' { $provider }: { $received } of { $total }
+downloads-progress-verifying = Verifyin' { $provider }
+downloads-progress-extracting = Extractin' { $provider }
+downloads-work-deleting = scuttlin' { $name }
+downloads-work-downloading = downloadin' { $name }
+downloads-work-checking = checkin' fer newer builds
