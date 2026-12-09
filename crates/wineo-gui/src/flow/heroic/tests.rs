@@ -3019,3 +3019,47 @@ fn inspecting_a_chosen_game_reads_in_pirate_english() {
         .clone();
     assert_eq!(page.status, format!("Inspectin' {title}..."));
 }
+
+/// Under the pseudo-locale every step of Haul in from Heroic shows only
+/// catalog text, besides titles, names, paths, and core's English.
+#[test]
+fn every_step_of_the_heroic_import_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let root = tempdir().unwrap();
+        let shown = root.path().display().to_string();
+        let data = [
+            "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City",
+            "grand-theft-auto-iv-the-complete-edition-and-episodes-from-liberty-city",
+            "grand-theft-auto-iv-the-complete-edition",
+            "Dusk",
+            "Dawn",
+            "Noon",
+            "Old",
+            "Store",
+            "dusk",
+            "dawn",
+            "noon",
+            "old",
+            "store",
+            shown.as_str(),
+            "Desktop entry: the menu folder couldn't be written",
+            "Heroic no longer lists the install folder for this game, so it can't be imported",
+            // Core's reason for leaving a store's game out.
+            "only manually added sideloaded games can be imported",
+        ];
+        let mut sweep = Sweep::default();
+        for (label, mut page) in staged_pages(root.path()) {
+            for leave_prompt in [false, true] {
+                page.leave_prompt = leave_prompt;
+                sweep.look(
+                    &format!("{label}, prompt {leave_prompt}"),
+                    page.view_with_key_availability(Palette::DARK, 900.0, true),
+                    iced::Size::new(900.0, 1600.0),
+                    &data,
+                );
+            }
+        }
+        sweep.done();
+    });
+}

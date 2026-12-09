@@ -40,6 +40,7 @@ pub(crate) fn unbracketed(texts: &[String], data: &[&str]) -> Vec<String> {
     texts
         .iter()
         .filter(|text| !KEPT.contains(&text.trim()) && !is_color(text))
+        .filter(|text| !clamped_data(text, &data))
         .filter(|text| has_words(&outside(&without(text, &data))))
         .cloned()
         .collect()
@@ -113,6 +114,16 @@ fn outside(text: &str) -> String {
     kept
 }
 
+/// Whether `text` is one of `data` cut short with an ellipsis, as a long
+/// title is clamped, wherever its lines broke.
+fn clamped_data(text: &str, data: &[&str]) -> bool {
+    let Some(start) = text.strip_suffix("...") else {
+        return false;
+    };
+    let start = start.replace('\n', " ");
+    !start.trim().is_empty() && data.iter().any(|item| item.starts_with(start.trim_end()))
+}
+
 /// `text` with each of `data` taken out wherever it appears, first, so
 /// data holding brackets of its own, like core's `[env]`, goes whole.
 fn without(text: &str, data: &[&str]) -> String {
@@ -167,6 +178,7 @@ mod tests {
                     "~/Games/half-life",
                     "[Þļåý Half-Life 2~~]",
                     "Can't be set in [env]",
+                    "Half-Life\n2: Episode...",
                     "3 / 10",
                     "x",
                     "wineo",
@@ -174,16 +186,33 @@ mod tests {
                     "#6d8cff",
                     "",
                 ],
-                &["Half-Life 2", "~/Games/half-life", "Can't be set in [env]"],
+                &[
+                    "Half-Life 2",
+                    "Half-Life 2: Episode Two",
+                    "~/Games/half-life",
+                    "Can't be set in [env]",
+                ],
             ),
             Vec::<String>::new()
         );
         assert_eq!(
             found(
-                &["Library", "[Ŝåṽé~] Cancel", "Saved: [Ŀöåð~]", "half-Life 2"],
+                &[
+                    "Library",
+                    "[Ŝåṽé~] Cancel",
+                    "Saved: [Ŀöåð~]",
+                    "half-Life 2",
+                    "Half-Life 3...",
+                ],
                 &["Half-Life 2"],
             ),
-            ["Library", "[Ŝåṽé~] Cancel", "Saved: [Ŀöåð~]", "half-Life 2"]
+            [
+                "Library",
+                "[Ŝåṽé~] Cancel",
+                "Saved: [Ŀöåð~]",
+                "half-Life 2",
+                "Half-Life 3..."
+            ]
         );
     }
 
