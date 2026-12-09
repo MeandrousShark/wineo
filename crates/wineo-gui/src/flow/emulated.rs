@@ -24,6 +24,7 @@ use super::Action;
 use super::artwork::{self, Fetcher};
 use super::import_grid::{GridKey, ImportGrid};
 use crate::focus_button::ListRows;
+use crate::language::tr;
 use crate::task;
 use work::{Chosen, install_label};
 pub(crate) use work::{Found, Host, find};
@@ -184,7 +185,7 @@ impl Page {
             review: None,
             report: None,
             token: None,
-            status: "Looking for emulators...".to_owned(),
+            status: tr!("flow-emulated-looking-emulators"),
             error: None,
             action: None,
             picker_sequence: 0,
@@ -207,10 +208,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = "Force stop requested...".to_owned();
+                self.status = tr!("flow-emulated-force-requested");
             } else {
                 token.cancel();
-                self.status = "Canceling...".to_owned();
+                self.status = tr!("status-canceling");
             }
         }
     }
@@ -355,7 +356,7 @@ impl Page {
         match self.step {
             Step::Other => {
                 let Some(emulator) = self.other_emulator else {
-                    self.error = Some("Choose which emulator it is.".to_owned());
+                    self.error = Some(tr!("flow-emulated-which-needed"));
                     return Task::none();
                 };
                 match work::pick_file(&self.paths, &host, emulator, &self.other_file) {
@@ -405,7 +406,7 @@ impl Page {
         let paths = self.paths.clone();
         match chosen.retroarch() {
             Some(install) => {
-                self.status = "Looking for RetroArch cores...".to_owned();
+                self.status = tr!("flow-emulated-looking-cores");
                 let install = install.clone();
                 task::blocking(
                     move || work::matching_cores(&paths, &host, &install, &folder),
@@ -421,7 +422,7 @@ impl Page {
             return Task::none();
         };
         let scan = chosen.scan(self.core.as_ref());
-        self.status = "Looking for games...".to_owned();
+        self.status = tr!("flow-emulated-looking-games");
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -520,7 +521,7 @@ impl Page {
             self.fetch_art = false;
         }
         self.error = None;
-        self.status = "Checking games...".to_owned();
+        self.status = tr!("flow-emulated-checking");
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -544,7 +545,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = "Importing games...".to_owned();
+        self.status = tr!("flow-emulated-importing");
         self.error = None;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -579,13 +580,12 @@ impl Page {
         Task::batch([Task::run(receiver, |event| event), work])
     }
 
-    fn browse(&mut self, title: &str, directory: bool) -> Task<Event> {
+    fn browse(&mut self, title: String, directory: bool) -> Task<Event> {
         self.picker_sequence = self.picker_sequence.wrapping_add(1);
         let sequence = self.picker_sequence;
-        Task::perform(
-            crate::picker::pick(title.to_owned(), directory),
-            move |result| Event::Picked(sequence, result),
-        )
+        Task::perform(crate::picker::pick(title, directory), move |result| {
+            Event::Picked(sequence, result)
+        })
     }
 
     pub(crate) fn update(&mut self, event: Event, key_available: bool) -> Task<Event> {
@@ -666,15 +666,17 @@ impl Page {
                 Task::none()
             }
             Event::BrowseOtherFile if self.step == Step::Other => {
-                self.browse("Emulator file", false)
+                self.browse(tr!("flow-emulated-picker-emulator-file"), false)
             }
             Event::BrowseCustomExe if self.step == Step::Custom => {
-                self.browse("Emulator program", false)
+                self.browse(tr!("flow-emulated-picker-emulator-program"), false)
             }
             Event::BrowseFolder if self.step == Step::Folder => {
-                self.browse("Folder of games", true)
+                self.browse(tr!("flow-emulated-picker-folder"), true)
             }
-            Event::BrowseFile if self.step == Step::Folder => self.browse("Game file", false),
+            Event::BrowseFile if self.step == Step::Folder => {
+                self.browse(tr!("flow-emulated-picker-game-file"), false)
+            }
             Event::Picked(sequence, result) if sequence == self.picker_sequence => {
                 match result {
                     Ok(Some(path)) => {
@@ -923,14 +925,16 @@ impl Page {
     fn emulator_label(&self) -> String {
         match (&self.chosen, &self.core) {
             (Some(Chosen::BuiltIn(emulator, install)), Some(core)) => {
-                format!(
-                    "{}, core {}",
-                    install_label(*emulator, install),
-                    core.name()
+                tr!(
+                    "flow-emulated-with-core",
+                    emulator = install_label(*emulator, install),
+                    core = core.name()
                 )
             }
             (Some(Chosen::BuiltIn(emulator, install)), None) => install_label(*emulator, install),
-            (Some(Chosen::Custom { exe, .. }), _) => format!("Custom ({exe})"),
+            (Some(Chosen::Custom { exe, .. }), _) => {
+                tr!("flow-emulated-custom-emulator", exe = exe.as_str())
+            }
             (None, _) => String::new(),
         }
     }

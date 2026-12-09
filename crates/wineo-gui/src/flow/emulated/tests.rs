@@ -259,11 +259,14 @@ fn a_portable_root_is_refused_with_no_emulators_listed() {
     let paths = paths(temp.path(), true);
     let host = host(temp.path());
     let page = open(&paths, &host);
-    assert_eq!(page.error.as_deref(), Some(work::PORTABLE_REFUSAL));
+    assert_eq!(
+        page.error.as_deref(),
+        Some(work::portable_refusal().as_str())
+    );
     assert!(page.found.is_none());
     assert!(page.rows().is_none());
     assert_eq!(
-        work::PORTABLE_REFUSAL,
+        work::portable_refusal(),
         "Emulated games can't be imported into a portable folder."
     );
 }
