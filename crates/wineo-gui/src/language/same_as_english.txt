@@ -237,12 +237,7 @@ flows-add-steam
 flows-environment-name
 
 # flow-stores.ftl
-store-label-value
 store-platform-linux
-epic-version-change
-gog-dlc-version
-gog-update-working
-gog-track-move
 gog-track-galaxy
 gog-track-installer
 gog-product-label
