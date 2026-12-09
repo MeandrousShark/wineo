@@ -1,6 +1,9 @@
-# Pirate messages that may read exactly like en-US: bare names, labels,
-# product names, and messages made only of arguments. Everything else
-# must be flavored, so a string nobody translated stands out.
+# Pirate messages that may read exactly like en-US: the glossary's bare
+# names (pages, tabs, sections, features, field and column labels, group-by
+# and progress values, state words, and store, tool, and product names) and
+# messages made only of arguments. Everything else must be flavored in its
+# wording. A trailing ", arr", "matey", or "!" alone still counts as the same,
+# so a string nobody translated stands out.
 
 # frame.ftl
 sidebar-library
@@ -13,31 +16,112 @@ toolbar-add
 toolbar-filters
 toolbar-filters-count
 toolbar-filters-preset
-toolbar-show-coverflow
-toolbar-more
 toolbar-more-layout
 sort-name
+sort-playtime
 sort-source
 sort-tags
 sort-a-to-z
 sort-z-to-a
 toast-undo
-hint-mark
 hint-page
 hint-layout
 hint-full-screen
 
+# library.ftl
+panel-state
+panel-launcher
+panel-proton
+panel-install-size
+panel-playtime
+panel-sessions
+panel-tags
+panel-progress
+panel-version
+panel-settings
+panel-art
+panel-actions
+progress-none
+progress-playing
+progress-on-hold
+progress-plan-to-play
+progress-beaten
+progress-completed
+progress-abandoned
+notes-title
+menu-settings
+menu-art
+menu-snapshots
+menu-winetricks
+bar-tags
+bar-progress
+filters-title
+filters-presets
+filters-store
+filters-platform
+filters-progress
+filters-tags
+preset-name
+preset-open-checkup
+group-none
+group-tag
+group-source
+group-state
+group-progress
+section-all
+section-no-tag
+section-no-source
+section-running
+section-other
+section-not-installed
+section-hidden
+list-title
+list-state
+list-playtime
+list-source
+list-tags
+banner-open-checkup
+failed-titles-two
+failed-titles-three
+
+# words.ftl
+state-running
+state-steam-running
+state-starting
+state-exited
+state-failed
+state-stopped
+state-inactive
+install-installed
+install-updating
+install-not-installed
+install-installing
+install-installing-percent
+install-queued
+install-uninstalling
+install-unavailable
+install-unknown
+platform-native
+platform-windows
+platform-emulated
+
 # pages.ftl
 pages-open-checkup
+pages-id-error
+trash-removed-environments
+trash-interrupted
 trash-name-id
+trash-unreadable
 pages-separator
 downloads-runners
 downloads-dxvk
 downloads-vkd3d
-downloads-external
 downloads-provider
 downloads-release
 downloads-offer-name
+downloads-skipped-runner
+downloads-skipped-external
+downloads-skipped-component
 snapshots-environment
 snapshots-saved
 snapshots-label
@@ -48,7 +132,6 @@ snapshots-report-current-config
 snapshots-report-saved-config
 tools-winetricks
 tools-environment
-tools-program-placeholder
 tools-declared
 tools-variables
 tools-key
@@ -62,33 +145,22 @@ portable-destination-prefix
 portable-runner-layout
 portable-targets
 portable-snapshots
-art-noun-icon
-art-noun-grid
-art-noun-hero
-art-noun-logo
 art-showing-target
 art-showing-environment
 art-game
+art-settings
 art-source-steamgriddb
-art-source-gog
-art-source-epic
 art-source-size
-art-details
 art-filters-open
 art-filters-closed
 art-nsfw
 art-humor
-art-other-sizes
-checkup-fix-download
 
 # settings.ftl
-appearance-language
 appearance-language-matched
 settings-switch-gamemode
 settings-switch-mangohud
 settings-switch-wayland
-settings-source-global
-settings-source-environment
 settings-gamescope-width
 settings-gamescope-height
 settings-gamescope-output-width
@@ -117,6 +189,7 @@ settings-component-vkd3d
 settings-name
 settings-exe
 settings-args
+settings-add
 settings-kind
 settings-kind-native
 settings-kind-wine
@@ -126,7 +199,6 @@ settings-store
 settings-heroic-id
 settings-env-name-placeholder
 settings-target-header
-settings-target-header-default
 settings-tab-general
 settings-tab-appearance
 settings-tab-controller
@@ -139,12 +211,13 @@ settings-section-retroarch
 settings-section-steam
 settings-section-gog
 settings-section-epic
+settings-section-runs
 settings-field-prefix-root
 settings-field-runner-root
 settings-field-dxvk-root
 settings-field-vkd3d-root
 settings-field-games-root
-settings-action-favorite
+settings-action-fullscreen
 settings-legendary
 settings-steamgriddb-key
 settings-steam-key
@@ -153,51 +226,10 @@ settings-kind-dark
 settings-kind-light
 settings-colors
 settings-color-placeholder
-settings-role-foreground
 settings-section-accessibility
 settings-font
-settings-font-built-in
 settings-motion
 art-kind-icon
 art-kind-grid
 art-kind-hero
 art-kind-logo
-
-# library.ftl
-panel-state
-panel-launcher
-panel-proton
-panel-install-size
-panel-playtime
-panel-sessions
-panel-tags
-panel-progress
-panel-version
-notes-title
-bar-tags
-bar-progress
-preset-name
-filters-title
-filters-presets
-filters-store
-filters-platform
-filters-progress
-filters-tags
-group-none
-group-tag
-group-source
-group-state
-group-progress
-section-no-tag
-section-no-source
-list-title
-list-state
-list-playtime
-list-source
-list-tags
-failed-titles-two
-failed-titles-three
-
-# words.ftl
-platform-native
-platform-windows

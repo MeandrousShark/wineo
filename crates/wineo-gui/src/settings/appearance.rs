@@ -391,7 +391,7 @@ impl Form {
             Shown::Preset(preset) => Some(preset.id.to_owned()),
             Shown::Custom(custom) => custom.based_on.clone(),
         };
-        let name = self.free_name(tr!("settings-theme-copy", name = source.name()));
+        let name = self.free_name(copy_name(source.name()));
         let theme = Custom {
             id: String::new(),
             name,
@@ -645,7 +645,7 @@ impl Form {
         for draft in moved {
             let id = self.new_id();
             let name = if self.name_taken(&draft.name, None) {
-                self.free_name(tr!("settings-theme-copy", name = draft.name.as_str()))
+                self.free_name(copy_name(&draft.name))
             } else {
                 draft.name.clone()
             };
@@ -1429,4 +1429,10 @@ fn swatch(colors: Palette) -> Element<'static, Message> {
             .border(border::rounded(6).width(1).color(colors.border))
     })
     .into()
+}
+
+/// A copied theme's name. It's saved in the theme file, so it stays English
+/// whatever language the app shows.
+fn copy_name(name: &str) -> String {
+    format!("{name} copy")
 }
