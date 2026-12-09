@@ -1177,6 +1177,9 @@ impl App {
             language::switch(language);
             // Sources and filter values sort by their shown names.
             self.reorder();
+            // Cards change height with their words, so the next spring
+            // starts from the new slots rather than jumping from the old.
+            self.snap_grid();
         }
         let overridden = self.language_env.overrides();
         if let Some(form) = self

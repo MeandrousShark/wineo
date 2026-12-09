@@ -47,3 +47,37 @@ impl Drop for Fake {
         FAKE.with(|fake| fake.set(None));
     }
 }
+
+/// The wall-clock time, for words like "yesterday" that depend on the day.
+pub(crate) fn timestamp() -> jiff::Timestamp {
+    #[cfg(test)]
+    if let Some(at) = WALL.with(std::cell::Cell::get) {
+        return at;
+    }
+    jiff::Timestamp::now()
+}
+
+#[cfg(test)]
+thread_local! {
+    static WALL: std::cell::Cell<Option<jiff::Timestamp>> = const { std::cell::Cell::new(None) };
+}
+
+/// The wall clock held at one time for this thread, back to the real one
+/// when dropped, so a test can't cross midnight halfway.
+#[cfg(test)]
+pub(crate) struct Wall;
+
+#[cfg(test)]
+impl Wall {
+    pub(crate) fn at(at: jiff::Timestamp) -> Self {
+        WALL.with(|wall| wall.set(Some(at)));
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for Wall {
+    fn drop(&mut self) {
+        WALL.with(|wall| wall.set(None));
+    }
+}

@@ -1149,7 +1149,18 @@ impl std::fmt::Display for LanguageChoice {
                 Some(language) if language.listed => f.write_str(language.name),
                 // Chosen only by tag, so it shows as one.
                 Some(language) => f.write_str(language.tag),
-                None => f.write_str(&tr!("appearance-language-unshipped", tag = tag.as_str())),
+                None => match wineo_l10n::matching(tag) {
+                    // Shows which language it gets, since that isn't its own.
+                    Some(language) => f.write_str(&tr!(
+                        "appearance-language-matched",
+                        tag = tag.as_str(),
+                        language = language.name
+                    )),
+                    None if wineo_core::gog::language::validate(tag).is_ok() => {
+                        f.write_str(&tr!("appearance-language-unshipped", tag = tag.as_str()))
+                    }
+                    None => f.write_str(&tr!("appearance-language-malformed", tag = tag.as_str())),
+                },
             },
         }
     }
@@ -1167,7 +1178,11 @@ pub(crate) fn language_choices(current: &LanguageChoice) -> Vec<LanguageChoice> 
     choices
 }
 
-fn language_row(form: &Form, locked: bool, palette: Palette) -> Element<'static, Message> {
+pub(crate) fn language_row(
+    form: &Form,
+    locked: bool,
+    palette: Palette,
+) -> Element<'static, Message> {
     let current = LanguageChoice::of(form.draft.language.as_deref());
     let label = tr!("appearance-language");
     if locked || form.language_overridden {

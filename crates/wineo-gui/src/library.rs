@@ -308,7 +308,7 @@ impl Card {
     pub(super) fn last_played_label(&self) -> String {
         match self.last_played_at {
             Some(when) => memo(Memo::LastPlayed(when.as_second(), today()), || {
-                wineo_l10n::shared::day_label(Timestamp::now(), when, &TimeZone::system())
+                wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &TimeZone::system())
             }),
             None if self.last_played_unknown => {
                 memo(Memo::LastPlayedUnknown, || tr!("card-last-played-unknown"))
@@ -365,19 +365,19 @@ fn memo(key: Memo, make: impl FnOnce() -> String) -> String {
     words
 }
 
-/// Today in the system's time zone, looked up at most once a second, so
-/// each card's last played day doesn't ask for the zone again.
+/// Today in the system's time zone, worked out once a second, so each
+/// card's last played day doesn't ask for the zone again.
 fn today() -> jiff::civil::Date {
     use std::cell::Cell;
-    use std::time::{Duration, Instant};
     thread_local! {
-        static TODAY: Cell<Option<(Instant, jiff::civil::Date)>> = const { Cell::new(None) };
+        static TODAY: Cell<Option<(i64, jiff::civil::Date)>> = const { Cell::new(None) };
     }
+    let now = crate::clock::timestamp();
     TODAY.with(|today| match today.get() {
-        Some((at, date)) if at.elapsed() < Duration::from_secs(1) => date,
+        Some((second, date)) if second == now.as_second() => date,
         _ => {
-            let date = Timestamp::now().to_zoned(TimeZone::system()).date();
-            today.set(Some((Instant::now(), date)));
+            let date = now.to_zoned(TimeZone::system()).date();
+            today.set(Some((now.as_second(), date)));
             date
         }
     })

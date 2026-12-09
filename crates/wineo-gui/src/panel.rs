@@ -1049,7 +1049,7 @@ impl App {
                 }
                 if card.state == State::Starting {
                     inner = inner.push(
-                        text(tr!("panel-waiting-for-steam"))
+                        text(tr!("status-waiting-steam"))
                             .size(14)
                             .color(palette.muted),
                     );
@@ -1218,7 +1218,7 @@ impl App {
             inner = inner.push(
                 row![
                     crate::spinner::spinner(palette, 16.0),
-                    text(tr!("panel-asking-steam"))
+                    text(tr!("status-asking-steam"))
                         .size(14)
                         .color(palette.muted)
                 ]

@@ -1157,6 +1157,43 @@ mod tests {
     }
 
     #[test]
+    fn only_a_restore_offers_a_checkup() {
+        let (mut page, _) = Page::new(test_paths());
+        let offered = |page: &Page| {
+            crate::layout_probe::texts(
+                page.view(crate::theme::Palette::DARK, false),
+                iced::Size::new(1200.0, 2000.0),
+            )
+            .iter()
+            .any(|text| text == "Check for problems")
+        };
+        let (generation, _) = page.begin_work("working", true);
+        let _ = page.update(Event::Finished(
+            generation,
+            Ok(Outcome::Created("before".into())),
+        ));
+        assert!(page.result.is_some());
+        assert!(!offered(&page), "a created snapshot");
+
+        let (generation, _) = page.begin_work("working", true);
+        let _ = page.update(Event::Finished(
+            generation,
+            Ok(Outcome::Restored {
+                label: "before".into(),
+                retained_old_prefix: None,
+            }),
+        ));
+        assert!(offered(&page), "a restore");
+
+        let (generation, _) = page.begin_work("working", true);
+        let _ = page.update(Event::Finished(
+            generation,
+            Ok(Outcome::Deleted("before".into())),
+        ));
+        assert!(!offered(&page), "a deleted snapshot");
+    }
+
+    #[test]
     fn cancel_does_not_interrupt_finishing_work() {
         let (mut page, _) = Page::new(test_paths());
         let (generation, token) = page.begin_work("working", true);
