@@ -26,16 +26,16 @@ flows-add-emulated-detail = A hold o' games fer Dolphin, RetroArch, or another e
 flows-back = Back out
 flows-back-to-library = Back to yer library
 flows-cancel = Belay that
-flows-force-stop = Force a halt
+flows-force-stop = Cut the line
 flows-keep-editing = Keep editin'
-flows-discard = Scuttle
+flows-discard = Toss it
 flows-browse = Rummage...
 flows-skip = Skip it
 flows-skip-for-now = Leave it fer now
 flows-confirm = Aye, that one
-flows-open-settings = Open settin's
+flows-open-settings = Head to Settings
 flows-choose-artwork = Pick yer artwork...
-flows-retry-artwork = Try the artwork again
+flows-retry-artwork = Have another go at the artwork
 flows-skip-artwork = Skip the artwork
 flows-create-desktop-entry = Nail up a desktop entry
 flows-name = Name
@@ -45,7 +45,7 @@ flows-executable-path = Path to the executable
 ## A log's controls under it.
 
 flows-log-copy = Copy it
-flows-log-copied = Copied, arr
+flows-log-copied = Copied it
 flows-log-jump-to-end = Jump to the end
 
 ## The one-time question about runners other launchers installed.
