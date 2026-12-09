@@ -156,3 +156,83 @@ downloads-progress-extracting = Extractin' { $provider }
 downloads-work-deleting = scuttlin' { $name }
 downloads-work-downloading = downloadin' { $name }
 downloads-work-checking = checkin' fer newer builds
+
+pages-refresh = Refresh
+
+## The Snapshots page. $label is a snapshot's label, $name an environment, $path a folder, and $error what went wrong, from wineo's core in English.
+
+snapshots-needs-attention = { $name } (needs attention)
+snapshots-environment = Environment
+snapshots-saved = Saved snapshots
+snapshots-none = No snapshots yet, matey.
+snapshots-loading = Loadin' snapshots...
+snapshots-no-environments = No Wine environments in this library.
+snapshots-needs-recovery = An interrupted restore needs recovery.
+snapshots-marker-error = Restore recovery marker: { $error }
+snapshots-list-failed = Could not list snapshots: { $error }
+snapshots-roll-back = Roll back restore
+snapshots-restore = Restore
+snapshots-delete = Scuttle
+snapshots-create = Create
+snapshots-create-ellipsis = Create snapshot...
+snapshots-create-title = Create snapshot
+snapshots-label = Snapshot label
+snapshots-result = Result
+snapshots-check = Check fer problems
+snapshots-create-ask = Create snapshot { $label }?
+snapshots-create-note = Snapshots need reflinks. External files ain't included.
+snapshots-restore-title = Restore snapshot
+snapshots-restore-ask = Restore { $name } from { $label }?
+snapshots-restore-note = The prefix and config will be replaced. External files, art, and playtime stay in place.
+snapshots-hide-config = Hide config changes
+snapshots-show-config = Show config changes
+snapshots-delete-title = Scuttle snapshot
+snapshots-delete-ask = Scuttle snapshot { $label }?
+snapshots-delete-note = It can't be fetched back from Trash.
+snapshots-recover-title = Recover interrupted restore
+snapshots-recover-ask = Roll back the interrupted restore?
+snapshots-recover-note = This restores the old prefix and config.
+
+## What the Snapshots page reports while it works and when it is done.
+
+snapshots-canceling = Cancelin' snapshot work...
+snapshots-finishing = Finishin' changes...
+snapshots-waiting = Waitin' fer the prefix, then checkin'...
+snapshots-checking-reviewed = Checkin' reviewed snapshot...
+snapshots-deleting = Scuttlin' snapshot...
+snapshots-rolling-back = Rollin' back restore...
+snapshots-invalid-label = Invalid snapshot label: use letters, numbers, - or _.
+snapshots-created = Created snapshot { $label }.
+snapshots-restored = Restored snapshot { $label }. Art and playtime stayed in place.
+snapshots-restored-keep-prefix = Restored snapshot { $label }. Art and playtime stayed in place. Remove the old prefix by hand: { $path }
+snapshots-deleted = Scuttled snapshot { $label }.
+snapshots-recovered = Rolled back the interrupted restore.
+snapshots-progress-checking =
+    Checkin' { $count ->
+        [one] { $count } entry
+       *[other] { $count } entries
+    }...
+snapshots-progress-started =
+    Copyin' { $count ->
+        [one] { $count } entry
+       *[other] { $count } entries
+    }...
+snapshots-progress-copied = Copyin' { $path }...
+snapshots-progress-finished = Copy complete.
+
+## The review report beside a snapshot. Each is a block of lines; the code adds the final newline.
+
+snapshots-report-create =
+    Prefix: { $prefix }
+    Runner: { $runner }
+    Layout: { $layout }
+    Destination: { $destination }
+snapshots-report-no-links = External links: none
+snapshots-report-link = External link: { $source } -> { $target }
+snapshots-report-restore =
+    Prefix: { $prefix }
+    Snapshot: { $snapshot }
+    Runner: { $current } -> { $saved }
+    Layout: { $layout }
+snapshots-report-current-config = Current config:
+snapshots-report-saved-config = Saved config:
