@@ -3,6 +3,7 @@
 //! stay for core's text and its JSON; the app words the same values here.
 //! Sizes, times, days, and durations come from `wineo_l10n::shared`.
 
+use wineo_core::emulator::Emulator;
 use wineo_core::hooks::Phase;
 use wineo_core::operation::Operation;
 use wineo_core::report::InstallReport;
@@ -54,6 +55,8 @@ pub(crate) fn platform(platform: Platform) -> String {
     match platform {
         Platform::Native => tr!("platform-native"),
         Platform::Windows => tr!("platform-windows"),
+        // Core's word for an unnamed emulator is English, not a name.
+        Platform::Emulated(Emulator::Other) => tr!("platform-emulated"),
         Platform::Emulated(emulator) => emulator.name().to_owned(),
     }
 }
@@ -87,6 +90,9 @@ pub(crate) fn store(store: Store) -> String {
 /// was typed gets the app's words; the rest, naming what's wrong, stay as
 /// core wrote them, like its other errors.
 pub(crate) fn target_path_error(error: String) -> String {
+    // Compares core's English. The app checks for an empty path first, but
+    // core cleans the path again, so a quoted blank like `" "` still gets
+    // here.
     if error == "Enter the path to the program" {
         tr!("target-path-empty")
     } else {

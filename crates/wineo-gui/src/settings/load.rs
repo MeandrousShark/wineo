@@ -388,10 +388,11 @@ pub(crate) fn resolve_exe(paths: &Paths, name: &str, typed: &str) -> Result<Stri
     }
     target_path::resolve_exe(paths, wine_prefix(paths, &environment).as_deref(), &typed).map_err(
         |error| {
+            // Compares core's English.
             if error.ends_with(" does not exist") {
                 format!("{error}.")
             } else {
-                error
+                crate::words::target_path_error(error)
             }
         },
     )
