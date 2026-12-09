@@ -125,9 +125,11 @@ fn clamped_data(text: &str, data: &[&str]) -> bool {
 }
 
 /// `text` with each of `data` taken out wherever it appears, first, so
-/// data holding brackets of its own, like core's `[env]`, goes whole.
+/// data holding brackets of its own, like core's `[env]`, goes whole, and
+/// wherever its lines broke.
 fn without(text: &str, data: &[&str]) -> String {
-    let mut rest = text.to_owned();
+    // A clamped title breaks its lines where it fits.
+    let mut rest = text.replace('\n', " ");
     // Longest first, so a name inside another doesn't split it.
     let mut data: Vec<&str> = data
         .iter()
@@ -179,6 +181,7 @@ mod tests {
                     "[Þļåý Half-Life 2~~]",
                     "Can't be set in [env]",
                     "Half-Life\n2: Episode...",
+                    "Half-Life\n2",
                     "3 / 10",
                     "x",
                     "wineo",
