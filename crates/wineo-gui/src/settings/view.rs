@@ -1285,7 +1285,7 @@ pub(super) fn steamgriddb_row<'a>(
             label: tr!("settings-steamgriddb-key"),
             override_note: tr!("settings-key-override", variable = "WINEO_STEAMGRIDDB_KEY"),
             hint: None,
-            placeholder: tr!("settings-steamgriddb-key-placeholder").into(),
+            placeholder: tr!("settings-steamgriddb-key-placeholder"),
             open: Event::SteamGridDbKeySetOpen,
             cancel: Event::SteamGridDbKeySetCancel,
             set: Event::SteamGridDbKeySet,
@@ -1312,7 +1312,7 @@ pub(super) fn steam_key_row<'a>(
                 "settings-steam-key-hint",
                 url = super::steam_key::KEY_PAGE
             )),
-            placeholder: tr!("settings-steam-key-placeholder").into(),
+            placeholder: tr!("settings-steam-key-placeholder"),
             open: Event::SteamKeySetOpen,
             cancel: Event::SteamKeySetCancel,
             set: Event::SteamKeySet,

@@ -899,10 +899,7 @@ fn the_font_dropdown_previews_live_and_save_writes_only_it() {
     );
     let shown = super::custom_themes::texts(&app, &paths);
     for label in ["Font".to_owned(), appearance::built_in_label()] {
-        assert!(
-            shown.iter().any(|text| *text == label),
-            "{label} in {shown:?}"
-        );
+        assert!(shown.contains(&label), "{label} in {shown:?}");
     }
 
     edit(&mut app, Edit::FontOpen);

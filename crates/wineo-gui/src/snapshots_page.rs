@@ -1119,7 +1119,7 @@ fn review_report(paths: &Paths, review: &Review, show_config: bool) -> String {
             );
             report.push('\n');
             if show_config {
-                report.push_str("\n");
+                report.push('\n');
                 report.push_str(&tr!("snapshots-report-current-config"));
                 report.push('\n');
                 report.push_str(&review.current_config);

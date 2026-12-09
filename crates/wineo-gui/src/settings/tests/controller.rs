@@ -360,7 +360,7 @@ fn the_adapter_has_a_line_while_wineo_isnt_holding_it() {
         (State::NoAccess, view::adapter_no_access()),
     ] {
         page.adapter = state;
-        assert_eq!(shown(&page), [line.clone()], "{state:?}");
+        assert_eq!(shown(&page), std::slice::from_ref(&line), "{state:?}");
         // After any pads, never in place of them.
         page.pads = vec!["Xbox Wireless Controller".to_owned()];
         assert_eq!(shown(&page), ["Xbox Wireless Controller".to_owned(), line]);
