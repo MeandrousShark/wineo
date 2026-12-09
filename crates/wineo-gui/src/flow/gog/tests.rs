@@ -272,6 +272,34 @@ fn a_game_both_heroics_list_at_one_folder_shows_once_and_says_which() {
 }
 
 #[test]
+fn the_games_page_reads_in_pirate_english_with_one_wording_per_count() {
+    let mut fx = Fixture::new();
+    fx.native(RIMWORLD, "RimWorld", &[]);
+    let page = fx.page();
+    wineo_l10n::with_language("en-x-pirate", || {
+        let shown =
+            crate::layout_probe::texts(page.view(Palette::DARK), iced::Size::new(900.0, 700.0));
+        for line in ["Pick a GOG game", "Found in Heroic"] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+        }
+        let conflict = |count: usize| {
+            tr!(
+                "gog-issue-conflict",
+                id = "1",
+                count = count,
+                places = "a, b"
+            )
+        };
+        assert_eq!(conflict(2), "GOG game 1 be installed in two places: a, b.");
+        assert_eq!(conflict(3), "GOG game 1 be installed in 3 places: a, b.");
+        assert_eq!(
+            heroic_note(),
+            "Remove it from Heroic's library, without scuttlin' its files, so both don't update it."
+        );
+    });
+}
+
+#[test]
 fn a_game_the_heroics_put_in_two_folders_is_an_issue() {
     let mut fx = Fixture::new();
     let folder = fx.native(RIMWORLD, "RimWorld", &[]);

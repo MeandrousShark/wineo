@@ -2295,6 +2295,38 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn an_install_reads_in_pirate_english_from_review_to_progress() {
+        let world = World::new();
+        let prepared = world.prepare(&rimworld(), &Choices::default(), false);
+        let mut page = page(&world.paths, rimworld(), prepared);
+        wineo_l10n::with_language("en-x-pirate", || {
+            let (body, footer) = page.view(iced::widget::column![], Palette::DARK);
+            let mut shown = crate::layout_probe::texts(body.into(), iced::Size::new(800.0, 1200.0));
+            shown.extend(crate::layout_probe::texts(
+                footer.unwrap(),
+                iced::Size::new(800.0, 100.0),
+            ));
+            for line in ["Review the GOG install", "Install it"] {
+                assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+            }
+            let _ = page.update(Event::Install);
+            assert_eq!(page.status, "Installin' RimWorld...");
+            assert_eq!(track_name(Track::Installer), "Offline installer");
+            let event = WindowsEvent::Create(CreateEvent::Fetching {
+                build: "vkd3d-proton-2.14.1".to_owned(),
+            });
+            assert_eq!(
+                event_line(event, &HashMap::new()).as_deref(),
+                Some("Haulin' down vkd3d-proton-2.14.1")
+            );
+            assert_eq!(
+                finish_hint(&world.paths, ""),
+                "Install it again here to finish the job."
+            );
+        });
+    }
+
+    #[test]
     fn a_windows_review_says_gamemode_is_left_off_when_it_isnt_installed() {
         let world = World::new();
         set_graphical_session(Some(true));

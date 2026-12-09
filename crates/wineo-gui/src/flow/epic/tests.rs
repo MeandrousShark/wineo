@@ -177,6 +177,39 @@ fn a_portable_session_says_epic_games_live_in_the_host_library() {
     );
 }
 
+#[test]
+fn the_games_page_reads_in_pirate_english() {
+    let epic = world();
+    mixed(&epic);
+    let page = page(&epic);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let listing = page.listing().unwrap();
+        let note = |text: &str| Some(text.to_owned());
+        let shown = tiles(listing);
+        assert!(
+            shown.contains(&(
+                "Third Party Game".to_owned(),
+                note("Another launcher looks after it"),
+                None
+            )),
+            "{shown:?}"
+        );
+        assert!(
+            shown.contains(&(
+                "Token Game 2020".to_owned(),
+                note("No Windows build to be had"),
+                None
+            )),
+            "{shown:?}"
+        );
+        let texts = crate::layout_probe::texts(
+            page.view_at(Palette::DARK, 900.0),
+            iced::Size::new(900.0, 700.0),
+        );
+        assert!(texts.contains(&"Pick an Epic game".to_owned()), "{texts:?}");
+    });
+}
+
 fn page(epic: &Epic) -> Page {
     let (mut page, _) = Page::new(epic.paths.clone());
     let generation = page.generation;

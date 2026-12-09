@@ -112,6 +112,47 @@ fn the_review_shows_what_the_terminal_prints() {
 }
 
 #[test]
+fn the_review_and_its_progress_read_in_pirate_english() {
+    let epic = world();
+    let game = Game {
+        app: "Dlc Game".to_owned(),
+        title: "Dlc Game".to_owned(),
+        unfinished: false,
+    };
+    let review = review(&epic, &game, &choices());
+    let page = page_with(&epic, game, review);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let shown = texts(&page);
+        for line in [
+            "Review the Epic install",
+            "dlc-game (a fresh Windows environment)",
+            "Install it",
+        ] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+        }
+        // One minute and several read differently.
+        assert!(stalled_line(1).starts_with("No download progress for 1 minute. "));
+        assert!(stalled_line(5).starts_with("No download progress for 5 minutes. "));
+        assert!(stalled_line(5).contains("Belay that stops it"));
+        let started = |index, total| {
+            Lines::default().line(&InstallEvent::Started {
+                index,
+                total,
+                title: "Dlc Game".to_owned(),
+            })
+        };
+        assert!(matches!(
+            started(1, 1),
+            Some(Said::Line(line)) if line == "Haulin' down: Dlc Game"
+        ));
+        assert!(matches!(
+            started(2, 3),
+            Some(Said::Line(line)) if line == "Haulin' down 2 of 3: Dlc Game"
+        ));
+    });
+}
+
+#[test]
 fn a_build_download_says_which_build() {
     let said = Lines::new(Verb::Downloading).line(&InstallEvent::Create(CreateEvent::Fetching {
         build: "dxvk-2.7.1".to_owned(),
