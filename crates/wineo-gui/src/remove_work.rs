@@ -314,7 +314,7 @@ mod tests {
         });
         assert_eq!(
             wrapped,
-            "Sendin' game down the plank didn't finish. Fish it back out o' Trash.\ninterrupted"
+            "Castin' off game didn't finish. Fish it back out o' Trash.\ninterrupted"
         );
     }
 
