@@ -41,8 +41,8 @@ flow-clone-external-target = External target stays where it be: { $target }
 flow-clone-literal-path = Literal source path needs a look: { $path }
 flow-clone-hide-dependencies =
     { $count ->
-        [one] Stow away { $count } external dependency
-       *[other] Stow away { $count } external dependencies
+        [one] Stow below { $count } external dependency
+       *[other] Stow below { $count } external dependencies
     }
 flow-clone-show-dependencies =
     { $count ->
@@ -80,13 +80,13 @@ flow-artwork-choose-image = Pick an image
 flow-artwork-remove = Scuttle
 flow-artwork-select = Pick { $kind } artwork
 flow-artwork-show-paths = Type a file path instead
-flow-artwork-hide-paths = Hide the file paths
+flow-artwork-hide-paths = Stow below the file paths
 flow-artwork-path-placeholder = Path to the image file
 flow-artwork-absolute-path = Give me an absolute file path
 flow-artwork-fetch-missing = Fetch missin' artwork from SteamGridDB
 flow-artwork-fetch-top-match = Fetch art usin' the top SteamGridDB match
-flow-artwork-fetch-off = Art to fetch be off in Settin's.
-flow-artwork-no-key = Add a SteamGridDB key in Settin's to fetch art, or pick it after { $button }.
+flow-artwork-fetch-off = Art to fetch be off in Settings.
+flow-artwork-no-key = Add a SteamGridDB key in Settings to fetch art, or pick it after { $button }.
 flow-artwork-needs-key = SteamGridDB fetchin' needs a configured key. Local artwork be always available.
 flow-artwork-game-title = Title o' the game
 flow-artwork-search = Search
@@ -160,8 +160,8 @@ flow-prefix-arch-placeholder = Pick an architecture
 flow-prefix-no-arch = The prefix has no architecture marker. Choose win64 or win32 an' review again.
 flow-prefix-hide-dependencies =
     { $count ->
-        [one] Stow away { $count } external dependency
-       *[other] Stow away { $count } external dependencies
+        [one] Stow below { $count } external dependency
+       *[other] Stow below { $count } external dependencies
     }
 flow-prefix-show-dependencies =
     { $count ->
@@ -184,7 +184,7 @@ flow-prefix-skipping = Skippin' artwork...
 flow-prefix-art-skipped = Artwork be skipped
 flow-prefix-imported = Hauled in { $name }.
 flow-prefix-imported-unnamed = Hauled in the environment.
-flow-prefix-targets-note = Scan installed programs an' choose game targets now, or add 'em later in Settin's.
+flow-prefix-targets-note = Scan installed programs an' choose game targets now, or add 'em later in Settings.
 flow-prefix-unnamed = The environment
 flow-prefix-fetch-failed = { $name } was hauled in, but fetchin' its artwork failed.
 flow-prefix-entry-failed = { $name } was hauled in, but its desktop entry could not be refreshed.
