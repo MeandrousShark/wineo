@@ -1,11 +1,12 @@
 //! Guided creation of Windows and native environments.
 
+use crate::ui::{pick_list, text_input};
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{button, checkbox, column, container, pick_list, row, text, text_input};
+use iced::widget::{button, checkbox, column, container, row, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GamescopeSetting, GlobalConfig, title_problem};

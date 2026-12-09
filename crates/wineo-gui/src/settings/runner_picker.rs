@@ -1,7 +1,8 @@
+use crate::ui::{pick_list, tooltip};
 use std::fmt;
 
 use iced::advanced::text::{self, Paragraph};
-use iced::widget::{container, pick_list, text as label, tooltip};
+use iced::widget::{container, text as label};
 use iced::{Element, Font, Size, alignment, border};
 
 use super::Event;
@@ -89,8 +90,13 @@ pub(super) fn picker(
     } else {
         tooltip(
             control,
-            container(label(full).size(14).color(palette.foreground)).max_width(480),
-            tooltip::Position::Top,
+            full.to_owned(),
+            move |full| {
+                container(label(full).size(14).color(palette.foreground))
+                    .max_width(480)
+                    .into()
+            },
+            iced::widget::tooltip::Position::Top,
         )
         .padding(8)
         .gap(4)

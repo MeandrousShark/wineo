@@ -1,6 +1,7 @@
+use crate::ui::text_input;
 use std::path::PathBuf;
 
-use iced::widget::{column, container, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 use wineo_core::clone::{self, CloneInspection, NativeCloneInspection};

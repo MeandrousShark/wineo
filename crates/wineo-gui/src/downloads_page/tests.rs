@@ -1042,8 +1042,15 @@ fn the_downloads_page_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
     wineo_l10n::with_language("en-x-pseudo", || {
         let mut sweep = Sweep::default();
+        // The Provider picker lists core's provider names, which are ids.
+        let providers: Vec<String> = wineo_core::download::Provider::ALL
+            .iter()
+            .map(ToString::to_string)
+            .collect();
         let look = |sweep: &mut Sweep, place: &str, app: &App, data: &[&str]| {
-            sweep.look(place, app.view(), app.window_size, data);
+            let providers = providers.iter().map(String::as_str);
+            let data: Vec<&str> = data.iter().copied().chain(providers).collect();
+            sweep.look(place, app.view(), app.window_size, &data);
         };
         let (root, mut app) = fixture();
         open(&mut app);

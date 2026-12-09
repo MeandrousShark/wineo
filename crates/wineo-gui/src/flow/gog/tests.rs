@@ -1838,6 +1838,8 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             "1233017772",
             "installer",
             "galaxy",
+            // The system runner, by the name the Runner picker lists.
+            "wine",
             "en",
             "en-US",
             "DLC",

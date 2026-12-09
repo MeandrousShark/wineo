@@ -668,6 +668,8 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             "offline-game",
             "Third Party Game",
             "inno",
+            // The system runner, by the name the Runner picker lists.
+            "wine",
             "win64",
             "win32",
             fatal_error.as_str(),

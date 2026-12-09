@@ -1,6 +1,7 @@
 //! A list of values shown as removable chips, with a field to add one.
 
-use iced::widget::{Row, button, column, container, row, text, text_input};
+use crate::ui::text_input;
+use iced::widget::{Row, button, column, container, row, text};
 use iced::{Center, Element, border};
 
 use crate::theme::Palette;
@@ -78,11 +79,14 @@ pub(crate) fn link(palette: Palette, status: button::Status) -> button::Style {
     }
 }
 
-pub(crate) fn input_style(palette: Palette, status: text_input::Status) -> text_input::Style {
-    text_input::Style {
+pub(crate) fn input_style(
+    palette: Palette,
+    status: iced::widget::text_input::Status,
+) -> iced::widget::text_input::Style {
+    iced::widget::text_input::Style {
         background: palette.background.into(),
         border: border::rounded(crate::ui::CONTROL_RADIUS).width(1).color(
-            if matches!(status, text_input::Status::Focused { .. }) {
+            if matches!(status, iced::widget::text_input::Status::Focused { .. }) {
                 palette.primary
             } else {
                 palette.border

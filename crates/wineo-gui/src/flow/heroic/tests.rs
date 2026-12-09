@@ -3045,6 +3045,8 @@ fn every_step_of_the_heroic_import_is_all_from_catalogs() {
             shown.as_str(),
             "Desktop entry: the menu folder couldn't be written",
             "Heroic no longer lists the install folder for this game, so it can't be imported",
+            // The variables field's example, in the form it takes.
+            "KEY=VALUE",
             // Core's reason for leaving a store's game out.
             "only manually added sideloaded games can be imported",
         ];

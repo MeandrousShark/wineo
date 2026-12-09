@@ -1,9 +1,10 @@
 //! Per-environment exec and winetricks pages.
 
+use crate::ui::text_input;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use iced::widget::{column, container, row, scrollable, text, text_input};
+use iced::widget::{column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::config::{self, GlobalConfig};

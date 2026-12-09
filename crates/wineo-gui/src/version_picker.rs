@@ -2,10 +2,11 @@
 //! for each branch, a private branch's password, and Repair or a move to
 //! the other track. Each action ends on the update page's review.
 
+use crate::ui::{pick_list, text_input};
 use std::fmt;
 use std::time::Instant;
 
-use iced::widget::{Space, column, pick_list, row, text, text_input};
+use iced::widget::{Space, column, row, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::gog::account::Session;
 use wineo_core::gog::api::{Client, Secret};

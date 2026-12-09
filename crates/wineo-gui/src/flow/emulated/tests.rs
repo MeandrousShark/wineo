@@ -1729,6 +1729,13 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
         data.extend(programs.iter().map(String::as_str));
         data.extend([
             shown_root.as_str(),
+            // The custom fields' examples, values each field takes.
+            "~/Apps/Emulator.AppImage",
+            "~/Apps/emulator.AppImage",
+            "-f -g {rom}",
+            "nsp, xci",
+            "switch",
+            "~/Games/roms",
             "dolphin-emu",
             "retroarch",
             "mgba-qt",

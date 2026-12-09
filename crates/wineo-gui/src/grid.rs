@@ -1,7 +1,7 @@
+use crate::ui::text_input;
 use iced::advanced::text::Paragraph as _;
 use iced::widget::{
     Space, button, column, container, image, mouse_area, row, scrollable, stack, svg, text,
-    text_input,
 };
 use iced::{Center, Color, ContentFit, Element, Fill, FillPortion, Font, Size, border, mouse};
 
@@ -1501,10 +1501,10 @@ impl App {
             .on_input(Message::SearchChanged)
             .width(Fill)
             .padding(iced::Padding::from([6, 10]).right(30))
-            .style(move |_, status| text_input::Style {
+            .style(move |_, status| iced::widget::text_input::Style {
                 background: palette.surface.into(),
                 border: border::rounded(crate::ui::CONTROL_RADIUS).width(1).color(
-                    if matches!(status, text_input::Status::Focused { .. }) {
+                    if matches!(status, iced::widget::text_input::Status::Focused { .. }) {
                         palette.primary
                     } else {
                         palette.border

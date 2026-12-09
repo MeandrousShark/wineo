@@ -1,10 +1,11 @@
 //! Favoriting and hiding a card: the context menu rows, the panel star, the
 //! F key, the poster marks, and saving each change to `library.toml`.
 
+use crate::ui::tooltip;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use iced::widget::{button, container, mouse_area, tooltip};
+use iced::widget::{button, container, mouse_area};
 use iced::{Color, Element, Fill, Task, border};
 use jiff::Timestamp;
 use wineo_core::library;
@@ -685,9 +686,13 @@ impl App {
             .style(move |_, status| ui::secondary_style(palette, status));
         let star = tooltip(
             star,
-            container(iced::widget::text(Flag::Favorite.action_label(card.favorite)).size(13))
-                .padding([4, 8]),
-            tooltip::Position::Bottom,
+            Flag::Favorite.action_label(card.favorite),
+            |label| {
+                container(iced::widget::text(label).size(13))
+                    .padding([4, 8])
+                    .into()
+            },
+            iced::widget::tooltip::Position::Bottom,
         )
         .style(move |_| {
             container::Style::default()

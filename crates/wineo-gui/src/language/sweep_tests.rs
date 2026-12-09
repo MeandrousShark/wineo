@@ -158,7 +158,10 @@ fn each_sidebar_page_is_all_from_catalogs() {
         let mut app = loaded();
         crate::settings::open_global_loaded(&mut app);
         crate::settings::each_tab(&mut app, |app, tab| {
-            sweep.window(&format!("Settings, {tab}"), app, LIBRARY);
+            // The Stores tab's placeholders: the default games folder and
+            // the default language tag.
+            let data = [LIBRARY, &["~/Games", "en-US"]].concat();
+            sweep.window(&format!("Settings, {tab}"), app, &data);
         });
         sweep.done();
     });

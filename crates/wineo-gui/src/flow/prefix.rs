@@ -1,6 +1,8 @@
+use crate::ui::NotedPlaceholder;
+use crate::ui::{pick_list, text_input};
 use std::path::PathBuf;
 
-use iced::widget::{column, container, pick_list, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
@@ -841,7 +843,7 @@ impl Page {
             pick_list(runner_options, selected, |value| Event::Runner(
                 value.split(" -> ").next().unwrap_or(&value).to_owned()
             ))
-            .placeholder(tr!("flow-prefix-runner-placeholder"))
+            .noted_placeholder(tr!("flow-prefix-runner-placeholder"))
             .width(Fill)
             .wineo_style(palette),
             row![
@@ -954,7 +956,7 @@ impl Page {
                 pick_list(vec![Arch::Win64, Arch::Win32], self.arch, |arch| {
                     Event::Arch(Some(arch))
                 })
-                .placeholder(tr!("flow-prefix-arch-placeholder"))
+                .noted_placeholder(tr!("flow-prefix-arch-placeholder"))
                 .wineo_style(palette),
             );
         }

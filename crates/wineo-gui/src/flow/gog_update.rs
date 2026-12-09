@@ -4,11 +4,12 @@
 //! of your files it touched. A Windows installer that never started is
 //! offered once as its own setup window.
 
+use crate::ui::text_input;
 use std::cell::RefCell;
 use std::time::Duration;
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 use wineo_core::gog::account::{AccountError, Session};

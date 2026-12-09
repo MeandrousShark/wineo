@@ -3,6 +3,8 @@
 //! wineo. A migration is reviewed, applied, then adds GOG's playtime and
 //! art, which never fails the migration.
 
+use crate::ui::NotedPlaceholder;
+use crate::ui::pick_list;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,7 +12,7 @@ use std::time::Instant;
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key, key::Named};
-use iced::widget::{column, container, image, pick_list, row, text};
+use iced::widget::{column, container, image, row, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::art::Kind;
 use wineo_core::cancel::Token;
@@ -1080,7 +1082,7 @@ impl Page {
                             .then(|| Choice::find(&prepared.runners, &prepared.runner)),
                         |choice| Event::Runner(choice.name),
                     )
-                    .placeholder(tr!("store-choose-runner"))
+                    .noted_placeholder(tr!("store-choose-runner"))
                     .wineo_style(palette),
                 ]
                 .spacing(12)

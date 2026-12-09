@@ -1,8 +1,9 @@
+use crate::ui::pick_list;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use iced::widget::{
-    Space, button, column, container, image, pick_list, row, scrollable, stack, text, text_editor,
+    Space, button, column, container, image, row, scrollable, stack, text, text_editor,
 };
 use iced::{Center, Color, ContentFit, Element, Fill, Task, border};
 use wineo_core::cancel::Token;

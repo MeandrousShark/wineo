@@ -4831,6 +4831,8 @@ fn every_step_of_new_environment_is_all_from_catalogs() {
             "installed-game",
             "Game",
             "the disk is full",
+            // A template, by the name its file has.
+            "gaming",
             // Architectures read as the config writes them.
             "win64",
             "win32",

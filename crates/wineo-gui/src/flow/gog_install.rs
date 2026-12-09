@@ -5,12 +5,14 @@
 //! game that names no program to start offers the programs it installed,
 //! its own folder's first.
 
+use crate::ui::NotedPlaceholder;
+use crate::ui::{pick_list, text_input};
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, pick_list, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
@@ -1074,7 +1076,7 @@ impl Install {
                     platform.map(Shown),
                     |shown| Event::Platform(shown.0),
                 )
-                .placeholder(tr!("gog-choose-platform"))
+                .noted_placeholder(tr!("gog-choose-platform"))
                 .wineo_style(palette)
                 .into(),
             ));
@@ -1092,7 +1094,7 @@ impl Install {
                     plan.map(Plan::track).or(self.choices.track).map(TrackShown),
                     |shown| Event::Track(shown.0),
                 )
-                .placeholder(tr!("gog-choose-track"))
+                .noted_placeholder(tr!("gog-choose-track"))
                 .wineo_style(palette)
                 .into(),
             ));
@@ -1134,7 +1136,7 @@ impl Install {
                         Some(Choice::find(&prepared.runners, runner)),
                         |choice| Event::Runner(choice.name),
                     )
-                    .placeholder(tr!("store-choose-runner"))
+                    .noted_placeholder(tr!("store-choose-runner"))
                     .wineo_style(palette)
                     .into(),
                 ));
@@ -1176,14 +1178,14 @@ impl Install {
                         .map(|name| Choice::find(&prepared.runners, name)),
                     |choice| Event::Runner(choice.name),
                 )
-                .placeholder(tr!("store-choose-runner"))
+                .noted_placeholder(tr!("store-choose-runner"))
                 .wineo_style(palette)
                 .into(),
             ));
             summary = summary.push(control_row(
                 tr!("store-row-arch"),
                 pick_list([Arch::Win64, Arch::Win32], self.choices.arch, Event::Arch)
-                    .placeholder(tr!("store-choose-arch"))
+                    .noted_placeholder(tr!("store-choose-arch"))
                     .wineo_style(palette)
                     .into(),
             ));
@@ -2643,6 +2645,8 @@ pub(super) mod tests {
                 "Royalty",
                 "Ideology",
                 "inno",
+                // The system runner, by the name the Runner picker lists.
+                "wine",
                 "missing-runner",
                 "1.0",
                 "1",

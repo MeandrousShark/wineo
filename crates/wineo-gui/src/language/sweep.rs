@@ -37,6 +37,9 @@ pub(crate) fn unbracketed(texts: &[String], data: &[&str]) -> Vec<String> {
     // A built-in theme's name is a name, and stays as it is.
     data.extend(crate::theme::PRESETS.iter().map(|preset| preset.name));
     data.push(wineo_core::version::VERSION);
+    // Each language is named in itself, the way the Language picker lists
+    // it.
+    data.extend(wineo_l10n::listed().map(|language| language.name));
     texts
         .iter()
         .filter(|text| !KEPT.contains(&text.trim()) && !is_color(text))
@@ -54,8 +57,16 @@ fn is_color(text: &str) -> bool {
 
 /// Collects what each place shows outside brackets, so one run names every
 /// miss at once.
-#[derive(Default)]
 pub(crate) struct Sweep(Vec<String>);
+
+impl Default for Sweep {
+    /// Drops what views built before the sweep noted, so only the views it
+    /// looks at count.
+    fn default() -> Self {
+        let _ = crate::ui::take_noted();
+        Self(Vec::new())
+    }
+}
 
 impl Sweep {
     /// Lays `element` out in `size` and notes what it shows outside
@@ -67,8 +78,11 @@ impl Sweep {
         size: iced::Size,
         data: &[&str],
     ) {
-        let texts = crate::layout_probe::texts(element, size);
+        let mut texts = crate::layout_probe::texts(element, size);
         assert!(!texts.is_empty(), "{place} shows nothing");
+        // Tooltips, placeholders, and pick list labels, which no layout
+        // reaches, as the view noted them while it was built and laid out.
+        texts.extend(crate::ui::take_noted());
         for text in unbracketed(&texts, data) {
             self.0.push(format!("{place}: {text:?}"));
         }

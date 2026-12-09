@@ -1,6 +1,6 @@
+use crate::ui::{pick_list, text_input};
 use iced::widget::{
-    Column, Space, button, column, container, opaque, pick_list, row, scrollable, stack, text,
-    text_input, toggler,
+    Column, Space, button, column, container, opaque, row, scrollable, stack, text, toggler,
 };
 use iced::{Center, Color, Element, Fill, Length, border};
 

@@ -1,10 +1,11 @@
+use crate::ui::{pick_list, text_input};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use iced::widget::{column, container, image, pick_list, row, scrollable, stack, text, text_input};
+use iced::widget::{column, container, image, row, scrollable, stack, text};
 use iced::{Center, ContentFit, Element, Fill, Task, border};
 use wineo_core::art::{self, Kind, Origin, Resolved, Source};
 use wineo_core::cancel::Token;
