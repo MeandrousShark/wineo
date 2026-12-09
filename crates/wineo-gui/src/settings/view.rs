@@ -1362,7 +1362,7 @@ impl KeyRow<'_> {
     }
 }
 
-fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a, Message> {
+pub(super) fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a, Message> {
     let busy_label = row_data.busy_label();
     let KeyRow {
         label,
