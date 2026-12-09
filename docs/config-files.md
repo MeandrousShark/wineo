@@ -619,9 +619,11 @@ string `font` and drops other types.
 choosing Follow the system in Settings removes it; `WINEO_LANGUAGE` overrides
 it. A tag this version has no catalog for is kept as written and the app
 falls back as if it were unset, so a newer wineo's choice survives an older
-one. A value that isn't a well-formed tag, or isn't a string, reads as unset
-and `validate` reports it; repair keeps any string and drops other types. See
-[Languages](languages.md).
+one. A string that isn't a well-formed tag is kept too, and the app falls back
+the same way and shows it in Settings as "<value> (not a language tag)"; an
+empty value or one that isn't a string reads as unset. `validate` reports a
+malformed tag or a non-string, and repair keeps any string and drops other
+types. See [Languages](languages.md).
 
 `[desktop]` (plan 0063) is how the desktop app sits on the desktop. `tray`
 shows a tray icon and defaults to `true`. `close` is what the window's close
