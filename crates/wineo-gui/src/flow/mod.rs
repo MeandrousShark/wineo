@@ -17,7 +17,7 @@ mod prefix;
 mod steam;
 
 pub(crate) use gog_install::Offer;
-pub(crate) use gog_update::LOGGED_OUT;
+pub(crate) use gog_update::logged_out;
 
 use iced::widget::{column, container, scrollable, text};
 use iced::{Element, Fill, Task, keyboard};
@@ -32,13 +32,13 @@ const CHOICE_LIST: &str = "add";
 
 /// The rows a store install's review adds for its new environment: the
 /// builds it downloads first, and gamemode when it is left off.
-fn store_rows(downloads: Vec<&str>, gamemode_off: bool) -> Vec<(&'static str, String)> {
+fn store_rows(downloads: Vec<&str>, gamemode_off: bool) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     if !downloads.is_empty() {
-        rows.push(("Downloads", downloads.join(", ")));
+        rows.push((tr!("store-row-downloads"), downloads.join(", ")));
     }
     if gamemode_off {
-        rows.push(("Gamemode", "Off (not installed)".to_owned()));
+        rows.push((tr!("store-row-gamemode"), tr!("store-gamemode-off")));
     }
     rows
 }
@@ -569,8 +569,11 @@ mod tests {
         assert_eq!(
             store_rows(vec!["dxvk-2.7.1", "vkd3d-proton-2.14.1"], true),
             [
-                ("Downloads", "dxvk-2.7.1, vkd3d-proton-2.14.1".to_owned()),
-                ("Gamemode", "Off (not installed)".to_owned()),
+                (
+                    "Downloads".to_owned(),
+                    "dxvk-2.7.1, vkd3d-proton-2.14.1".to_owned()
+                ),
+                ("Gamemode".to_owned(), "Off (not installed)".to_owned()),
             ]
         );
     }

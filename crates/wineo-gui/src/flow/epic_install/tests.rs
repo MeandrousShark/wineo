@@ -113,7 +113,7 @@ fn the_review_shows_what_the_terminal_prints() {
 
 #[test]
 fn a_build_download_says_which_build() {
-    let said = Lines::new("Downloading").line(&InstallEvent::Create(CreateEvent::Fetching {
+    let said = Lines::new(Verb::Downloading).line(&InstallEvent::Create(CreateEvent::Fetching {
         build: "dxvk-2.7.1".to_owned(),
     }));
     assert!(

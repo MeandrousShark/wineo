@@ -255,7 +255,7 @@ fn a_game_both_heroics_list_at_one_folder_shows_once_and_says_which() {
     assert_eq!(
         rows[2],
         (
-            "Heroic",
+            "Heroic".to_owned(),
             format!(
                 "native ({}), also listed by Flatpak Heroic",
                 native.display()
@@ -267,7 +267,7 @@ fn a_game_both_heroics_list_at_one_folder_shows_once_and_says_which() {
     assert!(
         !review_rows(&single.migration, single.heroic.as_deref())
             .iter()
-            .any(|(label, _)| *label == "Heroic")
+            .any(|(label, _)| label == "Heroic")
     );
 }
 
@@ -314,15 +314,15 @@ fn the_review_says_what_migrating_does() {
         rows,
         [
             (
-                "Environment",
+                "Environment".to_owned(),
                 "rimworld (new native environment)".to_owned()
             ),
-            ("Folder", canonical.display().to_string()),
-            ("Track", "installer".to_owned()),
-            ("Version", "1.6.4871 rev588".to_owned()),
-            ("Language", "en".to_owned()),
-            ("DLC", "DLC (1233017772)".to_owned()),
-            ("", "DLC (1827857764)".to_owned()),
+            ("Folder".to_owned(), canonical.display().to_string()),
+            ("Track".to_owned(), "installer".to_owned()),
+            ("Version".to_owned(), "1.6.4871 rev588".to_owned()),
+            ("Language".to_owned(), "en".to_owned()),
+            ("DLC".to_owned(), "DLC (1233017772)".to_owned()),
+            (String::new(), "DLC (1827857764)".to_owned()),
         ]
     );
 }
@@ -347,15 +347,15 @@ fn the_review_lists_each_dlc_by_name_and_id() {
     let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
     let dlc: Vec<_> = rows
         .iter()
-        .skip_while(|(label, _)| *label != "DLC")
+        .skip_while(|(label, _)| label != "DLC")
         .cloned()
         .collect();
     assert_eq!(
         dlc,
         [
-            ("DLC", "Royalty (1233017772)".to_owned()),
-            ("", "Ideology (1827857764)".to_owned()),
-            ("", "DLC (1865538500)".to_owned()),
+            ("DLC".to_owned(), "Royalty (1233017772)".to_owned()),
+            (String::new(), "Ideology (1827857764)".to_owned()),
+            (String::new(), "DLC (1865538500)".to_owned()),
         ]
     );
     // The rows draw, the unlabeled ones included.
@@ -380,8 +380,11 @@ fn a_windows_game_reviews_with_a_runner_choice() {
     ));
     assert!(prepared.suggestion.is_some());
     let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
-    assert_eq!(rows[2], ("Track", "galaxy".to_owned()));
-    assert_eq!(rows[3], ("Version", "build 59781086834418085".to_owned()));
+    assert_eq!(rows[2], ("Track".to_owned(), "galaxy".to_owned()));
+    assert_eq!(
+        rows[3],
+        ("Version".to_owned(), "build 59781086834418085".to_owned())
+    );
     // Without a runner the game can't be migrated yet.
     if prepared.runner.is_empty() {
         assert!(!prepared.ready());
@@ -430,7 +433,7 @@ fn migrating_reports_like_the_cli_and_adds_the_extras() {
             .lines
             .contains(&"Imported 41 h of GOG playtime.".to_owned())
     );
-    assert_eq!(report.lines.last().unwrap(), HEROIC_NOTE);
+    assert_eq!(report.lines.last().unwrap(), &heroic_note());
     assert_eq!(report.warnings, ["Skipped SteamGridDB art: no key"]);
     let config = fs::read_to_string(fx.paths.environment_config("rimworld")).unwrap();
     assert!(config.contains(RIMWORLD), "{config}");

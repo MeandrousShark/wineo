@@ -379,7 +379,7 @@ fn logged_out_or_portable_the_view_says_why() {
         GAME,
         None,
     );
-    assert_eq!(logged_out.unwrap_err(), crate::flow::LOGGED_OUT);
+    assert_eq!(logged_out.unwrap_err(), crate::flow::logged_out());
 
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
@@ -404,9 +404,12 @@ fn logged_out_or_portable_the_view_says_why() {
     let _ = app.update(Message::Version(Event::Loaded(
         generation,
         None,
-        Err(crate::flow::LOGGED_OUT.to_owned()),
+        Err(crate::flow::logged_out().to_owned()),
     )));
-    assert_eq!(picker(&app).error.as_deref(), Some(crate::flow::LOGGED_OUT));
+    assert_eq!(
+        picker(&app).error.as_deref(),
+        Some(crate::flow::logged_out().as_str())
+    );
     fits(&app);
 }
 

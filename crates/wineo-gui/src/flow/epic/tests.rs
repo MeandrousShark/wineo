@@ -135,14 +135,14 @@ fn logged_out_or_without_legendary_it_says_why_and_shows_the_saved_list() {
     let epic = Epic::new();
     let listing = listing(&epic);
     assert!(listing.games.is_empty());
-    assert_eq!(listing.notes, [LOGGED_OUT]);
+    assert_eq!(listing.notes, [logged_out()]);
     let missing = || {
         Found::Offer(wineo_core::epic::legendary::Missing {
             older_on_path: None,
         })
     };
     let listing = listing_from(&epic.paths, missing(), &Token::new()).unwrap();
-    assert_eq!(listing.notes, [LOGGED_OUT]);
+    assert_eq!(listing.notes, [logged_out()]);
     // A list saved earlier shows, with why it may be old.
     epic.log_in();
     let _ = load_listing(&epic.paths, &Token::new()).unwrap();
