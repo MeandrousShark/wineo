@@ -1372,7 +1372,7 @@ pub(crate) fn error_box<'a>(error: &'a str, palette: Palette) -> Element<'a, Mes
 }
 
 pub(crate) fn action_button(
-    label: &'static str,
+    label: impl iced::widget::text::IntoFragment<'static>,
     color: Color,
     enabled: bool,
     message: Message,

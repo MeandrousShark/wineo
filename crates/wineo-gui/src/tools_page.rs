@@ -534,7 +534,7 @@ impl Page {
                     Chips {
                         items: &self.arguments,
                         input: &self.argument,
-                        placeholder: "Add argument",
+                        placeholder: "Add argument".into(),
                         error: None,
                         on_input: Box::new(Event::Argument),
                         on_add: Event::AddArgument,
@@ -588,7 +588,7 @@ impl Page {
                     Chips {
                         items: &self.verbs,
                         input: &self.verb,
-                        placeholder: "Add verb",
+                        placeholder: "Add verb".into(),
                         error: (!self.verb.is_empty())
                             .then(|| winetricks::validate_verb(&self.verb).err())
                             .flatten()
@@ -605,7 +605,7 @@ impl Page {
                     Chips {
                         items: &self.extras,
                         input: &self.extra,
-                        placeholder: "Add exact argument",
+                        placeholder: "Add exact argument".into(),
                         error: None,
                         on_input: Box::new(Event::Extra),
                         on_add: Event::AddExtra,

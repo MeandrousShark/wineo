@@ -52,8 +52,8 @@ fn the_tab_lists_the_pads_or_says_none_was_found() {
     let mut page = global_page(&paths);
     let _ = page.update(&paths, Event::Tab(Tab::Controller));
     let texts = page_texts(&page, &paths);
-    assert!(texts.iter().any(|text| text == view::CONTROLLER_SWITCH));
-    assert!(texts.iter().any(|text| text == view::NO_CONTROLLER));
+    assert!(texts.iter().any(|text| *text == view::controller_switch()));
+    assert!(texts.iter().any(|text| *text == view::no_controller()));
     // No heading repeats the tab's name: the switch follows the tab labels.
     assert_eq!(
         texts.iter().filter(|text| *text == "Controller").count(),
@@ -62,14 +62,18 @@ fn the_tab_lists_the_pads_or_says_none_was_found() {
     );
     let after_tabs = texts
         .iter()
-        .position(|text| text == Tab::Advanced.label())
+        .position(|text| *text == Tab::Advanced.label())
         .unwrap();
-    assert_eq!(texts[after_tabs + 1], view::CONTROLLER_SWITCH, "{texts:?}");
+    assert_eq!(
+        texts[after_tabs + 1],
+        view::controller_switch(),
+        "{texts:?}"
+    );
 
     page.pads = vec!["Xbox Wireless Controller".to_owned()];
     let texts = page_texts(&page, &paths);
     assert!(texts.iter().any(|text| text == "Xbox Wireless Controller"));
-    assert!(!texts.iter().any(|text| text == view::NO_CONTROLLER));
+    assert!(!texts.iter().any(|text| *text == view::no_controller()));
 }
 
 #[test]
@@ -130,17 +134,21 @@ fn the_gamecube_switch_is_off_on_a_library_with_no_key_and_sits_under_the_contro
     let page = controller_tab(&paths);
     assert!(!gamecube(&page));
     assert!(!page.is_dirty());
-    assert_eq!(view::GAMECUBE_ADAPTER_SWITCH, "Use a GameCube adapter");
+    assert_eq!(view::gamecube_adapter_switch(), "Use a GameCube adapter");
     let texts = page_texts(&page, &paths);
     let first = texts
         .iter()
-        .position(|text| text == view::CONTROLLER_SWITCH)
+        .position(|text| *text == view::controller_switch())
         .unwrap();
     // Each switch row's blank source label sits between them, and the hint
     // switch sits between the two, since it has nothing to do with the
     // adapter.
-    assert_eq!(texts[first + 2], view::HINT_BAR_SWITCH, "{texts:?}");
-    assert_eq!(texts[first + 4], view::GAMECUBE_ADAPTER_SWITCH, "{texts:?}");
+    assert_eq!(texts[first + 2], view::hint_bar_switch(), "{texts:?}");
+    assert_eq!(
+        texts[first + 4],
+        view::gamecube_adapter_switch(),
+        "{texts:?}"
+    );
 
     // A file with only the controller switch reads the same.
     write_library_text(&paths, "schema_version = 1\n[input]\ncontroller = true\n");
@@ -257,10 +265,10 @@ fn click_switch(page: &Page, paths: &Paths, label: &str) -> Vec<crate::Message> 
 #[test]
 fn the_gamecube_switch_waits_for_the_controller_switch_like_the_remap_rows() {
     let (_root, paths) = setup();
-    let label = view::GAMECUBE_ADAPTER_SWITCH;
+    let label = view::gamecube_adapter_switch();
     let mut page = controller_tab(&paths);
 
-    let messages = click_switch(&page, &paths, label);
+    let messages = click_switch(&page, &paths, &label);
     assert!(
         matches!(
             messages.as_slice(),
@@ -271,13 +279,13 @@ fn the_gamecube_switch_waits_for_the_controller_switch_like_the_remap_rows() {
 
     // The Controller switch off: the switch is as locked as a remap row.
     let _ = page.update(&paths, Event::GlobalController(false));
-    assert!(click_switch(&page, &paths, label).is_empty());
+    assert!(click_switch(&page, &paths, &label).is_empty());
     let _ = page.update(&paths, Event::GlobalController(true));
-    assert_eq!(click_switch(&page, &paths, label).len(), 1);
+    assert_eq!(click_switch(&page, &paths, &label).len(), 1);
 
     // A page that is saving locks it too, as it does every control.
     page.saving = true;
-    assert!(click_switch(&page, &paths, label).is_empty());
+    assert!(click_switch(&page, &paths, &label).is_empty());
 }
 
 #[test]
@@ -321,47 +329,47 @@ fn the_gamecube_event_does_nothing_while_the_draft_controller_switch_is_off() {
 #[test]
 fn the_adapter_has_a_line_while_wineo_isnt_holding_it() {
     use crate::pad::adapter::State;
-    assert_eq!(view::ADAPTER_FREE, "GameCube adapter");
+    assert_eq!(view::adapter_free(), "GameCube adapter");
     assert_eq!(
-        view::ADAPTER_BUSY,
+        view::adapter_busy(),
         "GameCube adapter: in use by another program."
     );
     assert_eq!(
-        view::ADAPTER_NO_ACCESS,
+        view::adapter_no_access(),
         "GameCube adapter: no access. See the docs."
     );
     let (_root, paths) = setup();
     let mut page = controller_tab(&paths);
     let watched = [
-        view::ADAPTER_FREE,
-        view::ADAPTER_BUSY,
-        view::ADAPTER_NO_ACCESS,
-        view::NO_CONTROLLER,
-        "Xbox Wireless Controller",
-        "GameCube controller (port 1)",
+        view::adapter_free(),
+        view::adapter_busy(),
+        view::adapter_no_access(),
+        view::no_controller(),
+        "Xbox Wireless Controller".to_owned(),
+        "GameCube controller (port 1)".to_owned(),
     ];
     let shown = |page: &Page| -> Vec<String> {
         page_texts(page, &paths)
             .into_iter()
-            .filter(|text| watched.contains(&text.as_str()))
+            .filter(|text| watched.contains(text))
             .collect()
     };
     for (state, line) in [
-        (State::Free, view::ADAPTER_FREE),
-        (State::Busy, view::ADAPTER_BUSY),
-        (State::NoAccess, view::ADAPTER_NO_ACCESS),
+        (State::Free, view::adapter_free()),
+        (State::Busy, view::adapter_busy()),
+        (State::NoAccess, view::adapter_no_access()),
     ] {
         page.adapter = state;
-        assert_eq!(shown(&page), [line], "{state:?}");
+        assert_eq!(shown(&page), [line.clone()], "{state:?}");
         // After any pads, never in place of them.
         page.pads = vec!["Xbox Wireless Controller".to_owned()];
-        assert_eq!(shown(&page), ["Xbox Wireless Controller", line]);
+        assert_eq!(shown(&page), ["Xbox Wireless Controller".to_owned(), line]);
         page.pads.clear();
     }
     // Used by the kernel or gone: no line, and nothing found without pads.
     for state in [State::Kernel, State::Absent] {
         page.adapter = state;
-        assert_eq!(shown(&page), [view::NO_CONTROLLER], "{state:?}");
+        assert_eq!(shown(&page), [view::no_controller()], "{state:?}");
     }
     // Held, its pads show instead.
     page.adapter = State::Held;
@@ -412,7 +420,7 @@ fn the_hint_switch_is_on_on_a_library_with_no_key_and_is_worded_as_planned() {
     let page = controller_tab(&paths);
     assert!(hint_bar(&page));
     assert!(!page.is_dirty());
-    assert_eq!(view::HINT_BAR_SWITCH, "Show button hints");
+    assert_eq!(view::hint_bar_switch(), "Show button hints");
 
     // A file with only the controller switch reads the same, and so does a
     // wrong type.
@@ -490,10 +498,10 @@ fn a_saved_hint_switch_is_not_an_outside_change() {
 #[test]
 fn the_hint_switch_waits_for_the_controller_switch_like_the_adapter_one() {
     let (_root, paths) = setup();
-    let label = view::HINT_BAR_SWITCH;
+    let label = view::hint_bar_switch();
     let mut page = controller_tab(&paths);
 
-    let messages = click_switch(&page, &paths, label);
+    let messages = click_switch(&page, &paths, &label);
     assert!(
         matches!(
             messages.as_slice(),
@@ -504,13 +512,13 @@ fn the_hint_switch_waits_for_the_controller_switch_like_the_adapter_one() {
 
     // The Controller switch off: the switch is as locked as a remap row.
     let _ = page.update(&paths, Event::GlobalController(false));
-    assert!(click_switch(&page, &paths, label).is_empty());
+    assert!(click_switch(&page, &paths, &label).is_empty());
     let _ = page.update(&paths, Event::GlobalController(true));
-    assert_eq!(click_switch(&page, &paths, label).len(), 1);
+    assert_eq!(click_switch(&page, &paths, &label).len(), 1);
 
     // A page that is saving locks it too, as it does every control.
     page.saving = true;
-    assert!(click_switch(&page, &paths, label).is_empty());
+    assert!(click_switch(&page, &paths, &label).is_empty());
 }
 
 #[test]

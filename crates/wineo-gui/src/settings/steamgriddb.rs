@@ -8,6 +8,7 @@ use wineo_core::steamgriddb::{self, KeySource, Keyring};
 
 use super::Event;
 use crate::Message;
+use crate::language::tr;
 use crate::task;
 
 use super::key_settings::{self, KeyStatus};
@@ -42,13 +43,18 @@ impl KeyStatus for Status {
 
     fn label(&self, paths: &Paths) -> String {
         match self.source {
-            Some(KeySource::Variable) => "From WINEO_STEAMGRIDDB_KEY".to_owned(),
-            Some(KeySource::Keyring) => "Saved in the keyring".to_owned(),
-            Some(KeySource::File) => format!(
-                "Saved in a plain text file: {}",
-                steamgriddb::key_file(paths).display()
+            Some(KeySource::Variable) => {
+                tr!(
+                    "settings-key-from-variable",
+                    variable = "WINEO_STEAMGRIDDB_KEY"
+                )
+            }
+            Some(KeySource::Keyring) => tr!("settings-key-in-keyring"),
+            Some(KeySource::File) => tr!(
+                "settings-key-in-file",
+                path = steamgriddb::key_file(paths).display().to_string()
             ),
-            None => "No key".to_owned(),
+            None => tr!("settings-key-none"),
         }
     }
 
@@ -84,7 +90,7 @@ fn save_with(
     key: &str,
 ) -> Result<Saved, String> {
     if !steamgriddb::check_key(transport, key).map_err(one_line)? {
-        return Err("SteamGridDB rejected the key".to_owned());
+        return Err(tr!("settings-steamgriddb-key-rejected"));
     }
     let override_note =
         key_settings::overridden(steamgriddb::find_key(paths, &lookup, keyring).map_err(one_line)?);
@@ -92,7 +98,7 @@ fn save_with(
     Ok(key_settings::saved(
         saved,
         override_note,
-        "Saved the SteamGridDB key to the keyring",
+        &tr!("settings-steamgriddb-key-saved"),
     ))
 }
 
@@ -107,8 +113,8 @@ fn remove_with(
     Ok(key_settings::removed(
         &removed,
         override_note,
-        "Removed the SteamGridDB key",
-        "No SteamGridDB key was saved",
+        &tr!("settings-steamgriddb-key-removed"),
+        &tr!("settings-steamgriddb-key-absent"),
     ))
 }
 

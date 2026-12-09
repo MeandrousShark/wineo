@@ -577,7 +577,7 @@ fn the_motion_dropdown_previews_live_and_save_writes_only_it() {
     let shown = super::custom_themes::texts(&app, &paths);
     for label in ["Accessibility", "Motion"] {
         assert!(
-            shown.iter().any(|text| text == label),
+            shown.iter().any(|text| *text == label),
             "{label} in {shown:?}"
         );
     }
@@ -898,9 +898,9 @@ fn the_font_dropdown_previews_live_and_save_writes_only_it() {
         "the bundle needs no remap"
     );
     let shown = super::custom_themes::texts(&app, &paths);
-    for label in ["Font", appearance::BUILT_IN_LABEL] {
+    for label in ["Font".to_owned(), appearance::built_in_label()] {
         assert!(
-            shown.iter().any(|text| text == label),
+            shown.iter().any(|text| *text == label),
             "{label} in {shown:?}"
         );
     }
@@ -909,12 +909,12 @@ fn the_font_dropdown_previews_live_and_save_writes_only_it() {
     assert!(page_of(&app).menu_open, "Escape and the sidebar wait");
     let picker = font_form(&app).font_picker.as_ref().unwrap();
     let rows = picker.rows();
-    assert_eq!(rows[0], (appearance::BUILT_IN_LABEL, None));
-    assert!(rows.contains(&(WIDE, Some(WIDE))));
-    assert!(!rows.iter().any(|(label, _)| *label == BUILT_IN));
+    assert_eq!(rows[0], (appearance::built_in_label(), None));
+    assert!(rows.contains(&(WIDE.to_owned(), Some(WIDE))));
+    assert!(!rows.iter().any(|(label, _)| label == BUILT_IN));
     edit(&mut app, Edit::FontQuery("TEST wide".into()));
     let rows = font_form(&app).font_picker.as_ref().unwrap().rows();
-    assert_eq!(rows, [(WIDE, Some(WIDE))]);
+    assert_eq!(rows, [(WIDE.to_owned(), Some(WIDE))]);
     edit(&mut app, Edit::FontSubmit);
     assert!(font_form(&app).font_picker.is_none());
     assert!(!page_of(&app).menu_open);
@@ -981,7 +981,11 @@ fn a_missing_font_shows_the_bundle_and_the_draft_keeps_its_name() {
     assert_eq!(form.draft.font.as_deref(), Some("Not Installed Anywhere"));
     assert_eq!(form.font_in_use, BUILT_IN);
     let shown = super::custom_themes::texts(&app, &paths);
-    assert!(shown.iter().any(|text| text == appearance::BUILT_IN_LABEL));
+    assert!(
+        shown
+            .iter()
+            .any(|text| *text == appearance::built_in_label())
+    );
 
     // Saving another change keeps the name it doesn't show.
     edit(&mut app, Edit::Motion(Motion::Reduced));
@@ -1024,7 +1028,7 @@ fn each_font_row_draws_in_its_own_family() {
     assert!(own > in_noto * 1.8, "{own} against {in_noto}");
     assert_eq!(
         label(0),
-        crate::tile_title::line_width(appearance::BUILT_IN_LABEL, 14.0, iced::Font::DEFAULT)
+        crate::tile_title::line_width(&appearance::built_in_label(), 14.0, iced::Font::DEFAULT)
     );
 }
 
@@ -1045,7 +1049,12 @@ fn a_font_row_whose_family_cant_draw_its_name_draws_in_the_built_in_font() {
         picker.families.len(),
         "one check per family as the list is built"
     );
-    assert!(picker.rows().contains(&(NO_LATIN, Some(NO_LATIN))), "kept");
+    assert!(
+        picker
+            .rows()
+            .contains(&(NO_LATIN.to_owned(), Some(NO_LATIN))),
+        "kept"
+    );
     assert!(picker.fallback.contains(NO_LATIN));
     assert!(!picker.fallback.contains(WIDE));
 
@@ -1224,9 +1233,9 @@ fn font_picker(app: &App) -> &appearance::FontPicker {
     font_form(app).font_picker.as_ref().unwrap()
 }
 
-fn highlighted(app: &App) -> Option<&'static str> {
+fn highlighted(app: &App) -> Option<String> {
     let picker = font_picker(app);
-    picker.rows().get(picker.highlight).map(|row| row.0)
+    picker.rows().get(picker.highlight).map(|row| row.0.clone())
 }
 
 #[test]
@@ -1236,12 +1245,12 @@ fn the_font_highlight_starts_on_the_chosen_family_and_the_arrows_wrap() {
     let mut app = open_global_app(&paths);
     show_appearance(&mut app);
     edit(&mut app, Edit::FontOpen);
-    assert_eq!(highlighted(&app), Some(appearance::BUILT_IN_LABEL));
+    assert_eq!(highlighted(&app), Some(appearance::built_in_label()));
     edit(&mut app, Edit::FontClose);
 
     edit(&mut app, Edit::Font(Some(WIDE.to_owned())));
     edit(&mut app, Edit::FontOpen);
-    assert_eq!(highlighted(&app), Some(WIDE));
+    assert_eq!(highlighted(&app).as_deref(), Some(WIDE));
     let count = font_picker(&app).rows().len();
     let wide = font_picker(&app).highlight;
 
@@ -1281,7 +1290,7 @@ fn searching_moves_the_font_highlight_to_the_first_match() {
     assert_eq!(font_picker(&app).highlight, 0);
     assert_eq!(
         highlighted(&app),
-        font_picker(&app).rows().first().map(|row| row.0)
+        font_picker(&app).rows().first().map(|row| row.0.clone())
     );
     // With nothing matching, the arrows and Enter do nothing.
     edit(&mut app, Edit::FontQuery("no family is called this".into()));
@@ -1351,7 +1360,7 @@ fn the_highlighted_font_row_scrolls_into_the_lists_view() {
     let mut laid = lay_out(popup(&app), size);
     assert_eq!(laid.offsets(), [0.0]);
     let task = app.update(Message::Settings(Event::Appearance(Edit::FontMove(true))));
-    assert_eq!(highlighted(&app), Some("Family 30"));
+    assert_eq!(highlighted(&app).as_deref(), Some("Family 30"));
     let mut laid = relay_out(popup(&app), laid.into_tree(), size);
     run_task(&mut laid, task);
     let offset = laid.offsets()[0];
@@ -1707,7 +1716,7 @@ fn the_font_control_has_a_tooltip_only_for_a_name_cut_at_its_full_width() {
         crate::tile_title::line_width(name, 14.0, iced::Font::with_name(font))
             > appearance::FONT_LABEL_ROOM
     };
-    assert!(!cut(appearance::BUILT_IN_LABEL, BUILT_IN));
+    assert!(!cut(&appearance::built_in_label(), BUILT_IN));
     assert!(!font_has_tooltip(&app), "the built-in name fits");
 
     edit(&mut app, Edit::Font(Some(NO_LATIN.to_owned())));

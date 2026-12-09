@@ -133,7 +133,10 @@ fn a_hand_edited_duplicate_shows_unbound_and_a_pick_fixes_it() {
     assert_eq!(button(&page, PadAction::Favorite), None);
     let texts = page_texts(&page, &paths);
     assert_eq!(
-        texts.iter().filter(|text| *text == view::UNBOUND).count(),
+        texts
+            .iter()
+            .filter(|text| **text == view::unbound())
+            .count(),
         1,
         "{texts:?}"
     );
@@ -164,7 +167,7 @@ fn unknown_actions_and_buttons_read_as_unset() {
     assert!(
         !page_texts(&page, &paths)
             .iter()
-            .any(|text| text == view::UNBOUND)
+            .any(|text| *text == view::unbound())
     );
     assert!(!page.is_dirty());
 }
@@ -176,7 +179,7 @@ fn the_rows_show_each_action_its_button_and_the_waiting_one() {
     let texts = page_texts(&page, &paths);
     for action in PadAction::ALL {
         assert!(
-            texts.iter().any(|text| text == view::action_label(action)),
+            texts.iter().any(|text| *text == view::action_label(action)),
             "{action:?}"
         );
     }
@@ -184,14 +187,14 @@ fn the_rows_show_each_action_its_button_and_the_waiting_one() {
     for label in ["LB", "RB", "LT", "RT", "View", "Menu", "LS"] {
         assert!(texts.iter().any(|text| text == label), "{label}");
     }
-    assert!(texts.iter().any(|text| text == view::RESET_BUTTONS));
-    assert!(!texts.iter().any(|text| text == view::CAPTURE_PROMPT));
+    assert!(texts.iter().any(|text| *text == view::reset_buttons()));
+    assert!(!texts.iter().any(|text| *text == view::capture_prompt()));
     page.pad_style = crate::pad::Style::PlayStation;
     let texts = page_texts(&page, &paths);
     assert!(texts.iter().any(|text| text == "L1"));
     capture(&mut page, PadAction::PageLeft);
     let texts = page_texts(&page, &paths);
-    assert!(texts.iter().any(|text| text == view::CAPTURE_PROMPT));
+    assert!(texts.iter().any(|text| *text == view::capture_prompt()));
     assert!(!texts.iter().any(|text| text == "L1"));
 }
 
