@@ -696,7 +696,7 @@ impl Page {
                             body = body.push(
                                 row![
                                     text(tr!("flow-steam-no-key")).size(12).color(palette.muted),
-                                    secondary_button(tr!("flows-open-settings"), palette)
+                                    secondary_button(tr!("flow-steam-open-settings"), palette)
                                         .on_press_maybe(
                                             (!self.waiting()).then_some(Event::OpenSteamKey),
                                         ),
