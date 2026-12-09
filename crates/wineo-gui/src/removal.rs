@@ -72,7 +72,7 @@ impl Change {
         }
     }
 
-    /// What it's doing, which other busy messages name.
+    /// What it's doing, in English for the exit watchdog's stderr line.
     pub(crate) fn work(&self) -> String {
         match self {
             Self::Remove { name, .. } => format!("removing {name}"),

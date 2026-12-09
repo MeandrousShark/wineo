@@ -74,9 +74,6 @@ trash-review-failed = Could not review trash entry { $id }: { $error }
 
 ## What a Trash change is doing, which the busy notices name.
 
-trash-work-restoring = restoring { $name }
-trash-work-deleting = deleting trash entries
-trash-work-recovering = recovering { $name }
 
 
 ## Lists of names. $first, $second, $rest, and $last are names, $names a list of them.
@@ -153,9 +150,6 @@ downloads-step = { $index } of { $count }: { $line }
 downloads-progress-downloading = Downloading { $provider }: { $received } of { $total }
 downloads-progress-verifying = Verifying { $provider }
 downloads-progress-extracting = Extracting { $provider }
-downloads-work-deleting = deleting { $name }
-downloads-work-downloading = downloading { $name }
-downloads-work-checking = checking for newer builds
 
 pages-refresh = Refresh
 
