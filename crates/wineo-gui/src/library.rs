@@ -307,13 +307,9 @@ impl Card {
     }
     pub(super) fn last_played_label(&self) -> String {
         match self.last_played_at {
-            Some(when) => {
-                let zone = TimeZone::system();
-                let day = when.to_zoned(zone.clone()).date();
-                memo(Memo::LastPlayed(day, today()), || {
-                    wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &zone)
-                })
-            }
+            Some(when) => memo(Memo::LastPlayed(when, today()), || {
+                wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &TimeZone::system())
+            }),
             None if self.last_played_unknown => {
                 memo(Memo::LastPlayedUnknown, || tr!("card-last-played-unknown"))
             }
@@ -329,9 +325,10 @@ enum Memo {
     State(Shown),
     Playtime(i64),
     PlaytimeUnknown,
-    /// The day it last played and the day it is, which "today" and
-    /// "yesterday" depend on.
-    LastPlayed(jiff::civil::Date, jiff::civil::Date),
+    /// When it last played and the day it is, which "today" and
+    /// "yesterday" depend on. Keyed on the moment, so the zone is only
+    /// asked for when the words are made.
+    LastPlayed(Timestamp, jiff::civil::Date),
     LastPlayedUnknown,
     LastPlayedNever,
 }
