@@ -72,10 +72,6 @@ trash-recovered = Recovered { $name }.
 trash-none-selected = No trash entries selected.
 trash-review-failed = Could not review trash entry { $id }: { $error }
 
-## What a Trash change is doing, which the busy notices name.
-
-
-
 ## Lists of names. $first, $second, $rest, and $last are names, $names a list of them.
 
 pages-separator = { ", " }
