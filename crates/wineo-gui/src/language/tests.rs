@@ -101,8 +101,24 @@ fn messages(path: &Path) -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
-/// Every message the pirate catalog leaves word for word as en-US, which is
-/// how a string nobody translated would look.
+/// `text` without the pirate suffixes at the end of each line, since tacking
+/// one on leaves the words themselves untranslated.
+fn without_suffixes(text: &str) -> String {
+    const SUFFIXES: [&str; 5] = [", arr", " arr", ", matey", " matey", "!"];
+    text.lines()
+        .map(|line| {
+            let mut line = line.trim();
+            while let Some(shorter) = SUFFIXES.iter().find_map(|suffix| line.strip_suffix(suffix)) {
+                line = shorter.trim_end();
+            }
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Every message the pirate catalog leaves word for word as en-US, give or
+/// take a pirate suffix, which is how a string nobody translated would look.
 fn same_as_english() -> (Vec<String>, usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
     let mut same = Vec::new();
@@ -115,7 +131,11 @@ fn same_as_english() -> (Vec<String>, usize) {
         same.extend(
             english
                 .iter()
-                .filter(|(id, text)| pirate.get(*id) == Some(*text))
+                .filter(|(id, text)| {
+                    pirate
+                        .get(*id)
+                        .is_some_and(|pirate| without_suffixes(pirate) == without_suffixes(text))
+                })
                 .map(|(id, _)| id.clone()),
         );
     }
@@ -135,6 +155,26 @@ fn allowed_same() -> Vec<String> {
 /// The most messages, in tenths of a percent, the list may hold. Flavor the
 /// next message instead of raising this.
 const MOST_SAME_PER_MILLE: usize = 200;
+
+#[test]
+fn a_pirate_suffix_alone_still_reads_as_english() {
+    for pirate in [
+        "Saved, arr",
+        "Saved arr",
+        "Saved, matey!",
+        "Saved matey",
+        "Saved!  ",
+        "Saved, arr, matey!",
+    ] {
+        assert_eq!(without_suffixes(pirate), "Saved", "{pirate}");
+    }
+    assert_eq!(
+        without_suffixes("{ $count ->\n    [one] One file, arr\n   *[other] Files!\n}"),
+        "{ $count ->\n[one] One file\n*[other] Files\n}"
+    );
+    assert_eq!(without_suffixes("Saved it"), "Saved it");
+    assert_eq!(without_suffixes("Ye starboard"), "Ye starboard");
+}
 
 #[test]
 fn pirate_english_reads_differently_unless_the_message_is_a_listed_bare_name() {
