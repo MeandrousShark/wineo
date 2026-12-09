@@ -4785,3 +4785,21 @@ fn a_template_says_what_it_sets_in_pirate_english() {
         ["GameMode: on", "Wayland: off", "Tags: game"]
     );
 }
+
+#[test]
+fn a_template_says_whether_it_turns_gamescope_on_or_off() {
+    let draft = Draft::default();
+    for (setting, line) in [
+        (
+            GamescopeSetting::On(wineo_core::gamescope::Gamescope::default()),
+            "Gamescope: on",
+        ),
+        (GamescopeSetting::Off, "Gamescope: off"),
+    ] {
+        let template = Template {
+            gamescope: Some(setting),
+            ..Template::default()
+        };
+        assert_eq!(template_effects(&template, &draft), [line]);
+    }
+}

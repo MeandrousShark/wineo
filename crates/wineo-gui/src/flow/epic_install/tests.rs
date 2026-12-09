@@ -608,3 +608,20 @@ fn a_game_already_on_disk_running_elsewhere_or_not_owned_is_unrecoverable() {
     };
     assert!(!unrecoverable(&anyhow::Error::from(fixable)));
 }
+
+#[test]
+fn planning_again_reads_in_pirate_english() {
+    let epic = world();
+    let game = Game {
+        app: "Dlc Game".to_owned(),
+        title: "Dlc Game".to_owned(),
+        unfinished: false,
+    };
+    let review = review(&epic, &game, &choices());
+    let mut page = page_with(&epic, game, review);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let _ = page.update(Event::FolderDone);
+    });
+    assert_eq!(page.status, "Checkin' Dlc Game with Epic...");
+    assert!(epic.sweep().is_empty());
+}

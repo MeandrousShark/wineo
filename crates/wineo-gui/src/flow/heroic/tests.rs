@@ -2964,3 +2964,17 @@ fn the_posters_bar_reads_in_pirate_english() {
     let line = format!("Preparin' art... 0 o' {total}");
     assert!(found.contains(&line), "{line:?} in {found:?}");
 }
+
+#[test]
+fn inspecting_a_chosen_game_reads_in_pirate_english() {
+    let root = tempdir().unwrap();
+    let mut page = grid_page(root.path());
+    let _ = page.update(Event::Toggle(DUSK));
+    wineo_l10n::with_language("en-x-pirate", || {
+        let _ = page.update(Event::ImportSelected);
+    });
+    let title = page.listing.as_ref().unwrap().candidates[DUSK]
+        .title
+        .clone();
+    assert_eq!(page.status, format!("Inspectin' {title}..."));
+}

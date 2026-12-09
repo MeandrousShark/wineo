@@ -88,8 +88,8 @@ fn install_row(page: &Page, emulator: Emulator) -> usize {
 fn settle(page: &mut Page) {
     loop {
         let generation = page.generation;
-        let event = match page.status.as_str() {
-            "Looking for RetroArch cores..." => {
+        let event = match page.asked {
+            Some(Asked::Cores) => {
                 let host = page.host().unwrap().clone();
                 let install = page.chosen.as_ref().unwrap().retroarch().unwrap().clone();
                 let folder = page.listed_folder.clone().unwrap();
@@ -98,12 +98,12 @@ fn settle(page: &mut Page) {
                     work::matching_cores(&page.paths, &host, &install, &folder),
                 )
             }
-            "Looking for games..." => {
+            Some(Asked::Games) => {
                 let scan = page.chosen.as_ref().unwrap().scan(page.core.as_ref());
                 let folder = page.listed_folder.clone().unwrap();
                 Event::Listed(generation, work::listing(&page.paths, &scan, &folder))
             }
-            "Checking games..." => {
+            Some(Asked::Plan) => {
                 let (emulating, entries, system) = page.plan_inputs().unwrap();
                 Event::Planned(
                     generation,
@@ -1621,39 +1621,46 @@ fn each_games_art_is_fetched_with_the_identity_its_import_returned() {
     );
 }
 
-/// Walks the Dolphin import over `files` and returns what each page shows
-/// in Pirate English. The pages are set up in en-US because `settle` finds
-/// the lookups by their English status.
+/// Walks the Dolphin import over `files` in Pirate English and returns
+/// what each page shows, with the status lines while it waits.
 fn pirate_walk(files: &[&str]) -> Vec<(&'static str, Vec<String>)> {
-    let temp = TempDir::new().unwrap();
-    let paths = paths(temp.path(), false);
-    let host = host(temp.path());
-    let folder = roms(temp.path(), files);
-    let mut shown = Vec::new();
-    let mut show = |page: &Page, what| {
-        let found = wineo_l10n::with_language("en-x-pirate", || texts(page, true));
-        shown.push((what, found));
-    };
-    let mut page = open(&paths, &host);
-    show(&page, "emulator");
-    let row = install_row(&page, Emulator::Dolphin);
-    let _ = page.update(Event::Install(row), false);
-    show(&page, "folder");
-    let _ = page.update(Event::Folder(folder.display().to_string()), false);
-    let _ = page.update(Event::Next, false);
-    settle(&mut page);
-    let _ = page.update(Event::SelectAll, false);
-    show(&page, "games");
-    let _ = page.update(Event::ImportSelected, true);
-    settle(&mut page);
-    show(&page, "review");
-    let task = wineo_l10n::with_language("en-x-pirate", || page.update(Event::Import, true));
-    show(&page, "working");
-    for event in drive(None, task) {
-        let _ = page.update(event, true);
-    }
-    show(&page, "finished");
-    shown
+    wineo_l10n::with_language("en-x-pirate", || {
+        let temp = TempDir::new().unwrap();
+        let paths = paths(temp.path(), false);
+        let host = host(temp.path());
+        let folder = roms(temp.path(), files);
+        let mut shown = Vec::new();
+        let mut show = |page: &Page, what| shown.push((what, texts(page, true)));
+        let (mut page, _) = Page::with_host(paths.clone(), host.clone());
+        show(&page, "looking");
+        let _ = page.update(Event::Found(find(&paths, Some(host.clone()))), false);
+        show(&page, "emulator");
+        let row = install_row(&page, Emulator::Dolphin);
+        let _ = page.update(Event::Install(row), false);
+        show(&page, "folder");
+        let _ = page.update(Event::Folder(folder.display().to_string()), false);
+        let _ = page.update(Event::Next, false);
+        show(&page, "listing");
+        settle(&mut page);
+        let _ = page.update(Event::SelectAll, false);
+        show(&page, "games");
+        let _ = page.update(Event::ImportSelected, true);
+        show(&page, "checking");
+        settle(&mut page);
+        show(&page, "review");
+        let task = page.update(Event::Import, true);
+        show(&page, "working");
+        let mut progress = Vec::new();
+        for event in drive(None, task) {
+            if let Event::Progress(_, message) = &event {
+                progress.push(message.clone());
+            }
+            let _ = page.update(event, true);
+        }
+        show(&page, "finished");
+        shown.push(("progress", progress));
+        shown
+    })
 }
 
 fn page_of<'a>(shown: &'a [(&str, Vec<String>)], what: &str) -> &'a [String] {
@@ -1664,6 +1671,17 @@ fn page_of<'a>(shown: &'a [(&str, Vec<String>)], what: &str) -> &'a [String] {
 fn the_emulated_flow_reads_in_pirate_english_with_one_game_and_two() {
     let two = pirate_walk(&["Zelda (USA).gcm", "Metroid Prime.wbfs"]);
     let one = pirate_walk(&["Zelda (USA).gcm"]);
+    assert!(page_of(&two, "looking").contains(&"Lookin' fer emulators...".to_owned()));
+    assert!(page_of(&two, "listing").contains(&"Lookin' fer games...".to_owned()));
+    assert!(page_of(&two, "checking").contains(&"Checkin' games...".to_owned()));
+    assert_eq!(
+        page_of(&two, "progress"),
+        [
+            "(1 o' 2) Haulin' in Metroid Prime...",
+            "(2 o' 2) Haulin' in Zelda...",
+        ]
+    );
+    assert_eq!(page_of(&one, "progress"), ["Haulin' in Zelda..."]);
     assert!(page_of(&two, "emulator").contains(&"Add yer emulated games".to_owned()));
     assert!(page_of(&two, "folder").contains(&"Rummage fer a folder...".to_owned()));
     assert!(page_of(&two, "games").contains(&"Haul in 2 games".to_owned()));

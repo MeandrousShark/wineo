@@ -1794,3 +1794,14 @@ fn a_reclaimed_folders_journal_decides_which_finish_action_is_named() {
         "Its last update was interrupted. Use Finish update on rimworld in the library."
     );
 }
+
+#[test]
+fn checking_a_picked_game_reads_in_pirate_english() {
+    let mut fx = Fixture::new();
+    fx.native(RIMWORLD, "RimWorld", &[]);
+    let mut page = fx.page();
+    wineo_l10n::with_language("en-x-pirate", || {
+        let _ = page.update(Event::Pick(0));
+    });
+    assert_eq!(page.status, "Checkin' RimWorld...");
+}

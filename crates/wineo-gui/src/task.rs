@@ -5,25 +5,34 @@ use tokio::task::JoinError;
 
 /// Runs `work` on the blocking pool. `join_error` turns a panicked or
 /// aborted worker into the caller's error type.
-pub(crate) async fn join<T, E>(
+pub(crate) fn join<T, E>(
     work: impl FnOnce() -> Result<T, E> + Send + 'static,
     join_error: impl FnOnce(JoinError) -> E,
-) -> Result<T, E>
+) -> impl Future<Output = Result<T, E>>
 where
     T: Send + 'static,
     E: Send + 'static,
 {
-    tokio::task::spawn_blocking(work)
-        .await
-        .unwrap_or_else(|error| Err(join_error(error)))
+    // A test's language is its thread's own, so the worker takes the one
+    // the work was asked for in, as the app's single language would give it.
+    #[cfg(test)]
+    let work = {
+        let tag = wineo_l10n::active().tag;
+        move || wineo_l10n::with_language(tag, work)
+    };
+    async move {
+        tokio::task::spawn_blocking(work)
+            .await
+            .unwrap_or_else(|error| Err(join_error(error)))
+    }
 }
 
 /// `join` for the usual `Result<T, String>` work, with the join error's text
 /// as the message.
-pub(crate) async fn join_string<T: Send + 'static>(
+pub(crate) fn join_string<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    join(work, |error| error.to_string()).await
+) -> impl Future<Output = Result<T, String>> {
+    join(work, |error| error.to_string())
 }
 
 /// `blocking` for work that can't fail itself; only a panicked or aborted

@@ -77,6 +77,15 @@ struct CustomDraft {
     system: String,
 }
 
+/// A worker the page waits on before it can go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asked {
+    Emulators,
+    Cores,
+    Games,
+    Plan,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Back,
@@ -142,6 +151,8 @@ pub(crate) struct Page {
     report: Option<BatchReport>,
     token: Option<Token>,
     status: String,
+    /// What the page is waiting on, which `status` words.
+    asked: Option<Asked>,
     error: Option<String>,
     action: Option<Action>,
     picker_sequence: u64,
@@ -186,6 +197,7 @@ impl Page {
             report: None,
             token: None,
             status: tr!("flow-emulated-looking-emulators"),
+            asked: Some(Asked::Emulators),
             error: None,
             action: None,
             picker_sequence: 0,
@@ -209,9 +221,11 @@ impl Page {
             if force {
                 token.force();
                 self.status = tr!("flows-force-stop-requested");
+                self.asked = None;
             } else {
                 token.cancel();
                 self.status = tr!("status-canceling");
+                self.asked = None;
             }
         }
     }
@@ -291,6 +305,7 @@ impl Page {
         self.picker_sequence = self.picker_sequence.wrapping_add(1);
         if self.step != Step::Emulator || self.found.is_some() {
             self.status.clear();
+            self.asked = None;
         }
         self.error = None;
         self.step = match self.step {
@@ -407,6 +422,7 @@ impl Page {
         match chosen.retroarch() {
             Some(install) => {
                 self.status = tr!("flow-emulated-looking-cores");
+                self.asked = Some(Asked::Cores);
                 let install = install.clone();
                 task::blocking(
                     move || work::matching_cores(&paths, &host, &install, &folder),
@@ -423,6 +439,7 @@ impl Page {
         };
         let scan = chosen.scan(self.core.as_ref());
         self.status = tr!("flow-emulated-looking-games");
+        self.asked = Some(Asked::Games);
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -522,6 +539,7 @@ impl Page {
         }
         self.error = None;
         self.status = tr!("flow-emulated-checking");
+        self.asked = Some(Asked::Plan);
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -546,6 +564,7 @@ impl Page {
         self.token = Some(token.clone());
         self.step = Step::Working;
         self.status = tr!("flow-emulated-importing");
+        self.asked = None;
         self.error = None;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -599,6 +618,7 @@ impl Page {
             Event::Found(result) => {
                 if self.step == Step::Emulator {
                     self.status.clear();
+                    self.asked = None;
                 }
                 match result {
                     Ok(found) => self.found = Some(found),
@@ -661,6 +681,7 @@ impl Page {
                 if self.step == Step::Folder && self.waiting() {
                     self.generation = self.generation.wrapping_add(1);
                     self.status.clear();
+                    self.asked = None;
                 }
                 self.folder = value;
                 Task::none()
@@ -701,6 +722,7 @@ impl Page {
             }
             Event::Cores(generation, result) if generation == self.generation => {
                 self.status.clear();
+                self.asked = None;
                 match result {
                     Ok(cores) => {
                         let kept = self
@@ -734,6 +756,7 @@ impl Page {
             }
             Event::Listed(generation, result) if generation == self.generation => {
                 self.status.clear();
+                self.asked = None;
                 match result {
                     Ok(listing) => self.listed(listing),
                     Err(error) => self.error = Some(error),
@@ -779,6 +802,7 @@ impl Page {
             }
             Event::Planned(generation, result) if generation == self.generation => {
                 self.status.clear();
+                self.asked = None;
                 match result {
                     Ok(review) => {
                         self.review = Some(review);
@@ -802,12 +826,14 @@ impl Page {
             {
                 if !self.token.as_ref().is_some_and(Token::is_canceled) {
                     self.status = message;
+                    self.asked = None;
                 }
                 Task::none()
             }
             Event::Finished(generation, result) if generation == self.generation => {
                 self.token = None;
                 self.status.clear();
+                self.asked = None;
                 self.step = Step::Finished;
                 match result {
                     Ok(report) => self.report = Some(report),
