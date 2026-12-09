@@ -971,3 +971,73 @@ fn a_banner_review_whose_games_are_gone_says_so() {
 fn page_listing(paths: &Paths, page: &Page) -> Result<Listing, String> {
     load_listing_only(paths, page.only.as_deref())
 }
+
+#[test]
+fn every_steam_step_reads_in_pirate_english_with_one_game_and_several() {
+    let temp = TempDir::new().unwrap();
+    let (mut page, _) = Page::new(paths(temp.path(), false));
+    page.status.clear();
+    let mut listing = listed(5);
+    listing.games[2].installed = false;
+    listing.games[2].note = Some(Note::InstallQueued);
+    listing.games[3].installed = false;
+    listing.games[3].note = Some(Note::Updating);
+    page.listing = Some(listing);
+    page.name = "alpha".to_owned();
+    let failure = Failure {
+        app_id: "12210".to_owned(),
+        name: "alpha".to_owned(),
+        reason: "Steam no longer lists it".to_owned(),
+    };
+    page.review = Some(Review {
+        ready: Vec::new(),
+        already: vec!["portal-2".to_owned()],
+        failures: vec![failure.clone()],
+    });
+    let report = |done: &[&str], total| Report {
+        done: done.iter().map(|name| (*name).to_owned()).collect(),
+        total,
+        already: vec!["portal-2".to_owned()],
+        failures: vec![failure.clone()],
+        warnings: Vec::new(),
+        canceled: false,
+    };
+    let shown = |page: &mut Page, step| {
+        page.step = step;
+        page.token = (step == Step::Working).then(Token::new);
+        wineo_l10n::with_language("en-x-pirate", || {
+            crate::layout_probe::texts(
+                page.view(Palette::DARK, 900.0),
+                iced::Size::new(900.0, 1400.0),
+            )
+        })
+    };
+    let has = |found: &[String], line: &str| {
+        assert!(
+            found.iter().any(|text| text == line),
+            "{line:?} in {found:?}"
+        );
+    };
+
+    page.grid.chosen = ["0", "3", "7"].map(str::to_owned).into();
+    let games = shown(&mut page, Step::Games);
+    has(&games, "Pick Steam games");
+    has(&games, "Install be queued");
+    has(&games, "Updatin' in Steam");
+    has(&games, "Haul in 3 games");
+    page.grid.chosen = ["0"].map(str::to_owned).into();
+    has(&shown(&mut page, Step::Games), "Haul in 1 game");
+    has(&shown(&mut page, Step::Details), "Haul details");
+    let review = shown(&mut page, Step::Review);
+    has(&review, "Inspect the Steam haul");
+    has(&review, "Already hauled in as portal-2.");
+    has(&shown(&mut page, Step::Working), "Haulin' in from Steam");
+    page.report = Some(report(&["half-life-2"], 3));
+    let finished = shown(&mut page, Step::Finished);
+    has(&finished, "Steam haul complete");
+    has(&finished, "Hauled in 1 o' 3 games.");
+    has(&finished, "1 already hauled in: portal-2");
+    has(&finished, "1 didn't make it aboard: alpha");
+    page.report = Some(report(&["half-life-2"], 1));
+    has(&shown(&mut page, Step::Finished), "Hauled in 1 o' 1 game.");
+}

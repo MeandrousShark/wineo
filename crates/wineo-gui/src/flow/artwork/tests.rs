@@ -1389,3 +1389,61 @@ fn a_fingerprint_the_flow_holds_is_written_with_and_never_upgraded() {
     assert!(paths.art_dir("game").join("icon.png").exists());
     assert_eq!(std::fs::read(paths.library_file()).unwrap(), before);
 }
+
+#[test]
+fn the_art_editor_and_its_sentences_read_in_pirate_english() {
+    use crate::layout_probe::texts;
+    let size = iced::Size::new(900.0, 1400.0);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let found = texts(Draft::new().view(Palette::DARK, true), size);
+        for line in [
+            "Click a tile to pick an image. All four be optional.",
+            "The cover o' the box",
+            "Pick an image",
+            "Type a file path instead",
+        ] {
+            assert!(
+                found.iter().any(|text| text == line),
+                "{line:?} in {found:?}"
+            );
+        }
+        let offer = |offer: ArtOffer| {
+            offer
+                .view(Palette::DARK, "Haul in", |_| ())
+                .map(|view| texts(view, size))
+        };
+        assert_eq!(offer(ArtOffer::Unknown), None);
+        assert_eq!(
+            offer(ArtOffer::Off).unwrap(),
+            ["Art to fetch be off in Settings."]
+        );
+        assert_eq!(
+            offer(ArtOffer::NoKey).unwrap(),
+            ["Add a SteamGridDB key in Settings to fetch art, or pick it after Haul in."]
+        );
+        assert_eq!(
+            offer(ArtOffer::Fetch(true)).unwrap(),
+            ["Fetch art usin' the top SteamGridDB match"]
+        );
+        assert!(
+            too_big().starts_with("Artwork be bigger than "),
+            "{}",
+            too_big()
+        );
+        assert_eq!(unsupported(Kind::Grid), "Unsupported image format fer grid");
+        assert_eq!(
+            changed_message("dusk", true, NOT_STORED),
+            "`dusk` got replaced. Artwork wasn't kept."
+        );
+        assert_eq!(
+            changed_message("dusk", false, TARGET_NOT_ADDED),
+            "`dusk` got changed. The target never got added."
+        );
+        assert_eq!(
+            entries_unreadable("dusk"),
+            "library.toml can't be read. The desktop entries fer `dusk` weren't updated."
+        );
+        assert_eq!(crate::flow::import_grid::import_label(1), "Haul in 1 game");
+        assert_eq!(crate::flow::import_grid::import_label(4), "Haul in 4 games");
+    });
+}

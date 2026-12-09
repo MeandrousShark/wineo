@@ -1047,4 +1047,81 @@ mod tests {
         assert_eq!(page.step, Step::Details);
         assert!(page.take_action().is_none());
     }
+
+    #[test]
+    fn the_clone_flow_reads_in_pirate_english_with_one_dependency_and_two() {
+        use crate::layout_probe::texts;
+
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        fake_runner(&paths);
+        wine_source(&paths, root.path());
+        let wine = inspect_clone(&paths, "origin", "copy", "", &Token::new()).unwrap();
+        Environment::create_native(
+            &paths,
+            &GlobalConfig::default(),
+            "native",
+            None,
+            false,
+            |_| {},
+        )
+        .unwrap();
+        let native = inspect_clone(&paths, "native", "copy", "", &Token::new()).unwrap();
+        let mut page = Page::new(paths, "origin".to_owned()).0;
+        page.name = "copy".to_owned();
+        let size = iced::Size::new(900.0, 1200.0);
+        let shown = |page: &Page| {
+            wineo_l10n::with_language("en-x-pirate", || texts(page.view(Palette::DARK), size))
+        };
+        let has = |found: &[String], line: &str| {
+            assert!(
+                found.iter().any(|text| text == line),
+                "{line:?} in {found:?}"
+            );
+        };
+
+        has(&shown(&page), "Clone the environment");
+        has(&shown(&page), "Name o' the new environment");
+        page.step = Step::Review;
+        page.review = Some(wine);
+        has(&shown(&page), "Clonin' origin as copy");
+        has(&shown(&page), "Clone it");
+        has(&shown(&page), "Runner: fake-wine | layout: Wine");
+        page.review = Some(native);
+        has(
+            &shown(&page),
+            "Native clones copy the registration an' art, an' share the same game files.",
+        );
+        page.step = Step::Finished;
+        has(&shown(&page), "Made a clone o' origin called copy.");
+        has(&shown(&page), "Back to yer library");
+        page.step = Step::Details;
+        page.discard_prompt = true;
+        has(&shown(&page), "Toss this clone?");
+        page.discard_prompt = false;
+        page.name.clear();
+        wineo_l10n::with_language("en-x-pirate", || {
+            let _ = page.submit();
+        });
+        assert_eq!(page.error.as_deref(), Some("Pick a name fer the clone."));
+
+        let dependency = |name: &str| import::ExternalDependency {
+            source: std::path::PathBuf::from(format!("/games/{name}")),
+            target: std::path::PathBuf::from(format!("/prefix/{name}")),
+        };
+        let button = |count: usize, show: bool| {
+            let found: Vec<_> = (0..count).map(|n| dependency(&n.to_string())).collect();
+            wineo_l10n::with_language("en-x-pirate", || {
+                texts(
+                    dependencies(iced::widget::Column::new(), &found, show, Palette::DARK).into(),
+                    size,
+                )
+            })
+        };
+        has(&button(1, false), "Show me 1 external dependency");
+        has(&button(2, false), "Show me all 2 external dependencies");
+        has(&button(1, true), "Stow below 1 external dependency");
+        has(&button(2, true), "Stow below 2 external dependencies");
+        has(&button(2, true), "/games/0 -> /prefix/0");
+    }
 }

@@ -2848,3 +2848,119 @@ fn an_unreadable_library_with_other_failures_still_ends_each_sentence() {
         "{error}"
     );
 }
+
+#[test]
+fn every_heroic_step_reads_in_pirate_english() {
+    let root = tempdir().unwrap();
+    let pages = staged_pages(root.path());
+    let pirate = |name: &str| {
+        let (_, page) = pages.iter().find(|(step, _)| *step == name).unwrap();
+        wineo_l10n::with_language("en-x-pirate", || shown(page))
+    };
+    let has = |found: &[String], line: &str| {
+        assert!(
+            found.iter().any(|text| text == line),
+            "{line:?} in {found:?}"
+        );
+    };
+    has(&pirate("sources"), "Haul in from Heroic");
+    has(
+        &pirate("sources"),
+        "Rummage fer the Heroic config folder...",
+    );
+    // Two games chosen: the plural button.
+    has(&pirate("games"), "Haul in 2 games");
+    has(&pirate("single details"), "Haul details");
+    has(&pirate("single details"), "Nary an argument");
+    has(&pirate("single review"), "Inspect the Heroic haul");
+    has(&pirate("single review"), "Desktop entry: nay");
+    has(
+        &pirate("single review"),
+        "GameMode: Use the global default, MangoHud: Use the global default",
+    );
+    has(&pirate("batch details"), "Haul in 2 games");
+    has(&pirate("batch review"), "2 ready, 0 already hauled in");
+    has(&pirate("working"), "Haulin' in from Heroic");
+    has(
+        &pirate("working"),
+        "Hauled in grand-theft-auto-iv-the-complete-edition (with notes)",
+    );
+    has(&pirate("finished"), "Heroic haul complete");
+    has(&pirate("finished"), "Back to yer library");
+    // Only the paths and names a page shows may be left as they were.
+    assert!(
+        pirate("working")
+            .iter()
+            .all(|text| !text.starts_with("Imported") && !text.starts_with("Failed"))
+    );
+}
+
+#[test]
+fn heroic_counts_and_progress_read_in_pirate_english() {
+    wineo_l10n::with_language("en-x-pirate", || {
+        let download = |count| {
+            crate::language::tr!(
+                "flow-heroic-download-for-games",
+                name = "DXVK",
+                count = count
+            )
+        };
+        assert_eq!(download(1), "Download DXVK fer 1 game");
+        assert_eq!(download(3), "Download DXVK fer 3 games");
+        assert_eq!(
+            import_status(
+                "Subverse",
+                Some((2, 5)),
+                Some("copyin' prefix (1,234 o' 2,151 files)")
+            ),
+            "(2 o' 5) Haulin' in Subverse: copyin' prefix (1,234 o' 2,151 files)"
+        );
+        assert_eq!(
+            import_status("Subverse", None, None),
+            "Haulin' in Subverse..."
+        );
+        let start = Instant::now();
+        let mut copy = CopyProgress::default();
+        let checking = |entries| import::ImportProgress::Checking { entries };
+        assert_eq!(
+            copy.record(&checking(1), start).as_deref(),
+            Some("checkin' prefix (1 file)")
+        );
+        assert_eq!(
+            copy.record(&checking(12000), start).as_deref(),
+            Some("checkin' prefix (12,000 files)")
+        );
+        assert_eq!(
+            copy.record(&import::ImportProgress::Started { entries: 1 }, start)
+                .as_deref(),
+            Some("copyin' prefix (0 o' 1 file)")
+        );
+        assert_eq!(
+            copy.record(&import::ImportProgress::Started { entries: 2151 }, start)
+                .as_deref(),
+            Some("copyin' prefix (0 o' 2,151 files)")
+        );
+        assert_eq!(
+            skip_reason(&SkipReason::NeedsRunner { proton: true }),
+            "wants a Proton runner"
+        );
+    });
+}
+
+#[test]
+fn the_posters_bar_reads_in_pirate_english() {
+    let root = tempdir().unwrap();
+    let mut page = grid_page(root.path());
+    let listing = page.listing.clone().unwrap();
+    let total = listing
+        .candidates
+        .iter()
+        .filter(|candidate| candidate.poster.is_some())
+        .count();
+    let _ = page.load_posters(&listing);
+    let _ = page.update(Event::ProgressDue(page.grid.progress.wakeup_generation()));
+    assert_eq!(page.grid.progress.shown(), Some((0, total)));
+    let found = wineo_l10n::with_language("en-x-pirate", || shown(&page));
+    let line = format!("Preparin' art... 0 o' {total}");
+    assert!(found.contains(&line), "{line:?} in {found:?}");
+}
