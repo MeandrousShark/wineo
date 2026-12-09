@@ -1497,5 +1497,26 @@ pub(crate) fn open_global_loaded(app: &mut App) {
     )));
 }
 
+/// Opens `name`'s page and lands its first load the way the worker would,
+/// for tests outside this module.
+#[cfg(test)]
+pub(crate) fn open_loaded(app: &mut App, name: &str) {
+    let _ = app.update(Message::ContextSettings(name.to_owned()));
+    let generation = app.settings.as_ref().unwrap().generation;
+    let _ = app.update(Message::Settings(Event::Loaded(
+        generation,
+        load::snapshot(&app.paths, name),
+    )));
+}
+
+/// Shows each tab of the open page in turn, handing `look` its name.
+#[cfg(test)]
+pub(crate) fn each_tab(app: &mut App, mut look: impl FnMut(&App, &str)) {
+    for tab in Tab::ALL {
+        let _ = app.update(Message::Settings(Event::Tab(tab)));
+        look(app, &format!("{tab:?}"));
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -145,6 +145,10 @@ pub(crate) mod live {
 }
 
 #[cfg(test)]
+pub(crate) mod sweep;
+#[cfg(test)]
+mod sweep_tests;
+#[cfg(test)]
 mod switch_tests;
 #[cfg(test)]
 mod tests;

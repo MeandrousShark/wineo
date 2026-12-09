@@ -1,0 +1,290 @@
+//! The pseudo sweep over the whole window: each page and the library's
+//! states, built and shown under `en-x-pseudo`, show only bracketed text
+//! besides what the fixture supplied. Flows and dialogs with steps of their
+//! own are swept beside their other tests, from their own fixtures.
+
+use std::fs;
+use std::time::{Duration, Instant};
+
+use wineo_core::library::{GroupBy, ViewLayout};
+use wineo_core::runtime::State;
+use wineo_l10n::with_language;
+
+use super::sweep::Sweep;
+use crate::sidebar::Section;
+use crate::{App, Message};
+
+const PSEUDO: &str = "en-x-pseudo";
+
+/// The names, titles, and tags `filter_control::tests::library` holds.
+const LIBRARY: &[&str] = &[
+    "old-demo",
+    "hades",
+    "papers-please",
+    "notepad",
+    "balatro",
+    "game",
+    "rpg",
+    "Indie",
+    "tool",
+];
+
+/// Sweeps the whole window as it is now.
+trait Window {
+    fn window(&mut self, place: &str, app: &App, data: &[&str]);
+}
+
+impl Window for Sweep {
+    fn window(&mut self, place: &str, app: &App, data: &[&str]) {
+        self.look(place, app.view(), app.window_size, data);
+    }
+}
+
+fn loaded() -> App {
+    let mut app = crate::tests::app();
+    let _ = app.update(Message::Loaded(Ok(crate::filter_control::tests::library())));
+    app
+}
+
+fn native(app: &App, name: &str) {
+    let config = app.paths.environment_config(name);
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(config, "schema_version = 1\nkind = 'native'\n").unwrap();
+}
+
+#[test]
+fn an_empty_library_is_all_from_catalogs() {
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        let mut app = crate::tests::app();
+        sweep.window("a library still loading", &app, &[]);
+        let _ = app.update(Message::Loaded(Ok(Vec::new())));
+        sweep.window("an empty library", &app, &[]);
+        let _ = app.update(Message::Loaded(Err("broken".into())));
+        sweep.window("a library that failed to load", &app, &["broken"]);
+        sweep.done();
+    });
+}
+
+#[test]
+fn the_library_in_each_layout_and_grouping_is_all_from_catalogs() {
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        for layout in [ViewLayout::Grid, ViewLayout::List, ViewLayout::Coverflow] {
+            let mut app = loaded();
+            app.layout = layout;
+            app.reorder();
+            sweep.window(&format!("the library as {layout:?}"), &app, LIBRARY);
+            let _ = app.update(Message::OpenCard("hades".into()));
+            let generation = app.panel_motion.generation();
+            let _ = app.update(Message::PanelTick(
+                generation,
+                Instant::now() + Duration::from_secs(1),
+            ));
+            sweep.window(&format!("the panel over {layout:?}"), &app, LIBRARY);
+        }
+        for group in [
+            GroupBy::Tag,
+            GroupBy::Source,
+            GroupBy::Progress,
+            GroupBy::State,
+        ] {
+            let mut app = loaded();
+            app.group = group;
+            app.order.cards_edited();
+            app.reorder();
+            sweep.window(&format!("the library grouped by {group:?}"), &app, LIBRARY);
+        }
+        let mut app = loaded();
+        let _ = app.update(Message::SearchChanged("nothing like it".into()));
+        sweep.window("a search that finds nothing", &app, &["nothing like it"]);
+        sweep.done();
+    });
+}
+
+#[test]
+fn the_librarys_menus_and_bars_are_all_from_catalogs() {
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        let mut app = loaded();
+        crate::sort_control::tests::open_sort(&mut app);
+        sweep.window("the Sort menu", &app, LIBRARY);
+
+        let mut app = loaded();
+        crate::filter_control::tests::open_filters(&mut app);
+        sweep.window("the Filters popup", &app, LIBRARY);
+
+        let mut app = loaded();
+        let _ = app.update(Message::Context("hades".into()));
+        sweep.window("a game's action menu", &app, LIBRARY);
+
+        let mut app = loaded();
+        app.toggle_mark("hades");
+        app.toggle_mark("balatro");
+        sweep.window("the marks bar", &app, LIBRARY);
+
+        // Big enough that the toolbar folds its controls into More.
+        let (_root, mut app) = crate::more_menu::tests::library(200);
+        let mut window = crate::more_menu::tests::Window::new(&mut app);
+        window.send(
+            &mut app,
+            vec![Message::More(crate::more_menu::Event::ToggleMenu)],
+        );
+        window.frame(&mut app);
+        assert!(app.more_menu_shown());
+        sweep.window(
+            "the More menu",
+            &app,
+            &["game-000", "game-001", "game-002", "game-003"],
+        );
+        sweep.done();
+    });
+}
+
+#[test]
+fn each_sidebar_page_is_all_from_catalogs() {
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        for section in [
+            Section::Trash,
+            Section::Checkup,
+            Section::Downloads,
+            Section::Snapshots,
+        ] {
+            let mut app = loaded();
+            let _ = app.update(Message::Section(section));
+            sweep.window(&format!("{section:?}, loading"), &app, LIBRARY);
+        }
+        let mut app = loaded();
+        crate::settings::open_global_loaded(&mut app);
+        crate::settings::each_tab(&mut app, |app, tab| {
+            sweep.window(&format!("Settings, {tab}"), app, LIBRARY);
+        });
+        sweep.done();
+    });
+}
+
+#[test]
+fn an_environments_pages_are_all_from_catalogs() {
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        let mut app = loaded();
+        let mut card = crate::tests::card("dusk", State::Inactive, 3600);
+        card.prefix = Some(app.paths.default_prefix_root().join("dusk"));
+        app.cards.push(card);
+        native(&app, "dusk");
+        app.reorder();
+        let prefix = app.paths.default_prefix_root().join("dusk");
+        let prefix = prefix.display().to_string();
+        let data = [LIBRARY, &["dusk", &prefix]].concat();
+
+        crate::settings::open_loaded(&mut app, "dusk");
+        crate::settings::each_tab(&mut app, |app, tab| {
+            sweep.window(&format!("an environment's Settings, {tab}"), app, &data);
+        });
+
+        let mut opened = |message: Message, place: &str| {
+            let mut app = loaded();
+            let mut card = crate::tests::card("dusk", State::Inactive, 3600);
+            card.prefix = Some(app.paths.default_prefix_root().join("dusk"));
+            app.cards.push(card);
+            native(&app, "dusk");
+            app.reorder();
+            let _ = app.update(message);
+            sweep.window(place, &app, &data);
+        };
+        opened(Message::ContextArt("dusk".into()), "Art");
+        opened(Message::SnapshotsEnvironment("dusk".into()), "Snapshots");
+        opened(Message::CopyPortable("dusk".into()), "Copy to portable");
+        opened(
+            Message::OpenTool("dusk".into(), crate::tools_page::Kind::Exec),
+            "Run a program",
+        );
+        opened(
+            Message::OpenTool("dusk".into(), crate::tools_page::Kind::Winetricks),
+            "Winetricks",
+        );
+        opened(Message::Remove("dusk".into()), "the removal dialog");
+        opened(Message::CloneEnvironment("dusk".into()), "Clone");
+        opened(Message::Add, "Add");
+        sweep.done();
+    });
+}
+
+/// A card in each state the panel words differently.
+fn panel_cards() -> Vec<(&'static str, crate::library::Card)> {
+    use crate::tests::{card, steam_card};
+    use wineo_core::steam::AppState;
+    let mut cards = vec![
+        ("stopped", card("dusk", State::Stopped, 3600)),
+        ("running", card("dusk", State::Running, 7200)),
+        ("never played", card("dusk", State::Inactive, 0)),
+    ];
+    let mut busy = card("dusk", State::Inactive, 0);
+    busy.busy = true;
+    cards.push(("busy", busy));
+    let mut broken = card("dusk", State::Inactive, 0);
+    broken.error = Some("invalid config".into());
+    cards.push(("broken", broken));
+    let mut lost = card("dusk", State::Inactive, 0);
+    lost.lost = true;
+    cards.push(("lost", lost));
+    let mut unresolved = card("dusk", State::Inactive, 0);
+    unresolved.unresolved = true;
+    cards.push(("unresolved", unresolved));
+    let mut unknown = card("dusk", State::Inactive, 0);
+    unknown.playtime_unknown = true;
+    unknown.last_played_unknown = true;
+    unknown.sessions = None;
+    cards.push(("playtime unknown", unknown));
+    let mut marked = card("dusk", State::Stopped, 60);
+    marked.favorite = true;
+    marked.hidden = true;
+    marked.progress = Some(wineo_core::library::Progress::Playing);
+    marked.notes = Some("Saved before the boss".into());
+    marked.tags = vec!["game".into(), "co-op".into()];
+    marked.targets = vec!["game".into(), "editor".into()];
+    marked.last_played_at = Some(jiff::Timestamp::now());
+    cards.push(("marked, with notes and two targets", marked));
+    for state in [
+        AppState::NotInstalled,
+        AppState::InstallQueued,
+        AppState::Installing(Some(40)),
+        AppState::Updating,
+        AppState::Uninstalling,
+        AppState::Unavailable("/mnt/steam".into()),
+        AppState::Installed,
+    ] {
+        cards.push(("a Steam game", steam_card("dusk", state)));
+    }
+    cards
+}
+
+#[test]
+fn the_panel_in_each_state_is_all_from_catalogs() {
+    let data = [
+        "dusk",
+        "game",
+        "co-op",
+        "editor",
+        "invalid config",
+        "Saved before the boss",
+        // Core's problem, which stays English like its errors.
+        "Steam's library at /mnt/steam isn't available",
+    ];
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        let mut app = crate::tests::app();
+        for (place, card) in panel_cards() {
+            app.cards = vec![card];
+            app.selected = Some("dusk".into());
+            sweep.look(
+                &format!("the panel, {place}"),
+                app.panel(&app.cards[0]),
+                iced::Size::new(420.0, 900.0),
+                &data,
+            );
+        }
+        sweep.done();
+    });
+}
