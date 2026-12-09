@@ -22,6 +22,7 @@ use wineo_core::{art_fetch, desktop};
 
 use crate::ends::{MIN_LEFT, ends};
 use crate::flow::artwork::{self as flow_artwork, Match, NOT_REMOVED, NOT_STORED, changed_message};
+use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::PickListStyle;
@@ -30,18 +31,41 @@ use crate::wheel;
 use crate::{art_picker, artwork};
 
 const PAGE_WIDTH: f32 = 860.0;
-const KIND_ROWS: [(Kind, &str, &str, u32, u32); 4] = [
-    (Kind::Icon, "Icon", "App menu and desktop entry", 88, 88),
-    (Kind::Grid, "Grid", "The library card", 80, 120),
-    (Kind::Hero, "Hero", "The top of the detail panel", 160, 75),
-    (
-        Kind::Logo,
-        "Logo",
-        "Over the hero, in the panel corner",
-        150,
-        65,
-    ),
+/// Each kind with the size of its preview.
+const KIND_ROWS: [(Kind, u32, u32); 4] = [
+    (Kind::Icon, 88, 88),
+    (Kind::Grid, 80, 120),
+    (Kind::Hero, 160, 75),
+    (Kind::Logo, 150, 65),
 ];
+
+pub(crate) fn kind_name(kind: Kind) -> String {
+    match kind {
+        Kind::Icon => tr!("art-kind-icon"),
+        Kind::Grid => tr!("art-kind-grid"),
+        Kind::Hero => tr!("art-kind-hero"),
+        Kind::Logo => tr!("art-kind-logo"),
+    }
+}
+
+/// The kind as a word inside a sentence, which is lowercase in English.
+pub(crate) fn kind_noun(kind: Kind) -> String {
+    match kind {
+        Kind::Icon => tr!("art-noun-icon"),
+        Kind::Grid => tr!("art-noun-grid"),
+        Kind::Hero => tr!("art-noun-hero"),
+        Kind::Logo => tr!("art-noun-logo"),
+    }
+}
+
+fn kind_location(kind: Kind) -> String {
+    match kind {
+        Kind::Icon => tr!("art-where-icon"),
+        Kind::Grid => tr!("art-where-grid"),
+        Kind::Hero => tr!("art-where-hero"),
+        Kind::Logo => tr!("art-where-logo"),
+    }
+}
 
 type Spot = (Option<String>, Kind);
 
@@ -88,8 +112,8 @@ pub(crate) struct Showing(pub(crate) Option<String>);
 impl std::fmt::Display for Showing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.0 {
-            Some(target) => write!(f, "Target: {target}"),
-            None => f.write_str("Environment"),
+            Some(target) => f.write_str(&tr!("art-showing-target", name = target.as_str())),
+            None => f.write_str(&tr!("art-showing-environment")),
         }
     }
 }
@@ -333,7 +357,7 @@ impl Page {
                 Match(game.clone()).to_string()
             }
             (Some(id), _) => id.to_string(),
-            (None, _) => "Not picked".into(),
+            (None, _) => tr!("art-not-picked"),
         }
     }
 
@@ -493,12 +517,15 @@ impl Page {
             {
                 if let Some(download) = &mut self.download {
                     download.status = match total {
-                        Some(total) => format!(
-                            "Downloading {} of {}",
-                            crate::size::format_bytes(received),
-                            crate::size::format_bytes(total)
+                        Some(total) => tr!(
+                            "art-downloading-of",
+                            received = crate::size::format_bytes(received),
+                            total = crate::size::format_bytes(total)
                         ),
-                        None => format!("Downloading {}", crate::size::format_bytes(received)),
+                        None => tr!(
+                            "art-downloading",
+                            received = crate::size::format_bytes(received)
+                        ),
                     };
                 }
                 Step::none()
@@ -655,7 +682,7 @@ impl Page {
                 let event_spot = spot.clone();
                 self.row_errors.remove(&spot);
                 Step::task(Task::perform(
-                    crate::picker::pick(format!("Select {kind} artwork"), false),
+                    crate::picker::pick(tr!("art-select-artwork", kind = kind_noun(kind)), false),
                     move |result| Event::Picked(sequence, event_spot, result),
                 ))
             }
@@ -781,7 +808,7 @@ impl Page {
                             change.matches = games.into_iter().map(Match).collect();
                             change.selected = change.matches.first().cloned();
                             if change.matches.is_empty() {
-                                change.error = Some("No matches found".into());
+                                change.error = Some(tr!("art-no-matches"));
                             }
                         }
                         Err(error) => change.error = Some(error),
@@ -923,7 +950,7 @@ impl Page {
         self.download = Some(Download {
             spot: spot.clone(),
             token: token.clone(),
-            status: "Downloading...".into(),
+            status: tr!("art-downloading-start"),
         });
         self.row_errors.remove(&spot);
         self.picker.as_mut().unwrap().error = None;
@@ -1027,7 +1054,11 @@ impl Page {
             return picker
                 .view(
                     palette,
-                    &format!("{} art for {}", picker.kind, self.name),
+                    &tr!(
+                        "art-picker-title",
+                        kind = kind_noun(picker.kind),
+                        name = self.name.as_str()
+                    ),
                     self.download
                         .as_ref()
                         .map(|download| download.status.as_str()),
@@ -1038,15 +1069,15 @@ impl Page {
         // to the next line instead of squeezing it.
         let header = ends(
             row![
-                secondary_button("Back", palette).on_press(Event::Back),
-                text(format!("{} art", self.name)).size(20),
+                secondary_button(tr!("pages-back"), palette).on_press(Event::Back),
+                text(tr!("art-title", name = self.name.as_str())).size(20),
             ]
             .spacing(16)
             .align_y(Center),
             row![
-                text("SteamGridDB game").size(12).color(palette.muted),
+                text(tr!("art-game")).size(12).color(palette.muted),
                 text(self.game_label(key_available)).size(14),
-                secondary_button("Change", palette)
+                secondary_button(tr!("art-change"), palette)
                     .on_press_maybe((key_available && !self.writing).then_some(Event::Change)),
             ]
             .spacing(16)
@@ -1060,10 +1091,8 @@ impl Page {
         if !key_available {
             body = body.push(
                 row![
-                    text("Add a SteamGridDB key in Settings to find artwork or change the game.")
-                        .size(12)
-                        .color(palette.muted),
-                    secondary_button("Settings", palette).on_press(Event::Settings),
+                    text(tr!("art-needs-key")).size(12).color(palette.muted),
+                    secondary_button(tr!("art-settings"), palette).on_press(Event::Settings),
                 ]
                 .spacing(10)
                 .align_y(Center)
@@ -1075,18 +1104,14 @@ impl Page {
             body = body.push(text(error).color(palette.danger));
         }
         if self.loading && self.rows.is_empty() {
-            body = body.push(text("Loading art...").color(palette.muted));
+            body = body.push(text(tr!("art-loading")).color(palette.muted));
         }
         if key_available && let Some(change) = &self.change {
             body = body.push(self.change_view(change, palette));
         } else {
             body = body.push(self.showing_view(palette));
-            for (kind, title, location, width, height) in KIND_ROWS {
-                body = body.push(self.row_view(
-                    (kind, title, location, width, height),
-                    palette,
-                    key_available,
-                ));
+            for (kind, width, height) in KIND_ROWS {
+                body = body.push(self.row_view((kind, width, height), palette, key_available));
             }
             if let Some(kind) = self.path_kind {
                 body = body.push(self.path_view(kind, palette));
@@ -1117,7 +1142,7 @@ impl Page {
                     .map(|target| Showing(Some(target))),
             )
             .collect();
-        let mut controls = row![text("Showing").size(13).color(palette.muted)]
+        let mut controls = row![text(tr!("art-showing")).size(13).color(palette.muted)]
             .spacing(8)
             .align_y(Center);
         let wrapped = choices.len() <= 4;
@@ -1148,11 +1173,11 @@ impl Page {
 
     fn row_view(
         &self,
-        row: (Kind, &'static str, &'static str, u32, u32),
+        row: (Kind, u32, u32),
         palette: Palette,
         key_available: bool,
     ) -> Element<'_, Event> {
-        let (kind, title, location, width, height) = row;
+        let (kind, width, height) = row;
         let spot = (self.showing.clone(), kind);
         let row_data = self.rows.get(&spot);
         let inherited = self.inherited(kind);
@@ -1183,22 +1208,25 @@ impl Page {
         })
         .width(width)
         .height(height);
-        let mut details = column![
-            text(title)
-                .size(17)
-                .color(
+        let mut details =
+            column![
+                text(kind_name(kind)).size(17).color(
                     palette
                         .foreground
                         .scale_alpha(if inherited { 0.55 } else { 1.0 })
                 ),
-            text(row_data.map_or_else(|| "None".to_owned(), source_label))
-                .size(13)
-                .color(palette.muted),
-            text(location).size(12).color(palette.muted),
-        ]
-        .spacing(5);
+                text(row_data.map_or_else(|| tr!("pages-none"), source_label))
+                    .size(13)
+                    .color(palette.muted),
+                text(kind_location(kind)).size(12).color(palette.muted),
+            ]
+            .spacing(5);
         if inherited {
-            details = details.push(text("From the environment").size(12).color(palette.muted));
+            details = details.push(
+                text(tr!("art-from-environment"))
+                    .size(12)
+                    .color(palette.muted),
+            );
         }
         if let Some(error) = self
             .row_errors
@@ -1213,7 +1241,7 @@ impl Page {
             details = details.push(
                 row![
                     text(&download.status).size(12),
-                    secondary_button("Cancel", palette).on_press(Event::CancelUse),
+                    secondary_button(tr!("pages-cancel"), palette).on_press(Event::CancelUse),
                 ]
                 .spacing(8)
                 .wrap()
@@ -1221,15 +1249,15 @@ impl Page {
             );
         }
         let actions = column![
-            secondary_button("Find...", palette)
+            secondary_button(tr!("art-find"), palette)
                 .on_press_maybe((key_available && !self.writing).then_some(Event::Find(kind))),
-            secondary_button("Browse...", palette)
+            secondary_button(tr!("pages-browse"), palette)
                 .on_press_maybe((!self.writing).then_some(Event::Browse(kind))),
             secondary_button(
                 if self.showing.is_some() && has_override {
-                    "Use environment art"
+                    tr!("art-use-environment")
                 } else {
-                    "Remove"
+                    tr!("pages-remove")
                 },
                 palette
             )
@@ -1291,16 +1319,16 @@ impl Page {
     fn path_view(&self, kind: Kind, palette: Palette) -> Element<'_, Event> {
         container(
             column![
-                text(format!("Enter a path for {kind} artwork")).size(13),
+                text(tr!("art-enter-path", kind = kind_noun(kind))).size(13),
                 row![
-                    text_input("File path", &self.path)
+                    text_input(&tr!("art-file-path"), &self.path)
                         .on_input(Event::Path)
                         .on_submit(Event::UsePath)
                         .width(Fill),
-                    accent_base("Use file", palette.primary).on_press_maybe(
+                    accent_base(tr!("art-use-file"), palette.primary).on_press_maybe(
                         (!self.path.is_empty() && !self.writing).then_some(Event::UsePath)
                     ),
-                    secondary_button("Cancel", palette).on_press(Event::CancelPath),
+                    secondary_button(tr!("pages-cancel"), palette).on_press(Event::CancelPath),
                 ]
                 .spacing(8),
             ]
@@ -1314,18 +1342,18 @@ impl Page {
     fn change_view<'a>(&self, change: &'a Change, palette: Palette) -> Element<'a, Event> {
         let mut content = column![
             row![
-                text("Choose a SteamGridDB game").size(17),
-                secondary_button("Back", palette)
+                text(tr!("art-choose-game")).size(17),
+                secondary_button(tr!("pages-back"), palette)
                     .on_press_maybe((!self.writing).then_some(Event::CancelChange)),
             ]
             .spacing(12)
             .align_y(Center),
             row![
-                text_input("Search games", &change.search)
+                text_input(&tr!("art-search-games"), &change.search)
                     .on_input(Event::SearchText)
                     .on_submit(Event::Search)
                     .width(Fill),
-                secondary_button("Search", palette).on_press_maybe(
+                secondary_button(tr!("art-search"), palette).on_press_maybe(
                     (!change.searching && !change.search.trim().is_empty())
                         .then_some(Event::Search)
                 ),
@@ -1334,10 +1362,10 @@ impl Page {
         ]
         .spacing(10);
         if change.searching {
-            content = content.push(text("Searching...").color(palette.muted));
+            content = content.push(text(tr!("art-searching")).color(palette.muted));
         }
         if !change.matches.is_empty() {
-            content = content.push(text("Game matches").size(13).color(palette.muted));
+            content = content.push(text(tr!("art-game-matches")).size(13).color(palette.muted));
             content = content.push(
                 pick_list(
                     change.matches.clone(),
@@ -1350,9 +1378,11 @@ impl Page {
         if let Some(error) = &change.error {
             content = content.push(text(error).color(palette.danger));
         }
-        content = content.push(accent_base("Use game", palette.primary).on_press_maybe(
-            (change.selected.is_some() && !self.writing).then_some(Event::SaveGame),
-        ));
+        content = content.push(
+            accent_base(tr!("art-use-game"), palette.primary).on_press_maybe(
+                (change.selected.is_some() && !self.writing).then_some(Event::SaveGame),
+            ),
+        );
         container(content)
             .padding(14)
             .width(Fill)
@@ -1370,20 +1400,25 @@ fn source_label(row: &RowData) -> String {
         Some(Resolved {
             source: Some(Source::SteamGridDb(id)),
             ..
-        }) => format!("SteamGridDB {id}"),
+        }) => tr!("art-source-steamgriddb", id = *id),
         Some(Resolved {
             source: Some(Source::Gog(game)),
             ..
-        }) => format!("GOG, game {game}"),
+        }) => tr!("art-source-gog", game = *game),
         Some(Resolved {
             source: Some(Source::Epic(game)),
             ..
-        }) => format!("Epic, game {game}"),
-        Some(Resolved { .. }) => "Manual".to_owned(),
-        None => "None".to_owned(),
+        }) => tr!("art-source-epic", game = game.as_str()),
+        Some(Resolved { .. }) => tr!("art-source-manual"),
+        None => tr!("pages-none"),
     };
     match row.dimensions {
-        Some((width, height)) => format!("{source}, {width}x{height}"),
+        Some((width, height)) => tr!(
+            "art-source-size",
+            source = source,
+            width = width,
+            height = height
+        ),
         None => source,
     }
 }
@@ -1444,11 +1479,11 @@ pub(crate) fn load_snapshot(paths: &Paths, name: &str) -> Result<Snapshot, Strin
 
 /// What a row without a decoded preview says. A failed decode must not read
 /// as still loading.
-fn preview_placeholder(row: Option<&RowData>) -> &'static str {
+fn preview_placeholder(row: Option<&RowData>) -> String {
     match row {
-        Some(row) if row.preview_error.is_some() => "Can't show this image",
-        Some(row) if row.resolved.is_some() => "Loading...",
-        _ => "No art",
+        Some(row) if row.preview_error.is_some() => tr!("art-cant-show"),
+        Some(row) if row.resolved.is_some() => tr!("pages-loading"),
+        _ => tr!("art-no-art"),
     }
 }
 

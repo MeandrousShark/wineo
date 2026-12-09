@@ -376,3 +376,74 @@ portable-still-outside = Some target or ROM paths still point outside the portab
 portable-discard-title = Discard portable copy details?
 portable-discard-note = The folder path will be cleared.
 portable-keep-editing = Keep editing
+
+
+## The Art page and its picker. $name is an environment, $kind a kind of art as a lowercase word, $id a SteamGridDB number.
+
+art-noun-icon = icon
+art-noun-grid = grid
+art-noun-hero = hero
+art-noun-logo = logo
+art-where-icon = App menu and desktop entry
+art-where-grid = The library card
+art-where-hero = The top of the detail panel
+art-where-logo = Over the hero, in the panel corner
+art-showing-target = Target: { $name }
+art-showing-environment = Environment
+art-not-picked = Not picked
+art-downloading-of = Downloading { $received } of { $total }
+art-downloading = Downloading { $received }
+art-downloading-start = Downloading...
+art-select-artwork = Select { $kind } artwork
+art-no-matches = No matches found
+art-picker-title = { $kind } art for { $name }
+art-title = { $name } art
+art-game = SteamGridDB game
+art-change = Change
+art-needs-key = Add a SteamGridDB key in Settings to find artwork or change the game.
+art-settings = Settings
+art-loading = Loading art...
+art-showing = Showing
+art-from-environment = From the environment
+art-find = Find...
+art-use-environment = Use environment art
+art-enter-path = Enter a path for { $kind } artwork
+art-file-path = File path
+art-use-file = Use file
+art-choose-game = Choose a SteamGridDB game
+art-search-games = Search games
+art-search = Search
+art-searching = Searching...
+art-game-matches = Game matches
+art-use-game = Use game
+art-source-steamgriddb = SteamGridDB { $id }
+art-source-gog = GOG, game { $game }
+art-source-epic = Epic, game { $game }
+art-source-manual = Manual
+art-source-size = { $source }, { $width }x{ $height }
+art-cant-show = Can't show this image
+art-no-art = No art
+
+## The picker of SteamGridDB images.
+
+art-unknown-author = Unknown author
+art-unknown-size = Unknown size
+art-unknown-style = Unknown style
+art-unknown-score = Unknown score
+art-details = SteamGridDB #{ $id } by { $author } - { $dimensions } - { $style } - score { $score }
+art-filters-open = Filters ^
+art-filters-closed = Filters v
+art-loading-images = Loading SteamGridDB images...
+art-no-images = No images found.
+art-select-image = Select an image to see its details.
+art-use = Use
+art-animated = Animated
+art-nsfw = NSFW
+art-humor = Humor
+art-other-sizes = Other sizes
+art-preview-unavailable = Preview unavailable
+art-loading-preview = Loading preview...
+art-no-preview = No preview
+art-best-match = Best match
+art-other-size = Other size
+art-selected = Selected
