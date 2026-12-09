@@ -211,6 +211,79 @@ fn an_environments_pages_are_all_from_catalogs() {
     });
 }
 
+#[test]
+fn the_windows_dialogs_menus_banners_and_toasts_are_all_from_catalogs() {
+    use iced::{Point, Rectangle, Size};
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        let bounds = Some(Rectangle::new(
+            Point::new(400.0, 700.0),
+            Size::new(80.0, 32.0),
+        ));
+
+        let mut app = loaded();
+        app.toggle_mark("hades");
+        app.toggle_mark("balatro");
+        let _ = app.update(Message::Tags(crate::action_bar::Event::ToggleMenu));
+        let request = app.tag_opening.pending.expect("a request for the button");
+        let _ = app.update(Message::Tags(crate::action_bar::Event::OpenAbove(
+            request, bounds,
+        )));
+        assert!(app.tag_menu_shown());
+        sweep.window("the marks bar's tag menu", &app, LIBRARY);
+
+        let mut app = loaded();
+        app.toggle_mark("hades");
+        let _ = app.update(Message::BulkProgress(
+            crate::bulk_progress::Event::ToggleMenu,
+        ));
+        let request = app
+            .bulk_progress_opening
+            .pending
+            .expect("a request for the button");
+        let _ = app.update(Message::BulkProgress(
+            crate::bulk_progress::Event::OpenAbove(request, bounds),
+        ));
+        assert!(app.bulk_progress_menu_shown());
+        sweep.window("the marks bar's progress menu", &app, LIBRARY);
+
+        let mut app = loaded();
+        let _ = app.update(Message::Notes(crate::notes_dialog::Event::Open(
+            "hades".into(),
+        )));
+        sweep.window("the notes dialog", &app, LIBRARY);
+
+        let mut app = loaded();
+        app.close_prompt = true;
+        sweep.window("the close prompt", &app, LIBRARY);
+
+        let mut app = loaded();
+        app.hook_stop_confirm = Some("hades".into());
+        sweep.window("stopping a hook", &app, LIBRARY);
+
+        let mut app = loaded();
+        app.flag_notice(crate::language::tr!(
+            "steam-dismiss-failed",
+            error = "disk full"
+        ));
+        sweep.window("a notice", &app, &[LIBRARY, &["disk full"]].concat());
+
+        let mut app = loaded();
+        native(&app, "gone");
+        let entry = wineo_core::trash::remove(&app.paths, "gone", false).unwrap();
+        app.toast = Some(crate::removal::Toast::new(entry));
+        sweep.window("the undo toast", &app, &[LIBRARY, &["gone"]].concat());
+
+        let mut app = loaded();
+        app.steam_nudge.show(vec![wineo_core::steam::PendingGame {
+            app_id: "2".into(),
+            title: "Celeste".into(),
+        }]);
+        sweep.window("the Steam banner", &app, &[LIBRARY, &["Celeste"]].concat());
+        sweep.done();
+    });
+}
+
 /// A card in each state the panel words differently.
 fn panel_cards() -> Vec<(&'static str, crate::library::Card)> {
     use crate::tests::{card, steam_card};
