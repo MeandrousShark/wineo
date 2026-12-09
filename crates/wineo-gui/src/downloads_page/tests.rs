@@ -1014,10 +1014,12 @@ fn lists_and_the_work_line_follow_the_language() {
     assert_eq!(Change::Delete(build.clone()).work(), "deleting dxvk-2.5");
 
     wineo_l10n::with_language("en-x-pirate", || {
-        assert_eq!(join(&names(3)), "a, b, and c");
+        assert_eq!(join(&names(2)), "a an' b");
+        assert_eq!(join(&names(3)), "a, b, an' c");
         assert_eq!(Change::Delete(build.clone()).work(), "scuttlin' dxvk-2.5");
+        assert_eq!(build.uses_label(), "in use by a, b");
         build.users.clear();
-        assert_eq!(build.uses_label(), "unused");
+        assert_eq!(build.uses_label(), "idle");
     });
 }
 

@@ -754,11 +754,12 @@ fn a_relative_target_path_names_the_field_by_which_one_it_is() {
 
 #[test]
 fn the_change_count_takes_its_plural_forms() {
-    for language in ["en-US", "en-x-pirate"] {
-        wineo_l10n::with_language(language, || {
-            assert_eq!(tr!("settings-changes", count = 0), "No changes");
-            assert_eq!(tr!("settings-changes", count = 1), "1 change");
-            assert_eq!(tr!("settings-changes", count = 2), "2 changes");
-        });
-    }
+    assert_eq!(tr!("settings-changes", count = 0), "No changes");
+    assert_eq!(tr!("settings-changes", count = 1), "1 change");
+    assert_eq!(tr!("settings-changes", count = 2), "2 changes");
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(tr!("settings-changes", count = 0), "Nothin' changed");
+        assert_eq!(tr!("settings-changes", count = 1), "1 change aboard");
+        assert_eq!(tr!("settings-changes", count = 2), "2 changes aboard");
+    });
 }
