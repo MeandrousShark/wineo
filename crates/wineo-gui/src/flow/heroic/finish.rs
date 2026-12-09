@@ -8,6 +8,7 @@ use wineo_core::cancel::Token;
 use wineo_core::heroic_import::{Registered, RunnerSuggestion};
 
 use crate::flow::Action;
+use crate::language::tr;
 use crate::task;
 
 use super::{Event, ImportFailure, Page, Review, Step, artwork, playtime_note};
@@ -18,9 +19,8 @@ impl Page {
         self.step = Step::Details;
         match result {
             Ok(name) => {
-                self.notes.push(format!(
-                    "Installed {name}. It stays installed if this import is canceled."
-                ));
+                self.notes
+                    .push(tr!("flow-heroic-installed", name = name.as_str()));
                 if self.draft.runner.is_empty()
                     || self.prepared.as_ref().is_some_and(|prepared| {
                         matches!(prepared.suggested, Some(RunnerSuggestion::Copy(_)))
@@ -53,7 +53,7 @@ impl Page {
                     Some(Review::Single { game, .. }) => game.title(),
                     _ => &registered.environment.name,
                 };
-                self.status = format!("Imported {title}. Adding artwork...");
+                self.status = tr!("flow-heroic-adding-art", title = title);
                 let name = registered.environment.name.clone();
                 self.art_identity = registered.identity;
                 self.art_changed = false;
@@ -63,10 +63,7 @@ impl Page {
             Err(error) => {
                 self.token = None;
                 if error.source_changed {
-                    self.notes.push(
-                        "Heroic settings changed. Review the refreshed plan before importing."
-                            .to_owned(),
-                    );
+                    self.notes.push(tr!("flow-heroic-settings-changed-plan"));
                     self.step = Step::Details;
                     self.plan()
                 } else {
@@ -87,18 +84,16 @@ impl Page {
             }
         };
         if changed {
-            self.notes
-                .push("Heroic settings changed. Review the remaining games again.".to_owned());
+            self.notes.push(tr!("flow-heroic-settings-changed-games"));
             self.step = Step::Details;
             self.plan()
         } else {
             self.step = Step::Finished;
             self.status = if canceled {
-                "Batch import canceled. Completed imports remain."
+                tr!("flow-heroic-batch-canceled")
             } else {
-                "Batch import finished"
-            }
-            .to_owned();
+                tr!("flow-heroic-batch-finished")
+            };
             Task::none()
         }
     }
@@ -138,21 +133,20 @@ impl Page {
                 self.error = Some(error.to_string());
                 self.token = None;
                 self.step = Step::Working;
-                self.status = "Imported with an artwork issue".to_owned();
+                self.status = tr!("flow-heroic-art-issue");
                 Task::none()
             }
             Err(artwork::FetchError::LibraryUnreadable(error)) => {
                 // Other kinds' lines may follow the library's sentence.
                 let end = if error.ends_with('.') { "" } else { "." };
-                self.error = Some(format!(
-                    "{error}{end} The environment is registered. Retry or skip artwork."
+                self.error = Some(tr!(
+                    "flow-heroic-art-registered",
+                    error = format!("{error}{end}")
                 ));
                 self.finish_art()
             }
             Err(error) => {
-                self.error = Some(format!(
-                    "Artwork failed: {error}. The environment is registered. Retry or skip artwork."
-                ));
+                self.error = Some(tr!("flow-heroic-art-failed", error = error.to_string()));
                 self.finish_art()
             }
         }
@@ -179,14 +173,16 @@ impl Page {
         self.token = None;
         match result {
             Ok(notes) => self.notes.extend(notes),
-            Err(error) => self.notes.push(format!("Desktop entry: {error}")),
+            Err(error) => self
+                .notes
+                .push(tr!("flow-heroic-desktop-entry", error = error.as_str())),
         }
         if self.error.is_some() {
             self.step = Step::Working;
-            self.status = "Imported with an artwork issue".to_owned();
+            self.status = tr!("flow-heroic-art-issue");
         } else {
             self.step = Step::Finished;
-            self.status = "Import finished".to_owned();
+            self.status = tr!("flow-heroic-finished");
         }
         Task::none()
     }

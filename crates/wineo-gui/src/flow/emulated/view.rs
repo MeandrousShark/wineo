@@ -86,7 +86,7 @@ impl Page {
             let reason = match &entry.state {
                 EntryState::New => None,
                 EntryState::AlreadyImported(name) => Some(tr!(
-                    "flow-emulated-already-imported-tile",
+                    "flow-import-already-imported-tile",
                     name = name.as_str()
                 )),
                 EntryState::Unusable(reason) => Some(reason.clone()),
@@ -121,7 +121,7 @@ impl Page {
             );
         }
         if !self.art_enabled() {
-            options = options.push(text(tr!("flow-emulated-art-disabled")).color(palette.muted));
+            options = options.push(text(tr!("flow-import-art-disabled")).color(palette.muted));
         } else if key_available {
             options = options.push(
                 checkbox(self.fetch_art)

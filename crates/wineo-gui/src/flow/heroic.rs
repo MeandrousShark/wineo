@@ -28,13 +28,14 @@ use wineo_core::paths::Paths;
 use super::import_grid::{GridKey, ImportGrid};
 use super::{Action, artwork, posters};
 use crate::focus_button::ListRows;
+use crate::language::tr;
 use crate::runner_label::{self, Choice};
 use crate::task;
 use crate::theme::Palette;
 #[cfg(test)]
 use work::store_heroic_poster;
 use work::{
-    BatchPoster, CopyProgress, apply_game, batch_options, finish_batch_game, finish_entries,
+    BatchPoster, CopyProgress, Hook, apply_game, batch_options, finish_batch_game, finish_entries,
     heroic_id, hook_paths, import_status, plan_review, prepare_game, quote_args, refresh,
 };
 pub(super) use work::{
@@ -48,7 +49,7 @@ const SOURCE_LIST: &str = "heroic-sources";
 fn art_notes(fetched: Result<Vec<String>, artwork::FetchError>, token: &Token) -> Vec<String> {
     match fetched {
         Ok(notes) => notes,
-        Err(_) if token.is_canceled() => vec!["Artwork canceled".to_owned()],
+        Err(_) if token.is_canceled() => vec![tr!("flow-import-art-canceled")],
         Err(error) => vec![error.note()],
     }
 }
@@ -96,7 +97,7 @@ pub(crate) struct Prepared {
     wayland: Option<bool>,
     mangohud: Option<bool>,
     gamescope: Option<GamescopeSetting>,
-    hook_paths: Vec<(&'static str, String)>,
+    hook_paths: Vec<(Hook, String)>,
     hdr: bool,
 }
 
@@ -206,10 +207,12 @@ impl ScopeDraft {
             numbers[index] = if raw.trim().is_empty() {
                 None
             } else {
-                Some(
-                    raw.parse::<u32>()
-                        .map_err(|_| format!("Invalid gamescope {}", SCOPE_NUMBER_LABELS[index]))?,
-                )
+                Some(raw.parse::<u32>().map_err(|_| {
+                    tr!(
+                        "flow-heroic-gamescope-invalid",
+                        field = scope_number_label(index)
+                    )
+                })?)
             };
         }
         [
@@ -225,14 +228,18 @@ impl ScopeDraft {
     }
 }
 
-const SCOPE_NUMBER_LABELS: [&str; 6] = [
-    "Game width",
-    "Game height",
-    "Output width",
-    "Output height",
-    "FPS limit",
-    "Unfocused FPS limit",
-];
+/// The label of gamescope number field `index`, in the order `ScopeDraft`
+/// keeps them.
+fn scope_number_label(index: usize) -> String {
+    match index {
+        0 => tr!("flow-heroic-scope-game-width"),
+        1 => tr!("flow-heroic-scope-game-height"),
+        2 => tr!("flow-heroic-scope-output-width"),
+        3 => tr!("flow-heroic-scope-output-height"),
+        4 => tr!("flow-heroic-scope-fps"),
+        _ => tr!("flow-heroic-scope-fps-unfocused"),
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct ImportFailure {
@@ -394,7 +401,7 @@ impl Page {
             art_identity: None,
             art_changed: false,
             token: None,
-            status: "Finding Heroic configuration...".to_owned(),
+            status: tr!("flow-heroic-finding"),
             results: Vec::new(),
             error: None,
             notes: Vec::new(),
@@ -460,11 +467,10 @@ impl Page {
                 token.cancel()
             }
             self.status = if force {
-                "Force stop requested..."
+                tr!("flow-import-force-requested")
             } else {
-                "Canceling..."
-            }
-            .to_owned();
+                tr!("status-canceling")
+            };
         }
     }
 
@@ -693,7 +699,7 @@ impl Page {
         // Choosing a source answers an open discard prompt with keep editing.
         self.leave_prompt = false;
         self.step = Step::Games;
-        self.status = "Reading Heroic games...".to_owned();
+        self.status = tr!("flow-heroic-reading");
         self.error = None;
         self.listing = None;
         self.already.clear();
@@ -750,7 +756,7 @@ impl Page {
         }
         self.selected = Some(index);
         self.details_session = self.details_session.wrapping_add(1);
-        self.status = format!("Inspecting {}...", candidate.title);
+        self.status = tr!("flow-heroic-inspecting", title = candidate.title.as_str());
         self.error = None;
         let paths = self.paths.clone();
         let source = listing.source.clone();
@@ -772,7 +778,7 @@ impl Page {
         self.prepared = None;
         self.details_session = self.details_session.wrapping_add(1);
         self.step = Step::Details;
-        self.status = "Checking installed runners...".to_owned();
+        self.status = tr!("flow-heroic-checking-runners");
         let paths = self.paths.clone();
         let generation = self.next_generation();
         task::blocking(
@@ -821,7 +827,7 @@ impl Page {
                 Kind::Grid,
                 path,
                 heroic_import::poster_name(&candidate.id, *format),
-                "From Heroic",
+                tr!("flow-heroic-from-heroic"),
                 handle.clone(),
             );
         }
@@ -855,7 +861,10 @@ impl Page {
     fn ineligible(&self, index: usize) -> Option<String> {
         let candidate = self.listing.as_ref()?.candidates.get(index)?;
         if let Some(name) = self.already.get(&candidate.id) {
-            return Some(format!("Already imported as {name}"));
+            return Some(tr!(
+                "flow-import-already-imported-tile",
+                name = name.as_str()
+            ));
         }
         heroic_import::blocker(candidate).map(|issue| issue.message.clone())
     }
@@ -955,19 +964,19 @@ impl Page {
 
     fn plan(&mut self) -> Task<Event> {
         if !self.draft.batch && !self.draft.argument_input.trim().is_empty() {
-            self.error = Some("Add the typed argument before reviewing".to_owned());
+            self.error = Some(tr!("flow-heroic-typed-argument"));
             return Task::none();
         }
         if !self.draft.batch && !self.draft.environment_input.trim().is_empty() {
-            self.error = Some("Add the typed environment variable before reviewing".to_owned());
+            self.error = Some(tr!("flow-heroic-typed-environment"));
             return Task::none();
         }
         if !self.draft.batch && !self.draft.gamescope.args_input.trim().is_empty() {
-            self.error = Some("Add the typed gamescope argument before reviewing".to_owned());
+            self.error = Some(tr!("flow-heroic-typed-gamescope"));
             return Task::none();
         }
         if !self.draft.batch && self.draft.unparsed_arguments.is_some() {
-            self.error = Some("Heroic launcher arguments could not be parsed. Confirm corrected argument chips or choose No arguments.".to_owned());
+            self.error = Some(tr!("flow-heroic-arguments-unparsed-error"));
             return Task::none();
         }
         if !self.draft.batch
@@ -981,7 +990,7 @@ impl Page {
         };
         let draft = self.draft.clone();
         self.error = None;
-        self.status = "Checking import choices...".to_owned();
+        self.status = tr!("flow-heroic-checking-choices");
         let paths = self.paths.clone();
         let selected = self.selected;
         let generation = self.next_generation();
@@ -1030,7 +1039,7 @@ impl Page {
         self.results.clear();
         self.status = match &review {
             Review::Single { game, .. } => import_status(game.title(), None, None),
-            Review::Batch(_) => "Importing...".to_owned(),
+            Review::Batch(_) => tr!("flow-heroic-importing"),
         };
         let generation = self.next_generation();
         let paths = self.paths.clone();
@@ -1080,7 +1089,7 @@ impl Page {
                         if let Err(error) = library.record_backfills(&paths) {
                             let _ = sender.unbounded_send(Event::Progress(
                                 generation,
-                                format!("Heroic ID backfill: {error}"),
+                                tr!("flow-heroic-backfill", error = error.to_string()),
                             ));
                         }
                         let mut source_changed = false;
@@ -1170,7 +1179,7 @@ impl Page {
         };
         let paths = self.paths.clone();
         let generation = self.next_generation();
-        self.status = "Finalizing desktop entries...".to_owned();
+        self.status = tr!("flow-heroic-finalizing");
         let identity = self.art_identity;
         task::blocking(
             move || {

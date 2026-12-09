@@ -8,7 +8,7 @@ use wineo_core::environment::EnvironmentIdentity;
 use tempfile::tempdir;
 
 use super::view::{hook_marker, shared_prefix_note, skip_reason};
-use super::work::{PROGRESS_INTERVAL, grouped, runner_line};
+use super::work::{Hook, PROGRESS_INTERVAL, grouped, runner_line};
 use super::*;
 use crate::flow::import_grid::import_label;
 use std::time::Duration;
@@ -1060,13 +1060,15 @@ fn hook_review_labels_marker_and_display_paths_are_safe() {
         hook_paths(&review),
         [
             (
-                "Before hook",
+                Hook::Before,
                 "/scripts/before\\nreview 'game'.sh".to_owned()
             ),
-            ("After hook", "/scripts/after $game.sh".to_owned()),
+            (Hook::After, "/scripts/after $game.sh".to_owned()),
         ]
     );
-    assert_eq!(hook_marker(&review), Some("runs launch scripts"));
+    assert_eq!(Hook::Before.line("/a"), "Before hook: /a");
+    assert_eq!(Hook::After.line("/b"), "After hook: /b");
+    assert_eq!(hook_marker(&review).as_deref(), Some("runs launch scripts"));
     assert_eq!(
         wineo_core::heroic::display_control_escaped("/scripts/a\r\u{1b} b.sh"),
         "/scripts/a\\r\\u{1b} b.sh"

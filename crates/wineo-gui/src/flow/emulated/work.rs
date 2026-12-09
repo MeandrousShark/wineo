@@ -317,7 +317,7 @@ pub(super) fn run_import(
                 position += 1;
                 progress(if count > 1 {
                     tr!(
-                        "flow-emulated-importing-one-of",
+                        "flow-import-importing-one-of",
                         position = position,
                         count = count,
                         title = plan.title.as_str()
@@ -334,7 +334,7 @@ pub(super) fn run_import(
                     match fetch(paths, name, &plan.title, applied.identity, token).art {
                         Ok(fetched) => notes.extend(fetched.into_iter().map(named)),
                         Err(_) if token.is_canceled() => {
-                            notes.push(named(tr!("flow-emulated-art-canceled")))
+                            notes.push(named(tr!("flow-import-art-canceled")))
                         }
                         Err(error) if error.names_environment() => notes.push(error.note()),
                         Err(error) => notes.push(named(error.note())),

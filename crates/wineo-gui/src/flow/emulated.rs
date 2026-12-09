@@ -208,7 +208,7 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("flow-emulated-force-requested");
+                self.status = tr!("flow-import-force-requested");
             } else {
                 token.cancel();
                 self.status = tr!("status-canceling");

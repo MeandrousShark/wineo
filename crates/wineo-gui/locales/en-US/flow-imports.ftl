@@ -210,7 +210,7 @@ flow-emulated-looking-cores = Looking for RetroArch cores...
 flow-emulated-looking-games = Looking for games...
 flow-emulated-checking = Checking games...
 flow-emulated-importing = Importing games...
-flow-emulated-force-requested = Force stop requested...
+flow-import-force-requested = Force stop requested...
 flow-emulated-none-found = wineo found no emulators on this computer.
 flow-emulated-other = Other...
 flow-emulated-other-detail = An emulator wineo knows, run from a file like an AppImage
@@ -240,9 +240,9 @@ flow-emulated-either = { $first } or { $second }
 flow-emulated-either-many = { $rest }, or { $last }
 flow-emulated-skipped = Couldn't read { $path }, skipped.
 flow-emulated-no-games = No games found in { $folder }.
-flow-emulated-already-imported-tile = Already imported as { $name }
+flow-import-already-imported-tile = Already imported as { $name }
 flow-emulated-fullscreen = Start in fullscreen
-flow-emulated-art-disabled = Automatic artwork is disabled in Global Settings
+flow-import-art-disabled = Automatic artwork is disabled in Global Settings
 flow-emulated-needs-key = SteamGridDB needs a configured key. Art can be chosen after import.
 flow-import-games = Games
 flow-emulated-plan = { $name }: { $title }
@@ -270,10 +270,10 @@ flow-emulated-folder-needed = Enter a folder or file of games.
 flow-emulated-missing = { $path } doesn't exist.
 flow-emulated-no-cores = No RetroArch cores were found.
 flow-emulated-no-matching-core = No installed RetroArch core plays the files in { $folder }.
-flow-emulated-importing-one-of = ({ $position } of { $count }) Importing { $title }...
+flow-import-importing-one-of = ({ $position } of { $count }) Importing { $title }...
 flow-import-importing-one = Importing { $title }...
 flow-emulated-note = { $name }: { $note }
-flow-emulated-art-canceled = Artwork canceled
+flow-import-art-canceled = Artwork canceled
 flow-import-report-imported =
     { $total ->
         [one] Imported { $done } of { $total } game.
@@ -309,3 +309,178 @@ flow-steam-note-updating = Updating in Steam
 flow-steam-note-installing = Installing in Steam
 flow-steam-note-queued = Install queued
 flow-steam-note-uninstalling = Uninstalling
+
+## Importing from Heroic. $title is a game, $name an environment, $path a file or folder, $origin how a Heroic config was found, $raw Heroic's launch arguments as written, $arguments launch arguments, $reason why something can't be done, $error what went wrong, $count and $ready and $already game counts, $copied, $total, and $shown file counts, and $state, $gamemode, and $mangohud the words On, Off, or Use global default.
+
+flow-heroic-title-sources = Import from Heroic
+flow-heroic-title-games = Choose Heroic games
+flow-heroic-title-details = Import details
+flow-heroic-title-review = Review Heroic import
+flow-heroic-title-working = Importing from Heroic
+flow-heroic-title-finished = Heroic import finished
+flow-heroic-no-config = No Heroic configuration was found automatically. Choose its config folder.
+flow-heroic-origin-native = Native
+flow-heroic-origin-flatpak = Flatpak
+flow-heroic-origin-folder = Folder
+flow-heroic-source = { $origin }: { $path }
+flow-heroic-browse-config = Browse for Heroic config folder...
+flow-heroic-config-path = Config folder path
+flow-heroic-open-folder = Open folder
+flow-heroic-config-needed = Enter a Heroic config folder
+flow-heroic-picker-config = Heroic configuration folder
+flow-heroic-picker-executable = Game executable
+flow-heroic-picker-working-directory = Working directory
+flow-heroic-batch-runner-note = Windows games use the selected runner. Native games need no runner.
+flow-heroic-windows-runner = Windows runner
+flow-heroic-runner = Runner
+flow-heroic-download-ge = Download latest GE-Proton
+flow-heroic-adopt-batch = Use Heroic prefixes in place (otherwise copy)
+flow-heroic-adopt-single = Use Heroic prefix in place (otherwise copy)
+flow-heroic-desktop-batch = Create desktop entries
+flow-heroic-batch-needs-key = SteamGridDB needs a configured key. Manual artwork is available in single-game import.
+flow-heroic-name-exists = An environment with this name already exists.
+flow-heroic-open-its-settings = Open its settings
+flow-heroic-executable = Executable
+flow-heroic-browse-executable = Browse executable...
+flow-heroic-arguments = Arguments
+flow-heroic-arguments-unparsed = Heroic arguments need correction: { $raw }
+flow-heroic-one-argument = One argument
+flow-heroic-no-arguments = No arguments
+flow-heroic-working-directory = Working directory
+flow-heroic-browse-working-directory = Browse working directory...
+flow-heroic-has-runner = Heroic has runner { $name } at { $path }
+flow-heroic-copy-runner = Copy Heroic runner
+flow-heroic-choose-proton = Choose a compatible Proton runner
+flow-heroic-choose-wine = Choose a compatible Wine runner
+flow-heroic-copy-blocked = Heroic runner cannot be copied: { $reason }
+flow-heroic-next-review = Next: Review
+flow-heroic-import = Import
+flow-heroic-discard-title = Discard this Heroic import draft?
+flow-heroic-download-build = Download { $name } build
+flow-heroic-download-for-games =
+    { $count ->
+        [one] Download { $name } for { $count } game
+       *[other] Download { $name } for { $count } games
+    }
+
+## The review. Lines name a setting and its value, like "Executable: path".
+
+flow-heroic-review-runner = Runner: { $runner }
+flow-heroic-review-executable = Executable: { $path }
+flow-heroic-review-native-executable = Native executable: { $path }
+flow-heroic-review-arguments = Arguments: { $arguments }
+flow-heroic-review-cwd = Working directory: { $path }
+flow-heroic-review-desktop-yes = Desktop entry: yes
+flow-heroic-review-desktop-no = Desktop entry: no
+flow-heroic-review-prefix = Prefix: { $from } -> { $to }
+flow-heroic-review-in-place = Use in place
+flow-heroic-review-copy-prefix = Copy prefix
+flow-heroic-review-toggles = GameMode: { $gamemode }, MangoHud: { $mangohud }
+flow-heroic-review-wayland = Wine Wayland: { $state }
+flow-heroic-review-gamescope = Gamescope: { $state }
+flow-heroic-gamescope-on = On { $arguments }
+flow-heroic-review-environment = Environment: { $entry }
+flow-heroic-on = On
+flow-heroic-off = Off
+flow-heroic-global-default = Use global default
+flow-heroic-hook-before = Before hook: { $path }
+flow-heroic-hook-after = After hook: { $path }
+flow-heroic-runs-scripts = runs launch scripts
+flow-heroic-anti-cheat = Heroic-managed anti-cheat runtime is not imported
+flow-heroic-shares-prefix = Shares prefix with: { $titles }
+flow-heroic-batch-summary = { $ready } ready, { $already } already imported
+flow-heroic-batch-already = Already imported: { $name }
+flow-heroic-batch-ready = Ready: { $title } -> { $name } ({ $how })
+flow-heroic-how-native = native
+flow-heroic-how-in-place = use in place
+flow-heroic-how-copy = copy
+flow-heroic-batch-waiting = Waiting: { $title } - { $reason }
+flow-heroic-batch-skipped = Skipped { $title }: { $reason }
+flow-heroic-skip-arguments = Heroic's launch arguments couldn't be parsed
+flow-heroic-skip-proton = needs a Proton runner
+flow-heroic-skip-wine = needs a Wine runner
+flow-heroic-skip-taken = the name { $name } is taken
+
+## Launch settings.
+
+flow-heroic-launch-settings = Launch settings
+flow-heroic-environment-variables = Environment variables (KEY=VALUE)
+flow-heroic-clear-environment = Clear environment variables
+flow-heroic-hdr = HDR (requires Wine Wayland)
+flow-heroic-scope-game-width = Game width
+flow-heroic-scope-game-height = Game height
+flow-heroic-scope-output-width = Output width
+flow-heroic-scope-output-height = Output height
+flow-heroic-scope-fps = FPS limit
+flow-heroic-scope-fps-unfocused = Unfocused FPS limit
+flow-heroic-gamescope-invalid = Invalid gamescope { $field }
+flow-heroic-filter = Filter
+flow-heroic-scaler = Scaler
+flow-heroic-window = Window
+flow-heroic-default = Default
+flow-heroic-grab-cursor = Grab cursor
+flow-heroic-extra-arguments = Extra gamescope arguments
+
+## Errors and progress. $problem is why a name is refused.
+
+flow-heroic-runner-needed-windows = Choose or download a runner for Windows games
+flow-heroic-runner-needed = Choose or download a runner
+flow-heroic-game-needed = Choose a Heroic game
+flow-heroic-name-needed = Enter an environment name
+flow-heroic-name-invalid = Invalid environment name: { $problem }
+flow-heroic-name-taken = { $name } already exists
+flow-heroic-typed-argument = Add the typed argument before reviewing
+flow-heroic-typed-environment = Add the typed environment variable before reviewing
+flow-heroic-typed-gamescope = Add the typed gamescope argument before reviewing
+flow-heroic-arguments-unparsed-error = Heroic launcher arguments could not be parsed. Confirm corrected argument chips or choose No arguments.
+flow-heroic-finding = Finding Heroic configuration...
+flow-heroic-reading = Reading Heroic games...
+flow-heroic-inspecting = Inspecting { $title }...
+flow-heroic-checking-runners = Checking installed runners...
+flow-heroic-checking-choices = Checking import choices...
+flow-heroic-importing = Importing...
+flow-heroic-finalizing = Finalizing desktop entries...
+flow-heroic-finished = Import finished
+flow-heroic-art-issue = Imported with an artwork issue
+flow-heroic-adding-art = Imported { $title }. Adding artwork...
+flow-heroic-installed = Installed { $name }. It stays installed if this import is canceled.
+flow-heroic-settings-changed-plan = Heroic settings changed. Review the refreshed plan before importing.
+flow-heroic-settings-changed-games = Heroic settings changed. Review the remaining games again.
+flow-heroic-batch-canceled = Batch import canceled. Completed imports remain.
+flow-heroic-batch-finished = Batch import finished
+flow-heroic-art-registered = { $error } The environment is registered. Retry or skip artwork.
+flow-heroic-art-failed = Artwork failed: { $error }. The environment is registered. Retry or skip artwork.
+flow-heroic-desktop-entry = Desktop entry: { $error }
+flow-heroic-poster-failed = Heroic poster: { $error }
+flow-heroic-from-heroic = From Heroic
+flow-heroic-backfill = Heroic ID backfill: { $error }
+flow-heroic-import-canceled = Import canceled
+flow-heroic-imported = Imported { $name }
+flow-heroic-imported-notes = Imported { $name } (with notes)
+flow-heroic-importing-phase = Importing { $title }: { $phase }
+flow-heroic-importing-phase-of = ({ $position } of { $count }) Importing { $title }: { $phase }
+flow-heroic-phase-art = adding artwork
+flow-heroic-phase-entries = finalizing desktop entries
+flow-heroic-phase-copying = copying prefix ({ $counts })
+flow-heroic-phase-checking =
+    { $count ->
+        [one] checking prefix ({ $shown } file)
+       *[other] checking prefix ({ $shown } files)
+    }
+flow-heroic-phase-finishing = finishing
+flow-heroic-files-of =
+    { $total ->
+        [one] { $copied } of { $shown } file
+       *[other] { $copied } of { $shown } files
+    }
+flow-heroic-playtime-unreadable = Heroic playtime could not be read: { $reason }
+flow-heroic-playtime-not-recorded = Heroic playtime could not be recorded: { $reason }
+flow-heroic-copying-runner = Copying Heroic runner { $name }...
+flow-heroic-downloading = Downloading { $provider }...
+flow-heroic-runner-copying = Copying { $name } ({ $counts })
+flow-heroic-runner-checking =
+    { $count ->
+        [one] Checking { $name } ({ $shown } file)
+       *[other] Checking { $name } ({ $shown } files)
+    }
+flow-heroic-runner-finishing = Finishing copy of { $name }
