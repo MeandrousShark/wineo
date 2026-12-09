@@ -143,7 +143,7 @@ gog-pick-program = Pick the program
 gog-use-program = Use this program
 gog-choose-program-first = Pick a program first.
 gog-adding-program = Addin' the program...
-gog-add-program-hint = Add a program in { $name }'s settings to play it.
+gog-add-program-hint = Add a program in { $name }'s settings afore ye play it.
 gog-not-windows = { $name } ain't a Windows environment.
 gog-targets-changed = Targets changed on disk. Head to Settings and review them.
 gog-product-label = GOG product { $id }
@@ -162,7 +162,7 @@ gog-install-overwrote = Wrote over these files that differed from the game's:
 
 ## GOG: updating, repairing, and moving between tracks and branches.
 
-gog-logged-out = Log in to GOG first, in Settings.
+gog-logged-out = Log in to GOG first, over in Settings.
 gog-update-working = { $action }...
 gog-update-action-update = Bring { $name } up to date
 gog-update-action-update-finish = Finish the interrupted update o' { $name }
