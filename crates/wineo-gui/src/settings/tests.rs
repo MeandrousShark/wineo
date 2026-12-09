@@ -3614,11 +3614,19 @@ fn adding_a_target_checks_the_path_and_the_name() {
         ("bin/sh", "The path must be absolute or start with ~/."),
         ("/nowhere/x.exe", "`/nowhere/x.exe` does not exist."),
         (r"C:\x.exe", r"`C:\x.exe` does not exist."),
+        ("\" \"", "Enter the path to the program."),
     ] {
         let _ = page.update(&paths, Event::NewTargetPath(typed.into()));
         add(&mut page, &paths);
         assert_eq!(editor(&page).add_error.as_deref(), Some(error), "{typed}");
     }
+    wineo_l10n::with_language("en-x-pirate", || {
+        add(&mut page, &paths);
+        assert_eq!(
+            editor(&page).add_error.as_deref(),
+            Some("Give the path to the program.")
+        );
+    });
     assert!(!page.is_dirty());
     // A check that lands after the form changed is dropped, and so is
     // one that isn't the latest.

@@ -957,11 +957,11 @@ fn the_remove_dialog_reads_in_pirate_english() {
         crate::layout_probe::texts(app.remove_view(), iced::Size::new(600.0, 600.0))
     });
     for expected in [
-        "Make game walk the plank?",
+        "Cast off game?",
         "Its config, art, an' playtime go to the trash.\nYe can bring 'em back from Trash.",
         "Toss the prefix an' snapshots in the trash too",
         "Belay that",
-        "Walk the plank",
+        "Cast off",
     ] {
         assert!(
             shown.iter().any(|text| text == expected),

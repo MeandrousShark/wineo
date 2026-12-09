@@ -27,6 +27,7 @@ install-unknown = unknown
 
 platform-native = Native
 platform-windows = Windows
+platform-emulated = Emulated
 
 ## A program's path, when none was typed.
 

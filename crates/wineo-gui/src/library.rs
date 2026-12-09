@@ -307,9 +307,13 @@ impl Card {
     }
     pub(super) fn last_played_label(&self) -> String {
         match self.last_played_at {
-            Some(when) => memo(Memo::LastPlayed(when.as_second(), today()), || {
-                wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &TimeZone::system())
-            }),
+            Some(when) => {
+                let zone = TimeZone::system();
+                let day = when.to_zoned(zone.clone()).date();
+                memo(Memo::LastPlayed(day, today()), || {
+                    wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &zone)
+                })
+            }
             None if self.last_played_unknown => {
                 memo(Memo::LastPlayedUnknown, || tr!("card-last-played-unknown"))
             }
@@ -325,8 +329,9 @@ enum Memo {
     State(Shown),
     Playtime(i64),
     PlaytimeUnknown,
-    /// When it last played, and the day it is, which "today" depends on.
-    LastPlayed(i64, jiff::civil::Date),
+    /// The day it last played and the day it is, which "today" and
+    /// "yesterday" depend on.
+    LastPlayed(jiff::civil::Date, jiff::civil::Date),
     LastPlayedUnknown,
     LastPlayedNever,
 }

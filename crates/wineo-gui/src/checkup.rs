@@ -1247,7 +1247,7 @@ pub(crate) fn fix_label(fix: &Fix) -> String {
         } => tr!(
             "checkup-fix-art-record-target",
             environment = environment.as_str(),
-            kind = crate::art_page::kind_noun(*kind),
+            kind = crate::art_page::kind_key(*kind),
             target = target.as_str()
         ),
         Fix::DropArtRecord {
@@ -1257,7 +1257,7 @@ pub(crate) fn fix_label(fix: &Fix) -> String {
         } => tr!(
             "checkup-fix-art-record",
             environment = environment.as_str(),
-            kind = crate::art_page::kind_noun(*kind)
+            kind = crate::art_page::kind_key(*kind)
         ),
         Fix::DropArtTarget {
             environment,
