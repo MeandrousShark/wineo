@@ -513,7 +513,7 @@ checkup-downloading = Downloadin' { $tag } ({ $verification })
 ## What each fix does, in a few words. These match core's own labels; $kind is icon, grid, hero, or logo; $component, $target, and $folder name what they act on.
 
 checkup-fix-install-winetricks = Install { $environment }'s missin' winetricks verbs
-checkup-fix-download = Fetch { $component } { $version }
+checkup-fix-download = Haul down { $component } { $version }
 checkup-fix-download-latest = Haul down the newest { $component }
 checkup-fix-lost-run = Tidy up { $environment }'s lost run
 checkup-fix-installer = Tidy up after { $environment }'s unfinished installer
