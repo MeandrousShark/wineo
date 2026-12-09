@@ -15,7 +15,9 @@ use tokio::sync::Semaphore;
 use wineo_core::art::{self, Format, Kind};
 use wineo_core::cancel::Token;
 
+use super::artwork as flow_artwork;
 use crate::artwork;
+use crate::language::tr;
 use crate::progress::{self, Delayed};
 use crate::theme::Palette;
 
@@ -29,7 +31,7 @@ pub(super) fn decode(path: &Path, cache: &Path) -> Result<(Handle, Format), Stri
     let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let length = file.metadata().map_err(|e| e.to_string())?.len();
     if length > art::MAX_BYTES {
-        return Err("Artwork exceeds 32 MiB".to_owned());
+        return Err(flow_artwork::too_big());
     }
     let mut head = Vec::new();
     (&mut file)
@@ -44,7 +46,7 @@ pub(super) fn decode(path: &Path, cache: &Path) -> Result<(Handle, Format), Stri
     }
     let format = format
         .filter(|format| Kind::Grid.accepts(*format))
-        .ok_or_else(|| format!("Unsupported image format for {}", Kind::Grid))?;
+        .ok_or_else(|| flow_artwork::unsupported(Kind::Grid))?;
     drop(head);
     let handle = artwork::decode_as(path, artwork::TILE, Some(cache), format == Format::Svg)
         .map_err(|e| e.to_string())?;
@@ -83,7 +85,7 @@ pub(super) fn progress_bar<'a, Event: Send + 'static, Message: 'a>(
     Some(progress::bar(
         done,
         total,
-        format!("Preparing art... {done} of {total}"),
+        tr!("flow-posters-preparing", done = done, total = total),
         palette,
     ))
 }

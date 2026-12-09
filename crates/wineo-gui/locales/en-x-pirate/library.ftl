@@ -121,7 +121,7 @@ action-unhide = Bring up
 bar-selected = { $count } marked
 bar-tags = Tags
 bar-progress = Progress
-bar-favorite = Treasure it
+bar-favorite = Treasure
 bar-unfavorite = Treasure it no more
 bar-hide = Stow below
 bar-show = Bring up
@@ -276,7 +276,7 @@ failed-titles-more = { $first }, { $second }, { $third }, an' { $count } more
 
 steam-new-game = 1 new Steam game sighted: { $title }
 steam-new-games = { $count } new Steam games sighted
-steam-import = Bring 'em aboard
+steam-import = Haul in
 steam-dismiss = Pay 'em no heed
 steam-import-failed = Couldn't bring new Steam games aboard: { $error }
 steam-dismiss-failed = Couldn't wave off the Steam games: { $error }

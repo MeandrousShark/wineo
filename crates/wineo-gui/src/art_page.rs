@@ -21,7 +21,9 @@ use wineo_core::steamgriddb::{self, Api, Game};
 use wineo_core::{art_fetch, desktop};
 
 use crate::ends::{MIN_LEFT, ends};
-use crate::flow::artwork::{self as flow_artwork, Match, NOT_REMOVED, NOT_STORED, changed_message};
+use crate::flow::artwork::{
+    self as flow_artwork, Match, NOT_REMOVED, NOT_STORED, Outcome, changed_message,
+};
 use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
@@ -1671,7 +1673,7 @@ fn entries_after_icon(
 /// The page's message for an environment that changed under a write, and the
 /// error's own for anything else. `id` is whether the write held an id, and
 /// `outcome` what wasn't done to the art.
-fn changed_or(error: &anyhow::Error, id: bool, outcome: &str) -> String {
+fn changed_or(error: &anyhow::Error, id: bool, outcome: Outcome) -> String {
     match error
         .chain()
         .find_map(|cause| cause.downcast_ref::<wineo_core::Error>())
@@ -1689,7 +1691,7 @@ fn upgraded(
     paths: &Paths,
     name: &str,
     identity: EnvironmentIdentity,
-    outcome: &str,
+    outcome: Outcome,
 ) -> Result<EnvironmentIdentity, WriteOutcome> {
     identity.upgrade(paths, name).map_err(|error| {
         WriteOutcome::failed(changed_or(

@@ -51,8 +51,10 @@ pub(crate) struct Branch {
 impl fmt::Display for Branch {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (&self.name, self.private) {
-            (None, _) => formatter.write_str("Default"),
-            (Some(name), true) => write!(formatter, "{name} (private)"),
+            (None, _) => formatter.write_str(&tr!("version-branch-default")),
+            (Some(name), true) => {
+                formatter.write_str(&tr!("version-branch-private", name = name.as_str()))
+            }
             (Some(name), false) => formatter.write_str(name),
         }
     }
@@ -244,7 +246,7 @@ pub(crate) fn load_with(
     let Some(mut session) =
         Session::open(paths, keyring, client).map_err(|error| error.to_string())?
     else {
-        return Err(crate::flow::LOGGED_OUT.to_owned());
+        return Err(crate::flow::logged_out());
     };
     match listing::list(paths, &mut session, name, entered, false, false) {
         Ok(listing) => Ok(Loaded::Galaxy(Box::new(listing))),
@@ -270,6 +272,20 @@ pub(crate) fn load_with(
     }
 }
 
+/// The marks that apply to a build, in the order core lists them.
+fn marks(build: &Listed) -> Vec<String> {
+    [
+        (build.installed, tr!("version-mark-installed")),
+        (build.latest, tr!("version-mark-latest")),
+        (build.pinned, tr!("version-mark-pinned")),
+        (build.followed, tr!("version-mark-followed")),
+        (build.private, tr!("version-mark-private")),
+    ]
+    .into_iter()
+    .filter_map(|(on, mark)| on.then_some(mark))
+    .collect()
+}
+
 /// Whether `card` gets a Version row: a GOG game that runs on Wine, since
 /// Galaxy has no Linux builds.
 pub(crate) fn has_version(card: &Card) -> bool {
@@ -281,8 +297,8 @@ pub(crate) fn has_version(card: &Card) -> bool {
 /// A build as the Version row shows it, with its pin or branch.
 pub(crate) fn described(version: String, branch: Option<&str>, pinned: bool) -> String {
     match (pinned, branch) {
-        (true, _) => format!("{version} (pinned)"),
-        (false, Some(branch)) => format!("{version} (branch {branch})"),
+        (true, _) => tr!("version-pinned", version = version),
+        (false, Some(branch)) => tr!("version-on-branch", version = version, branch = branch),
         (false, None) => version,
     }
 }
@@ -676,8 +692,8 @@ impl App {
         };
         let mut body = column![
             row![
-                secondary_button("Back", palette).on_press(send(Event::Back)),
-                text("Version").size(14).color(palette.muted),
+                secondary_button(tr!("flows-back"), palette).on_press(send(Event::Back)),
+                text(tr!("store-row-version")).size(14).color(palette.muted),
             ]
             .spacing(8)
             .align_y(Center)
@@ -688,9 +704,7 @@ impl App {
             body = body.push(
                 row![
                     crate::spinner::spinner(palette, 16.0),
-                    text("Checking builds with GOG...")
-                        .size(14)
-                        .color(palette.muted)
+                    text(tr!("version-checking")).size(14).color(palette.muted)
                 ]
                 .spacing(8)
                 .align_y(Center),
@@ -713,11 +727,10 @@ impl App {
                     .iter()
                     .find(|card| card.name == picker.name)
                     .map_or(picker.name.as_str(), |card| card.display_title.as_str());
-                body =
-                    body.push(text(format!("{title} updates from offline installers.")).size(14));
+                body = body.push(text(tr!("version-installers-only", title = title)).size(14));
                 if *galaxy {
                     body = body.push(
-                        secondary_button("Move to Galaxy", palette)
+                        secondary_button(tr!("version-move-galaxy"), palette)
                             .on_press_maybe(enabled.then_some(send(Event::MoveToGalaxy))),
                     );
                 }
@@ -754,7 +767,7 @@ impl App {
         } else {
             body = body.push(
                 row![
-                    text("Branch:").size(14),
+                    text(tr!("version-branch-label")).size(14),
                     pick_list(branches, shown, |branch| send(Event::Branch(branch)))
                         .wineo_style(palette)
                         .width(Fill),
@@ -766,14 +779,14 @@ impl App {
                 BUILD_LIST,
                 picker.rows().into_iter().map(|build| {
                     let chosen = picker.picked.as_deref() == Some(build.build.as_str());
-                    let mut details: Vec<&str> = Vec::new();
+                    let mut details: Vec<String> = Vec::new();
                     if let Some(date) = build.published_date() {
-                        details.push(date);
+                        details.push(date.to_owned());
                     }
                     if chosen {
-                        details.push("selected");
+                        details.push(tr!("version-selected"));
                     }
-                    details.extend(build.marks());
+                    details.extend(marks(build));
                     let version =
                         core_galaxy::present::version(build.version.as_deref(), &build.build);
                     let mut line = column![list_row_text(version).color(if chosen {
@@ -803,7 +816,7 @@ impl App {
         }
         if listing.private_branches {
             body = body.push(
-                text("GOG also has private branches.")
+                text(tr!("version-private-branches"))
                     .size(13)
                     .color(palette.muted),
             );
@@ -812,7 +825,7 @@ impl App {
                     && !picker.private_branch.trim().is_empty()
                     && !picker.private_password.expose().is_empty();
                 body = body.push(
-                    text_input("Branch name", &picker.private_branch)
+                    text_input(&tr!("version-branch-name"), &picker.private_branch)
                         .on_input_maybe(
                             (!picker.busy).then_some(|value| send(Event::PrivateBranch(value))),
                         )
@@ -823,7 +836,7 @@ impl App {
                 );
                 body =
                     body.push(
-                        text_input("Password", picker.private_password.expose())
+                        text_input(&tr!("store-password"), picker.private_password.expose())
                             .secure(true)
                             .on_input_maybe((!picker.busy).then_some(|value| {
                                 send(Event::PrivatePassword(Secret::new(value)))
@@ -834,7 +847,7 @@ impl App {
                             .style(move |_, status| crate::chips::input_style(palette, status)),
                     );
                 body = body.push(
-                    secondary_button("List builds", palette)
+                    secondary_button(tr!("version-list-builds"), palette)
                         .on_press_maybe(ready.then_some(send(Event::ListBuilds))),
                 );
                 if let Some(error) = &picker.private_error {
@@ -842,18 +855,18 @@ impl App {
                 }
             } else {
                 body = body.push(
-                    secondary_button("Enter a private branch", palette)
+                    secondary_button(tr!("version-enter-private"), palette)
                         .on_press(send(Event::EnterPrivate)),
                 );
             }
         }
         body.push(crate::ui::separator(palette)).push(
             row![
-                secondary_button("Repair", palette)
+                secondary_button(tr!("version-repair"), palette)
                     .on_press_maybe(enabled.then_some(send(Event::Repair))),
-                secondary_button("Move to offline installers", palette)
+                secondary_button(tr!("version-move-installers"), palette)
                     .on_press_maybe(enabled.then_some(send(Event::MoveToInstallers))),
-                accent_base("Review", palette.primary).on_press_maybe(
+                accent_base(tr!("version-review"), palette.primary).on_press_maybe(
                     (enabled && picker.choice().is_some()).then_some(send(Event::Review)),
                 ),
             ]

@@ -112,8 +112,49 @@ fn the_review_shows_what_the_terminal_prints() {
 }
 
 #[test]
+fn the_review_and_its_progress_read_in_pirate_english() {
+    let epic = world();
+    let game = Game {
+        app: "Dlc Game".to_owned(),
+        title: "Dlc Game".to_owned(),
+        unfinished: false,
+    };
+    let review = review(&epic, &game, &choices());
+    let page = page_with(&epic, game, review);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let shown = texts(&page);
+        for line in [
+            "Look over the Epic install",
+            "dlc-game (a fresh Windows environment)",
+            "Bring aboard",
+        ] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+        }
+        // One minute and several read differently.
+        assert!(stalled_line(1).starts_with("No download progress for 1 minute. "));
+        assert!(stalled_line(5).starts_with("No download progress for 5 minutes. "));
+        assert!(stalled_line(5).contains("Belay that stops it"));
+        let started = |index, total| {
+            Lines::default().line(&InstallEvent::Started {
+                index,
+                total,
+                title: "Dlc Game".to_owned(),
+            })
+        };
+        assert!(matches!(
+            started(1, 1),
+            Some(Said::Line(line)) if line == "Haulin' down: Dlc Game"
+        ));
+        assert!(matches!(
+            started(2, 3),
+            Some(Said::Line(line)) if line == "Haulin' down 2 of 3: Dlc Game"
+        ));
+    });
+}
+
+#[test]
 fn a_build_download_says_which_build() {
-    let said = Lines::new("Downloading").line(&InstallEvent::Create(CreateEvent::Fetching {
+    let said = Lines::new(Verb::Downloading).line(&InstallEvent::Create(CreateEvent::Fetching {
         build: "dxvk-2.7.1".to_owned(),
     }));
     assert!(
@@ -566,4 +607,21 @@ fn a_game_already_on_disk_running_elsewhere_or_not_owned_is_unrecoverable() {
         folder: PathBuf::from("/games/Offline Game"),
     };
     assert!(!unrecoverable(&anyhow::Error::from(fixable)));
+}
+
+#[test]
+fn planning_again_reads_in_pirate_english() {
+    let epic = world();
+    let game = Game {
+        app: "Dlc Game".to_owned(),
+        title: "Dlc Game".to_owned(),
+        unfinished: false,
+    };
+    let review = review(&epic, &game, &choices());
+    let mut page = page_with(&epic, game, review);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let _ = page.update(Event::FolderDone);
+    });
+    assert_eq!(page.status, "Checkin' Dlc Game with Epic...");
+    assert!(epic.sweep().is_empty());
 }

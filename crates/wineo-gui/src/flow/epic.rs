@@ -28,6 +28,7 @@ use super::frame;
 use super::import_grid::{ImportGrid, Tile};
 use super::posters;
 use crate::epic_legendary::{self as legendary, Found, Jobs};
+use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::secondary_button;
@@ -35,7 +36,9 @@ use crate::ui::secondary_button;
 const GRID_ID: &str = "epic-import-grid";
 
 /// What logged out says about the games you own.
-pub(crate) const LOGGED_OUT: &str = "Log in to Epic in Settings to install the games you own.";
+pub(crate) fn logged_out() -> String {
+    tr!("epic-logged-out")
+}
 
 /// What wineo has of a game, like `import epic --list` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,7 +50,17 @@ pub(crate) enum State {
     Downloaded,
     Installed(String),
     /// Why wineo can't install it.
-    Unavailable(&'static str),
+    Unavailable(Why),
+}
+
+/// Why wineo can't install a game, which the tile says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Why {
+    /// Another launcher manages it.
+    Managed,
+    NoWindowsBuild,
+    /// It needs an account at another launcher.
+    NeedsAccount,
 }
 
 #[derive(Debug, Clone)]
@@ -62,17 +75,16 @@ impl Game {
     /// The tile's reason, which keeps it from being picked, and its note.
     pub(crate) fn tile_text(&self) -> (Option<String>, Option<String>) {
         match &self.state {
-            State::NotInstalled => (None, Some("Not installed".to_owned())),
-            State::Unfinished => (None, Some("Install didn't finish".to_owned())),
+            State::NotInstalled => (None, Some(tr!("epic-tile-not-installed"))),
+            State::Unfinished => (None, Some(tr!("epic-tile-unfinished"))),
             // As GOG's: an installed game can't be picked again here.
-            State::Installed(_) => (Some("Installed".to_owned()), None),
-            State::Downloaded => (
-                Some("Downloaded, but no environment owns it.".to_owned()),
-                None,
-            ),
+            State::Installed(_) => (Some(tr!("epic-tile-installed")), None),
+            State::Downloaded => (Some(tr!("epic-tile-downloaded")), None),
             // The reason's color says it can't be installed, and the tile
             // has room for two short lines.
-            State::Unavailable(why) => (Some(capitalized(why)), None),
+            State::Unavailable(Why::Managed) => (Some(tr!("epic-why-managed")), None),
+            State::Unavailable(Why::NoWindowsBuild) => (Some(tr!("epic-why-no-windows")), None),
+            State::Unavailable(Why::NeedsAccount) => (Some(tr!("epic-why-account")), None),
         }
     }
 }
@@ -323,7 +335,7 @@ impl Page {
         self.listing = None;
         self.posters.clear();
         self.stop_posters();
-        self.status = "Reading your Epic games...".to_owned();
+        self.status = tr!("epic-reading");
         let generation = self.next_generation();
         let token = self.list_job.start(generation);
         let paths = self.paths.clone();
@@ -461,7 +473,7 @@ impl Page {
             .install
             .as_ref()
             .is_some_and(|install| install.finished());
-        let back = secondary_button("Back", palette)
+        let back = secondary_button(tr!("flows-back"), palette)
             .on_press_maybe((!self.working() && !finished).then_some(Event::Back));
         let mut page = column![]
             .spacing(12)
@@ -483,7 +495,7 @@ impl Page {
             }
             return frame::page_frame(page);
         }
-        let mut body = column![crate::ui::page_title("Choose an Epic game", palette)]
+        let mut body = column![crate::ui::page_title(tr!("epic-title-games"), palette)]
             .spacing(14)
             .width(Fill);
         if !self.status.is_empty() {
@@ -524,7 +536,7 @@ impl Page {
         }
         if listing.games.is_empty() {
             if listing.notes.is_empty() {
-                body = body.push(text("You don't own any Epic games.").color(palette.muted));
+                body = body.push(text(tr!("epic-empty")).color(palette.muted));
             }
             return frame::scroll_body(body, None, palette);
         }
@@ -617,13 +629,13 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
         Found::Usable(legendary) => match owned::load(&legendary, false, token) {
             Ok(owned) => Some(owned),
             Err(Error::LoggedOut) => {
-                listing.notes.push(LOGGED_OUT.to_owned());
+                listing.notes.push(logged_out());
                 None
             }
             Err(error) => {
                 listing
                     .notes
-                    .push(format!("Couldn't list the games you own: {error}"));
+                    .push(tr!("store-list-owned-failed", error = error.to_string()));
                 None
             }
         },
@@ -636,15 +648,13 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
             match owned::cached(paths) {
                 Some(owned) => {
                     listing.notes.push(match &why {
-                        None => "Legendary isn't installed, so this is the saved list.".to_owned(),
-                        Some(why) => format!("{why} This is the saved list."),
+                        None => tr!("epic-saved-list-no-legendary"),
+                        Some(why) => tr!("epic-saved-list", why = why.as_str()),
                     });
                     Some(owned)
                 }
                 None => {
-                    listing
-                        .notes
-                        .push(why.unwrap_or_else(|| LOGGED_OUT.to_owned()));
+                    listing.notes.push(why.unwrap_or_else(logged_out));
                     None
                 }
             }
@@ -690,22 +700,15 @@ fn state(game: &owned::Game, local: Option<&Local>) -> State {
     }
 }
 
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars
-        .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
-}
-
-/// The reason a game can't be installed, as `import epic --list` words it.
-fn unavailable(game: &owned::Game) -> Option<&'static str> {
+/// The reason a game can't be installed, in the order `import epic --list`
+/// checks them.
+fn unavailable(game: &owned::Game) -> Option<Why> {
     if game.third_party.is_some() {
-        Some("another launcher manages it")
+        Some(Why::Managed)
     } else if game.version.is_none() {
-        Some("no Windows build")
+        Some(Why::NoWindowsBuild)
     } else if game.partner_link.is_some() {
-        Some("needs an account at another launcher")
+        Some(Why::NeedsAccount)
     } else {
         None
     }

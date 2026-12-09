@@ -127,7 +127,7 @@ fn up_to_date_and_logged_out_say_so() {
     let server = product_server(vec![native_product(RIMWORLD, "RimWorld", "1.1")]);
     let error =
         plan_with(&paths, &keyring, server.client(), "rimworld", &Token::new()).unwrap_err();
-    assert_eq!(error, LOGGED_OUT);
+    assert_eq!(error, logged_out());
     save_login(&paths, &keyring);
     assert!(matches!(
         plan_with(&paths, &keyring, server.client(), "rimworld", &Token::new()),
@@ -169,6 +169,37 @@ fn updated() -> Updated {
 }
 
 #[test]
+fn an_update_reads_in_pirate_english_from_review_to_report() {
+    let (_root, paths, pending) = planned();
+    let mut page = page_with(pending.clone(), paths);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let shown =
+            crate::layout_probe::texts(page.view(Palette::DARK), iced::Size::new(800.0, 1000.0));
+        for line in ["Bring rimworld up to date", "Refit"] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+        }
+        let _ = page.update(Event::Update);
+        assert_eq!(page.status, "Bring rimworld up to date...");
+        let generation = page.generation;
+        let _ = page.update(Event::Finished(generation, Ok(Box::new(updated()))));
+        let shown =
+            crate::layout_probe::texts(page.view(Palette::DARK), iced::Size::new(800.0, 1000.0));
+        for line in [
+            "Brought rimworld up to date.",
+            "rimworld now claims /games/rimworld.",
+            "Shifted yer files aside where the new version has files:",
+            "Wrote over these files that differed from the new version:",
+        ] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+        }
+        assert_eq!(
+            Failure::Canceled { journal: true }.message("rimworld"),
+            "The update were interrupted. Use Finish refittin' on rimworld to finish the job."
+        );
+    });
+}
+
+#[test]
 fn an_update_shows_what_changed_and_your_files() {
     let (_root, paths, pending) = planned();
     let mut page = page_with(pending.clone(), paths);
@@ -202,15 +233,16 @@ fn an_update_shows_what_changed_and_your_files() {
         lists,
         [
             (
-                "Moved your files aside where the new version has files:",
+                "Moved your files aside where the new version has files:".to_owned(),
                 vec!["Data/Core/About.xml -> Data/Core/About.xml.wineo-saved".to_owned()]
             ),
             (
-                "Kept these old files you changed, which the new version no longer ships:",
+                "Kept these old files you changed, which the new version no longer ships:"
+                    .to_owned(),
                 vec!["Mods/old.dll".to_owned()]
             ),
             (
-                "Overwrote these files that differed from the new version:",
+                "Overwrote these files that differed from the new version:".to_owned(),
                 vec!["RimWorldLinux".to_owned()]
             ),
         ]
@@ -316,7 +348,7 @@ fn planning_is_work_for_back_cancel_and_close() {
     assert!(page.token.as_ref().unwrap().is_canceled());
     assert_eq!(page.status, "Canceling...");
     let generation = page.generation;
-    let _ = page.update(Event::Planned(generation, Err(CANCELED.to_owned())));
+    let _ = page.update(Event::Planned(generation, Err(canceled())));
     assert!(!page.busy());
     assert_eq!(page.error.as_deref(), Some("Update canceled."));
     let _ = page.update(Event::Back);
@@ -444,8 +476,8 @@ fn a_failed_plan_shows_its_error() {
     let (_root, paths) = setup();
     let (mut page, _) = Page::new(paths, "rimworld".to_owned());
     let generation = page.generation;
-    let _ = page.update(Event::Planned(generation, Err(LOGGED_OUT.to_owned())));
-    assert_eq!(page.error.as_deref(), Some(LOGGED_OUT));
+    let _ = page.update(Event::Planned(generation, Err(logged_out())));
+    assert_eq!(page.error.as_deref(), Some(logged_out().as_str()));
     assert_eq!(page.step, Step::Planning);
     let _ = page.update(Event::Back);
     assert!(matches!(page.take_action(), Some(Action::Library { .. })));

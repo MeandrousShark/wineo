@@ -79,12 +79,11 @@ impl PanelError {
                 ..
             }) => Self {
                 text: holder.map_or_else(
-                    || format!("Environment is busy: {holder_label}"),
+                    || tr!("panel-busy-holder", holder = *holder_label),
                     |holder| match holder {
-                        CoreOperation::Hook(_) => {
-                            format!("Environment is busy {}", holder.describe())
-                        }
-                        _ => format!("Environment is busy with {}", holder.as_str()),
+                        CoreOperation::Hook(Phase::Before) => tr!("panel-busy-before-hook"),
+                        CoreOperation::Hook(Phase::After) => tr!("panel-busy-after-hook"),
+                        _ => tr!("panel-busy-with", operation = holder.as_str()),
                     },
                 ),
                 cleanup: false,
@@ -1616,6 +1615,18 @@ mod tests {
         let mapped = PanelError::from_error(&busy);
         assert_eq!(mapped.text, "Environment is busy with create");
         assert!(!mapped.cleanup);
+        let pirate = wineo_l10n::with_language("en-x-pirate", || PanelError::from_error(&busy));
+        assert_eq!(pirate.text, "The environment be busy with create");
+        let hook = anyhow::Error::new(Error::Busy {
+            subject: "game".into(),
+            holder: Some(Operation::Hook(Phase::After)),
+            holder_label: "running its after hook",
+        });
+        let pirate = wineo_l10n::with_language("en-x-pirate", || PanelError::from_error(&hook));
+        assert_eq!(
+            pirate.text,
+            "The environment be busy runnin' its after hook"
+        );
     }
 
     #[test]

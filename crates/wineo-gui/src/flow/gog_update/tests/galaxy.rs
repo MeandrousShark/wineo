@@ -225,7 +225,7 @@ fn logged_out_a_galaxy_update_asks_for_the_login() {
         &Token::new(),
     )
     .unwrap_err();
-    assert_eq!(error, LOGGED_OUT);
+    assert_eq!(error, logged_out());
 }
 
 #[test]
@@ -640,7 +640,7 @@ fn a_change_that_moves_no_files_reviews_and_switches() {
         panic!("expected a change of pin");
     };
     let ready = Ready::Follow(follow.clone());
-    assert_eq!(ready.action(), "Pin");
+    assert_eq!(ready.action("foo"), "Pin foo");
     assert_eq!(ready.button(), "Switch");
     let rows = ready_rows(&world.paths, &ready);
     assert!(
@@ -694,7 +694,7 @@ fn a_repair_from_the_picker_reviews_as_a_repair() {
     };
     assert_eq!(plan.kind(), JournalKind::Repair);
     let ready = Ready::Galaxy(plan);
-    assert_eq!(ready.action(), "Repair");
+    assert_eq!(ready.action("foo"), "Repair foo");
     assert_eq!(ready.button(), "Repair");
 }
 
@@ -713,7 +713,7 @@ fn a_move_to_offline_installers_reviews_the_track_change() {
         panic!("expected a move to offline installers");
     };
     let ready = Ready::Installer(pending);
-    assert_eq!(ready.action(), "Reinstall");
+    assert_eq!(ready.action("foo"), "Reinstall foo");
     let rows = ready_rows(&world.paths, &ready);
     assert_eq!(rows[0].0, "Folder");
     assert_eq!(

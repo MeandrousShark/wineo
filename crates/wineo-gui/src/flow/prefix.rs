@@ -17,6 +17,7 @@ use super::artwork::{
 };
 use super::frame;
 use crate::chips::input_style;
+use crate::language::tr;
 use crate::runner_label;
 use crate::task;
 use crate::theme::Palette;
@@ -233,7 +234,7 @@ impl Page {
                 self.generation = self.generation.wrapping_add(1);
                 let generation = self.generation;
                 Task::perform(
-                    crate::picker::pick("Choose a prefix folder".to_owned(), true),
+                    crate::picker::pick(tr!("flow-prefix-picker-source"), true),
                     move |result| Event::SourcePicked(generation, result),
                 )
             }
@@ -289,7 +290,7 @@ impl Page {
                 self.generation = self.generation.wrapping_add(1);
                 let generation = self.generation;
                 Task::perform(
-                    crate::picker::pick("Choose a copy destination".to_owned(), true),
+                    crate::picker::pick(tr!("flow-prefix-picker-destination"), true),
                     move |result| Event::DestinationPicked(generation, result),
                 )
             }
@@ -339,9 +340,7 @@ impl Page {
                         if review.arch_missing && self.arch.is_none() {
                             self.review = Some(review);
                             self.step = Step::Review;
-                            self.error = Some(
-                                "The prefix has no architecture marker. Choose win64 or win32 and review again.".to_owned(),
-                            );
+                            self.error = Some(tr!("flow-prefix-no-arch"));
                         } else {
                             self.review = Some(review);
                             self.step = Step::Review;
@@ -399,6 +398,8 @@ impl Page {
                         }
                     }
                     Err(error) => {
+                        // Core's own English, which it writes the same in
+                        // every language, so the match never misses.
                         if !self.adopt
                             && error.contains("retry this import with --adopt")
                             && let Some(review) = &self.review
@@ -439,7 +440,7 @@ impl Page {
                 self.error = result.err().map(|error| error.to_string());
                 // Only art that was still to be fetched is skipped.
                 if self.fetch_art && !self.fetch_done {
-                    self.notes.push("Artwork skipped".to_owned());
+                    self.notes.push(tr!("flows-art-skipped"));
                 }
                 Task::none()
             }
@@ -477,7 +478,7 @@ impl Page {
                         }
                     }
                     (Err(_), _) if skipped => {
-                        self.notes.push("Artwork skipped".to_owned());
+                        self.notes.push(tr!("flows-art-skipped"));
                         self.error = None;
                         self.step = Step::Finished;
                     }
@@ -568,15 +569,15 @@ impl Page {
                 if self.fetching {
                     let skipping = self.fetch_token.as_ref().is_some_and(Token::is_canceled);
                     Some(
-                        secondary_button("Skip", palette)
+                        secondary_button(tr!("flows-skip"), palette)
                             .on_press_maybe((!skipping).then_some(Event::SkipFetch)),
                     )
                 } else {
                     self.token.as_ref().map(|token| {
                         let (label, event) = if token.is_canceled() {
-                            ("Force stop", Event::ForceStop)
+                            (tr!("flows-force-stop"), Event::ForceStop)
                         } else {
-                            ("Cancel", Event::Cancel)
+                            (tr!("flows-cancel"), Event::Cancel)
                         };
                         secondary_button(label, palette).on_press(event)
                     })
@@ -588,22 +589,25 @@ impl Page {
                 text(self.art_failed_line()).color(palette.warning),
                 row![]
                     .push((!self.fetch_changed).then(|| {
-                        secondary_button("Retry artwork", palette).on_press(Event::RetryArt)
+                        secondary_button(tr!("flows-retry-artwork"), palette)
+                            .on_press(Event::RetryArt)
                     }))
-                    .push(secondary_button("Skip artwork", palette).on_press(Event::SkipArt))
+                    .push(
+                        secondary_button(tr!("flows-skip-artwork"), palette)
+                            .on_press(Event::SkipArt),
+                    )
                     .spacing(8),
             ]
             .spacing(12)
             .into(),
             Step::Finished => {
                 let mut finished = column![
-                    text(format!(
-                        "Imported {}.",
-                        self.imported_name.as_deref().unwrap_or("environment")
-                    ))
+                    text(match self.imported_name.as_deref() {
+                        Some(name) => tr!("flow-prefix-imported", name = name),
+                        None => tr!("flow-prefix-imported-unnamed"),
+                    })
                     .color(palette.success),
-                    text("Scan installed programs and choose game targets now, or add them later in Settings.")
-                        .color(palette.muted),
+                    text(tr!("flow-prefix-targets-note")).color(palette.muted),
                 ]
                 .spacing(12);
                 for note in &self.notes {
@@ -612,11 +616,12 @@ impl Page {
                 finished
                     .push(
                         row![
-                            secondary_button("Set up targets", palette)
+                            secondary_button(tr!("flow-prefix-set-up-targets"), palette)
                                 .on_press(Event::OpenSettings),
-                            secondary_button("Choose artwork...", palette)
+                            secondary_button(tr!("flows-choose-artwork"), palette)
                                 .on_press(Event::ChooseArt),
-                            secondary_button("Back to library", palette).on_press(Event::Library)
+                            secondary_button(tr!("flows-back-to-library"), palette)
+                                .on_press(Event::Library)
                         ]
                         .spacing(8)
                         .wrap()
@@ -626,7 +631,9 @@ impl Page {
             }
         };
         let mut content = column![
-            text("Import prefix").size(22).color(palette.foreground),
+            text(tr!("flow-prefix-title"))
+                .size(22)
+                .color(palette.foreground),
             body
         ]
         .spacing(18);
@@ -640,20 +647,21 @@ impl Page {
         // still being prepared.
         let footer: Option<Element<'_, Event>> = match self.step {
             Step::Details => Some(
-                accent_base("Review", palette.primary)
+                accent_base(tr!("flow-prefix-review"), palette.primary)
                     .on_press(Event::Next)
                     .into(),
             ),
             // The retained copy is the likely next move after a failed import, so
             // it stays in view beside Import instead of scrolling away.
             Step::Review if self.review.is_some() => {
-                let mut actions =
-                    row![accent_base("Import", palette.primary).on_press(Event::Import)]
-                        .spacing(12)
-                        .align_y(Center);
+                let mut actions = row![
+                    accent_base(tr!("flow-prefix-import"), palette.primary).on_press(Event::Import)
+                ]
+                .spacing(12)
+                .align_y(Center);
                 if self.recovery_path.is_some() {
                     actions = actions.push(
-                        secondary_button("Use retained copy in place", palette)
+                        secondary_button(tr!("flow-prefix-use-retained"), palette)
                             .on_press(Event::UseRetained),
                     );
                 }
@@ -667,7 +675,7 @@ impl Page {
             .height(Fill);
         if footer.is_some() {
             page = page.push(row![
-                secondary_button("Back", palette).on_press(Event::Back)
+                secondary_button(tr!("flows-back"), palette).on_press(Event::Back)
             ]);
         }
         page = page.push(frame::scroll_body(content, None, palette));
@@ -690,15 +698,15 @@ impl Page {
 
     /// What ArtFailed says, by what failed: the fetch, or the desktop entry.
     fn art_failed_line(&self) -> String {
-        format!(
-            "{} was imported, but {}.",
-            self.imported_name.as_deref().unwrap_or("Environment"),
-            if self.fetch_failed {
-                "fetching its artwork failed"
-            } else {
-                "its desktop entry could not be refreshed"
-            }
-        )
+        let name = self
+            .imported_name
+            .clone()
+            .unwrap_or_else(|| tr!("flow-prefix-unnamed"));
+        if self.fetch_failed {
+            tr!("flow-prefix-fetch-failed", name = name)
+        } else {
+            tr!("flow-prefix-entry-failed", name = name)
+        }
     }
 
     fn art_offer(&self, key_available: bool) -> ArtOffer {
@@ -716,10 +724,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = "Force stopping...".to_owned();
+                self.status = tr!("status-force-stopping");
             } else {
                 token.cancel();
-                self.status = "Canceling...".to_owned();
+                self.status = tr!("status-canceling");
             }
         }
     }
@@ -792,61 +800,65 @@ impl Page {
             .find(|runner| runner.selection == self.runner)
             .map(RunnerChoice::label);
         let mut fields = column![
-            text("Source folder").color(palette.foreground),
+            text(tr!("flow-prefix-source-label")).color(palette.foreground),
             row![
-                text_input("Path to Wine prefix or Proton compatdata", &self.source)
+                text_input(&tr!("flow-prefix-source-placeholder"), &self.source)
                     .on_input(Event::Source)
                     .width(Fill)
                     .padding(8)
                     .style(move |_, status| input_style(palette, status)),
-                secondary_button("Browse...", palette).on_press(Event::PickSource)
+                secondary_button(tr!("flows-browse"), palette).on_press(Event::PickSource)
             ]
             .spacing(8),
-            text("Environment name").color(palette.foreground),
-            text_input("Name", &self.name)
+            text(tr!("flows-environment-name")).color(palette.foreground),
+            text_input(&tr!("flows-name"), &self.name)
                 .on_input(Event::Name)
                 .padding(8)
                 .style(move |_, status| input_style(palette, status)),
-            text("Game or software").color(palette.foreground),
+            text(tr!("flow-prefix-kind-label")).color(palette.foreground),
             row![
                 answer_button(
-                    if self.game { "Game (selected)" } else { "Game" },
+                    if self.game {
+                        tr!("flow-prefix-game-selected")
+                    } else {
+                        tr!("flow-prefix-game")
+                    },
                     true,
                     palette
                 ),
                 answer_button(
                     if self.game {
-                        "Software"
+                        tr!("flow-prefix-software")
                     } else {
-                        "Software (selected)"
+                        tr!("flow-prefix-software-selected")
                     },
                     false,
                     palette
                 ),
             ]
             .spacing(8),
-            text("Compatible runner").color(palette.foreground),
+            text(tr!("flow-prefix-runner-label")).color(palette.foreground),
             pick_list(runner_options, selected, |value| Event::Runner(
                 value.split(" -> ").next().unwrap_or(&value).to_owned()
             ))
-            .placeholder("Choose a runner")
+            .placeholder(tr!("flow-prefix-runner-placeholder"))
             .width(Fill)
             .wineo_style(palette),
             row![
                 secondary_button(
                     if self.adopt {
-                        "Use in place (selected)"
+                        tr!("flow-prefix-in-place-selected")
                     } else {
-                        "Use in place"
+                        tr!("flow-prefix-in-place")
                     },
                     palette
                 )
                 .on_press(Event::Mode(true)),
                 secondary_button(
                     if !self.adopt {
-                        "Copy (default)"
+                        tr!("flow-prefix-copy-default")
                     } else {
-                        "Copy"
+                        tr!("flow-prefix-copy")
                     },
                     palette
                 )
@@ -857,28 +869,29 @@ impl Page {
         .spacing(8);
         if self.adopt {
             fields = fields.push(
-                text("Later launches will modify the original prefix.")
+                text(tr!("flow-prefix-in-place-warning"))
                     .size(13)
                     .color(palette.warning),
             );
         } else {
             fields = fields
-                .push(text("Copy destination").color(palette.foreground))
+                .push(text(tr!("flow-prefix-destination-label")).color(palette.foreground))
                 .push(
                     row![
-                        text_input("Default: configured prefix root/name", &self.destination)
+                        text_input(&tr!("flows-destination-placeholder"), &self.destination)
                             .on_input(Event::Destination)
                             .width(Fill)
                             .padding(8)
                             .style(move |_, status| input_style(palette, status)),
-                        secondary_button("Browse...", palette).on_press(Event::PickDestination)
+                        secondary_button(tr!("flows-browse"), palette)
+                            .on_press(Event::PickDestination)
                     ]
                     .spacing(8),
                 );
         }
         fields = fields.push(self.art_offer(key_available).view(
             palette,
-            "Import",
+            &tr!("flow-prefix-import"),
             Event::FetchArt,
         ));
         fields.into()
@@ -886,30 +899,62 @@ impl Page {
 
     fn review_view(&self, palette: Palette) -> Element<'_, Event> {
         let Some(review) = &self.review else {
-            return text("Preparing review...").into();
+            return text(tr!("flows-preparing-review")).into();
         };
         let destination = if self.adopt {
-            format!("Use in place: {}", review.inspection.source_root.display())
+            tr!(
+                "flow-prefix-use-in-place-line",
+                path = review.inspection.source_root.display().to_string()
+            )
         } else {
-            format!("Copy to: {}", review.destination.display())
+            tr!(
+                "flows-copy-to",
+                path = review.destination.display().to_string()
+            )
         };
         let mut content = column![
-            text(format!("Import {}", self.name)).size(18).color(palette.foreground),
-            text(format!("Game or software: {}", if self.game { "Game" } else { "Software" })).color(palette.foreground),
-            text(format!("Source: {}", review.inspection.source_root.display())).color(palette.foreground),
+            text(tr!("flow-prefix-review-heading", name = self.name.as_str()))
+                .size(18)
+                .color(palette.foreground),
+            text(tr!(
+                "flow-prefix-kind-line",
+                kind = if self.game {
+                    tr!("flow-prefix-game")
+                } else {
+                    tr!("flow-prefix-software")
+                }
+            ))
+            .color(palette.foreground),
+            text(tr!(
+                "flow-prefix-source-line",
+                path = review.inspection.source_root.display().to_string()
+            ))
+            .color(palette.foreground),
             text(destination).color(palette.foreground),
-            text(format!("Runner: {} -> {}", self.runner, review.runner_name)).color(palette.foreground),
-            text(format!("Layout: {:?}, {}", review.inspection.layout, review.inspection.arch)).color(palette.foreground),
-            text("The source game and external launcher must stay idle during import. External game files and saves stay where they are.").size(13).color(palette.warning),
-        ].spacing(10);
+            text(tr!(
+                "flow-prefix-runner-line",
+                selection = self.runner.as_str(),
+                name = review.runner_name.as_str()
+            ))
+            .color(palette.foreground),
+            text(tr!(
+                "flow-prefix-layout-line",
+                layout = format!("{:?}", review.inspection.layout),
+                arch = review.inspection.arch.to_string()
+            ))
+            .color(palette.foreground),
+            text(tr!("flow-prefix-idle-warning"))
+                .size(13)
+                .color(palette.warning),
+        ]
+        .spacing(10);
         if review.arch_missing {
-            content = content
-                .push(text("Architecture was not detected. Choose one:").color(palette.warning));
+            content = content.push(text(tr!("flow-prefix-arch-missing")).color(palette.warning));
             content = content.push(
                 pick_list(vec![Arch::Win64, Arch::Win32], self.arch, |arch| {
                     Event::Arch(Some(arch))
                 })
-                .placeholder("Choose architecture")
+                .placeholder(tr!("flow-prefix-arch-placeholder"))
                 .wineo_style(palette),
             );
         }
@@ -918,9 +963,9 @@ impl Page {
             content = content.push(
                 secondary_button(
                     if self.show_dependencies {
-                        format!("Hide {count} external dependencies")
+                        tr!("flows-hide-dependencies", count = count)
                     } else {
-                        format!("Show all {count} external dependencies")
+                        tr!("flows-show-dependencies", count = count)
                     },
                     palette,
                 )
@@ -941,7 +986,11 @@ impl Page {
             }
         }
         if self.recovery_path.is_some() {
-            content = content.push(text("A complete copy was retained. Review it with Use in place to register that folder.").size(13).color(palette.warning));
+            content = content.push(
+                text(tr!("flow-prefix-retained-note"))
+                    .size(13)
+                    .color(palette.warning),
+            );
         }
         content.into()
     }
@@ -954,12 +1003,12 @@ impl Page {
         let name = self.name.clone();
         let runner = self.runner.clone();
         if source.trim().is_empty() || name.trim().is_empty() || runner.is_empty() {
-            self.error = Some("Choose a source, name, and runner before reviewing.".to_owned());
+            self.error = Some(tr!("flow-prefix-fields-needed"));
             return Task::none();
         }
         self.error = None;
         self.step = Step::Working;
-        self.status = "Inspecting the prefix...".to_owned();
+        self.status = tr!("flow-prefix-inspecting");
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -980,7 +1029,7 @@ impl Page {
             return Task::none();
         };
         if review.arch_missing && self.arch.is_none() {
-            self.error = Some("Choose the prefix architecture before importing.".to_owned());
+            self.error = Some(tr!("flow-prefix-arch-needed"));
             return Task::none();
         }
         // The fetch runs after the import, by when the key may be gone.
@@ -991,7 +1040,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = "Importing prefix...".to_owned();
+        self.status = tr!("flow-prefix-importing");
         self.error = None;
         self.warning = None;
         self.generation = self.generation.wrapping_add(1);
@@ -1034,7 +1083,7 @@ impl Page {
                                         if copied.is_multiple_of(250) {
                                             let _ = sender.unbounded_send(Event::Progress(
                                                 progress_generation,
-                                                format!("Copied {copied} files..."),
+                                                tr!("flows-copied", count = copied),
                                             ));
                                         }
                                     }
@@ -1074,7 +1123,7 @@ impl Page {
             return self.start_fetch();
         }
         self.step = Step::Working;
-        self.status = "Refreshing desktop entries...".to_owned();
+        self.status = tr!("flow-prefix-refreshing");
         self.error = None;
         self.entries_unreadable = false;
         self.token = Some(Token::new());
@@ -1109,7 +1158,7 @@ impl Page {
         self.fetch_failed = false;
         self.fetch_changed = false;
         self.step = Step::Working;
-        self.status = "Fetching artwork...".to_owned();
+        self.status = tr!("flows-fetching-art");
         self.error = None;
         let paths = self.paths.clone();
         // The Name as typed, since Import prefix has no separate title.
@@ -1140,7 +1189,7 @@ impl Page {
             && !token.is_canceled()
         {
             token.cancel();
-            self.status = "Skipping artwork...".to_owned();
+            self.status = tr!("flows-skipping-art");
         }
     }
 
@@ -1158,13 +1207,13 @@ impl Page {
             self.entries_unreadable = false;
             self.error = None;
             if self.fetch_art && !self.fetch_done {
-                self.notes.push("Artwork skipped".to_owned());
+                self.notes.push(tr!("flows-art-skipped"));
             }
             self.step = Step::Finished;
             return Task::none();
         }
         self.step = Step::Working;
-        self.status = "Refreshing desktop entries...".to_owned();
+        self.status = tr!("flow-prefix-refreshing");
         self.error = None;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -1225,7 +1274,7 @@ fn runner_choices(paths: &Paths) -> Result<RunnerListing, String> {
 
 /// One of the Game or Software buttons, which Tab reaches like the newer
 /// flows' answers.
-fn answer_button(label: &'static str, game: bool, palette: Palette) -> Element<'static, Event> {
+fn answer_button(label: String, game: bool, palette: Palette) -> Element<'static, Event> {
     crate::focus_button::answer(
         secondary_button(label, palette)
             .on_press(Event::Game(game))
@@ -1269,6 +1318,7 @@ fn inspect_review(
         .map_err(|error| error.to_string())?;
     let inspection = match import::inspect(&source, Some(&runner), arch) {
         Ok(inspection) => (inspection, false),
+        // Core's own English, which it writes the same in every language.
         Err(error) if error.to_string().contains("#arch marker") && arch.is_none() => {
             let inspection = import::inspect(&source, Some(&runner), Some(Arch::Win64))
                 .map_err(|error| error.to_string())?;
@@ -1305,18 +1355,16 @@ fn inspect_review(
 const GAME_ID: &str = "import-prefix-game";
 const SOFTWARE_ID: &str = "import-prefix-software";
 
-const DISCARD_BODY: &str = "Your prefix and name will be lost.";
-
 fn discard_prompt(palette: Palette) -> Element<'static, Event> {
     container(
         column![
-            text("Discard this import?")
+            text(tr!("flow-prefix-discard-title"))
                 .size(18)
                 .color(palette.foreground),
-            text(DISCARD_BODY).color(palette.muted),
+            text(tr!("flow-prefix-discard-body")).color(palette.muted),
             row![
-                secondary_button("Keep editing", palette).on_press(Event::KeepEditing),
-                secondary_button("Discard", palette).on_press(Event::Discard)
+                secondary_button(tr!("flows-keep-editing"), palette).on_press(Event::KeepEditing),
+                secondary_button(tr!("flows-discard"), palette).on_press(Event::Discard)
             ]
             .spacing(8),
         ]

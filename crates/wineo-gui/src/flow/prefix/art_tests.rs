@@ -888,7 +888,8 @@ fn a_close_that_waits_still_cancels_the_fetch() {
 #[test]
 fn the_discard_prompt_no_longer_mentions_artwork() {
     use crate::layout_probe::probe;
-    assert!(!DISCARD_BODY.contains("artwork"), "{DISCARD_BODY}");
+    let body = crate::language::tr!("flow-prefix-discard-body");
+    assert!(!body.contains("artwork"), "{body}");
     let root = tempfile::tempdir().unwrap();
     let mut page = Page::new(paths(root.path())).0;
     let _ = page.update_with_key_availability(Event::Name("draft".to_owned()), true);

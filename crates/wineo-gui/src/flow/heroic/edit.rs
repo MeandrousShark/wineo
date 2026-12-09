@@ -3,7 +3,7 @@
 use iced::Task;
 use wineo_core::gamescope::{Filter, GamescopeSetting, Scaler, Window};
 
-use super::{Event, Page};
+use super::{Event, Page, ScopePick};
 
 impl Page {
     pub(super) fn add_argument(&mut self) -> Task<Event> {
@@ -42,23 +42,27 @@ impl Page {
         Task::none()
     }
 
-    pub(super) fn set_gamescope_choice(&mut self, index: usize, value: String) -> Task<Event> {
+    pub(super) fn set_gamescope_choice(&mut self, index: usize, value: ScopePick) -> Task<Event> {
         let mut scope = self.draft.gamescope.scope();
+        let token = match value {
+            ScopePick::Default => None,
+            ScopePick::Token(token) => Some(token),
+        };
         match index {
             0 => {
                 scope.filter = Filter::ALL
                     .into_iter()
-                    .find(|choice| choice.as_str() == value)
+                    .find(|choice| Some(choice.as_str()) == token)
             }
             1 => {
                 scope.scaler = Scaler::ALL
                     .into_iter()
-                    .find(|choice| choice.as_str() == value)
+                    .find(|choice| Some(choice.as_str()) == token)
             }
             2 => {
                 scope.window = Window::ALL
                     .into_iter()
-                    .find(|choice| choice.as_str() == value)
+                    .find(|choice| Some(choice.as_str()) == token)
             }
             _ => return Task::none(),
         }

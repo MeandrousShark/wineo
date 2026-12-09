@@ -19,6 +19,7 @@ use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
 
 use crate::flow::{artwork, posters};
+use crate::language::tr;
 use crate::runner_label::{self, Choice};
 
 use super::{BatchOptions, Draft, Prepared, Refreshed, Review};
@@ -199,9 +200,9 @@ pub(super) fn refresh(
 /// The review's runner line, naming the launcher when the build isn't
 /// wineo's, like `Runner: GE-Proton-latest (Heroic)`.
 pub(super) fn runner_line(paths: &Paths, runner: &wineo_core::runner::Runner) -> String {
-    format!(
-        "Runner: {}",
-        runner_label::labeled(runner.selection(), runner_label::launcher(paths, runner))
+    tr!(
+        "flow-heroic-review-runner",
+        runner = runner_label::labeled(runner.selection(), runner_label::launcher(paths, runner))
     )
 }
 
@@ -229,7 +230,7 @@ pub(super) fn plan_review(
         });
         let runner = if has_windows {
             if draft.runner.trim().is_empty() {
-                return Err("Choose or download a runner for Windows games".to_owned());
+                return Err(tr!("flow-heroic-runner-needed-windows"));
             }
             Some(draft.runner.as_str())
         } else {
@@ -252,15 +253,15 @@ pub(super) fn plan_review(
     }
     let candidate = selected
         .and_then(|index| listing.candidates.get(index))
-        .ok_or("Choose a Heroic game")?;
+        .ok_or_else(|| tr!("flow-heroic-game-needed"))?;
     if draft.name.trim().is_empty() {
-        return Err("Enter an environment name".to_owned());
+        return Err(tr!("flow-heroic-name-needed"));
     }
     if let Some(problem) = wineo_core::name::problem(&draft.name) {
-        return Err(format!("Invalid environment name: {problem}"));
+        return Err(tr!("flow-heroic-name-invalid", problem = problem));
     }
     if paths.environment_config(&draft.name).exists() {
-        return Err(format!("{} already exists", draft.name));
+        return Err(tr!("flow-heroic-name-taken", name = draft.name.as_str()));
     }
     let source = &listing.source;
     let mut missing_build = None;
@@ -294,7 +295,7 @@ pub(super) fn plan_review(
         Game::Native(plan)
     } else {
         if draft.runner.trim().is_empty() {
-            return Err("Choose or download a runner".to_owned());
+            return Err(tr!("flow-heroic-runner-needed"));
         }
         let mut plan = heroic_import::plan_game(
             paths,
@@ -387,7 +388,7 @@ pub(super) fn apply_game(
     mut progress: impl FnMut(import::ImportProgress),
 ) -> anyhow::Result<Registered> {
     if token.is_canceled() {
-        anyhow::bail!("Import canceled");
+        anyhow::bail!(tr!("flow-heroic-import-canceled"));
     }
     match game {
         Game::Windows(plan) => {
@@ -452,17 +453,19 @@ pub(super) fn finish_batch_game(
     mut status: impl FnMut(&str),
 ) -> Vec<String> {
     let mut notes = Vec::new();
-    status("adding artwork");
+    status(&tr!("flow-heroic-phase-art"));
     let identity = registered.identity;
     notes.extend(store_heroic_poster(paths, name, app, poster, identity));
     if let Some(fetch) = fetch {
         notes.extend(super::art_notes(fetch(identity).art, token));
     }
-    status("finalizing desktop entries");
+    status(&tr!("flow-heroic-phase-entries"));
     match finish_entries(paths, global, name, registered, identity) {
         Ok(_) => {}
         Err(artwork::EntriesError::LibraryUnreadable(sentence)) => notes.push(sentence),
-        Err(artwork::EntriesError::Failed(error)) => notes.push(format!("Desktop entry: {error}")),
+        Err(artwork::EntriesError::Failed(error)) => {
+            notes.push(tr!("flows-desktop-entry-error", error = error.as_str()));
+        }
     }
     notes
 }
@@ -539,7 +542,7 @@ fn store_decoded_poster(
 }
 
 fn poster_failed(error: impl std::fmt::Display) -> String {
-    format!("Heroic poster: {error}")
+    tr!("flow-heroic-poster-failed", error = error.to_string())
 }
 
 /// How often copy progress reaches the UI. Core reports every copied file,
@@ -587,18 +590,27 @@ impl CopyProgress {
     }
 
     fn counts(&self) -> String {
-        format!("{} of {} files", grouped(self.copied), grouped(self.total))
+        tr!(
+            "flow-heroic-files-of",
+            copied = grouped(self.copied),
+            total = self.total,
+            shown = grouped(self.total)
+        )
     }
 
     fn phase(&self, progress: &import::ImportProgress) -> String {
         match progress {
             import::ImportProgress::Started { .. } | import::ImportProgress::Copied { .. } => {
-                format!("copying prefix ({})", self.counts())
+                tr!("flow-heroic-phase-copying", counts = self.counts())
             }
             import::ImportProgress::Checking { entries } => {
-                format!("checking prefix ({} files)", grouped(*entries))
+                tr!(
+                    "flow-heroic-phase-checking",
+                    count = *entries,
+                    shown = grouped(*entries)
+                )
             }
-            import::ImportProgress::Finished { .. } => "finishing".to_owned(),
+            import::ImportProgress::Finished { .. } => tr!("flow-heroic-phase-finishing"),
             import::ImportProgress::Warning(warning) => warning.clone(),
         }
     }
@@ -611,12 +623,22 @@ pub(super) fn import_status(
     position: Option<(usize, usize)>,
     phase: Option<&str>,
 ) -> String {
-    let position = position
-        .map(|(index, count)| format!("({index} of {count}) "))
-        .unwrap_or_default();
-    match phase {
-        Some(phase) => format!("{position}Importing {title}: {phase}"),
-        None => format!("{position}Importing {title}..."),
+    match (position, phase) {
+        (Some((index, count)), Some(phase)) => tr!(
+            "flow-heroic-importing-phase-of",
+            position = index,
+            count = count,
+            title = title,
+            phase = phase
+        ),
+        (Some((index, count)), None) => tr!(
+            "flow-import-importing-one-of",
+            position = index,
+            count = count,
+            title = title
+        ),
+        (None, Some(phase)) => tr!("flow-heroic-importing-phase", title = title, phase = phase),
+        (None, None) => tr!("flow-import-importing-one", title = title),
     }
 }
 
@@ -633,26 +655,44 @@ pub(super) fn grouped(n: u64) -> String {
     out
 }
 
-pub(super) fn hook_paths(review: &SettingsReview) -> Vec<(&'static str, String)> {
+/// Which of Heroic's launch scripts a path belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Hook {
+    Before,
+    After,
+}
+
+impl Hook {
+    /// The review line for the script at `path`.
+    pub(super) fn line(self, path: &str) -> String {
+        match self {
+            Self::Before => tr!("flow-heroic-hook-before", path = path),
+            Self::After => tr!("flow-heroic-hook-after", path = path),
+        }
+    }
+}
+
+pub(super) fn hook_paths(review: &SettingsReview) -> Vec<(Hook, String)> {
     review
         .hooks()
         .into_iter()
         .map(|(field, path)| {
-            let label = if field == "before hook" {
-                "Before hook"
+            // Core names the script by its settings field.
+            let hook = if field == "before hook" {
+                Hook::Before
             } else {
-                "After hook"
+                Hook::After
             };
-            (label, path)
+            (hook, path)
         })
         .collect()
 }
 
 /// The review only calls out anti-cheat, once even when both EAC and
 /// BattlEye are on, since the game may not run without it.
-pub(crate) fn review_warnings(warnings: &[Warning]) -> Vec<&'static str> {
+pub(crate) fn review_warnings(warnings: &[Warning]) -> Vec<String> {
     if warnings.contains(&Warning::AntiCheatNotImported) {
-        vec!["Heroic-managed anti-cheat runtime is not imported"]
+        vec![tr!("flow-heroic-anti-cheat")]
     } else {
         Vec::new()
     }
@@ -661,12 +701,14 @@ pub(crate) fn review_warnings(warnings: &[Warning]) -> Vec<&'static str> {
 pub(crate) fn playtime_note(playtime: &Playtime) -> Option<String> {
     match playtime {
         Playtime::None | Playtime::Imported => None,
-        Playtime::Unreadable(reason) => {
-            Some(format!("Heroic playtime could not be read: {reason}"))
-        }
-        Playtime::NotRecorded(reason) => {
-            Some(format!("Heroic playtime could not be recorded: {reason}"))
-        }
+        Playtime::Unreadable(reason) => Some(tr!(
+            "flow-heroic-playtime-unreadable",
+            reason = reason.as_str()
+        )),
+        Playtime::NotRecorded(reason) => Some(tr!(
+            "flow-heroic-playtime-not-recorded",
+            reason = reason.as_str()
+        )),
     }
 }
 
@@ -679,8 +721,10 @@ pub(crate) enum Prerequisite {
 impl Prerequisite {
     pub(crate) fn label(&self) -> String {
         match self {
-            Self::CopyRunner(copy) => format!("Copying Heroic runner {}...", copy.name),
-            Self::Download(provider, _) => format!("Downloading {provider}..."),
+            Self::CopyRunner(copy) => tr!("flow-heroic-copying-runner", name = copy.name.as_str()),
+            Self::Download(provider, _) => {
+                tr!("flow-heroic-downloading", provider = provider.to_string())
+            }
         }
     }
 }
@@ -708,14 +752,19 @@ pub(crate) fn install_prerequisite(
                     if files.due(&progress, Instant::now()) {
                         let line = match progress {
                             import::ImportProgress::Started { .. }
-                            | import::ImportProgress::Copied { .. } => {
-                                format!("Copying {} ({})", copy.name, files.counts())
-                            }
-                            import::ImportProgress::Checking { entries } => {
-                                format!("Checking {} ({} files)", copy.name, grouped(entries))
-                            }
+                            | import::ImportProgress::Copied { .. } => tr!(
+                                "flow-heroic-runner-copying",
+                                name = copy.name.as_str(),
+                                counts = files.counts()
+                            ),
+                            import::ImportProgress::Checking { entries } => tr!(
+                                "flow-heroic-runner-checking",
+                                name = copy.name.as_str(),
+                                count = entries,
+                                shown = grouped(entries)
+                            ),
                             import::ImportProgress::Finished { .. } => {
-                                format!("Finishing copy of {}", copy.name)
+                                tr!("flow-heroic-runner-finishing", name = copy.name.as_str())
                             }
                             import::ImportProgress::Warning(warning) => warning,
                         };

@@ -3,10 +3,10 @@
 ## The tray icon's menu. $title is a game's or program's name.
 
 tray-open = Board wineo
-tray-add = Bring aboard yer library...
+tray-add = Add to library...
 tray-more = More aboard wineo...
 tray-quit = Abandon ship
-tray-play = Sail { $title }
+tray-play = Set sail { $title }
 tray-stop = Halt { $title }
 tray-play-blocked = Close this page to set sail.
 tray-stop-blocked = Close this page to halt it.
@@ -24,7 +24,7 @@ sidebar-settings = Settin's
 ## chips, presets, and group labels aren't here yet. $key is a sort key's
 ## name, $name a saved filter preset's, and $count how many filters are on.
 
-toolbar-search = Search
+toolbar-search = Search it
 toolbar-search-placeholder = Search yer library...
 toolbar-add = Add
 toolbar-sort = Order: { $key }
@@ -99,7 +99,7 @@ notice-sort-not-saved = Couldn't keep the order: { $error }
 ## drops hints from its end when they don't fit.
 
 hint-open = Board
-hint-play = Sail
+hint-play = Set sail
 hint-back = Back out
 hint-favorite = Treasure
 hint-mark = Mark it
@@ -115,7 +115,7 @@ hint-full-screen = Full screen
 status-starting = Hoisting the sails...
 status-stopping = Dropping anchor...
 status-force-stopping = Cuttin' the line...
-status-canceling = Turning back...
+status-canceling = Belayin'...
 status-building-prefix = Building the prefix...
 status-asking-epic = Hailing Epic...
 status-asking-steam = Hailing Steam...

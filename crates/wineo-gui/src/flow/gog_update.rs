@@ -29,14 +29,19 @@ use wineo_core::supervisor::{Notice, Watched};
 
 use super::Action;
 use super::frame;
+use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
 
 /// What a logged-out update that can't finish from saved packages says.
-pub(crate) const LOGGED_OUT: &str = "Log in to GOG first, in Settings.";
+pub(crate) fn logged_out() -> String {
+    tr!("gog-logged-out")
+}
 
-const CANCELED: &str = "Update canceled.";
+fn canceled() -> String {
+    tr!("store-update-canceled")
+}
 
 pub(super) const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -86,12 +91,72 @@ pub(crate) enum Ready {
     Follow(Box<core_galaxy::FollowPlan>),
 }
 
+/// How a review names the work, with the environment it's for.
+fn action_line(kind: JournalKind, recovery: bool, name: &str) -> String {
+    match (kind, recovery) {
+        (JournalKind::Reinstall, false) => tr!("gog-update-action-reinstall", name = name),
+        (JournalKind::Reinstall, true) => tr!("gog-update-action-reinstall-finish", name = name),
+        (JournalKind::Repair, false) => tr!("gog-update-action-repair", name = name),
+        (JournalKind::Repair, true) => tr!("gog-update-action-repair-finish", name = name),
+        (JournalKind::Install, true) => tr!("gog-update-action-install-finish", name = name),
+        (_, true) => tr!("gog-update-action-update-finish", name = name),
+        (_, false) => tr!("gog-update-action-update", name = name),
+    }
+}
+
+/// What a finished operation says it did, with its full stop.
+fn done_line(kind: JournalKind, recovery: bool, name: &str) -> String {
+    match (kind, recovery) {
+        (JournalKind::Reinstall, false) => tr!("gog-update-done-reinstalled", name = name),
+        (JournalKind::Reinstall, true) => tr!("gog-update-done-reinstall-finished", name = name),
+        (JournalKind::Repair, false) => tr!("store-done-repaired", name = name),
+        (JournalKind::Repair, true) => tr!("store-done-repair-finished", name = name),
+        (JournalKind::Install, true) => tr!("gog-update-done-install-finished", name = name),
+        (_, true) => tr!("store-done-update-finished", name = name),
+        (_, false) => tr!("store-done-updated", name = name),
+    }
+}
+
+/// How a review names a change of branch or pin.
+fn follow_action(plan: &core_galaxy::FollowPlan, name: &str) -> String {
+    if plan.to().pinned.is_some() && plan.to().pinned != plan.from().pinned {
+        tr!("gog-update-action-pin", name = name)
+    } else if plan.to().branch != plan.from().branch {
+        tr!("gog-update-action-switch-branch", name = name)
+    } else {
+        tr!("gog-update-action-unpin", name = name)
+    }
+}
+
+/// What a finished change of branch or pin says it did.
+fn follow_done(plan: &core_galaxy::FollowPlan) -> String {
+    let name = plan.environment();
+    let to = plan.to();
+    if let (Some(build), true) = (&to.pinned, to.pinned != plan.from().pinned) {
+        return tr!(
+            "gog-update-done-pinned",
+            name = name,
+            build = build.as_str()
+        );
+    }
+    match (&to.branch, to.branch != plan.from().branch) {
+        (None, true) => tr!("gog-update-done-default-branch", name = name),
+        (Some(branch), true) => tr!(
+            "gog-update-done-branch",
+            name = name,
+            branch = branch.as_str()
+        ),
+        _ => tr!("gog-update-done-follows-again", name = name),
+    }
+}
+
 impl Ready {
-    fn action(&self) -> &'static str {
+    /// What the page is doing to `name`, for its title and status.
+    fn action(&self, name: &str) -> String {
         match self {
-            Self::Installer(pending) => pending.action(),
-            Self::Galaxy(plan) => plan.action(),
-            Self::Follow(plan) => plan.action(),
+            Self::Installer(pending) => action_line(pending.kind(), pending.is_recovery(), name),
+            Self::Galaxy(plan) => action_line(plan.kind(), plan.is_recovery(), name),
+            Self::Follow(plan) => follow_action(plan, name),
         }
     }
 
@@ -120,15 +185,15 @@ impl Ready {
     }
 
     /// The review's main button.
-    fn button(&self) -> &'static str {
+    fn button(&self) -> String {
         if matches!(self, Self::Follow(_)) {
-            return "Switch";
+            return tr!("gog-update-button-switch");
         }
         match (self.kind(), self.is_recovery()) {
-            (_, true) => "Finish",
-            (JournalKind::Repair, false) => "Repair",
-            (JournalKind::Reinstall, false) => "Reinstall",
-            _ => "Update",
+            (_, true) => tr!("gog-update-button-finish"),
+            (JournalKind::Repair, false) => tr!("gog-update-button-repair"),
+            (JournalKind::Reinstall, false) => tr!("gog-update-button-reinstall"),
+            _ => tr!("gog-update-button-update"),
         }
     }
 
@@ -167,12 +232,18 @@ impl Failure {
     fn message_for(&self, name: &str, install: bool) -> String {
         match self {
             Self::Canceled { journal: true } if install => {
-                format!("Install interrupted. Use Finish install on {name} to finish it.")
+                tr!(
+                    "store-install-interrupted",
+                    hint = finish_hint(JournalKind::Install, name)
+                )
             }
             Self::Canceled { journal: true } => {
-                format!("Update interrupted. Use Finish update on {name} to finish it.")
+                tr!(
+                    "store-update-interrupted",
+                    hint = finish_hint(JournalKind::Update, name)
+                )
             }
-            Self::Canceled { journal: false } => CANCELED.to_owned(),
+            Self::Canceled { journal: false } => canceled(),
             Self::NotStarted { message, .. } | Self::Failed(message) => message.clone(),
         }
     }
@@ -274,10 +345,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = "Force stop requested...".to_owned();
+                self.status = tr!("flows-force-stop-requested");
             } else {
                 token.cancel();
-                self.status = "Canceling...".to_owned();
+                self.status = tr!("status-canceling");
             }
         }
     }
@@ -332,7 +403,7 @@ impl Page {
     /// Starts planning, with the work left to run.
     fn plan_job(&mut self, password: Option<Secret>) -> PlanJob {
         self.step = Step::Planning;
-        self.status = format!("Checking {} with GOG...", self.name);
+        self.status = tr!("gog-checking-with-gog", title = self.name.as_str());
         let generation = self.next_generation();
         let (paths, name) = (self.paths.clone(), self.name.clone());
         // Planning is work too: Back waits for it, Cancel stops it, and
@@ -392,7 +463,7 @@ impl Page {
         self.token = Some(token.clone());
         self.step = Step::Working;
         self.error = None;
-        self.status = format!("{} {}...", ready.action(), self.name);
+        self.status = tr!("gog-update-working", action = ready.action(&self.name));
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -422,7 +493,7 @@ impl Page {
                 self.asked = None;
                 match result {
                     Ok(Planned::UpToDate) => {
-                        self.note = Some("Up to date.".to_owned());
+                        self.note = Some(tr!("store-up-to-date"));
                         self.done = Some(self.name.clone());
                         self.step = Step::Finished;
                     }
@@ -550,9 +621,10 @@ impl Page {
 
     pub(crate) fn view(&self, palette: Palette) -> Element<'_, Event> {
         let title = match (self.step, self.ready.as_ref()) {
-            (Step::Planning, _) => format!("Update {}", self.name),
-            (_, Some(ready)) => format!("{} {}", ready.action(), self.name),
-            (_, None) => format!("Update {}", self.name),
+            (Step::Planning, _) | (_, None) => {
+                tr!("gog-update-action-update", name = self.name.as_str())
+            }
+            (_, Some(ready)) => ready.action(&self.name),
         };
         let heading = text(title)
             .size(22)
@@ -579,9 +651,13 @@ impl Page {
             body = body.push(text(setup_window_question(label)));
         }
         if let (Step::Password, Some((branch, title))) = (self.step, &self.asked) {
-            body = body.push(text(format!("Branch {branch} of {title} is private.")));
+            body = body.push(text(tr!(
+                "gog-update-branch-private",
+                branch = branch.as_str(),
+                title = title.as_str()
+            )));
             body = body.push(
-                text_input("Password", self.password.expose())
+                text_input(&tr!("store-password"), self.password.expose())
                     .secure(true)
                     .on_input(|value| Event::Password(Secret::new(value)))
                     .on_submit(Event::Continue)
@@ -637,7 +713,7 @@ impl Page {
             }
             _ => {}
         }
-        let back = secondary_button("Back", palette)
+        let back = secondary_button(tr!("flows-back"), palette)
             .on_press_maybe((!self.busy() && self.step != Step::Finished).then_some(Event::Back));
         let mut page = column![row![back], frame::scroll_body(body, None, palette)]
             .spacing(12)
@@ -650,21 +726,21 @@ impl Page {
                     .into()
             }),
             Step::Password => Some(
-                accent_base("Continue", palette.primary)
+                accent_base(tr!("store-continue"), palette.primary)
                     .on_press_maybe((!self.password.expose().is_empty()).then_some(Event::Continue))
                     .into(),
             ),
             Step::Planning | Step::Working => self.token.as_ref().map(|token| {
                 let (label, event) = if token.is_canceled() {
-                    ("Force stop", Event::Force)
+                    (tr!("flows-force-stop"), Event::Force)
                 } else {
-                    ("Cancel", Event::Cancel)
+                    (tr!("flows-cancel"), Event::Cancel)
                 };
                 secondary_button(label, palette).on_press(event).into()
             }),
             Step::Question => Some(setup_window_buttons(palette, Event::SetupWindow)),
             Step::Finished => Some(
-                secondary_button("Back to library", palette)
+                secondary_button(tr!("flows-back-to-library"), palette)
                     .on_press(Event::BackToLibrary)
                     .into(),
             ),
@@ -721,7 +797,7 @@ fn keyring() -> SecretServiceKeyring {
 
 /// The question offered when a Windows installer never started.
 pub(crate) fn setup_window_question(label: &str) -> String {
-    format!("{label}'s installer didn't start. Run its own setup window?")
+    tr!("gog-setup-question", label = label)
 }
 
 /// The answers to `setup_window_question`, the forward one accented.
@@ -730,8 +806,8 @@ pub(crate) fn setup_window_buttons<'a, E: Clone + 'a>(
     answer: impl Fn(bool) -> E,
 ) -> Element<'a, E> {
     row![
-        secondary_button("No", palette).on_press(answer(false)),
-        accent_base("Run setup window", palette.primary).on_press(answer(true)),
+        secondary_button(tr!("flows-no"), palette).on_press(answer(false)),
+        accent_base(tr!("gog-setup-run"), palette.primary).on_press(answer(true)),
     ]
     .spacing(12)
     .align_y(Center)
@@ -818,7 +894,7 @@ pub(crate) fn plan_with_options(
                     Some(AccountError::LoggedOut)
                 ) =>
         {
-            Err(LOGGED_OUT.to_owned())
+            Err(self::logged_out())
         }
         Err(error) => Err(planning_failed(paths, name, &error)),
     }
@@ -830,7 +906,7 @@ fn canceled_message(paths: &Paths, name: &str) -> String {
     match update::journal_of(paths, name) {
         Some(journal) => Failure::Canceled { journal: true }
             .message_for(name, journal.kind == JournalKind::Install),
-        None => CANCELED.to_owned(),
+        None => canceled(),
     }
 }
 
@@ -844,9 +920,7 @@ fn planning_failed(paths: &Paths, name: &str, error: &anyhow::Error) -> String {
         return message;
     };
     if journal.kind == JournalKind::Install && journal.target.track == Track::Galaxy {
-        return format!(
-            "{name}'s install didn't finish. Use Finish install on {name} in the library."
-        );
+        return tr!("gog-install-didnt-finish", name = name);
     }
     with_hint(&message, &finish_hint(journal.kind, name))
 }
@@ -892,7 +966,7 @@ pub(crate) fn apply_with(
                 Some(AccountError::LoggedOut)
             )
         {
-            return Failure::Failed(LOGGED_OUT.to_owned());
+            return Failure::Failed(self::logged_out());
         }
         Failure::Failed(format!("{error:#}"))
     })
@@ -943,7 +1017,7 @@ pub(crate) fn apply_galaxy_with(
         .map_err(|error| Failure::Failed(error.to_string()))?;
     // A Galaxy update fetches from GOG whatever it finishes.
     let Some(session) = session.as_mut() else {
-        return Err(Failure::Failed(LOGGED_OUT.to_owned()));
+        return Err(Failure::Failed(self::logged_out()));
     };
     let say = RefCell::new(say);
     let mut reporter = GalaxyReporter::new(PROGRESS_INTERVAL);
@@ -960,13 +1034,13 @@ pub(crate) fn apply_galaxy_with(
         |event| {
             let line = match event {
                 WindowsEvent::Watched(Watched::Notice(Notice::Stopping)) => {
-                    Some("Canceling setup...".to_owned())
+                    Some(tr!("gog-update-setup-canceling"))
                 }
                 WindowsEvent::Watched(Watched::Notice(Notice::Killing)) => {
-                    Some("Force stopping setup...".to_owned())
+                    Some(tr!("gog-update-setup-killing"))
                 }
                 WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => {
-                    Some(format!("Setup warning: {error}"))
+                    Some(tr!("gog-update-setup-warning", error = error.to_string()))
                 }
                 _ => None,
             };
@@ -985,8 +1059,11 @@ pub(crate) fn apply_galaxy_with(
             detail,
         }) = error.downcast_ref::<GalaxyError>()
         {
-            return Failure::Failed(format!(
-                "Setting up {title} stopped: {label} failed ({detail})."
+            return Failure::Failed(tr!(
+                "gog-setup-step-failed",
+                title = title.as_str(),
+                label = label.as_str(),
+                detail = detail.as_str()
             ));
         }
         Failure::Failed(format!("{error:#}"))
@@ -997,9 +1074,9 @@ pub(crate) fn apply_galaxy_with(
 /// How to finish what `kind` left, in the app's words.
 fn finish_hint(kind: JournalKind, name: &str) -> String {
     if kind == JournalKind::Install {
-        format!("Use Finish install on {name} to finish it.")
+        tr!("gog-finish-install-hint", name = name)
     } else {
-        format!("Use Finish update on {name} to finish it.")
+        tr!("store-finish-update-hint", name = name)
     }
 }
 
@@ -1035,9 +1112,18 @@ fn setup_failure(error: &anyhow::Error, pending: &Pending) -> Option<Failure> {
             ..
         } => {
             let message = if recovery {
-                format!("{label}'s installer never started (exit code {code}). {finish}")
+                tr!(
+                    "gog-installer-never-started-recovery",
+                    label = label.as_str(),
+                    code = code.to_string(),
+                    hint = finish
+                )
             } else {
-                format!("{label}'s installer never started (exit code {code}), so nothing changed.")
+                tr!(
+                    "gog-installer-never-started",
+                    label = label.as_str(),
+                    code = code.to_string()
+                )
             };
             Some(if *wizard {
                 Failure::NotStarted {
@@ -1049,8 +1135,11 @@ fn setup_failure(error: &anyhow::Error, pending: &Pending) -> Option<Failure> {
             })
         }
         // Its own message names the CLI's way to finish it.
-        SetupError::Partway { label, detail, .. } => Some(Failure::Failed(format!(
-            "{label}'s installer stopped partway ({detail}). {finish}"
+        SetupError::Partway { label, detail, .. } => Some(Failure::Failed(tr!(
+            "gog-installer-partway",
+            label = label.as_str(),
+            detail = detail.as_str(),
+            hint = finish
         ))),
         _ => None,
     }
@@ -1063,11 +1152,11 @@ pub(crate) fn review_rows(pending: &Pending) -> Vec<(String, String)> {
         .into_iter()
         .map(|(label, value)| {
             let label = match label {
-                ReviewLabel::Folder => "Folder".to_owned(),
+                ReviewLabel::Folder => tr!("store-row-folder"),
                 ReviewLabel::Product(label) => label,
-                ReviewLabel::Owner => "Owner".to_owned(),
-                ReviewLabel::Download => "Download".to_owned(),
-                ReviewLabel::Unpacked => "Unpacked".to_owned(),
+                ReviewLabel::Owner => tr!("store-row-owner"),
+                ReviewLabel::Download => tr!("store-row-download"),
+                ReviewLabel::Unpacked => tr!("store-row-unpacked"),
             };
             (label, value)
         })
@@ -1079,11 +1168,11 @@ pub(crate) fn review_rows(pending: &Pending) -> Vec<(String, String)> {
         rows.insert(
             1,
             (
-                "Track".to_owned(),
-                format!(
-                    "{} -> {}",
-                    super::gog_install::track_name(from),
-                    super::gog_install::track_name(to)
+                tr!("store-row-track"),
+                tr!(
+                    "gog-track-move",
+                    from = super::gog_install::track_name(from),
+                    to = super::gog_install::track_name(to)
                 ),
             ),
         );
@@ -1118,18 +1207,18 @@ pub(crate) fn galaxy_review_rows(
 /// A Galaxy row's label as the app words it.
 pub(crate) fn galaxy_label(label: Label) -> String {
     match label {
-        Label::Folder => "Folder".to_owned(),
-        Label::Track => "Track".to_owned(),
-        Label::Branch => "Branch".to_owned(),
-        Label::Pin => "Pin".to_owned(),
-        Label::Owner => "Owner".to_owned(),
+        Label::Folder => tr!("store-row-folder"),
+        Label::Track => tr!("store-row-track"),
+        Label::Branch => tr!("store-row-branch"),
+        Label::Pin => tr!("store-row-pin"),
+        Label::Owner => tr!("store-row-owner"),
         Label::Product(label) => label,
-        Label::Version => "Version".to_owned(),
-        Label::Dlc => "DLC".to_owned(),
-        Label::Support => "Support".to_owned(),
-        Label::Check => "Check".to_owned(),
-        Label::Setup => "Setup".to_owned(),
-        Label::Download => "Download".to_owned(),
+        Label::Version => tr!("store-row-version"),
+        Label::Dlc => tr!("store-row-dlc"),
+        Label::Support => tr!("store-row-support"),
+        Label::Check => tr!("store-row-check"),
+        Label::Setup => tr!("store-row-setup"),
+        Label::Download => tr!("store-row-download"),
     }
 }
 
@@ -1139,13 +1228,9 @@ fn ready_lines(paths: &Paths, ready: &Ready, updated: &Updated) -> Vec<String> {
         Ready::Installer(pending) => result_lines(pending, updated),
         Ready::Galaxy(plan) => galaxy_result_lines(paths, plan, updated),
         Ready::Follow(plan) => {
-            let mut lines = vec![format!("{}.", plan.finished())];
+            let mut lines = vec![follow_done(plan)];
             if updated.claimed {
-                lines.push(format!(
-                    "{} now owns {}.",
-                    updated.environment,
-                    updated.folder.display()
-                ));
+                lines.push(now_owns(updated));
             }
             lines
         }
@@ -1158,58 +1243,72 @@ pub(crate) fn galaxy_result_lines(
     plan: &core_galaxy::update::Plan,
     updated: &Updated,
 ) -> Vec<String> {
-    let mut lines = vec![format!("{}.", plan.finished())];
+    let mut lines = vec![done_line(
+        plan.kind(),
+        plan.is_recovery(),
+        plan.environment(),
+    )];
     lines.extend(
         plan.changes(paths, updated)
             .into_iter()
-            .map(|(label, change)| format!("{label}: {change}")),
+            .map(|(label, change)| tr!("store-label-value", label = label, change = change)),
     );
     if updated.claimed {
-        lines.push(format!(
-            "{} now owns {}.",
-            updated.environment,
-            updated.folder.display()
-        ));
+        lines.push(now_owns(updated));
     }
     lines
 }
 
+/// Says the environment took the folder over.
+fn now_owns(updated: &Updated) -> String {
+    tr!(
+        "gog-update-now-owns",
+        name = updated.environment.as_str(),
+        folder = updated.folder.display().to_string()
+    )
+}
+
 /// The files of yours a finished update touched, on either track.
-fn ready_lists(ready: &Ready, updated: &Updated) -> Vec<(&'static str, Vec<String>)> {
+fn ready_lists(ready: &Ready, updated: &Updated) -> Vec<(String, Vec<String>)> {
     match ready {
         Ready::Installer(_) | Ready::Follow(_) => result_lists(updated),
-        Ready::Galaxy(plan) => lists_under(updated, plan.saved_heading()),
+        // A repair or reinstall saves what didn't match GOG's.
+        Ready::Galaxy(plan) => lists_under(
+            updated,
+            if matches!(plan.kind(), JournalKind::Repair | JournalKind::Reinstall) {
+                tr!("gog-update-saved-aside-repair")
+            } else {
+                tr!("gog-update-saved-aside")
+            },
+        ),
     }
 }
 
 /// What a finished update says, before the lists of your files.
 pub(crate) fn result_lines(pending: &Pending, updated: &Updated) -> Vec<String> {
-    let mut lines = vec![format!("{}.", pending.finished())];
+    let mut lines = vec![done_line(
+        pending.kind(),
+        pending.is_recovery(),
+        pending.environment(),
+    )];
     lines.extend(
         pending
             .changes(updated)
             .into_iter()
-            .map(|(label, change)| format!("{label}: {change}")),
+            .map(|(label, change)| tr!("store-label-value", label = label, change = change)),
     );
     if updated.claimed {
-        lines.push(format!(
-            "{} now owns {}.",
-            updated.environment,
-            updated.folder.display()
-        ));
+        lines.push(now_owns(updated));
     }
     lines
 }
 
 /// The files of yours an update touched, under the CLI's headings.
-pub(crate) fn result_lists(updated: &Updated) -> Vec<(&'static str, Vec<String>)> {
-    lists_under(
-        updated,
-        "Moved your files aside where the new version has files:",
-    )
+pub(crate) fn result_lists(updated: &Updated) -> Vec<(String, Vec<String>)> {
+    lists_under(updated, tr!("gog-update-saved-aside"))
 }
 
-fn lists_under(updated: &Updated, saved_heading: &'static str) -> Vec<(&'static str, Vec<String>)> {
+fn lists_under(updated: &Updated, saved_heading: String) -> Vec<(String, Vec<String>)> {
     let mut lists = Vec::new();
     if !updated.saved.is_empty() {
         lists.push((
@@ -1222,16 +1321,10 @@ fn lists_under(updated: &Updated, saved_heading: &'static str) -> Vec<(&'static 
         ));
     }
     if !updated.kept.is_empty() {
-        lists.push((
-            "Kept these old files you changed, which the new version no longer ships:",
-            updated.kept.clone(),
-        ));
+        lists.push((tr!("gog-update-kept"), updated.kept.clone()));
     }
     if !updated.overwritten.is_empty() {
-        lists.push((
-            "Overwrote these files that differed from the new version:",
-            updated.overwritten.clone(),
-        ));
+        lists.push((tr!("gog-update-overwrote"), updated.overwritten.clone()));
     }
     lists
 }

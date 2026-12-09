@@ -18,6 +18,8 @@ use wineo_core::paths::Paths;
 use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb::{self, Api, Game};
 
+use crate::art_page::kind_key;
+use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{PickListStyle, secondary_button};
@@ -81,7 +83,7 @@ struct Local {
 struct Prefilled {
     /// The source name recorded instead of the file's own.
     original: String,
-    note: &'static str,
+    note: String,
 }
 
 #[derive(Clone, Default)]
@@ -178,7 +180,7 @@ impl Draft {
                 local.chooser_sequence = local.chooser_sequence.wrapping_add(1);
                 let sequence = local.chooser_sequence;
                 return Task::perform(
-                    crate::picker::pick(format!("Select {kind} artwork"), false),
+                    crate::picker::pick(tr!("flow-artwork-select", kind = kind_key(kind)), false),
                     move |r| Event::Picked(kind, sequence, r),
                 );
             }
@@ -265,7 +267,7 @@ impl Draft {
                         self.error = self
                             .matches
                             .is_empty()
-                            .then(|| "No matches found".to_owned());
+                            .then(|| tr!("flow-artwork-no-matches"));
                         return self.start_fetches();
                     }
                     Err(error) => self.error = Some(error),
@@ -367,7 +369,7 @@ impl Draft {
         kind: Kind,
         path: &Path,
         original: String,
-        note: &'static str,
+        note: impl Into<String>,
         preview: image::Handle,
     ) {
         if self.touched.contains(&kind) || self.is_selected(kind) {
@@ -380,7 +382,10 @@ impl Draft {
         local.preview = Some(preview);
         local.error = None;
         local.checking = false;
-        local.prefilled = Some(Prefilled { original, note });
+        local.prefilled = Some(Prefilled {
+            original,
+            note: note.into(),
+        });
     }
 
     /// The source name a prefilled `kind` would be recorded under.
@@ -417,16 +422,20 @@ impl Draft {
     pub(crate) fn validate(&self) -> Result<(), String> {
         for (kind, local) in &self.local {
             if local.checking {
-                return Err(format!("Checking {kind} artwork..."));
+                return Err(tr!("flow-artwork-checking", kind = kind_key(*kind)));
             }
             if !local.path.is_empty()
                 && let Some(error) = &local.error
             {
-                return Err(format!("{kind}: {error}"));
+                return Err(tr!(
+                    "flow-artwork-kind-error",
+                    kind = kind_key(*kind),
+                    error = error.as_str()
+                ));
             }
         }
         if self.fetch && self.selected.is_none() {
-            return Err("Search SteamGridDB and choose a match, or turn fetching off".to_owned());
+            return Err(tr!("flow-artwork-choose-match"));
         }
         if self.remote.iter().any(|(kind, remote)| {
             remote.loading
@@ -435,7 +444,7 @@ impl Draft {
                     .get(kind)
                     .is_none_or(|local| local.path.is_empty())
         }) {
-            return Err("Fetching artwork...".to_owned());
+            return Err(tr!("flows-fetching-art"));
         }
         Ok(())
     }
@@ -472,7 +481,13 @@ impl Draft {
             if local.path.is_empty() {
                 continue;
             }
-            let could_not = |error: String| format!("Could not store {kind}: {error}");
+            let could_not = |error: String| {
+                tr!(
+                    "flow-artwork-could-not-store",
+                    kind = kind_key(*kind),
+                    error = error
+                )
+            };
             let path = match resolve(Some(paths), &local.path).and_then(|path| {
                 art::check_manual_file(&path, *kind)
                     .map(|()| path)
@@ -517,7 +532,7 @@ impl Draft {
             && let Some(game) = &self.selected
             && !kinds.is_empty()
         {
-            let failed = |error: String| format!("Art fetching failed: {error}");
+            let failed = |error: String| tr!("flow-artwork-fetch-failed", error = error);
             let saved = match take(&mut held, paths, name) {
                 Ok(identity) => art::save_game_for(paths, name, game.0.id, identity, None)
                     .map(|()| identity)
@@ -583,7 +598,11 @@ impl Draft {
                     Ok(art_fetch::Fetched::Stored { .. }) => *icon |= kind == Kind::Icon,
                     Ok(_) => {}
                     Err(error) => failures.push(FetchError::from_error(&error, held_id, |error| {
-                        format!("Could not fetch {kind}: {error}")
+                        tr!(
+                            "flow-artwork-could-not-fetch",
+                            kind = kind_key(kind),
+                            error = error
+                        )
                     })),
                 }
             } else if self
@@ -591,7 +610,11 @@ impl Draft {
                 .get(&kind)
                 .is_some_and(|remote| remote.none_found)
             {
-                notes.push(format!("No {kind} artwork found for {}", game.name));
+                notes.push(tr!(
+                    "flow-artwork-none-found-for",
+                    kind = kind_key(kind),
+                    game = game.name.as_str()
+                ));
             } else {
                 missing.push(kind);
             }
@@ -601,27 +624,19 @@ impl Draft {
 
     pub(crate) fn view(&self, palette: Palette, key_available: bool) -> Element<'_, Event> {
         column![
-            text("Artwork").size(19),
-            text("Click a tile to choose an image. All four are optional.")
+            text(tr!("flow-artwork-title")).size(19),
+            text(tr!("flow-artwork-intro"))
                 .size(12)
                 .color(palette.muted),
             column![
-                self.tile(
-                    Kind::Hero,
-                    "Hero",
-                    "Wide background",
-                    WIDTH,
-                    112,
-                    true,
-                    palette
-                ),
+                self.tile(Kind::Hero, WIDTH, 112, true, palette),
                 row![
                     column![
-                        self.tile(Kind::Logo, "Logo", "Title graphic", 196, 78, true, palette),
-                        self.tile(Kind::Icon, "Icon", "Small square", 98, 98, true, palette),
+                        self.tile(Kind::Logo, 196, 78, true, palette),
+                        self.tile(Kind::Icon, 98, 98, true, palette),
                     ]
                     .spacing(10),
-                    self.tile(Kind::Grid, "Poster", "Cover art", 148, 222, true, palette),
+                    self.tile(Kind::Grid, 148, 222, true, palette),
                 ]
                 .spacing(12)
                 // In a narrow dialog the poster moves below instead of
@@ -640,9 +655,9 @@ impl Draft {
         let mut content = column![
             secondary_button(
                 if self.manual_entry {
-                    "Hide file paths"
+                    tr!("flow-artwork-hide-paths")
                 } else {
-                    "Enter a file path instead"
+                    tr!("flow-artwork-show-paths")
                 },
                 palette
             )
@@ -657,8 +672,8 @@ impl Draft {
                     .map_or("", |local| local.path.as_str());
                 content = content.push(
                     row![
-                        text(format!("{kind}")).width(55),
-                        text_input("Image file path", value)
+                        text(tr!("flow-artwork-kind-label", kind = kind_key(kind))).width(55),
+                        text_input(&tr!("flow-artwork-path-placeholder"), value)
                             .on_input(move |value| Event::Path(kind, value)),
                     ]
                     .spacing(8),
@@ -669,18 +684,19 @@ impl Draft {
             if key_available {
                 content = content.push(
                     checkbox(self.fetch)
-                        .label("Fetch missing artwork from SteamGridDB")
+                        .label(tr!("flow-artwork-fetch-missing"))
                         .on_toggle(Event::Fetch),
                 );
                 if self.fetch {
                     content = content.push(
                         row![
-                            text_input("Game title", &self.search).on_input(Event::SearchText),
+                            text_input(&tr!("flow-artwork-game-title"), &self.search)
+                                .on_input(Event::SearchText),
                             secondary_button(
                                 if self.searching {
-                                    "Searching..."
+                                    tr!("flow-artwork-searching")
                                 } else {
-                                    "Search"
+                                    tr!("flow-artwork-search")
                                 },
                                 palette
                             )
@@ -696,7 +712,7 @@ impl Draft {
                     }
                 }
             } else {
-                content = content.push(text("SteamGridDB fetching needs a configured key. Local artwork is always available.").color(palette.muted));
+                content = content.push(text(tr!("flow-artwork-needs-key")).color(palette.muted));
             }
         }
         if let Some(error) = &self.error {
@@ -716,11 +732,11 @@ impl Draft {
         let mut notes = Vec::new();
         if let Some(local) = self.local.get(&kind) {
             if local.checking {
-                notes.push(Note::Info("Checking image...".to_owned()));
+                notes.push(Note::Info(tr!("flow-artwork-checking-image")));
             } else if let Some(error) = &local.error {
                 notes.push(Note::Error(error));
             } else if let Some(prefilled) = &local.prefilled {
-                notes.push(Note::Info(prefilled.note.to_owned()));
+                notes.push(Note::Info(prefilled.note.clone()));
             }
         }
         if !self.is_selected(kind)
@@ -729,13 +745,16 @@ impl Draft {
             && let Some(remote) = self.remote.get(&kind)
         {
             if remote.loading {
-                notes.push(Note::Info("Fetching...".to_owned()));
+                notes.push(Note::Info(tr!("flow-artwork-fetching-kind")));
             } else if let Some(error) = &remote.error {
                 notes.push(Note::Error(error));
             } else if remote.none_found {
-                notes.push(Note::Info(format!("No {kind} artwork found")));
+                notes.push(Note::Info(tr!(
+                    "flow-artwork-none-found",
+                    kind = kind_key(kind)
+                )));
             } else if remote.preview.is_some() {
-                notes.push(Note::Info("From SteamGridDB".to_owned()));
+                notes.push(Note::Info(tr!("flow-artwork-from-steamgriddb")));
             }
         }
         notes
@@ -745,8 +764,6 @@ impl Draft {
     fn tile<'a>(
         &'a self,
         kind: Kind,
-        title: &'static str,
-        hint: &'static str,
         width: u32,
         height: u32,
         labelled: bool,
@@ -754,9 +771,9 @@ impl Draft {
     ) -> Element<'a, Event> {
         let mut tile = column![].spacing(5).width(width);
         if labelled {
-            tile = tile.push(text(title).size(13));
+            tile = tile.push(text(tile_title(kind)).size(13));
         }
-        tile = tile.push(self.chooser(kind, title, hint, width, height, palette));
+        tile = tile.push(self.chooser(kind, width, height, palette));
         for note in self.notes(kind) {
             tile = tile.push(note_view(note, palette));
         }
@@ -769,8 +786,6 @@ impl Draft {
     fn chooser<'a>(
         &'a self,
         kind: Kind,
-        title: &'static str,
-        hint: &'static str,
         width: u32,
         height: u32,
         palette: Palette,
@@ -782,14 +797,13 @@ impl Draft {
                 .height(height - 16)
                 .content_fit(ContentFit::Contain)
                 .into(),
-            None if height <= ICON_SIZE => container(text(title).size(12))
+            None if height <= ICON_SIZE => container(text(tile_title(kind)).size(12))
                 .width(width - 16)
                 .height(height - 16)
                 .center(Fill)
                 .into(),
             None => container(placeholder(
-                title,
-                hint,
+                kind,
                 if kind == Kind::Grid { 20 } else { 16 },
                 palette,
             ))
@@ -829,21 +843,37 @@ fn note_view(note: Note<'_>, palette: Palette) -> Element<'_, Event> {
 }
 
 fn remove<'a>(kind: Kind, palette: Palette) -> Element<'a, Event> {
-    secondary_button("Remove", palette)
+    secondary_button(tr!("flow-artwork-remove"), palette)
         .on_press(Event::Clear(kind))
         .into()
 }
 
-fn placeholder<'a>(
-    title: &'static str,
-    hint: &'static str,
-    size: u32,
-    palette: Palette,
-) -> Column<'a, Event> {
+/// What a tile calls its kind. The poster is the grid image.
+fn tile_title(kind: Kind) -> String {
+    match kind {
+        Kind::Hero => tr!("flow-artwork-tile-hero"),
+        Kind::Logo => tr!("flow-artwork-tile-logo"),
+        Kind::Icon => tr!("flow-artwork-tile-icon"),
+        Kind::Grid => tr!("flow-artwork-tile-grid"),
+    }
+}
+
+fn tile_hint(kind: Kind) -> String {
+    match kind {
+        Kind::Hero => tr!("flow-artwork-hint-hero"),
+        Kind::Logo => tr!("flow-artwork-hint-logo"),
+        Kind::Icon => tr!("flow-artwork-hint-icon"),
+        Kind::Grid => tr!("flow-artwork-hint-grid"),
+    }
+}
+
+fn placeholder<'a>(kind: Kind, size: u32, palette: Palette) -> Column<'a, Event> {
     column![
-        text(title).size(size),
-        text(hint).size(11).color(palette.muted),
-        text("Choose image").size(11).color(palette.primary),
+        text(tile_title(kind)).size(size),
+        text(tile_hint(kind)).size(11).color(palette.muted),
+        text(tr!("flow-artwork-choose-image"))
+            .size(11)
+            .color(palette.primary),
     ]
     .align_x(iced::Center)
     .spacing(6)
@@ -888,7 +918,7 @@ fn resolve(paths: Option<&Paths>, value: &str) -> Result<PathBuf, String> {
     match paths {
         Some(paths) => paths.config_path(value).map_err(|e| e.to_string()),
         None if Path::new(value).is_absolute() => Ok(PathBuf::from(value)),
-        None => Err("Enter an absolute file path".to_owned()),
+        None => Err(tr!("flow-artwork-absolute-path")),
     }
 }
 
@@ -908,18 +938,30 @@ pub(crate) fn preview_with_format(
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > art::MAX_BYTES {
-        return Err("Artwork exceeds 32 MiB".to_owned());
+        return Err(too_big());
     }
     let handle = preview_bytes(&bytes, kind)?;
-    let format =
-        art::detect(&bytes).ok_or_else(|| format!("Unsupported image format for {kind}"))?;
+    let format = art::detect(&bytes).ok_or_else(|| unsupported(kind))?;
     Ok((handle, format))
+}
+
+/// The refusal for a file over the size limit, shared with the import grids'
+/// posters.
+pub(super) fn too_big() -> String {
+    tr!(
+        "flow-artwork-too-big",
+        size = wineo_l10n::shared::size(art::MAX_BYTES)
+    )
+}
+
+pub(super) fn unsupported(kind: Kind) -> String {
+    tr!("flow-artwork-unsupported", kind = kind_key(kind))
 }
 
 fn preview_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, String> {
     let format = art::detect(bytes)
         .filter(|format| kind.accepts(*format))
-        .ok_or_else(|| format!("Unsupported image format for {kind}"))?;
+        .ok_or_else(|| unsupported(kind))?;
     let (max_width, max_height) = preview_bounds(kind);
     if format == art::Format::Svg {
         let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
@@ -930,8 +972,8 @@ fn preview_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, String> {
             .min(1.0);
         let width = (size.width() * scale).ceil().max(1.0) as u32;
         let height = (size.height() * scale).ceil().max(1.0) as u32;
-        let mut pixels =
-            resvg::tiny_skia::Pixmap::new(width, height).ok_or("Invalid image dimensions")?;
+        let mut pixels = resvg::tiny_skia::Pixmap::new(width, height)
+            .ok_or_else(|| tr!("flow-artwork-bad-size"))?;
         resvg::render(
             &tree,
             resvg::tiny_skia::Transform::from_scale(scale, scale),
@@ -1071,13 +1113,19 @@ fn fetch_with(
     let mut icon = false;
     for (kind, result) in fetched {
         match result {
-            Ok(art_fetch::Fetched::NoneFound) => {
-                notes.push(format!("No {kind} artwork found for {}", game.name))
-            }
+            Ok(art_fetch::Fetched::NoneFound) => notes.push(tr!(
+                "flow-artwork-none-found-for",
+                kind = kind_key(kind),
+                game = game.name.as_str()
+            )),
             Ok(art_fetch::Fetched::Stored { .. }) => icon |= kind == Kind::Icon,
             Ok(_) => {}
             Err(error) => failures.push(FetchError::from_error(&error, held_id, |error| {
-                format!("Could not fetch {kind}: {error}")
+                tr!(
+                    "flow-artwork-could-not-fetch",
+                    kind = kind_key(kind),
+                    error = error
+                )
             })),
         }
     }
@@ -1137,7 +1185,12 @@ pub(crate) fn fetch_default_over(
     let mut notes: Vec<String> = loaded
         .warning
         .iter()
-        .map(|warning| format!("Warning: {}", wineo_core::error::one_line(warning)))
+        .map(|warning| {
+            tr!(
+                "flow-artwork-warning",
+                warning = wineo_core::error::one_line(warning)
+            )
+        })
         .collect();
     let kinds = loaded.config.art.fetch.kinds();
     if kinds.is_empty() {
@@ -1178,7 +1231,7 @@ pub(crate) fn fetch_default_over(
     let game = match api.search(title).map(|games| games.into_iter().next()) {
         Err(error) => return unmatched(Err(FetchError::Other(error.to_string()))),
         Ok(None) => {
-            notes.push(format!("No artwork match for {title}"));
+            notes.push(tr!("flow-artwork-no-match", title = title));
             return unmatched(Ok(notes));
         }
         Ok(Some(game)) => game,
@@ -1213,29 +1266,54 @@ pub(crate) fn fetch_default_over(
     }
 }
 
-/// What wasn't done to the art because its environment is no longer the
-/// one the operation holds.
-pub(crate) const NOT_STORED: &str = "Artwork wasn't stored.";
-pub(crate) const NOT_REMOVED: &str = "Artwork wasn't removed.";
+/// What wasn't done because an environment is no longer the one the
+/// operation holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    ArtNotStored,
+    ArtNotRemoved,
+    TargetNotAdded,
+}
+
+impl Outcome {
+    fn sentence(self) -> String {
+        match self {
+            Self::ArtNotStored => tr!("flow-artwork-not-stored"),
+            Self::ArtNotRemoved => tr!("flow-artwork-not-removed"),
+            Self::TargetNotAdded => tr!("flow-artwork-target-not-added"),
+        }
+    }
+}
+
+pub(crate) const NOT_STORED: Outcome = Outcome::ArtNotStored;
+pub(crate) const NOT_REMOVED: Outcome = Outcome::ArtNotRemoved;
 /// For the new-environment flow's Target stage, which saves the config.
-pub(crate) const TARGET_NOT_ADDED: &str = "The target wasn't added.";
+pub(crate) const TARGET_NOT_ADDED: Outcome = Outcome::TargetNotAdded;
 
 /// What the flows and the Art page say when `name` is no longer the
 /// environment they hold: replaced, for an id, or changed, for the
 /// fingerprint kept when the environment has no id. `outcome` says what
 /// wasn't done, like `NOT_STORED`.
-pub(crate) fn changed_message(name: &str, id: bool, outcome: &str) -> String {
+pub(crate) fn changed_message(name: &str, id: bool, outcome: Outcome) -> String {
     if id {
-        format!("`{name}` was replaced. {outcome}")
+        tr!(
+            "flow-artwork-replaced",
+            name = name,
+            outcome = outcome.sentence()
+        )
     } else {
-        format!("`{name}` changed. {outcome}")
+        tr!(
+            "flow-artwork-changed",
+            name = name,
+            outcome = outcome.sentence()
+        )
     }
 }
 
 /// What the add flows and the Art page say when an icon was stored but the
 /// desktop entries were left alone because `library.toml` can't be read.
 pub(crate) fn entries_unreadable(name: &str) -> String {
-    format!("library.toml can't be read. The desktop entries for `{name}` weren't updated.")
+    tr!("flow-artwork-entries-unreadable", name = name)
 }
 
 /// Why art after creation wasn't stored, sorted so a flow can offer what
@@ -1263,7 +1341,7 @@ impl FetchError {
     /// names the environment and its artwork.
     pub(crate) fn note(&self) -> String {
         match self {
-            Self::Other(error) => format!("Artwork: {error}"),
+            Self::Other(error) => tr!("flow-artwork-note", error = error.as_str()),
             error => error.to_string(),
         }
     }
@@ -1342,11 +1420,17 @@ impl FetchError {
     /// This failure with the desktop entries' after it, in one message.
     pub(crate) fn with_entries(self, entries: &EntriesError) -> Self {
         match (self, entries) {
-            (Self::Other(error), EntriesError::Failed(entry)) => {
-                Self::Other(format!("{error}; desktop entry: {entry}"))
-            }
+            (Self::Other(error), EntriesError::Failed(entry)) => Self::Other(tr!(
+                "flow-artwork-with-entry",
+                error = error.as_str(),
+                entry = entry.as_str()
+            )),
             (Self::LibraryUnreadable(error), EntriesError::Failed(entry)) => {
-                Self::LibraryUnreadable(format!("{error}; desktop entry: {entry}"))
+                Self::LibraryUnreadable(tr!(
+                    "flow-artwork-with-entry",
+                    error = error.as_str(),
+                    entry = entry.as_str()
+                ))
             }
             (
                 Self::Other(error) | Self::LibraryUnreadable(error),
@@ -1454,7 +1538,8 @@ impl ArtOffer {
     }
 
     /// The checkbox, or a note on why there's none. `after` names the button
-    /// whose result the Art page picks up from, like "Create".
+    /// whose result the Art page picks up from, already in the language
+    /// showing, like "Create".
     pub(crate) fn view<'a, M: Clone + 'a>(
         self,
         palette: Palette,
@@ -1466,17 +1551,13 @@ impl ArtOffer {
             Self::Fetch(on) => {
                 return Some(
                     checkbox(on)
-                        .label("Fetch art using the top SteamGridDB match")
+                        .label(tr!("flow-artwork-fetch-top-match"))
                         .on_toggle(on_toggle)
                         .into(),
                 );
             }
-            Self::Off => "Art to fetch is off in Settings.".to_owned(),
-            Self::NoKey => {
-                format!(
-                    "Add a SteamGridDB key in Settings to fetch art, or choose it after {after}."
-                )
-            }
+            Self::Off => tr!("flow-artwork-fetch-off"),
+            Self::NoKey => tr!("flow-artwork-no-key", button = after),
         };
         Some(text(note).size(12).color(palette.muted).into())
     }

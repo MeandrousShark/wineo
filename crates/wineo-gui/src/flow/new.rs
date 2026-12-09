@@ -32,6 +32,7 @@ use super::artwork::{
 };
 use super::{Action, frame};
 use crate::focus_button::ListRows;
+use crate::language::tr;
 use crate::logview::{self, LogView};
 use crate::picker;
 use crate::runner_label::{self, Choice};
@@ -43,20 +44,44 @@ const LOG_ID: &str = "install-log";
 
 const PROGRAM_LIST: &str = "new-programs";
 
-/// The Name field's hint. Regular software goes through this flow too.
-const NAME_HINT: &str = "Name";
-
 const START_LIST: &str = "new-starts";
 
-/// A row on the choice page: the kind and starting point it picks, and what
-/// Details is titled for it.
+/// A row on the choice page: the kind and starting point it picks.
 struct Start {
     kind: Kind,
     source: Source,
     id: &'static str,
-    title: &'static str,
-    detail: &'static str,
-    heading: &'static str,
+}
+
+impl Start {
+    fn title(&self) -> String {
+        match self.source {
+            Source::Installer => tr!("new-start-installer"),
+            Source::Executable => tr!("new-start-existing"),
+            Source::Empty => tr!("new-start-empty"),
+        }
+    }
+
+    fn detail(&self) -> String {
+        match (self.kind, self.source) {
+            (Kind::Windows, Source::Installer) => tr!("new-start-installer-detail"),
+            (Kind::Windows, Source::Executable) => tr!("new-start-windows-existing-detail"),
+            (Kind::Windows, Source::Empty) => tr!("new-start-windows-empty-detail"),
+            (Kind::Native, Source::Executable) => tr!("new-start-native-existing-detail"),
+            (Kind::Native, _) => tr!("new-start-native-empty-detail"),
+        }
+    }
+
+    /// What Details is titled for this row.
+    fn heading(&self) -> String {
+        match (self.kind, self.source) {
+            (Kind::Windows, Source::Installer) => tr!("new-title-windows-installer"),
+            (Kind::Windows, Source::Executable) => tr!("new-title-windows-existing"),
+            (Kind::Windows, Source::Empty) => tr!("new-title-windows-empty"),
+            (Kind::Native, Source::Executable) => tr!("new-title-native-existing"),
+            (Kind::Native, _) => tr!("new-title-native-empty"),
+        }
+    }
 }
 
 /// The choice page's rows in order. Number keys pick them from 1.
@@ -65,41 +90,26 @@ const STARTS: [Start; 5] = [
         kind: Kind::Windows,
         source: Source::Installer,
         id: "new-windows-installer",
-        title: "Run an installer",
-        detail: "Set up a prefix, then run its setup.",
-        heading: "New environment - Windows installer",
     },
     Start {
         kind: Kind::Windows,
         source: Source::Executable,
         id: "new-windows-existing",
-        title: "Existing install",
-        detail: "A program already on disk.",
-        heading: "New environment - Windows existing install",
     },
     Start {
         kind: Kind::Windows,
         source: Source::Empty,
         id: "new-windows-empty",
-        title: "Empty",
-        detail: "A prefix to fill later.",
-        heading: "New environment - Empty Windows",
     },
     Start {
         kind: Kind::Native,
         source: Source::Executable,
         id: "new-native-existing",
-        title: "Existing install",
-        detail: "A Linux program already on disk.",
-        heading: "New environment - Native Linux existing install",
     },
     Start {
         kind: Kind::Native,
         source: Source::Empty,
         id: "new-native-empty",
-        title: "Empty",
-        detail: "Register it, add a target later.",
-        heading: "New environment - Empty Native Linux",
     },
 ];
 
@@ -130,17 +140,17 @@ pub(crate) enum Kind {
 impl Kind {
     const ALL: [Self; 2] = [Self::Windows, Self::Native];
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::Windows => "Windows",
-            Self::Native => "Native Linux",
+            Self::Windows => tr!("new-kind-windows"),
+            Self::Native => tr!("new-kind-native"),
         }
     }
 }
 
 impl std::fmt::Display for Kind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.label())
+        f.write_str(&self.label())
     }
 }
 
@@ -153,10 +163,10 @@ pub(crate) enum Source {
 
 impl std::fmt::Display for Source {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Empty => "Empty registration",
-            Self::Executable => "Existing install",
-            Self::Installer => "Run an installer",
+        f.write_str(&match self {
+            Self::Empty => tr!("new-source-empty"),
+            Self::Executable => tr!("new-start-existing"),
+            Self::Installer => tr!("new-start-installer"),
         })
     }
 }
@@ -209,7 +219,7 @@ struct Summary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Problem {
     /// A required field the user hasn't touched yet, said quietly.
-    Untouched(&'static str),
+    Untouched(String),
     Error(String),
 }
 
@@ -313,7 +323,7 @@ impl Draft {
     fn environment_placeholder(&self) -> String {
         let derived = self.derived_environment();
         if derived.is_empty() {
-            "Environment name".to_owned()
+            tr!("flows-environment-name")
         } else {
             derived
         }
@@ -592,10 +602,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = "Force stopping...".to_owned();
+                self.status = tr!("status-force-stopping");
             } else {
                 token.cancel();
-                self.status = "Canceling and waiting for cleanup...".to_owned();
+                self.status = tr!("new-canceling");
             }
         }
     }
@@ -789,9 +799,9 @@ impl Page {
     /// What `validate` finds, said quietly for a blank field the user hasn't
     /// touched yet.
     fn problem(&self) -> Option<Problem> {
-        let reason = |touched: bool, reason: &'static str| {
+        let reason = |touched: bool, reason: String| {
             if touched {
-                Problem::Error(reason.to_owned())
+                Problem::Error(reason)
             } else {
                 Problem::Untouched(reason)
             }
@@ -802,16 +812,16 @@ impl Page {
             .as_deref()
             .is_none_or(|name| name.trim().is_empty());
         if draft.title.trim().is_empty() && no_override {
-            return Some(reason(self.name_touched, "Enter a name"));
+            return Some(reason(self.name_touched, tr!("new-enter-name")));
         }
         if let Err(error) = self.validate_name() {
             return Some(Problem::Error(error));
         }
         if draft.source != Source::Empty && draft.path.trim().is_empty() {
             let field = if draft.source == Source::Installer {
-                "Choose an installer"
+                tr!("new-choose-installer")
             } else {
-                "Choose a program"
+                tr!("new-choose-program")
             };
             return Some(reason(self.path_touched, field));
         }
@@ -838,12 +848,14 @@ impl Page {
             .as_ref()
             .map_err(|problem| Hold::Problem(problem.clone()))?;
         match &review.prerequisite {
-            Some(Prerequisite::Runner(name)) => {
-                Err(Hold::Missing(format!("Runner {name} isn't installed")))
-            }
-            Some(Prerequisite::Component { provider, .. }) => {
-                Err(Hold::Missing(format!("{provider} isn't installed")))
-            }
+            Some(Prerequisite::Runner(name)) => Err(Hold::Missing(tr!(
+                "new-runner-not-installed",
+                runner = name.as_str()
+            ))),
+            Some(Prerequisite::Component { provider, .. }) => Err(Hold::Missing(tr!(
+                "new-component-not-installed",
+                provider = provider.to_string()
+            ))),
             None => Ok(review),
         }
     }
@@ -855,10 +867,10 @@ impl Page {
     fn validate(&self) -> Result<(), String> {
         self.validate_name()?;
         if self.draft.source != Source::Empty && self.draft.path.trim().is_empty() {
-            return Err("Choose an executable or installer".to_owned());
+            return Err(tr!("new-choose-executable"));
         }
         if self.draft.kind == Kind::Native && self.draft.source == Source::Installer {
-            return Err("Native environments cannot run a Windows installer".to_owned());
+            return Err(tr!("new-native-installer"));
         }
         Ok(())
     }
@@ -866,18 +878,16 @@ impl Page {
     fn validate_name(&self) -> Result<(), String> {
         let name = self.draft.environment_name();
         if name.is_empty() {
-            return Err("Name needs letters or digits.".to_owned());
+            return Err(tr!("new-name-no-letters"));
         }
         if let Some(problem) = name::problem(&name) {
             return Err(problem);
         }
         if name.len() > name::TITLE_MAX {
-            return Err("Name is too long.".to_owned());
+            return Err(tr!("new-name-too-long"));
         }
         if self.paths.environment_config(&name).exists() {
-            return Err(format!(
-                "An environment named {name} already exists. Open its Settings from the library."
-            ));
+            return Err(tr!("new-name-taken", name = name.as_str()));
         }
         // The Name is written as the title and core refuses a bad one at
         // create, so catch it here, where the field can still be fixed.
@@ -912,7 +922,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.stage = Stage::Working;
-        self.status = "Creating environment...".to_owned();
+        self.status = tr!("new-creating");
         self.log.clear();
         self.log_view = LogView::default();
         let (sender, receiver) = unbounded();
@@ -979,7 +989,7 @@ impl Page {
         self.token = Some(token.clone());
         self.downloading = Some(provider);
         self.stage = Stage::Working;
-        self.status = format!("Finding {provider} release...");
+        self.status = tr!("new-finding-release", provider = provider.to_string());
         let (sender, receiver) = unbounded();
         let work = task::blocking(
             move || {
@@ -996,7 +1006,11 @@ impl Page {
                 let name = release.installed_name.clone();
                 let _ = sender.unbounded_send(Event::Progress(
                     generation,
-                    format!("Downloading {} ({})", release.tag, release.verification()),
+                    tr!(
+                        "new-downloading-release",
+                        tag = release.tag.as_str(),
+                        verification = release.verification().to_string()
+                    ),
                 ));
                 crate::download_progress::install(
                     &client,
@@ -1052,7 +1066,7 @@ impl Page {
         self.token = None;
         self.fetching = true;
         self.stage = Stage::Working;
-        self.status = "Fetching artwork...".to_owned();
+        self.status = tr!("flows-fetching-art");
         let paths = self.paths.clone();
         let name = self.draft.environment_name();
         let title = self.draft.target_title().unwrap_or_else(|| name.clone());
@@ -1077,7 +1091,7 @@ impl Page {
             && !token.is_canceled()
         {
             token.cancel();
-            self.status = "Skipping artwork...".to_owned();
+            self.status = tr!("flows-skipping-art");
         }
     }
 
@@ -1115,7 +1129,7 @@ impl Page {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         self.stage = Stage::Working;
-        self.status = "Adding target...".to_owned();
+        self.status = tr!("new-adding-target");
         task::blocking_value(
             move || {
                 let mut identity = identity;
@@ -1167,7 +1181,7 @@ impl Page {
         match targets::write(paths, name, &batch).map_err(|e| e.to_string())? {
             Written::Saved => {}
             Written::Changed(_) => {
-                return Err("Targets changed on disk. Open Settings and review them.".to_owned());
+                return Err(tr!("flows-targets-changed"));
             }
         }
         // Gone since the write, it keeps the one it had, which then reads
@@ -1184,11 +1198,11 @@ impl Page {
             let prefix = environment.prefix(paths).map_err(|e| e.to_string())?;
             desktop::reconcile(paths, &global, &environment, Some(&runner), &prefix)
                 .err()
-                .map(|error| format!("Desktop entry: {error}"))
+                .map(|error| tr!("flows-desktop-entry-error", error = error.to_string()))
         } else {
             desktop::reconcile_native(paths, &global, &environment)
                 .err()
-                .map(|error| format!("Desktop entry: {error}"))
+                .map(|error| tr!("flows-desktop-entry-error", error = error.to_string()))
         };
         Ok(note.into_iter().collect())
     }
@@ -1275,10 +1289,9 @@ impl Page {
             Event::BrowsePrefix if self.stage == Stage::Details => {
                 self.picker_sequence = self.picker_sequence.wrapping_add(1);
                 let sequence = self.picker_sequence;
-                return Task::perform(
-                    picker::pick("Select prefix folder".to_owned(), true),
-                    move |result| Event::PrefixPicked(sequence, result),
-                );
+                return Task::perform(picker::pick(tr!("new-pick-prefix"), true), move |result| {
+                    Event::PrefixPicked(sequence, result)
+                });
             }
             Event::PrefixPicked(sequence, result)
                 if sequence == self.picker_sequence && self.stage == Stage::Details =>
@@ -1331,7 +1344,7 @@ impl Page {
                 self.picker_sequence = self.picker_sequence.wrapping_add(1);
                 let sequence = self.picker_sequence;
                 return Task::perform(
-                    picker::pick("Choose program".to_owned(), false),
+                    picker::pick(tr!("new-pick-program"), false),
                     move |result| Event::Picked(sequence, result),
                 );
             }
@@ -1510,7 +1523,7 @@ impl Page {
                         }
                         Err(_) if skipped => {
                             report.art_error = None;
-                            report.notes.push("Artwork skipped".to_owned());
+                            report.notes.push(tr!("flows-art-skipped"));
                         }
                         Err(error) => report.art_error = Some(error),
                     }
@@ -1527,7 +1540,7 @@ impl Page {
                 let paths = self.paths.clone();
                 let name = self.draft.environment_name();
                 self.stage = Stage::Working;
-                self.status = "Cleaning up installer...".to_owned();
+                self.status = tr!("new-cleaning-up");
                 return task::blocking(
                     move || {
                         let global = GlobalConfig::load(&paths).map_err(|e| e.to_string())?;
@@ -1553,7 +1566,7 @@ impl Page {
                     Ok(true) => {
                         if let Some(report) = &mut self.report {
                             report.cleanup_resolved = true;
-                            report.notes.push("Installer cleaned up".to_owned());
+                            report.notes.push(tr!("new-cleaned-up"));
                         }
                         if self.draft.source == Source::Installer {
                             self.stage = Stage::Target;
@@ -1562,7 +1575,7 @@ impl Page {
                         }
                     }
                     Ok(false) => {
-                        self.error = Some("Installer cleanup is still unresolved".to_owned());
+                        self.error = Some(tr!("new-cleanup-unresolved"));
                         return self.finish();
                     }
                     Err(error) => {
@@ -1575,7 +1588,7 @@ impl Page {
                 if let Some(report) = &mut self.report
                     && report.art_error.take().is_some()
                 {
-                    report.notes.push("Artwork skipped".to_owned());
+                    report.notes.push(tr!("flows-art-skipped"));
                 }
             }
             Event::RetryArt
@@ -1639,34 +1652,31 @@ impl Page {
     /// The fetch checkbox, or a note on why there's none.
     fn art_offer_view(&self, palette: Palette, key_available: bool) -> Option<Element<'_, Event>> {
         self.art_offer(key_available)
-            .view(palette, "Create", Event::FetchArt)
+            .view(palette, &tr!("new-create"), Event::FetchArt)
     }
 
     fn details_form(&self, palette: Palette, key_available: bool) -> Element<'_, Event> {
         let mut form = column![].spacing(10).width(Fill);
         let environment = self.draft.environment_name();
         let mut name_field = column![
-            text("Name"),
-            text_input(NAME_HINT, &self.draft.title).on_input(Event::Name)
+            text(tr!("flows-name")),
+            text_input(&tr!("flows-name"), &self.draft.title).on_input(Event::Name)
         ]
         .spacing(4)
         .width(Fill);
         let mut derived = row![
-            text(format!(
-                "Environment: {}",
-                if environment.is_empty() {
-                    "(none yet)"
-                } else {
-                    &environment
-                }
-            ))
+            text(if environment.is_empty() {
+                tr!("new-environment-none")
+            } else {
+                tr!("new-environment", name = environment.as_str())
+            })
             .size(12)
             .color(palette.muted)
         ]
         .spacing(8);
         if !self.editing_environment {
             derived = derived.push(
-                button(text("Edit").size(12))
+                button(text(tr!("new-edit")).size(12))
                     .padding(0)
                     .on_press(Event::EditEnvironment)
                     .style(move |_, status| button::Style {
@@ -1682,7 +1692,7 @@ impl Page {
         // A long environment name in a narrow dialog would squeeze Edit away.
         name_field = name_field.push(derived.wrap());
         if self.editing_environment {
-            name_field = name_field.push(text("Environment name")).push(
+            name_field = name_field.push(text(tr!("flows-environment-name"))).push(
                 text_input(
                     &self.draft.environment_placeholder(),
                     self.draft
@@ -1696,27 +1706,27 @@ impl Page {
         form = form.push(name_field);
         if !environment.is_empty() && self.paths.environment_config(&environment).exists() {
             form = form.push(
-                ui::secondary_button("Open existing environment settings", palette)
+                ui::secondary_button(tr!("new-open-existing"), palette)
                     .on_press(Event::OpenExisting),
             );
         }
         if self.draft.source != Source::Empty {
             let hint = if self.draft.source == Source::Installer {
-                "Installer path"
+                tr!("new-installer-path")
             } else {
-                "Executable path"
+                tr!("flows-executable-path")
             };
             form = form.push(
                 row![
-                    text_input(hint, &self.draft.path).on_input(Event::Path),
-                    ui::secondary_button("Browse...", palette).on_press(Event::Browse),
+                    text_input(&hint, &self.draft.path).on_input(Event::Path),
+                    ui::secondary_button(tr!("flows-browse"), palette).on_press(Event::Browse),
                 ]
                 .spacing(8),
             );
             if self.draft.source == Source::Executable {
                 form = form.push(
                     checkbox(self.draft.desktop)
-                        .label("Create desktop entry")
+                        .label(tr!("flows-create-desktop-entry"))
                         .on_toggle(Event::Desktop),
                 );
             }
@@ -1724,7 +1734,7 @@ impl Page {
         if self.draft.kind == Kind::Windows {
             form = form.push(
                 column![
-                    text("Template"),
+                    text(tr!("new-template")),
                     pick_list(
                         std::iter::once(TemplateChoice::None)
                             .chain(
@@ -1751,7 +1761,7 @@ impl Page {
             }
             if let Some(template) = &self.template_preview {
                 let effects = template_effects(template, &self.draft);
-                let mut summary = column![text("This template sets:").size(12)].spacing(2);
+                let mut summary = column![text(tr!("new-template-sets")).size(12)].spacing(2);
                 for effect in effects {
                     summary = summary.push(text(effect).size(12));
                 }
@@ -1761,9 +1771,9 @@ impl Page {
             form = form.push(
                 ui::secondary_button(
                     if self.additional_wine_options_visible() {
-                        "Additional wine options (hide)"
+                        tr!("new-wine-options-hide")
                     } else {
-                        "Additional wine options"
+                        tr!("new-wine-options")
                     },
                     palette,
                 )
@@ -1771,9 +1781,8 @@ impl Page {
             );
             if self.additional_wine_options_visible() {
                 let mut options_body = column![
-                    text("Runner override"),
-                    text_input("Use template or global default", &self.draft.runner)
-                        .on_input(Event::Runner)
+                    text(tr!("new-runner-override")),
+                    text_input(&tr!("new-use-default"), &self.draft.runner).on_input(Event::Runner)
                 ]
                 .spacing(6);
                 if let Some(options) = &self.options {
@@ -1798,15 +1807,16 @@ impl Page {
                         .width(Fill),
                     );
                     options_body = options_body.push(
-                        text(format!(
-                            "Global default: {} ({})",
-                            options.runner, options.arch
+                        text(tr!(
+                            "new-global-default",
+                            runner = options.runner.as_str(),
+                            arch = options.arch.to_string()
                         ))
                         .size(12)
                         .color(palette.muted),
                     );
                 }
-                options_body = options_body.push(text("Architecture override")).push(
+                options_body = options_body.push(text(tr!("new-arch-override"))).push(
                     pick_list(
                         [
                             ArchPick::Default,
@@ -1818,10 +1828,12 @@ impl Page {
                     )
                     .wineo_style(palette),
                 );
-                options_body = options_body.push(text("Prefix folder override")).push(
+                options_body = options_body.push(text(tr!("new-prefix-override"))).push(
                     row![
-                        text_input("Use default path", &self.draft.prefix).on_input(Event::Prefix),
-                        ui::secondary_button("Browse...", palette).on_press(Event::BrowsePrefix)
+                        text_input(&tr!("new-prefix-default-path"), &self.draft.prefix)
+                            .on_input(Event::Prefix),
+                        ui::secondary_button(tr!("flows-browse"), palette)
+                            .on_press(Event::BrowsePrefix)
                     ]
                     .spacing(8),
                 );
@@ -1829,9 +1841,9 @@ impl Page {
                     && let Some(options) = &self.options
                 {
                     options_body = options_body.push(
-                        text(format!(
-                            "Default: {}",
-                            options.prefix_root.join(&environment).display()
+                        text(tr!(
+                            "new-prefix-default",
+                            path = options.prefix_root.join(&environment).display().to_string()
                         ))
                         .size(12)
                         .color(palette.muted),
@@ -1849,11 +1861,11 @@ impl Page {
     /// "Checking..." while the next one runs.
     fn summary_view(&self, palette: Palette) -> Element<'_, Event> {
         // On the heading's line, so starting a check never moves the rest.
-        let mut heading = row![ui::section_heading("Summary", palette)]
+        let mut heading = row![ui::section_heading(tr!("new-summary"), palette)]
             .spacing(12)
             .align_y(Center);
         if self.rechecking() {
-            heading = heading.push(text("Checking...").size(12).color(palette.muted));
+            heading = heading.push(text(tr!("new-checking")).size(12).color(palette.muted));
         }
         let mut summary = column![heading].spacing(10).width(Fill);
         let Some(last) = &self.summary else {
@@ -1868,7 +1880,7 @@ impl Page {
             Ok(review) => review,
             Err(problem) => {
                 let (reason, color) = match problem {
-                    Problem::Untouched(reason) => ((*reason).to_owned(), palette.muted),
+                    Problem::Untouched(reason) => (reason.clone(), palette.muted),
                     Problem::Error(error) => (error.clone(), palette.danger),
                 };
                 return summary.push(wrapped(reason).color(color)).into();
@@ -1883,7 +1895,7 @@ impl Page {
             notes.push(self.prerequisite_note(prerequisite, palette));
         }
         if !notes.is_empty() {
-            let mut section = column![ui::section_heading("Notes", palette)]
+            let mut section = column![ui::section_heading(tr!("new-notes"), palette)]
                 .spacing(8)
                 .width(Fill);
             for (index, note) in notes.into_iter().enumerate() {
@@ -1904,32 +1916,45 @@ impl Page {
         prerequisite: &Prerequisite,
         palette: Palette,
     ) -> Element<'_, Event> {
-        let download = |label: &'static str, provider: Provider| {
+        let download = |label: String, provider: Provider| {
             ui::secondary_button(label, palette)
                 .on_press_maybe((!self.rechecking()).then_some(Event::Download(provider)))
         };
         let mut note = column![].spacing(8).width(Fill);
         match prerequisite {
             Prerequisite::Runner(name) => {
-                note = note.push(wrapped(format!("Runner {name} is unavailable. Choose a provider to download its latest release:")).color(palette.warning));
+                note = note.push(
+                    wrapped(tr!("new-runner-unavailable", runner = name.as_str()))
+                        .color(palette.warning),
+                );
                 if name != "Proton-CachyOS-Latest" {
-                    note = note.push(download("Download GE-Proton", Provider::GeProton));
+                    note = note.push(download(tr!("new-download-ge-proton"), Provider::GeProton));
                 }
                 if name != "GE-Proton-Latest" {
-                    note = note.push(download("Download Proton-CachyOS", Provider::ProtonCachyos));
+                    note = note.push(download(
+                        tr!("new-download-cachyos"),
+                        Provider::ProtonCachyos,
+                    ));
                 }
             }
             Prerequisite::Component { provider, version } => {
-                let description = version.as_ref().map_or_else(
-                    || "latest release".to_owned(),
-                    |name| format!("exact build {name}"),
-                );
-                note = note.push(wrapped(format!("Missing {provider} {description}. Download it before creating this environment?")).color(palette.warning));
+                let missing = match version {
+                    Some(build) => tr!(
+                        "new-component-missing-build",
+                        provider = provider.to_string(),
+                        build = build.as_str()
+                    ),
+                    None => tr!(
+                        "new-component-missing-latest",
+                        provider = provider.to_string()
+                    ),
+                };
+                note = note.push(wrapped(missing).color(palette.warning));
                 let label = match provider {
-                    Provider::Dxvk => "Download DXVK",
-                    Provider::Vkd3d => "Download vkd3d",
-                    Provider::GeProton => "Download GE-Proton",
-                    Provider::ProtonCachyos => "Download Proton-CachyOS",
+                    Provider::Dxvk => tr!("new-download-dxvk"),
+                    Provider::Vkd3d => tr!("new-download-vkd3d"),
+                    Provider::GeProton => tr!("new-download-ge-proton"),
+                    Provider::ProtonCachyos => tr!("new-download-cachyos"),
                 };
                 note = note.push(download(label, *provider));
             }
@@ -1941,7 +1966,12 @@ impl Page {
     /// does, so they show without scrolling to the Summary.
     fn create_strip(&self, palette: Palette) -> Element<'_, Event> {
         let checked = self.checked();
-        let create = ui::accent_button("Create", palette.primary, checked.is_ok(), Event::Create);
+        let create = ui::accent_button(
+            tr!("new-create"),
+            palette.primary,
+            checked.is_ok(),
+            Event::Create,
+        );
         // Beside Create rather than wrapped under it, which keeps the strip
         // shortest in a narrow dialog.
         let mut beside = column![].spacing(4).width(Fill);
@@ -1967,8 +1997,13 @@ impl Page {
     fn target_strip(&self, palette: Palette) -> Element<'_, Event> {
         let empty = self.target_path.trim().is_empty();
         let actions = row![
-            ui::accent_button("Confirm", palette.primary, !empty, Event::AddTarget),
-            button("Skip for now")
+            ui::accent_button(
+                tr!("flows-confirm"),
+                palette.primary,
+                !empty,
+                Event::AddTarget
+            ),
+            button(text(tr!("flows-skip-for-now")))
                 .style(move |_, status| crate::chips::link(palette, status))
                 .on_press(Event::SkipTarget),
         ]
@@ -1978,7 +2013,7 @@ impl Page {
         .vertical_spacing(8);
         let mut strip = column![actions].spacing(8).width(Fill);
         let reason = if empty {
-            Some(("Choose a program".to_owned(), palette.muted))
+            Some((tr!("new-choose-program"), palette.muted))
         } else {
             self.error
                 .as_ref()
@@ -1998,14 +2033,14 @@ impl Page {
         let mut footer: Option<Element<'_, Event>> = None;
         let title = ui::page_title(
             match self.stage {
-                Stage::Choose => "New environment",
+                Stage::Choose => tr!("new-title"),
                 Stage::Details => start_of(self.draft.kind, self.draft.source)
-                    .map_or("New environment", |start| start.heading),
-                Stage::Working if self.downloading.is_some() => "Downloading prerequisite",
-                Stage::Working if self.fetching => "Getting artwork",
-                Stage::Working => "Creating environment",
-                Stage::Target => "Choose a target",
-                Stage::Finished => "Environment created",
+                    .map_or_else(|| tr!("new-title"), Start::heading),
+                Stage::Working if self.downloading.is_some() => tr!("new-title-downloading"),
+                Stage::Working if self.fetching => tr!("new-title-fetching"),
+                Stage::Working => tr!("new-title-creating"),
+                Stage::Target => tr!("new-title-target"),
+                Stage::Finished => tr!("new-title-finished"),
             },
             palette,
         );
@@ -2023,7 +2058,7 @@ impl Page {
                 if self.fetching {
                     let skipping = self.fetch_token.as_ref().is_some_and(Token::is_canceled);
                     body = body.push(
-                        ui::secondary_button("Skip", palette)
+                        ui::secondary_button(tr!("flows-skip"), palette)
                             .on_press_maybe((!skipping).then_some(Event::SkipFetch)),
                     );
                 // Only creation and downloads set a token, so only they have
@@ -2031,9 +2066,10 @@ impl Page {
                 // cancel, like the other flows.
                 } else if let Some(token) = &self.token {
                     body = body.push(if token.is_canceled() {
-                        ui::secondary_button("Force stop", palette).on_press(Event::Force)
+                        ui::secondary_button(tr!("flows-force-stop"), palette)
+                            .on_press(Event::Force)
                     } else {
-                        ui::secondary_button("Cancel", palette).on_press(Event::Cancel)
+                        ui::secondary_button(tr!("flows-cancel"), palette).on_press(Event::Cancel)
                     });
                 }
                 if !self.log.is_empty() {
@@ -2055,9 +2091,7 @@ impl Page {
                 }
             }
             Stage::Target => {
-                body = body.push(text(
-                    "Choose the program to run. The installer itself is not a target.",
-                ));
+                body = body.push(text(tr!("new-target-explain")));
                 if let Some(report) = &self.report
                     && !report.programs.is_empty()
                 {
@@ -2078,15 +2112,15 @@ impl Page {
                 }
                 body = body.push(
                     row![
-                        text_input("Executable path", &self.target_path)
+                        text_input(&tr!("flows-executable-path"), &self.target_path)
                             .on_input(Event::TargetPath),
-                        ui::secondary_button("Browse...", palette).on_press(Event::Browse)
+                        ui::secondary_button(tr!("flows-browse"), palette).on_press(Event::Browse)
                     ]
                     .spacing(8),
                 );
                 body = body.push(
                     checkbox(self.target_desktop)
-                        .label("Create desktop entry")
+                        .label(tr!("flows-create-desktop-entry"))
                         .on_toggle(Event::TargetDesktop),
                 );
                 footer = Some(self.target_strip(palette));
@@ -2094,23 +2128,22 @@ impl Page {
             Stage::Finished => {
                 if let Some(report) = &self.report {
                     if report.registered {
-                        body = body.push(text(format!(
-                            "{} is in your library.",
-                            self.draft
+                        body = body.push(text(tr!(
+                            "new-in-library",
+                            title = self
+                                .draft
                                 .target_title()
                                 .unwrap_or_else(|| self.draft.environment_name())
                         )));
                     } else {
-                        body = body.push(
-                            text("Creation did not register an environment.").color(palette.danger),
-                        );
+                        body = body.push(text(tr!("new-not-registered")).color(palette.danger));
                     }
                     for note in &report.notes {
                         body = body.push(text(note));
                     }
                     if !report.cleanup_resolved {
                         body = body.push(
-                            ui::secondary_button("Clean up installer", palette)
+                            ui::secondary_button(tr!("new-clean-up"), palette)
                                 .on_press(Event::CleanUp),
                         );
                     }
@@ -2119,29 +2152,30 @@ impl Page {
                         // Retrying with the same identity can only fail again.
                         if !error.is_changed() {
                             body = body.push(
-                                ui::secondary_button("Retry artwork", palette)
+                                ui::secondary_button(tr!("flows-retry-artwork"), palette)
                                     .on_press(Event::RetryArt),
                             );
                         }
                         body = body.push(
-                            ui::secondary_button("Skip artwork", palette).on_press(Event::SkipArt),
+                            ui::secondary_button(tr!("flows-skip-artwork"), palette)
+                                .on_press(Event::SkipArt),
                         );
                     }
                     if report.registered && report.playable && report.cleanup_resolved {
                         body = body.push(
                             checkbox(self.launch)
-                                .label("Launch it when this page closes")
+                                .label(tr!("new-launch-on-close"))
                                 .on_toggle(Event::Launch),
                         );
                     }
                     if report.registered {
                         body = body.push(
                             row![
-                                ui::secondary_button("Open settings", palette)
+                                ui::secondary_button(tr!("flows-open-settings"), palette)
                                     .on_press(Event::OpenSettings),
-                                ui::secondary_button("Choose artwork...", palette)
+                                ui::secondary_button(tr!("flows-choose-artwork"), palette)
                                     .on_press(Event::ChooseArt),
-                                ui::secondary_button("Back to library", palette)
+                                ui::secondary_button(tr!("flows-back-to-library"), palette)
                                     .on_press(Event::ToLibrary)
                             ]
                             .spacing(8)
@@ -2150,11 +2184,11 @@ impl Page {
                         );
                     } else {
                         body = body.push(
-                            ui::secondary_button("Back to details", palette)
+                            ui::secondary_button(tr!("new-back-to-details"), palette)
                                 .on_press(Event::BackToDetails),
                         );
                         body = body.push(
-                            ui::secondary_button("Back to library", palette)
+                            ui::secondary_button(tr!("flows-back-to-library"), palette)
                                 .on_press(Event::ToLibrary),
                         );
                     }
@@ -2183,11 +2217,12 @@ impl Page {
             if self.leave_prompt {
                 top = top.push(
                     column![
-                        text("Discard this new environment draft?"),
+                        text(tr!("new-discard-draft")),
                         row![
-                            ui::secondary_button("Keep editing", palette)
+                            ui::secondary_button(tr!("flows-keep-editing"), palette)
                                 .on_press(Event::KeepEditing),
-                            ui::secondary_button("Discard", palette).on_press(Event::Discard)
+                            ui::secondary_button(tr!("flows-discard"), palette)
+                                .on_press(Event::Discard)
                         ]
                         .spacing(8)
                     ]
@@ -2195,7 +2230,7 @@ impl Page {
                 );
             }
             top = top.push(row![
-                ui::secondary_button("Back", palette).on_press(Event::Back)
+                ui::secondary_button(tr!("flows-back"), palette).on_press(Event::Back)
             ]);
             page = page.push(top);
         }
@@ -2232,8 +2267,8 @@ fn start_list(palette: Palette) -> Element<'static, Event> {
                     start.id,
                     ui::list_row(
                         column![
-                            ui::list_row_text(format!("{} - {}", index + 1, start.title)),
-                            text(start.detail).size(12).color(palette.muted)
+                            ui::list_row_text(format!("{} - {}", index + 1, start.title())),
+                            text(start.detail()).size(12).color(palette.muted)
                         ]
                         .spacing(2),
                         palette,
@@ -2251,7 +2286,7 @@ fn start_list(palette: Palette) -> Element<'static, Event> {
 }
 
 fn review_summary(
-    groups: Vec<(&'static str, Vec<(&'static str, String)>)>,
+    groups: Vec<(String, Vec<(String, String)>)>,
     palette: Palette,
 ) -> Element<'static, Event> {
     let mut content = column![].spacing(8).width(Fill);
@@ -2270,7 +2305,7 @@ fn review_summary(
     ui::section(content, palette).into()
 }
 
-fn review_field(label: &'static str, value: String, palette: Palette) -> Element<'static, Event> {
+fn review_field(label: String, value: String, palette: Palette) -> Element<'static, Event> {
     column![
         text(label).size(12).color(palette.muted),
         text(value)
@@ -2284,58 +2319,61 @@ fn review_field(label: &'static str, value: String, palette: Palette) -> Element
 }
 
 /// The Summary's rows: the draft as it was checked, and what the check found.
-fn summary_groups(
-    draft: &Draft,
-    review: &Review,
-) -> Vec<(&'static str, Vec<(&'static str, String)>)> {
-    let mut application = vec![("Environment", draft.environment_name())];
+fn summary_groups(draft: &Draft, review: &Review) -> Vec<(String, Vec<(String, String)>)> {
+    let mut application = vec![(tr!("new-field-environment"), draft.environment_name())];
     if let Some(title) = draft.target_title() {
-        application.insert(0, ("Name", title));
+        application.insert(0, (tr!("flows-name"), title));
     }
     let mut source = vec![
-        ("Type", draft.kind.to_string()),
-        ("Starting point", draft.source.to_string()),
+        (tr!("new-field-type"), draft.kind.to_string()),
+        (tr!("new-field-starting-point"), draft.source.to_string()),
     ];
     if !draft.path.is_empty() {
-        source.push(("Program", draft.path.clone()));
+        source.push((tr!("new-field-program"), draft.path.clone()));
     }
-    let mut groups = vec![("Application", application), ("Source", source)];
+    let mut groups = vec![
+        (tr!("new-group-application"), application),
+        (tr!("new-group-source"), source),
+    ];
     if draft.kind == Kind::Windows {
         let mut runtime = Vec::new();
         if let Some(row) = &review.runner_row {
-            runtime.push(("Runner", row.clone()));
+            runtime.push((tr!("new-field-runner"), row.clone()));
         } else if let Some(Prerequisite::Runner(name)) = &review.prerequisite {
-            runtime.push(("Runner", format!("{name} (not installed)")));
+            runtime.push((
+                tr!("new-field-runner"),
+                tr!("new-field-runner-missing", runner = name.as_str()),
+            ));
         }
-        runtime.push(("Architecture", review.arch.to_string()));
+        runtime.push((tr!("new-field-architecture"), review.arch.to_string()));
         if let Some(prefix) = &review.prefix {
-            runtime.push(("Prefix", prefix.display().to_string()));
+            runtime.push((tr!("new-field-prefix"), prefix.display().to_string()));
         }
-        groups.push(("Runtime", runtime));
+        groups.push((tr!("new-group-runtime"), runtime));
     }
     groups
 }
 
 /// The notes that change what Create does, as the Summary says them.
-fn consequences(review: &Review) -> Vec<&'static str> {
+fn consequences(review: &Review) -> Vec<String> {
     let mut notes = Vec::new();
     if review.adopted {
-        notes.push("This compatible existing prefix will be registered in place.");
+        notes.push(tr!("new-adopted"));
     }
     if review.omitted_components {
-        notes.push("This Proton runner bundles DXVK and vkd3d-proton, so the template's component picks will be omitted.");
+        notes.push(tr!("new-omitted"));
     }
     notes
 }
 
 /// `consequences`, shorter, for the strip beside Create.
-fn pinned_consequences(review: &Review) -> Vec<&'static str> {
+fn pinned_consequences(review: &Review) -> Vec<String> {
     let mut notes = Vec::new();
     if review.adopted {
-        notes.push("This will register the existing prefix in place.");
+        notes.push(tr!("new-adopted-short"));
     }
     if review.omitted_components {
-        notes.push("Proton's own DXVK and vkd3d-proton replace the template's.");
+        notes.push(tr!("new-omitted-short"));
     }
     notes
 }
@@ -2344,8 +2382,8 @@ fn pinned_consequences(review: &Review) -> Vec<&'static str> {
 /// field not touched yet, a warning for a download, danger for an error.
 fn hold_text(hold: Hold, palette: Palette) -> (String, iced::Color) {
     match hold {
-        Hold::Checking => ("Checking...".to_owned(), palette.muted),
-        Hold::Problem(Problem::Untouched(reason)) => (reason.to_owned(), palette.muted),
+        Hold::Checking => (tr!("new-checking"), palette.muted),
+        Hold::Problem(Problem::Untouched(reason)) => (reason, palette.muted),
         Hold::Problem(Problem::Error(error)) => (error, palette.danger),
         Hold::Missing(reason) => (reason, palette.warning),
     }
@@ -2395,7 +2433,7 @@ impl ArchPick {
 impl std::fmt::Display for ArchPick {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Default => f.write_str("Use template or global default"),
+            Self::Default => f.write_str(&tr!("new-use-default")),
             Self::Arch(arch) => arch.fmt(f),
         }
     }
@@ -2411,7 +2449,7 @@ enum Pick {
 impl std::fmt::Display for Pick {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Default => f.write_str("Use template or global default"),
+            Self::Default => f.write_str(&tr!("new-use-default")),
             Self::Runner(choice) => choice.fmt(f),
         }
     }
@@ -2460,19 +2498,21 @@ fn answer_offer(paths: &Paths, on: bool) -> Result<Options, String> {
 fn template_effects(template: &Template, draft: &Draft) -> Vec<String> {
     let mut effects = Vec::new();
     if !draft.runner.is_empty() {
-        effects.push(format!("Runner: {} (your override)", draft.runner));
+        effects.push(tr!(
+            "new-sets-runner-override",
+            runner = draft.runner.as_str()
+        ));
     } else if let Some(runner) = &template.runner {
-        let label = if runner == "proton" {
-            "newest installed Proton, or the global default".to_owned()
+        effects.push(if runner == "proton" {
+            tr!("new-sets-runner-proton")
         } else {
-            runner.clone()
-        };
-        effects.push(format!("Runner: {label}"));
+            tr!("new-sets-runner", runner = runner.as_str())
+        });
     }
     if draft.arch.is_none()
         && let Some(arch) = template.arch
     {
-        effects.push(format!("Architecture: {arch}"));
+        effects.push(tr!("new-sets-arch", arch = arch.to_string()));
     }
     if template.dxvk.is_some() || template.vkd3d.is_some() {
         let mut components = Vec::new();
@@ -2482,58 +2522,57 @@ fn template_effects(template: &Template, draft: &Draft) -> Vec<String> {
         if let Some(vkd3d) = &template.vkd3d {
             components.push(format!("vkd3d {vkd3d}"));
         }
-        effects.push(format!(
-            "Graphics: {} (Proton uses its bundled versions)",
-            components.join(" + ")
-        ));
+        effects.push(tr!("new-sets-graphics", list = components.join(" + ")));
     }
-    for (label, enabled) in [
+    let gamescope = template
+        .gamescope
+        .as_ref()
+        .map(|gamescope| !matches!(gamescope, GamescopeSetting::Off));
+    for (feature, enabled) in [
         ("GameMode", template.gamemode),
         ("Wayland", template.wayland),
         ("MangoHud", template.mangohud),
+        ("Gamescope", gamescope),
     ] {
         if let Some(enabled) = enabled {
-            effects.push(format!("{label}: {}", if enabled { "on" } else { "off" }));
+            effects.push(tr!(
+                "new-sets-feature",
+                feature = feature,
+                on = if enabled { "yes" } else { "no" }
+            ));
         }
-    }
-    if let Some(gamescope) = &template.gamescope {
-        effects.push(format!(
-            "Gamescope: {}",
-            if matches!(gamescope, GamescopeSetting::Off) {
-                "off"
-            } else {
-                "on"
-            }
-        ));
     }
     if let Some(hooks) = template
         .hooks
         .as_ref()
         .and_then(wineo_core::config::HooksSetting::on)
     {
-        let phases: Vec<_> = [("before", &hooks.before), ("after", &hooks.after)]
-            .into_iter()
-            .filter_map(|(phase, command)| command.as_ref().map(|_| phase))
-            .collect();
-        if !phases.is_empty() {
-            effects.push(format!("Hooks: {}", phases.join(", ")));
+        match (hooks.before.is_some(), hooks.after.is_some()) {
+            (true, true) => effects.push(tr!("new-sets-hooks-both")),
+            (true, false) => effects.push(tr!("new-sets-hooks-before")),
+            (false, true) => effects.push(tr!("new-sets-hooks-after")),
+            (false, false) => {}
         }
     }
-    for (label, value) in [("Game ID", &template.gameid), ("Store", &template.store)] {
-        if let Some(value) = value {
-            effects.push(format!("{label}: {value}"));
-        }
+    if let Some(value) = &template.gameid {
+        effects.push(tr!("new-sets-game-id", value = value.as_str()));
+    }
+    if let Some(value) = &template.store {
+        effects.push(tr!("new-sets-store", value = value.as_str()));
     }
     if !template.winetricks.is_empty() {
-        effects.push(format!("Winetricks: {}", template.winetricks.join(", ")));
+        effects.push(tr!(
+            "new-sets-winetricks",
+            list = template.winetricks.join(", ")
+        ));
     }
     if !template.tags.is_empty() {
-        effects.push(format!("Tags: {}", template.tags.join(", ")));
+        effects.push(tr!("new-sets-tags", list = template.tags.join(", ")));
     }
     if !template.env.is_empty() {
-        effects.push(format!(
-            "Environment variables: {}",
-            template.env.keys().cloned().collect::<Vec<_>>().join(", ")
+        effects.push(tr!(
+            "new-sets-env",
+            list = template.env.keys().cloned().collect::<Vec<_>>().join(", ")
         ));
     }
     effects
@@ -2548,9 +2587,7 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
     let name = draft.environment_name();
     let name = name.as_str();
     if paths.environment_config(name).exists() {
-        return Err(format!(
-            "An environment named {name} already exists. Open its Settings from the library."
-        ));
+        return Err(tr!("new-name-taken", name = name));
     }
     if draft.kind == Kind::Native {
         if draft.source == Source::Executable {
@@ -2572,7 +2609,7 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
         launch::check_program_path(paths, &draft.path).map_err(|error| error.to_string())?;
         let lower = draft.path.to_ascii_lowercase();
         if !lower.ends_with(".exe") && !lower.ends_with(".msi") {
-            return Err("Choose an .exe or .msi installer".to_owned());
+            return Err(tr!("new-not-exe-or-msi"));
         }
     }
     let template = if draft.template.is_empty() {
@@ -2599,6 +2636,8 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
     // offered for it installs a Proton build, so it's treated as Proton for
     // the architecture, the prefix layout, and the omitted components. That
     // keeps the Review from changing after a download except for the runner.
+    // The alias reason is core's own English, which it writes the same in
+    // every language.
     let runner = match runners.resolve(&runner_name) {
         Ok(runner) => Some(runner),
         Err(error)
@@ -2649,7 +2688,7 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
             )
         };
         if !installer.as_ref().is_some_and(|path| path.is_file()) {
-            return Err(format!("Installer {} was not found", draft.path));
+            return Err(tr!("new-installer-not-found", path = draft.path.as_str()));
         }
     }
     let adopted = wineo_core::prefix::is_prefix(&actual);
@@ -2659,9 +2698,9 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
             .next()
             .is_some();
         if occupied {
-            return Err(format!(
-                "{} is occupied and is not a compatible prefix",
-                prefix.display()
+            return Err(tr!(
+                "new-prefix-occupied",
+                path = prefix.display().to_string()
             ));
         }
     }
@@ -2714,7 +2753,7 @@ fn component_provider(component: &str) -> Result<Provider, String> {
     match component {
         "dxvk" => Ok(Provider::Dxvk),
         "vkd3d" => Ok(Provider::Vkd3d),
-        _ => Err(format!("No download provider for {component}")),
+        _ => Err(tr!("new-no-provider", component = component)),
     }
 }
 
@@ -2781,7 +2820,7 @@ fn perform(
                 report.registered = true;
                 report.identity = identity;
                 report.playable = exe.is_some();
-                progress("Native environment registered".to_owned());
+                progress(tr!("new-native-registered"));
                 if let Err(error) = desktop::reconcile_native(paths, &global, &environment) {
                     report.notes.push(error.to_string());
                 }
@@ -2791,7 +2830,7 @@ fn perform(
         return report;
     }
     let Some(runner) = review.runner.clone() else {
-        report.notes.push("Missing resolved runner".to_owned());
+        report.notes.push(tr!("new-missing-runner"));
         return report;
     };
     let request = create_request(&draft, review, runner.clone());
@@ -2828,7 +2867,7 @@ fn perform(
         Stepped::NotPrepared(error) => {
             report
                 .notes
-                .push(format!("Installer could not start: {error}"));
+                .push(tr!("new-installer-not-started", error = error.to_string()));
             return report;
         }
         Stepped::Ran { outcome, resolved } => (outcome, resolved),
@@ -2837,24 +2876,23 @@ fn perform(
     let next = create::after_install(&outcome, resolved);
     match outcome {
         Ok(Outcome::Finished { exit_code: Some(0) }) => {
-            report.notes.push("Installed successfully".to_owned());
+            report.notes.push(tr!("new-installed"));
         }
         Ok(Outcome::Finished {
             exit_code: Some(code),
-        }) => report
-            .notes
-            .push(format!("Installer reported an error (code {code})")),
-        Ok(Outcome::Finished { exit_code: None }) => report
-            .notes
-            .push("Installer finished, but its result is unknown".to_owned()),
+        }) => report.notes.push(tr!("new-installer-code", code = code)),
+        Ok(Outcome::Finished { exit_code: None }) => {
+            report.notes.push(tr!("new-installer-unknown"))
+        }
         // After a cancel the code only reflects how it was stopped.
-        Ok(Outcome::Canceled { .. }) => report
-            .notes
-            .push("Installer canceled. Add a target in Settings.".to_owned()),
-        Ok(Outcome::Unresolved { error, .. }) => report.notes.push(format!(
-            "Programs the installer started may still be running: {error}"
+        Ok(Outcome::Canceled { .. }) => report.notes.push(tr!("new-installer-canceled")),
+        Ok(Outcome::Unresolved { error, .. }) => report.notes.push(tr!(
+            "new-installer-still-running",
+            error = error.to_string()
         )),
-        Err(error) => report.notes.push(format!("Installer failed: {error}")),
+        Err(error) => report
+            .notes
+            .push(tr!("new-installer-failed", error = error.to_string())),
     }
     if next == AfterInstall::Unresolved {
         report.cleanup_resolved = false;
@@ -2869,7 +2907,9 @@ fn perform(
                     .map(|program| (program.name, program.exe))
                     .collect()
             }
-            Err(error) => report.notes.push(format!("Program scan: {error}")),
+            Err(error) => report
+                .notes
+                .push(tr!("new-program-scan-failed", error = error.to_string())),
         }
     }
     report
@@ -2894,20 +2934,21 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         let progress = &mut self.progress;
         match event {
             CreateEvent::Warning(warning) => self.report.notes.push(warning),
-            CreateEvent::BuildingPrefix { dir, .. } => {
-                progress(format!("Building prefix in {}", dir.display()))
-            }
-            CreateEvent::Saved => progress("Environment registered".to_owned()),
+            CreateEvent::BuildingPrefix { dir, .. } => progress(tr!(
+                "flows-building-prefix",
+                path = dir.display().to_string()
+            )),
+            CreateEvent::Saved => progress(tr!("new-registered")),
             CreateEvent::TemplateComponentsOmitted { .. } => {
-                progress("Template components bundled by Proton were omitted".to_owned())
+                progress(tr!("new-components-omitted"))
             }
             CreateEvent::Components(changes) => {
-                progress(format!("Applied {} component changes", changes.len()))
+                progress(tr!("new-component-changes", count = changes.len()))
             }
             CreateEvent::Desktop(changes) => {
-                progress(format!("Applied {} desktop changes", changes.len()))
+                progress(tr!("new-desktop-changes", count = changes.len()))
             }
-            CreateEvent::Registered { .. } => progress("Default target checked".to_owned()),
+            CreateEvent::Registered { .. } => progress(tr!("new-target-checked")),
             // Only store installs download builds for their template.
             CreateEvent::Fetching { .. } => {}
         }
@@ -2919,9 +2960,7 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         report.identity = created.identity;
         report.playable = created.target == TargetOutcome::Added;
         if created.target == TargetOutcome::ExeNotFound {
-            report
-                .notes
-                .push("The executable was not found. Add a target in Settings.".to_owned());
+            report.notes.push(tr!("new-exe-not-found"));
         }
         if let Err(error) = desktop::reconcile(
             self.paths,
@@ -2930,7 +2969,9 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
             Some(&created.runner),
             &created.prefix,
         ) {
-            report.notes.push(format!("Desktop entry: {error}"));
+            report
+                .notes
+                .push(tr!("flows-desktop-entry-error", error = error.to_string()));
         }
         Ok(())
     }
@@ -2939,7 +2980,7 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         if let Some(parent) = self.log.parent() {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
-        (self.progress)("Running installer...".to_owned());
+        (self.progress)(tr!("new-running-installer"));
         Ok(())
     }
 
@@ -2947,10 +2988,10 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         pump_log(self.log, &mut self.log_offset, &mut self.log_output);
         let progress = &mut self.progress;
         match watched {
-            Watched::Notice(Notice::Stopping) => progress("Canceling installer...".to_owned()),
-            Watched::Notice(Notice::Killing) => progress("Force stopping installer...".to_owned()),
+            Watched::Notice(Notice::Stopping) => progress(tr!("flows-canceling-installer")),
+            Watched::Notice(Notice::Killing) => progress(tr!("flows-force-stopping-installer")),
             Watched::Notice(Notice::Warning(error)) => {
-                progress(format!("Installer warning: {error}"))
+                progress(tr!("flows-installer-warning", error = error.to_string()))
             }
             Watched::Notice(Notice::Heartbeat) | Watched::Exited(_) => {}
         }
@@ -2999,7 +3040,7 @@ impl TemplateChoice {
 impl std::fmt::Display for TemplateChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::None => f.write_str("None"),
+            Self::None => f.write_str(&tr!("new-template-none")),
             Self::Named(name) => f.write_str(name),
         }
     }

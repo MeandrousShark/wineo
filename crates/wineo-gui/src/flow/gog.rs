@@ -38,15 +38,13 @@ use super::gog_posters::{self, Job, Network, Source as PosterSource};
 use super::heroic::{self, Prerequisite};
 use super::import_grid::{ImportGrid, Tile};
 use crate::focus_button::ListRows;
+use crate::language::tr;
 use crate::runner_label::Choice;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{PickListStyle, accent_base, secondary_button};
 
 const GRID_ID: &str = "gog-import-grid";
-
-pub(crate) const HEROIC_NOTE: &str =
-    "Remove it from Heroic's library, without deleting its files, so both don't update it.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -110,9 +108,6 @@ enum Entry {
     Heroic(usize),
     Owned(usize),
 }
-
-/// What logged out says about the games you own.
-const OWNED_LOGGED_OUT: &str = "Log in to GOG in Settings to install the games you own.";
 
 /// One game ready to review: its migration, with a runner planned for a new
 /// Windows environment when one could be.
@@ -311,10 +306,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = "Force stop requested...".to_owned();
+                self.status = tr!("flows-force-stop-requested");
             } else {
                 token.cancel();
-                self.status = "Canceling...".to_owned();
+                self.status = tr!("status-canceling");
             }
         }
     }
@@ -484,7 +479,7 @@ impl Page {
         self.listing = None;
         self.posters.clear();
         self.stop_posters();
-        self.status = "Reading your GOG games...".to_owned();
+        self.status = tr!("gog-reading");
         let generation = self.next_generation();
         let paths = self.paths.clone();
         task::blocking(
@@ -588,7 +583,7 @@ impl Page {
         let heroic = candidate.heroic.clone();
         let migration = migration.clone();
         self.error = None;
-        self.status = format!("Checking {}...", candidate.game.title);
+        self.status = tr!("gog-checking", title = candidate.game.title.as_str());
         let generation = self.next_generation();
         let paths = self.paths.clone();
         task::blocking(
@@ -628,7 +623,10 @@ impl Page {
         self.token = Some(token.clone());
         self.step = Step::Working;
         self.error = None;
-        self.status = format!("Migrating {}...", prepared.migration.game().title);
+        self.status = tr!(
+            "gog-migrating",
+            title = prepared.migration.game().title.as_str()
+        );
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -779,9 +777,8 @@ impl Page {
                 self.step = Step::Review;
                 match result {
                     Ok(name) => {
-                        self.notes.push(format!(
-                            "Installed {name}. It stays installed if this import is canceled."
-                        ));
+                        self.notes
+                            .push(tr!("flows-prerequisite-installed", name = name.as_str()));
                         // A copied or first runner becomes the pick; a build
                         // leaves the runner as it was.
                         let runner = self.prepared.as_ref().and_then(|prepared| {
@@ -854,7 +851,7 @@ impl Page {
                 .install
                 .as_ref()
                 .is_some_and(|install| install.finished());
-        let back = secondary_button("Back", palette)
+        let back = secondary_button(tr!("flows-back"), palette)
             .on_press_maybe((!self.busy() && !finished).then_some(Event::Back));
         let mut page = column![]
             .spacing(12)
@@ -877,11 +874,11 @@ impl Page {
             return frame::page_frame(page);
         }
         let title = match self.step {
-            Step::Games => "Choose a GOG game",
-            Step::Review => "Review GOG migration",
-            Step::Working => "Migrating from GOG",
-            Step::Finished => "GOG migration finished",
-            Step::Install => "Review GOG install",
+            Step::Games => tr!("gog-title-games"),
+            Step::Review => tr!("gog-title-review"),
+            Step::Working => tr!("gog-title-working"),
+            Step::Finished => tr!("gog-title-finished"),
+            Step::Install => tr!("gog-title-install"),
         };
         let mut body = column![crate::ui::page_title(title, palette)]
             .spacing(14)
@@ -918,10 +915,11 @@ impl Page {
             }
         }
         if self.leave_prompt {
-            page = page.push(text("Discard this GOG import draft?")).push(
+            page = page.push(text(tr!("gog-discard-ask"))).push(
                 row![
-                    secondary_button("Keep editing", palette).on_press(Event::KeepEditing),
-                    secondary_button("Discard", palette).on_press(Event::Discard)
+                    secondary_button(tr!("flows-keep-editing"), palette)
+                        .on_press(Event::KeepEditing),
+                    secondary_button(tr!("flows-discard"), palette).on_press(Event::Discard)
                 ]
                 .spacing(12),
             );
@@ -936,20 +934,20 @@ impl Page {
         };
         let footer: Option<Element<'_, Event>> = match self.step {
             Step::Review => self.prepared.as_ref().map(|prepared| {
-                accent_base("Migrate", palette.primary)
+                accent_base(tr!("gog-migrate"), palette.primary)
                     .on_press_maybe((prepared.ready() && !self.waiting()).then_some(Event::Migrate))
                     .into()
             }),
             Step::Working => self.token.as_ref().map(|token| {
                 let (label, event) = if token.is_canceled() {
-                    ("Force stop", Event::Force)
+                    (tr!("flows-force-stop"), Event::Force)
                 } else {
-                    ("Cancel", Event::Cancel)
+                    (tr!("flows-cancel"), Event::Cancel)
                 };
                 secondary_button(label, palette).on_press(event).into()
             }),
             Step::Finished => Some(
-                secondary_button("Back to library", palette)
+                secondary_button(tr!("flows-back-to-library"), palette)
                     .on_press(Event::BackToLibrary)
                     .into(),
             ),
@@ -982,9 +980,9 @@ impl Page {
         let entries = Self::entries(listing);
         if entries.is_empty() {
             let empty = if listing.owned_note.is_some() {
-                "Heroic has no GOG games."
+                tr!("gog-empty-heroic")
             } else {
-                "You don't own any GOG games."
+                tr!("gog-empty-owned")
             };
             return frame::scroll_body(body.push(text(empty).color(palette.muted)), None, palette);
         }
@@ -993,10 +991,11 @@ impl Page {
                 Entry::Heroic(index) => {
                     let candidate = &listing.games[index];
                     let (reason, note) = match &candidate.standing {
-                        Standing::Ready(_) => (None, Some("In Heroic".to_owned())),
-                        Standing::Already { environment } => {
-                            (Some(format!("Already migrated as {environment}.")), None)
-                        }
+                        Standing::Ready(_) => (None, Some(tr!("gog-tile-in-heroic"))),
+                        Standing::Already { environment } => (
+                            Some(tr!("gog-tile-migrated", name = environment.as_str())),
+                            None,
+                        ),
                         Standing::Failed(reason) => (Some(reason.clone()), None),
                     };
                     (
@@ -1010,13 +1009,13 @@ impl Page {
                 Entry::Owned(index) => {
                     let owned = &listing.owned[index];
                     let (reason, note) = match &owned.state {
-                        OwnedState::NotInstalled => (None, Some("Not installed".to_owned())),
-                        OwnedState::Unfinished => (None, Some("Install didn't finish".to_owned())),
+                        OwnedState::NotInstalled => (None, Some(tr!("gog-tile-not-installed"))),
+                        OwnedState::Unfinished => (None, Some(tr!("gog-tile-unfinished"))),
                         OwnedState::Installed(name) => {
-                            (Some(format!("Installed as {name}.")), None)
+                            (Some(tr!("gog-tile-installed", name = name.as_str())), None)
                         }
                         OwnedState::Imported(name) => {
-                            (Some(format!("Already migrated as {name}.")), None)
+                            (Some(tr!("gog-tile-migrated", name = name.as_str())), None)
                         }
                     };
                     (
@@ -1072,14 +1071,16 @@ impl Page {
         if matches!(prepared.migration.target(), Target::Windows { .. }) {
             summary = summary.push(
                 row![
-                    text("Runner").color(palette.muted).width(120),
+                    text(tr!("store-row-runner"))
+                        .color(palette.muted)
+                        .width(120),
                     pick_list(
                         prepared.runners.clone(),
                         (!prepared.runner.is_empty())
                             .then(|| Choice::find(&prepared.runners, &prepared.runner)),
                         |choice| Event::Runner(choice.name),
                     )
-                    .placeholder("Choose a runner")
+                    .placeholder(tr!("store-choose-runner"))
                     .wineo_style(palette),
                 ]
                 .spacing(12)
@@ -1094,15 +1095,15 @@ impl Page {
         match &prepared.suggestion {
             Some(RunnerSuggestion::Copy(copy)) => {
                 body = body.push(
-                    text(format!(
-                        "Heroic has runner {} at {}",
-                        copy.name,
-                        copy.source.display()
+                    text(tr!(
+                        "flows-heroic-has-runner",
+                        name = copy.name.as_str(),
+                        path = copy.source.display().to_string()
                     ))
                     .color(palette.muted),
                 );
                 body = body.push(
-                    secondary_button("Copy Heroic runner", palette)
+                    secondary_button(tr!("flows-copy-heroic-runner"), palette)
                         .on_press_maybe((!self.waiting()).then_some(Event::CopyRunner)),
                 );
             }
@@ -1111,15 +1112,16 @@ impl Page {
                 copy_blocked,
             }) if prepared.runner.is_empty() => {
                 body = body.push(
-                    text(format!(
-                        "Choose a compatible {} runner",
-                        if *proton { "Proton" } else { "Wine" }
-                    ))
+                    text(if *proton {
+                        tr!("flows-choose-proton")
+                    } else {
+                        tr!("flows-choose-wine")
+                    })
                     .color(palette.muted),
                 );
                 if let Some(reason) = copy_blocked {
                     body = body.push(
-                        text(format!("Heroic runner cannot be copied: {reason}"))
+                        text(tr!("flows-heroic-copy-blocked", reason = reason.as_str()))
                             .color(palette.warning),
                     );
                 }
@@ -1130,7 +1132,7 @@ impl Page {
             && prepared.runner.is_empty()
         {
             body = body.push(
-                secondary_button("Download latest GE-Proton", palette)
+                secondary_button(tr!("flows-download-ge-proton"), palette)
                     .on_press_maybe((!self.waiting()).then_some(Event::DownloadRunner)),
             );
         }
@@ -1141,16 +1143,18 @@ impl Page {
         }
         if let Some((component, version)) = &prepared.missing_build {
             body = body.push(
-                text(format!("{} isn't installed yet.", component.label()))
+                text(tr!("gog-build-missing", name = component.label()))
                     .size(13)
                     .color(palette.warning),
             );
             body = body.push(
-                secondary_button(format!("Download {} build", component.label()), palette)
-                    .on_press_maybe(
-                        (!self.waiting())
-                            .then(|| Event::DownloadBuild(*component, version.clone())),
-                    ),
+                secondary_button(
+                    tr!("flows-download-build", name = component.label()),
+                    palette,
+                )
+                .on_press_maybe(
+                    (!self.waiting()).then(|| Event::DownloadBuild(*component, version.clone())),
+                ),
             );
         }
         if let Some(blocking) = &prepared.blocking {
@@ -1169,26 +1173,26 @@ fn windows_plan(migration: &Migration) -> Option<&heroic_import::GamePlan> {
 
 /// The review's rows, the same ones `wineo import gog` prints, except the
 /// runner, which the review picks below them.
-fn review_rows(migration: &Migration, heroic: Option<&str>) -> Vec<(&'static str, String)> {
+fn review_rows(migration: &Migration, heroic: Option<&str>) -> Vec<(String, String)> {
     let show = |path: &Path| path.display().to_string();
     migration
         .review_rows(heroic.map(str::to_owned), show)
         .into_iter()
         .filter_map(|(label, value)| {
             let label = match label {
-                ReviewLabel::Environment => "Environment",
-                ReviewLabel::Folder => "Folder",
-                ReviewLabel::Heroic => "Heroic",
-                ReviewLabel::Track => "Track",
-                ReviewLabel::Version => "Version",
-                ReviewLabel::Language => "Language",
-                ReviewLabel::Dlc => "DLC",
+                ReviewLabel::Environment => tr!("store-row-environment"),
+                ReviewLabel::Folder => tr!("store-row-folder"),
+                ReviewLabel::Heroic => tr!("store-row-heroic"),
+                ReviewLabel::Track => tr!("store-row-track"),
+                ReviewLabel::Version => tr!("store-row-version"),
+                ReviewLabel::Language => tr!("store-row-language"),
+                ReviewLabel::Dlc => tr!("store-row-dlc"),
                 // One DLC per row; the rest have no label, so they sit under
                 // the first.
-                ReviewLabel::MoreDlc => "",
+                ReviewLabel::MoreDlc => String::new(),
                 ReviewLabel::Runner => return None,
-                ReviewLabel::Prefix => "Prefix",
-                ReviewLabel::FolderState => "Folder state",
+                ReviewLabel::Prefix => tr!("store-row-prefix"),
+                ReviewLabel::FolderState => tr!("store-row-folder-state"),
             };
             Some((label, value))
         })
@@ -1222,18 +1226,18 @@ pub(crate) fn add_owned(
     let mut session = match Session::open(paths, keyring, client) {
         Ok(Some(session)) => session,
         Ok(None) => {
-            listing.owned_note = Some(OWNED_LOGGED_OUT.to_owned());
+            listing.owned_note = Some(tr!("gog-owned-logged-out"));
             return;
         }
         Err(error) => {
-            listing.owned_note = Some(format!("Couldn't read the GOG login: {error}"));
+            listing.owned_note = Some(tr!("gog-login-unreadable", error = error.to_string()));
             return;
         }
     };
     let owned = match wineo_core::gog::owned::load(&mut session, false) {
         Ok(owned) => owned,
         Err(error) => {
-            listing.owned_note = Some(format!("Couldn't list the games you own: {error}"));
+            listing.owned_note = Some(tr!("store-list-owned-failed", error = error.to_string()));
             return;
         }
     };
@@ -1323,21 +1327,22 @@ pub(crate) fn listing_from(paths: &Paths, sources: &[HeroicSource]) -> Listing {
     listing
         .issues
         .extend(found.problems.into_iter().map(|problem| match problem.id {
-            Some(id) => format!("GOG game {id}: {}", problem.message),
-            None => format!("Heroic: {}", problem.message),
+            Some(id) => tr!(
+                "gog-issue-game",
+                id = id.as_str(),
+                message = problem.message.as_str()
+            ),
+            None => tr!("gog-issue-heroic", message = problem.message.as_str()),
         }));
     // A game the configs put in different folders is never dropped quietly.
     listing
         .issues
         .extend(found.conflicts.iter().map(|conflict| {
-            let count = match conflict.places.len() {
-                2 => "two".to_owned(),
-                count => count.to_string(),
-            };
-            format!(
-                "GOG game {} is installed in {count} places: {}.",
-                conflict.id,
-                conflict.places_text(|folder| folder.display().to_string())
+            tr!(
+                "gog-issue-conflict",
+                id = conflict.id.as_str(),
+                count = conflict.places.len(),
+                places = conflict.places_text(|folder| folder.display().to_string())
             )
         }));
     for entry in found.games {
@@ -1443,7 +1448,7 @@ fn run(
     let outcome = migrate::apply(paths, &global, &prepared.source, migration, token, |_| {})
         .map_err(|error| {
             if token.is_canceled() {
-                "Import canceled.".to_owned()
+                tr!("gog-import-canceled")
             } else {
                 format!("{error:#}")
             }
@@ -1454,9 +1459,10 @@ fn run(
             environment,
             folder,
         } => {
-            report.lines.push(format!(
-                "Already migrated. {environment} owns {}.",
-                folder.display()
+            report.lines.push(tr!(
+                "gog-already-migrated",
+                name = environment.as_str(),
+                folder = folder.display().to_string()
             ));
             report.environment = Some(environment);
             return Ok(report);
@@ -1471,12 +1477,10 @@ fn run(
         report.warnings.extend(registered.warnings.iter().cloned());
     }
     let icon = if token.is_canceled() {
-        report
-            .warnings
-            .push("Skipped GOG playtime and art: canceled.".to_owned());
+        report.warnings.push(tr!("gog-skipped-canceled"));
         false
     } else {
-        progress(format!("Adding GOG playtime and art for {title}..."));
+        progress(tr!("gog-adding-extras", title = title.as_str()));
         match migration.game().id.parse::<u64>() {
             Ok(gog_id) => {
                 let extras = extras(paths, &global, &migrated.environment, gog_id, &title, token);
@@ -1493,27 +1497,35 @@ fn run(
             Ok(changes) => report
                 .lines
                 .extend(changes.iter().map(crate::settings::desktop_line)),
-            Err(error) => report.warnings.push(format!("Desktop entry: {error}")),
+            Err(error) => report
+                .warnings
+                .push(tr!("flows-desktop-entry-error", error = error.to_string())),
         },
         None if icon && wineo_core::desktop::supported(paths).is_ok() => {
             if let Err(error) = wineo_core::desktop::apply(paths, &migrated.environment, false) {
-                report
-                    .warnings
-                    .push(format!("Couldn't update desktop entries: {error:#}"));
+                report.warnings.push(tr!(
+                    "store-desktop-entries-failed",
+                    error = format!("{error:#}")
+                ));
             }
         }
         None => {}
     }
-    report
-        .lines
-        .insert(0, format!("Migrated {title} as {}.", migrated.environment));
+    report.lines.insert(
+        0,
+        tr!(
+            "gog-migrated",
+            title = title.as_str(),
+            name = migrated.environment.as_str()
+        ),
+    );
     if matches!(migrated.state, StateChange::Reclaim { journal: true }) {
         let galaxy_install = crate::gog_library::galaxy_install(paths, &migrated.environment);
         report
             .lines
             .push(interrupted_line(galaxy_install, &migrated.environment));
     }
-    report.lines.push(HEROIC_NOTE.to_owned());
+    report.lines.push(heroic_note());
     Ok(report)
 }
 
@@ -1521,10 +1533,15 @@ fn run(
 /// finished from the install page, anything else by updating.
 fn interrupted_line(galaxy_install: bool, name: &str) -> String {
     if galaxy_install {
-        format!("Its install was interrupted. Use Finish install on {name} in the library.")
+        tr!("gog-interrupted-install", name = name)
     } else {
-        format!("Its last update was interrupted. Use Finish update on {name} in the library.")
+        tr!("gog-interrupted-update", name = name)
     }
+}
+
+/// What to do about the game's entry in Heroic once it is migrated.
+pub(crate) fn heroic_note() -> String {
+    tr!("gog-heroic-note")
 }
 
 /// What importing GOG's extras said.
@@ -1553,20 +1570,24 @@ pub(super) fn import_extras(
         Ok(client) => match Session::open(paths, &keyring, client) {
             Ok(session) => session,
             Err(error) => {
-                out.notes.push(format!("Skipped GOG playtime: {error}"));
+                out.notes
+                    .push(tr!("gog-skipped-playtime", error = error.to_string()));
                 None
             }
         },
         Err(error) => {
-            out.notes.push(format!("Skipped GOG playtime: {error}"));
+            out.notes
+                .push(tr!("gog-skipped-playtime", error = error.to_string()));
             None
         }
     };
     let transport = match Https::new() {
         Ok(transport) => transport,
         Err(error) => {
-            out.notes
-                .push(format!("Skipped GOG playtime and art: {error:#}"));
+            out.notes.push(tr!(
+                "gog-skipped-playtime-and-art",
+                error = format!("{error:#}")
+            ));
             return out;
         }
     };
@@ -1577,7 +1598,8 @@ pub(super) fn import_extras(
     ) {
         Ok(key) => key.map(|key| key.value),
         Err(error) => {
-            out.notes.push(format!("Skipped SteamGridDB art: {error}"));
+            out.notes
+                .push(tr!("store-skipped-steamgriddb", error = error.to_string()));
             None
         }
     };
@@ -1600,7 +1622,7 @@ pub(super) fn import_extras(
         }
         Err(error) => out
             .notes
-            .push(format!("Couldn't import GOG playtime and art: {error:#}")),
+            .push(tr!("gog-extras-failed", error = format!("{error:#}"))),
     }
     out
 }

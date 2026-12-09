@@ -47,6 +47,24 @@ fn page_with(epic: &Epic, planning: Planning) -> Page {
 }
 
 #[test]
+fn an_update_reads_in_pirate_english() {
+    let epic = installed();
+    let plan = ready(&epic);
+    let page = page_with(&epic, Planning::Ready(Box::new(plan.clone())));
+    wineo_l10n::with_language("en-x-pirate", || {
+        let shown = texts(&page);
+        for line in ["Look over the Epic update", "Offline Game", "Refit"] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+        }
+        assert_eq!(working(&plan), "Updatin' offline-game...");
+        assert_eq!(
+            interrupted("offline-game", Work::Update),
+            "The update were interrupted. Use Finish refittin' on offline-game to finish the job."
+        );
+    });
+}
+
+#[test]
 fn an_update_is_reviewed_applied_and_reported_like_the_terminal() {
     let epic = installed();
     let plan = ready(&epic);

@@ -11,6 +11,7 @@ use wineo_core::heroic::{HeroicListing, HeroicSource};
 use wineo_core::heroic_import::{self, RunnerSuggestion};
 
 use crate::flow::{Action, artwork};
+use crate::language::tr;
 use crate::task;
 
 use super::{
@@ -72,7 +73,7 @@ impl Page {
             Event::BrowseSource => {
                 let sequence = self.next_picker();
                 Task::perform(
-                    crate::picker::pick("Heroic configuration folder".to_owned(), true),
+                    crate::picker::pick(tr!("flow-heroic-picker-config"), true),
                     move |result| Event::PickedSource(sequence, result),
                 )
             }
@@ -148,7 +149,7 @@ impl Page {
             Event::BrowseExecutable => {
                 let sequence = self.next_picker();
                 Task::perform(
-                    crate::picker::pick("Game executable".to_owned(), false),
+                    crate::picker::pick(tr!("flow-heroic-picker-executable"), false),
                     move |result| Event::PickedExecutable(sequence, result),
                 )
             }
@@ -279,7 +280,7 @@ impl Page {
             Event::BrowseWorkingDirectory => {
                 let sequence = self.next_picker();
                 Task::perform(
-                    crate::picker::pick("Working directory".to_owned(), true),
+                    crate::picker::pick(tr!("flow-heroic-picker-working-directory"), true),
                     move |result| Event::PickedWorkingDirectory(sequence, result),
                 )
             }
@@ -367,7 +368,7 @@ impl Page {
             Event::SkipArt => {
                 self.error = None;
                 self.step = Step::Finished;
-                self.status = "Import finished".to_owned();
+                self.status = tr!("flow-heroic-finished");
                 Task::none()
             }
             Event::FinishedRegistered(generation, result) if generation == self.generation => {
@@ -385,7 +386,7 @@ impl Page {
 
     fn open_source_path(&mut self) -> Task<Event> {
         if self.source_path.trim().is_empty() {
-            self.error = Some("Enter a Heroic config folder".to_owned());
+            self.error = Some(tr!("flow-heroic-config-needed"));
             return Task::none();
         }
         match self.paths.absolute(&self.source_path) {

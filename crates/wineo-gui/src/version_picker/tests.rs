@@ -171,6 +171,38 @@ fn the_listing_loads_and_a_stale_reply_is_dropped() {
 }
 
 #[test]
+fn the_picker_and_the_version_row_read_in_pirate_english() {
+    let world = world();
+    let listing = listed(&world, None);
+    let app = showing(Loaded::Galaxy(Box::new(listing)));
+    let installers = showing(Loaded::Installer { galaxy: true });
+    wineo_l10n::with_language("en-x-pirate", || {
+        let size = iced::Size::new(388.0, 2000.0);
+        let shown = crate::layout_probe::texts(app.version_content(), size);
+        for line in ["Patch up", "Sail to offline installers", "Look it over"] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+        }
+        assert!(
+            shown.iter().any(|text| text.contains("newest")),
+            "{shown:?}"
+        );
+        let shown = crate::layout_probe::texts(installers.version_content(), size);
+        assert!(shown.contains(&"Sail to Galaxy".to_owned()), "{shown:?}");
+        assert!(
+            shown
+                .iter()
+                .any(|text| text.ends_with("gets its updates from offline installers.")),
+            "{shown:?}"
+        );
+        assert_eq!(described("1.0".to_owned(), None, true), "1.0 (nailed down)");
+        assert_eq!(
+            described("1.0".to_owned(), Some("beta"), false),
+            "1.0 (on branch beta)"
+        );
+    });
+}
+
+#[test]
 fn the_newest_build_follows_its_branch_and_an_older_one_pins() {
     let world = world();
     let listing = listed(&world, None);
@@ -379,7 +411,7 @@ fn logged_out_or_portable_the_view_says_why() {
         GAME,
         None,
     );
-    assert_eq!(logged_out.unwrap_err(), crate::flow::LOGGED_OUT);
+    assert_eq!(logged_out.unwrap_err(), crate::flow::logged_out());
 
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
@@ -404,9 +436,12 @@ fn logged_out_or_portable_the_view_says_why() {
     let _ = app.update(Message::Version(Event::Loaded(
         generation,
         None,
-        Err(crate::flow::LOGGED_OUT.to_owned()),
+        Err(crate::flow::logged_out().to_owned()),
     )));
-    assert_eq!(picker(&app).error.as_deref(), Some(crate::flow::LOGGED_OUT));
+    assert_eq!(
+        picker(&app).error.as_deref(),
+        Some(crate::flow::logged_out().as_str())
+    );
     fits(&app);
 }
 
