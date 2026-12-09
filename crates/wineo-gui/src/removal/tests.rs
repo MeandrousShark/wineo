@@ -974,3 +974,46 @@ fn the_remove_dialog_reads_in_pirate_english() {
         "{english:?}"
     );
 }
+
+/// Under the pseudo-locale the removal dialog shows only catalog text,
+/// besides the name, the prefix, and core's English, in each of its
+/// states: measuring, measured, with the prefix, removing, and failed.
+#[test]
+fn the_removal_dialog_in_each_state_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (_root, mut app) = fixture(true);
+        let prefix = app.paths.default_prefix_root().join("game");
+        let prefix = prefix.display().to_string();
+        let data = ["game", prefix.as_str(), "real failure", "late measurement"];
+        let size = iced::Size::new(600.0, 600.0);
+        let mut sweep = Sweep::default();
+        open(&mut app);
+        sweep.look("measuring", app.remove_view(), size, &data);
+        let _ = app.update(Message::RemoveSize(app.remove_generation, Ok(42 << 20)));
+        sweep.look("measured", app.remove_view(), size, &data);
+        let _ = app.update(Message::RemovePrefix(true));
+        sweep.look("with the prefix", app.remove_view(), size, &data);
+        let _ = app.update(Message::RemoveSize(
+            app.remove_generation,
+            Err("late measurement".into()),
+        ));
+        sweep.look("a measurement that failed", app.remove_view(), size, &data);
+        let _ = app.update(Message::ConfirmRemove);
+        for phase in [RemoveEvent::Waiting, RemoveEvent::Moving] {
+            let _ = app.update(Message::RemoveProgress(app.change_generation, phase));
+            sweep.look(
+                &format!("removing, {phase:?}"),
+                app.remove_view(),
+                size,
+                &data,
+            );
+        }
+        let _ = app.update(Message::RemoveFinished(
+            app.change_generation,
+            Err("real failure".into()),
+        ));
+        sweep.look("failed", app.remove_view(), size, &data);
+        sweep.done();
+    });
+}
