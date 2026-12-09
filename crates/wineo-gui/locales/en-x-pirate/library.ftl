@@ -83,7 +83,7 @@ progress-abandoned = Abandoned
 
 notes-title = Notes
 notes-add = Scribble notes
-notes-edit = Amend
+notes-edit = Change it
 notes-reload = Reload it
 notes-save = Save it
 notes-save-anyway = Save it anyway
@@ -108,7 +108,7 @@ menu-copy-portable = Copy to a portable folder...
 menu-run-program = Run a program...
 menu-winetricks = Winetricks...
 menu-check = Check fer problems
-menu-clone = Build a twin ship
+menu-clone = Clone it
 menu-remove = Cast off...
 menu-close = Close the menu
 action-favorite = Add to yer treasures
