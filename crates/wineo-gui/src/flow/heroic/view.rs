@@ -764,12 +764,10 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
     );
     if scope_on {
         let scope = draft.gamescope.scope();
-        for index in 0..6 {
-            body = body.push(field(
-                scope_number_label(index),
-                &draft.gamescope.numbers[index],
-                move |value| Event::GamescopeNumber(index, value),
-            ));
+        for (index, number) in draft.gamescope.numbers.iter().enumerate() {
+            body = body.push(field(scope_number_label(index), number, move |value| {
+                Event::GamescopeNumber(index, value)
+            }));
         }
         for (index, (label, selected, choices)) in [
             (
