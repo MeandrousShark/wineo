@@ -244,7 +244,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.trash_page.cancel_review();
             }
             app.shown.show_badge(app.trash_badge.clone());
-            app.shown.show_trash(result.clone(), jiff::Timestamp::now());
+            app.shown
+                .show_trash(result.clone(), crate::clock::timestamp());
             app.trash_page.snapshot = Some(result);
             Task::none()
         }
@@ -635,7 +636,7 @@ impl App {
         if snapshot.entries.is_empty() {
             entries = entries.push(text(tr!("trash-empty")).color(palette.muted));
         }
-        let now = jiff::Timestamp::now();
+        let now = crate::clock::timestamp();
         for (index, entry) in snapshot.entries.iter().enumerate() {
             if index > 0 {
                 entries = entries.push(crate::ui::separator(palette));

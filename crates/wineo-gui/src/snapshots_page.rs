@@ -475,11 +475,11 @@ impl Page {
         )
     }
 
-    fn begin_work(&mut self, status: String, cancellable: bool) -> (u64, Token) {
+    fn begin_work(&mut self, status: impl Into<String>, cancellable: bool) -> (u64, Token) {
         self.generation = self.generation.wrapping_add(1);
         self.working = true;
         self.finishing = !cancellable;
-        self.status = Some(status);
+        self.status = Some(status.into());
         self.error = None;
         self.result = None;
         self.result_log = LogView::default();
@@ -1229,7 +1229,7 @@ mod tests {
     #[test]
     fn cancel_does_not_interrupt_finishing_work() {
         let (mut page, _) = Page::new(test_paths());
-        let (generation, token) = page.begin_work("working".into(), true);
+        let (generation, token) = page.begin_work("working", true);
         let _ = page.update(Event::Finishing(generation));
         page.cancel();
         assert!(page.finishing());
@@ -1262,7 +1262,7 @@ mod tests {
     fn selection_cannot_replace_active_worker() {
         let (mut page, _) = Page::new(test_paths());
         page.selected = Some("first".into());
-        let (generation, _) = page.begin_work("working".into(), true);
+        let (generation, _) = page.begin_work("working", true);
         let _ = page.select("second".into());
         assert_eq!(page.selected_name(), Some("first"));
         assert_eq!(page.generation, generation);
