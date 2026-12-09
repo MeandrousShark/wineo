@@ -1124,3 +1124,64 @@ fn opening_the_picker_from_its_panel_row_by_keyboard_lands_on_the_first_build() 
     crate::focus_button::run_task(&mut laid, task);
     assert_eq!(laid.focused(), [iced::widget::Id::from(build_id("300"))]);
 }
+
+/// Under the pseudo-locale the version picker shows only catalog text,
+/// besides names, builds, versions, branches, and core's English: loading,
+/// each track's listing, the private branch form, and an unfinished
+/// operation.
+#[test]
+fn the_version_picker_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let world = world();
+        world.private("beta", PASSWORD, "300", "1.3.0-beta");
+        let listing = listed(&world, None);
+        let mut data: Vec<String> = listing
+            .builds
+            .iter()
+            .flat_map(|row| {
+                [
+                    Some(row.build.clone()),
+                    row.version.clone(),
+                    row.published.clone(),
+                ]
+            })
+            .flatten()
+            .collect();
+        data.extend([
+            NAME.to_owned(),
+            GAME.to_string(),
+            "beta".to_owned(),
+            listing.title.clone(),
+            // Core's error for a game with an operation to finish.
+            GalaxyError::Unfinished {
+                name: NAME.to_owned(),
+            }
+            .to_string(),
+        ]);
+        let data: Vec<&str> = data.iter().map(String::as_str).collect();
+        let size = iced::Size::new(388.0, 2000.0);
+        let mut sweep = Sweep::default();
+        sweep.look("loading", opened(false).version_content(), size, &data);
+        sweep.look("unfinished", opened(true).version_content(), size, &data);
+        let mut app = showing(Loaded::Galaxy(Box::new(listing)));
+        sweep.look("the Galaxy builds", app.version_content(), size, &data);
+        let _ = app.update(Message::Version(Event::EnterPrivate));
+        sweep.look(
+            "the private branch form",
+            app.version_content(),
+            size,
+            &data,
+        );
+        for galaxy in [true, false] {
+            let app = showing(Loaded::Installer { galaxy });
+            sweep.look(
+                &format!("the installer track, galaxy {galaxy}"),
+                app.version_content(),
+                size,
+                &data,
+            );
+        }
+        sweep.done();
+    });
+}
