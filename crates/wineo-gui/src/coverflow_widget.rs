@@ -62,7 +62,7 @@ pub(crate) struct Face {
 pub(crate) enum Caption {
     Game {
         title: String,
-        state: &'static str,
+        state: String,
         dot: Color,
         faded: bool,
     },

@@ -199,7 +199,9 @@ impl Card {
         self.gog.as_ref().is_some_and(|gog| gog.unfinished)
     }
 
-    pub(super) fn install_warning(&self) -> Option<&str> {
+    /// Core's problem, which stays English like its errors, else the
+    /// install's word.
+    pub(super) fn install_warning(&self) -> Option<String> {
         self.steam
             .as_ref()
             .filter(|steam| matches!(steam.install.state, "unavailable" | "unknown"))
@@ -207,8 +209,8 @@ impl Card {
                 steam
                     .install
                     .problem
-                    .as_deref()
-                    .unwrap_or(steam.install.display())
+                    .clone()
+                    .unwrap_or_else(|| crate::words::install(&steam.install))
             })
     }
 
@@ -228,20 +230,20 @@ impl Card {
         }
     }
 
-    pub(super) fn state_word(&self) -> &'static str {
+    pub(super) fn state_word(&self) -> String {
         match self.state_shown() {
-            StateShown::Error => "error",
-            StateShown::Busy => "busy",
-            StateShown::Install(install) => install.display(),
-            StateShown::Run(state) => state.as_str(),
+            StateShown::Error => tr!("card-state-error"),
+            StateShown::Busy => tr!("card-state-busy"),
+            StateShown::Install(install) => crate::words::install(install),
+            StateShown::Run(state) => crate::words::state(state),
         }
     }
 
     /// `state_word` with an install's percent, for the panel.
     pub(super) fn state_label(&self) -> String {
         match self.state_shown() {
-            StateShown::Install(install) => install.label(),
-            _ => self.state_word().to_owned(),
+            StateShown::Install(install) => crate::words::install_progress(install),
+            _ => self.state_word(),
         }
     }
     pub(super) fn dot(&self, palette: Palette) -> Color {

@@ -234,7 +234,10 @@ fn a_row_shows_what_its_poster_does() {
         (plain.faded, plain.gray, plain.identifier),
         (false, false, None)
     );
-    assert_eq!((plain.state, plain.dot), ("inactive", palette.muted));
+    assert_eq!(
+        (plain.state.as_str(), plain.dot),
+        ("inactive", palette.muted)
+    );
     assert_eq!(plain.playtime, "never played");
     assert_eq!(plain.source, "Windows");
 
@@ -256,9 +259,15 @@ fn a_row_shows_what_its_poster_does() {
     assert!(installing.steam && !installing.faded);
 
     let broken = facts(&app, "broken");
-    assert_eq!((broken.state, broken.dot), ("error", palette.warning));
+    assert_eq!(
+        (broken.state.as_str(), broken.dot),
+        ("error", palette.warning)
+    );
     let running = facts(&app, "running");
-    assert_eq!((running.state, running.dot), ("running", palette.success));
+    assert_eq!(
+        (running.state.as_str(), running.dot),
+        ("running", palette.success)
+    );
 
     let titled = facts(&app, "hades-goty");
     assert_eq!(titled.title, "Hades");

@@ -104,7 +104,7 @@ pub(crate) fn context_line() -> f32 {
 fn meta_height(card: &Card, layout: GridLayout) -> f32 {
     let mut available = layout.card_width() - 2.0 * CARD_META_SPACING - CARD_DOT;
     let mut height = CARD_DOT;
-    for label in [card.state_word().to_owned(), card.playtime()] {
+    for label in [card.state_word(), card.playtime()] {
         let size =
             crate::tile_title::wrapped_size(&label, available, CARD_CONTEXT_SIZE, Font::DEFAULT);
         available -= size.width;

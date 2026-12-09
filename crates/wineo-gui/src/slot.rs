@@ -110,8 +110,8 @@ impl SourceKey {
     /// Its name as the app shows it, which sorting goes by too.
     pub(crate) fn name(self) -> String {
         match self {
-            Self::Store(store) => store.label().to_owned(),
-            Self::Platform(platform) => platform.label().to_owned(),
+            Self::Store(store) => crate::words::store(store),
+            Self::Platform(platform) => crate::words::platform(platform),
         }
     }
 

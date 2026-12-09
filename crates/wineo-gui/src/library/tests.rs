@@ -906,7 +906,7 @@ fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     assert_eq!(bad.error, None);
     assert_eq!(bad.kind, Some(CardKind::Proxied));
     assert_eq!(bad.display_title, "Saved");
-    assert_eq!(bad.install_warning(), Some("Steam isn't found"));
+    assert_eq!(bad.install_warning().as_deref(), Some("Steam isn't found"));
     assert_eq!(bad.state_word(), "unknown");
     let details = bad.steam.as_ref().unwrap();
     assert_eq!(details.size, None);

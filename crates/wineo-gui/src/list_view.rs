@@ -249,7 +249,7 @@ pub(crate) struct RowFacts<'a> {
     pub(crate) title: &'a str,
     /// The environment name, as the card's muted line under the title.
     pub(crate) identifier: Option<&'a str>,
-    pub(crate) state: &'static str,
+    pub(crate) state: String,
     pub(crate) dot: Color,
     pub(crate) playtime: String,
     pub(crate) last_played: String,
@@ -720,7 +720,7 @@ pub(crate) fn row_text(
             .identifier
             .map(|identifier| fit(identifier, room, IDENTIFIER_SIZE, Font::DEFAULT)),
         state: fit(
-            facts.state,
+            &facts.state,
             state_room(widths.state),
             CELL_SIZE,
             Font::DEFAULT,

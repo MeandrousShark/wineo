@@ -1,0 +1,103 @@
+use std::path::PathBuf;
+
+use wineo_core::steam::AppState;
+
+use super::*;
+
+const STATES: [State; 7] = [
+    State::Running,
+    State::Starting,
+    State::SteamRunning,
+    State::Exited,
+    State::Failed,
+    State::Stopped,
+    State::Inactive,
+];
+
+fn installs() -> Vec<InstallReport> {
+    [
+        AppState::Installed,
+        AppState::Updating,
+        AppState::NotInstalled,
+        AppState::Installing(None),
+        AppState::Installing(Some(42)),
+        AppState::InstallQueued,
+        AppState::Uninstalling,
+        AppState::Unavailable(PathBuf::from("/mnt/games")),
+        AppState::Unknown("unreadable".to_owned()),
+    ]
+    .into_iter()
+    .map(InstallReport::from)
+    .collect()
+}
+
+/// English says what core's own words say, so the app reads as it did
+/// before it had catalogs.
+#[test]
+fn english_matches_cores_words() {
+    for state in STATES {
+        assert_eq!(super::state(state), state.as_str());
+    }
+    for report in installs() {
+        assert_eq!(install(&report), report.display());
+        assert_eq!(install_progress(&report), report.label());
+    }
+    for platform in Platform::ALL {
+        assert_eq!(super::platform(platform), platform.label());
+    }
+    for store in Store::ALL {
+        assert_eq!(super::store(store), store.label());
+    }
+}
+
+#[test]
+fn pirate_english_has_its_own_words_and_keeps_names() {
+    wineo_l10n::with_language("en-x-pirate", || {
+        for state in STATES {
+            assert_ne!(super::state(state), state.as_str());
+        }
+        for report in installs() {
+            assert_ne!(install(&report), report.display());
+        }
+        let installing = InstallReport::from(AppState::Installing(Some(42)));
+        assert_eq!(install_progress(&installing), "loadin' 42%");
+        assert_eq!(store(Store::Gog), "GOG");
+        assert_eq!(
+            super::platform(Platform::Emulated(wineo_core::emulator::Emulator::Dolphin)),
+            "Dolphin"
+        );
+    });
+}
+
+#[test]
+fn an_install_state_with_no_message_shows_as_core_names_it() {
+    let report = InstallReport {
+        state: "verifying",
+        problem: None,
+        progress: Some(10),
+    };
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(install(&report), "verifying");
+        assert_eq!(install_progress(&report), "verifying");
+    });
+}
+
+#[test]
+fn only_cores_empty_path_refusal_gets_the_apps_words() {
+    assert_eq!(
+        target_path_error("Enter the path to the program".to_owned()),
+        "Enter the path to the program."
+    );
+    assert_eq!(target_path_empty(), "Enter the path to the program.");
+    assert_eq!(
+        target_path_error("`game.exe` does not exist".to_owned()),
+        "`game.exe` does not exist"
+    );
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            target_path_error("Enter the path to the program".to_owned()),
+            target_path_empty()
+        );
+        assert_ne!(target_path_empty(), "Enter the path to the program.");
+    });
+}

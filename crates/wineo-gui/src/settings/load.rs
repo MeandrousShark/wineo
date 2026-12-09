@@ -346,7 +346,7 @@ pub(crate) fn scan(paths: &Paths, name: &str) -> Scan {
 pub(crate) fn resolve_exe(paths: &Paths, name: &str, typed: &str) -> Result<String, String> {
     let typed = target_path::clean_path(typed);
     if typed.is_empty() {
-        return Err("Enter the path to the program.".to_owned());
+        return Err(crate::words::target_path_empty());
     }
     let bare = !typed.contains('/') && !typed.starts_with('~');
     let windows = winpath::is_windows_path(&typed);
@@ -376,13 +376,8 @@ pub(crate) fn resolve_exe(paths: &Paths, name: &str, typed: &str) -> Result<Stri
             .config;
         let mut env = global.env;
         env.extend(environment.config.env);
-        return target_path::native_exe(paths, name, &env, &typed).map_err(|error| {
-            if error == "Enter the path to the program" {
-                format!("{error}.")
-            } else {
-                error
-            }
-        });
+        return target_path::native_exe(paths, name, &env, &typed)
+            .map_err(crate::words::target_path_error);
     }
     target_path::resolve_exe(paths, wine_prefix(paths, &environment).as_deref(), &typed).map_err(
         |error| {

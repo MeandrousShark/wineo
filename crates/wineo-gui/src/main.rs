@@ -123,6 +123,7 @@ mod ui;
 mod version_picker;
 mod wake;
 mod wheel;
+mod words;
 mod worker;
 mod zoom;
 mod zoom_control;
