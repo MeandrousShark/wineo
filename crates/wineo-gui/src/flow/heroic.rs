@@ -247,6 +247,23 @@ pub(crate) struct ImportFailure {
     source_changed: bool,
 }
 
+/// A gamescope picker entry: the standard choice, or one of gamescope's own
+/// tokens, so what's picked never depends on the words shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScopePick {
+    Default,
+    Token(&'static str),
+}
+
+impl std::fmt::Display for ScopePick {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Default => f.write_str(&tr!("flow-heroic-default")),
+            Self::Token(token) => f.write_str(token),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Back,
@@ -293,7 +310,7 @@ pub(crate) enum Event {
     Hdr(bool),
     GamescopeEnabled(bool),
     GamescopeNumber(usize, String),
-    GamescopeChoice(usize, String),
+    GamescopeChoice(usize, ScopePick),
     GamescopeGrab(bool),
     GamescopeArgInput(String),
     GamescopeArgAdd,

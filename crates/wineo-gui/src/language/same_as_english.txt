@@ -385,3 +385,7 @@ flow-steam-not-installed
 flow-steam-refresh
 flow-steam-size
 flow-steam-unreadable
+flow-heroic-gamemode
+flow-heroic-mangohud
+flow-heroic-wine-wayland
+flow-heroic-gamescope

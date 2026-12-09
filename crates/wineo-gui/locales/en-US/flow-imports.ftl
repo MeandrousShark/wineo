@@ -406,6 +406,10 @@ flow-heroic-launch-settings = Launch settings
 flow-heroic-environment-variables = Environment variables (KEY=VALUE)
 flow-heroic-clear-environment = Clear environment variables
 flow-heroic-hdr = HDR (requires Wine Wayland)
+flow-heroic-gamemode = GameMode
+flow-heroic-mangohud = MangoHud
+flow-heroic-wine-wayland = Wine Wayland
+flow-heroic-gamescope = Gamescope
 flow-heroic-scope-game-width = Game width
 flow-heroic-scope-game-height = Game height
 flow-heroic-scope-output-width = Output width

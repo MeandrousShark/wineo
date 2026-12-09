@@ -19,7 +19,7 @@ use crate::ui::{
 };
 
 use super::{
-    BODY_ID, Draft, Event, Page, Review, SOURCE_LIST, Step, hook_paths, quote_args,
+    BODY_ID, Draft, Event, Page, Review, SOURCE_LIST, ScopePick, Step, hook_paths, quote_args,
     review_warnings, scope_number_label, source_id,
 };
 
@@ -736,18 +736,18 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
     );
     body = body.push(
         checkbox(draft.gamemode)
-            .label("GameMode")
+            .label(tr!("flow-heroic-gamemode"))
             .on_toggle(Event::Gamemode),
     );
     body = body.push(
         checkbox(draft.mangohud)
-            .label("MangoHud")
+            .label(tr!("flow-heroic-mangohud"))
             .on_toggle(Event::Mangohud),
     );
     if windows {
         body = body.push(
             checkbox(draft.wayland)
-                .label("Wine Wayland")
+                .label(tr!("flow-heroic-wine-wayland"))
                 .on_toggle(Event::Wayland),
         );
         body = body.push(
@@ -759,7 +759,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
     let scope_on = matches!(draft.gamescope.setting, Some(GamescopeSetting::On(_)));
     body = body.push(
         checkbox(scope_on)
-            .label("Gamescope")
+            .label(tr!("flow-heroic-gamescope"))
             .on_toggle(Event::GamescopeEnabled),
     );
     if scope_on {
@@ -775,7 +775,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
                 scope.filter.map(Filter::as_str),
                 Filter::ALL
                     .iter()
-                    .map(|value| value.as_str().to_owned())
+                    .map(|value| value.as_str())
                     .collect::<Vec<_>>(),
             ),
             (
@@ -783,7 +783,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
                 scope.scaler.map(Scaler::as_str),
                 Scaler::ALL
                     .iter()
-                    .map(|value| value.as_str().to_owned())
+                    .map(|value| value.as_str())
                     .collect::<Vec<_>>(),
             ),
             (
@@ -791,21 +791,20 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
                 scope.window.map(Window::as_str),
                 Window::ALL
                     .iter()
-                    .map(|value| value.as_str().to_owned())
+                    .map(|value| value.as_str())
                     .collect::<Vec<_>>(),
             ),
         ]
         .into_iter()
         .enumerate()
         {
-            let default = tr!("flow-heroic-default");
-            let mut options = vec![default.clone()];
-            options.extend(choices);
+            let mut options = vec![ScopePick::Default];
+            options.extend(choices.into_iter().map(ScopePick::Token));
             body = body.push(text(label).size(13));
             body = body.push(
                 pick_list(
                     options,
-                    Some(selected.map_or(default, str::to_owned)),
+                    Some(selected.map_or(ScopePick::Default, ScopePick::Token)),
                     move |value| Event::GamescopeChoice(index, value),
                 )
                 .wineo_style(palette),
