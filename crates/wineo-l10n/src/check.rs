@@ -128,6 +128,86 @@ pub fn catalogs(catalogs: &[Catalog]) -> Vec<String> {
 /// `tests.rs`, and `*_tests.rs`, which are test code by this workspace's
 /// naming.
 pub fn usage(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
+    let (mut problems, scanned) = live_scans(sources);
+    let mut known = messages_of(SHARED, EN_US.tag);
+    known.extend(messages_of(catalogs, EN_US.tag));
+    let mut used = BTreeSet::new();
+    for (file, scan) in &scanned {
+        for (line, id) in &scan.calls {
+            let place = format!("{}:{line}", file.display());
+            match id {
+                Some(id) if known.contains_key(id) => {
+                    used.insert(id.clone());
+                }
+                Some(id) => problems.push(format!("{place}: en-US has no message {id}")),
+                None => problems.push(format!("{place}: tr! needs a literal message id")),
+            }
+        }
+    }
+    for id in messages_of(catalogs, EN_US.tag).into_keys() {
+        if !used.contains(&id) {
+            problems.push(format!("en-US: {id} is never used"));
+        }
+    }
+    problems
+}
+
+/// Every comparison in the non-test `.rs` files under `sources` that holds
+/// text against a string literal with two or more letters, which is how
+/// code branches on display text, unless `allowed` lists it. Comparisons
+/// are `==`, `!=`, and the `starts_with`, `ends_with`, `strip_prefix`,
+/// `strip_suffix`, and `contains` methods, also inside macro arguments that
+/// parse as expressions.
+///
+/// `allowed` has one site per line, `file: method "literal": why`, with the
+/// file relative to the source it's under, `==` or `!=` for an operator,
+/// and the literal written as Rust writes it, so
+/// `flow/new.rs: starts_with "no compatible stable release": core's English`.
+/// A line covers every such comparison in that file, and needs a reason.
+/// Blank lines and lines starting with `#` are skipped. A listed site no
+/// longer found is a problem too, so the list can't go stale.
+pub fn comparisons(sources: &[&Path], allowed: &str) -> Vec<String> {
+    let (mut problems, scanned) = live_scans(sources);
+    let mut listed = BTreeMap::new();
+    for line in allowed.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match line.rsplit_once("\": ") {
+            Some((site, why)) if !why.trim().is_empty() => {
+                listed.insert(format!("{site}\""), false);
+            }
+            _ => problems.push(format!("allowlist: {line} needs a site and a reason")),
+        }
+    }
+    for (file, scan) in &scanned {
+        let shown = sources
+            .iter()
+            .find_map(|source| file.strip_prefix(source).ok())
+            .unwrap_or(file);
+        for (line, method, literal) in &scan.comparisons {
+            let site = format!("{}: {method} {literal:?}", shown.display());
+            match listed.get_mut(&site) {
+                Some(found) => *found = true,
+                None => problems.push(format!(
+                    "{}:{line}: {method} {literal:?} compares against English; compare a value, or list the site with why",
+                    file.display()
+                )),
+            }
+        }
+    }
+    for (site, found) in listed {
+        if !found {
+            problems.push(format!("allowlist: {site} isn't in the source any more"));
+        }
+    }
+    problems
+}
+
+/// Each non-test `.rs` file under `sources`, scanned, with problems for a
+/// source that's missing or a file that doesn't parse. Files that are test
+/// code as a whole are left out.
+fn live_scans(sources: &[&Path]) -> (Vec<String>, BTreeMap<PathBuf, Scan>) {
     let mut problems = Vec::new();
     let mut files = Vec::new();
     for source in sources {
@@ -153,30 +233,8 @@ pub fn usage(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
         }
     }
     let skipped = test_only_files(&scanned);
-    let mut known = messages_of(SHARED, EN_US.tag);
-    known.extend(messages_of(catalogs, EN_US.tag));
-    let mut used = BTreeSet::new();
-    for (file, scan) in &scanned {
-        if skipped.contains(file) {
-            continue;
-        }
-        for (line, id) in &scan.calls {
-            let place = format!("{}:{line}", file.display());
-            match id {
-                Some(id) if known.contains_key(id) => {
-                    used.insert(id.clone());
-                }
-                Some(id) => problems.push(format!("{place}: en-US has no message {id}")),
-                None => problems.push(format!("{place}: tr! needs a literal message id")),
-            }
-        }
-    }
-    for id in messages_of(catalogs, EN_US.tag).into_keys() {
-        if !used.contains(&id) {
-            problems.push(format!("en-US: {id} is never used"));
-        }
-    }
-    problems
+    scanned.retain(|file, _| !skipped.contains(file));
+    (problems, scanned)
 }
 
 /// The files that are test code as a whole: marked so inside, or declared
@@ -246,6 +304,9 @@ struct Scan {
     inline: Vec<String>,
     calls: Vec<(usize, Option<String>)>,
     mods: Vec<(PathBuf, bool)>,
+    /// Comparisons against a wordy literal: line, method or operator, and
+    /// the literal.
+    comparisons: Vec<(usize, &'static str, String)>,
 }
 
 impl Scan {
@@ -256,6 +317,7 @@ impl Scan {
             inline: Vec::new(),
             calls: Vec::new(),
             mods: Vec::new(),
+            comparisons: Vec::new(),
         }
     }
 
@@ -265,6 +327,12 @@ impl Scan {
         self.test |= is_test_only(attrs);
         visit(self);
         self.test = was;
+    }
+
+    fn compare(&mut self, line: usize, method: &'static str, literal: String) {
+        if !self.test {
+            self.comparisons.push((line, method, literal));
+        }
     }
 
     fn call(&mut self, line: usize, id: Option<String>) {
@@ -399,7 +467,96 @@ impl<'ast> Visit<'ast> for Scan {
         // syn leaves a macro's arguments as tokens, so a `tr!` inside
         // `format!`, or inside another `tr!`'s arguments, is found in them.
         self.scan(mac.tokens.clone());
+        // Comparisons in arguments that parse as expressions, like `column!`
+        // or `assert!`, are found by visiting them apart, so their `tr!`s
+        // aren't counted twice.
+        let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+        let arguments = parser
+            .parse2(mac.tokens.clone())
+            .map(|arguments| arguments.into_iter().collect())
+            .or_else(|_| matches_arguments.parse2(mac.tokens.clone()));
+        if let Ok(arguments) = arguments {
+            let mut inner = Scan::new(&self.file);
+            inner.test = self.test;
+            for argument in &arguments {
+                inner.visit_expr(argument);
+            }
+            self.comparisons.append(&mut inner.comparisons);
+        }
     }
+
+    fn visit_expr_binary(&mut self, binary: &'ast syn::ExprBinary) {
+        let method = match binary.op {
+            syn::BinOp::Eq(_) => Some("=="),
+            syn::BinOp::Ne(_) => Some("!="),
+            _ => None,
+        };
+        if let Some(method) = method
+            && let Some(literal) = wordy(&binary.left).or_else(|| wordy(&binary.right))
+        {
+            self.compare(line_of(&binary.left), method, literal);
+        }
+        syn::visit::visit_expr_binary(self, binary);
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        const METHODS: [&str; 5] = [
+            "starts_with",
+            "ends_with",
+            "strip_prefix",
+            "strip_suffix",
+            "contains",
+        ];
+        let name = call.method.to_string();
+        if let Some(method) = METHODS.iter().find(|method| **method == name)
+            && let Some(literal) = call.args.first().and_then(wordy)
+        {
+            self.compare(call.method.span().start().line, method, literal);
+        }
+        syn::visit::visit_expr_method_call(self, call);
+    }
+}
+
+/// The expressions in `matches!`'s arguments: what's matched and the
+/// guard, if there is one.
+fn matches_arguments(input: ParseStream) -> syn::Result<Vec<syn::Expr>> {
+    let mut found = vec![input.parse::<syn::Expr>()?];
+    input.parse::<syn::Token![,]>()?;
+    syn::Pat::parse_multi_with_leading_vert(input)?;
+    if input.parse::<Option<syn::Token![if]>>()?.is_some() {
+        found.push(input.parse()?);
+    }
+    input.parse::<Option<syn::Token![,]>>()?;
+    Ok(found)
+}
+
+/// A string literal with two or more letters, the shape of an English word,
+/// directly or through parentheses, a reference, or `Some(..)`.
+fn wordy(expr: &syn::Expr) -> Option<String> {
+    match expr {
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(literal),
+            ..
+        }) => {
+            let value = literal.value();
+            (value.chars().filter(|c| c.is_alphabetic()).count() >= 2).then_some(value)
+        }
+        syn::Expr::Paren(inner) => wordy(&inner.expr),
+        syn::Expr::Group(inner) => wordy(&inner.expr),
+        syn::Expr::Reference(inner) => wordy(&inner.expr),
+        syn::Expr::Call(call)
+            if call.args.len() == 1
+                && matches!(&*call.func, syn::Expr::Path(path) if path.path.is_ident("Some")) =>
+        {
+            call.args.first().and_then(wordy)
+        }
+        _ => None,
+    }
+}
+
+fn line_of(expr: &syn::Expr) -> usize {
+    use syn::spanned::Spanned;
+    expr.span().start().line
 }
 
 /// The id when a `tr!`'s first argument is a string literal.

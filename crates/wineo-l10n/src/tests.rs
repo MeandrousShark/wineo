@@ -909,3 +909,57 @@ fn the_catalog_check_formats_every_plural_branch() {
     );
     assert!(!has(&problems, "en-US: "), "{problems:#?}");
 }
+
+#[test]
+fn the_comparison_scan_finds_text_compared_against_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(src.join("flow")).unwrap();
+    let source = r#####"
+fn a(label: &str) -> bool { label == "Saved" }
+fn b(label: &str) -> bool { "Saved" != label }
+fn c(label: &str) -> bool { label.starts_with("Saving") || label.ends_with("done") }
+fn d(label: &str) -> Option<&str> { label.strip_prefix("Error: ").or(label.strip_suffix(" ok")) }
+fn e(label: &str) -> bool { label.contains("retry") }
+fn f(label: Option<&str>) -> bool { label == Some("Done") }
+fn g(label: &str) -> String { format!("{}", label == "In a macro") }
+fn h(label: &str) -> bool { matches!(label, _ if label.contains("guarded")) }
+fn i(label: &str) -> bool { label == "x" || label == "1 2" || label.contains('a') }
+fn j(label: &str) -> bool { label == name() }
+#[cfg(test)]
+fn k(label: &str) -> bool { label == "Test only" }
+fn l(path: &std::path::Path) -> bool { path.ends_with("listed.exe") }
+"#####;
+    std::fs::write(src.join("flow/view.rs"), source).unwrap();
+    std::fs::write(
+        src.join("tests.rs"),
+        "fn t(a: &str) -> bool { a == \"Tests\" }",
+    )
+    .unwrap();
+    let allowed = "# a comment\n\nflow/view.rs: ends_with \"listed.exe\": a file name\nflow/view.rs: == \"Gone\": was here once\nflow/view.rs: != \"Why\":\n";
+    let problems = check::comparisons(&[&src], allowed);
+    let view = src.join("flow/view.rs");
+    let at = |line: usize, site: &str| {
+        format!(
+            "{}:{line}: {site} compares against English; compare a value, or list the site with why",
+            view.display()
+        )
+    };
+    assert_eq!(
+        problems,
+        [
+            "allowlist: flow/view.rs: != \"Why\": needs a site and a reason".to_owned(),
+            at(2, "== \"Saved\""),
+            at(3, "!= \"Saved\""),
+            at(4, "starts_with \"Saving\""),
+            at(4, "ends_with \"done\""),
+            at(5, "strip_prefix \"Error: \""),
+            at(5, "strip_suffix \" ok\""),
+            at(6, "contains \"retry\""),
+            at(7, "== \"Done\""),
+            at(8, "== \"In a macro\""),
+            at(9, "contains \"guarded\""),
+            "allowlist: flow/view.rs: == \"Gone\" isn't in the source any more".to_owned(),
+        ]
+    );
+}

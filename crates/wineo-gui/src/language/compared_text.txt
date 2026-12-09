@@ -1,0 +1,28 @@
+# Comparisons against a wordy string literal that the comparison scan
+# allows, one site per line: `file: method "literal": why`. Everything else
+# that compares text the app shows becomes a value first.
+
+# Core's English, which stays English in every language. Each site says so
+# in a comment.
+flow/heroic/work.rs: == "before hook": core's English, the settings field core names a hook by
+flow/new.rs: starts_with "no compatible stable release": core's English, a runner alias reason
+flow/prefix.rs: contains "retry this import with --adopt": core's English, an import error
+flow/prefix.rs: contains "#arch marker": core's English, an import error
+settings/load.rs: ends_with " does not exist": core's English, a target path error
+words.rs: == "Enter the path to the program": core's English, a target path error
+
+# File names, extensions, ids, config keys, and protocol values.
+art_page.rs: == "svg": a file extension
+artwork.rs: == "svg": a file extension
+checkup.rs: ends_with "-apply": a button id's suffix
+downloads_page.rs: == "wine": the system runner's name
+flow/new.rs: == "game": a template's tag, which is data
+flow/new.rs: != "GE-Proton-Latest": a runner alias name
+flow/new.rs: != "Proton-CachyOS-Latest": a runner alias name
+flow/new.rs: == "proton": a template's runner value
+flow/new.rs: ends_with ".exe": a file extension
+flow/new.rs: ends_with ".msi": a file extension
+library.rs: == "installing": core's Steam install state value
+library.rs: != "installed": core's Steam install state value
+pad/adapter/usb.rs: starts_with "input": a sysfs directory name
+settings/global.rs: starts_with "env.": a config key prefix

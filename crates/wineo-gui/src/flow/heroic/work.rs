@@ -677,7 +677,8 @@ pub(super) fn hook_paths(review: &SettingsReview) -> Vec<(Hook, String)> {
         .hooks()
         .into_iter()
         .map(|(field, path)| {
-            // Core names the script by its settings field.
+            // Compares core's English: it names the script by its settings
+            // field.
             let hook = if field == "before hook" {
                 Hook::Before
             } else {

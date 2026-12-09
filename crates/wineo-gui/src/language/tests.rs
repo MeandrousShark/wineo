@@ -18,6 +18,12 @@ fn every_message_the_app_names_exists_and_every_one_is_used() {
     assert_eq!(check::usage(&[source()], CATALOGS), Vec::<String>::new());
 }
 
+#[test]
+fn no_code_branches_on_display_text() {
+    let problems = check::comparisons(&[source()], include_str!("compared_text.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 /// Call sites name the app's wrapper as `tr!`, so the usage check reads them
 /// as it reads the library's.
 #[test]
