@@ -10,6 +10,7 @@ use wineo_core::library::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, SortKey}
 use crate::gog_library::Badge;
 use crate::grid::{card_area, install_bar, shows_identifier};
 use crate::grid_motion::PADDING;
+use crate::language::tr;
 use crate::library::{Card, CardKind};
 use crate::library_actions::{EYE_OFF, STAR, STAR_OUTLINE};
 use crate::library_menu::icon;
@@ -84,12 +85,12 @@ impl Column {
         }
     }
 
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Self::Playtime => "Playtime",
-            Self::LastPlayed => "Last played",
-            Self::Source => "Source",
-            Self::Tags => "Tags",
+            Self::Playtime => tr!("list-playtime"),
+            Self::LastPlayed => tr!("list-last-played"),
+            Self::Source => tr!("list-source"),
+            Self::Tags => tr!("list-tags"),
         }
     }
 
@@ -249,7 +250,7 @@ pub(crate) struct RowFacts<'a> {
     pub(crate) title: &'a str,
     /// The environment name, as the card's muted line under the title.
     pub(crate) identifier: Option<&'a str>,
-    pub(crate) state: &'static str,
+    pub(crate) state: String,
     pub(crate) dot: Color,
     pub(crate) playtime: String,
     pub(crate) last_played: String,
@@ -581,13 +582,13 @@ impl App {
         let widths = &self.drawn_widths(width, shown);
         let mut cells = row![
             self.header_cell(
-                "Title",
+                &tr!("list-title"),
                 Some(SortKey::Name),
                 Length::Fill,
                 title_cell(widths, shown, width),
             ),
             self.header_cell(
-                "State",
+                &tr!("list-state"),
                 None,
                 Length::Fixed(widths.state + 2.0 * HEADER_INSET),
                 widths.state,
@@ -598,7 +599,7 @@ impl App {
         let mut handles = vec![ListColumn::State];
         for column in shown {
             cells = cells.push(self.header_cell(
-                column.label(),
+                &column.label(),
                 column.sort(),
                 Length::Fixed(widths.of(*column) + 2.0 * HEADER_INSET),
                 widths.of(*column),
@@ -626,7 +627,7 @@ impl App {
     /// arrow, cut with an ellipsis so it never reaches past the cell.
     fn header_cell(
         &self,
-        label: &'static str,
+        label: &str,
         sort: Option<SortKey>,
         width: Length,
         room: f32,
@@ -720,7 +721,7 @@ pub(crate) fn row_text(
             .identifier
             .map(|identifier| fit(identifier, room, IDENTIFIER_SIZE, Font::DEFAULT)),
         state: fit(
-            facts.state,
+            &facts.state,
             state_room(widths.state),
             CELL_SIZE,
             Font::DEFAULT,
@@ -748,7 +749,8 @@ pub(crate) fn row_text(
 
 fn pill_width(badge: Badge) -> f32 {
     use crate::grid::{GOG_PILL_SIDE, GOG_PILL_SIZE};
-    crate::tile_title::line_width(badge.label(), GOG_PILL_SIZE, Font::DEFAULT) + 2.0 * GOG_PILL_SIDE
+    crate::tile_title::line_width(&badge.label(), GOG_PILL_SIZE, Font::DEFAULT)
+        + 2.0 * GOG_PILL_SIDE
 }
 
 /// A sortable header's look: a list row's hover and press, with the label

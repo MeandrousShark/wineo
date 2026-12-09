@@ -13,7 +13,7 @@ impl Page {
         self.edited();
         if let Some(editor) = self.editor_mut() {
             if refused(editor.info.current.as_ref(), &choice) {
-                editor.refusal = Some(load::KIND_MISMATCH.to_owned());
+                editor.refusal = Some(load::kind_mismatch());
             } else {
                 editor.refusal = None;
                 editor.form.draft.runner = Some(choice.name);
@@ -34,18 +34,14 @@ impl Page {
     pub(super) fn build_picked(&mut self, component: Component, build: Build) -> Step {
         self.edited();
         if let Some(editor) = self.editor_mut() {
-            editor.build_refusal = editor
-                .form
-                .pick_build(component, build.0)
-                .err()
-                .map(str::to_owned);
+            editor.build_refusal = editor.form.pick_build(component, build.0).err();
         }
         Step::none()
     }
     pub(super) fn build_removed(&mut self, component: Component) -> Step {
         self.edited();
         if let Some(editor) = self.editor_mut() {
-            editor.build_refusal = editor.form.remove_build(component).err().map(str::to_owned);
+            editor.build_refusal = editor.form.remove_build(component).err();
         }
         Step::none()
     }

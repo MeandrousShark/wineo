@@ -11,6 +11,7 @@ use wineo_core::library as saved;
 use wineo_core::paths::Paths;
 use wineo_core::steam::PendingGame;
 
+use crate::language::tr;
 use crate::{App, Early, Message, flow, focus_button, rescan, task, ui};
 
 pub(crate) const IMPORT_ID: &str = "library-steam-nudge-import";
@@ -85,8 +86,8 @@ impl Nudge {
 /// The banner's words.
 pub(crate) fn words(games: &[PendingGame]) -> String {
     match games {
-        [game] => format!("1 new Steam game: {}", game.title),
-        games => format!("{} new Steam games", games.len()),
+        [game] => tr!("steam-new-game", title = game.title.as_str()),
+        games => tr!("steam-new-games", count = games.len()),
     }
 }
 
@@ -117,7 +118,7 @@ impl App {
         let actions = row![
             focus_button::control(
                 ui::accent_control(
-                    "Import",
+                    tr!("steam-import"),
                     palette.primary,
                     importable && idle,
                     import.clone()
@@ -128,7 +129,7 @@ impl App {
                 import,
             ),
             focus_button::control(
-                ui::secondary_button("Dismiss", palette)
+                ui::secondary_button(tr!("steam-dismiss"), palette)
                     .on_press_maybe(idle.then(|| dismiss.clone()))
                     .into(),
                 idle,
@@ -195,7 +196,7 @@ impl App {
                 self.outdate_reads()
             }
             Err(error) => {
-                self.flag_notice(format!("Couldn't dismiss the Steam games: {error}"));
+                self.flag_notice(tr!("steam-dismiss-failed", error = error.to_string()));
                 Task::none()
             }
         }

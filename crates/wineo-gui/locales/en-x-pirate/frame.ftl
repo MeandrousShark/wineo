@@ -35,11 +35,11 @@ toolbar-random = Roll the bones fer one (right-click fer options)
 toolbar-random-launchable = Only games that can set sail
 toolbar-show-list = Show as a list
 toolbar-show-grid = Show as a grid
-toolbar-show-coverflow = Show as coverflow
+toolbar-show-coverflow = Show as a coverflow
 toolbar-zoom = Spyglass
 toolbar-show-titles = Show names
-toolbar-hide-titles = Hide names
-toolbar-more = More
+toolbar-hide-titles = Stow the names below
+toolbar-more = More aboard
 toolbar-more-layout = Layout
 toolbar-more-random = Roll the bones fer one
 
@@ -48,7 +48,7 @@ sort-menu-group = Group 'em by
 sort-menu-favorites-first = Treasures first
 sort-name = Name
 sort-last-played = Last sailed
-sort-playtime = Time at sea
+sort-playtime = Playtime
 sort-added = Date brought aboard
 sort-source = Source
 sort-tags = Tags
@@ -65,12 +65,12 @@ sort-oldest = Oldest aboard first
 ## an environment's name, $title what the library calls it, and $warning or
 ## $error a message from wineo's core, which stays in English.
 
-toast-removed = Tossed { $name } in the trash.
+toast-removed = Cast { $name } off to the trash.
 toast-prefix-kept = Prefix kept aboard.
 toast-desktop-entries-removed =
     { $count ->
-        [one] { $count } desktop entry scuttled.
-       *[other] { $count } desktop entries scuttled.
+        [one] { $count } desktop entry cast off.
+       *[other] { $count } desktop entries cast off.
     }
 toast-snapshots-kept = Snapshots kept aboard.
 toast-warning = Avast: { $warning }
@@ -100,9 +100,9 @@ notice-sort-not-saved = Couldn't keep the order: { $error }
 
 hint-open = Board
 hint-play = Sail
-hint-back = Retreat
+hint-back = Back out
 hint-favorite = Treasure
-hint-mark = Mark
+hint-mark = Mark it
 hint-random = Roll
 hint-page = Page
 hint-layout = Layout
@@ -114,12 +114,12 @@ hint-full-screen = Full screen
 
 status-starting = Hoisting the sails...
 status-stopping = Dropping anchor...
-status-force-stopping = Cutting the anchor line...
+status-force-stopping = Cuttin' the line...
 status-canceling = Turning back...
 status-building-prefix = Building the prefix...
 status-asking-epic = Hailing Epic...
 status-asking-steam = Hailing Steam...
 status-waiting-steam = Waitin' on Steam...
-status-after-hook = Running its after hook, arr
+status-after-hook = Runnin' its after hook
 status-installing-verb = Loading { $verb } aboard...
 status-installing-step = Loading { $verb } aboard ({ $position } of { $total })...

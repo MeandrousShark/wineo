@@ -12,9 +12,13 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "frame.ftl"),
     catalog!("en-US", "library.ftl"),
     catalog!("en-US", "settings.ftl"),
+    catalog!("en-US", "pages.ftl"),
+    catalog!("en-US", "words.ftl"),
     catalog!("en-x-pirate", "frame.ftl"),
     catalog!("en-x-pirate", "library.ftl"),
     catalog!("en-x-pirate", "settings.ftl"),
+    catalog!("en-x-pirate", "pages.ftl"),
+    catalog!("en-x-pirate", "words.ftl"),
 ];
 
 /// The variable that picks a language over the setting.

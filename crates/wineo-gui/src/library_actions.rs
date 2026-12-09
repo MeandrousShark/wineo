@@ -78,12 +78,12 @@ impl Flag {
 
     /// What toggling a card whose flag is `on` does, for the context menu
     /// row and the panel star's tooltip.
-    pub(crate) fn action_label(self, on: bool) -> &'static str {
+    pub(crate) fn action_label(self, on: bool) -> String {
         match (self, on) {
-            (Self::Favorite, false) => "Add to favorites",
-            (Self::Favorite, true) => "Remove from favorites",
-            (Self::Hidden, false) => "Hide",
-            (Self::Hidden, true) => "Unhide",
+            (Self::Favorite, false) => tr!("action-favorite"),
+            (Self::Favorite, true) => tr!("action-unfavorite"),
+            (Self::Hidden, false) => tr!("action-hide"),
+            (Self::Hidden, true) => tr!("action-unhide"),
         }
     }
 

@@ -2012,3 +2012,23 @@ fn page_writes_that_cant_happen_give_an_old_environment_no_id() {
     assert!(!outcome.changed());
     assert_eq!(fs::read(paths.library_file()).unwrap(), before);
 }
+
+#[test]
+fn a_row_without_art_names_its_source_in_the_language() {
+    let row = RowData {
+        resolved: None,
+        preview: None,
+        dimensions: Some((64, 32)),
+        preview_error: None,
+        stamp: None,
+    };
+    assert_eq!(source_label(&row), "None, 64x32");
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(source_label(&row), "Nothin', 64x32");
+        assert_eq!(
+            tr!("art-enter-path", kind = kind_key(Kind::Hero)),
+            "Enter a path fer hero artwork"
+        );
+        assert_eq!(Showing(Some("alt".into())).to_string(), "Target: alt");
+    });
+}

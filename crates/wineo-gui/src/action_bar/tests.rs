@@ -1353,11 +1353,11 @@ fn the_count_shortens_to_a_number_only_when_the_whole_bar_does_not_fit() {
         }
         let favorite = flag_label(Flag::Favorite, !favorites.is_empty());
         let hide = flag_label(Flag::Hidden, !hidden.is_empty());
-        let full = bar_width("3 selected", favorite, hide);
-        let short = bar_width("3", favorite, hide);
+        let full = bar_width("3 selected", &favorite, &hide);
+        let short = bar_width("3", &favorite, &hide);
         for (width, label, expected) in [(1200.0, "3 selected", full), (480.0, "3", short)] {
             app.window_size = iced::Size::new(width, 500.0);
-            assert_eq!(app.bar_count_label(favorite, hide), label, "at {width}");
+            assert_eq!(app.bar_count_label(&favorite, &hide), label, "at {width}");
             // The bar is centered, so its laid out width shows whether the
             // estimate the label is chosen by is right.
             let clear = bar_bounds(&app)[CLEAR_ID];
@@ -1370,9 +1370,9 @@ fn the_count_shortens_to_a_number_only_when_the_whole_bar_does_not_fit() {
         // The edge: the whole label as long as the bar fits inside the
         // notes' 16 px margins.
         app.window_size = iced::Size::new(full + 32.0, 500.0);
-        assert_eq!(app.bar_count_label(favorite, hide), "3 selected");
+        assert_eq!(app.bar_count_label(&favorite, &hide), "3 selected");
         app.window_size = iced::Size::new(full + 31.0, 500.0);
-        assert_eq!(app.bar_count_label(favorite, hide), "3");
+        assert_eq!(app.bar_count_label(&favorite, &hide), "3");
     }
 }
 
@@ -1417,8 +1417,8 @@ fn bar_whole(app: &mut App, width: f32) -> bool {
     // The count's text changes with the width, so its own width comes from
     // the label shown; its height is one line at any width.
     let label = app.bar_count_label(
-        flag_label(Flag::Favorite, app.flag_all(Flag::Favorite)),
-        flag_label(Flag::Hidden, app.flag_all(Flag::Hidden)),
+        &flag_label(Flag::Favorite, app.flag_all(Flag::Favorite)),
+        &flag_label(Flag::Hidden, app.flag_all(Flag::Hidden)),
     );
     let count_whole = (count.height - own_count.height).abs() < 0.5
         && (count.width - (label_width(&label) + 2.0 * COUNT_PADDING)).abs() < 0.5;

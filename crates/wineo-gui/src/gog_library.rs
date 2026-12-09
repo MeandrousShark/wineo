@@ -8,6 +8,8 @@ use wineo_core::gog::folder::{self, FolderState, JournalKind};
 use wineo_core::gog::update::{self, Reason, Status, UpdateState};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
+
 /// What a card knows about GOG without asking GOG.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GogCard {
@@ -31,7 +33,7 @@ impl GogCard {
     pub(crate) fn blocked_note(&self) -> Option<String> {
         self.blocked_by.as_deref().map(|owner| {
             if self.install {
-                format!("{owner}'s game folder is mid-install. Use Finish install on {owner}.")
+                tr!("panel-gog-blocked-install", owner = owner)
             } else {
                 blocked_note(owner)
             }
@@ -39,17 +41,32 @@ impl GogCard {
     }
 
     /// The label of the action that finishes what was interrupted.
-    pub(crate) fn finish_label(&self) -> &'static str {
-        if self.install {
-            "Finish install"
-        } else {
-            "Finish update"
-        }
+    pub(crate) fn finish_label(&self) -> String {
+        finish_label(self.install)
     }
 }
 
 pub(crate) fn blocked_note(owner: &str) -> String {
-    format!("{owner}'s game folder is mid-update. Use Finish update on {owner}.")
+    tr!("panel-gog-blocked-update", owner = owner)
+}
+
+/// The action that finishes an interrupted install or update, for GOG and
+/// Epic alike.
+pub(crate) fn finish_label(install: bool) -> String {
+    if install {
+        tr!("panel-finish-install")
+    } else {
+        tr!("panel-finish-update")
+    }
+}
+
+/// The panel's line about what was interrupted, for GOG and Epic alike.
+pub(crate) fn interrupted_note(install: bool) -> String {
+    if install {
+        tr!("panel-install-interrupted")
+    } else {
+        tr!("panel-update-interrupted")
+    }
 }
 
 /// The GOG folder states, read once per library load.
@@ -169,11 +186,11 @@ pub(crate) enum Badge {
 }
 
 impl Badge {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Self::UpdateAvailable => "Update available",
-            Self::FinishUpdate => "Finish update",
-            Self::FinishInstall => "Finish install",
+            Self::UpdateAvailable => tr!("update-available"),
+            Self::FinishUpdate => tr!("panel-finish-update"),
+            Self::FinishInstall => tr!("panel-finish-install"),
         }
     }
 
@@ -209,20 +226,20 @@ pub(crate) fn updatable(status: &Status) -> bool {
 
 /// How a game's update status reads in the panel: a pinned game with a
 /// newer build waiting says so instead of offering it.
-pub(crate) fn status_label(status: &Status) -> &'static str {
+pub(crate) fn status_label(status: &Status) -> String {
     match status.reason {
-        Some(Reason::Pinned { .. }) => "Pinned",
+        Some(Reason::Pinned { .. }) => tr!("update-pinned"),
         _ => state_label(status.state),
     }
 }
 
 /// How a game's update state reads in the panel.
-pub(crate) fn state_label(state: UpdateState) -> &'static str {
+pub(crate) fn state_label(state: UpdateState) -> String {
     match state {
-        UpdateState::UpToDate => "Up to date",
-        UpdateState::Available => "Update available",
-        UpdateState::OnGog => "Update on GOG",
-        UpdateState::CantCompare => "Can't compare",
+        UpdateState::UpToDate => tr!("update-up-to-date"),
+        UpdateState::Available => tr!("update-available"),
+        UpdateState::OnGog => tr!("update-on-gog"),
+        UpdateState::CantCompare => tr!("update-cant-compare"),
     }
 }
 

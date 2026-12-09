@@ -430,7 +430,7 @@ fn escape_without_changes_closes_and_with_changes_asks() {
         iced::event::Status::Captured,
     ));
     assert!(draft(&app).asking);
-    assert!(texts(&app).contains(&DISCARD_QUESTION.to_owned()));
+    assert!(texts(&app).contains(&discard_question()));
     // Keep editing is the default.
     assert_eq!(focused_after(&app, task), [iced::widget::Id::new(KEEP_ID)]);
     // Escape there keeps editing.
@@ -731,7 +731,7 @@ fn quitting_with_changed_notes_asks_first() {
     let task = app.update(app.window_event(iced::window::Event::CloseRequested));
     assert!(app.close_prompt && app.close_notes);
     assert!(!app.closing && !app.exiting);
-    assert!(texts(&app).contains(&DISCARD_QUESTION.to_owned()));
+    assert!(texts(&app).contains(&discard_question()));
     assert!(texts(&app).contains(&"Keep editing".to_owned()));
     assert_eq!(
         focused_after(&app, task),
@@ -1748,7 +1748,7 @@ fn the_discard_question_sits_in_the_button_row_unsqueezed() {
     assert!(discard.x + discard.width <= editor.x + editor.width + 0.5);
     assert!(keep.y > editor.y + editor.height, "{keep:?}");
     // One row: the question level with its buttons, not above them.
-    let question = text_bounds(&mut laid, DISCARD_QUESTION);
+    let question = text_bounds(&mut laid, "Discard changes to notes?");
     let middle = |bounds: iced::Rectangle| bounds.y + bounds.height / 2.0;
     assert!(
         (middle(question) - middle(keep)).abs() < 2.0,
@@ -1815,12 +1815,13 @@ fn the_question_rows_height_matches_its_layout_in_each_arrangement() {
     let palette = app.palette;
     let long = "Discard the changes you made to these notes and close the editor now?";
     // Beside the buttons, wrapped beside them, and above them.
+    let discard = discard_question();
     for (question, inner, lines) in [
-        (DISCARD_QUESTION, 398.0, 1),
+        (discard.as_str(), 398.0, 1),
         (long, 470.0, 2),
-        (DISCARD_QUESTION, 300.0, 1),
+        (discard.as_str(), 300.0, 1),
     ] {
-        let mut row = question_row(question, palette);
+        let mut row = question_row(question.to_owned(), palette);
         let laid = crate::layout_probe::layout(&mut row, iced::Size::new(inner, 1000.0));
         let height = question_height(question, inner);
         assert!(
@@ -1901,7 +1902,7 @@ fn a_quit_waiting_on_a_stuck_save_asks_once_its_deadline_passes() {
     assert!(app.close_prompt && !app.close_quietly);
     let shown = texts(&app);
     assert!(
-        shown.contains(&crate::grid::NOTES_STILL_SAVING.to_owned()),
+        shown.contains(&crate::grid::notes_still_saving()),
         "{shown:?}"
     );
     assert!(shown.contains(&"Force stop".to_owned()));

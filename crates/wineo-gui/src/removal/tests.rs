@@ -895,3 +895,56 @@ fn an_undo_that_had_a_warning_says_so_in_the_toast() {
     let _ = app.update(Message::Undo);
     assert!(app.change.is_none());
 }
+
+/// Every change but a checkup's, which needs a running checkup to exist.
+fn changes() -> Vec<Change> {
+    use crate::downloads_page::{Build, Change as Downloads};
+    use crate::trash_page::Change as Trash;
+    vec![
+        Change::Remove {
+            name: "game".into(),
+            token: Token::new(),
+            phase: None,
+        },
+        Change::Restore {
+            id: "1".into(),
+            name: "game".into(),
+        },
+        Change::Trash(Trash::Restore {
+            id: "1".into(),
+            name: "game".into(),
+        }),
+        Change::Trash(Trash::Prune {
+            ids: vec!["1".into()],
+        }),
+        Change::Trash(Trash::Recover {
+            id: "1".into(),
+            name: "game".into(),
+        }),
+        Change::Downloads(Downloads::Delete(Build::new(
+            wineo_core::build_lock::Kind::Runner,
+            "wine-9",
+        ))),
+        Change::Downloads(Downloads::Download {
+            name: "wine-9".into(),
+            token: Token::new(),
+        }),
+        Change::Downloads(Downloads::Update {
+            name: "wine-9".into(),
+            token: Token::new(),
+        }),
+        Change::Downloads(Downloads::Check(Token::new())),
+    ]
+}
+
+/// Each kind of work is its own sentence, which in English reads as the
+/// work it names after "Busy:".
+#[test]
+fn each_change_says_why_others_wait_in_a_whole_sentence() {
+    for change in changes() {
+        assert_eq!(change.reason(), format!("Busy: {}", change.work()));
+        let pirate = wineo_l10n::with_language("en-x-pirate", || change.reason());
+        assert_ne!(pirate, change.reason());
+        assert!(pirate.starts_with("Busy: "), "{pirate}");
+    }
+}

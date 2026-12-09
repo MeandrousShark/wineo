@@ -219,14 +219,17 @@ fn vkd3d_needs_dxvk() {
         .unwrap();
     assert_eq!(
         form.pick_build(Component::Dxvk, None),
-        Err(VKD3D_NEEDS_DXVK)
+        Err(super::vkd3d_needs_dxvk())
     );
     assert_eq!(form.draft.dxvk.as_deref(), Some("latest"));
     assert_eq!(form.problem(true), None);
     // A hand-written vkd3d without DXVK can still be cleared, but not saved.
     let mut form = Form::new(values(&format!("{WINE}vkd3d = \"latest\"\n")));
     assert!(form.vkd3d_enabled());
-    assert_eq!(form.problem(true).as_deref(), Some(VKD3D_NEEDS_DXVK));
+    assert_eq!(
+        form.problem(true).as_deref(),
+        Some(super::vkd3d_needs_dxvk().as_str())
+    );
     assert_eq!(form.problem(false), None);
     form.pick_build(Component::Vkd3d, None).unwrap();
     assert_eq!(form.problem(true), None);
@@ -359,7 +362,7 @@ fn advanced_fields_set_and_emptied_ones_unset() {
     for bad in ["prefixes/game", "~", "~other/p", "./p"] {
         form.draft.prefix = bad.into();
         assert_eq!(
-            form.prefix_problem(),
+            form.prefix_problem().as_deref(),
             Some("The prefix must be absolute or start with ~/."),
             "{bad}"
         );
@@ -441,7 +444,10 @@ fn marking_a_default_moves_it_with_one_pair() {
     assert_eq!(edits.unset, ["targets.game.default"]);
     assert!(edits.pairs.is_empty());
     // Several targets and no default can't be saved.
-    assert_eq!(form.targets_problem(false).as_deref(), Some(NEEDS_DEFAULT));
+    assert_eq!(
+        form.targets_problem(false).as_deref(),
+        Some(needs_default().as_str())
+    );
     form.set_default("game", true);
     assert!(!form.is_dirty());
     assert_eq!(form.targets_problem(false), None);
@@ -453,7 +459,10 @@ fn a_config_without_a_default_only_blocks_target_edits() {
     form.draft.gamemode = Some(true);
     assert_eq!(form.targets_problem(false), None);
     target(&mut form, "tool").args.push("-b".into());
-    assert_eq!(form.targets_problem(false).as_deref(), Some(NEEDS_DEFAULT));
+    assert_eq!(
+        form.targets_problem(false).as_deref(),
+        Some(needs_default().as_str())
+    );
     // A lone target is launched without one.
     let mut form = Form::new(values(&TARGETS.replace("default = true\n", "")));
     form.remove_target("tool");
@@ -719,4 +728,38 @@ fn edited_target_paths_are_checked() {
     }
     target(&mut form, "tool").cwd = "~/work".into();
     assert_eq!(form.targets_problem(false), None);
+}
+
+#[test]
+fn a_relative_target_path_names_the_field_by_which_one_it_is() {
+    let mut form = Form::new(values(TARGETS));
+    target(&mut form, "tool").exe = "bin/tool.exe".into();
+    assert_eq!(
+        form.targets_problem(false).as_deref(),
+        Some("Target tool's exe must be absolute or start with ~/.")
+    );
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            form.targets_problem(false).as_deref(),
+            Some("Target tool's exe has to be absolute or start with ~/.")
+        );
+    });
+    target(&mut form, "tool").exe = "/opt/tool.exe".into();
+    target(&mut form, "tool").cwd = "work".into();
+    assert_eq!(
+        form.targets_problem(false).as_deref(),
+        Some("Target tool's working dir must be absolute or start with ~/.")
+    );
+}
+
+#[test]
+fn the_change_count_takes_its_plural_forms() {
+    assert_eq!(tr!("settings-changes", count = 0), "No changes");
+    assert_eq!(tr!("settings-changes", count = 1), "1 change");
+    assert_eq!(tr!("settings-changes", count = 2), "2 changes");
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(tr!("settings-changes", count = 0), "Nothin' changed");
+        assert_eq!(tr!("settings-changes", count = 1), "1 change aboard");
+        assert_eq!(tr!("settings-changes", count = 2), "2 changes aboard");
+    });
 }

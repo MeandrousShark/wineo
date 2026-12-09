@@ -19,7 +19,7 @@ use crate::dropdown::dropdown;
 use crate::language::tr;
 use crate::library_menu::{CHECK, check_box, icon};
 use crate::motion::Choice as MotionChoice;
-use crate::theme::{self, Appearance, Custom, PRESETS, Palette, PresetKind, Shown};
+use crate::theme::{self, Appearance, Custom, PRESETS, Palette, Preset, PresetKind, Shown};
 use crate::ui::{
     ListRow, PICK_LIST_PADDING, PickListStyle, ScrollStyle, accent_ink, dropdown_arrow,
     dropdown_popup_style, dropdown_style, list_group, list_row, list_row_style, list_row_text,
@@ -84,11 +84,11 @@ impl Slot {
             Self::Theme => "appearance-theme",
         }
     }
-    fn heading(self) -> &'static str {
+    fn heading(self) -> String {
         match self {
-            Self::Dark => "Dark theme",
-            Self::Light => "Light theme",
-            Self::Theme => "Theme",
+            Self::Dark => tr!("settings-theme-dark"),
+            Self::Light => tr!("settings-theme-light"),
+            Self::Theme => tr!("settings-theme"),
         }
     }
     pub(crate) fn kind(self) -> Option<PresetKind> {
@@ -161,17 +161,23 @@ pub(crate) struct FontPicker {
     pub(crate) highlight: usize,
 }
 
-pub(crate) const BUILT_IN_LABEL: &str = "Noto Sans (built in)";
+pub(crate) fn built_in_label() -> String {
+    tr!("settings-font-built-in")
+}
 pub(crate) const FONT_SEARCH_ID: &str = "appearance-font-search";
 pub(crate) const FONT_LIST_ID: &str = "appearance-font-list";
 
 impl FontPicker {
     /// The rows the search shows: the built-in font first, then the
     /// families, each with what picking it sets.
-    pub(crate) fn rows(&self) -> Vec<(&'static str, Option<&'static str>)> {
+    pub(crate) fn rows(&self) -> Vec<(String, Option<&'static str>)> {
         let query = self.query.trim().to_lowercase();
-        std::iter::once((BUILT_IN_LABEL, None))
-            .chain(self.families.iter().map(|family| (*family, Some(*family))))
+        std::iter::once((built_in_label(), None))
+            .chain(
+                self.families
+                    .iter()
+                    .map(|family| ((*family).to_owned(), Some(*family))),
+            )
             .filter(|(label, _)| label.to_lowercase().contains(&query))
             .collect()
     }
@@ -220,7 +226,9 @@ pub(crate) fn is_new(id: &str) -> bool {
     id.starts_with(NEW_PREFIX)
 }
 
-pub(crate) const NAME_TAKEN: &str = "Name taken.";
+pub(crate) fn name_taken_note() -> String {
+    tr!("settings-theme-name-taken")
+}
 
 impl Form {
     pub(crate) fn new(appearance: Appearance, themes: Vec<Custom>) -> Self {
@@ -308,7 +316,7 @@ impl Form {
                 let highlighted = self
                     .font_picker
                     .as_ref()
-                    .and_then(|picker| picker.rows().get(picker.highlight).copied());
+                    .and_then(|picker| picker.rows().get(picker.highlight).cloned());
                 if let Some((_, font)) = highlighted {
                     self.apply(Edit::Font(font.map(str::to_owned)), mode);
                 }
@@ -383,7 +391,7 @@ impl Form {
             Shown::Preset(preset) => Some(preset.id.to_owned()),
             Shown::Custom(custom) => custom.based_on.clone(),
         };
-        let name = self.free_name(format!("{} copy", source.name()));
+        let name = self.free_name(copy_name(source.name()));
         let theme = Custom {
             id: String::new(),
             name,
@@ -637,7 +645,7 @@ impl Form {
         for draft in moved {
             let id = self.new_id();
             let name = if self.name_taken(&draft.name, None) {
-                self.free_name(format!("{} copy", draft.name))
+                self.free_name(copy_name(&draft.name))
             } else {
                 draft.name.clone()
             };
@@ -796,12 +804,28 @@ pub(crate) struct Choice {
     pub(crate) palette: Palette,
 }
 
+/// A built-in theme's description, in the language in effect. Its name is
+/// a name, and stays as it is.
+fn preset_description(preset: &Preset) -> String {
+    match preset.id {
+        "midnight" => tr!("settings-theme-midnight"),
+        "daylight" => tr!("settings-theme-daylight"),
+        "cellar" => tr!("settings-theme-cellar"),
+        "cellar-light" => tr!("settings-theme-cellar-light"),
+        "high-contrast" => tr!("settings-theme-high-contrast"),
+        "dracula" => tr!("settings-theme-dracula"),
+        "catppuccin-macchiato" => tr!("settings-theme-catppuccin-macchiato"),
+        "catppuccin-latte" => tr!("settings-theme-catppuccin-latte"),
+        _ => preset.description.to_owned(),
+    }
+}
+
 pub(crate) fn choices(customs: &[Custom]) -> Vec<Choice> {
     let presets = PRESETS.iter().map(|preset| Choice {
         id: preset.id.to_owned(),
         name: preset.name.to_owned(),
         kind: preset.kind,
-        description: preset.description.to_owned(),
+        description: preset_description(preset),
         palette: preset.palette,
     });
     // In `themes::list`'s order, which a rename or a copy changes before
@@ -812,7 +836,10 @@ pub(crate) fn choices(customs: &[Custom]) -> Vec<Choice> {
         id: custom.id.clone(),
         name: custom.name.clone(),
         kind: custom.kind,
-        description: format!("Custom, based on {}.", custom.base().name),
+        description: tr!(
+            "settings-theme-custom-description",
+            base = custom.base().name
+        ),
         palette: custom.palette(),
     });
     presets.chain(customs).collect()
@@ -842,7 +869,7 @@ pub(super) fn tab(
     let choices = choices(&form.themes);
     let mut content = column![check_row(
         FOLLOW_ID,
-        "Follow the system",
+        tr!("settings-follow-system"),
         None,
         draft.follow_system,
         Edit::FollowSystem(!draft.follow_system),
@@ -869,42 +896,40 @@ pub(super) fn tab(
         .push(super::theme_colors::section(form, mode, locked, palette))
         .push(check_row(
             READABILITY_ID,
-            "Improve readability",
-            Some("Raises contrast in themes that need it."),
+            tr!("settings-readability"),
+            Some(tr!("settings-readability-note")),
             draft.improve_readability,
             Edit::ImproveReadability(!draft.improve_readability),
             locked,
             palette,
         ))
-        .push(
-            super::view::section(
-                "Accessibility",
-                column![
-                    super::view::setting_row(
-                        "Interface size",
-                        size_choice(draft.interface_size, locked, palette),
-                        None,
-                        palette,
-                    ),
-                    super::view::setting_row(
-                        "Font",
-                        font_choice(form, locked, palette),
-                        None,
-                        palette,
-                    ),
-                    language_row(form, locked, palette),
-                    super::view::setting_row(
-                        "Motion",
-                        motion_choice(draft.motion, locked, palette),
-                        None,
-                        palette,
-                    ),
-                ]
-                .spacing(12)
-                .into(),
-                palette,
-            ),
-        )
+        .push(super::view::section(
+            tr!("settings-section-accessibility"),
+            column![
+                super::view::setting_row(
+                    tr!("settings-interface-size"),
+                    size_choice(draft.interface_size, locked, palette),
+                    None,
+                    palette,
+                ),
+                super::view::setting_row(
+                    tr!("settings-font"),
+                    font_choice(form, locked, palette),
+                    None,
+                    palette,
+                ),
+                language_row(form, locked, palette),
+                super::view::setting_row(
+                    tr!("settings-motion"),
+                    motion_choice(draft.motion, locked, palette),
+                    None,
+                    palette,
+                ),
+            ]
+            .spacing(12)
+            .into(),
+            palette,
+        ))
         .into()
 }
 
@@ -947,11 +972,11 @@ pub(super) fn size_choice(size: u16, locked: bool, palette: Palette) -> Element<
 }
 
 /// What the Font dropdown shows for a family: the built-in one by its label.
-fn font_label(family: &'static str) -> &'static str {
+fn font_label(family: &'static str) -> String {
     if family == crate::fonts::BUILT_IN {
-        BUILT_IN_LABEL
+        built_in_label()
     } else {
-        family
+        family.to_owned()
     }
 }
 
@@ -965,7 +990,7 @@ pub(super) fn font_choice(
     let in_use = form.font_in_use;
     let label = font_label(in_use);
     if locked {
-        return super::view::locked_choice(label, palette);
+        return super::view::locked_choice(&label, palette);
     }
     let open = form.font_picker.is_some();
     let font = Font::with_name(if form.font_in_use_draws_name {
@@ -977,7 +1002,7 @@ pub(super) fn font_choice(
         row![
             // A long name ends in an ellipsis wherever the control ends up,
             // since it folds narrower than usual in a small window.
-            container(crate::fit_text::fit_text(label, font, 14.0)).width(Fill),
+            container(crate::fit_text::fit_text(label.as_str(), font, 14.0)).width(Fill),
             // Room for the arrow laid over the button.
             Space::new().width(FONT_ARROW_ROOM),
         ]
@@ -1009,7 +1034,7 @@ pub(super) fn font_choice(
     // is cut at the control's usual width. Folded narrower it can be cut
     // without one, which is rare enough to leave. While the popup is open
     // the list shows the name, so there is none.
-    if open || crate::tile_title::fit(label, FONT_LABEL_ROOM, 14.0, font) == label {
+    if open || crate::tile_title::fit(&label, FONT_LABEL_ROOM, 14.0, font) == label {
         return control.into();
     }
     crate::zoom_control::with_tooltip_at(
@@ -1036,7 +1061,7 @@ pub(crate) fn font_popup(
     in_use: &'static str,
     palette: Palette,
 ) -> Element<'static, Message> {
-    let search = text_input("Search fonts", &picker.query)
+    let search = text_input(&tr!("settings-font-search"), &picker.query)
         .id(iced::widget::Id::new(FONT_SEARCH_ID))
         .on_input(|query| send(Edit::FontQuery(query)))
         .padding([6, 10])
@@ -1045,9 +1070,13 @@ pub(crate) fn font_popup(
     let rows = picker.rows();
     let list: Element<'static, Message> =
         if rows.is_empty() {
-            container(text("No fonts match.").size(14).color(palette.muted))
-                .padding([6, 10])
-                .into()
+            container(
+                text(tr!("settings-font-none"))
+                    .size(14)
+                    .color(palette.muted),
+            )
+            .padding([6, 10])
+            .into()
         } else {
             scrollable(
                 Column::with_children(rows.into_iter().enumerate().map(
@@ -1080,13 +1109,14 @@ pub(crate) fn font_popup(
 
 /// `highlighted` is the keyboard's row, drawn with the focus outline.
 fn font_row(
-    label: &'static str,
+    label: String,
     family: Option<&'static str>,
     font: Font,
     chosen: bool,
     highlighted: bool,
     palette: Palette,
 ) -> Element<'static, Message> {
+    let id = font_row_id(&label);
     let row = button(
         text(label)
             .font(font)
@@ -1108,7 +1138,7 @@ fn font_row(
             list_row_style(palette, status)
         }
     });
-    crate::dropdown::tagged(row, font_row_id(label), highlighted)
+    crate::dropdown::tagged(row, id, highlighted)
 }
 
 /// A Language choice: following the system, or a tag as the setting
@@ -1195,7 +1225,7 @@ pub(crate) fn language_row(
             .color(palette.muted)
             .into()
         });
-        return super::view::setting_row_owned(
+        return super::view::setting_row(
             label,
             super::view::locked_choice(&current.to_string(), palette),
             note,
@@ -1209,7 +1239,7 @@ pub(crate) fn language_row(
     .on_close(Message::Settings(Event::MenuClosed))
     .width(super::view::CONTROL_WIDTH)
     .wineo_style(palette);
-    super::view::setting_row_owned(label, control.into(), None, palette)
+    super::view::setting_row(label, control.into(), None, palette)
 }
 
 pub(super) fn motion_choice(
@@ -1234,8 +1264,8 @@ pub(super) fn motion_choice(
 /// or Space like the choice rows.
 fn check_row(
     id: &'static str,
-    label: &'static str,
-    line: Option<&'static str>,
+    label: String,
+    line: Option<String>,
     on: bool,
     edit: Edit,
     locked: bool,
@@ -1307,8 +1337,8 @@ fn theme_row(
         .align_y(Center);
     if show_kind {
         let kind = match choice.kind {
-            PresetKind::Dark => "Dark",
-            PresetKind::Light => "Light",
+            PresetKind::Dark => tr!("settings-kind-dark"),
+            PresetKind::Light => tr!("settings-kind-light"),
         };
         head = head.push(text(kind).size(12).color(colors.detail));
     }
@@ -1399,4 +1429,10 @@ fn swatch(colors: Palette) -> Element<'static, Message> {
             .border(border::rounded(6).width(1).color(colors.border))
     })
     .into()
+}
+
+/// A copied theme's name. It's saved in the theme file, so it stays English
+/// whatever language the app shows.
+fn copy_name(name: &str) -> String {
+    format!("{name} copy")
 }

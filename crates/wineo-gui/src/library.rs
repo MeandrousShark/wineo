@@ -133,8 +133,12 @@ impl Card {
     }
 
     /// "Play" for a game, "Launch" for anything else.
-    pub(super) fn launch_button_label(&self) -> &'static str {
-        if self.is_game() { "Play" } else { "Launch" }
+    pub(super) fn launch_button_label(&self) -> String {
+        if self.is_game() {
+            tr!("panel-play")
+        } else {
+            tr!("panel-launch")
+        }
     }
 
     pub(super) fn active(&self) -> bool {
@@ -199,7 +203,9 @@ impl Card {
         self.gog.as_ref().is_some_and(|gog| gog.unfinished)
     }
 
-    pub(super) fn install_warning(&self) -> Option<&str> {
+    /// Core's problem, which stays English like its errors, else the
+    /// install's word.
+    pub(super) fn install_warning(&self) -> Option<String> {
         self.steam
             .as_ref()
             .filter(|steam| matches!(steam.install.state, "unavailable" | "unknown"))
@@ -207,8 +213,8 @@ impl Card {
                 steam
                     .install
                     .problem
-                    .as_deref()
-                    .unwrap_or(steam.install.display())
+                    .clone()
+                    .unwrap_or_else(|| crate::words::install(&steam.install))
             })
     }
 
@@ -228,20 +234,27 @@ impl Card {
         }
     }
 
-    pub(super) fn state_word(&self) -> &'static str {
-        match self.state_shown() {
-            StateShown::Error => "error",
-            StateShown::Busy => "busy",
-            StateShown::Install(install) => install.display(),
-            StateShown::Run(state) => state.as_str(),
-        }
+    pub(super) fn state_word(&self) -> String {
+        let shown = self.state_shown();
+        let key = match shown {
+            StateShown::Error => Shown::Error,
+            StateShown::Busy => Shown::Busy,
+            StateShown::Install(install) => Shown::Install(install.state),
+            StateShown::Run(state) => Shown::Run(state as u8),
+        };
+        memo(Memo::State(key), || match shown {
+            StateShown::Error => tr!("card-state-error"),
+            StateShown::Busy => tr!("card-state-busy"),
+            StateShown::Install(install) => crate::words::install(install),
+            StateShown::Run(state) => crate::words::state(state),
+        })
     }
 
     /// `state_word` with an install's percent, for the panel.
     pub(super) fn state_label(&self) -> String {
         match self.state_shown() {
-            StateShown::Install(install) => install.label(),
-            _ => self.state_word().to_owned(),
+            StateShown::Install(install) => crate::words::install_progress(install),
+            _ => self.state_word(),
         }
     }
     pub(super) fn dot(&self, palette: Palette) -> Color {
@@ -281,9 +294,11 @@ impl Card {
             return text.clone();
         }
         if self.playtime_unknown {
-            tr!("card-playtime-unknown")
+            memo(Memo::PlaytimeUnknown, || tr!("card-playtime-unknown"))
         } else {
-            playtime_label(self.seconds)
+            memo(Memo::Playtime(self.seconds), || {
+                playtime_label(self.seconds)
+            })
         }
     }
     pub(super) fn sessions_label(&self) -> String {
@@ -293,12 +308,84 @@ impl Card {
     pub(super) fn last_played_label(&self) -> String {
         match self.last_played_at {
             Some(when) => {
-                wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &TimeZone::system())
+                let zone = TimeZone::system();
+                let day = when.to_zoned(zone.clone()).date();
+                memo(Memo::LastPlayed(day, today()), || {
+                    wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &zone)
+                })
             }
-            None if self.last_played_unknown => tr!("card-last-played-unknown"),
-            None => tr!("card-last-played-never"),
+            None if self.last_played_unknown => {
+                memo(Memo::LastPlayedUnknown, || tr!("card-last-played-unknown"))
+            }
+            None => memo(Memo::LastPlayedNever, || tr!("card-last-played-never")),
         }
     }
+}
+
+/// A card's words, which the grid and the list ask for each frame for every
+/// card they draw, keyed by what they're made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Memo {
+    State(Shown),
+    Playtime(i64),
+    PlaytimeUnknown,
+    /// The day it last played and the day it is, which "today" and
+    /// "yesterday" depend on.
+    LastPlayed(jiff::civil::Date, jiff::civil::Date),
+    LastPlayedUnknown,
+    LastPlayedNever,
+}
+
+/// `StateShown` as a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Shown {
+    Error,
+    Busy,
+    Install(&'static str),
+    Run(u8),
+}
+
+/// Words made once per language and key on this thread, since formatting
+/// them for every card on every frame showed in the list view's bench.
+fn memo(key: Memo, make: impl FnOnce() -> String) -> String {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    // Plenty for a large library's distinct playtimes and days.
+    const LIMIT: usize = 4096;
+    thread_local! {
+        static WORDS: RefCell<HashMap<(&'static str, Memo), String>> =
+            RefCell::new(HashMap::new());
+    }
+    let key = (crate::language::key(), key);
+    if let Some(words) = WORDS.with_borrow(|words| words.get(&key).cloned()) {
+        return words;
+    }
+    let words = make();
+    WORDS.with_borrow_mut(|cache| {
+        if cache.len() >= LIMIT {
+            cache.clear();
+        }
+        cache.insert(key, words.clone());
+    });
+    words
+}
+
+/// Today in the system's time zone, worked out once a second, so each
+/// card's last played day doesn't ask for the zone again.
+fn today() -> jiff::civil::Date {
+    use std::cell::Cell;
+    thread_local! {
+        static TODAY: Cell<Option<(i64, jiff::civil::Date)>> = const { Cell::new(None) };
+    }
+    let now = crate::clock::timestamp();
+    TODAY.with(|today| match today.get() {
+        Some((second, date)) if second == now.as_second() => date,
+        _ => {
+            let date = now.to_zoned(TimeZone::system()).date();
+            today.set(Some((now.as_second(), date)));
+            date
+        }
+    })
 }
 
 pub(super) fn playtime_label(seconds: i64) -> String {
@@ -342,13 +429,14 @@ fn fallback_played(kind: Option<CardKind>) -> Played {
     }
 }
 
-pub(crate) const TRASH_BLOCKED: &str =
-    "Blocked by an unreadable trash entry; open Checkup to fix it.";
+pub(crate) fn trash_blocked() -> String {
+    tr!("card-trash-blocked")
+}
 
 /// What a card says when `name` can't load.
 fn load_error(paths: &Paths, pending: &PendingScan, name: &str, error: String) -> String {
     match pending.blocking_unreadable(paths, name) {
-        Some(_) => TRASH_BLOCKED.to_owned(),
+        Some(_) => trash_blocked(),
         None => error,
     }
 }

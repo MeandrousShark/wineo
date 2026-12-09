@@ -7,6 +7,7 @@ use iced::futures::{SinkExt, Stream, StreamExt};
 use wineo_core::library::Motion as Setting;
 
 use crate::Message;
+use crate::language::tr;
 
 const NAMESPACE: &str = "org.gnome.desktop.interface";
 const KEY: &str = "enable-animations";
@@ -44,10 +45,10 @@ impl Choice {
 
 impl std::fmt::Display for Choice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self.0 {
-            Setting::System => "Follow the system",
-            Setting::Full => "Full",
-            Setting::Reduced => "Reduced",
+        f.write_str(&match self.0 {
+            Setting::System => tr!("settings-motion-system"),
+            Setting::Full => tr!("settings-motion-full"),
+            Setting::Reduced => tr!("settings-motion-reduced"),
         })
     }
 }

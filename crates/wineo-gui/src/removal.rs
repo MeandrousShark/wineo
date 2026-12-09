@@ -44,11 +44,35 @@ pub(crate) enum Change {
 }
 
 impl Change {
+    /// Why other changes wait, as one sentence per kind of work.
     pub(crate) fn reason(&self) -> String {
-        format!("Busy: {}", self.work())
+        use crate::checkup::Scope;
+        use crate::downloads_page::Change as Downloads;
+        use crate::trash_page::Change as Trash;
+        match self {
+            Self::Remove { name, .. } => tr!("busy-removing", name = name.as_str()),
+            Self::Restore { name, .. } | Self::Trash(Trash::Restore { name, .. }) => {
+                tr!("busy-restoring", name = name.as_str())
+            }
+            Self::Trash(Trash::Prune { .. }) => tr!("busy-pruning-trash"),
+            Self::Trash(Trash::Recover { name, .. }) => {
+                tr!("busy-recovering", name = name.as_str())
+            }
+            Self::Downloads(Downloads::Delete(build)) => {
+                tr!("busy-deleting", name = build.name.as_str())
+            }
+            Self::Downloads(Downloads::Download { name, .. } | Downloads::Update { name, .. }) => {
+                tr!("busy-downloading", name = name.as_str())
+            }
+            Self::Downloads(Downloads::Check(_)) => tr!("busy-checking-builds"),
+            Self::Checkup(change) => match &change.scope {
+                Scope::Global => tr!("busy-fixing-problems"),
+                Scope::Environment(name) => tr!("busy-fixing", name = name.as_str()),
+            },
+        }
     }
 
-    /// What it's doing, which other busy messages name.
+    /// What it's doing, in English for the exit watchdog's stderr line.
     pub(crate) fn work(&self) -> String {
         match self {
             Self::Remove { name, .. } => format!("removing {name}"),
@@ -436,7 +460,7 @@ impl App {
     /// `view` passes the stored facts so a redraw never touches the disk.
     pub(crate) fn remove_reason_with(&self, facts: &dyn Facts, name: &str) -> Option<String> {
         if facts.restore_pending(name) {
-            return Some("Roll back restore first.".into());
+            return Some(tr!("reason-roll-back-restore"));
         }
         self.prefix_change_reason_with(facts, name)
     }
@@ -451,7 +475,7 @@ impl App {
         name: &str,
     ) -> Option<String> {
         if self.filesystem_busy() {
-            return Some("Busy: changing files.".into());
+            return Some(tr!("reason-changing-files"));
         }
         if let Some(reason) = self.tool_reason_with(facts, name) {
             return Some(reason);
@@ -465,9 +489,9 @@ impl App {
                 && (card.lost || card.unresolved || card.active() || card.busy)
         }) {
             return Some(if other.lost || other.unresolved {
-                "Stop it first. Use Clean up in the panel.".into()
+                tr!("reason-stop-first-clean-up")
             } else {
-                "Stop it first".into()
+                tr!("reason-stop-first")
             });
         }
         if self
@@ -475,11 +499,11 @@ impl App {
             .as_ref()
             .is_some_and(|operation| self.same_prefix_with(facts, name, &operation.name))
         {
-            return Some("Stop it first".into());
+            return Some(tr!("reason-stop-first"));
         }
         let card = self.cards.iter().find(|card| card.name == name)?;
         if card.lost || card.unresolved {
-            Some("Stop it first. Use Clean up in the panel.".into())
+            Some(tr!("reason-stop-first-clean-up"))
         } else if card.active()
             || card.busy
             || self
@@ -487,7 +511,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|operation| operation.name == name)
         {
-            Some("Stop it first".into())
+            Some(tr!("reason-stop-first"))
         } else {
             None
         }

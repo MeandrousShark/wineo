@@ -30,21 +30,13 @@ pub(crate) struct EpicCard {
 
 impl EpicCard {
     /// The label of the action that finishes what was interrupted.
-    pub(crate) fn finish_label(&self) -> &'static str {
-        if self.unfinished == Some(Work::Install) {
-            "Finish install"
-        } else {
-            "Finish update"
-        }
+    pub(crate) fn finish_label(&self) -> String {
+        crate::gog_library::finish_label(self.unfinished == Some(Work::Install))
     }
 
     /// The panel's line about what was interrupted, like GOG's.
-    pub(crate) fn interrupted_note(&self) -> &'static str {
-        if self.unfinished == Some(Work::Install) {
-            "Its install was interrupted. Finish it before playing."
-        } else {
-            "Its last update was interrupted. Finish it before playing."
-        }
+    pub(crate) fn interrupted_note(&self) -> String {
+        crate::gog_library::interrupted_note(self.unfinished == Some(Work::Install))
     }
 }
 
@@ -110,7 +102,7 @@ pub(crate) fn updatable(status: &Status) -> bool {
 }
 
 /// How a game's update state reads in the panel, as GOG's do.
-pub(crate) fn status_label(status: &Status) -> &'static str {
+pub(crate) fn status_label(status: &Status) -> String {
     crate::gog_library::state_label(status.state)
 }
 

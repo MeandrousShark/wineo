@@ -12,6 +12,7 @@ use wineo_core::library::{self, Guarded};
 use wineo_core::paths::Paths;
 use wineo_core::settings::{self, TagChange};
 
+use crate::language::tr;
 use crate::library::Card;
 use crate::library_actions::Flag;
 use crate::{App, Message, rescan};
@@ -40,18 +41,6 @@ impl Change {
         match self {
             Self::Tag(tag) => set_tag(card, tag, value),
             Self::Flag(flag) => flag.set(card, value),
-        }
-    }
-
-    /// The verb a failure notice leads with when the batch sets `value`.
-    fn verb(&self, value: bool) -> &'static str {
-        match (self, value) {
-            (Self::Tag(_), true) => "tag",
-            (Self::Tag(_), false) => "untag",
-            (Self::Flag(Flag::Favorite), true) => "favorite",
-            (Self::Flag(Flag::Favorite), false) => "unfavorite",
-            (Self::Flag(Flag::Hidden), true) => "hide",
-            (Self::Flag(Flag::Hidden), false) => "show",
         }
     }
 }
@@ -221,18 +210,82 @@ fn write_flag(
     })
 }
 
-/// The notice for a batch where `failed` of `total` games failed to `verb`,
-/// naming them and the first reason.
-fn failure_notice(verb: &str, failed: &[(String, String)], total: usize) -> String {
-    let reason = &failed[0].1;
+/// The notice for a batch setting `change` to `value` where `failed` of
+/// `total` games failed, naming them and the first reason. Each action has
+/// its own whole sentence, so a language words each its own way.
+fn failure_notice(
+    change: &Change,
+    value: bool,
+    failed: &[(String, String)],
+    total: usize,
+) -> String {
+    let reason = failed[0].1.as_str();
     if total == 1 {
-        return format!("Couldn't {verb} {}: {reason}", failed[0].0);
+        let title = failed[0].0.as_str();
+        return match (change, value) {
+            (Change::Tag(_), true) => tr!("bulk-tag-failed", title = title, reason = reason),
+            (Change::Tag(_), false) => tr!("bulk-untag-failed", title = title, reason = reason),
+            (Change::Flag(Flag::Favorite), true) => {
+                tr!("bulk-favorite-failed", title = title, reason = reason)
+            }
+            (Change::Flag(Flag::Favorite), false) => {
+                tr!("bulk-unfavorite-failed", title = title, reason = reason)
+            }
+            (Change::Flag(Flag::Hidden), true) => {
+                tr!("bulk-hide-failed", title = title, reason = reason)
+            }
+            (Change::Flag(Flag::Hidden), false) => {
+                tr!("bulk-show-failed", title = title, reason = reason)
+            }
+        };
     }
-    format!(
-        "Couldn't {verb} {} of {total} ({}): {reason}",
-        failed.len(),
-        failed_titles(failed)
-    )
+    let count = failed.len();
+    let titles = failed_titles(failed);
+    let titles = titles.as_str();
+    match (change, value) {
+        (Change::Tag(_), true) => tr!(
+            "bulk-tag-failed-some",
+            count = count,
+            total = total,
+            titles = titles,
+            reason = reason
+        ),
+        (Change::Tag(_), false) => tr!(
+            "bulk-untag-failed-some",
+            count = count,
+            total = total,
+            titles = titles,
+            reason = reason
+        ),
+        (Change::Flag(Flag::Favorite), true) => tr!(
+            "bulk-favorite-failed-some",
+            count = count,
+            total = total,
+            titles = titles,
+            reason = reason
+        ),
+        (Change::Flag(Flag::Favorite), false) => tr!(
+            "bulk-unfavorite-failed-some",
+            count = count,
+            total = total,
+            titles = titles,
+            reason = reason
+        ),
+        (Change::Flag(Flag::Hidden), true) => tr!(
+            "bulk-hide-failed-some",
+            count = count,
+            total = total,
+            titles = titles,
+            reason = reason
+        ),
+        (Change::Flag(Flag::Hidden), false) => tr!(
+            "bulk-show-failed-some",
+            count = count,
+            total = total,
+            titles = titles,
+            reason = reason
+        ),
+    }
 }
 
 /// The first few failed games' titles, and a count of the rest. Each shape
@@ -242,14 +295,19 @@ pub(crate) fn failed_titles(failed: &[(String, String)]) -> String {
     match failed.len() {
         0 => String::new(),
         1 => title(0).to_owned(),
-        2 => format!("{}, {}", title(0), title(1)),
-        3 => format!("{}, {}, {}", title(0), title(1), title(2)),
-        count => format!(
-            "{}, {}, {}, and {} more",
-            title(0),
-            title(1),
-            title(2),
-            count - NAMED_FAILURES
+        2 => tr!("failed-titles-two", first = title(0), second = title(1)),
+        3 => tr!(
+            "failed-titles-three",
+            first = title(0),
+            second = title(1),
+            third = title(2)
+        ),
+        count => tr!(
+            "failed-titles-more",
+            first = title(0),
+            second = title(1),
+            third = title(2),
+            count = count - NAMED_FAILURES
         ),
     }
 }
@@ -304,7 +362,7 @@ impl App {
                 .filter(|card| change.present(card) != value)
                 .map(|card| (card.display_title.clone(), refused.to_string()))
                 .collect();
-            let notice = failure_notice(change.verb(value), &failed, failed.len());
+            let notice = failure_notice(change, value, &failed, failed.len());
             self.flag_notice(notice);
             return Task::none();
         }
@@ -442,7 +500,7 @@ impl App {
         }
         let reads = self.outdate_reads();
         if !failed.is_empty() {
-            let notice = failure_notice(change.verb(value), &failed, games.len());
+            let notice = failure_notice(&change, value, &failed, games.len());
             self.flag_notice(notice);
         }
         let back = self.show_change(&back, &change, !value);
@@ -508,16 +566,17 @@ mod tests {
 
     #[test]
     fn a_failure_notice_names_the_games_and_the_first_reason() {
+        let tag = Change::Tag("rpg".into());
         assert_eq!(
-            failure_notice("tag", &failed(&["Hades"]), 1),
+            failure_notice(&tag, true, &failed(&["Hades"]), 1),
             "Couldn't tag Hades: Hades broke"
         );
         assert_eq!(
-            failure_notice("tag", &failed(&["Hades", "Celeste"]), 3),
+            failure_notice(&tag, true, &failed(&["Hades", "Celeste"]), 3),
             "Couldn't tag 2 of 3 (Hades, Celeste): Hades broke"
         );
         assert_eq!(
-            failure_notice("untag", &failed(&["A", "B", "C", "D", "E"]), 6),
+            failure_notice(&tag, false, &failed(&["A", "B", "C", "D", "E"]), 6),
             "Couldn't untag 5 of 6 (A, B, C, and 2 more): A broke"
         );
     }
@@ -546,23 +605,52 @@ mod tests {
             ("Inside".to_owned(), "read-only file system".to_owned()),
         ];
         assert_eq!(
-            failure_notice("tag", &failed, 5),
+            failure_notice(&Change::Tag("rpg".into()), true, &failed, 5),
             "Couldn't tag 4 of 5 (Hades, Celeste, Tunic, and 1 more): disk full"
         );
     }
 
     #[test]
     fn each_change_has_its_own_verbs() {
-        let verbs = |change: Change| (change.verb(true), change.verb(false));
-        assert_eq!(verbs(Change::Tag("rpg".into())), ("tag", "untag"));
-        assert_eq!(
-            verbs(Change::Flag(Flag::Favorite)),
-            ("favorite", "unfavorite")
-        );
-        assert_eq!(verbs(Change::Flag(Flag::Hidden)), ("hide", "show"));
-        assert_eq!(
-            failure_notice(Change::Flag(Flag::Hidden).verb(false), &failed(&["A"]), 1),
-            "Couldn't show A: A broke"
-        );
+        let one = |change: Change, value| failure_notice(&change, value, &failed(&["A"]), 1);
+        let some = |change: Change, value| failure_notice(&change, value, &failed(&["A"]), 2);
+        for (change, set, unset) in [
+            (Change::Tag("rpg".into()), "tag", "untag"),
+            (Change::Flag(Flag::Favorite), "favorite", "unfavorite"),
+            (Change::Flag(Flag::Hidden), "hide", "show"),
+        ] {
+            assert_eq!(
+                one(change.clone(), true),
+                format!("Couldn't {set} A: A broke")
+            );
+            assert_eq!(
+                one(change.clone(), false),
+                format!("Couldn't {unset} A: A broke")
+            );
+            assert_eq!(
+                some(change.clone(), true),
+                format!("Couldn't {set} 1 of 2 (A): A broke")
+            );
+            assert_eq!(
+                some(change, false),
+                format!("Couldn't {unset} 1 of 2 (A): A broke")
+            );
+        }
+    }
+
+    #[test]
+    fn pirate_english_words_each_action_whole() {
+        wineo_l10n::with_language("en-x-pirate", || {
+            let notice = failure_notice(&Change::Flag(Flag::Hidden), false, &failed(&["A"]), 1);
+            assert!(!notice.starts_with("Couldn't show"), "{notice}");
+            assert!(
+                notice.contains('A') && notice.ends_with("A broke"),
+                "{notice}"
+            );
+            assert_eq!(
+                failed_titles(&failed(&["A", "B", "C", "D"])),
+                "A, B, C, an' 1 more"
+            );
+        });
     }
 }

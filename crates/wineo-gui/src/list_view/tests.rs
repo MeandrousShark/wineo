@@ -240,7 +240,10 @@ fn a_row_shows_what_its_poster_does() {
         (plain.faded, plain.gray, plain.identifier),
         (false, false, None)
     );
-    assert_eq!((plain.state, plain.dot), ("inactive", palette.muted));
+    assert_eq!(
+        (plain.state.as_str(), plain.dot),
+        ("inactive", palette.muted)
+    );
     assert_eq!(plain.playtime, "never played");
     assert_eq!(plain.source, "Windows");
 
@@ -262,9 +265,15 @@ fn a_row_shows_what_its_poster_does() {
     assert!(installing.steam && !installing.faded);
 
     let broken = facts(&app, "broken");
-    assert_eq!((broken.state, broken.dot), ("error", palette.warning));
+    assert_eq!(
+        (broken.state.as_str(), broken.dot),
+        ("error", palette.warning)
+    );
     let running = facts(&app, "running");
-    assert_eq!((running.state, running.dot), ("running", palette.success));
+    assert_eq!(
+        (running.state.as_str(), running.dot),
+        ("running", palette.success)
+    );
 
     let titled = facts(&app, "hades-goty");
     assert_eq!(titled.title, "Hades");
@@ -601,9 +610,9 @@ fn a_third_header_click_goes_back_to_the_default_sort() {
 
 /// Which header cells show a sort arrow at `size`: the button's row holds
 /// the label alone, or the label and the arrow.
-fn arrows(app: &App, size: Size) -> Vec<(&'static str, bool)> {
+fn arrows(app: &App, size: Size) -> Vec<(String, bool)> {
     let node = layout(&mut app.list_header(), size);
-    let mut cells = vec![("Title", 0)];
+    let mut cells = vec![("Title".to_owned(), 0)];
     cells.extend(
         columns(app.slot_width(), &app.list_widths)
             .iter()
@@ -634,7 +643,7 @@ fn the_sorted_source_and_tags_headers_alone_show_the_arrow_and_it_flips() {
     let size = Size::new(1400.0, 100.0);
     let only = |label: &str| {
         ["Title", "Playtime", "Last played", "Source", "Tags"]
-            .map(|name| (name, name == label))
+            .map(|name| (name.to_owned(), name == label))
             .to_vec()
     };
     // Name leads at first, as the library boots.

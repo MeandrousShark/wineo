@@ -35,6 +35,31 @@ fn the_offer_asks_in_the_terminals_words_and_names_an_older_copy() {
 }
 
 #[test]
+fn the_offer_and_its_download_speak_the_apps_language() {
+    let epic = Epic::new();
+    wineo_l10n::with_language("en-x-pirate", || {
+        let mut offer = Offer::new(&missing(true));
+        assert_eq!(
+            texts(&offer),
+            [
+                "The legendary on PATH (/usr/bin/legendary) be 0.20.34, older'n 0.21.1.",
+                "Epic be needin' Legendary 0.21.1 (3 MB, from its GitHub releases). Fetch it aboard?",
+                "Nay",
+                "Aye",
+            ]
+        );
+        let _ = offer.update(&epic.paths, Event::Download);
+        let _ = offer.update(&epic.paths, Event::Progress(1, 1_500_000, 3_093_622));
+        assert_eq!(
+            texts(&offer),
+            ["Fetchin' Legendary 0.21.1: 1.4 MiB of 3 MiB", "Belay that"]
+        );
+        let _ = offer.update(&epic.paths, Event::Cancel);
+        assert_eq!(texts(&offer), ["Belayin'...", "Belay that"]);
+    });
+}
+
+#[test]
 fn no_declines_and_yes_downloads_with_progress_and_cancel() {
     let epic = Epic::new();
     let mut offer = Offer::new(&missing(false));
@@ -123,6 +148,12 @@ fn finding_uses_the_setting_and_says_which_legendary_is_in_use() {
         in_use(&epic.paths, &legendary),
         "Legendary 0.21.1, from [epic] legendary (~/bin/legendary)"
     );
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            in_use(&epic.paths, &legendary),
+            "Legendary 0.21.1, as [epic] legendary charts it (~/bin/legendary)"
+        );
+    });
     assert!(epic.sweep().is_empty());
 }
 

@@ -2279,7 +2279,7 @@ fn hidden_game(card: Card) -> Card {
 
 #[test]
 fn group_by_recent_menu_sits_second_after_none() {
-    let labels: Vec<&str> = crate::sections::GROUPS
+    let labels: Vec<String> = crate::sections::GROUPS
         .into_iter()
         .map(crate::sections::label)
         .collect();

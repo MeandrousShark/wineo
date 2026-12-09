@@ -784,7 +784,10 @@ fn an_unreadable_trash_entry_blocks_only_the_card_it_names() {
 
     let cards = load_library(&paths).unwrap();
     let card = |name: &str| cards.iter().find(|card| card.name == name).unwrap();
-    assert_eq!(card("game").error.as_deref(), Some(TRASH_BLOCKED));
+    assert_eq!(
+        card("game").error.as_deref(),
+        Some(trash_blocked().as_str())
+    );
     assert_eq!(card("other").error, None);
     assert_eq!(card("other").kind, Some(CardKind::Native));
 
@@ -804,7 +807,12 @@ fn an_unparseable_trash_entry_blocks_every_card_and_shows_the_banner() {
     let cards = load_library(&paths).unwrap();
     assert_eq!(cards.len(), 2);
     for card in &cards {
-        assert_eq!(card.error.as_deref(), Some(TRASH_BLOCKED), "{}", card.name);
+        assert_eq!(
+            card.error.as_deref(),
+            Some(trash_blocked().as_str()),
+            "{}",
+            card.name
+        );
     }
     let mut app = crate::App::boot(paths.clone()).0;
     assert_eq!(app.trash_banner_text(), None);
@@ -906,7 +914,7 @@ fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     assert_eq!(bad.error, None);
     assert_eq!(bad.kind, Some(CardKind::Proxied));
     assert_eq!(bad.display_title, "Saved");
-    assert_eq!(bad.install_warning(), Some("Steam isn't found"));
+    assert_eq!(bad.install_warning().as_deref(), Some("Steam isn't found"));
     assert_eq!(bad.state_word(), "unknown");
     let details = bad.steam.as_ref().unwrap();
     assert_eq!(details.size, None);
@@ -1011,7 +1019,7 @@ fn a_trash_blocked_steam_game_keeps_steams_playtime() {
 
     let card = load_library(&paths).unwrap().remove(0);
 
-    assert_eq!(card.error.as_deref(), Some(TRASH_BLOCKED));
+    assert_eq!(card.error.as_deref(), Some(trash_blocked().as_str()));
     assert_eq!(card.kind, None);
     assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
 }
@@ -1345,4 +1353,44 @@ fn appinfo_is_not_read_for_games_that_do_not_need_it() {
     let appinfo = steam::AppInfoCache::new();
 
     assert_eq!(appinfo_reads(&paths, &mut stats, &appinfo), 0);
+}
+
+/// The grid and the list ask for a card's words every frame, which come
+/// from a cache that must still follow the language and the card.
+#[test]
+fn a_cards_cached_words_follow_the_language_and_the_card() {
+    let mut card = crate::tests::card("game", State::Stopped, 3600);
+    let words = |card: &Card| (card.state_word(), card.playtime(), card.last_played_label());
+    let english = words(&card);
+    assert_eq!(english.0, "stopped");
+    assert_eq!(english.2, "never");
+    let pirate = wineo_l10n::with_language("en-x-pirate", || words(&card));
+    assert_eq!(pirate.0, "stopped", "state words are names");
+    assert_eq!(pirate.2, "ne'er");
+    assert_eq!(words(&card), english);
+
+    card.state = State::Running;
+    card.seconds = 7200;
+    card.last_played_at = Some(Timestamp::now());
+    let changed = words(&card);
+    assert_eq!(changed.0, "running");
+    assert_eq!(changed.1, wineo_l10n::shared::duration_hm(7200));
+    assert_eq!(changed.2, "today");
+}
+
+#[test]
+fn a_cards_cached_day_turns_to_yesterday_at_midnight() {
+    let zone = TimeZone::system();
+    let midnight = jiff::civil::date(2026, 3, 11)
+        .to_zoned(zone.clone())
+        .unwrap()
+        .timestamp();
+    let mut card = crate::tests::card("game", State::Stopped, 3600);
+    card.last_played_at = Some(midnight - jiff::SignedDuration::from_hours(2));
+    {
+        let _wall = crate::clock::Wall::at(midnight - jiff::SignedDuration::from_mins(1));
+        assert_eq!(card.last_played_label(), "today");
+    }
+    let _wall = crate::clock::Wall::at(midnight + jiff::SignedDuration::from_mins(1));
+    assert_eq!(card.last_played_label(), "yesterday");
 }

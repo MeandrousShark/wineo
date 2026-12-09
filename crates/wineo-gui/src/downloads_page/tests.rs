@@ -994,3 +994,42 @@ fn a_runners_root_inside_steams_folder_holds_steams_builds() {
         );
     }
 }
+
+#[test]
+fn lists_and_the_work_line_follow_the_language() {
+    let names = |count: usize| {
+        ["a", "b", "c"][..count]
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(join(&names(0)), "");
+    assert_eq!(join(&names(1)), "a");
+    assert_eq!(join(&names(2)), "a and b");
+    assert_eq!(join(&names(3)), "a, b, and c");
+    let mut build = Build::new(Kind::Dxvk, "dxvk-2.5");
+    assert_eq!(build.uses_label(), "unused");
+    build.users = names(2);
+    assert_eq!(build.uses_label(), "used by a, b");
+    assert_eq!(Change::Delete(build.clone()).work(), "deleting dxvk-2.5");
+
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(join(&names(2)), "a an' b");
+        assert_eq!(join(&names(3)), "a, b, an' c");
+        assert_eq!(Change::Delete(build.clone()).work(), "deleting dxvk-2.5");
+        assert_eq!(build.uses_label(), "in use by a, b");
+        build.users.clear();
+        assert_eq!(build.uses_label(), "idle");
+    });
+}
+
+#[test]
+fn a_build_keeps_one_id_in_every_language() {
+    let build = Build::new(Kind::Vkd3d, "vkd3d-2.12");
+    let english = build.id();
+    wineo_l10n::with_language("en-x-pseudo", || {
+        assert_ne!(heading(Kind::Vkd3d), "vkd3d-proton");
+        assert_eq!(build.id(), english);
+    });
+    assert_eq!(english, "vkd3d-proton/vkd3d-2.12");
+}

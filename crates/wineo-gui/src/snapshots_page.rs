@@ -14,6 +14,7 @@ use wineo_core::snapshot::{
     self, CreateInspection, RestoreInspection, SnapshotEvent, SnapshotInfo,
 };
 
+use crate::language::tr;
 use crate::logview::{self, LogView};
 use crate::task;
 use crate::theme::Palette;
@@ -94,7 +95,7 @@ pub(crate) struct Choice {
 impl std::fmt::Display for Choice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.problem.is_some() {
-            write!(f, "{} (needs attention)", self.name)
+            f.write_str(&tr!("snapshots-needs-attention", name = self.name.as_str()))
         } else {
             f.write_str(&self.name)
         }
@@ -232,7 +233,7 @@ impl Page {
             && let Some(token) = &self.token
         {
             token.cancel();
-            self.status = Some("Canceling snapshot work...".into());
+            self.status = Some(tr!("snapshots-canceling"));
         }
     }
 
@@ -384,7 +385,7 @@ impl Page {
             }
             Event::Finishing(generation) if generation == self.generation && self.working => {
                 self.finishing = true;
-                self.status = Some("Finishing changes...".into());
+                self.status = Some(tr!("snapshots-finishing"));
                 Task::none()
             }
             Event::Reviewed(generation, result)
@@ -408,24 +409,24 @@ impl Page {
                 match result {
                     Ok(outcome) => {
                         let result = match &outcome {
-                            Outcome::Created(label) => format!("Created snapshot {label}."),
+                            Outcome::Created(label) => {
+                                tr!("snapshots-created", label = label.as_str())
+                            }
                             Outcome::Restored {
                                 label,
                                 retained_old_prefix,
-                            } => {
-                                let mut message = format!(
-                                    "Restored snapshot {label}. Art and playtime stayed in place."
-                                );
-                                if let Some(path) = retained_old_prefix {
-                                    message.push_str(&format!(
-                                        " Remove the old prefix manually: {}",
-                                        self.paths.contract_text(&path.display().to_string())
-                                    ));
-                                }
-                                message
+                            } => match retained_old_prefix {
+                                Some(path) => tr!(
+                                    "snapshots-restored-keep-prefix",
+                                    label = label.as_str(),
+                                    path = self.paths.contract_text(&path.display().to_string())
+                                ),
+                                None => tr!("snapshots-restored", label = label.as_str()),
+                            },
+                            Outcome::Deleted(label) => {
+                                tr!("snapshots-deleted", label = label.as_str())
                             }
-                            Outcome::Deleted(label) => format!("Deleted snapshot {label}."),
-                            Outcome::Recovered => "Rolled back the interrupted restore.".into(),
+                            Outcome::Recovered => tr!("snapshots-recovered"),
                             Outcome::Failed => unreachable!(),
                         };
                         self.set_result(result);
@@ -474,7 +475,7 @@ impl Page {
         )
     }
 
-    fn begin_work(&mut self, status: &str, cancellable: bool) -> (u64, Token) {
+    fn begin_work(&mut self, status: impl Into<String>, cancellable: bool) -> (u64, Token) {
         self.generation = self.generation.wrapping_add(1);
         self.working = true;
         self.finishing = !cancellable;
@@ -546,11 +547,11 @@ impl Page {
         };
         let label = self.label.clone();
         if !name::is_valid(&label) {
-            self.error = Some("Invalid snapshot label: use letters, numbers, - or _.".into());
+            self.error = Some(tr!("snapshots-invalid-label"));
             return Task::none();
         }
         self.clear_review();
-        let (generation, token) = self.begin_work("Waiting for the prefix, then checking...", true);
+        let (generation, token) = self.begin_work(tr!("snapshots-waiting"), true);
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
@@ -583,7 +584,7 @@ impl Page {
             return Task::none();
         };
         self.clear_review();
-        let (generation, token) = self.begin_work("Waiting for the prefix, then checking...", true);
+        let (generation, token) = self.begin_work(tr!("snapshots-waiting"), true);
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
@@ -620,9 +621,9 @@ impl Page {
         };
         let cancellable = matches!(review, Review::Create(_) | Review::Restore(_));
         let status = match &review {
-            Review::Create(_) | Review::Restore(_) => "Checking reviewed snapshot...",
-            Review::Delete(_) => "Deleting snapshot...",
-            Review::Recover => "Rolling back restore...",
+            Review::Create(_) | Review::Restore(_) => tr!("snapshots-checking-reviewed"),
+            Review::Delete(_) => tr!("snapshots-deleting"),
+            Review::Recover => tr!("snapshots-rolling-back"),
         };
         let (generation, token) = self.begin_work(status, cancellable);
         let paths = self.paths.clone();
@@ -670,9 +671,9 @@ impl Page {
         let reviewing = self.review.is_some();
         let mut content = column![
             row![
-                page_title("Snapshots", palette).width(Fill),
-                secondary_button("Back", palette).on_press(Event::Back),
-                secondary_button("Refresh", palette)
+                page_title(tr!("sidebar-snapshots"), palette).width(Fill),
+                secondary_button(tr!("pages-back"), palette).on_press(Event::Back),
+                secondary_button(tr!("pages-refresh"), palette)
                     .on_press_maybe(enabled.then_some(Event::Refresh)),
             ]
             .spacing(8)
@@ -684,7 +685,7 @@ impl Page {
             .iter()
             .find(|choice| self.selected.as_deref() == Some(&choice.name));
         let mut environment = column![
-            section_heading("Environment", palette),
+            section_heading(tr!("snapshots-environment"), palette),
             pick_list(self.choices.as_slice(), selected_choice, |choice| {
                 Event::Select(choice.name)
             })
@@ -704,15 +705,14 @@ impl Page {
 
         if !reviewing {
             let mut snapshot_rows =
-                column![section_heading("Saved snapshots", palette)].spacing(12);
+                column![section_heading(tr!("snapshots-saved"), palette)].spacing(12);
             if let Some(loaded) = &self.loaded {
                 match &loaded.recovery {
                     Recovery::Ready => {
-                        snapshot_rows = snapshot_rows.push(
-                            text("An interrupted restore needs recovery.").color(palette.warning),
-                        );
+                        snapshot_rows = snapshot_rows
+                            .push(text(tr!("snapshots-needs-recovery")).color(palette.warning));
                         snapshot_rows = snapshot_rows.push(accent_button(
-                            "Roll back restore",
+                            tr!("snapshots-roll-back"),
                             palette.warning,
                             enabled,
                             Event::RecoverReview,
@@ -720,7 +720,8 @@ impl Page {
                     }
                     Recovery::Invalid(error) => {
                         snapshot_rows = snapshot_rows.push(
-                            text(format!("Restore recovery marker: {error}")).color(palette.danger),
+                            text(tr!("snapshots-marker-error", error = error.as_str()))
+                                .color(palette.danger),
                         )
                     }
                     Recovery::None => {}
@@ -728,8 +729,8 @@ impl Page {
                 match &loaded.snapshots {
                     Ok(snapshots) => {
                         if snapshots.is_empty() {
-                            snapshot_rows =
-                                snapshot_rows.push(text("No snapshots yet.").color(palette.muted));
+                            snapshot_rows = snapshot_rows
+                                .push(text(tr!("snapshots-none")).color(palette.muted));
                         } else {
                             let mut rows = column![].spacing(8);
                             for (index, info) in snapshots.iter().enumerate() {
@@ -742,13 +743,12 @@ impl Page {
                                             text(info.label.as_str())
                                                 .width(Fill)
                                                 .color(palette.foreground),
-                                            secondary_button("Restore", palette).on_press_maybe(
-                                                enabled.then(|| {
+                                            secondary_button(tr!("snapshots-restore"), palette)
+                                                .on_press_maybe(enabled.then(|| {
                                                     Event::RestoreReview(info.label.clone())
-                                                })
-                                            ),
+                                                })),
                                             accent_button(
-                                                "Delete",
+                                                tr!("snapshots-delete"),
                                                 palette.danger,
                                                 enabled,
                                                 Event::DeleteReview(info.label.clone()),
@@ -773,7 +773,7 @@ impl Page {
                     }
                     Err(error) => {
                         snapshot_rows = snapshot_rows.push(
-                            text(format!("Could not list snapshots: {error}"))
+                            text(tr!("snapshots-list-failed", error = error.as_str()))
                                 .color(palette.danger),
                         )
                     }
@@ -781,11 +781,11 @@ impl Page {
             }
             if self.loading {
                 snapshot_rows =
-                    snapshot_rows.push(text("Loading snapshots...").color(palette.muted));
+                    snapshot_rows.push(text(tr!("snapshots-loading")).color(palette.muted));
             }
             if !self.loading && self.selected.is_none() {
-                snapshot_rows = snapshot_rows
-                    .push(text("No Wine environments in this library.").color(palette.muted));
+                snapshot_rows =
+                    snapshot_rows.push(text(tr!("snapshots-no-environments")).color(palette.muted));
             }
             content = content.push(section(snapshot_rows, palette));
 
@@ -797,11 +797,11 @@ impl Page {
             {
                 content = content.push(section(
                     column![
-                        section_heading("Create snapshot", palette),
+                        section_heading(tr!("snapshots-create-title"), palette),
                         row![
-                            text_input("Snapshot label", &self.label).on_input(Event::Label),
+                            text_input(&tr!("snapshots-label"), &self.label).on_input(Event::Label),
                             accent_button(
-                                "Create snapshot...",
+                                tr!("snapshots-create-ellipsis"),
                                 palette.primary,
                                 enabled,
                                 Event::CreateReview,
@@ -831,18 +831,19 @@ impl Page {
         if let Some(status) = &self.status {
             feedback = feedback.push(text(status).color(palette.muted));
             if self.working && !self.finishing {
-                feedback =
-                    feedback.push(secondary_button("Cancel", palette).on_press(Event::Cancel));
+                feedback = feedback
+                    .push(secondary_button(tr!("pages-cancel"), palette).on_press(Event::Cancel));
             }
         }
         if let Some(error) = &self.error {
             feedback = feedback.push(text(error).color(palette.danger)).push(
-                secondary_button("Refresh", palette)
+                secondary_button(tr!("pages-refresh"), palette)
                     .on_press_maybe(enabled.then_some(Event::Refresh)),
             );
         }
         if let Some(result) = &self.result {
-            feedback = feedback.push(section_heading("Result", palette).color(palette.success));
+            feedback = feedback
+                .push(section_heading(tr!("snapshots-result"), palette).color(palette.success));
             feedback = feedback.push(report_panel(
                 &self.result_log,
                 result,
@@ -851,8 +852,9 @@ impl Page {
                 72.0,
             ));
             if self.restored {
-                feedback = feedback
-                    .push(secondary_button("Check for problems", palette).on_press(Event::Checkup));
+                feedback = feedback.push(
+                    secondary_button(tr!("snapshots-check"), palette).on_press(Event::Checkup),
+                );
             }
         }
         if self.status.is_some() || self.error.is_some() || self.result.is_some() {
@@ -917,10 +919,17 @@ fn wait_idle(
 
 fn progress_status(progress: &ImportProgress) -> String {
     match progress {
-        ImportProgress::Checking { entries } => format!("Checking {entries} entries..."),
-        ImportProgress::Started { entries } => format!("Copying {entries} entries..."),
-        ImportProgress::Copied { path } => format!("Copying {}...", path.display()),
-        ImportProgress::Finished { .. } => "Copy complete.".into(),
+        ImportProgress::Checking { entries } => {
+            tr!("snapshots-progress-checking", count = *entries)
+        }
+        ImportProgress::Started { entries } => tr!("snapshots-progress-started", count = *entries),
+        ImportProgress::Copied { path } => {
+            tr!(
+                "snapshots-progress-copied",
+                path = path.display().to_string()
+            )
+        }
+        ImportProgress::Finished { .. } => tr!("snapshots-progress-finished"),
         ImportProgress::Warning(warning) => warning.clone(),
     }
 }
@@ -953,12 +962,12 @@ fn review_view<'a>(
     match review {
         Review::Create(review) => {
             content = content
-                .push(section_heading("Create snapshot", palette))
-                .push(text(format!("Create snapshot {}?", review.label)))
-                .push(
-                    text("Snapshots need reflinks. External files aren't included.")
-                        .color(palette.warning),
-                )
+                .push(section_heading(tr!("snapshots-create-title"), palette))
+                .push(text(tr!(
+                    "snapshots-create-ask",
+                    label = review.label.as_str()
+                )))
+                .push(text(tr!("snapshots-create-note")).color(palette.warning))
                 .push(report_panel(
                     report_log,
                     report,
@@ -968,10 +977,25 @@ fn review_view<'a>(
                 ));
         }
         Review::Restore(review) => {
-            content = content.push(section_heading("Restore snapshot", palette))
-                .push(text(format!("Restore {} from {}?", review.name, review.label)))
-                .push(text("The prefix and config will be replaced. External files, art, and playtime stay in place.").color(palette.warning))
-                .push(secondary_button(if show_config { "Hide config changes" } else { "Show config changes" }, palette).on_press(Event::ShowConfig(!show_config)))
+            content = content
+                .push(section_heading(tr!("snapshots-restore-title"), palette))
+                .push(text(tr!(
+                    "snapshots-restore-ask",
+                    name = review.name.as_str(),
+                    label = review.label.as_str()
+                )))
+                .push(text(tr!("snapshots-restore-note")).color(palette.warning))
+                .push(
+                    secondary_button(
+                        if show_config {
+                            tr!("snapshots-hide-config")
+                        } else {
+                            tr!("snapshots-show-config")
+                        },
+                        palette,
+                    )
+                    .on_press(Event::ShowConfig(!show_config)),
+                )
                 .push(report_panel(
                     report_log,
                     report,
@@ -982,26 +1006,27 @@ fn review_view<'a>(
         }
         Review::Delete(label) => {
             content = content
-                .push(section_heading("Delete snapshot", palette))
-                .push(text(format!("Delete snapshot {label}?")))
-                .push(text("It cannot be restored from Trash.").color(palette.warning));
+                .push(section_heading(tr!("snapshots-delete-title"), palette))
+                .push(text(tr!("snapshots-delete-ask", label = label.as_str())))
+                .push(text(tr!("snapshots-delete-note")).color(palette.warning));
         }
         Review::Recover => {
             content = content
-                .push(section_heading("Recover interrupted restore", palette))
-                .push(text("Roll back the interrupted restore?"))
-                .push(text("This restores the old prefix and config.").color(palette.warning));
+                .push(section_heading(tr!("snapshots-recover-title"), palette))
+                .push(text(tr!("snapshots-recover-ask")))
+                .push(text(tr!("snapshots-recover-note")).color(palette.warning));
         }
     }
     content = content.push(
         row![
-            secondary_button("Cancel", palette).on_press_maybe(enabled.then_some(Event::Dismiss)),
+            secondary_button(tr!("pages-cancel"), palette)
+                .on_press_maybe(enabled.then_some(Event::Dismiss)),
             accent_button(
                 match review {
-                    Review::Create(_) => "Create",
-                    Review::Restore(_) => "Restore",
-                    Review::Delete(_) => "Delete",
-                    Review::Recover => "Roll back restore",
+                    Review::Create(_) => tr!("snapshots-create"),
+                    Review::Restore(_) => tr!("snapshots-restore"),
+                    Review::Delete(_) => tr!("snapshots-delete"),
+                    Review::Recover => tr!("snapshots-roll-back"),
                 },
                 if matches!(review, Review::Delete(_)) {
                     palette.danger
@@ -1060,39 +1085,47 @@ fn copied_report(log: &mut LogView, report: &str) -> String {
 fn review_report(paths: &Paths, review: &Review, show_config: bool) -> String {
     match review {
         Review::Create(review) => {
-            let mut report = format!(
-                "Prefix: {}\nRunner: {}\nLayout: {}\nDestination: {}\n",
-                paths.contract_text(&review.prefix.display().to_string()),
-                review.runner,
-                layout_label(review.layout),
-                paths.contract_text(&review.snapshot.display().to_string()),
+            let mut report = tr!(
+                "snapshots-report-create",
+                prefix = paths.contract_text(&review.prefix.display().to_string()),
+                runner = review.runner.as_str(),
+                layout = layout_label(review.layout),
+                destination = paths.contract_text(&review.snapshot.display().to_string())
             );
+            report.push('\n');
             if review.external_dependencies.is_empty() {
-                report.push_str("External links: none\n");
+                report.push_str(&tr!("snapshots-report-no-links"));
+                report.push('\n');
             } else {
                 for link in &review.external_dependencies {
-                    report.push_str(&format!(
-                        "External link: {} -> {}\n",
-                        link.source.display(),
-                        link.target.display()
+                    report.push_str(&tr!(
+                        "snapshots-report-link",
+                        source = link.source.display().to_string(),
+                        target = link.target.display().to_string()
                     ));
+                    report.push('\n');
                 }
             }
             report
         }
         Review::Restore(review) => {
-            let mut report = format!(
-                "Prefix: {}\nSnapshot: {}\nRunner: {} -> {}\nLayout: {}\n",
-                paths.contract_text(&review.prefix.display().to_string()),
-                paths.contract_text(&review.snapshot.display().to_string()),
-                review.current_runner,
-                review.saved_runner,
-                layout_label(review.layout),
+            let mut report = tr!(
+                "snapshots-report-restore",
+                prefix = paths.contract_text(&review.prefix.display().to_string()),
+                snapshot = paths.contract_text(&review.snapshot.display().to_string()),
+                current = review.current_runner.as_str(),
+                saved = review.saved_runner.as_str(),
+                layout = layout_label(review.layout)
             );
+            report.push('\n');
             if show_config {
-                report.push_str("\nCurrent config:\n");
+                report.push('\n');
+                report.push_str(&tr!("snapshots-report-current-config"));
+                report.push('\n');
                 report.push_str(&review.current_config);
-                report.push_str("\n\nSaved config:\n");
+                report.push_str("\n\n");
+                report.push_str(&tr!("snapshots-report-saved-config"));
+                report.push('\n');
                 report.push_str(&review.saved_config);
                 report.push('\n');
             }
@@ -1237,5 +1270,33 @@ mod tests {
 
     fn test_paths() -> Paths {
         Paths::from_lookup(|key| (key == "HOME").then(|| "/tmp".into())).unwrap()
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    #[test]
+    fn copy_progress_counts_one_entry_in_the_singular() {
+        let line = |entries| progress_status(&ImportProgress::Checking { entries });
+        assert_eq!(line(1), "Checking 1 entry...");
+        assert_eq!(line(2), "Checking 2 entries...");
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(line(1), "Checkin' 1 entry...");
+            assert_eq!(line(5), "Checkin' 5 entries...");
+        });
+    }
+
+    #[test]
+    fn a_delete_has_no_report_and_a_broken_environment_says_so() {
+        let paths = Paths::from_lookup(|key| (key == "HOME").then(|| "/tmp".into())).unwrap();
+        let report = review_report(&paths, &Review::Delete("x".into()), false);
+        assert_eq!(report, "");
+        let choice = Choice {
+            name: "game".into(),
+            problem: Some("broken".into()),
+        };
+        assert_eq!(choice.to_string(), "game (needs attention)");
     }
 }

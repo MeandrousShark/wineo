@@ -7,6 +7,7 @@ use wineo_core::cancel::Token;
 use wineo_core::validate::{Area, Fix, Level, Problem, Report};
 use wineo_core::winetricks::WinetricksEvent;
 
+use crate::language::tr;
 use crate::prefix_facts::{Facts, Live};
 use crate::removal::Change as RunningChange;
 use crate::theme::Palette;
@@ -127,9 +128,9 @@ pub(crate) struct Outcome {
 impl Outcome {
     fn lines(&self, fixed: usize) -> Vec<(String, Option<Level>)> {
         let done = if fixed == 0 {
-            "Nothing was fixed.".into()
+            tr!("checkup-nothing-fixed")
         } else {
-            format!("Fixed {}.", plural(fixed, "problem", "problems"))
+            tr!("checkup-fixed", count = fixed)
         };
         let mut lines = vec![(done, None)];
         lines.extend(
@@ -140,24 +141,26 @@ impl Outcome {
         );
         lines.extend(self.failed.iter().map(|(fix, error)| {
             (
-                format!("error: {} failed: {error}", fix.label()),
+                tr!(
+                    "checkup-fix-failed",
+                    fix = fix_label(fix),
+                    error = error.as_str()
+                ),
                 Some(Level::Error),
             )
         }));
-        lines.extend(
-            self.warnings
-                .iter()
-                .map(|warning| (format!("warning: {warning}"), Some(Level::Warning))),
-        );
+        lines.extend(self.warnings.iter().map(|warning| {
+            (
+                tr!("checkup-warning", warning = warning.as_str()),
+                Some(Level::Warning),
+            )
+        }));
         if self.canceled {
             lines.push((
                 if self.skipped == 0 {
-                    "Canceled.".into()
+                    tr!("checkup-canceled")
                 } else {
-                    format!(
-                        "Canceled. {} skipped.",
-                        plural(self.skipped, "fix", "fixes")
-                    )
+                    tr!("checkup-canceled-skipped", count = self.skipped)
                 },
                 None,
             ));
@@ -374,7 +377,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.change = Some(RunningChange::Checkup(Change {
                 scope,
                 token: token.clone(),
-                status: "Fixing...".into(),
+                status: tr!("checkup-fixing"),
                 install: None,
                 problem_fixes,
                 affects_downloads: fixes.iter().any(|fix| {
@@ -469,10 +472,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 scope,
                 token,
                 status: match fix {
-                    Fix::DeleteTrashEntry { .. } => "Deleting trash entry...",
-                    _ => "Rolling back restore...",
-                }
-                .into(),
+                    Fix::DeleteTrashEntry { .. } => tr!("checkup-deleting-entry"),
+                    _ => tr!("checkup-rolling-back"),
+                },
                 install: None,
                 problem_fixes: vec![fix.clone()],
                 affects_downloads: false,
@@ -567,8 +569,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Event::Progress(_, status) => change.status = status,
                 Event::Winetricks(_, event) => {
                     let status = match event.as_ref() {
-                        WinetricksEvent::Stopping => Some("Canceling...".into()),
-                        WinetricksEvent::Killing => Some("Force stopping...".into()),
+                        WinetricksEvent::Stopping => Some(tr!("checkup-canceling")),
+                        WinetricksEvent::Killing => Some(tr!("checkup-force-stopping")),
                         event => crate::panel::winetricks_status(event),
                     };
                     if let Some(status) = status {
@@ -878,7 +880,7 @@ impl App {
 
     pub(crate) fn checkup_view(&self, scope: Scope) -> Element<'_, Message> {
         let Some(results) = self.checkups.get(&scope) else {
-            return text("Checking...").into();
+            return text(tr!("pages-checking")).into();
         };
         let palette = self.palette;
         let running = self
@@ -896,7 +898,7 @@ impl App {
         }
         if results.checking {
             body = body.push(
-                row![spinner::spinner(palette, 16.0), text("Checking...")]
+                row![spinner::spinner(palette, 16.0), text(tr!("pages-checking"))]
                     .spacing(8)
                     .align_y(Center),
             );
@@ -905,7 +907,7 @@ impl App {
         } else if let Some(report) = &results.report {
             body = body.push(section(
                 column![
-                    section_heading("Summary", palette),
+                    section_heading(tr!("checkup-summary"), palette),
                     text(scope_summary(report, &scope))
                 ]
                 .spacing(8),
@@ -947,7 +949,7 @@ impl App {
                                 && !self.management_busy()
                                 && !self.tool_prefix_busy_with(&self.facts, environment);
                             issue_rows = issue_rows.push(toned_control(
-                                "Roll back restore".into(),
+                                tr!("checkup-roll-back"),
                                 scope.id(&format!("fix-{index}")),
                                 allowed,
                                 Event::ReviewRecovery(scope.clone(), fix.clone()),
@@ -962,7 +964,7 @@ impl App {
                         }
                         if let Fix::DeleteTrashEntry { .. } = fix {
                             issue_rows = issue_rows.push(toned_control(
-                                DELETE_ENTRY.into(),
+                                delete_entry(),
                                 scope.id(&format!("fix-{index}")),
                                 !running && !self.management_busy(),
                                 Event::ReviewRecovery(scope.clone(), fix.clone()),
@@ -977,7 +979,7 @@ impl App {
                         let toggle_fix = fix.clone();
                         issue_rows = issue_rows.push(focus_button::control(
                             checkbox(checked)
-                                .label(fix.label())
+                                .label(fix_label(fix))
                                 .on_toggle_maybe((!running).then_some(move |checked| {
                                     Message::Checkup(Event::Toggle(
                                         toggle_scope.clone(),
@@ -997,33 +999,54 @@ impl App {
         }
         let count = results.selected().len();
         if let Some(Fix::RecoverSnapshot { environment }) = &results.recovery_confirm {
-            body = body.push(section(column![
-                section_heading("Recover interrupted restore", palette),
-                text(format!("Roll back the interrupted restore for {environment}?")),
-                text("This restores the old prefix and config. The rollback must finish before closing.").color(palette.warning),
-                row![
-                    control("Cancel".into(), scope.id("recover-cancel"), true, Event::DismissRecovery(scope.clone()), palette),
-                    toned_control("Roll back restore".into(), scope.id("recover-confirm"), !self.management_busy() && !self.tool_prefix_busy_with(&self.facts, environment), Event::ConfirmRecovery(scope.clone()), Some(Tone::Warning), palette),
-                ].spacing(8)
-            ].spacing(8), palette));
-        }
-        if let Some(Fix::DeleteTrashEntry { id }) = &results.recovery_confirm {
             body = body.push(section(
                 column![
-                    section_heading("Delete unreadable trash entry", palette),
-                    text(format!("Permanently delete trash entry {id}?")),
-                    text("This deletes everything it kept and can't be undone.")
-                        .color(palette.danger),
+                    section_heading(tr!("checkup-recover-title"), palette),
+                    text(tr!(
+                        "checkup-recover-ask",
+                        environment = environment.as_str()
+                    )),
+                    text(tr!("checkup-recover-note")).color(palette.warning),
                     row![
                         control(
-                            "Cancel".into(),
+                            tr!("pages-cancel"),
                             scope.id("recover-cancel"),
                             true,
                             Event::DismissRecovery(scope.clone()),
                             palette
                         ),
                         toned_control(
-                            DELETE_ENTRY.into(),
+                            tr!("checkup-roll-back"),
+                            scope.id("recover-confirm"),
+                            !self.management_busy()
+                                && !self.tool_prefix_busy_with(&self.facts, environment),
+                            Event::ConfirmRecovery(scope.clone()),
+                            Some(Tone::Warning),
+                            palette
+                        ),
+                    ]
+                    .spacing(8)
+                ]
+                .spacing(8),
+                palette,
+            ));
+        }
+        if let Some(Fix::DeleteTrashEntry { id }) = &results.recovery_confirm {
+            body = body.push(section(
+                column![
+                    section_heading(tr!("checkup-delete-title"), palette),
+                    text(tr!("checkup-delete-ask", id = id.as_str())),
+                    text(tr!("checkup-delete-note")).color(palette.danger),
+                    row![
+                        control(
+                            tr!("pages-cancel"),
+                            scope.id("recover-cancel"),
+                            true,
+                            Event::DismissRecovery(scope.clone()),
+                            palette
+                        ),
+                        toned_control(
+                            delete_entry(),
                             scope.id("recover-confirm"),
                             !self.management_busy(),
                             Event::ConfirmRecovery(scope.clone()),
@@ -1039,14 +1062,14 @@ impl App {
         }
         let mut controls = row![
             control(
-                format!("Fix {}", plural(count, "problem", "problems")),
+                tr!("checkup-fix", count = count),
                 scope.id("apply"),
                 self.checkup_can_fix_with(&self.facts, results),
                 Event::Fix(scope.clone()),
                 palette
             ),
             control(
-                "Check again".into(),
+                tr!("trash-check-again"),
                 scope.id("check"),
                 true,
                 Event::Check(scope.clone()),
@@ -1056,7 +1079,7 @@ impl App {
         .spacing(8);
         if scope != Scope::Global {
             controls = controls.push(control(
-                "Back".into(),
+                tr!("pages-back"),
                 scope.id("back"),
                 true,
                 Event::Back(scope),
@@ -1095,11 +1118,10 @@ impl App {
         .spacing(8);
         let mut controls = row![control(
             if change.token.is_canceled() {
-                "Force stop"
+                tr!("tools-force-stop")
             } else {
-                "Cancel"
-            }
-            .into(),
+                tr!("pages-cancel")
+            },
             scope.id("cancel"),
             !change.noncancellable,
             Event::Cancel,
@@ -1109,7 +1131,7 @@ impl App {
         if change.install.is_some() {
             let message = Message::Checkup(Event::OpenInstallLog(scope.clone()));
             controls = controls.push(focus_button::control(
-                secondary_button("Install log", palette)
+                secondary_button(tr!("checkup-install-log"), palette)
                     .on_press(message.clone())
                     .into(),
                 true,
@@ -1122,7 +1144,9 @@ impl App {
     }
 }
 
-const DELETE_ENTRY: &str = "Delete this entry";
+fn delete_entry() -> String {
+    tr!("trash-delete-entry")
+}
 
 /// A control's color beyond the plain and Fix ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1169,16 +1193,115 @@ fn toned_control(
     focus_button::control(button.into(), enabled, id, message)
 }
 
-fn plural(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
+/// What a fix does, in the app's language. Core's own labels stay for its
+/// JSON and CLI.
+pub(crate) fn fix_label(fix: &Fix) -> String {
+    use wineo_core::deprecated::Config;
+    match fix {
+        Fix::InstallWinetricks { environment } => tr!(
+            "checkup-fix-install-winetricks",
+            environment = environment.as_str()
+        ),
+        Fix::Download {
+            component,
+            version: Some(version),
+        } => tr!(
+            "checkup-fix-download",
+            component = crate::settings::component_label(*component),
+            version = version.as_str()
+        ),
+        Fix::Download {
+            component,
+            version: None,
+        } => tr!(
+            "checkup-fix-download-latest",
+            component = crate::settings::component_label(*component)
+        ),
+        Fix::CleanUpLostRun { environment } => {
+            tr!("checkup-fix-lost-run", environment = environment.as_str())
+        }
+        Fix::CleanUpInstaller { environment } => {
+            tr!("checkup-fix-installer", environment = environment.as_str())
+        }
+        Fix::RemoveStateDir { environment } => {
+            tr!("checkup-fix-state", environment = environment.as_str())
+        }
+        Fix::RemoveDesktopEntry(entry) if entry.target == entry.environment => {
+            tr!(
+                "checkup-fix-desktop",
+                environment = entry.environment.as_str()
+            )
+        }
+        Fix::RemoveDesktopEntry(entry) => tr!(
+            "checkup-fix-desktop-target",
+            environment = entry.environment.as_str(),
+            target = entry.target.as_str()
+        ),
+        Fix::RewriteDesktop { environment } => {
+            tr!("checkup-fix-rewrite", environment = environment.as_str())
+        }
+        Fix::DropArtRecord {
+            environment,
+            target: Some(target),
+            kind,
+        } => tr!(
+            "checkup-fix-art-record-target",
+            environment = environment.as_str(),
+            kind = crate::art_page::kind_key(*kind),
+            target = target.as_str()
+        ),
+        Fix::DropArtRecord {
+            environment,
+            target: None,
+            kind,
+        } => tr!(
+            "checkup-fix-art-record",
+            environment = environment.as_str(),
+            kind = crate::art_page::kind_key(*kind)
+        ),
+        Fix::DropArtTarget {
+            environment,
+            target,
+        } => tr!(
+            "checkup-fix-art-target",
+            environment = environment.as_str(),
+            target = target.as_str()
+        ),
+        Fix::RemoveStatsLog { environment } => {
+            tr!("checkup-fix-stats", environment = environment.as_str())
+        }
+        Fix::RecoverTrash { id } => tr!("checkup-fix-recover-trash", id = id.as_str()),
+        Fix::DeleteTrashEntry { id } => tr!("checkup-fix-delete-trash", id = id.as_str()),
+        Fix::RecoverSnapshot { environment } => {
+            tr!("checkup-fix-snapshot", environment = environment.as_str())
+        }
+        Fix::ForgetGogFolder { folder } => {
+            tr!(
+                "checkup-fix-forget-gog",
+                folder = folder.display().to_string()
+            )
+        }
+        Fix::ReleaseGogFolder { folder, owner } => tr!(
+            "checkup-fix-release-gog",
+            owner = owner.as_str(),
+            folder = folder.display().to_string()
+        ),
+        Fix::RenameDeprecatedKeys(config) => match config {
+            Config::Global => tr!("checkup-fix-rename-global"),
+            Config::Environment(name) => {
+                tr!("checkup-fix-rename-environment", name = name.as_str())
+            }
+            Config::Template(name) => tr!("checkup-fix-rename-template", name = name.as_str()),
+            Config::Art(name) => tr!("checkup-fix-rename-art", name = name.as_str()),
+        },
+        Fix::RepairLibrary => tr!("checkup-fix-repair-library"),
+        Fix::RemoveStrayLibraryEntries => tr!("checkup-fix-stray-library"),
+    }
 }
 
 fn scope_summary(report: &Report, scope: &Scope) -> String {
     if *scope == Scope::Global && report.problems.is_empty() {
-        format!(
-            "No problems in {}.",
-            plural(report.environments.len(), "environment", "environments")
-        )
+        tr!("checkup-none-in", count = report.environments.len())
     } else {
         summary(report)
     }
@@ -1186,16 +1309,16 @@ fn scope_summary(report: &Report, scope: &Scope) -> String {
 
 fn summary(report: &Report) -> String {
     if report.problems.is_empty() {
-        return "No problems found.".into();
+        return tr!("checkup-none-found");
     }
     let mut parts = Vec::new();
     if report.errors() > 0 {
-        parts.push(plural(report.errors(), "error", "errors"));
+        parts.push(tr!("checkup-errors", count = report.errors()));
     }
     if report.warnings() > 0 {
-        parts.push(plural(report.warnings(), "warning", "warnings"));
+        parts.push(tr!("checkup-warnings", count = report.warnings()));
     }
-    parts.join(", ")
+    parts.join(&tr!("pages-separator"))
 }
 
 #[cfg(test)]

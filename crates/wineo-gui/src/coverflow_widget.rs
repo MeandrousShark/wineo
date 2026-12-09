@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::Message;
 use crate::coverflow::{self, Cover, Event as StripEvent, StopId};
+use crate::language::tr;
 use crate::theme::Palette;
 
 /// The strip's container id, which a test finds it on screen by.
@@ -62,7 +63,7 @@ pub(crate) struct Face {
 pub(crate) enum Caption {
     Game {
         title: String,
-        state: &'static str,
+        state: String,
         dot: Color,
         faded: bool,
     },
@@ -253,11 +254,7 @@ fn line(
 
 /// "1 game", "2 games".
 pub(crate) fn games(count: usize) -> String {
-    if count == 1 {
-        "1 game".to_owned()
-    } else {
-        format!("{count} games")
-    }
+    tr!("coverflow-games", count = count)
 }
 
 /// Less turned than this, a cover draws flat in a plain rectangle: an SVG
