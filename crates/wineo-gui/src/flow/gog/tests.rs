@@ -1805,3 +1805,143 @@ fn checking_a_picked_game_reads_in_pirate_english() {
     });
     assert_eq!(page.status, "Checkin' RimWorld...");
 }
+
+/// Under the pseudo-locale every step of Haul in from GOG shows only
+/// catalog text, besides titles, names, paths, ids, and core's English:
+/// the games, both reviews, the work, the report, a failure, and the
+/// owned grid in each state.
+#[test]
+fn every_step_of_the_gog_import_is_all_from_catalogs() {
+    use super::super::gog_install::tests::World;
+    use crate::gog_fake::owned_game;
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut fx = Fixture::new();
+        fx.native(RIMWORLD, "RimWorld", &[1233017772]);
+        fx.disco();
+        let root = fx.root.path().display().to_string();
+        let canonical = fx.root.path().canonicalize().unwrap().display().to_string();
+        let data = [
+            root.as_str(),
+            canonical.as_str(),
+            "RimWorld",
+            "rimworld",
+            "Disco Elysium",
+            "disco-elysium",
+            "Celeste",
+            "Hades",
+            "Stardew Valley",
+            "stardew",
+            "hades",
+            "1.6.4871 rev588",
+            "59781086834418085",
+            "1233017772",
+            "installer",
+            "galaxy",
+            "en",
+            "en-US",
+            "DLC",
+            "win64",
+            "Imported 41 h of GOG playtime.",
+            "Skipped SteamGridDB art: no key",
+        ];
+        // Core-composed values: the review rows' value cells, which core
+        // words this plan, taken from the rows themselves so nothing else
+        // passes as one. Their labels must still be the app's.
+        let core_composed: Vec<String> = [DISCO, RIMWORLD]
+            .iter()
+            .flat_map(|id| {
+                let prepared = fx.prepared(id);
+                review_rows(&prepared.migration, prepared.heroic.as_deref())
+            })
+            .map(|(_, value)| value)
+            .collect();
+        let data: Vec<&str> = data
+            .into_iter()
+            .chain(core_composed.iter().map(String::as_str))
+            .collect();
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(900.0, 2000.0);
+        let (loading, _) = Page::new(fx.paths.clone());
+        sweep.look("reading Heroic", loading.view(Palette::DARK), size, &data);
+        let mut page = fx.page();
+        sweep.look("the games", page.view(Palette::DARK), size, &data);
+        for (index, id) in [(0, DISCO), (1, RIMWORLD)] {
+            page.picked = Some(index);
+            page.prepared = Some(fx.prepared(id));
+            page.step = Step::Review;
+            sweep.look(
+                &format!("reviewing {id}"),
+                page.view(Palette::DARK),
+                size,
+                &data,
+            );
+        }
+        page.leave_prompt = true;
+        sweep.look("the discard prompt", page.view(Palette::DARK), size, &data);
+        page.leave_prompt = false;
+        let _ = page.update(Event::Migrate);
+        assert_eq!(page.step, Step::Working);
+        sweep.look("migrating", page.view(Palette::DARK), size, &data);
+        let _ = page.update(Event::Cancel);
+        sweep.look("canceling", page.view(Palette::DARK), size, &data);
+        let generation = page.generation;
+        let _ = page.update(Event::Finished(generation, Err(tr!("gog-import-canceled"))));
+        sweep.look("a failed migration", page.view(Palette::DARK), size, &data);
+        let prepared = fx.prepared(RIMWORLD);
+        let report = run(
+            &fx.paths,
+            &prepared,
+            &Token::new(),
+            |_| {},
+            |_, _, _, _, _, _| Extras {
+                lines: vec!["Imported 41 h of GOG playtime.".to_owned()],
+                notes: vec!["Skipped SteamGridDB art: no key".to_owned()],
+                icon: false,
+            },
+        )
+        .unwrap();
+        let _ = page.update(Event::Migrate);
+        let generation = page.generation;
+        let _ = page.update(Event::Finished(generation, Ok(report)));
+        assert_eq!(page.step, Step::Finished);
+        sweep.look("migrated", page.view(Palette::DARK), size, &data);
+
+        let world = World::new();
+        world.library.lock().unwrap().owned.extend([
+            owned_game(CELESTE, "Celeste", true, false),
+            owned_game(HADES, "Hades", true, true),
+        ]);
+        configless(
+            &world.paths,
+            &world.root.path().join("Games/Hades"),
+            "hades",
+            HADES,
+        );
+        world
+            .installed(
+                &super::super::gog_install::tests::rimworld(),
+                &Default::default(),
+            )
+            .unwrap();
+        let mut listing = Listing::default();
+        add_owned(
+            &world.paths,
+            &world.keyring,
+            world.server.client(),
+            &mut listing,
+        );
+        let (mut owned, _) = Page::new(world.paths.clone());
+        let generation = owned.generation;
+        let _ = owned.update(Event::Listed(generation, Ok(listing)));
+        sweep.look("the owned grid", owned.view(Palette::DARK), size, &data);
+        let keyring = crate::settings::steam_key::tests::TestKeyring(std::cell::RefCell::new(None));
+        let mut listing = Listing::default();
+        add_owned(&world.paths, &keyring, world.server.client(), &mut listing);
+        let (mut logged_out, _) = Page::new(world.paths.clone());
+        let generation = logged_out.generation;
+        let _ = logged_out.update(Event::Listed(generation, Ok(listing)));
+        sweep.look("logged out", logged_out.view(Palette::DARK), size, &data);
+        sweep.done();
+    });
+}

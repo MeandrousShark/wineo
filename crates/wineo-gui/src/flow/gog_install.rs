@@ -2591,6 +2591,132 @@ pub(super) mod tests {
         assert!(both.corrects_runner());
         set_graphical_session(None);
     }
+
+    /// Under the pseudo-locale every stage of installing a GOG game shows
+    /// only catalog text, besides titles, names, paths, and core's English.
+    #[test]
+    fn every_stage_of_a_gog_install_is_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        // Planned and installed in the language too, as the app's work is.
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let world = World::new();
+            set_graphical_session(Some(true));
+            let native = world.prepare(&rimworld(), &Choices::default(), false);
+            let windows = world.prepare(&disco(), &inno(), false);
+            let unplanned = world.prepare(
+                &disco(),
+                &Choices {
+                    runner: Some("missing-runner".to_owned()),
+                    ..Choices::default()
+                },
+                false,
+            );
+            world.disco("1", "", false);
+            let plan = world.prepare(&disco(), &inno(), false).plan.unwrap();
+            let unnamed = world.install(&plan, &plan).unwrap();
+            // Another world, since the first now holds Disco Elysium's folder.
+            let other = World::new();
+            other.disco("1", &other.fails_once(3), true);
+            let stalled = other.prepare(&disco(), &inno(), false);
+            let first = stalled.plan.clone().unwrap();
+            let never_started = other.install(&first, &first).unwrap_err();
+            set_graphical_session(None);
+            let root = world.root.path().display().to_string();
+            let other_root = other.root.path().display().to_string();
+            let games = world.games().display().to_string();
+            let other_games = other.games().display().to_string();
+            let exe = world.games().join("Disco Elysium/disco.exe");
+            let exe = exe.display().to_string();
+            let data = [
+                root.as_str(),
+                other_root.as_str(),
+                games.as_str(),
+                other_games.as_str(),
+                exe.as_str(),
+                "RimWorld",
+                "rimworld",
+                "Disco Elysium",
+                "disco-elysium",
+                "disco",
+                "RimWorld - Royalty",
+                "RimWorld - Ideology",
+                "Royalty",
+                "Ideology",
+                "inno",
+                "missing-runner",
+                "1.0",
+                "1",
+                "English",
+                "en-US",
+                "win64",
+                "win32",
+                // Core's notes on the plan and the download.
+                "Ideology (1827857764) has no Linux installer.",
+                "GOG publishes no checksum for Disco Elysium's package, so only its size was checked.",
+            ];
+            let look = |sweep: &mut Sweep, place: &str, page: &Install| {
+                let (body, footer) = page.view(iced::widget::column![], Palette::DARK);
+                let mut view = iced::widget::column![body];
+                if let Some(footer) = footer {
+                    view = view.push(footer);
+                }
+                sweep.look(place, view.into(), iced::Size::new(900.0, 2000.0), &data);
+            };
+            let mut sweep = Sweep::default();
+            let (preparing, _) = Install::new(world.paths.clone(), rimworld());
+            look(&mut sweep, "preparing", &preparing);
+            look(
+                &mut sweep,
+                "a native review",
+                &page(&world.paths, rimworld(), native.clone()),
+            );
+            look(
+                &mut sweep,
+                "a Windows review",
+                &page(&world.paths, disco(), windows.clone()),
+            );
+            look(
+                &mut sweep,
+                "a plan that failed",
+                &page(&world.paths, disco(), unplanned),
+            );
+
+            let mut working = page(&world.paths, rimworld(), native.clone());
+            let _ = working.update(Event::Install);
+            look(&mut sweep, "installing", &working);
+            let _ = working.update(Event::Cancel);
+            look(&mut sweep, "canceling", &working);
+            let _ = working.update(Event::Force);
+            look(&mut sweep, "forcing a stop", &working);
+            let generation = working.generation;
+            let canceled = Failure::new(tr!("store-install-canceled"));
+            let _ = working.update(Event::Finished(generation, Err(canceled)));
+            look(&mut sweep, "canceled", &working);
+
+            let mut target = page(&world.paths, disco(), windows.clone());
+            let _ = target.update(Event::Install);
+            let generation = target.generation;
+            let _ = target.update(Event::Finished(generation, Ok(Box::new(unnamed.clone()))));
+            assert_eq!(target.stage, Stage::Target);
+            look(&mut sweep, "picking a program", &target);
+            let _ = target.update(Event::Program(exe.clone()));
+            let _ = target.update(Event::AddTarget);
+            look(&mut sweep, "adding the program", &target);
+            let generation = target.generation;
+            let _ = target.update(Event::TargetAdded(generation, Ok(Vec::new())));
+            look(&mut sweep, "finished", &target);
+
+            let mut question = page(&other.paths, disco(), stalled.clone());
+            let _ = question.update(Event::Install);
+            let generation = question.generation;
+            let _ = question.update(Event::Finished(generation, Err(never_started.clone())));
+            assert_eq!(question.stage, Stage::Question);
+            look(&mut sweep, "the setup window question", &question);
+            let _ = question.update(Event::SetupWindow(false));
+            look(&mut sweep, "declining the setup window", &question);
+            sweep.done();
+        });
+    }
 }
 
 #[cfg(test)]
