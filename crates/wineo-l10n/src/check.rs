@@ -173,9 +173,9 @@ pub fn comparisons(sources: &[&Path], allowed: &str) -> Vec<String> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        match line.rsplit_once("\": ") {
+        match allowed_site(line) {
             Some((site, why)) if !why.trim().is_empty() => {
-                listed.insert(format!("{site}\""), false);
+                listed.insert(site.to_owned(), false);
             }
             _ => problems.push(format!("allowlist: {line} needs a site and a reason")),
         }
@@ -199,6 +199,45 @@ pub fn comparisons(sources: &[&Path], allowed: &str) -> Vec<String> {
     for (site, found) in listed {
         if !found {
             problems.push(format!("allowlist: {site} isn't in the source any more"));
+        }
+    }
+    problems
+}
+
+/// An allowlist line's site, through the literal's closing quote, and its
+/// reason, so a reason may hold quotes and colons of its own.
+fn allowed_site(line: &str) -> Option<(&str, &str)> {
+    let open = line.find('"')?;
+    let mut escaped = false;
+    let close = line[open + 1..].char_indices().find_map(|(at, c)| {
+        let end = !escaped && c == '"';
+        escaped = !escaped && c == '\\';
+        end.then_some(open + 1 + at)
+    })?;
+    let why = line[close + 1..].strip_prefix(": ")?;
+    Some((&line[..=close], why))
+}
+
+/// Every non-test view under `sources` builds tooltips, text inputs, and
+/// pick lists through the wrappers in `wrappers` (a file relative to its
+/// source), which note their text for the pseudo sweep: none imports or
+/// names iced's own, and none sets a pick list's placeholder but through
+/// `noted_placeholder`.
+pub fn direct_widgets(sources: &[&Path], wrappers: &str) -> Vec<String> {
+    let (mut problems, scanned) = live_scans(sources);
+    for (file, scan) in &scanned {
+        let shown = sources
+            .iter()
+            .find_map(|source| file.strip_prefix(source).ok())
+            .unwrap_or(file);
+        if shown == Path::new(wrappers) {
+            continue;
+        }
+        for (line, what) in &scan.widgets {
+            problems.push(format!(
+                "{}:{line}: {what}; use the wrapper in {wrappers}, which the pseudo sweep sees",
+                file.display()
+            ));
         }
     }
     problems
@@ -307,6 +346,9 @@ struct Scan {
     /// Comparisons against a wordy literal: line, method or operator, and
     /// the literal.
     comparisons: Vec<(usize, &'static str, String)>,
+    /// Uses of iced's tooltip, text input, or pick list, or a pick list's
+    /// placeholder, that skip the noting wrappers: line and what.
+    widgets: Vec<(usize, String)>,
 }
 
 impl Scan {
@@ -318,6 +360,13 @@ impl Scan {
             calls: Vec::new(),
             mods: Vec::new(),
             comparisons: Vec::new(),
+            widgets: Vec::new(),
+        }
+    }
+
+    fn widget(&mut self, line: usize, what: String) {
+        if !self.test {
+            self.widgets.push((line, what));
         }
     }
 
@@ -471,17 +520,35 @@ impl<'ast> Visit<'ast> for Scan {
         // or `assert!`, are found by visiting them apart, so their `tr!`s
         // aren't counted twice.
         let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
-        let arguments = parser
-            .parse2(mac.tokens.clone())
-            .map(|arguments| arguments.into_iter().collect())
-            .or_else(|_| matches_arguments.parse2(mac.tokens.clone()));
-        if let Ok(arguments) = arguments {
+        // `matches!`'s pattern also parses as an expression, `"a" | "b"`
+        // as a bitwise or, so it's read as a pattern first.
+        let is_matches = mac
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "matches");
+        let as_matches = || matches_arguments.parse2(mac.tokens.clone());
+        let as_exprs = || {
+            parser
+                .parse2(mac.tokens.clone())
+                .map(|arguments| (arguments.into_iter().collect(), None))
+        };
+        let arguments = if is_matches {
+            as_matches().or_else(|_| as_exprs())
+        } else {
+            as_exprs().or_else(|_| as_matches())
+        };
+        if let Ok((arguments, pattern)) = arguments {
             let mut inner = Scan::new(&self.file);
             inner.test = self.test;
             for argument in &arguments {
                 inner.visit_expr(argument);
             }
+            if let Some(pattern) = &pattern {
+                inner.visit_pat(pattern);
+            }
             self.comparisons.append(&mut inner.comparisons);
+            self.widgets.append(&mut inner.widgets);
         }
     }
 
@@ -500,34 +567,125 @@ impl<'ast> Visit<'ast> for Scan {
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
-        const METHODS: [&str; 5] = [
+        const METHODS: [&str; 8] = [
             "starts_with",
             "ends_with",
             "strip_prefix",
             "strip_suffix",
             "contains",
+            "eq",
+            "ne",
+            "eq_ignore_ascii_case",
         ];
         let name = call.method.to_string();
+        // Either side: `text.eq("Saved")` or `"Saved".eq(text)`.
         if let Some(method) = METHODS.iter().find(|method| **method == name)
-            && let Some(literal) = call.args.first().and_then(wordy)
+            && let Some(literal) = call
+                .args
+                .first()
+                .and_then(wordy)
+                .or_else(|| wordy(&call.receiver))
         {
             self.compare(call.method.span().start().line, method, literal);
         }
+        if name == "placeholder" && !call.args.is_empty() {
+            self.widget(
+                call.method.span().start().line,
+                "a pick list's placeholder set directly".to_owned(),
+            );
+        }
         syn::visit::visit_expr_method_call(self, call);
+    }
+
+    /// A literal pattern, in a `match` arm, `if let`, `while let`,
+    /// `let ... else`, or `matches!`, compares as much as `==` does.
+    fn visit_pat(&mut self, pat: &'ast syn::Pat) {
+        if let syn::Pat::Lit(literal) = pat
+            && let Some(value) = wordy(&syn::Expr::Lit(literal.clone()))
+        {
+            self.compare(literal.lit.span().start().line, "match", value);
+        }
+        syn::visit::visit_pat(self, pat);
+    }
+
+    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+        let mut found = Vec::new();
+        iced_widgets(&item.tree, &mut Vec::new(), &mut found);
+        for (line, path) in found {
+            self.widget(line, format!("imports {path}"));
+        }
+        syn::visit::visit_item_use(self, item);
+    }
+
+    fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
+        let names: Vec<String> = path
+            .path
+            .segments
+            .iter()
+            .map(|segment| segment.ident.to_string())
+            .collect();
+        if names.len() >= 2
+            && names[names.len() - 2] == "widget"
+            && is_wrapped(&names[names.len() - 1])
+        {
+            let line = path
+                .path
+                .segments
+                .first()
+                .map_or(0, |segment| segment.ident.span().start().line);
+            self.widget(line, format!("calls {}", names.join("::")));
+        }
+        syn::visit::visit_expr_path(self, path);
     }
 }
 
 /// The expressions in `matches!`'s arguments: what's matched and the
 /// guard, if there is one.
-fn matches_arguments(input: ParseStream) -> syn::Result<Vec<syn::Expr>> {
+fn matches_arguments(input: ParseStream) -> syn::Result<(Vec<syn::Expr>, Option<syn::Pat>)> {
     let mut found = vec![input.parse::<syn::Expr>()?];
     input.parse::<syn::Token![,]>()?;
-    syn::Pat::parse_multi_with_leading_vert(input)?;
+    let pattern = syn::Pat::parse_multi_with_leading_vert(input)?;
     if input.parse::<Option<syn::Token![if]>>()?.is_some() {
         found.push(input.parse()?);
     }
     input.parse::<Option<syn::Token![,]>>()?;
-    Ok(found)
+    Ok((found, Some(pattern)))
+}
+
+/// The widgets the app builds through its noting wrappers.
+fn is_wrapped(name: &str) -> bool {
+    matches!(name, "tooltip" | "text_input" | "pick_list")
+}
+
+/// The names `tree` imports from `iced::widget` that the wrappers stand in
+/// for, with their lines. A module path through one, like
+/// `tooltip::Position`, is fine.
+fn iced_widgets(tree: &syn::UseTree, path: &mut Vec<String>, found: &mut Vec<(usize, String)>) {
+    match tree {
+        syn::UseTree::Path(inner) => {
+            path.push(inner.ident.to_string());
+            iced_widgets(&inner.tree, path, found);
+            path.pop();
+        }
+        syn::UseTree::Name(syn::UseName { ident })
+        | syn::UseTree::Rename(syn::UseRename { ident, .. }) => {
+            if path.first().is_some_and(|first| first == "iced")
+                && path.last().is_some_and(|last| last == "widget")
+                && is_wrapped(&ident.to_string())
+            {
+                found.push((
+                    ident.span().start().line,
+                    format!("{}::{ident}", path.join("::")),
+                ));
+            }
+        }
+        syn::UseTree::Group(group) => {
+            for item in &group.items {
+                iced_widgets(item, path, found);
+            }
+        }
+        syn::UseTree::Glob(_) => {}
+    }
 }
 
 /// A string literal with two or more letters, the shape of an English word,

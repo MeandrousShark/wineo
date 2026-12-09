@@ -26,3 +26,55 @@ library.rs: == "installing": core's Steam install state value
 library.rs: != "installed": core's Steam install state value
 pad/adapter/usb.rs: starts_with "input": a sysfs directory name
 settings/global.rs: starts_with "env.": a config key prefix
+
+# Literal patterns in match arms, if let, and matches!.
+flow/new.rs: match "GE-Proton-Latest": a runner alias, by its id
+flow/new.rs: match "Proton-CachyOS-Latest": a runner alias, by its id
+flow/new.rs: match "wine": a program core couldn't find, by its file name
+flow/new.rs: match "wineserver": a program core couldn't find, by its file name
+flow/new.rs: match "dxvk": a component, by its id
+flow/new.rs: match "vkd3d": a component, by its id
+library.rs: match "not_installed": core's Steam install state value
+library.rs: match "install_queued": core's Steam install state value
+library.rs: match "installed": core's Steam install state value
+library.rs: match "updating": core's Steam install state value
+library.rs: match "unavailable": core's Steam install state value
+library.rs: match "unknown": core's Steam install state value
+library.rs: match "installing": core's Steam install state value
+library.rs: match "uninstalling": core's Steam install state value
+settings/appearance.rs: match "midnight": a built-in theme's id
+settings/appearance.rs: match "daylight": a built-in theme's id
+settings/appearance.rs: match "cellar": a built-in theme's id
+settings/appearance.rs: match "cellar-light": a built-in theme's id
+settings/appearance.rs: match "high-contrast": a built-in theme's id
+settings/appearance.rs: match "dracula": a built-in theme's id
+settings/appearance.rs: match "catppuccin-macchiato": a built-in theme's id
+settings/appearance.rs: match "catppuccin-latte": a built-in theme's id
+settings/global.rs: match "gamemode": a config key
+settings/global.rs: match "mangohud": a config key
+settings/global.rs: match "wayland": a config key
+settings/global.rs: match "art.fetch": a config key
+settings/global.rs: match "retroarch.quit_with_game": a config key
+settings/global.rs: match "desktop": a config key
+settings/global.rs: match "view.coverflow_fullscreen": a config key
+settings/global.rs: match "input": a config key
+settings/global.rs: match "defaults.games_root": a config key
+settings/global.rs: match "gog.language": a config key
+settings/global.rs: match "steam.auto_import": a config key
+settings/global.rs: match "defaults.runner": a config key
+settings/global.rs: match "defaults.arch": a config key
+settings/global.rs: match "defaults.prefix_root": a config key
+settings/global.rs: match "defaults.runner_root": a config key
+settings/global.rs: match "defaults.dxvk_root": a config key
+settings/global.rs: match "defaults.vkd3d_root": a config key
+settings/global.rs: match "external_runners": a config key
+settings/global.rs: match "stop_timeout": a config key
+settings/global.rs: match "log_limit_mb": a config key
+words.rs: match "installed": core's Steam install state value
+words.rs: match "updating": core's Steam install state value
+words.rs: match "not_installed": core's Steam install state value
+words.rs: match "installing": core's Steam install state value
+words.rs: match "install_queued": core's Steam install state value
+words.rs: match "uninstalling": core's Steam install state value
+words.rs: match "unavailable": core's Steam install state value
+words.rs: match "unknown": core's Steam install state value

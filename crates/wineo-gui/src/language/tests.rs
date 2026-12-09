@@ -24,6 +24,14 @@ fn no_code_branches_on_display_text() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Tooltips, placeholders, and pick lists go through `ui`'s wrappers, which
+/// note their text for the pseudo sweep, since no layout reaches it.
+#[test]
+fn every_view_builds_its_unlaid_text_through_the_noting_wrappers() {
+    let problems = check::direct_widgets(&[source()], "ui.rs");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 /// Call sites name the app's wrapper as `tr!`, so the usage check reads them
 /// as it reads the library's.
 #[test]
