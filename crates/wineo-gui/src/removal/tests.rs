@@ -948,3 +948,29 @@ fn each_change_says_why_others_wait_in_a_whole_sentence() {
         assert!(pirate.starts_with("Busy: "), "{pirate}");
     }
 }
+
+#[test]
+fn the_remove_dialog_reads_in_pirate_english() {
+    let (_root, mut app) = fixture(true);
+    let _ = app.update(Message::Remove("game".into()));
+    let shown = wineo_l10n::with_language("en-x-pirate", || {
+        crate::layout_probe::texts(app.remove_view(), iced::Size::new(600.0, 600.0))
+    });
+    for expected in [
+        "Make game walk the plank?",
+        "Its config, art, an' playtime go to the trash.\nYe can bring 'em back from Trash.",
+        "Toss the prefix an' snapshots in the trash too",
+        "Belay that",
+        "Walk the plank",
+    ] {
+        assert!(
+            shown.iter().any(|text| text == expected),
+            "{expected}: {shown:?}"
+        );
+    }
+    let english = crate::layout_probe::texts(app.remove_view(), iced::Size::new(600.0, 600.0));
+    assert!(
+        english.iter().any(|text| text == "Remove game?"),
+        "{english:?}"
+    );
+}

@@ -22,6 +22,7 @@ use wineo_core::steam_install::{self, Action};
 use wineo_core::winetricks::WinetricksEvent;
 
 use crate::Message;
+use crate::language::tr;
 use crate::panel::{PanelError, event_status};
 use crate::task;
 
@@ -151,8 +152,10 @@ pub(crate) fn start(
 /// What the panel says about a launch event that doesn't stop the launch.
 fn launch_note(event: &launch::LaunchEvent) -> Option<String> {
     match event {
-        launch::LaunchEvent::NoWaylandSession => Some("No Wayland session is available".to_owned()),
-        launch::LaunchEvent::Warning(warning) => Some(format!("Warning: {warning}")),
+        launch::LaunchEvent::NoWaylandSession => Some(tr!("panel-no-wayland")),
+        launch::LaunchEvent::Warning(warning) => {
+            Some(tr!("toast-warning", warning = warning.as_str()))
+        }
         launch::LaunchEvent::Notice(notice) => Some(notice.clone()),
         _ => None,
     }
@@ -199,8 +202,8 @@ pub(crate) fn steam_request_now(
     let global = GlobalConfig::load(paths)?;
     let outcome = steam_install::request(paths, &global, name, action)?;
     Ok(outcome.note().unwrap_or_else(|| match action {
-        Action::Install => format!("Asked Steam to install {name}."),
-        Action::Uninstall => format!("Asked Steam to uninstall {name}."),
+        Action::Install => tr!("panel-asked-steam-install", name = name),
+        Action::Uninstall => tr!("panel-asked-steam-uninstall", name = name),
     }))
 }
 

@@ -762,22 +762,20 @@ impl App {
         let dialog = self.removal.as_ref().unwrap();
         let palette = self.palette;
         let mut content = column![
-            text(format!("Remove {}?", dialog.name)).size(22),
-            text(
-                "Its config, art, and playtime go to the trash.\nYou can restore them from Trash."
-            )
+            text(tr!("remove-title", name = dialog.name.as_str())).size(22),
+            text(tr!("remove-explain"))
         ]
         .spacing(16);
         if let Some(prefix) = &dialog.prefix {
             let size = match &dialog.size {
-                None => "measuring...".into(),
+                None => tr!("remove-measuring"),
                 Some(Ok(bytes)) => crate::size::format_bytes(*bytes),
-                Some(Err(error)) => format!("Size unavailable: {error}"),
+                Some(Err(error)) => tr!("remove-size-unavailable", error = error.as_str()),
             };
             content = content
                 .push(focus_button::control(
                     checkbox(dialog.include_prefix)
-                        .label("Also trash the prefix and snapshots")
+                        .label(tr!("remove-include-prefix"))
                         .on_toggle_maybe(self.change.is_none().then_some(Message::RemovePrefix))
                         .into(),
                     self.change.is_none(),
@@ -812,12 +810,12 @@ impl App {
                         Some(Change::Remove {
                             phase: Some(RemoveEvent::Moving),
                             ..
-                        }) => "Moving to the trash...",
+                        }) => tr!("remove-moving"),
                         Some(Change::Remove {
                             phase: Some(RemoveEvent::Waiting),
                             ..
-                        }) => "Waiting for wine to exit",
-                        _ => "Removing...",
+                        }) => tr!("remove-waiting-for-wine"),
+                        _ => tr!("remove-removing"),
                     })
                 ]
                 .spacing(8)
@@ -831,7 +829,7 @@ impl App {
         let mut controls = row![
             Space::new().width(Fill),
             focus_button::control(
-                secondary_button("Cancel", palette)
+                secondary_button(tr!("flows-cancel"), palette)
                     .on_press_maybe((!moving).then_some(Message::CancelRemove))
                     .into(),
                 !moving,
@@ -842,7 +840,7 @@ impl App {
         .spacing(12);
         if !running {
             controls = controls.push(focus_button::control(
-                accent_base("Remove", palette.danger)
+                accent_base(tr!("remove-confirm"), palette.danger)
                     .on_press_maybe(reason.is_none().then_some(Message::ConfirmRemove))
                     .into(),
                 reason.is_none(),
