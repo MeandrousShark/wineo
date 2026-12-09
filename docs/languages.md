@@ -77,10 +77,11 @@ points at a control uses that label.
 
 Catalogs ship inside wineo; there's no folder to drop one into.
 
-1. Add the tag and its name to the table in
-   `crates/wineo-l10n/src/languages.rs`. A real language uses its plain
-   tag (`de`, `pt-BR`); a made-up one uses a private-use tag (`en-x-...`),
-   which only ever matches exactly.
+1. Add a row to the table in `crates/wineo-l10n/src/languages.rs`: its
+   tag, its name in itself, whether the Language list shows it, and the
+   base language whose plural rules it follows. A real language uses its
+   plain tag (`de`, `pt-BR`) as both; a made-up one uses a private-use tag
+   (`en-x-...`), which only ever matches exactly, and borrows a real base.
 2. Copy each `locales/en-US/` folder to `locales/<tag>/` and translate the
    messages: the shared words (sizes, times, yes and no) in
    `crates/wineo-l10n/locales/`, and the desktop app's catalogs in
