@@ -1,9 +1,10 @@
 # Pirate messages that may read exactly like en-US: the glossary's bare
 # names (pages, tabs, sections, features, field and column labels, group-by
-# and progress values, state words, and store, tool, and product names) and
-# messages made only of arguments. Everything else must be flavored in its
-# wording. A trailing ", arr", "matey", or "!" alone still counts as the same,
-# so a string nobody translated stands out.
+# and progress values, state words, and store, tool, and product names).
+# Messages made only of placeables and punctuation have nothing to translate
+# and aren't listed. Everything else must be flavored in its wording. A
+# trailing ", arr", "matey", or "!" alone still counts as the same, so a
+# string nobody translated stands out.
 
 # frame.ftl
 sidebar-library
@@ -81,8 +82,6 @@ list-playtime
 list-source
 list-tags
 banner-open-checkup
-failed-titles-two
-failed-titles-three
 
 # words.ftl
 state-running
@@ -107,21 +106,15 @@ platform-emulated
 
 # pages.ftl
 pages-open-checkup
-pages-id-error
 trash-removed-environments
 trash-interrupted
-trash-name-id
 trash-unreadable
-pages-separator
 downloads-runners
 downloads-dxvk
 downloads-vkd3d
 downloads-provider
 downloads-release
-downloads-offer-name
 downloads-skipped-runner
-downloads-skipped-external
-downloads-skipped-component
 snapshots-environment
 snapshots-saved
 snapshots-label
@@ -157,7 +150,6 @@ art-nsfw
 art-humor
 
 # settings.ftl
-appearance-language-matched
 settings-switch-gamemode
 settings-switch-mangohud
 settings-switch-wayland
@@ -198,7 +190,6 @@ settings-game-id
 settings-store
 settings-heroic-id
 settings-env-name-placeholder
-settings-target-header
 settings-tab-general
 settings-tab-appearance
 settings-tab-controller

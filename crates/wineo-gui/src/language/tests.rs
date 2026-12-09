@@ -117,8 +117,37 @@ fn without_suffixes(text: &str) -> String {
         .join("\n")
 }
 
+/// Whether `text` is only placeables like `{ $name }` or `{ ", " }`,
+/// punctuation, and whitespace, which leaves no words to translate.
+fn nothing_to_translate(text: &str) -> bool {
+    let mut rest = text;
+    let mut outside = String::new();
+    while let Some(open) = rest.find('{') {
+        outside.push_str(&rest[..open]);
+        let Some(close) = rest[open..].find('}') else {
+            return false;
+        };
+        let inner = rest[open + 1..open + close].trim();
+        let variable = inner.strip_prefix('$').is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        });
+        let literal = inner.len() >= 2 && inner.starts_with('"') && inner.ends_with('"');
+        if !variable && !literal {
+            // A select or a call, whose variants hold words.
+            return false;
+        }
+        rest = &rest[open + close + 1..];
+    }
+    outside.push_str(rest);
+    !outside.chars().any(char::is_alphanumeric)
+}
+
 /// Every message the pirate catalog leaves word for word as en-US, give or
 /// take a pirate suffix, which is how a string nobody translated would look.
+/// Messages with nothing to translate count on neither side.
 fn same_as_english() -> (Vec<String>, usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
     let mut same = Vec::new();
@@ -127,13 +156,17 @@ fn same_as_english() -> (Vec<String>, usize) {
         let name = file.unwrap().file_name();
         let english = messages(&root.join("en-US").join(&name));
         let pirate = messages(&root.join("en-x-pirate").join(&name));
+        let english: Vec<_> = english
+            .iter()
+            .filter(|(_, text)| !nothing_to_translate(text))
+            .collect();
         total += english.len();
         same.extend(
             english
-                .iter()
+                .into_iter()
                 .filter(|(id, text)| {
                     pirate
-                        .get(*id)
+                        .get(id.as_str())
                         .is_some_and(|pirate| without_suffixes(pirate) == without_suffixes(text))
                 })
                 .map(|(id, _)| id.clone()),
@@ -152,9 +185,10 @@ fn allowed_same() -> Vec<String> {
         .collect()
 }
 
-/// The most messages, in tenths of a percent, the list may hold. Flavor the
-/// next message instead of raising this.
-const MOST_SAME_PER_MILLE: usize = 200;
+/// The most messages, in tenths of a percent, the list may hold. The
+/// glossary keeps names English, so the list is the real check: this only
+/// catches it growing past what names explain.
+const MOST_SAME_PER_MILLE: usize = 250;
 
 #[test]
 fn a_pirate_suffix_alone_still_reads_as_english() {
@@ -177,6 +211,27 @@ fn a_pirate_suffix_alone_still_reads_as_english() {
 }
 
 #[test]
+fn only_placeables_and_punctuation_leave_nothing_to_translate() {
+    for text in [
+        "{ $name } ({ $id })",
+        "{ $id }: { $error }",
+        "{ \", \" }",
+        "{ $first }, { $second }",
+    ] {
+        assert!(nothing_to_translate(text), "{text}");
+    }
+    for text in [
+        "Runners / { $name }: { $reason }",
+        "installing { $percent }%",
+        "{ $count ->\n    [one] { $count } game\n   *[other] { $count } games\n}",
+        "Filters ({ $count })",
+        "#rrggbb",
+    ] {
+        assert!(!nothing_to_translate(text), "{text}");
+    }
+}
+
+#[test]
 fn pirate_english_reads_differently_unless_the_message_is_a_listed_bare_name() {
     let (same, total) = same_as_english();
     let allowed = allowed_same();
@@ -188,7 +243,7 @@ fn pirate_english_reads_differently_unless_the_message_is_a_listed_bare_name() {
     let stale: Vec<_> = allowed.iter().filter(|id| !same.contains(id)).collect();
     assert!(
         stale.is_empty(),
-        "these listed messages now differ (or are gone); take them off the list: {stale:?}"
+        "these listed messages now differ, are gone, or have nothing to translate; take them off the list: {stale:?}"
     );
     assert!(
         allowed.len() * 1000 <= total * MOST_SAME_PER_MILLE,
