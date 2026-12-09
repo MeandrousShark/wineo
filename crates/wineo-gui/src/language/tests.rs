@@ -140,7 +140,11 @@ fn nothing_to_translate(text: &str) -> bool {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         });
-        let literal = inner.len() >= 2 && inner.starts_with('"') && inner.ends_with('"');
+        // A quoted literal holds words of its own unless it's punctuation.
+        let literal = inner.len() >= 2
+            && inner.starts_with('"')
+            && inner.ends_with('"')
+            && !inner[1..inner.len() - 1].chars().any(char::is_alphanumeric);
         if !variable && !literal {
             // A select or a call, whose variants hold words.
             return false;
@@ -232,6 +236,8 @@ fn only_placeables_and_punctuation_leave_nothing_to_translate() {
         "{ $count ->\n    [one] { $count } game\n   *[other] { $count } games\n}",
         "Filters ({ $count })",
         "#rrggbb",
+        "{ \"Saved\" }",
+        "{ $name }{ \" (copy)\" }",
     ] {
         assert!(!nothing_to_translate(text), "{text}");
     }
