@@ -11,6 +11,7 @@ use iced::{Center, Color, ContentFit, Element, Fill, Font, Task, border, mouse};
 use super::frame::{PAGE_MAX_WIDTH, PAGE_PADDING, SCROLL_GUTTER};
 use super::posters;
 use crate::ends::{MIN_LEFT, ends};
+use crate::language::tr;
 use crate::progress::Delayed;
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, accent_base, secondary_button};
@@ -214,8 +215,10 @@ impl<Message: Send + 'static> ImportGrid<Message> {
         Message: Clone + 'a,
     {
         let mut others = row![
-            secondary_button("Select all", palette).on_press_maybe(select_all),
-            secondary_button("Select none", palette).on_press_maybe(select_none),
+            secondary_button(tr!("flow-import-grid-select-all"), palette)
+                .on_press_maybe(select_all),
+            secondary_button(tr!("flow-import-grid-select-none"), palette)
+                .on_press_maybe(select_none),
         ]
         .spacing(12)
         .align_y(Center)
@@ -390,11 +393,7 @@ fn move_focus(focus: Option<usize>, key: Named, columns: usize, count: usize) ->
 }
 
 pub(super) fn import_label(count: usize) -> String {
-    if count == 1 {
-        "Import 1 game".to_owned()
-    } else {
-        format!("Import {count} games")
-    }
+    tr!("flow-import-grid-import", count = count)
 }
 
 pub(super) struct Tile<'a> {

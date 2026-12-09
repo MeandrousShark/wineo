@@ -12,6 +12,7 @@ use wineo_core::runners::Runners;
 
 use super::frame;
 use crate::chips::input_style;
+use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
@@ -140,7 +141,7 @@ impl Page {
                 self.generation = self.generation.wrapping_add(1);
                 let generation = self.generation;
                 Task::perform(
-                    crate::picker::pick("Choose a prefix destination".to_owned(), true),
+                    crate::picker::pick(tr!("flow-clone-picker-title"), true),
                     move |result| Event::DestinationPicked(generation, result),
                 )
             }
@@ -252,9 +253,9 @@ impl Page {
                 text(self.status.as_str()).color(palette.muted),
                 self.token.as_ref().map(|token| {
                     let (label, event) = if token.is_canceled() {
-                        ("Force stop", Event::ForceStop)
+                        (tr!("flow-clone-force-stop"), Event::ForceStop)
                     } else {
-                        ("Cancel", Event::Cancel)
+                        (tr!("flow-clone-cancel"), Event::Cancel)
                     };
                     secondary_button(label, palette).on_press(event)
                 }),
@@ -262,14 +263,22 @@ impl Page {
             .spacing(14)
             .into(),
             Step::Finished => column![
-                text(format!("Cloned {} as {}.", self.source, self.name)).color(palette.success),
-                secondary_button("Back to library", palette).on_press(Event::Library),
+                text(tr!(
+                    "flow-clone-cloned",
+                    source = self.source.as_str(),
+                    name = self.name.as_str()
+                ))
+                .color(palette.success),
+                secondary_button(tr!("flow-clone-back-to-library"), palette)
+                    .on_press(Event::Library),
             ]
             .spacing(12)
             .into(),
         };
         let mut content = column![
-            text("Clone environment").size(22).color(palette.foreground),
+            text(tr!("flow-clone-title"))
+                .size(22)
+                .color(palette.foreground),
             body
         ]
         .spacing(18);
@@ -283,12 +292,12 @@ impl Page {
         // still being prepared.
         let footer: Option<Element<'_, Event>> = match self.step {
             Step::Details => Some(
-                accent_base("Review", palette.primary)
+                accent_base(tr!("flow-clone-review"), palette.primary)
                     .on_press(Event::Review)
                     .into(),
             ),
             Step::Review if self.review.is_some() => Some(
-                accent_base("Clone", palette.primary)
+                accent_base(tr!("flow-clone-clone"), palette.primary)
                     .on_press(Event::Clone)
                     .into(),
             ),
@@ -300,7 +309,7 @@ impl Page {
             .height(Fill);
         if footer.is_some() {
             page = page.push(row![
-                secondary_button("Back", palette).on_press(Event::Back)
+                secondary_button(tr!("flow-clone-back"), palette).on_press(Event::Back)
             ]);
         }
         page = page.push(frame::scroll_body(content, None, palette));
@@ -323,10 +332,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = "Force stopping...".to_owned();
+                self.status = tr!("flow-clone-force-stopping");
             } else {
                 token.cancel();
-                self.status = "Canceling...".to_owned();
+                self.status = tr!("flow-clone-canceling");
             }
         }
     }
@@ -389,9 +398,9 @@ impl Page {
     fn details(&self, palette: Palette) -> Element<'_, Event> {
         let native = self.native.unwrap_or(false);
         let mut fields = column![
-            text(format!("Source: {}", self.source)).color(palette.muted),
-            text("New environment name").color(palette.foreground),
-            text_input("Name", &self.name)
+            text(tr!("flow-clone-source", source = self.source.as_str())).color(palette.muted),
+            text(tr!("flow-clone-name-label")).color(palette.foreground),
+            text_input(&tr!("flow-clone-name-placeholder"), &self.name)
                 .on_input(Event::Name)
                 .padding(8)
                 .style(move |_, status| input_style(palette, status)),
@@ -399,15 +408,19 @@ impl Page {
         .spacing(8);
         if !native {
             fields = fields
-                .push(text("Optional prefix destination").color(palette.foreground))
+                .push(text(tr!("flow-clone-destination-label")).color(palette.foreground))
                 .push(
                     row![
-                        text_input("Default: configured prefix root/name", &self.destination)
-                            .on_input(Event::Destination)
-                            .width(Fill)
-                            .padding(8)
-                            .style(move |_, status| input_style(palette, status)),
-                        secondary_button("Browse...", palette).on_press(Event::PickDestination),
+                        text_input(
+                            &tr!("flow-clone-destination-placeholder"),
+                            &self.destination
+                        )
+                        .on_input(Event::Destination)
+                        .width(Fill)
+                        .padding(8)
+                        .style(move |_, status| input_style(palette, status)),
+                        secondary_button(tr!("flow-clone-browse"), palette)
+                            .on_press(Event::PickDestination),
                     ]
                     .spacing(8),
                 );
@@ -421,33 +434,44 @@ impl Page {
             Some(Review::Wine(review)) => {
                 content = content
                     .push(
-                        text(format!(
-                            "Clone {} as {}",
-                            review.source_name, review.new_name
+                        text(tr!(
+                            "flow-clone-review-heading",
+                            source = review.source_name.as_str(),
+                            name = review.new_name.as_str()
                         ))
                         .size(18)
                         .color(palette.foreground),
                     )
                     .push(
-                        text(format!("Prefix: {}", review.source_root.display()))
-                            .color(palette.foreground),
-                    )
-                    .push(
-                        text(format!("Copy to: {}", review.destination.display()))
-                            .color(palette.foreground),
-                    )
-                    .push(
-                        text(format!(
-                            "Runner: {} | layout: {:?}",
-                            review.runner, review.layout
+                        text(tr!(
+                            "flow-clone-prefix",
+                            path = review.source_root.display().to_string()
                         ))
                         .color(palette.foreground),
                     )
                     .push(
-                        text(format!("Targets: {}", display_targets(&review.targets)))
-                            .color(palette.foreground),
+                        text(tr!(
+                            "flow-clone-copy-to",
+                            path = review.destination.display().to_string()
+                        ))
+                        .color(palette.foreground),
                     )
-                    .push(text("External game files stay in place. Keep the source and external launchers idle during the copy.").color(palette.warning));
+                    .push(
+                        text(tr!(
+                            "flow-clone-runner",
+                            runner = review.runner.to_string(),
+                            layout = format!("{:?}", review.layout)
+                        ))
+                        .color(palette.foreground),
+                    )
+                    .push(
+                        text(tr!(
+                            "flow-clone-targets",
+                            targets = display_targets(&review.targets)
+                        ))
+                        .color(palette.foreground),
+                    )
+                    .push(text(tr!("flow-clone-external-files")).color(palette.warning));
                 content = review_notes(
                     content,
                     &review.changed_settings,
@@ -465,9 +489,23 @@ impl Page {
             }
             Some(Review::Native(review)) => {
                 content = content
-                    .push(text(format!("Clone {} as {}", review.source_name, review.new_name)).size(18).color(palette.foreground))
-                    .push(text(format!("Targets: {}", display_targets(&review.targets))).color(palette.foreground))
-                    .push(text("Native clones copy the registration and art, and share the same game files.").color(palette.warning));
+                    .push(
+                        text(tr!(
+                            "flow-clone-review-heading",
+                            source = review.source_name.as_str(),
+                            name = review.new_name.as_str()
+                        ))
+                        .size(18)
+                        .color(palette.foreground),
+                    )
+                    .push(
+                        text(tr!(
+                            "flow-clone-targets",
+                            targets = display_targets(&review.targets)
+                        ))
+                        .color(palette.foreground),
+                    )
+                    .push(text(tr!("flow-clone-native-files")).color(palette.warning));
                 content = review_notes(
                     content,
                     &review.changed_settings,
@@ -477,7 +515,7 @@ impl Page {
                     palette,
                 );
             }
-            None => return text("Preparing review...").into(),
+            None => return text(tr!("flow-clone-preparing")).into(),
         }
         content.into()
     }
@@ -487,12 +525,12 @@ impl Page {
             return Task::none();
         }
         if self.name.trim().is_empty() {
-            self.error = Some("Choose a name for the clone.".to_owned());
+            self.error = Some(tr!("flow-clone-name-needed"));
             return Task::none();
         }
         self.generation = self.generation.wrapping_add(1);
         self.step = Step::Working;
-        self.status = "Waiting for the source to become idle...".to_owned();
+        self.status = tr!("flow-clone-waiting");
         self.error = None;
         let generation = self.generation;
         let token = Token::new();
@@ -527,7 +565,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = "Cloning environment...".to_owned();
+        self.status = tr!("flow-clone-cloning");
         self.error = None;
         self.warning = None;
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
@@ -557,7 +595,7 @@ impl Page {
                                             if copied.is_multiple_of(250) {
                                                 let _ = sender.unbounded_send(Event::Progress(
                                                     progress_generation,
-                                                    format!("Copied {copied} files..."),
+                                                    tr!("flow-clone-copied", count = copied),
                                                 ));
                                             }
                                         }
@@ -635,7 +673,7 @@ fn inspect_clone_with_wait(
     let prefix = environment.prefix(paths)?;
     wait(&runner, &prefix, token)?;
     if token.is_canceled() {
-        anyhow::bail!("clone canceled while waiting for the source to become idle");
+        anyhow::bail!(tr!("flow-clone-canceled-waiting"));
     }
     let destination = if destination.trim().is_empty() {
         None
@@ -648,7 +686,7 @@ fn inspect_clone_with_wait(
 
 fn display_targets(targets: &[String]) -> String {
     if targets.is_empty() {
-        "(none)".to_owned()
+        tr!("flow-clone-no-targets")
     } else {
         targets.join(", ")
     }
@@ -663,25 +701,32 @@ fn review_notes<'a>(
     palette: Palette,
 ) -> iced::widget::Column<'a, Event> {
     content = content
-        .push(text(if art { "Artwork will be copied." } else { "No artwork is registered." }).color(palette.muted))
-        .push(text("Playtime starts at zero. Desktop entries are disabled and the Heroic id is cleared.").color(palette.warning));
+        .push(
+            text(if art {
+                tr!("flow-clone-art-copied")
+            } else {
+                tr!("flow-clone-art-none")
+            })
+            .color(palette.muted),
+        )
+        .push(text(tr!("flow-clone-resets")).color(palette.warning));
     for change in changes {
         content = content.push(
-            text(format!("Changed: {change}"))
+            text(tr!("flow-clone-changed", change = change.as_str()))
                 .size(13)
                 .color(palette.muted),
         );
     }
     for target in external_targets {
         content = content.push(
-            text(format!("External target stays in place: {target}"))
+            text(tr!("flow-clone-external-target", target = target.as_str()))
                 .size(13)
                 .color(palette.warning),
         );
     }
     for path in literal_paths {
         content = content.push(
-            text(format!("Literal source path needs review: {path}"))
+            text(tr!("flow-clone-literal-path", path = path.as_str()))
                 .size(13)
                 .color(palette.warning),
         );
@@ -701,9 +746,9 @@ fn dependencies<'a>(
     content = content.push(
         secondary_button(
             if show {
-                format!("Hide {} external dependencies", dependencies.len())
+                tr!("flow-clone-hide-dependencies", count = dependencies.len())
             } else {
-                format!("Show all {} external dependencies", dependencies.len())
+                tr!("flow-clone-show-dependencies", count = dependencies.len())
             },
             palette,
         )
@@ -728,13 +773,14 @@ fn dependencies<'a>(
 fn discard_prompt(palette: Palette) -> Element<'static, Event> {
     container(
         column![
-            text("Discard this clone?")
+            text(tr!("flow-clone-discard-title"))
                 .size(18)
                 .color(palette.foreground),
-            text("Your clone name and destination will be lost.").color(palette.muted),
+            text(tr!("flow-clone-discard-note")).color(palette.muted),
             row![
-                secondary_button("Keep editing", palette).on_press(Event::KeepEditing),
-                secondary_button("Discard", palette).on_press(Event::Discard)
+                secondary_button(tr!("flow-clone-keep-editing"), palette)
+                    .on_press(Event::KeepEditing),
+                secondary_button(tr!("flow-clone-discard"), palette).on_press(Event::Discard)
             ]
             .spacing(8),
         ]
