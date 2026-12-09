@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use iced::widget::{button, container, text};
 use iced::{Element, border};
 
+use crate::language::tr;
 use crate::library::Card;
 use crate::ui::secondary_style;
 use crate::{App, Message, focus_button, sidebar};
@@ -60,12 +61,12 @@ impl ImportToast {
         self.shown = match found.as_slice() {
             [] => return,
             [(name, title)] => Some(Shown {
-                text: format!("Imported {title}"),
+                text: tr!("toast-imported", title = *title),
                 target: Some((*name).to_owned()),
                 until: None,
             }),
             many => Some(Shown {
-                text: format!("Imported {} Steam games", many.len()),
+                text: tr!("toast-imported-steam", count = many.len()),
                 target: None,
                 until: None,
             }),

@@ -17,6 +17,7 @@ use wineo_core::winetricks::WinetricksEvent;
 
 use crate::artwork;
 use crate::focus_button;
+use crate::language::tr;
 use crate::library::Card;
 use crate::logview::{self, LogView};
 use crate::prefix_facts::{Facts, Live};
@@ -186,31 +187,34 @@ impl LogBuffer {
     }
 }
 
-pub(crate) fn status(event: &LaunchEvent) -> Option<&'static str> {
+/// The panel's status line for a launch's progress. Made on the launch's
+/// own thread, in the language showing then.
+pub(crate) fn event_status(event: &LaunchEvent) -> Option<String> {
     match event {
-        LaunchEvent::BuildingPrefix { .. } => Some("Building prefix..."),
-        LaunchEvent::AskingEpic => Some("Asking Epic..."),
-        LaunchEvent::Winetricks(WinetricksEvent::Installing(_)) => Some("Installing..."),
-        LaunchEvent::Starting | LaunchEvent::Started => Some("Starting..."),
-        LaunchEvent::AfterHook(_) => Some("Running its after hook"),
+        LaunchEvent::Winetricks(event) => winetricks_status(event),
+        LaunchEvent::BuildingPrefix { .. } => Some(tr!("status-building-prefix")),
+        LaunchEvent::AskingEpic => Some(tr!("status-asking-epic")),
+        LaunchEvent::Starting | LaunchEvent::Started => Some(tr!("status-starting")),
+        LaunchEvent::AfterHook(_) => Some(tr!("status-after-hook")),
         _ => None,
     }
 }
 
-pub(crate) fn event_status(event: &LaunchEvent) -> Option<String> {
-    match event {
-        LaunchEvent::Winetricks(event) => winetricks_status(event),
-        _ => status(event).map(str::to_owned),
-    }
-}
-
+/// `verb` is winetricks' own name for what it installs, never translated.
 pub(crate) fn winetricks_status(event: &WinetricksEvent) -> Option<String> {
     match event {
         WinetricksEvent::Progress(step) => Some(match step.total {
-            1 => format!("Installing {}...", step.verb),
-            total => format!("Installing {} ({} of {total})...", step.verb, step.position),
+            1 => tr!("status-installing-verb", verb = step.verb.as_str()),
+            total => tr!(
+                "status-installing-step",
+                verb = step.verb.as_str(),
+                position = step.position,
+                total = total
+            ),
         }),
-        WinetricksEvent::Installing(verbs) => Some(format!("Installing {}...", verbs.join(", "))),
+        WinetricksEvent::Installing(verbs) => {
+            Some(tr!("status-installing-verb", verb = verbs.join(", ")))
+        }
         _ => None,
     }
 }
@@ -369,11 +373,11 @@ impl App {
             .iter()
             .any(|card| card.name == name && card.hidden)
         {
-            return self.tray_blocked(name, crate::tray::PLAY_BLOCKED);
+            return self.tray_blocked(name, crate::tray::play_blocked());
         }
         match self.startable(&name) {
             Some(target) => self.begin_start(name, target),
-            None => self.tray_blocked(name, crate::tray::PLAY_BLOCKED),
+            None => self.tray_blocked(name, crate::tray::play_blocked()),
         }
     }
     /// The target a start of `name` would use, when Play would start it
@@ -404,7 +408,7 @@ impl App {
             kind: OperationKind::Start,
             token: Some(token.clone()),
             cancelled: false,
-            status: "Starting...".to_owned(),
+            status: tr!("status-starting"),
             install_done: Some(install_done.clone()),
             installing: false,
             after_hook: false,
@@ -522,7 +526,7 @@ impl App {
             let name = card.name.clone();
             if let Some(operation) = &mut self.operation {
                 operation.cancelled = true;
-                operation.status = "Force stopping...".to_owned();
+                operation.status = tr!("status-force-stopping");
             }
             self.force_stop_at = None;
             return worker::stop(self.paths.clone(), name, true);
@@ -583,7 +587,7 @@ impl App {
                     && !self.tool_prefix_busy(&card.name)
             });
         if !plain {
-            return self.tray_blocked(name, crate::tray::STOP_BLOCKED);
+            return self.tray_blocked(name, crate::tray::stop_blocked());
         }
         self.tray.stopping = Some(name.clone());
         self.begin_stop(name)
@@ -594,7 +598,7 @@ impl App {
             kind: OperationKind::Stop,
             token: None,
             cancelled: false,
-            status: "Stopping...".to_owned(),
+            status: tr!("status-stopping"),
             install_done: None,
             installing: false,
             after_hook: false,
@@ -651,7 +655,7 @@ impl App {
                 kind: OperationKind::Stop,
                 token: None,
                 cancelled: false,
-                status: "Stopping...".to_owned(),
+                status: tr!("status-stopping"),
                 install_done: None,
                 installing: false,
                 after_hook: false,
@@ -1038,7 +1042,11 @@ impl App {
                     ));
                 }
                 if card.state == State::Starting {
-                    inner = inner.push(text("Waiting for Steam...").size(14).color(palette.muted));
+                    inner = inner.push(
+                        text(tr!("status-waiting-steam"))
+                            .size(14)
+                            .color(palette.muted),
+                    );
                 }
                 if let Some(warning) = card.install_warning() {
                     inner = inner.push(text(warning).size(14).color(palette.warning));
@@ -1103,9 +1111,13 @@ impl App {
                     inner = inner.push(text(note).size(13).color(palette.muted));
                 }
             }
-            inner = inner.push(detail_row("Playtime", &card.playtime, palette));
-            inner = inner.push(detail_row("Sessions", &card.sessions, palette));
-            inner = inner.push(detail_row("Last played", &card.last_played, palette));
+            inner = inner.push(detail_row("Playtime", &card.playtime(), palette));
+            inner = inner.push(detail_row("Sessions", &card.sessions_label(), palette));
+            inner = inner.push(detail_row(
+                "Last played",
+                &card.last_played_label(),
+                palette,
+            ));
             if self.progress_row_drawn(card) {
                 inner = inner.push(self.progress_row(card));
             }
@@ -1192,7 +1204,9 @@ impl App {
             inner = inner.push(
                 row![
                     crate::spinner::spinner(palette, 16.0),
-                    text("Asking Steam...").size(14).color(palette.muted)
+                    text(tr!("status-asking-steam"))
+                        .size(14)
+                        .color(palette.muted)
                 ]
                 .spacing(8)
                 .align_y(Center),
@@ -1313,12 +1327,9 @@ fn panel_log_button(
     id: &'static str,
     message: Message,
 ) -> Element<'static, Message> {
+    // As wide as the actions above it, or wider when the word needs it.
     let content = ui::secondary_button(label, palette)
-        .width(if label == "Log" {
-            iced::Length::Fixed(PANEL_ACTION_WIDTH)
-        } else {
-            iced::Length::Shrink
-        })
+        .width(panel_action_width(label))
         .on_press(message.clone())
         .into();
     focus_button::control(content, true, id, message)
@@ -1424,12 +1435,12 @@ mod tests {
             busy_holder: None,
             unresolved: false,
             error: None,
-            playtime: "never played".into(),
-            sessions: "0".to_owned(),
-            last_played: "never".into(),
             seconds: 0,
             playtime_unknown: false,
             last_played_at: None,
+            sessions: Some(0),
+            last_played_unknown: false,
+            playtime_text: None,
             added: None,
             favorite: false,
             hidden: false,

@@ -229,8 +229,9 @@ pub(crate) fn columns(width: f32, widths: &Widths) -> &'static [Column] {
 
 /// The store, or failing that what it runs on, as core words it for the
 /// Source sort too.
-pub(crate) fn source_label(card: &Card) -> &'static str {
-    card.source.label().unwrap_or("-")
+pub(crate) fn source_label(card: &Card) -> String {
+    crate::slot::SourceKey::of(&card.source)
+        .map_or_else(|| "-".to_owned(), crate::slot::SourceKey::name)
 }
 
 /// The poster star's three looks, which a row shows the same way.
@@ -250,9 +251,9 @@ pub(crate) struct RowFacts<'a> {
     pub(crate) identifier: Option<&'a str>,
     pub(crate) state: &'static str,
     pub(crate) dot: Color,
-    pub(crate) playtime: &'a str,
-    pub(crate) last_played: &'a str,
-    pub(crate) source: &'static str,
+    pub(crate) playtime: String,
+    pub(crate) last_played: String,
+    pub(crate) source: String,
     /// Joined only when the Tags column shows.
     pub(crate) tags: &'a [String],
     pub(crate) star: Star,
@@ -324,7 +325,7 @@ impl App {
             state: card.state_word(),
             dot: card.dot(palette),
             playtime: card.playtime(),
-            last_played: &card.last_played,
+            last_played: card.last_played_label(),
             source: source_label(card),
             tags: &card.tags,
             star: if card.favorite {
@@ -728,9 +729,9 @@ pub(crate) fn row_text(
             .iter()
             .map(|column| {
                 let value = match column {
-                    Column::Playtime => Cow::Borrowed(facts.playtime),
-                    Column::LastPlayed => Cow::Borrowed(facts.last_played),
-                    Column::Source => Cow::Borrowed(facts.source),
+                    Column::Playtime => Cow::Borrowed(facts.playtime.as_str()),
+                    Column::LastPlayed => Cow::Borrowed(facts.last_played.as_str()),
+                    Column::Source => Cow::Borrowed(facts.source.as_str()),
                     Column::Tags => match facts.tags {
                         [tag] => Cow::Borrowed(tag.as_str()),
                         tags => Cow::Owned(tags.join(", ")),

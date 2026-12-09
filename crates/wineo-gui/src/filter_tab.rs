@@ -103,28 +103,15 @@ impl Chip {
 
     fn id(&self) -> String {
         match self {
-            Self::Store(_) => format!("library-filter-tab-store-{}", self.label().to_lowercase()),
-            Self::Platform(_) => {
-                format!(
-                    "library-filter-tab-platform-{}",
-                    self.label().to_lowercase()
-                )
-            }
+            Self::Store(store) => format!("library-filter-tab-store-{}", store.id()),
+            Self::Platform(platform) => format!("library-filter-tab-platform-{}", platform.id()),
             Self::Progress(progress) => {
                 format!("library-filter-tab-progress-{}", progress_key(*progress))
             }
             Self::Tag(tag) => format!("library-filter-tab-tag-{tag}"),
-            Self::NotStore(_) => {
-                format!(
-                    "library-filter-tab-not-store-{}",
-                    self.label().to_lowercase()
-                )
-            }
-            Self::NotPlatform(_) => {
-                format!(
-                    "library-filter-tab-not-platform-{}",
-                    self.label().to_lowercase()
-                )
+            Self::NotStore(store) => format!("library-filter-tab-not-store-{}", store.id()),
+            Self::NotPlatform(platform) => {
+                format!("library-filter-tab-not-platform-{}", platform.id())
             }
             Self::NotProgress(progress) => {
                 format!(

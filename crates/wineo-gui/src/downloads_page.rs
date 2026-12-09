@@ -244,13 +244,14 @@ pub(crate) enum Change {
 }
 
 impl Change {
-    pub(crate) fn reason(&self) -> String {
+    /// What it's doing, for `removal::Change::work`.
+    pub(crate) fn work(&self) -> String {
         match self {
-            Self::Delete(build) => format!("Busy: deleting {}", build.name),
+            Self::Delete(build) => format!("deleting {}", build.name),
             Self::Download { name, .. } | Self::Update { name, .. } => {
-                format!("Busy: downloading {name}")
+                format!("downloading {name}")
             }
-            Self::Check(_) => "Busy: checking for newer builds".into(),
+            Self::Check(_) => "checking for newer builds".into(),
         }
     }
 

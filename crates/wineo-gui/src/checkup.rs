@@ -946,11 +946,12 @@ impl App {
                             let allowed = !running
                                 && !self.management_busy()
                                 && !self.tool_prefix_busy_with(&self.facts, environment);
-                            issue_rows = issue_rows.push(control(
+                            issue_rows = issue_rows.push(toned_control(
                                 "Roll back restore".into(),
                                 scope.id(&format!("fix-{index}")),
                                 allowed,
                                 Event::ReviewRecovery(scope.clone(), fix.clone()),
+                                Some(Tone::Warning),
                                 palette,
                             ));
                             if let Some(reason) = self.tool_reason_with(&self.facts, environment) {
@@ -960,11 +961,12 @@ impl App {
                             continue;
                         }
                         if let Fix::DeleteTrashEntry { .. } = fix {
-                            issue_rows = issue_rows.push(control(
+                            issue_rows = issue_rows.push(toned_control(
                                 DELETE_ENTRY.into(),
                                 scope.id(&format!("fix-{index}")),
                                 !running && !self.management_busy(),
                                 Event::ReviewRecovery(scope.clone(), fix.clone()),
+                                Some(Tone::Danger),
                                 palette,
                             ));
                             continue;
@@ -1001,7 +1003,7 @@ impl App {
                 text("This restores the old prefix and config. The rollback must finish before closing.").color(palette.warning),
                 row![
                     control("Cancel".into(), scope.id("recover-cancel"), true, Event::DismissRecovery(scope.clone()), palette),
-                    control("Roll back restore".into(), scope.id("recover-confirm"), !self.management_busy() && !self.tool_prefix_busy_with(&self.facts, environment), Event::ConfirmRecovery(scope.clone()), palette),
+                    toned_control("Roll back restore".into(), scope.id("recover-confirm"), !self.management_busy() && !self.tool_prefix_busy_with(&self.facts, environment), Event::ConfirmRecovery(scope.clone()), Some(Tone::Warning), palette),
                 ].spacing(8)
             ].spacing(8), palette));
         }
@@ -1020,11 +1022,12 @@ impl App {
                             Event::DismissRecovery(scope.clone()),
                             palette
                         ),
-                        control(
+                        toned_control(
                             DELETE_ENTRY.into(),
                             scope.id("recover-confirm"),
                             !self.management_busy(),
                             Event::ConfirmRecovery(scope.clone()),
+                            Some(Tone::Danger),
                             palette
                         ),
                     ]
@@ -1121,6 +1124,13 @@ impl App {
 
 const DELETE_ENTRY: &str = "Delete this entry";
 
+/// A control's color beyond the plain and Fix ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tone {
+    Warning,
+    Danger,
+}
+
 fn control(
     label: String,
     id: String,
@@ -1128,15 +1138,25 @@ fn control(
     event: Event,
     palette: Palette,
 ) -> Element<'static, Message> {
+    toned_control(label, id, enabled, event, None, palette)
+}
+
+fn toned_control(
+    label: String,
+    id: String,
+    enabled: bool,
+    event: Event,
+    tone: Option<Tone>,
+    palette: Palette,
+) -> Element<'static, Message> {
     let message = Message::Checkup(event);
     let color = if id.ends_with("-apply") {
         Some(palette.primary)
-    } else if label == "Roll back restore" {
-        Some(palette.warning)
-    } else if label == DELETE_ENTRY {
-        Some(palette.danger)
     } else {
-        None
+        tone.map(|tone| match tone {
+            Tone::Warning => palette.warning,
+            Tone::Danger => palette.danger,
+        })
     };
     let button = button(text(label).size(14).height(Fill).align_y(Center))
         .height(crate::ui::BUTTON_HEIGHT)

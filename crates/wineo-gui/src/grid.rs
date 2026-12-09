@@ -6,6 +6,7 @@ use iced::widget::{
 use iced::{Center, Color, ContentFit, Element, Fill, FillPortion, Font, Size, border, mouse};
 
 use crate::grid_motion::{CardText, GridLayout};
+use crate::language::tr;
 use crate::library::Card;
 use crate::library_actions::{Event, Flag};
 use crate::slot::SlotId;
@@ -103,9 +104,9 @@ pub(crate) fn context_line() -> f32 {
 fn meta_height(card: &Card, layout: GridLayout) -> f32 {
     let mut available = layout.card_width() - 2.0 * CARD_META_SPACING - CARD_DOT;
     let mut height = CARD_DOT;
-    for label in [card.state_word(), card.playtime()] {
+    for label in [card.state_word().to_owned(), card.playtime()] {
         let size =
-            crate::tile_title::wrapped_size(label, available, CARD_CONTEXT_SIZE, Font::DEFAULT);
+            crate::tile_title::wrapped_size(&label, available, CARD_CONTEXT_SIZE, Font::DEFAULT);
         available -= size.width;
         height = height.max(size.height);
     }
@@ -1483,7 +1484,8 @@ impl App {
             .width(Fill)
             .into();
         }
-        let input = text_input("Search library...", &self.search)
+        let placeholder = tr!("toolbar-search-placeholder");
+        let input = text_input(&placeholder, &self.search)
             .id(iced::widget::Id::new(SEARCH_ID))
             .on_input(Message::SearchChanged)
             .width(Fill)
@@ -1505,9 +1507,9 @@ impl App {
         let input: Element<'_, Message> = if self.flow.is_some() {
             container(
                 text(if self.search.is_empty() {
-                    "Search library..."
+                    placeholder
                 } else {
-                    &self.search
+                    self.search.clone()
                 })
                 .color(palette.muted),
             )
@@ -1608,8 +1610,13 @@ impl App {
                 {
                     let enabled = !self.management_busy() && self.operation.is_none();
                     crate::focus_button::control(
-                        crate::ui::accent_control("Add", palette.primary, enabled, Message::Add)
-                            .into(),
+                        crate::ui::accent_control(
+                            tr!("toolbar-add"),
+                            palette.primary,
+                            enabled,
+                            Message::Add,
+                        )
+                        .into(),
                         enabled,
                         ADD_ID,
                         Message::Add,
@@ -2023,9 +2030,9 @@ mod tests {
         let mut steam = crate::tests::card("game", State::SteamRunning, 60);
         steam.display_title = "Game".to_owned();
         let mut long_playtime = crate::tests::card("game", State::Stopped, 60);
-        long_playtime.playtime = "1234 hours 56 minutes across many sessions".to_owned();
+        long_playtime.playtime_text = Some("1234 hours 56 minutes across many sessions".to_owned());
         let mut both = crate::tests::card("game", State::SteamRunning, 60);
-        both.playtime = long_playtime.playtime.clone();
+        both.playtime_text = long_playtime.playtime_text.clone();
         for card in [&plain, &steam, &long_playtime, &both] {
             let mut view = app.card(card);
             let built = layout(&mut view, Size::new(400.0, 900.0)).bounds().height;
@@ -2144,7 +2151,7 @@ mod tests {
         let mut titled =
             crate::tests::card("a-very-long-identifier-for-a-game", State::SteamRunning, 60);
         titled.display_title = "Halo: The Master Chief Collection".to_owned();
-        titled.playtime = "1234 hours 56 minutes across many sessions".to_owned();
+        titled.playtime_text = Some("1234 hours 56 minutes across many sessions".to_owned());
         let plain = crate::tests::card("game", State::Inactive, 60);
         for zoom in [60, 73, 100, 137, 150, 200] {
             app.zoom = zoom;

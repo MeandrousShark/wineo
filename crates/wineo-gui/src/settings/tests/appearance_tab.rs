@@ -1784,3 +1784,178 @@ fn a_language_changed_outside_reaches_a_draft_with_other_edits() {
     let saved = form.edits().unwrap().appearance.unwrap();
     assert_eq!(saved.language.as_deref(), Some("en-x-pirate"));
 }
+
+#[test]
+fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
+    use appearance::{LanguageChoice, language_choices};
+    let shown = |current: &LanguageChoice| -> Vec<String> {
+        language_choices(current)
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    let listed = ["Follow the system", "English", "English (Pirate)"];
+    assert_eq!(shown(&LanguageChoice::System), listed);
+    assert_eq!(shown(&LanguageChoice::of(Some("EN-x-PIRATE"))), listed);
+    assert_eq!(
+        shown(&LanguageChoice::of(Some("de"))),
+        [
+            "Follow the system",
+            "English",
+            "English (Pirate)",
+            "de (not in this version)"
+        ]
+    );
+    assert_eq!(
+        LanguageChoice::of(Some("en-x-pseudo")).to_string(),
+        "en-x-pseudo"
+    );
+    wineo_l10n::with_language("en-x-pirate", || {
+        // Each language keeps its own name; only the row's words change.
+        assert_eq!(
+            shown(&LanguageChoice::of(Some("de"))),
+            [
+                "Follow yer system",
+                "English",
+                "English (Pirate)",
+                "de (not aboard this version)"
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_language_previews_at_once_counts_as_an_edit_and_discard_puts_it_back() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    crate::language::live::take();
+    edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+    assert_eq!(crate::language::live::take(), ["en-x-pirate"]);
+    assert_eq!(app.language.tag, "en-x-pirate");
+    assert_eq!(page_of(&app).changes(), 1);
+
+    let _ = app.update(Message::Section(crate::sidebar::Section::Library));
+    let _ = app.update(Message::Settings(Event::Discard));
+    assert!(app.settings.is_none());
+    assert_eq!(crate::language::live::take(), ["en-US"]);
+    assert!(!library_text(&paths).contains("language"));
+}
+
+#[test]
+fn a_saved_language_stays_after_save() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+    save(&mut app, &paths);
+    assert!(library_text(&paths).contains("language = \"en-x-pirate\""));
+    assert!(!page_of(&app).is_dirty());
+    let _ = app.update(Message::Section(crate::sidebar::Section::Library));
+    assert_eq!(app.language.tag, "en-x-pirate");
+}
+
+#[test]
+fn a_language_this_version_lacks_falls_through_to_the_system() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    app.language_env =
+        crate::language::Env::of(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "en-x-pirate")]);
+    crate::language::live::take();
+    edit(&mut app, Edit::Language(Some("de".to_owned())));
+    assert_eq!(crate::language::live::take(), ["en-x-pirate"]);
+    edit(&mut app, Edit::Language(Some("en-US".to_owned())));
+    assert_eq!(crate::language::live::take(), ["en-US"]);
+}
+
+#[test]
+fn wineo_language_locks_the_row_with_a_note_naming_it() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    let texts =
+        |app: &App| crate::layout_probe::texts(page_of(app).view(&paths, Palette::DARK), SIZE);
+    let note = "WINEO_LANGUAGE is set and overrides this";
+    assert!(!texts(&app).iter().any(|text| text == note));
+
+    app.language_env = crate::language::Env::of(&[("WINEO_LANGUAGE", "en-US")]);
+    edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+    assert_eq!(app.language.tag, "en-US", "the variable wins");
+    let shown = texts(&app);
+    assert!(shown.iter().any(|text| text == note), "{shown:?}");
+    assert!(shown.iter().any(|text| text == "English (Pirate)"));
+}
+
+/// The Language row as drawn from the page's form: its words, and whether
+/// any point over it takes a click. A pick list doesn't report its text, so
+/// the words come from the row drawn locked, which shows the same value as
+/// plain text.
+fn language_row_shown(app: &App) -> (Vec<String>, bool) {
+    let form = page_of(app).appearance().unwrap();
+    let size = iced::Size::new(900.0, 120.0);
+    let mut shown =
+        crate::layout_probe::texts(appearance::language_row(form, false, Palette::DARK), size);
+    shown.extend(crate::layout_probe::texts(
+        appearance::language_row(form, true, Palette::DARK),
+        size,
+    ));
+    let laid = lay_out(appearance::language_row(form, false, Palette::DARK), size);
+    let editable = (0..90).any(|x| {
+        (0..12).any(|y| {
+            let at = iced::Point::new(x as f32 * 10.0 + 5.0, y as f32 * 10.0 + 5.0);
+            laid.interaction_at(iced::mouse::Cursor::Available(at))
+                == iced::mouse::Interaction::Pointer
+        })
+    });
+    (shown, editable)
+}
+
+#[test]
+fn a_saved_language_shows_what_it_gets_why_it_gets_nothing_or_that_it_isnt_a_tag() {
+    for (saved, expected) in [
+        ("en-GB", "en-GB (English)"),
+        ("de", "de (not in this version)"),
+        ("pirate", "pirate (not a language tag)"),
+    ] {
+        let (_root, paths) = setup();
+        write_library(&paths, &format!("[appearance]\nlanguage = \"{saved}\"\n"));
+        let mut app = open_global_app(&paths);
+        show_appearance(&mut app);
+        let (shown, editable) = language_row_shown(&app);
+        assert!(
+            shown.iter().any(|text| text == expected),
+            "{saved}: {shown:?}"
+        );
+        assert!(editable, "{saved}");
+    }
+}
+
+#[test]
+fn wineo_language_naming_nothing_shipped_leaves_the_row_editable_without_a_note() {
+    for value in ["de", "not a tag"] {
+        let (_root, paths) = setup();
+        let mut app = open_global_app(&paths);
+        show_appearance(&mut app);
+        app.language_env = crate::language::Env::of(&[("WINEO_LANGUAGE", value)]);
+        crate::language::live::take();
+        edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+        assert_eq!(app.language.tag, "en-x-pirate", "{value}: the setting wins");
+        let (shown, editable) = language_row_shown(&app);
+        assert!(editable, "{value}: {shown:?}");
+        assert!(
+            !shown.iter().any(|text| text.contains("WINEO_LANGUAGE")),
+            "{value}: {shown:?}"
+        );
+        assert!(shown.iter().any(|text| text == "Language"), "{shown:?}");
+    }
+}
+
+#[test]
+fn wineo_language_naming_a_shipped_language_leaves_nothing_to_click() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    app.language_env = crate::language::Env::of(&[("WINEO_LANGUAGE", "en-US")]);
+    edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+    let (_, editable) = language_row_shown(&app);
+    assert!(!editable);
+}

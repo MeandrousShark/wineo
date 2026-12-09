@@ -1726,26 +1726,17 @@ impl Page {
                 column![
                     text("Template"),
                     pick_list(
-                        std::iter::once("None".to_owned())
+                        std::iter::once(TemplateChoice::None)
                             .chain(
                                 self.options
                                     .as_ref()
                                     .into_iter()
-                                    .flat_map(|o| o.templates.iter().cloned()),
+                                    .flat_map(|o| o.templates.iter().cloned())
+                                    .map(TemplateChoice::Named),
                             )
                             .collect::<Vec<_>>(),
-                        Some(if self.draft.template.is_empty() {
-                            "None".to_owned()
-                        } else {
-                            self.draft.template.clone()
-                        }),
-                        |value| {
-                            Event::Template(if value == "None" {
-                                String::new()
-                            } else {
-                                value
-                            })
-                        },
+                        Some(TemplateChoice::of(&self.draft.template)),
+                        |choice| Event::Template(choice.template()),
                     )
                     .wineo_style(palette)
                 ]
@@ -2974,6 +2965,42 @@ fn pump_log(path: &std::path::Path, offset: &mut usize, output: &mut impl FnMut(
         if bytes.len() > *offset {
             output(String::from_utf8_lossy(&bytes[*offset..]).into_owned());
             *offset = bytes.len();
+        }
+    }
+}
+
+/// A Template choice. No template is its own value, so a template that
+/// happens to be named like its label still picks itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TemplateChoice {
+    None,
+    Named(String),
+}
+
+impl TemplateChoice {
+    /// What a draft's template shows as; empty is no template.
+    fn of(template: &str) -> Self {
+        if template.is_empty() {
+            Self::None
+        } else {
+            Self::Named(template.to_owned())
+        }
+    }
+
+    /// The draft's template for this choice.
+    fn template(self) -> String {
+        match self {
+            Self::None => String::new(),
+            Self::Named(name) => name,
+        }
+    }
+}
+
+impl std::fmt::Display for TemplateChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Named(name) => f.write_str(name),
         }
     }
 }

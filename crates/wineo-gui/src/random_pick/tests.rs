@@ -810,15 +810,19 @@ fn the_menu_label_fits_its_row() {
     let _ = crate::layout_probe::layout(&mut app.view(), app.window_size);
     // The label sits beside a 16 px box and a gap inside the row's padding.
     let room = MENU_WIDTH - 2.0 * crate::grid::ACTION_MENU_PADDING - 20.0 - 16.0 - 8.0;
-    let width =
-        crate::tile_title::wrapped_size(LAUNCHABLE_LABEL, f32::INFINITY, 14.0, iced::Font::DEFAULT)
-            .width;
+    let width = crate::tile_title::wrapped_size(
+        &launchable_label(),
+        f32::INFINITY,
+        14.0,
+        iced::Font::DEFAULT,
+    )
+    .width;
     assert!(width <= room, "{width} > {room}");
 }
 
 #[test]
 fn the_tooltip_names_the_options() {
-    assert_eq!(LABEL, "Pick one at random (right-click for options)");
+    assert_eq!(label(), "Pick one at random (right-click for options)");
 }
 
 #[test]

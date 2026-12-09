@@ -161,11 +161,12 @@ pub(crate) enum Change {
 }
 
 impl Change {
-    pub(crate) fn reason(&self) -> String {
+    /// What it's doing, for `removal::Change::work`.
+    pub(crate) fn work(&self) -> String {
         match self {
-            Self::Restore { name, .. } => format!("Busy: restoring {name}"),
-            Self::Prune { .. } => "Busy: deleting trash entries".into(),
-            Self::Recover { name, .. } => format!("Busy: recovering {name}"),
+            Self::Restore { name, .. } => format!("restoring {name}"),
+            Self::Prune { .. } => "deleting trash entries".into(),
+            Self::Recover { name, .. } => format!("recovering {name}"),
         }
     }
 

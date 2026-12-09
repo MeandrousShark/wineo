@@ -174,7 +174,13 @@ fn a_row_shows_what_its_poster_does() {
     let mut titled = card("hades-goty", State::Inactive, 0);
     titled.display_title = "Hades".into();
     titled.tags = vec!["rpg".into(), "co-op".into()];
-    titled.last_played = "yesterday".into();
+    // Held at a fixed noon, so the test can't cross midnight.
+    let now = jiff::civil::date(2026, 3, 1)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::system())
+        .unwrap();
+    let _wall = crate::clock::Wall::at(now.timestamp());
+    titled.last_played_at = Some(now.yesterday().unwrap().timestamp());
     titled.source = Source::new(Facts {
         gog_id: Some("1"),
         ..Facts::default()
@@ -539,7 +545,7 @@ fn an_emulated_game_shows_and_sorts_by_its_emulator() {
     let _ = app.update(Message::Loaded(Ok(cards)));
     app.layout = ViewLayout::List;
     app.snap_grid();
-    let sources: Vec<&str> = app.filtered().into_iter().map(source_label).collect();
+    let sources: Vec<String> = app.filtered().into_iter().map(source_label).collect();
     assert_eq!(
         sources,
         ["RetroArch", "Dolphin", "Native", "Emulated", "Windows"]

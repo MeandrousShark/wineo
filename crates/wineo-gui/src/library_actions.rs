@@ -10,6 +10,7 @@ use jiff::Timestamp;
 use wineo_core::library;
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
 use crate::library::Card;
 use crate::library_menu::icon;
 use crate::slot::SlotId;
@@ -86,13 +87,16 @@ impl Flag {
         }
     }
 
-    /// The notice's lead-in when setting the flag to `value` fails.
-    fn failure(self, value: bool, title: &str) -> String {
+    /// The notice when setting the flag to `value` fails with `error`.
+    fn failure(self, value: bool, title: &str, error: impl std::fmt::Display) -> String {
+        let error = error.to_string();
         match (self, value) {
-            (Self::Favorite, true) => format!("Couldn't add {title} to favorites"),
-            (Self::Favorite, false) => format!("Couldn't remove {title} from favorites"),
-            (Self::Hidden, true) => format!("Couldn't hide {title}"),
-            (Self::Hidden, false) => format!("Couldn't unhide {title}"),
+            (Self::Favorite, true) => tr!("notice-favorite-failed", title = title, error = error),
+            (Self::Favorite, false) => {
+                tr!("notice-unfavorite-failed", title = title, error = error)
+            }
+            (Self::Hidden, true) => tr!("notice-hide-failed", title = title, error = error),
+            (Self::Hidden, false) => tr!("notice-unhide-failed", title = title, error = error),
         }
     }
 }
@@ -251,7 +255,7 @@ impl App {
                 newer_version: problem.newer_version,
                 source: problem.message().into(),
             };
-            let notice = format!("{}: {refused}", flag.failure(value, &card.display_title));
+            let notice = flag.failure(value, &card.display_title, refused);
             self.flag_notice(notice);
             return Task::none();
         }
@@ -359,7 +363,7 @@ impl App {
                     .iter()
                     .find(|card| card.name == saved.name)
                     .map_or(saved.name.as_str(), |card| card.display_title.as_str());
-                let notice = format!("{}: {error}", saved.flag.failure(saved.value, title));
+                let notice = saved.flag.failure(saved.value, title, error);
                 self.flag_notice(notice);
                 match saved.on_disk {
                     Some(on_disk) => self.set_flag(&saved.name, saved.flag, on_disk),

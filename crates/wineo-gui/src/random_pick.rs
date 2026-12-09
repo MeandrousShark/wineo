@@ -10,14 +10,20 @@ use iced::{Center, Element, Fill, Point, Rectangle, Task};
 use wineo_core::library::RandomPool;
 
 use crate::grid::{ACTION_MENU_PADDING, menu_position_of};
+use crate::language::tr;
 use crate::library::Card;
 use crate::library_menu::{anchor_under, check_box, icon, menu_row};
 use crate::sort_control::Field;
 use crate::{App, Message, focus_button, ui, zoom_control};
 
 pub(crate) const BUTTON_ID: &str = "library-random";
-pub(crate) const LABEL: &str = "Pick one at random (right-click for options)";
-const LAUNCHABLE_LABEL: &str = "Only games that can launch";
+pub(crate) fn label() -> String {
+    tr!("toolbar-random")
+}
+
+fn launchable_label() -> String {
+    tr!("toolbar-random-launchable")
+}
 const LAUNCHABLE_ID: &str = "library-random-launchable";
 
 /// A die showing five, with the pips filled so the tint reads at 16 px.
@@ -188,7 +194,7 @@ pub(crate) fn toolbar(app: &App) -> Element<'_, Message> {
         .on_press_maybe(enabled.then(|| message.clone()))
         .style(move |_, status| ui::secondary_style(palette, status));
     focus_button::with_menu(
-        zoom_control::with_tooltip(dice.into(), LABEL, palette),
+        zoom_control::with_tooltip(dice.into(), label(), palette),
         enabled,
         BUTTON_ID,
         message,
@@ -231,7 +237,7 @@ impl App {
         let rows = column![menu_row(
             row![
                 check_box(self.random_pool == RandomPool::Launchable, palette),
-                text(LAUNCHABLE_LABEL).size(14),
+                text(launchable_label()).size(14),
             ]
             .spacing(8)
             .align_y(Center)

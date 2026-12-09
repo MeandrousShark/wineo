@@ -4636,3 +4636,13 @@ fn a_library_that_cant_be_read_says_so_and_offers_retry_in_the_new_flow() {
     assert!(shown.contains(&sentence.to_owned()), "{shown:?}");
     assert!(shown.contains(&"Retry artwork".to_owned()), "{shown:?}");
 }
+
+#[test]
+fn no_template_is_an_empty_template_even_beside_one_named_none() {
+    assert_eq!(TemplateChoice::None.template(), "");
+    assert_eq!(TemplateChoice::of(""), TemplateChoice::None);
+    let named = TemplateChoice::of("None");
+    assert_eq!(named, TemplateChoice::Named("None".into()));
+    assert_eq!(named.to_string(), TemplateChoice::None.to_string());
+    assert_eq!(named.template(), "None");
+}

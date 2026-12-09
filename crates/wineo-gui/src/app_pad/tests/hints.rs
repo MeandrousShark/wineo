@@ -16,7 +16,7 @@ use crate::pad::hint_fit::BAR_ID;
 fn hint(buttons: &[PadButton], word: &'static str) -> Hint {
     Hint {
         buttons: buttons.to_vec(),
-        word,
+        word: word.to_owned(),
     }
 }
 

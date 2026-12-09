@@ -11,6 +11,7 @@ use iced::widget::{button, container, text, tooltip};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, border};
 use wineo_core::library::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 
+use crate::language::tr;
 use crate::library_menu::icon;
 use crate::theme::Palette;
 use crate::zoom::Event as ZoomEvent;
@@ -43,7 +44,7 @@ pub(crate) fn slider<'a>(app: &'a App, id: &'static str) -> Element<'a, Message>
             modifiers: app.modifiers,
             palette,
         }),
-        "Zoom",
+        tr!("toolbar-zoom"),
         palette,
     )
 }
@@ -97,17 +98,17 @@ pub(crate) fn selected_tint(status: button::Status) -> f32 {
 }
 
 /// What pressing the toggle does.
-pub(crate) fn toggle_label(poster_only: bool) -> &'static str {
+pub(crate) fn toggle_label(poster_only: bool) -> String {
     if poster_only {
-        "Show titles"
+        tr!("toolbar-show-titles")
     } else {
-        "Hide titles"
+        tr!("toolbar-hide-titles")
     }
 }
 
 pub(crate) fn with_tooltip<'a>(
     content: Element<'a, Message>,
-    label: &'a str,
+    label: impl iced::widget::text::IntoFragment<'a>,
     palette: Palette,
 ) -> Element<'a, Message> {
     with_tooltip_at(content, label, palette, tooltip::Position::Bottom)
@@ -116,7 +117,7 @@ pub(crate) fn with_tooltip<'a>(
 /// `with_tooltip` on another side, for a control away from the toolbar.
 pub(crate) fn with_tooltip_at<'a>(
     content: Element<'a, Message>,
-    label: &'a str,
+    label: impl iced::widget::text::IntoFragment<'a>,
     palette: Palette,
     position: tooltip::Position,
 ) -> Element<'a, Message> {

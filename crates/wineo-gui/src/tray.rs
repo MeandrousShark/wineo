@@ -16,6 +16,7 @@ use wineo_core::report::{self, OverviewFilter};
 use wineo_core::runtime::State as RunState;
 
 use crate::Message;
+use crate::language::tr;
 use crate::panel::PanelError;
 
 /// How many recently played things the menu offers to start.
@@ -27,13 +28,31 @@ const NAME_LIMIT: usize = 40;
 
 pub(crate) const ID: &str = "wineo-gui";
 pub(crate) const TITLE: &str = "wineo";
-pub(crate) const OPEN: &str = "Open wineo";
-pub(crate) const ADD: &str = "Add to library...";
-pub(crate) const MORE: &str = "More in wineo...";
-pub(crate) const QUIT: &str = "Quit";
+
+pub(crate) fn open() -> String {
+    tr!("tray-open")
+}
+
+pub(crate) fn add() -> String {
+    tr!("tray-add")
+}
+
+pub(crate) fn more() -> String {
+    tr!("tray-more")
+}
+
+pub(crate) fn quit() -> String {
+    tr!("tray-quit")
+}
+
 /// The notice when a blocked tray Play or Stop finds a page or flow open.
-pub(crate) const PLAY_BLOCKED: &str = "Close this page to play.";
-pub(crate) const STOP_BLOCKED: &str = "Close this page to stop it.";
+pub(crate) fn play_blocked() -> String {
+    tr!("tray-play-blocked")
+}
+
+pub(crate) fn stop_blocked() -> String {
+    tr!("tray-stop-blocked")
+}
 
 /// What the tray's menu lists between its fixed rows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -42,6 +61,9 @@ pub(crate) struct Menu {
     pub(crate) stop: Vec<Row>,
     /// More is running than the Stop rows show.
     pub(crate) more: bool,
+    /// `language::key`, so a switch changes the menu and the host draws
+    /// its fixed rows again even with no Play or Stop rows.
+    pub(crate) language: &'static str,
 }
 
 /// One Play or Stop row: the environment it acts on and its menu label.
@@ -55,14 +77,14 @@ impl Row {
     pub(crate) fn play(name: &str, title: &str) -> Self {
         Self {
             name: name.to_owned(),
-            label: format!("Play {}", menu_text(title)),
+            label: tr!("tray-play", title = menu_text(title)),
         }
     }
 
     pub(crate) fn stop(name: &str, title: &str) -> Self {
         Self {
             name: name.to_owned(),
-            label: format!("Stop {}", menu_text(title)),
+            label: tr!("tray-stop", title = menu_text(title)),
         }
     }
 }
@@ -79,8 +101,8 @@ impl Menu {
     /// have rows.
     pub(crate) fn entries(&self) -> Vec<Entry> {
         let mut entries = vec![
-            Entry::Item(OPEN.to_owned(), Event::Open),
-            Entry::Item(ADD.to_owned(), Event::Add),
+            Entry::Item(open(), Event::Open),
+            Entry::Item(add(), Event::Add),
             Entry::Separator,
         ];
         if !self.play.is_empty() {
@@ -100,11 +122,11 @@ impl Menu {
                 ));
             }
             if self.more {
-                entries.push(Entry::Item(MORE.to_owned(), Event::Open));
+                entries.push(Entry::Item(more(), Event::Open));
             }
             entries.push(Entry::Separator);
         }
-        entries.push(Entry::Item(QUIT.to_owned(), Event::Quit));
+        entries.push(Entry::Item(quit(), Event::Quit));
         entries
     }
 

@@ -1,6 +1,6 @@
 //! The settings page, which replaces the library while open.
 
-mod appearance;
+pub(crate) mod appearance;
 mod editor;
 pub(crate) mod epic;
 mod form;
@@ -680,7 +680,8 @@ impl Page {
         }
     }
     fn new_global(generation: u64) -> Self {
-        let mut page = Self::new("Global".to_owned(), generation);
+        // No environment's, and its title is worded in `view`.
+        let mut page = Self::new(String::new(), generation);
         page.global = true;
         page
     }
@@ -1477,6 +1478,18 @@ impl App {
 
 pub(crate) fn key_presence_task(paths: Paths, sequence: u64) -> Task<Message> {
     steamgriddb::key_presence_task(paths, sequence)
+}
+
+/// Opens the global page and lands its first load the way the worker
+/// would, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn open_global_loaded(app: &mut App) {
+    let _ = app.open_global_settings();
+    let generation = app.settings.as_ref().unwrap().generation;
+    let _ = app.update(Message::Settings(Event::Loaded(
+        generation,
+        load::snapshot_global(&app.paths),
+    )));
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use super::load::Scan;
 use super::{Editor, Event, Page, TargetEdit, View, tabs};
 use crate::chips::{Chips, input_style};
 use crate::fold_row::fold_row;
+use crate::language::tr;
 use crate::panel::{action_button, error_box};
 use crate::theme::Palette;
 use crate::ui::{
@@ -60,9 +61,14 @@ impl Page {
             secondary_button("Back", palette)
                 .on_press_maybe((!self.saving).then(|| send(Event::Back)))
         });
+        let title = if self.is_global() {
+            tr!("settings-global-title")
+        } else {
+            format!("{} settings", self.name)
+        };
         let title = row![
             back,
-            text(format!("{} settings", self.name))
+            text(title)
                 .size(22)
                 .font(crate::fonts::semibold())
                 .color(palette.foreground),
@@ -2602,6 +2608,20 @@ pub(super) fn setting_row<'a>(
     note: Option<Element<'a, Message>>,
     palette: Palette,
 ) -> Element<'a, Message> {
+    labeled(
+        text(label).color(palette.foreground).width(LABEL_WIDTH),
+        control,
+        note,
+    )
+}
+
+/// `setting_row` with a label made for it, like a translated one.
+pub(super) fn setting_row_owned(
+    label: String,
+    control: Element<'static, Message>,
+    note: Option<Element<'static, Message>>,
+    palette: Palette,
+) -> Element<'static, Message> {
     labeled(
         text(label).color(palette.foreground).width(LABEL_WIDTH),
         control,
