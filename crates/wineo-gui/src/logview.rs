@@ -350,11 +350,12 @@ pub(crate) fn controls<'a, Message: Clone + 'a>(
             },
             palette
         )
-            .on_press_maybe(has_text.then_some(copy))
+        .on_press_maybe(has_text.then_some(copy))
     ]
     .spacing(8);
     if view.can_follow() {
-        controls = controls.push(secondary_button(tr!("log-jump-to-end"), palette).on_press(follow));
+        controls =
+            controls.push(secondary_button(tr!("log-jump-to-end"), palette).on_press(follow));
     }
     controls
 }

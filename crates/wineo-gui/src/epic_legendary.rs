@@ -279,11 +279,7 @@ impl Offer {
                 if let Some(older) = &self.older {
                     content = content.push(text(older).size(13).color(palette.muted));
                 }
-                content = content.push(
-                    text(question())
-                        .size(14)
-                        .color(palette.foreground),
-                );
+                content = content.push(text(question()).size(14).color(palette.foreground));
                 content = content.push(
                     row![
                         Space::new().width(Fill),
