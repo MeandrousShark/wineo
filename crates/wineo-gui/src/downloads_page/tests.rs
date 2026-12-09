@@ -1033,3 +1033,118 @@ fn a_build_keeps_one_id_in_every_language() {
     });
     assert_eq!(english, "vkd3d-proton/vkd3d-2.12");
 }
+
+/// Under the pseudo-locale the page shows only catalog text, besides build
+/// names, environment names, and core's English: listed, choosing a
+/// release, reviewing a delete, downloading, and failed reads.
+#[test]
+fn the_downloads_page_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let look = |sweep: &mut Sweep, place: &str, app: &App, data: &[&str]| {
+            sweep.look(place, app.view(), app.window_size, data);
+        };
+        let (root, mut app) = fixture();
+        open(&mut app);
+        look(&mut sweep, "nothing downloaded", &app, &[]);
+
+        runner(&app.paths, "GE-Proton9-20", true);
+        runner(&app.paths, "wine-tkg", false);
+        component(&app.paths, Component::Dxvk, "2.5.3");
+        component(&app.paths, Component::Vkd3d, "2.13");
+        fs::create_dir_all(app.paths.default_runner_root().join("broken")).unwrap();
+        crate::runner_label::fake_steam_build(root.path(), "GE-Proton11-3");
+        let global = app.paths.global_config();
+        fs::create_dir_all(global.parent().unwrap()).unwrap();
+        fs::write(&global, "external_runners = true\n").unwrap();
+        config(
+            &app.paths,
+            "hades",
+            "runner = 'GE-Proton-Latest'\ndxvk = 'latest'\n",
+        );
+        load(&mut app);
+        let skipped = app.downloads_page.snapshot().unwrap().skipped.clone();
+        let mut data = vec![
+            "GE-Proton9-20",
+            "GE-Proton-Latest",
+            "GE-Proton11-3",
+            "wine-tkg",
+            "2.5.3",
+            "2.13",
+            "hades",
+            "gaming",
+            "latest",
+            "proton",
+        ];
+        // Core's reasons for skipping a folder stay English.
+        data.extend(skipped.iter().map(|line| {
+            line.split_once(": ")
+                .map_or(line.as_str(), |(_, reason)| reason)
+        }));
+        look(&mut sweep, "builds", &app, &data);
+        let unused = build(&app, Kind::Runner, "wine-tkg");
+        review(&mut app, &unused);
+        look(&mut sweep, "deleting a build", &app, &data);
+        send(Event::Dismiss, &mut app);
+
+        send(Event::Choose, &mut app);
+        send(Event::Provider(Provider::Dxvk), &mut app);
+        look(&mut sweep, "looking for releases", &app, &data);
+        let (_, release) = install_fixture();
+        send(
+            Event::Listed(
+                app.downloads_page.release_generation,
+                1,
+                Ok(ReleasePage {
+                    releases: vec![release.clone()],
+                    has_more: true,
+                }),
+            ),
+            &mut app,
+        );
+        let data = [&data[..], &["v2.6", "dxvk-2.6", "dxvk-2.6.tar.gz"]].concat();
+        look(&mut sweep, "choosing a release", &app, &data);
+        send(
+            Event::Listed(
+                app.downloads_page.release_generation,
+                2,
+                Err("offline".into()),
+            ),
+            &mut app,
+        );
+        look(
+            &mut sweep,
+            "releases that failed to load",
+            &app,
+            &[&data[..], &["offline"]].concat(),
+        );
+
+        let (_root, mut app) = fixture();
+        let (client, release) = install_fixture();
+        let (generation, token) = begin_install(&mut app, &release);
+        let paths = app.paths.clone();
+        let result = downloads_work::install(&client, &paths, &release, &token, |line| {
+            send(Event::Progress(generation, line), &mut app);
+        });
+        let data = ["v2.6", "dxvk-2.6", "dxvk-2.6.tar.gz"];
+        look(&mut sweep, "downloading", &app, &data);
+        send(Event::Downloaded(generation, result), &mut app);
+        load(&mut app);
+        look(&mut sweep, "downloaded", &app, &data);
+
+        let (_root, mut app) = fixture();
+        let _ = app.update(Message::Section(sidebar::Section::Downloads));
+        send(
+            Event::Loaded(app.downloads_page.generation, Err("unreadable root".into())),
+            &mut app,
+        );
+        look(
+            &mut sweep,
+            "an unreadable folder",
+            &app,
+            &["unreadable root"],
+        );
+        sweep.done();
+    });
+}
