@@ -12,9 +12,11 @@ use wineo_core::paths::Paths;
 use wineo_core::rom_import::{self, Applying, Batch, BatchReport, Emulating, Entry, Listing, Scan};
 
 use crate::flow::artwork::Fetcher;
+use crate::language::tr;
 
-pub(super) const PORTABLE_REFUSAL: &str =
-    "Emulated games can't be imported into a portable folder.";
+pub(super) fn portable_refusal() -> String {
+    tr!("flow-emulated-portable-refusal")
+}
 
 /// Where emulators and RetroArch's cores are looked for: the PATH a launch
 /// would use, Flatpak's export folders, and the root the system folders
@@ -123,7 +125,7 @@ impl Chosen {
 pub(super) fn install_label(emulator: Emulator, install: &Install) -> String {
     match install {
         Install::Path { name, .. } => format!("{} ({name})", emulator.name()),
-        Install::Flatpak { .. } => format!("{} (Flatpak)", emulator.name()),
+        Install::Flatpak { .. } => tr!("flow-emulated-flatpak", emulator = emulator.name()),
         Install::File(path) => format!("{} ({})", emulator.name(), path.display()),
     }
 }
@@ -154,7 +156,11 @@ pub(super) fn core_label(core: &Core, cores: &[Core]) -> String {
     };
     let shared = cores.iter().filter(|other| other.id() == core.id()).count() > 1;
     if shared {
-        format!("{label} in {}", core_folder(core))
+        tr!(
+            "flow-emulated-core-in-folder",
+            core = label,
+            folder = core_folder(core)
+        )
     } else {
         label
     }
@@ -174,7 +180,7 @@ pub(crate) struct Found {
 /// None.
 pub(crate) fn find(paths: &Paths, host: Option<Host>) -> Result<Found, String> {
     if paths.portable_root().is_some() {
-        return Err(PORTABLE_REFUSAL.to_owned());
+        return Err(portable_refusal());
     }
     let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
     let host = host.unwrap_or_else(|| Host::system(paths, &global));
@@ -202,7 +208,7 @@ pub(super) fn pick_file(
 ) -> Result<Chosen, String> {
     let file = file.trim();
     if file.is_empty() {
-        return Err("Enter the emulator's file.".to_owned());
+        return Err(tr!("flow-emulated-file-needed"));
     }
     emulator::pick_file(paths, emulator, &host.exports, file)
         .map(|install| Chosen::BuiltIn(emulator, install))
@@ -228,7 +234,7 @@ pub(super) fn custom(
         .filter(|extension| !extension.is_empty())
         .collect();
     if extensions.is_empty() {
-        return Err("Give at least one file type for the emulator's games.".to_owned());
+        return Err(tr!("flow-emulated-file-types-needed"));
     }
     let system = rom_import::custom_system(system).map_err(|e| e.to_string())?;
     Ok(Chosen::Custom {
@@ -243,13 +249,16 @@ pub(super) fn custom(
 pub(super) fn folder(paths: &Paths, typed: &str) -> Result<PathBuf, String> {
     let typed = typed.trim();
     if typed.is_empty() {
-        return Err("Enter a folder or file of games.".to_owned());
+        return Err(tr!("flow-emulated-folder-needed"));
     }
     let path = paths.absolute(typed).map_err(|error| error.to_string())?;
     if path.exists() {
         Ok(path)
     } else {
-        Err(format!("{} doesn't exist.", path.display()))
+        Err(tr!(
+            "flow-emulated-missing",
+            path = path.display().to_string()
+        ))
     }
 }
 
@@ -262,14 +271,14 @@ pub(super) fn matching_cores(
 ) -> Result<Vec<Core>, String> {
     let cores = host.cores(paths, install);
     if cores.is_empty() {
-        return Err("No RetroArch cores were found.".to_owned());
+        return Err(tr!("flow-emulated-no-cores"));
     }
     let matching =
         rom_import::matching_cores(paths, &cores, folder).map_err(|e| format!("{e:#}"))?;
     if matching.is_empty() {
-        return Err(format!(
-            "No installed RetroArch core plays the files in {}.",
-            folder.display()
+        return Err(tr!(
+            "flow-emulated-no-matching-core",
+            folder = folder.display().to_string()
         ));
     }
     Ok(matching)
@@ -307,19 +316,25 @@ pub(super) fn run_import(
             Applying::Starting(plan) => {
                 position += 1;
                 progress(if count > 1 {
-                    format!("({position} of {count}) Importing {}...", plan.title)
+                    tr!(
+                        "flow-import-importing-one-of",
+                        position = position,
+                        count = count,
+                        title = plan.title.as_str()
+                    )
                 } else {
-                    format!("Importing {}...", plan.title)
+                    tr!("flow-import-importing-one", title = plan.title.as_str())
                 });
             }
             Applying::Imported(plan, applied) => {
                 if let Some(fetch) = fetch {
                     let name = &applied.environment.name;
-                    let named = |note: String| format!("{name}: {note}");
+                    let named =
+                        |note: String| tr!("flow-emulated-note", name = name.as_str(), note = note);
                     match fetch(paths, name, &plan.title, applied.identity, token).art {
                         Ok(fetched) => notes.extend(fetched.into_iter().map(named)),
                         Err(_) if token.is_canceled() => {
-                            notes.push(named("Artwork canceled".to_owned()))
+                            notes.push(named(tr!("flow-import-art-canceled")))
                         }
                         Err(error) if error.names_environment() => notes.push(error.note()),
                         Err(error) => notes.push(named(error.note())),
@@ -337,17 +352,16 @@ pub(super) fn run_import(
 
 /// The finish page's lines, counted like `wineo import roms --all`.
 pub(super) fn report_lines(report: &BatchReport) -> Vec<String> {
-    let noun = if report.total == 1 { "game" } else { "games" };
-    let mut lines = vec![format!(
-        "Imported {} of {} {noun}.",
-        report.done.len(),
-        report.total
+    let mut lines = vec![tr!(
+        "flow-import-report-imported",
+        done = report.done.len(),
+        total = report.total
     )];
     if !report.already.is_empty() {
-        lines.push(format!(
-            "{} already imported: {}",
-            report.already.len(),
-            report.already.join(", ")
+        lines.push(tr!(
+            "flow-import-report-already",
+            count = report.already.len(),
+            names = report.already.join(&tr!("pages-separator"))
         ));
     }
     if !report.failures.is_empty() {
@@ -356,10 +370,10 @@ pub(super) fn report_lines(report: &BatchReport) -> Vec<String> {
             .iter()
             .map(|failure| failure.name.as_deref().unwrap_or(&failure.title))
             .collect();
-        lines.push(format!(
-            "{} failed: {}",
-            report.failures.len(),
-            names.join(", ")
+        lines.push(tr!(
+            "flow-import-report-failed",
+            count = report.failures.len(),
+            names = names.join(&tr!("pages-separator"))
         ));
     }
     lines

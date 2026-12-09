@@ -259,11 +259,14 @@ fn a_portable_root_is_refused_with_no_emulators_listed() {
     let paths = paths(temp.path(), true);
     let host = host(temp.path());
     let page = open(&paths, &host);
-    assert_eq!(page.error.as_deref(), Some(work::PORTABLE_REFUSAL));
+    assert_eq!(
+        page.error.as_deref(),
+        Some(work::portable_refusal().as_str())
+    );
     assert!(page.found.is_none());
     assert!(page.rows().is_none());
     assert_eq!(
-        work::PORTABLE_REFUSAL,
+        work::portable_refusal(),
         "Emulated games can't be imported into a portable folder."
     );
 }
@@ -1616,4 +1619,62 @@ fn each_games_art_is_fetched_with_the_identity_its_import_returned() {
         page.report.as_ref().unwrap().warnings,
         ["`zelda` was replaced. Artwork wasn't stored."]
     );
+}
+
+/// Walks the Dolphin import over `files` and returns what each page shows
+/// in Pirate English. The pages are set up in en-US because `settle` finds
+/// the lookups by their English status.
+fn pirate_walk(files: &[&str]) -> Vec<(&'static str, Vec<String>)> {
+    let temp = TempDir::new().unwrap();
+    let paths = paths(temp.path(), false);
+    let host = host(temp.path());
+    let folder = roms(temp.path(), files);
+    let mut shown = Vec::new();
+    let mut show = |page: &Page, what| {
+        let found = wineo_l10n::with_language("en-x-pirate", || texts(page, true));
+        shown.push((what, found));
+    };
+    let mut page = open(&paths, &host);
+    show(&page, "emulator");
+    let row = install_row(&page, Emulator::Dolphin);
+    let _ = page.update(Event::Install(row), false);
+    show(&page, "folder");
+    let _ = page.update(Event::Folder(folder.display().to_string()), false);
+    let _ = page.update(Event::Next, false);
+    settle(&mut page);
+    let _ = page.update(Event::SelectAll, false);
+    show(&page, "games");
+    let _ = page.update(Event::ImportSelected, true);
+    settle(&mut page);
+    show(&page, "review");
+    let task = wineo_l10n::with_language("en-x-pirate", || page.update(Event::Import, true));
+    show(&page, "working");
+    for event in drive(None, task) {
+        let _ = page.update(event, true);
+    }
+    show(&page, "finished");
+    shown
+}
+
+fn page_of<'a>(shown: &'a [(&str, Vec<String>)], what: &str) -> &'a [String] {
+    &shown.iter().find(|(name, _)| *name == what).unwrap().1
+}
+
+#[test]
+fn the_emulated_flow_reads_in_pirate_english_with_one_game_and_two() {
+    let two = pirate_walk(&["Zelda (USA).gcm", "Metroid Prime.wbfs"]);
+    let one = pirate_walk(&["Zelda (USA).gcm"]);
+    assert!(page_of(&two, "emulator").contains(&"Add yer emulated games".to_owned()));
+    assert!(page_of(&two, "folder").contains(&"Rummage fer a folder...".to_owned()));
+    assert!(page_of(&two, "games").contains(&"Haul in 2 games".to_owned()));
+    assert!(page_of(&one, "games").contains(&"Haul in 1 game".to_owned()));
+    assert!(page_of(&two, "review").contains(&"Inspect the haul".to_owned()));
+    assert!(page_of(&two, "working").contains(&"Haulin' in games".to_owned()));
+    assert!(
+        page_of(&two, "working")
+            .iter()
+            .all(|text| !text.contains("Importing"))
+    );
+    assert!(page_of(&two, "finished").contains(&"Hauled in 2 o' 2 games.".to_owned()));
+    assert!(page_of(&one, "finished").contains(&"Hauled in 1 o' 1 game.".to_owned()));
 }

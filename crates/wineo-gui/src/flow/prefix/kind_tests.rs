@@ -3,6 +3,7 @@
 
 use super::art_tests::{outputs, reviewed};
 use super::*;
+use crate::language::tr;
 use crate::layout_probe::{bounds_at, click_at, lay_out, texts};
 use crate::theme::Palette;
 
@@ -214,4 +215,75 @@ fn a_game_import_writes_its_tag_and_software_writes_none() {
     assert!(game.contains("tags = [\"game\"]"), "{game}");
     let software = config_after_import(false);
     assert!(!software.contains("tags"), "{software}");
+}
+
+#[test]
+fn the_prefix_flow_reads_in_pirate_english_with_one_dependency_and_two() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut page, _calls) = reviewed(root.path());
+    let shown = |page: &Page| {
+        wineo_l10n::with_language("en-x-pirate", || {
+            texts(page.view_with_key_availability(Palette::DARK, true), SIZE)
+        })
+    };
+    let has = |found: &[String], line: &str| {
+        assert!(
+            found.iter().any(|text| text == line),
+            "{line:?} in {found:?}"
+        );
+    };
+    let review = shown(&page);
+    has(&review, "Import prefix");
+    has(&review, "Haulin' in imported");
+    has(&review, "Game or software: Game");
+    has(&review, "Runner: fake-wine -> fake-wine");
+    has(&review, "Layout: Wine, win64");
+    has(&review, "Haul in");
+
+    let dependency = |name: &str| wineo_core::import::ExternalDependency {
+        source: std::path::PathBuf::from(format!("/games/{name}")),
+        target: std::path::PathBuf::from(format!("/prefix/{name}")),
+    };
+    for (count, show, line) in [
+        (1, false, "Show me 1 external dependency"),
+        (2, false, "Show me all 2 external dependencies"),
+        (1, true, "Stow below 1 external dependency"),
+        (2, true, "Stow below 2 external dependencies"),
+    ] {
+        page.review
+            .as_mut()
+            .unwrap()
+            .inspection
+            .external_dependencies = (0..count).map(|n| dependency(&n.to_string())).collect();
+        page.show_dependencies = show;
+        has(&shown(&page), line);
+    }
+
+    page.step = Step::Details;
+    let details = shown(&page);
+    has(&details, "Source folder");
+    has(&details, "Game (picked)");
+    has(&details, "Use where it sits");
+    page.discard_prompt = true;
+    let prompt = shown(&page);
+    has(&prompt, "Toss this import?");
+    has(&prompt, "Yer prefix an' name will be lost to the deep.");
+    page.discard_prompt = false;
+    page.step = Step::ArtFailed;
+    page.error = Some("x".to_owned());
+    has(&shown(&page), "Have another go at the artwork");
+    page.step = Step::Finished;
+    has(&shown(&page), "Hauled in the environment.");
+    has(&shown(&page), "Set up yer targets");
+
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            tr!("flow-prefix-copied", count = 1),
+            "Copied 1 file so far..."
+        );
+        assert_eq!(
+            tr!("flow-prefix-copied", count = 250),
+            "Copied 250 files so far..."
+        );
+    });
 }
