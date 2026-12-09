@@ -156,6 +156,47 @@ fn gamescope_toggle_preserves_edited_options() {
     assert!(scope.grab_cursor);
 }
 
+/// Each gamescope picker sets its field from the token picked, whatever
+/// language the picker's words are in, and the standard choice clears it.
+#[test]
+fn each_gamescope_pick_sets_its_token_and_the_standard_choice_clears_it() {
+    use wineo_core::gamescope::{Scaler, Window};
+    let root = tempdir().unwrap();
+    let (mut page, _) = Page::new(paths(root.path()));
+    page.draft.gamescope =
+        ScopeDraft::from_setting(Some(GamescopeSetting::On(Gamescope::default())));
+    let picked = |page: &Page| {
+        let scope = page.draft.gamescope.resolved().unwrap().unwrap();
+        let scope = scope.on().unwrap();
+        [
+            scope.filter.map(Filter::as_str),
+            scope.scaler.map(Scaler::as_str),
+            scope.window.map(Window::as_str),
+        ]
+    };
+    let tokens: [Vec<&'static str>; 3] = [
+        Filter::ALL.iter().map(|value| value.as_str()).collect(),
+        Scaler::ALL.iter().map(|value| value.as_str()).collect(),
+        Window::ALL.iter().map(|value| value.as_str()).collect(),
+    ];
+    for (index, tokens) in tokens.iter().enumerate() {
+        for token in tokens {
+            let _ = page.update(Event::GamescopeChoice(index, ScopePick::Token(token)));
+            assert_eq!(picked(&page)[index], Some(*token), "picker {index}");
+            assert!(page.draft.gamescope.dirty);
+        }
+        let _ = page.update(Event::GamescopeChoice(index, ScopePick::Default));
+        assert_eq!(picked(&page)[index], None, "picker {index}");
+    }
+    assert_eq!(picked(&page), [None, None, None]);
+    // A token reads as itself in any language; the standard choice is words.
+    assert_eq!(ScopePick::Default.to_string(), "Default");
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(ScopePick::Default.to_string(), "Standard");
+        assert_eq!(ScopePick::Token("fsr").to_string(), "fsr");
+    });
+}
+
 #[test]
 fn stale_discovery_reply_does_not_replace_selected_source() {
     let root = tempdir().unwrap();
