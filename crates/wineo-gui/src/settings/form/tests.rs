@@ -741,7 +741,7 @@ fn a_relative_target_path_names_the_field_by_which_one_it_is() {
     wineo_l10n::with_language("en-x-pirate", || {
         assert_eq!(
             form.targets_problem(false).as_deref(),
-            Some("Target tool's exe must be absolute or start with ~/, arr.")
+            Some("Target tool's exe has to be absolute or start with ~/.")
         );
     });
     target(&mut form, "tool").exe = "/opt/tool.exe".into();

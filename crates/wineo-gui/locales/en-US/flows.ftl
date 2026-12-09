@@ -42,12 +42,6 @@ flows-name = Name
 flows-environment-name = Environment name
 flows-executable-path = Executable path
 
-## A log's controls under it.
-
-flows-log-copy = Copy
-flows-log-copied = Copied
-flows-log-jump-to-end = Jump to end
-
 ## The one-time question about runners other launchers installed.
 
 flows-external-runners = Use Proton and Wine builds from Steam, Heroic, and Lutris too?

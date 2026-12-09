@@ -1365,7 +1365,7 @@ fn a_cards_cached_words_follow_the_language_and_the_card() {
     assert_eq!(english.0, "stopped");
     assert_eq!(english.2, "never");
     let pirate = wineo_l10n::with_language("en-x-pirate", || words(&card));
-    assert_eq!(pirate.0, "anchored");
+    assert_eq!(pirate.0, "stopped", "state words are names");
     assert_eq!(pirate.2, "ne'er");
     assert_eq!(words(&card), english);
 
@@ -1376,4 +1376,21 @@ fn a_cards_cached_words_follow_the_language_and_the_card() {
     assert_eq!(changed.0, "running");
     assert_eq!(changed.1, wineo_l10n::shared::duration_hm(7200));
     assert_eq!(changed.2, "today");
+}
+
+#[test]
+fn a_cards_cached_day_turns_to_yesterday_at_midnight() {
+    let zone = TimeZone::system();
+    let midnight = jiff::civil::date(2026, 3, 11)
+        .to_zoned(zone.clone())
+        .unwrap()
+        .timestamp();
+    let mut card = crate::tests::card("game", State::Stopped, 3600);
+    card.last_played_at = Some(midnight - jiff::SignedDuration::from_hours(2));
+    {
+        let _wall = crate::clock::Wall::at(midnight - jiff::SignedDuration::from_mins(1));
+        assert_eq!(card.last_played_label(), "today");
+    }
+    let _wall = crate::clock::Wall::at(midnight + jiff::SignedDuration::from_mins(1));
+    assert_eq!(card.last_played_label(), "yesterday");
 }

@@ -1,6 +1,10 @@
-# Pirate messages that may read exactly like en-US: bare names, labels,
-# product names, and messages made only of arguments. Everything else
-# must be flavored, so a string nobody translated stands out.
+# Pirate messages that may read exactly like en-US: the glossary's bare
+# names (pages, tabs, sections, features, field and column labels, group-by
+# and progress values, state words, and store, tool, and product names).
+# Messages made only of placeables and punctuation have nothing to translate
+# and aren't listed. Everything else must be flavored in its wording. A
+# trailing ", arr", "matey", or "!" alone still counts as the same, so a
+# string nobody translated stands out.
 
 # frame.ftl
 sidebar-library
@@ -13,31 +17,104 @@ toolbar-add
 toolbar-filters
 toolbar-filters-count
 toolbar-filters-preset
-toolbar-show-coverflow
-toolbar-more
 toolbar-more-layout
 sort-name
+sort-playtime
 sort-source
 sort-tags
 sort-a-to-z
 sort-z-to-a
 toast-undo
-hint-mark
 hint-page
 hint-layout
 hint-full-screen
 
+# library.ftl
+panel-state
+panel-launcher
+panel-proton
+panel-install-size
+panel-playtime
+panel-sessions
+panel-tags
+panel-progress
+panel-version
+panel-settings
+panel-art
+panel-actions
+progress-none
+progress-playing
+progress-on-hold
+progress-plan-to-play
+progress-beaten
+progress-completed
+progress-abandoned
+notes-title
+menu-settings
+menu-art
+menu-snapshots
+menu-winetricks
+bar-tags
+bar-progress
+filters-title
+filters-presets
+filters-store
+filters-platform
+filters-progress
+filters-tags
+preset-name
+preset-open-checkup
+group-none
+group-tag
+group-source
+group-state
+group-progress
+section-all
+section-no-tag
+section-no-source
+section-running
+section-other
+section-not-installed
+section-hidden
+list-title
+list-state
+list-playtime
+list-source
+list-tags
+banner-open-checkup
+
+# words.ftl
+state-running
+state-steam-running
+state-starting
+state-exited
+state-failed
+state-stopped
+state-inactive
+install-installed
+install-updating
+install-not-installed
+install-installing
+install-installing-percent
+install-queued
+install-uninstalling
+install-unavailable
+install-unknown
+platform-native
+platform-windows
+platform-emulated
+
 # pages.ftl
 pages-open-checkup
-trash-name-id
-pages-separator
+trash-removed-environments
+trash-interrupted
+trash-unreadable
 downloads-runners
 downloads-dxvk
 downloads-vkd3d
-downloads-external
 downloads-provider
 downloads-release
-downloads-offer-name
+downloads-skipped-runner
 snapshots-environment
 snapshots-saved
 snapshots-label
@@ -48,7 +125,6 @@ snapshots-report-current-config
 snapshots-report-saved-config
 tools-winetricks
 tools-environment
-tools-program-placeholder
 tools-declared
 tools-variables
 tools-key
@@ -62,33 +138,21 @@ portable-destination-prefix
 portable-runner-layout
 portable-targets
 portable-snapshots
-art-noun-icon
-art-noun-grid
-art-noun-hero
-art-noun-logo
 art-showing-target
 art-showing-environment
 art-game
+art-settings
 art-source-steamgriddb
-art-source-gog
-art-source-epic
 art-source-size
-art-details
 art-filters-open
 art-filters-closed
 art-nsfw
 art-humor
-art-other-sizes
-checkup-fix-download
 
 # settings.ftl
-appearance-language
-appearance-language-matched
 settings-switch-gamemode
 settings-switch-mangohud
 settings-switch-wayland
-settings-source-global
-settings-source-environment
 settings-gamescope-width
 settings-gamescope-height
 settings-gamescope-output-width
@@ -117,6 +181,7 @@ settings-component-vkd3d
 settings-name
 settings-exe
 settings-args
+settings-add
 settings-kind
 settings-kind-native
 settings-kind-wine
@@ -125,8 +190,6 @@ settings-game-id
 settings-store
 settings-heroic-id
 settings-env-name-placeholder
-settings-target-header
-settings-target-header-default
 settings-tab-general
 settings-tab-appearance
 settings-tab-controller
@@ -139,12 +202,13 @@ settings-section-retroarch
 settings-section-steam
 settings-section-gog
 settings-section-epic
+settings-section-runs
 settings-field-prefix-root
 settings-field-runner-root
 settings-field-dxvk-root
 settings-field-vkd3d-root
 settings-field-games-root
-settings-action-favorite
+settings-action-fullscreen
 settings-legendary
 settings-steamgriddb-key
 settings-steam-key
@@ -153,97 +217,46 @@ settings-kind-dark
 settings-kind-light
 settings-colors
 settings-color-placeholder
-settings-role-foreground
 settings-section-accessibility
 settings-font
-settings-font-built-in
 settings-motion
 art-kind-icon
 art-kind-grid
 art-kind-hero
 art-kind-logo
 
-# library.ftl
-panel-state
-panel-launcher
-panel-proton
-panel-install-size
-panel-playtime
-panel-sessions
-panel-tags
-panel-progress
-panel-version
-notes-title
-bar-tags
-bar-progress
-preset-name
-filters-title
-filters-presets
-filters-store
-filters-platform
-filters-progress
-filters-tags
-group-none
-group-tag
-group-source
-group-state
-group-progress
-section-no-tag
-section-no-source
-list-title
-list-state
-list-playtime
-list-source
-list-tags
-failed-titles-two
-failed-titles-three
-
-# words.ftl
-platform-native
-platform-windows
-
-# flows.ftl
+# flows.ftl (step 4a lists these too; drop the duplicates when its branch merges)
+flows-add-emulated
+flows-add-epic
+flows-add-gog
+flows-add-heroic
 flows-add-new
 flows-add-prefix
-flows-add-heroic
 flows-add-steam
-flows-add-gog
-flows-add-epic
-flows-add-emulated
-flows-name
 flows-environment-name
+flows-name
 
 # flow-imports.ftl
+flow-artwork-kind-error
+flow-artwork-kind-label
 flow-artwork-search
 flow-artwork-tile-grid
 flow-artwork-tile-hero
 flow-artwork-tile-icon
 flow-artwork-tile-logo
 flow-artwork-title
+flow-clone-changed
 flow-clone-name-placeholder
 flow-clone-prefix
 flow-clone-runner
 flow-clone-source
 flow-clone-targets
-flow-prefix-game
-flow-prefix-kind-label
-flow-prefix-kind-line
-flow-prefix-layout-line
-flow-prefix-runner-label
-flow-prefix-runner-line
-flow-prefix-software
-flow-prefix-source-label
-flow-prefix-source-line
-flow-prefix-title
-flow-artwork-kind-error
-flow-clone-changed
 flow-emulated-arguments
 flow-emulated-art-none
 flow-emulated-command
 flow-emulated-core-in-folder
 flow-emulated-custom
 flow-emulated-custom-emulator
-flow-import-desktop-off
 flow-emulated-either
 flow-emulated-either-many
 flow-emulated-emulator
@@ -251,22 +264,10 @@ flow-emulated-emulator-file
 flow-emulated-file-types
 flow-emulated-flatpak
 flow-emulated-folder-or-file
-flow-import-games
-flow-emulated-note
 flow-emulated-other
-flow-emulated-plan
-flow-emulated-plan-system
-flow-import-source
 flow-emulated-system-optional
-flow-import-tags
 flow-emulated-title-custom
 flow-emulated-with-core
-flow-steam-refresh
-flow-steam-size
-flow-steam-not-installed
-flow-steam-plan
-flow-steam-art-cache
-flow-steam-unreadable
 flow-heroic-arguments
 flow-heroic-config-path
 flow-heroic-default
@@ -301,7 +302,25 @@ flow-heroic-scope-game-height
 flow-heroic-scope-game-width
 flow-heroic-scope-output-height
 flow-heroic-scope-output-width
-flow-heroic-source
 flow-heroic-window
 flow-heroic-windows-runner
 flow-heroic-working-directory
+flow-import-desktop-off
+flow-import-games
+flow-import-source
+flow-import-tags
+flow-prefix-game
+flow-prefix-kind-label
+flow-prefix-kind-line
+flow-prefix-layout-line
+flow-prefix-runner-label
+flow-prefix-runner-line
+flow-prefix-software
+flow-prefix-source-label
+flow-prefix-source-line
+flow-prefix-title
+flow-steam-art-cache
+flow-steam-not-installed
+flow-steam-refresh
+flow-steam-size
+flow-steam-unreadable

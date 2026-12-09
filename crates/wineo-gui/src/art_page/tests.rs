@@ -2025,7 +2025,10 @@ fn a_row_without_art_names_its_source_in_the_language() {
     assert_eq!(source_label(&row), "None, 64x32");
     wineo_l10n::with_language("en-x-pirate", || {
         assert_eq!(source_label(&row), "Nothin', 64x32");
-        assert_eq!(kind_noun(Kind::Hero), "hero");
+        assert_eq!(
+            tr!("art-enter-path", kind = kind_key(Kind::Hero)),
+            "Enter a path fer hero artwork"
+        );
         assert_eq!(Showing(Some("alt".into())).to_string(), "Target: alt");
     });
 }

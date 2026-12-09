@@ -18,7 +18,7 @@ use wineo_core::paths::Paths;
 use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb::{self, Api, Game};
 
-use crate::art_page::kind_noun;
+use crate::art_page::kind_key;
 use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
@@ -180,7 +180,7 @@ impl Draft {
                 local.chooser_sequence = local.chooser_sequence.wrapping_add(1);
                 let sequence = local.chooser_sequence;
                 return Task::perform(
-                    crate::picker::pick(tr!("flow-artwork-select", kind = kind_noun(kind)), false),
+                    crate::picker::pick(tr!("flow-artwork-select", kind = kind_key(kind)), false),
                     move |r| Event::Picked(kind, sequence, r),
                 );
             }
@@ -422,14 +422,14 @@ impl Draft {
     pub(crate) fn validate(&self) -> Result<(), String> {
         for (kind, local) in &self.local {
             if local.checking {
-                return Err(tr!("flow-artwork-checking", kind = kind_noun(*kind)));
+                return Err(tr!("flow-artwork-checking", kind = kind_key(*kind)));
             }
             if !local.path.is_empty()
                 && let Some(error) = &local.error
             {
                 return Err(tr!(
                     "flow-artwork-kind-error",
-                    kind = kind_noun(*kind),
+                    kind = kind_key(*kind),
                     error = error.as_str()
                 ));
             }
@@ -484,7 +484,7 @@ impl Draft {
             let could_not = |error: String| {
                 tr!(
                     "flow-artwork-could-not-store",
-                    kind = kind_noun(*kind),
+                    kind = kind_key(*kind),
                     error = error
                 )
             };
@@ -600,7 +600,7 @@ impl Draft {
                     Err(error) => failures.push(FetchError::from_error(&error, held_id, |error| {
                         tr!(
                             "flow-artwork-could-not-fetch",
-                            kind = kind_noun(kind),
+                            kind = kind_key(kind),
                             error = error
                         )
                     })),
@@ -612,7 +612,7 @@ impl Draft {
             {
                 notes.push(tr!(
                     "flow-artwork-none-found-for",
-                    kind = kind_noun(kind),
+                    kind = kind_key(kind),
                     game = game.name.as_str()
                 ));
             } else {
@@ -672,7 +672,7 @@ impl Draft {
                     .map_or("", |local| local.path.as_str());
                 content = content.push(
                     row![
-                        text(kind_noun(kind)).width(55),
+                        text(tr!("flow-artwork-kind-label", kind = kind_key(kind))).width(55),
                         text_input(&tr!("flow-artwork-path-placeholder"), value)
                             .on_input(move |value| Event::Path(kind, value)),
                     ]
@@ -751,7 +751,7 @@ impl Draft {
             } else if remote.none_found {
                 notes.push(Note::Info(tr!(
                     "flow-artwork-none-found",
-                    kind = kind_noun(kind)
+                    kind = kind_key(kind)
                 )));
             } else if remote.preview.is_some() {
                 notes.push(Note::Info(tr!("flow-artwork-from-steamgriddb")));
@@ -955,7 +955,7 @@ pub(super) fn too_big() -> String {
 }
 
 pub(super) fn unsupported(kind: Kind) -> String {
-    tr!("flow-artwork-unsupported", kind = kind_noun(kind))
+    tr!("flow-artwork-unsupported", kind = kind_key(kind))
 }
 
 fn preview_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, String> {
@@ -1115,7 +1115,7 @@ fn fetch_with(
         match result {
             Ok(art_fetch::Fetched::NoneFound) => notes.push(tr!(
                 "flow-artwork-none-found-for",
-                kind = kind_noun(kind),
+                kind = kind_key(kind),
                 game = game.name.as_str()
             )),
             Ok(art_fetch::Fetched::Stored { .. }) => icon |= kind == Kind::Icon,
@@ -1123,7 +1123,7 @@ fn fetch_with(
             Err(error) => failures.push(FetchError::from_error(&error, held_id, |error| {
                 tr!(
                     "flow-artwork-could-not-fetch",
-                    kind = kind_noun(kind),
+                    kind = kind_key(kind),
                     error = error
                 )
             })),

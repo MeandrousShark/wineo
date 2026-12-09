@@ -279,7 +279,6 @@ settings-theme-dracula = The Dracula palette.
 settings-theme-catppuccin-macchiato = Catppuccin's Macchiato flavor.
 settings-theme-catppuccin-latte = Catppuccin's Latte flavor.
 settings-theme-custom-description = Custom, based on { $base }.
-settings-theme-copy = { $name } copy
 settings-theme-copy-button = Copy to a custom theme
 settings-theme-rename = Rename
 settings-theme-delete = Delete

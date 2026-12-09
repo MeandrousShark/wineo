@@ -51,19 +51,35 @@ fn english_matches_cores_words() {
 }
 
 #[test]
-fn pirate_english_has_its_own_words_and_keeps_names() {
-    wineo_l10n::with_language("en-x-pirate", || {
+fn every_word_comes_from_the_catalogs_and_pirate_english_keeps_names() {
+    // Pseudo English changes every message, so a word that skipped the
+    // catalogs still reads like en-US there.
+    wineo_l10n::with_language("en-x-pseudo", || {
         for state in STATES {
             assert_ne!(super::state(state), state.as_str());
         }
         for report in installs() {
             assert_ne!(install(&report), report.display());
         }
+        assert_ne!(
+            super::platform(Platform::Emulated(Emulator::Other)),
+            Emulator::Other.name()
+        );
+        assert_eq!(
+            super::platform(Platform::Emulated(Emulator::Dolphin)),
+            "Dolphin"
+        );
+    });
+    wineo_l10n::with_language("en-x-pirate", || {
+        // State words are names, so they stay.
+        for state in STATES {
+            assert_eq!(super::state(state), state.as_str());
+        }
         let installing = InstallReport::from(AppState::Installing(Some(42)));
-        assert_eq!(install_progress(&installing), "loadin' 42%");
+        assert_eq!(install_progress(&installing), "installing 42%");
         assert_eq!(store(Store::Gog), "GOG");
         assert_eq!(
-            super::platform(Platform::Emulated(wineo_core::emulator::Emulator::Dolphin)),
+            super::platform(Platform::Emulated(Emulator::Dolphin)),
             "Dolphin"
         );
     });

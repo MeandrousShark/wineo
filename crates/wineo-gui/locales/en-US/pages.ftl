@@ -74,9 +74,6 @@ trash-review-failed = Could not review trash entry { $id }: { $error }
 
 ## What a Trash change is doing, which the busy notices name.
 
-trash-work-restoring = restoring { $name }
-trash-work-deleting = deleting trash entries
-trash-work-recovering = recovering { $name }
 
 
 ## Lists of names. $first, $second, $rest, and $last are names, $names a list of them.
@@ -153,9 +150,6 @@ downloads-step = { $index } of { $count }: { $line }
 downloads-progress-downloading = Downloading { $provider }: { $received } of { $total }
 downloads-progress-verifying = Verifying { $provider }
 downloads-progress-extracting = Extracting { $provider }
-downloads-work-deleting = deleting { $name }
-downloads-work-downloading = downloading { $name }
-downloads-work-checking = checking for newer builds
 
 pages-refresh = Refresh
 
@@ -378,12 +372,8 @@ portable-discard-note = The folder path will be cleared.
 portable-keep-editing = Keep editing
 
 
-## The Art page and its picker. $name is an environment, $kind a kind of art as a lowercase word, $id a SteamGridDB number.
+## The Art page and its picker. $name is an environment, $kind a kind of art (icon, grid, hero, or logo) that each message words in its own select, $id a SteamGridDB number.
 
-art-noun-icon = icon
-art-noun-grid = grid
-art-noun-hero = hero
-art-noun-logo = logo
 art-where-icon = App menu and desktop entry
 art-where-grid = The library card
 art-where-hero = The top of the detail panel
@@ -394,9 +384,19 @@ art-not-picked = Not picked
 art-downloading-of = Downloading { $received } of { $total }
 art-downloading = Downloading { $received }
 art-downloading-start = Downloading...
-art-select-artwork = Select { $kind } artwork
+art-select-artwork = Select { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    } artwork
 art-no-matches = No matches found
-art-picker-title = { $kind } art for { $name }
+art-picker-title = { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    } art for { $name }
 art-title = { $name } art
 art-game = SteamGridDB game
 art-change = Change
@@ -407,7 +407,12 @@ art-showing = Showing
 art-from-environment = From the environment
 art-find = Find...
 art-use-environment = Use environment art
-art-enter-path = Enter a path for { $kind } artwork
+art-enter-path = Enter a path for { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    } artwork
 art-file-path = File path
 art-use-file = Use file
 art-choose-game = Choose a SteamGridDB game
@@ -505,7 +510,7 @@ checkup-canceled-skipped =
     }
 checkup-downloading = Downloading { $tag } ({ $verification })
 
-## What each fix does, in a few words. These match core's own labels; $component, $kind, $target, and $folder name what they act on.
+## What each fix does, in a few words. These match core's own labels; $kind is icon, grid, hero, or logo; $component, $target, and $folder name what they act on.
 
 checkup-fix-install-winetricks = Install { $environment }'s missing winetricks verbs
 checkup-fix-download = Download { $component } { $version }
@@ -516,8 +521,18 @@ checkup-fix-state = Remove { $environment }'s leftover state
 checkup-fix-desktop = Remove { $environment }'s desktop entry
 checkup-fix-desktop-target = Remove { $environment }'s desktop entry for { $target }
 checkup-fix-rewrite = Rewrite { $environment }'s desktop entries
-checkup-fix-art-record-target = Drop { $environment }'s missing { $kind } record for { $target }
-checkup-fix-art-record = Drop { $environment }'s missing { $kind } record
+checkup-fix-art-record-target = Drop { $environment }'s missing { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    } record for { $target }
+checkup-fix-art-record = Drop { $environment }'s missing { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    } record
 checkup-fix-art-target = Drop { $environment }'s art records for { $target }
 checkup-fix-stats = Remove { $environment }'s leftover play stats
 checkup-fix-recover-trash = Recover interrupted trash entry { $id }
@@ -531,3 +546,22 @@ checkup-fix-rename-template = Rename template { $name }'s deprecated keys
 checkup-fix-rename-art = Rename { $name }'s deprecated art keys
 checkup-fix-repair-library = Repair library.toml, keeping a copy of the original
 checkup-fix-stray-library = Remove library.toml entries for environments that don't exist
+
+## Log panels: the library panel, Snapshots reports, and Tools output.
+
+log-copy = Copy
+log-copied = Copied
+log-jump-to-end = Jump to end
+
+## Legendary, on Settings, Stores, and the Epic pages. The offer says what
+## the terminal says.
+
+legendary-own = Legendary { $version }, downloaded by wineo
+legendary-setting = Legendary { $version }, from [epic] legendary ({ $path })
+legendary-path = Legendary { $version }, on PATH ({ $path })
+legendary-older = The legendary on PATH ({ $path }) is { $version }, older than { $floor }.
+legendary-question = Epic needs Legendary { $version } ({ $megabytes } MB, from its GitHub releases). Download it?
+legendary-no = No
+legendary-yes = Yes
+legendary-canceling = Canceling...
+legendary-downloading = Downloading Legendary { $version }: { $received } of { $size }

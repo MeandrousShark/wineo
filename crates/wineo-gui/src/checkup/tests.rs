@@ -1026,7 +1026,7 @@ fn every_fix_reads_as_core_says_it_in_english_and_follows_the_language() {
     wineo_l10n::with_language("en-x-pirate", || {
         assert_eq!(
             fix_label(&Fix::RemoveDesktopEntry(entry("tool"))),
-            "Remove game's desktop entry fer tool"
+            "Cast off game's desktop entry fer tool"
         );
         assert_eq!(
             fix_label(&Fix::DeleteTrashEntry { id: "id".into() }),

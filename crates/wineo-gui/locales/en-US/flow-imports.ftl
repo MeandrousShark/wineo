@@ -78,7 +78,12 @@ flow-artwork-hint-icon = Small square
 flow-artwork-hint-grid = Cover art
 flow-artwork-choose-image = Choose image
 flow-artwork-remove = Remove
-flow-artwork-select = Select { $kind } artwork
+flow-artwork-select = Select { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    } artwork
 flow-artwork-show-paths = Enter a file path instead
 flow-artwork-hide-paths = Hide file paths
 flow-artwork-path-placeholder = Image file path
@@ -93,21 +98,62 @@ flow-artwork-search = Search
 flow-artwork-searching = Searching...
 flow-artwork-no-matches = No matches found
 flow-artwork-choose-match = Search SteamGridDB and choose a match, or turn fetching off
-flow-artwork-checking = Checking { $kind } artwork...
+flow-artwork-checking = Checking { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    } artwork...
 flow-artwork-checking-image = Checking image...
 flow-artwork-fetching = Fetching artwork...
 flow-artwork-fetching-kind = Fetching...
 flow-artwork-from-steamgriddb = From SteamGridDB
-flow-artwork-none-found = No { $kind } artwork found
-flow-artwork-none-found-for = No { $kind } artwork found for { $game }
+flow-artwork-none-found = No { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    } artwork found
+flow-artwork-none-found-for = No { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    } artwork found for { $game }
 flow-artwork-no-match = No artwork match for { $title }
-flow-artwork-kind-error = { $kind }: { $error }
-flow-artwork-could-not-store = Could not store { $kind }: { $error }
-flow-artwork-could-not-fetch = Could not fetch { $kind }: { $error }
+flow-artwork-kind-error = { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    }: { $error }
+flow-artwork-kind-label = { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    }
+flow-artwork-could-not-store = Could not store { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    }: { $error }
+flow-artwork-could-not-fetch = Could not fetch { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    }: { $error }
 flow-artwork-fetch-failed = Art fetching failed: { $error }
 flow-artwork-warning = Warning: { $warning }
 flow-artwork-too-big = Artwork exceeds { $size }
-flow-artwork-unsupported = Unsupported image format for { $kind }
+flow-artwork-unsupported = Unsupported image format for { $kind ->
+        [icon] icon
+        [grid] grid
+        [hero] hero
+       *[logo] logo
+    }
 flow-artwork-bad-size = Invalid image dimensions
 
 ## Why art or a target wasn't stored. The first three are what wasn't done, and follow what's said about the environment.

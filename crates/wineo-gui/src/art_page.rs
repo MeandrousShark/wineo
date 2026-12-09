@@ -50,13 +50,14 @@ pub(crate) fn kind_name(kind: Kind) -> String {
     }
 }
 
-/// The kind as a word inside a sentence, which is lowercase in English.
-pub(crate) fn kind_noun(kind: Kind) -> String {
+/// The kind as a selector for the messages that word it inside a sentence,
+/// so each language can inflect it there.
+pub(crate) fn kind_key(kind: Kind) -> &'static str {
     match kind {
-        Kind::Icon => tr!("art-noun-icon"),
-        Kind::Grid => tr!("art-noun-grid"),
-        Kind::Hero => tr!("art-noun-hero"),
-        Kind::Logo => tr!("art-noun-logo"),
+        Kind::Icon => "icon",
+        Kind::Grid => "grid",
+        Kind::Hero => "hero",
+        Kind::Logo => "logo",
     }
 }
 
@@ -684,7 +685,7 @@ impl Page {
                 let event_spot = spot.clone();
                 self.row_errors.remove(&spot);
                 Step::task(Task::perform(
-                    crate::picker::pick(tr!("art-select-artwork", kind = kind_noun(kind)), false),
+                    crate::picker::pick(tr!("art-select-artwork", kind = kind_key(kind)), false),
                     move |result| Event::Picked(sequence, event_spot, result),
                 ))
             }
@@ -1058,7 +1059,7 @@ impl Page {
                     palette,
                     &tr!(
                         "art-picker-title",
-                        kind = kind_noun(picker.kind),
+                        kind = kind_key(picker.kind),
                         name = self.name.as_str()
                     ),
                     self.download
@@ -1321,7 +1322,7 @@ impl Page {
     fn path_view(&self, kind: Kind, palette: Palette) -> Element<'_, Event> {
         container(
             column![
-                text(tr!("art-enter-path", kind = kind_noun(kind))).size(13),
+                text(tr!("art-enter-path", kind = kind_key(kind))).size(13),
                 row![
                     text_input(&tr!("art-file-path"), &self.path)
                         .on_input(Event::Path)

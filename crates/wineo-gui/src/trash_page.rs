@@ -177,12 +177,13 @@ pub(crate) enum Change {
 }
 
 impl Change {
-    /// What it's doing, for `removal::Change::work`.
+    /// What it's doing, for `removal::Change::work`. English on purpose: the
+    /// only reader is the exit watchdog's stderr line.
     pub(crate) fn work(&self) -> String {
         match self {
-            Self::Restore { name, .. } => tr!("trash-work-restoring", name = name.as_str()),
-            Self::Prune { .. } => tr!("trash-work-deleting"),
-            Self::Recover { name, .. } => tr!("trash-work-recovering", name = name.as_str()),
+            Self::Restore { name, .. } => format!("restoring {name}"),
+            Self::Prune { .. } => "deleting trash entries".into(),
+            Self::Recover { name, .. } => format!("recovering {name}"),
         }
     }
 
