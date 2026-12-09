@@ -1163,3 +1163,39 @@ mod tests {
         assert_eq!(page.outcome, None);
     }
 }
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    fn status(progress: ImportProgress) -> Option<String> {
+        let (sender, mut receiver) = iced::futures::channel::mpsc::unbounded();
+        send_progress(&sender, 1, progress);
+        match receiver.try_recv() {
+            Ok(Event::Progress(1, status)) => Some(status),
+            Ok(_) => unreachable!(),
+            Err(_) => None,
+        }
+    }
+
+    #[test]
+    fn one_checked_file_is_singular() {
+        let checked = |entries| status(ImportProgress::Finished { entries });
+        assert_eq!(checked(1).as_deref(), Some("Checked 1 file."));
+        assert_eq!(checked(3).as_deref(), Some("Checked 3 files."));
+        let copying = |entries| status(ImportProgress::Started { entries });
+        assert_eq!(copying(1).as_deref(), Some("Copying 1 file..."));
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(copying(2).as_deref(), Some("Copyin' 2 files..."));
+        });
+    }
+
+    #[test]
+    fn an_empty_list_reads_as_the_languages_word_for_none() {
+        assert_eq!(list_or_none(&[]), "None");
+        assert_eq!(list_or_none(&["a".into(), "b".into()]), "a, b");
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(list_or_none(&[]), "Nothin'");
+        });
+    }
+}

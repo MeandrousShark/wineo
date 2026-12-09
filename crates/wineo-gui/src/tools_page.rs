@@ -932,3 +932,23 @@ mod tests {
         assert!(tricks.result.as_deref().unwrap().contains("test failure"));
     }
 }
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    #[test]
+    fn launch_steps_read_in_the_language_and_quiet_ones_stay_quiet() {
+        assert_eq!(
+            launch_status(&LaunchEvent::AskingEpic).as_deref(),
+            Some("Asking Epic...")
+        );
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(
+                launch_status(&LaunchEvent::AskingEpic).as_deref(),
+                Some("Askin' Epic...")
+            );
+        });
+        assert_eq!(launch_status(&LaunchEvent::NoWaylandSession), None);
+    }
+}

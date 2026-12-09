@@ -1235,3 +1235,31 @@ mod tests {
         Paths::from_lookup(|key| (key == "HOME").then(|| "/tmp".into())).unwrap()
     }
 }
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    #[test]
+    fn copy_progress_counts_one_entry_in_the_singular() {
+        let line = |entries| progress_status(&ImportProgress::Checking { entries });
+        assert_eq!(line(1), "Checking 1 entry...");
+        assert_eq!(line(2), "Checking 2 entries...");
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(line(1), "Checkin' 1 entry...");
+            assert_eq!(line(5), "Checkin' 5 entries...");
+        });
+    }
+
+    #[test]
+    fn a_delete_has_no_report_and_a_broken_environment_says_so() {
+        let paths = Paths::from_lookup(|key| (key == "HOME").then(|| "/tmp".into())).unwrap();
+        let report = review_report(&paths, &Review::Delete("x".into()), false);
+        assert_eq!(report, "");
+        let choice = Choice {
+            name: "game".into(),
+            problem: Some("broken".into()),
+        };
+        assert_eq!(choice.to_string(), "game (needs attention)");
+    }
+}

@@ -729,3 +729,36 @@ fn edited_target_paths_are_checked() {
     target(&mut form, "tool").cwd = "~/work".into();
     assert_eq!(form.targets_problem(false), None);
 }
+
+#[test]
+fn a_relative_target_path_names_the_field_by_which_one_it_is() {
+    let mut form = Form::new(values(TARGETS));
+    target(&mut form, "tool").exe = "bin/tool.exe".into();
+    assert_eq!(
+        form.targets_problem(false).as_deref(),
+        Some("Target tool's exe must be absolute or start with ~/.")
+    );
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            form.targets_problem(false).as_deref(),
+            Some("Target tool's exe must be absolute or start with ~/, arr.")
+        );
+    });
+    target(&mut form, "tool").exe = "/opt/tool.exe".into();
+    target(&mut form, "tool").cwd = "work".into();
+    assert_eq!(
+        form.targets_problem(false).as_deref(),
+        Some("Target tool's working dir must be absolute or start with ~/.")
+    );
+}
+
+#[test]
+fn the_change_count_takes_its_plural_forms() {
+    for language in ["en-US", "en-x-pirate"] {
+        wineo_l10n::with_language(language, || {
+            assert_eq!(tr!("settings-changes", count = 0), "No changes");
+            assert_eq!(tr!("settings-changes", count = 1), "1 change");
+            assert_eq!(tr!("settings-changes", count = 2), "2 changes");
+        });
+    }
+}
