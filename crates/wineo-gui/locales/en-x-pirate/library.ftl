@@ -22,32 +22,32 @@ library-add-something = Add somethin'
 
 ## The panel beside a selected card. $owner is another environment's name.
 
-panel-play = Play
-panel-launch = Launch
-panel-install = Install
-panel-stop = Stop
-panel-force-stop = Force stop
+panel-play = Set sail
+panel-launch = Hoist it
+panel-install = Bring aboard
+panel-stop = Drop anchor
+panel-force-stop = Cut the line
 panel-cancel = Belay
-panel-finish-install = Finish install
-panel-finish-update = Finish update
-panel-launch-target = Launch target:
+panel-finish-install = Finish loadin'
+panel-finish-update = Finish refittin'
+panel-launch-target = Launch target, matey:
 panel-state = State
 panel-launcher = Launcher
 panel-proton = Proton
 panel-install-size = Install size
-panel-update = Update
+panel-update = Refit
 panel-playtime = Playtime
-panel-sessions = Voyages
+panel-sessions = Sessions
 panel-last-played = Last sailed
 panel-tags = Tags
 panel-progress = Progress
 panel-version = Version
-panel-version-change = Change
+panel-version-change = Swap
 panel-version-unknown = Uncharted
-panel-log = Log
+panel-log = Ship's log
 panel-settings = Settin's
-panel-art = Art
-panel-actions = Actions
+panel-art = Paintin's
+panel-actions = Orders
 panel-clean-up = Swab up
 panel-waiting-for-steam = Waitin' on Steam...
 panel-asking-steam = Hailin' Steam...
@@ -56,8 +56,8 @@ panel-install-interrupted = Its install was cut short. Finish it afore ye sail.
 panel-update-interrupted = Its last update was cut short. Finish it afore ye sail.
 panel-gog-blocked-install = { $owner }'s game folder be mid-install. Use Finish install on { $owner }.
 panel-gog-blocked-update = { $owner }'s game folder be mid-update. Use Finish update on { $owner }.
-panel-log-back = Back
-panel-log-install = Install log
+panel-log-back = Back to port
+panel-log-install = Loadin' log
 panel-log-output = Game's chatter
 panel-hook-kill-title = Scuttle the after hook?
 panel-hook-kill = Scuttle
@@ -66,54 +66,54 @@ panel-hook-kill = Scuttle
 
 update-up-to-date = Shipshape
 update-available = Update ahoy
-update-on-gog = Update on GOG
+update-on-gog = Refit waitin' on GOG
 update-cant-compare = Can't reckon
-update-pinned = Pinned
+update-pinned = Nailed down
 
 ## A game's progress, in the panel, the bar, filters, and sections.
 
-progress-none = No progress
+progress-none = No headway
 progress-playing = Sailin'
 progress-on-hold = Becalmed
 progress-plan-to-play = Plan to sail
 progress-beaten = Conquered
 progress-completed = Plundered
-progress-abandoned = Abandoned
+progress-abandoned = Marooned
 
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.
 
 notes-title = Notes
-notes-add = Add notes
-notes-edit = Edit
-notes-reload = Reload
-notes-save = Save
+notes-add = Scribble notes
+notes-edit = Amend
+notes-reload = Haul in afresh
+notes-save = Stow it
 notes-save-anyway = Save it anyway
 notes-saving = Savin'...
 notes-cancel = Belay
 notes-keep-editing = Keep scribblin'
-notes-discard = Discard
+notes-discard = Toss overboard
 notes-discard-question = Throw yer note changes overboard?
 notes-gone = Not saved: it be gone from the library.
 notes-changed-elsewhere = The notes were changed by another hand.
-notes-save-failed = Couldn't save the notes: { $error }
+notes-save-failed = Couldn't stow the notes: { $error }
 
 ## A card's context menu, and what toggling a flag does.
 
 menu-settings = Settin's
-menu-art = Art...
-menu-update = Update
-menu-version = Version...
-menu-uninstall = Uninstall
-menu-snapshots = Snapshots...
+menu-art = Paintin's...
+menu-update = Refit
+menu-version = Pick a version...
+menu-uninstall = Unload
+menu-snapshots = Keepsakes...
 menu-copy-portable = Copy to a portable folder...
 menu-run-program = Run a program...
-menu-winetricks = Winetricks...
+menu-winetricks = Winetricks, arr...
 menu-check = Check fer problems
-menu-clone = Clone
-menu-remove = Remove...
+menu-clone = Build a twin ship
+menu-remove = Make it walk the plank...
 menu-close = Close the menu
-action-favorite = Add to favorites
+action-favorite = Add to yer favorites
 action-unfavorite = Take from favorites
 action-hide = Stow below
 action-unhide = Bring up from below
@@ -123,12 +123,12 @@ action-unhide = Bring up from below
 bar-selected = { $count } marked
 bar-tags = Tags
 bar-progress = Progress
-bar-favorite = Favorite
-bar-unfavorite = Unfavorite
+bar-favorite = Favor it
+bar-unfavorite = Unfavor it
 bar-hide = Stow
 bar-show = Unstow
 bar-clear = Clear the marks
-bar-new-tag = New tag
+bar-new-tag = New tag, matey
 
 ## The prompt when closing the window with work still running.
 
@@ -138,9 +138,9 @@ close-canceling = Cancelin' and waitin' fer cleanup...
 close-notes-still-saving = Still savin' notes. Force stop closes without 'em.
 close-waiting-for-change = Waitin' fer the change to finish...
 close-waiting-for-cleanup = Waitin' fer cleanup...
-close-force-stop = Force stop
+close-force-stop = Cut the line
 close-keep-working = Keep workin'
-close-cancel-and-close = Cancel and close
+close-cancel-and-close = Cancel and drop anchor
 
 ## The Filters popup. $count is how many hidden games there are.
 
@@ -158,19 +158,19 @@ filters-exclude-hint = Right-click or press X to keep it out.
 ## platform, or tag, $filter a chip's own words, and $count how many chips
 ## don't fit.
 
-chip-not = Not { $name }
-chip-has-progress = Has progress
+chip-not = No { $name }, arr
+chip-has-progress = Makin' headway
 chip-not-playing = Not sailin'
 chip-not-on-hold = Not becalmed
-chip-not-planned = Not planned
+chip-not-planned = Not on the charts
 chip-not-beaten = Not conquered
 chip-not-completed = Not plundered
-chip-not-abandoned = Not abandoned
+chip-not-abandoned = Not marooned
 chip-remove = Toss the filter: { $filter }
 chip-more =
     { $count ->
-        [one] { $count } more filter
-       *[other] { $count } more filters
+        [one] { $count } more filter aboard
+       *[other] { $count } more filters aboard
     }
 chip-clear-all = Clear every filter
 
@@ -179,14 +179,14 @@ chip-clear-all = Clear every filter
 
 preset-save-as = Save as a preset
 preset-name = Preset name
-preset-update = Update "{ $name }"
-preset-rename = Rename
+preset-update = Refit "{ $name }"
+preset-rename = Rechristen
 preset-delete = Scuttle
-preset-keep = Keep it
+preset-keep = Keep 'er
 preset-delete-question = Scuttle "{ $name }"?
-preset-open-checkup = Open Checkup
-preset-save-failed = Couldn't save "{ $name }": { $error }
-preset-rename-failed = Couldn't rename "{ $name }": { $error }
+preset-open-checkup = Open Checkup, matey
+preset-save-failed = Couldn't stow "{ $name }": { $error }
+preset-rename-failed = Couldn't rechristen "{ $name }": { $error }
 preset-delete-failed = Couldn't scuttle "{ $name }": { $error }
 
 ## Group by's choices, and the sections they make. Tags, stores, and
@@ -203,7 +203,7 @@ section-recent = Recently sailed
 section-no-tag = No tag
 section-no-source = No source
 section-running = Sailin'
-section-other = Other
+section-other = Odds an' ends
 section-not-installed = Not aboard
 section-hidden = Stowed
 
@@ -221,8 +221,8 @@ list-source = Source
 list-tags = Tags
 coverflow-games =
     { $count ->
-        [one] { $count } game
-       *[other] { $count } games
+        [one] { $count } game aboard
+       *[other] { $count } games aboard
     }
 
 ## The library's empty states and the warning strips over it. $problem is
@@ -245,7 +245,7 @@ empty-matches-hidden =
 banner-trash-blocks-all = A garbled trash entry blocks every environment.
 banner-trash-blocks-one = A garbled trash entry blocks { $name }.
 banner-trash-blocks-some = Garbled trash entries block some environments.
-banner-open-checkup = Open Checkup
+banner-open-checkup = Open Checkup, matey
 banner-library-newer = { $problem }. Favorites and stowin' be off till then.
 banner-library-broken = { $problem }. Favorites and stowin' be off till it's mended.
 
@@ -255,14 +255,14 @@ banner-library-broken = { $problem }. Favorites and stowin' be off till it's men
 
 notice-progress-failed = Couldn't change the progress o' { $title }: { $error }
 bulk-progress-failed-some = Couldn't change the progress o' { $count } of { $total } ({ $titles }): { $reason }
-bulk-tag-failed = Couldn't tag { $title }: { $reason }
-bulk-untag-failed = Couldn't untag { $title }: { $reason }
+bulk-tag-failed = Couldn't tag { $title }, arr: { $reason }
+bulk-untag-failed = Couldn't strip the tag off { $title }: { $reason }
 bulk-favorite-failed = Couldn't make { $title } a favorite: { $reason }
 bulk-unfavorite-failed = Couldn't take { $title } from favorites: { $reason }
 bulk-hide-failed = Couldn't stow { $title } below: { $reason }
 bulk-show-failed = Couldn't bring { $title } up: { $reason }
-bulk-tag-failed-some = Couldn't tag { $count } of { $total } ({ $titles }): { $reason }
-bulk-untag-failed-some = Couldn't untag { $count } of { $total } ({ $titles }): { $reason }
+bulk-tag-failed-some = Couldn't tag { $count } of { $total }, arr ({ $titles }): { $reason }
+bulk-untag-failed-some = Couldn't strip the tag off { $count } of { $total } ({ $titles }): { $reason }
 bulk-favorite-failed-some = Couldn't make { $count } of { $total } favorites ({ $titles }): { $reason }
 bulk-unfavorite-failed-some = Couldn't take { $count } of { $total } from favorites ({ $titles }): { $reason }
 bulk-hide-failed-some = Couldn't stow { $count } of { $total } below ({ $titles }): { $reason }
@@ -278,10 +278,10 @@ failed-titles-more = { $first }, { $second }, { $third }, an' { $count } more
 
 steam-new-game = 1 new Steam game sighted: { $title }
 steam-new-games = { $count } new Steam games sighted
-steam-import = Import
-steam-dismiss = Dismiss
+steam-import = Bring 'em aboard
+steam-dismiss = Pay 'em no heed
 steam-import-failed = Couldn't bring new Steam games aboard: { $error }
-steam-dismiss-failed = Couldn't dismiss the Steam games: { $error }
+steam-dismiss-failed = Couldn't wave off the Steam games: { $error }
 steam-record-failed = Couldn't update the Steam game log: { $error }
 
 ## Why an action on an environment waits. $name is an environment's or a

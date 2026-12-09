@@ -1706,6 +1706,64 @@ mod tests {
     }
 
     #[test]
+    fn pirate_action_labels_fit_on_one_line_too() {
+        wineo_l10n::with_language("en-x-pirate", || {
+            let one_line =
+                crate::tile_title::wrapped_size("Play", f32::INFINITY, 14.0, iced::Font::DEFAULT)
+                    .height;
+            for label in [
+                tr!("panel-play"),
+                tr!("panel-launch"),
+                tr!("panel-install"),
+                tr!("panel-finish-update"),
+                tr!("panel-finish-install"),
+                tr!("panel-force-stop"),
+            ] {
+                let mut button = panel_action_button(
+                    label.clone(),
+                    Color::BLACK,
+                    true,
+                    Message::Play,
+                    PANEL_PLAY_ID,
+                );
+                let node = crate::layout_probe::layout(&mut button, iced::Size::new(420.0, 100.0));
+                let room = node.bounds().width - 2.0 * 16.0;
+                let text = crate::tile_title::wrapped_size(&label, room, 14.0, iced::Font::DEFAULT);
+                assert!(
+                    text.height <= one_line + 0.5,
+                    "{label} wraps in {room} px: {text:?}"
+                );
+            }
+        });
+    }
+
+    /// The panel's own words follow the language; what the person named,
+    /// and the core words it shows, follow theirs.
+    #[test]
+    fn the_panel_speaks_pirate_english_and_keeps_names() {
+        let mut app = crate::tests::app();
+        let mut game = crate::tests::card("treasure-map", State::Stopped, 3600);
+        game.tags = vec!["game".to_owned(), "co-op".to_owned()];
+        app.cards = vec![game];
+        let shown = |app: &crate::App| {
+            crate::layout_probe::texts(app.panel(&app.cards[0]), iced::Size::new(420.0, 900.0))
+        };
+        let english = shown(&app);
+        for word in ["State", "stopped", "Last played", "Settings", "Play"] {
+            assert!(english.contains(&word.to_owned()), "{word}: {english:?}");
+        }
+        let pirate = wineo_l10n::with_language("en-x-pirate", || shown(&app));
+        for word in ["anchored", "Last sailed", "Settin's", "Set sail"] {
+            assert!(pirate.contains(&word.to_owned()), "{word}: {pirate:?}");
+        }
+        for word in ["stopped", "Last played", "Settings"] {
+            assert!(!pirate.contains(&word.to_owned()), "{word}: {pirate:?}");
+        }
+        assert!(pirate.contains(&"treasure-map".to_owned()), "{pirate:?}");
+        assert!(pirate.contains(&"game, co-op".to_owned()), "{pirate:?}");
+    }
+
+    #[test]
     fn oversized_multibyte_partial_line_trims_on_a_char_boundary() {
         let mut buffer = LogBuffer::default();
         // Three-byte characters make the byte cut land mid-character.
