@@ -3631,7 +3631,7 @@ fn a_cleared_override_shows_the_derived_name_as_its_placeholder() {
 #[test]
 fn the_key_strings_are_neutral_where_they_are_not_about_games() {
     let size = iced::Size::new(900.0, 720.0);
-    assert_eq!(NAME_HINT, "Name");
+    assert_eq!(tr!("flows-name"), "Name");
 
     // The target step, its error, its working status, and Finished.
     let (mut page, _) = on_target(false, 1);

@@ -32,6 +32,7 @@ use super::artwork::{
 };
 use super::{Action, frame};
 use crate::focus_button::ListRows;
+use crate::language::tr;
 use crate::logview::{self, LogView};
 use crate::picker;
 use crate::runner_label::{self, Choice};
@@ -42,9 +43,6 @@ use crate::ui::{self, PickListStyle};
 const LOG_ID: &str = "install-log";
 
 const PROGRAM_LIST: &str = "new-programs";
-
-/// The Name field's hint. Regular software goes through this flow too.
-const NAME_HINT: &str = "Name";
 
 const START_LIST: &str = "new-starts";
 
@@ -313,7 +311,7 @@ impl Draft {
     fn environment_placeholder(&self) -> String {
         let derived = self.derived_environment();
         if derived.is_empty() {
-            "Environment name".to_owned()
+            tr!("flows-environment-name")
         } else {
             derived
         }
@@ -592,7 +590,7 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = "Force stopping...".to_owned();
+                self.status = tr!("status-force-stopping");
             } else {
                 token.cancel();
                 self.status = "Canceling and waiting for cleanup...".to_owned();
@@ -1646,8 +1644,8 @@ impl Page {
         let mut form = column![].spacing(10).width(Fill);
         let environment = self.draft.environment_name();
         let mut name_field = column![
-            text("Name"),
-            text_input(NAME_HINT, &self.draft.title).on_input(Event::Name)
+            text(tr!("flows-name")),
+            text_input(&tr!("flows-name"), &self.draft.title).on_input(Event::Name)
         ]
         .spacing(4)
         .width(Fill);
@@ -1682,7 +1680,7 @@ impl Page {
         // A long environment name in a narrow dialog would squeeze Edit away.
         name_field = name_field.push(derived.wrap());
         if self.editing_environment {
-            name_field = name_field.push(text("Environment name")).push(
+            name_field = name_field.push(text(tr!("flows-environment-name"))).push(
                 text_input(
                     &self.draft.environment_placeholder(),
                     self.draft
@@ -1709,14 +1707,14 @@ impl Page {
             form = form.push(
                 row![
                     text_input(hint, &self.draft.path).on_input(Event::Path),
-                    ui::secondary_button("Browse...", palette).on_press(Event::Browse),
+                    ui::secondary_button(tr!("flows-browse"), palette).on_press(Event::Browse),
                 ]
                 .spacing(8),
             );
             if self.draft.source == Source::Executable {
                 form = form.push(
                     checkbox(self.draft.desktop)
-                        .label("Create desktop entry")
+                        .label(tr!("flows-create-desktop-entry"))
                         .on_toggle(Event::Desktop),
                 );
             }
@@ -1821,7 +1819,8 @@ impl Page {
                 options_body = options_body.push(text("Prefix folder override")).push(
                     row![
                         text_input("Use default path", &self.draft.prefix).on_input(Event::Prefix),
-                        ui::secondary_button("Browse...", palette).on_press(Event::BrowsePrefix)
+                        ui::secondary_button(tr!("flows-browse"), palette)
+                            .on_press(Event::BrowsePrefix)
                     ]
                     .spacing(8),
                 );
@@ -1967,8 +1966,13 @@ impl Page {
     fn target_strip(&self, palette: Palette) -> Element<'_, Event> {
         let empty = self.target_path.trim().is_empty();
         let actions = row![
-            ui::accent_button("Confirm", palette.primary, !empty, Event::AddTarget),
-            button("Skip for now")
+            ui::accent_button(
+                tr!("flows-confirm"),
+                palette.primary,
+                !empty,
+                Event::AddTarget
+            ),
+            button(text(tr!("flows-skip-for-now")))
                 .style(move |_, status| crate::chips::link(palette, status))
                 .on_press(Event::SkipTarget),
         ]
@@ -2023,7 +2027,7 @@ impl Page {
                 if self.fetching {
                     let skipping = self.fetch_token.as_ref().is_some_and(Token::is_canceled);
                     body = body.push(
-                        ui::secondary_button("Skip", palette)
+                        ui::secondary_button(tr!("flows-skip"), palette)
                             .on_press_maybe((!skipping).then_some(Event::SkipFetch)),
                     );
                 // Only creation and downloads set a token, so only they have
@@ -2031,9 +2035,10 @@ impl Page {
                 // cancel, like the other flows.
                 } else if let Some(token) = &self.token {
                     body = body.push(if token.is_canceled() {
-                        ui::secondary_button("Force stop", palette).on_press(Event::Force)
+                        ui::secondary_button(tr!("flows-force-stop"), palette)
+                            .on_press(Event::Force)
                     } else {
-                        ui::secondary_button("Cancel", palette).on_press(Event::Cancel)
+                        ui::secondary_button(tr!("flows-cancel"), palette).on_press(Event::Cancel)
                     });
                 }
                 if !self.log.is_empty() {
@@ -2078,15 +2083,15 @@ impl Page {
                 }
                 body = body.push(
                     row![
-                        text_input("Executable path", &self.target_path)
+                        text_input(&tr!("flows-executable-path"), &self.target_path)
                             .on_input(Event::TargetPath),
-                        ui::secondary_button("Browse...", palette).on_press(Event::Browse)
+                        ui::secondary_button(tr!("flows-browse"), palette).on_press(Event::Browse)
                     ]
                     .spacing(8),
                 );
                 body = body.push(
                     checkbox(self.target_desktop)
-                        .label("Create desktop entry")
+                        .label(tr!("flows-create-desktop-entry"))
                         .on_toggle(Event::TargetDesktop),
                 );
                 footer = Some(self.target_strip(palette));
@@ -2119,12 +2124,13 @@ impl Page {
                         // Retrying with the same identity can only fail again.
                         if !error.is_changed() {
                             body = body.push(
-                                ui::secondary_button("Retry artwork", palette)
+                                ui::secondary_button(tr!("flows-retry-artwork"), palette)
                                     .on_press(Event::RetryArt),
                             );
                         }
                         body = body.push(
-                            ui::secondary_button("Skip artwork", palette).on_press(Event::SkipArt),
+                            ui::secondary_button(tr!("flows-skip-artwork"), palette)
+                                .on_press(Event::SkipArt),
                         );
                     }
                     if report.registered && report.playable && report.cleanup_resolved {
@@ -2137,11 +2143,11 @@ impl Page {
                     if report.registered {
                         body = body.push(
                             row![
-                                ui::secondary_button("Open settings", palette)
+                                ui::secondary_button(tr!("flows-open-settings"), palette)
                                     .on_press(Event::OpenSettings),
-                                ui::secondary_button("Choose artwork...", palette)
+                                ui::secondary_button(tr!("flows-choose-artwork"), palette)
                                     .on_press(Event::ChooseArt),
-                                ui::secondary_button("Back to library", palette)
+                                ui::secondary_button(tr!("flows-back-to-library"), palette)
                                     .on_press(Event::ToLibrary)
                             ]
                             .spacing(8)
@@ -2154,7 +2160,7 @@ impl Page {
                                 .on_press(Event::BackToDetails),
                         );
                         body = body.push(
-                            ui::secondary_button("Back to library", palette)
+                            ui::secondary_button(tr!("flows-back-to-library"), palette)
                                 .on_press(Event::ToLibrary),
                         );
                     }
@@ -2185,9 +2191,10 @@ impl Page {
                     column![
                         text("Discard this new environment draft?"),
                         row![
-                            ui::secondary_button("Keep editing", palette)
+                            ui::secondary_button(tr!("flows-keep-editing"), palette)
                                 .on_press(Event::KeepEditing),
-                            ui::secondary_button("Discard", palette).on_press(Event::Discard)
+                            ui::secondary_button(tr!("flows-discard"), palette)
+                                .on_press(Event::Discard)
                         ]
                         .spacing(8)
                     ]
@@ -2195,7 +2202,7 @@ impl Page {
                 );
             }
             top = top.push(row![
-                ui::secondary_button("Back", palette).on_press(Event::Back)
+                ui::secondary_button(tr!("flows-back"), palette).on_press(Event::Back)
             ]);
             page = page.push(top);
         }

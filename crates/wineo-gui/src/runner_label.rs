@@ -10,10 +10,10 @@ use wineo_core::external_runners::Source;
 use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 
+use crate::language::tr;
 use crate::theme::Palette;
 use crate::ui;
 
-const OFFER: &str = "Use Proton and Wine builds from Steam, Heroic, and Lutris too?";
 const NO_ID: &str = "external-runners-no";
 const YES_ID: &str = "external-runners-yes";
 
@@ -115,11 +115,13 @@ pub(crate) fn offer_card<'a, M: Clone + 'static>(
     let yes = on_answer(true);
     ui::section(
         column![
-            text(OFFER).size(14).color(palette.foreground),
+            text(tr!("flows-external-runners"))
+                .size(14)
+                .color(palette.foreground),
             row![
                 Space::new().width(Fill),
                 crate::focus_button::answer(
-                    ui::secondary_button("No", palette)
+                    ui::secondary_button(tr!("flows-external-runners-no"), palette)
                         .on_press_maybe(enabled.then(|| no.clone()))
                         .into(),
                     enabled,
@@ -127,7 +129,12 @@ pub(crate) fn offer_card<'a, M: Clone + 'static>(
                     no,
                 ),
                 crate::focus_button::answer(
-                    ui::accent_button("Yes", palette.primary, enabled, yes.clone()),
+                    ui::accent_button(
+                        tr!("flows-external-runners-yes"),
+                        palette.primary,
+                        enabled,
+                        yes.clone()
+                    ),
                     enabled,
                     YES_ID,
                     yes,

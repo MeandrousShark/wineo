@@ -15,6 +15,7 @@ use iced::widget::text_editor::{
 use iced::widget::{Id, Row, row, scrollable, text_editor as editor_widget};
 use iced::{Background, Border, Color, Element, Font, Length, Task};
 
+use crate::language::tr;
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, secondary_button};
 use crate::{WHEEL_STEP_SCALE, wheel};
@@ -341,12 +342,20 @@ pub(crate) fn controls<'a, Message: Clone + 'a>(
     palette: Palette,
 ) -> Row<'a, Message> {
     let mut controls = row![
-        secondary_button(if view.copied() { "Copied" } else { "Copy" }, palette)
-            .on_press_maybe(has_text.then_some(copy))
+        secondary_button(
+            if view.copied() {
+                tr!("flows-log-copied")
+            } else {
+                tr!("flows-log-copy")
+            },
+            palette,
+        )
+        .on_press_maybe(has_text.then_some(copy))
     ]
     .spacing(8);
     if view.can_follow() {
-        controls = controls.push(secondary_button("Jump to end", palette).on_press(follow));
+        controls =
+            controls.push(secondary_button(tr!("flows-log-jump-to-end"), palette).on_press(follow));
     }
     controls
 }
