@@ -201,3 +201,14 @@ failed-titles-three
 # words.ftl
 platform-native
 platform-windows
+
+# flows.ftl
+flows-add-new
+flows-add-prefix
+flows-add-heroic
+flows-add-steam
+flows-add-gog
+flows-add-epic
+flows-add-emulated
+flows-name
+flows-environment-name

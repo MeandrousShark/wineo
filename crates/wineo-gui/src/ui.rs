@@ -300,9 +300,9 @@ pub(crate) fn list_group<'a, M: Clone + 'a>(
 /// `list_group` with its rows in sections, each its own grouped surface under
 /// a section heading, like the Settings pages. Up and Down still walk the
 /// rows as one list, so they carry on from one section into the next.
-pub(crate) fn sectioned_list_group<'a, M: Clone + 'a>(
+pub(crate) fn sectioned_list_group<'a, M: Clone + 'a, L: text::IntoFragment<'a>>(
     list: &'static str,
-    sections: impl IntoIterator<Item = (&'a str, Vec<ListRow<'a, M>>)>,
+    sections: impl IntoIterator<Item = (L, Vec<ListRow<'a, M>>)>,
     palette: Palette,
 ) -> Element<'a, M> {
     let mut column = Column::new().width(Fill).spacing(24);

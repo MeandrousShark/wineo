@@ -14,12 +14,14 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "settings.ftl"),
     catalog!("en-US", "pages.ftl"),
     catalog!("en-US", "words.ftl"),
+    catalog!("en-US", "flows.ftl"),
     catalog!("en-US", "flow-imports.ftl"),
     catalog!("en-x-pirate", "frame.ftl"),
     catalog!("en-x-pirate", "library.ftl"),
     catalog!("en-x-pirate", "settings.ftl"),
     catalog!("en-x-pirate", "pages.ftl"),
     catalog!("en-x-pirate", "words.ftl"),
+    catalog!("en-x-pirate", "flows.ftl"),
     catalog!("en-x-pirate", "flow-imports.ftl"),
 ];
 
