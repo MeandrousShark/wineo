@@ -2,12 +2,10 @@
 //! accented, stretched, and in brackets, so text on screen outside brackets
 //! never went through a catalog.
 
-/// Text that stays as it is in every language, shown whole: the words
-/// printed on controller buttons, and the type specimen beside each theme.
-const KEPT: &[&str] = &[
-    "Aa", "L1", "R1", "L2", "R2", "L3", "R3", "Create", "Options", "C left", "C right", "ZL", "ZR",
-    "LB", "RB", "LT", "RT", "LS", "RS", "View", "Menu", "Start",
-];
+/// Text that stays as it is in every language, shown whole: the type
+/// specimen beside each theme. The words printed on controller buttons are
+/// data only where buttons show, through `pad::glyph::every_label`.
+const KEPT: &[&str] = &["Aa"];
 
 /// Names that stay as they are wherever they show: the app's, and those of
 /// stores, emulators, and other programs, as stores' names from core do.

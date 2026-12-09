@@ -1472,3 +1472,36 @@ fn the_hint_bar_leaves_out_what_a_gamecube_pad_lacks() {
     app.input.buttons.insert(PadAction::Confirm, PadButton::Rs);
     assert!(!words(&app).contains(&"Open"));
 }
+
+/// Under the pseudo-locale the hint bar's words come from catalogs, and
+/// only its buttons keep the words printed on the controller, for each
+/// style of pad and with the panel open or shut.
+#[test]
+fn the_hint_bar_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (_home, mut app) = ready();
+        let buttons = crate::pad::glyph::every_label();
+        let mut sweep = Sweep::default();
+        tap(&mut app, Raw::DPadDown);
+        for style in [
+            crate::pad::Style::Xbox,
+            crate::pad::Style::PlayStation,
+            crate::pad::Style::Nintendo,
+            crate::pad::Style::GameCube,
+        ] {
+            app.pad_hint = Some(style);
+            for panel in [false, true] {
+                app.panel_open = panel;
+                let bar = app.pad_hint_view().expect("the bar shows");
+                sweep.look(
+                    &format!("{style:?}, panel {panel}"),
+                    bar,
+                    iced::Size::new(1200.0, 80.0),
+                    &buttons,
+                );
+            }
+        }
+        sweep.done();
+    });
+}

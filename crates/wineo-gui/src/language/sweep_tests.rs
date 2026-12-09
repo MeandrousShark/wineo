@@ -160,7 +160,11 @@ fn each_sidebar_page_is_all_from_catalogs() {
         crate::settings::each_tab(&mut app, |app, tab| {
             // The Stores tab's placeholders: the default games folder and
             // the default language tag.
-            let data = [LIBRARY, &["~/Games", "en-US"]].concat();
+            let mut data = [LIBRARY, &["~/Games", "en-US"]].concat();
+            // The remap rows name each button as the controller prints it.
+            if tab == "Controller" {
+                data.extend(crate::pad::glyph::every_label());
+            }
             sweep.window(&format!("Settings, {tab}"), app, &data);
         });
         sweep.done();

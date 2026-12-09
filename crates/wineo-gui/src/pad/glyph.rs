@@ -115,6 +115,22 @@ pub(crate) fn glyph(style: Style, button: PadButton) -> Glyph {
     }
 }
 
+/// Every word printed on a button, for each style, which the pseudo sweep
+/// lets stand only where the buttons show.
+#[cfg(test)]
+pub(crate) fn every_label() -> Vec<&'static str> {
+    use wineo_core::library::PadButton;
+    [
+        Style::Xbox,
+        Style::PlayStation,
+        Style::Nintendo,
+        Style::GameCube,
+    ]
+    .into_iter()
+    .flat_map(|style| PadButton::ALL.map(move |button| label(style, button)))
+    .collect()
+}
+
 /// The word on a button that isn't a face.
 fn label(style: Style, button: PadButton) -> &'static str {
     let playstation = style == Style::PlayStation;

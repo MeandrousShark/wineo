@@ -915,9 +915,20 @@ fn the_remap_rows_are_all_from_catalogs() {
         let size = iced::Size::new(900.0, 2000.0);
         let mut sweep = Sweep::default();
         capture(&mut page, PadAction::Favorite);
-        sweep.look("capturing", page.view(&paths, Palette::DARK), size, &[]);
+        let buttons = crate::pad::glyph::every_label();
+        sweep.look(
+            "capturing",
+            page.view(&paths, Palette::DARK),
+            size,
+            &buttons,
+        );
         assert!(page.take_capture(PadButton::A));
-        sweep.look("after a swap", page.view(&paths, Palette::DARK), size, &[]);
+        sweep.look(
+            "after a swap",
+            page.view(&paths, Palette::DARK),
+            size,
+            &buttons,
+        );
         sweep.done();
     });
 }
