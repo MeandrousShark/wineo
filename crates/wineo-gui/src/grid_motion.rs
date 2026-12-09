@@ -371,7 +371,10 @@ pub(crate) struct PlacesKey {
     pub(crate) width: f32,
     /// `fonts::generation`, since card heights come from measured text.
     pub(crate) font: u64,
-    /// `language::key`, since that text is in the language showing.
+    /// `language::key`, since that text is in the language showing. A
+    /// belt-and-braces guard: a switch already changes the order revision,
+    /// since `Inputs::fit` checks the language too, so this never decides
+    /// alone today.
     pub(crate) language: &'static str,
 }
 
