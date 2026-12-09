@@ -4927,3 +4927,24 @@ fn every_step_of_new_environment_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+#[test]
+fn the_new_environment_pick_list_labels_are_from_catalogs_under_pseudo() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let arches = [
+            ArchPick::Default,
+            ArchPick::Arch(Arch::Win64),
+            ArchPick::Arch(Arch::Win32),
+        ]
+        .map(|arch| arch.to_string());
+        sweep.labels("arches", &arches, &["win64", "win32"]);
+        let picks = [Pick::Default.to_string()];
+        sweep.labels("runners", &picks, &[]);
+        let templates = [TemplateChoice::None, TemplateChoice::Named("gaming".into())]
+            .map(|template| template.to_string());
+        sweep.labels("templates", &templates, &["gaming"]);
+        sweep.done();
+    });
+}

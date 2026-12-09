@@ -1279,6 +1279,23 @@ mod language_tests {
     use super::*;
 
     #[test]
+    fn a_snapshot_choice_reads_from_a_catalog_under_pseudo() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let mut sweep = Sweep::default();
+            let choices = [None, Some("broken".to_owned())].map(|problem| {
+                Choice {
+                    name: "before-boss".into(),
+                    problem,
+                }
+                .to_string()
+            });
+            sweep.labels("snapshot choices", &choices, &["before-boss"]);
+            sweep.done();
+        });
+    }
+
+    #[test]
     fn copy_progress_counts_one_entry_in_the_singular() {
         let line = |entries| progress_status(&ImportProgress::Checking { entries });
         assert_eq!(line(1), "Checking 1 entry...");

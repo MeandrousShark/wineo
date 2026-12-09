@@ -88,6 +88,14 @@ impl Sweep {
         }
     }
 
+    /// Notes what `labels` show outside brackets, besides `data`, for
+    /// labels a test makes itself, like a pick list type's `Display`.
+    pub(crate) fn labels(&mut self, place: &str, labels: &[String], data: &[&str]) {
+        for text in unbracketed(labels, data) {
+            self.0.push(format!("{place}: {text:?}"));
+        }
+    }
+
     #[track_caller]
     pub(crate) fn done(self) {
         assert!(

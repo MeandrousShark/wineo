@@ -3954,3 +3954,33 @@ fn retroarch_quit_switch_defaults_on_and_saves_through_set() {
 
 #[path = "tests/epic_account.rs"]
 mod epic_account;
+
+/// Under the pseudo-locale every variant of the settings' own pick list
+/// types reads from a catalog, besides the names some carry.
+#[test]
+fn the_settings_pick_list_labels_are_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use form::{Build, Choice};
+    use wineo_core::library::{CloseWindow, OnStart, OnStop};
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let builds = [
+            None,
+            Some(wineo_core::components::LATEST.to_owned()),
+            Some("v2.6".to_owned()),
+        ]
+        .map(|build| Build(build).to_string());
+        sweep.labels("builds", &builds, &["v2.6"]);
+        let choices = [Choice(None).to_string(), Choice(Some("fsr")).to_string()];
+        sweep.labels("a setting's choice", &choices, &["fsr"]);
+        let close = [CloseWindow::Quit, CloseWindow::Tray]
+            .map(|close| view::CloseChoice(close).to_string());
+        sweep.labels("closing the window", &close, &[]);
+        let start =
+            [OnStart::Keep, OnStart::Hide].map(|start| view::OnStartChoice(start).to_string());
+        sweep.labels("a start", &start, &[]);
+        let stop = [OnStop::Restore, OnStop::Show].map(|stop| view::OnStopChoice(stop).to_string());
+        sweep.labels("the last stop", &stop, &[]);
+        sweep.done();
+    });
+}

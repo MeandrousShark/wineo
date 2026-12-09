@@ -2721,6 +2721,21 @@ pub(super) mod tests {
             sweep.done();
         });
     }
+
+    #[test]
+    fn the_platform_and_track_labels_are_from_catalogs_under_pseudo() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let mut sweep = Sweep::default();
+            let platforms =
+                [Platform::Linux, Platform::Windows].map(|platform| Shown(platform).to_string());
+            sweep.labels("platforms", &platforms, &[]);
+            let tracks =
+                [Track::Galaxy, Track::Installer].map(|track| TrackShown(track).to_string());
+            sweep.labels("tracks", &tracks, &[]);
+            sweep.done();
+        });
+    }
 }
 
 #[cfg(test)]

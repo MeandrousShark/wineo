@@ -3065,3 +3065,14 @@ fn every_step_of_the_heroic_import_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+#[test]
+fn the_gamescope_scope_labels_are_from_catalogs_under_pseudo() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let scopes = [ScopePick::Default, ScopePick::Token("fsr")].map(|scope| scope.to_string());
+        sweep.labels("gamescope scopes", &scopes, &["fsr"]);
+        sweep.done();
+    });
+}

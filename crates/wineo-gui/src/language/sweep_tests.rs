@@ -363,7 +363,6 @@ fn the_panel_in_each_state_is_all_from_catalogs() {
         }
         // Each operation a running game's panel shows, and the note a stop
         // leaves when the after hook had ended.
-        use crate::language::tr;
         use crate::{Operation, OperationKind};
         let running = crate::tests::card("dusk", State::Running, 60);
         for (place, kind, status, cancelled, after_hook) in [
@@ -433,6 +432,55 @@ fn the_panel_in_each_state_is_all_from_catalogs() {
             iced::Size::new(420.0, 900.0),
             &data,
         );
+        sweep.done();
+    });
+}
+
+/// Under the pseudo-locale every variant of the shared pick list types
+/// reads from a catalog, besides the names some of them carry.
+#[test]
+fn the_shared_pick_list_labels_are_all_from_catalogs() {
+    use crate::version_picker::Branch;
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        let motion: Vec<String> = crate::motion::Choice::ALL
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        sweep.labels("motion", &motion, &[]);
+        let branches = [(None, false), (Some("beta"), true), (Some("public"), false)].map(
+            |(name, private)| {
+                Branch {
+                    name: name.map(str::to_owned),
+                    private,
+                }
+                .to_string()
+            },
+        );
+        sweep.labels("branches", &branches, &["beta", "public"]);
+        let kinds = [
+            crate::flow::new::Kind::Windows,
+            crate::flow::new::Kind::Native,
+        ]
+        .map(|kind| kind.to_string());
+        sweep.labels("kinds", &kinds, &[]);
+        let sources = [
+            crate::flow::new::Source::Empty,
+            crate::flow::new::Source::Executable,
+            crate::flow::new::Source::Installer,
+        ]
+        .map(|source| source.to_string());
+        sweep.labels("sources", &sources, &[]);
+        let showing = [None, Some("editor".to_owned())]
+            .map(|target| crate::art_page::Showing(target).to_string());
+        sweep.labels("Art's showing", &showing, &["editor"]);
+        let languages = [
+            crate::settings::appearance::LanguageChoice::System,
+            crate::settings::appearance::LanguageChoice::Tag("en-US".into()),
+            crate::settings::appearance::LanguageChoice::Tag("en-x-pseudo".into()),
+        ]
+        .map(|language| language.to_string());
+        sweep.labels("languages", &languages, &["en-x-pseudo"]);
         sweep.done();
     });
 }
