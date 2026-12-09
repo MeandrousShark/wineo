@@ -398,6 +398,8 @@ impl Page {
                         }
                     }
                     Err(error) => {
+                        // Core's own English, which it writes the same in
+                        // every language, so the match never misses.
                         if !self.adopt
                             && error.contains("retry this import with --adopt")
                             && let Some(review) = &self.review
@@ -1316,6 +1318,7 @@ fn inspect_review(
         .map_err(|error| error.to_string())?;
     let inspection = match import::inspect(&source, Some(&runner), arch) {
         Ok(inspection) => (inspection, false),
+        // Core's own English, which it writes the same in every language.
         Err(error) if error.to_string().contains("#arch marker") && arch.is_none() => {
             let inspection = import::inspect(&source, Some(&runner), Some(Arch::Win64))
                 .map_err(|error| error.to_string())?;

@@ -2636,6 +2636,8 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
     // offered for it installs a Proton build, so it's treated as Proton for
     // the architecture, the prefix layout, and the omitted components. That
     // keeps the Review from changing after a download except for the runner.
+    // The alias reason is core's own English, which it writes the same in
+    // every language.
     let runner = match runners.resolve(&runner_name) {
         Ok(runner) => Some(runner),
         Err(error)
