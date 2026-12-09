@@ -552,7 +552,7 @@ impl Page {
                     .collect::<Vec<_>>()
                     .join(" ");
                 body = body.push(
-                    text(format!("argv: {preview}"))
+                    text(tr!("tools-argv", preview = preview))
                         .size(12)
                         .color(palette.muted),
                 );

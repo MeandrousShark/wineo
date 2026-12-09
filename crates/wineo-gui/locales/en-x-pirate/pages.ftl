@@ -236,6 +236,7 @@ tools-environment = Environment: { $name }
 tools-program-placeholder = winecfg or /path/to/yer/program.exe
 tools-choose-program = Choose a program
 tools-arguments = Arguments (each chip be one exact argument)
+tools-argv = argv: { $preview }
 tools-add-argument = Add an argument
 tools-declared = Declared verbs
 tools-no-verbs = Nary a verb declared.
