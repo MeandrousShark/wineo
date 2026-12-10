@@ -10,24 +10,11 @@ use wineo_core::library::{GroupBy, ViewLayout};
 use wineo_core::runtime::State;
 use wineo_l10n::with_language;
 
-use super::sweep::Sweep;
+use super::sweep::{LIBRARY, Sweep};
 use crate::sidebar::Section;
 use crate::{App, Message};
 
 const PSEUDO: &str = "en-x-pseudo";
-
-/// The names, titles, and tags `filter_control::tests::library` holds.
-const LIBRARY: &[&str] = &[
-    "old-demo",
-    "hades",
-    "papers-please",
-    "notepad",
-    "balatro",
-    "game",
-    "rpg",
-    "Indie",
-    "tool",
-];
 
 /// Sweeps the whole window as it is now.
 trait Window {
@@ -42,7 +29,7 @@ impl Window for Sweep {
 
 fn loaded() -> App {
     let mut app = crate::tests::app();
-    let _ = app.update(Message::Loaded(Ok(crate::filter_control::tests::library())));
+    let _ = app.update(Message::Loaded(Ok(super::sweep::library())));
     app
 }
 

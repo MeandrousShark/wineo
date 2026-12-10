@@ -7,6 +7,49 @@
 /// data only where buttons show, through `pad::glyph::every_label`.
 const KEPT: &[&str] = &["Aa"];
 
+/// The names, tags, and targets `library` holds.
+pub(crate) const LIBRARY: &[&str] = &[
+    "ystrad",
+    "hades",
+    "zembla-ost",
+    "qorvel",
+    "balatro",
+    "vossk",
+    "krelt",
+    "Zandri",
+    "pellix",
+];
+
+/// `filter_control::tests::library` with each name, tag, and target that's
+/// an English word swapped for one no catalog holds, so the fixture's data
+/// can't excuse a label that leaked.
+pub(crate) fn library() -> Vec<crate::library::Card> {
+    let foreign = |word: &str| {
+        match word {
+            "old-demo" => "ystrad",
+            "papers-please" => "zembla-ost",
+            "notepad" => "qorvel",
+            "game" => "vossk",
+            "rpg" => "krelt",
+            "Indie" => "Zandri",
+            "tool" => "pellix",
+            other => other,
+        }
+        .to_owned()
+    };
+    let mut cards = crate::filter_control::tests::library();
+    for card in &mut cards {
+        card.name = foreign(&card.name);
+        card.display_title = foreign(&card.display_title);
+        for word in card.tags.iter_mut().chain(&mut card.targets) {
+            *word = foreign(word);
+        }
+        card.default_target = card.default_target.as_deref().map(foreign);
+    }
+    cards.sort_by(|a, b| a.name.cmp(&b.name));
+    cards
+}
+
 /// Names that stay as they are wherever they show: the app's, and those of
 /// stores, emulators, and other programs, as stores' names from core do.
 const PRODUCTS: &[&str] = &[
@@ -124,13 +167,20 @@ fn outside(text: &str) -> String {
 }
 
 /// Whether `text` is one of `data` cut short with an ellipsis, as a long
-/// title is clamped, wherever its lines broke.
+/// title is clamped, wherever its lines broke. What's left is long enough
+/// to be a clamp, so a word or two before an ellipsis, like `Saving...`,
+/// isn't taken for the start of a title.
 fn clamped_data(text: &str, data: &[&str]) -> bool {
+    const SHORTEST: usize = 8;
     let Some(start) = text.strip_suffix("...") else {
         return false;
     };
     let start = start.replace('\n', " ");
-    !start.trim().is_empty() && data.iter().any(|item| item.starts_with(start.trim_end()))
+    let start = start.trim_end();
+    start.chars().count() >= SHORTEST
+        && data
+            .iter()
+            .any(|item| item.len() > start.len() && item.starts_with(start))
 }
 
 /// `text` with each of `data` taken out wherever it appears, first, so
@@ -147,9 +197,33 @@ fn without(text: &str, data: &[&str]) -> String {
         .collect();
     data.sort_by_key(|item| std::cmp::Reverse(item.len()));
     for item in data {
-        rest = rest.replace(item, " ");
+        rest = whole(&rest, item);
     }
     rest
+}
+
+/// `text` with `item` taken out where it stands as a whole word, so the
+/// data "tool" can't take a leaked "Tools" down to a lone letter.
+fn whole(text: &str, item: &str) -> String {
+    let starts = item.chars().next().is_some_and(char::is_alphabetic);
+    let ends = item.chars().next_back().is_some_and(char::is_alphabetic);
+    let mut kept = String::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find(item) {
+        let start = from + at;
+        let end = start + item.len();
+        let glued = (starts
+            && text[..start]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_alphabetic))
+            || (ends && text[end..].chars().next().is_some_and(char::is_alphabetic));
+        kept.push_str(&text[from..start]);
+        kept.push_str(if glued { item } else { " " });
+        from = end;
+    }
+    kept.push_str(&text[from..]);
+    kept
 }
 
 /// Whether `text` has two letters in a row, the shape of a word.
@@ -190,11 +264,12 @@ mod tests {
                     "[Þļåý Half-Life 2~~]",
                     "Can't be set in [env]",
                     "Half-Life\n2: Episode...",
+                    "Half-Life...",
                     "Half-Life\n2",
                     "3 / 10",
                     "x",
                     "wineo",
-                    "Options",
+                    "Aa",
                     "#6d8cff",
                     "",
                 ],
@@ -215,15 +290,23 @@ mod tests {
                     "Saved: [Ŀöåð~]",
                     "half-Life 2",
                     "Half-Life 3...",
+                    "Options",
+                    "Half...",
+                    "Tools",
+                    "Hold",
                 ],
-                &["Half-Life 2"],
+                &["Half-Life 2", "Tool", "old"],
             ),
             [
                 "Library",
                 "[Ŝåṽé~] Cancel",
                 "Saved: [Ŀöåð~]",
                 "half-Life 2",
-                "Half-Life 3..."
+                "Half-Life 3...",
+                "Options",
+                "Half...",
+                "Tools",
+                "Hold",
             ]
         );
     }
