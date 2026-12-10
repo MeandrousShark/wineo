@@ -20,7 +20,8 @@ fn wineo(root: &Path) -> Command {
     command
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))
-        .env("XDG_STATE_HOME", root.join("state"));
+        .env("XDG_STATE_HOME", root.join("state"))
+        .env("WINEO_LANGUAGE", "en-US");
     command
 }
 
