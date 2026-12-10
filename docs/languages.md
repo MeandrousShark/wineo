@@ -96,12 +96,13 @@ Catalogs ship inside wineo; there's no folder to drop one into.
      names and no others, and every `en-US` message is used by the code;
    - the desktop app's pages, flows, dialogs, menus, banners, and toasts,
      in the states the tests can reach, render under `en-x-pseudo` with no
-     text that skipped the catalogs (`cargo test -p wineo-gui
-     all_from_catalogs`). The sweep reads labels, tooltips, placeholders,
+     text that skipped the catalogs (the tests named `all_from_catalogs`
+     and `under_pseudo`). The sweep reads labels, tooltips, placeholders,
      pick-list choices, and text the app draws itself, like Coverflow's
-     captions. It lets through test data written in no catalog's words, and
-     core's composed values only as whole texts taken from the core call
-     that makes them. It can't reach states that only real work makes:
+     captions. It lets through test data, matched as whole words; core's
+     errors, which stay English inside a translated sentence; and core's
+     composed values, only as whole texts taken from the core call that
+     makes them. It can't reach states that only real work makes:
      the GOG import's inspection, the Steam client's update phases, and
      Legendary's live output. The tray menu has a Pirate English test of
      its own;
