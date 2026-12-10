@@ -131,7 +131,7 @@ impl Sweep {
         let messages = plain_messages();
         for value in values {
             assert!(
-                !messages.contains(&value.trim()),
+                !messages.iter().any(|message| message == value.trim()),
                 "{value:?} is the app's own en-US message, not a core-composed value"
             );
             self.core.push(value);
@@ -189,9 +189,10 @@ impl Sweep {
     }
 }
 
-/// The app's en-US messages that are plain text, one line with no
-/// placeable, as they read on screen.
-fn plain_messages() -> Vec<&'static str> {
+/// The app's en-US messages that are plain text, with no placeable or
+/// attribute, as they read on screen: a multi-line one's indented lines
+/// joined with newlines.
+fn plain_messages() -> Vec<String> {
     let mut found = Vec::new();
     for catalog in crate::language::CATALOGS
         .iter()
@@ -199,14 +200,24 @@ fn plain_messages() -> Vec<&'static str> {
     {
         let mut lines = catalog.source.lines().peekable();
         while let Some(line) = lines.next() {
-            let continued = lines.peek().is_some_and(|next| next.starts_with(' '));
-            if let Some((id, value)) = line.split_once(" = ")
-                && !id.is_empty()
-                && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-                && !value.contains('{')
-                && !continued
-            {
-                found.push(value.trim());
+            let Some((id, first)) = line.split_once(" =") else {
+                continue;
+            };
+            if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                continue;
+            }
+            let mut parts: Vec<&str> = [first.trim()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect();
+            let mut attribute = false;
+            while let Some(next) = lines.next_if(|next| next.starts_with(' ')) {
+                attribute |= next.trim_start().starts_with('.');
+                parts.push(next.trim());
+            }
+            let value = parts.join("\n");
+            if !attribute && !value.is_empty() && !value.contains('{') {
+                found.push(value);
             }
         }
     }
@@ -397,6 +408,12 @@ mod tests {
     #[should_panic(expected = "the app's own en-US message")]
     fn a_core_composed_value_cant_be_an_app_message() {
         Sweep::default().core_composed([crate::language::tr!("tray-quit")]);
+    }
+
+    #[test]
+    #[should_panic(expected = "the app's own en-US message")]
+    fn a_core_composed_value_cant_be_a_multi_line_app_message() {
+        Sweep::default().core_composed([crate::language::tr!("remove-explain")]);
     }
 
     #[test]
