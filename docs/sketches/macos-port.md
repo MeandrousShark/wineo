@@ -127,3 +127,36 @@ Parked by the maintainer (2026-10-17): no plan or code until there's a
 route to an ARM64 Wine that is free to use and runs signed. Check again
 when CrossOver 27's sources publish or upstream Wine merges the macOS
 ARM64 work, whichever comes first. Then it needs a plan.
+
+Recheck (2026-12-10), with CrossOver Preview 27.0.0.41303 (build
+20261111) installed on macOS 27.3, read without running it:
+
+- Upstream merged it: Wine 11.23 (2026-11-27) lists "Support for ARM64
+  macOS", and its README requires macOS 27 for ARM64. The loader is still
+  signed with `loader/wine_arm64_entitlements.plist`, which claims only
+  `com.apple.developer.cross-architecture-support`, so an upstream build
+  has the same signing problem as before. Whether upstream ships x86
+  emulation or expects FEX's libraries from elsewhere is unchecked.
+- CrossOver's ARM64 loader is
+  `Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/wine.app`,
+  signed with CodeWeavers' Developer ID and hardened runtime, with an
+  embedded profile that has `ProvisionsAllDevices` and expires in 2044. So
+  CodeWeavers' build runs on any Mac without per-user signing. That holds
+  for their Developer ID profile, not for what another signer can get.
+  x86 code runs through `libarm64ecfex.so` and `libwow64fex.so` in
+  `aarch64-unix`.
+- `bin/wine` is a Perl wrapper that picks the host per bottle: a bottle
+  with `WineArch=win64` (the template default) runs the x86_64 Wine under
+  Rosetta with `wineserver-x86`, and only `WineArch=arm64` runs the ARM64
+  loader with `wineserver-arm64`. `cxbottle --convert --winearch arm64`
+  switches a bottle by swapping `wow64cpu.dll` for `xtajit.dll`. A
+  CrossOver runner would have to create arm64 bottles to avoid Rosetta.
+- The wrapper exits 1 with no message for a bottle without
+  `Preview=1` in its `cxbottle.conf` or with `WineArch=win32`, so a
+  runner has to check those itself to explain a failure. It reads
+  `$WINEPREFIX/cxbottle.conf` directly, and `CX_BOTTLE_PATH` overrides
+  where bottles live, so a wineo-owned bottle folder may work; untested.
+- Still open: whether `bin/wine` runs a program from the command line in
+  an arm64 bottle, whether an unlicensed or trial install refuses it, and
+  whether CrossOver 27's sources have published (only secondary reports
+  were found, none from CodeWeavers).
