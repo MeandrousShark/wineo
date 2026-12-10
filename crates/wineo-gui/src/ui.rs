@@ -18,8 +18,9 @@ thread_local! {
 }
 
 /// Keeps `text` for the pseudo sweep, which can't reach a tooltip, a
-/// placeholder, or a pick list's labels through a layout.
-fn note(text: &str) {
+/// placeholder, a pick list's labels, or text a widget draws itself
+/// through a layout.
+pub(crate) fn note(text: &str) {
     #[cfg(test)]
     NOTED.with(|noted| noted.borrow_mut().push(text.to_owned()));
     #[cfg(not(test))]

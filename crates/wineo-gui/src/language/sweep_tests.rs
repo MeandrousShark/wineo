@@ -82,6 +82,23 @@ fn the_library_in_each_layout_and_grouping_is_all_from_catalogs() {
             app.reorder();
             sweep.window(&format!("the library grouped by {group:?}"), &app, LIBRARY);
         }
+        // Coverflow on a collapsed section's card, whose caption names the
+        // section and counts its games.
+        let mut app = loaded();
+        app.layout = ViewLayout::Coverflow;
+        app.group = GroupBy::Tag;
+        let key = crate::slot::SectionKey::Tag("vossk".into());
+        app.collapsed.insert(key.clone());
+        app.order.cards_edited();
+        app.reorder();
+        let stop = crate::coverflow::collapsed_stop(&app.grid_places(), &key)
+            .expect("the collapsed section has a card");
+        app.strip.go(stop, true, None, Instant::now());
+        assert!(matches!(
+            app.caption_at(&app.grid_places(), app.strip.target()),
+            Some(crate::coverflow_widget::Caption::Section { .. })
+        ));
+        sweep.window("coverflow on a collapsed section", &app, LIBRARY);
         let mut app = loaded();
         let _ = app.update(Message::SearchChanged("zyxquv".into()));
         // The empty state waits for the last card to finish leaving.
