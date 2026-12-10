@@ -1,6 +1,6 @@
 ---
 type: proposal
-status: parked
+status: active
 tags: [macos, runners]
 ---
 # macOS port
@@ -182,3 +182,5 @@ command line with `CX_BOTTLE_PATH` pointing at a scratch folder:
   `winedevice.exe`, and the wineserver. So the macOS process layer can't
   stop a game through the launched pid or its group: it has to find the
   program's group, or stop through the bottle's wineserver.
+
+Unparked by the maintainer (2026-12-10): "bring your own licensed CrossOver" first, upstream Wine once it can be used without per-Mac signing. Planned in plan 0078, queued third.
