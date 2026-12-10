@@ -4829,7 +4829,7 @@ fn every_step_of_new_environment_is_all_from_catalogs() {
             "old-game",
             "GE-Proton11-3",
             "installed-game",
-            "Game",
+            "Vossk",
             "the disk is full",
             // A template, by the name its file has.
             "gaming",
@@ -4895,7 +4895,7 @@ fn every_step_of_new_environment_is_all_from_catalogs() {
         let _ = page.update(Event::LogChunk(9, "wine: starting\n".into()));
         look(&mut sweep, "working", &page, &data);
         let failed = install_with(
-            "mkdir -p \"$WINEPREFIX/drive_c/Games/Game\"; : > \"$WINEPREFIX/drive_c/Games/Game/Game.exe\"; exit 3",
+            "mkdir -p \"$WINEPREFIX/drive_c/Games/Vossk\"; : > \"$WINEPREFIX/drive_c/Games/Vossk/Vossk.exe\"; exit 3",
             false,
         );
         let programs: Vec<String> = failed

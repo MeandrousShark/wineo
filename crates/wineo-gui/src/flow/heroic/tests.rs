@@ -306,7 +306,7 @@ const STORE: usize = 4;
 
 /// Native games Dusk (a PNG poster), Dawn (a poster with a JPEG signature
 /// but a corrupt body),
-/// Noon (no poster), and Old, then Store, which Heroic's store owns.
+/// Noon (no poster), and Ostrel, then Skarnhold, which Heroic's store owns.
 fn grid_fixture(root: &std::path::Path) -> (Paths, HeroicListing) {
     let heroic = root.join("heroic");
     for dir in ["sideload_apps", "GamesConfig", "store", "images-cache"] {
@@ -318,7 +318,7 @@ fn grid_fixture(root: &std::path::Path) -> (Paths, HeroicListing) {
         ("dusk", "Dusk"),
         ("dawn", "Dawn"),
         ("noon", "Noon"),
-        ("old", "Old"),
+        ("ostrel", "Ostrel"),
     ] {
         let exe = root.join("games").join(id);
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
@@ -339,7 +339,7 @@ fn grid_fixture(root: &std::path::Path) -> (Paths, HeroicListing) {
         ));
     }
     games.push(
-        r#"{"app_name":"store","title":"Store","runner":"legendary","install":{"platform":"Windows","executable":"x.exe"}}"#
+        r#"{"app_name":"skarn","title":"Skarnhold","runner":"legendary","install":{"platform":"Windows","executable":"x.exe"}}"#
             .to_owned(),
     );
     fs::write(
@@ -371,7 +371,8 @@ fn grid_page(root: &std::path::Path) -> Page {
     page.listing = Some(listing);
     // A finished listing reply clears the "Reading Heroic games" status.
     page.status.clear();
-    page.already.insert("old".to_owned(), "old".to_owned());
+    page.already
+        .insert("ostrel".to_owned(), "ostrel".to_owned());
     page
 }
 
@@ -854,7 +855,7 @@ fn toggling_and_select_all_skip_ineligible_games() {
     assert!(
         page.ineligible(OLD)
             .unwrap()
-            .contains("Already imported as old")
+            .contains("Already imported as ostrel")
     );
     assert!(page.ineligible(STORE).is_some());
     let _ = page.update(Event::Toggle(OLD));
@@ -3035,13 +3036,13 @@ fn every_step_of_the_heroic_import_is_all_from_catalogs() {
             "Dusk",
             "Dawn",
             "Noon",
-            "Old",
-            "Store",
+            "Ostrel",
+            "Skarnhold",
             "dusk",
             "dawn",
             "noon",
-            "old",
-            "store",
+            "ostrel",
+            "skarn",
             shown.as_str(),
             "Desktop entry: the menu folder couldn't be written",
             "Heroic no longer lists the install folder for this game, so it can't be imported",

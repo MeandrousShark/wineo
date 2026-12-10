@@ -6,14 +6,19 @@ use wineo_core::paths::Paths;
 use wineo_core::trash;
 
 fn fixture(wine: bool) -> (tempfile::TempDir, App) {
+    named(wine, "game")
+}
+
+/// The fixture with its one environment called `name`.
+fn named(wine: bool, name: &str) -> (tempfile::TempDir, App) {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
     let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
         .unwrap();
-    let config = paths.environment_config("game");
+    let config = paths.environment_config(name);
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     let content = if wine {
-        let prefix = paths.default_prefix_root().join("game");
+        let prefix = paths.default_prefix_root().join(name);
         std::fs::create_dir_all(&prefix).unwrap();
         format!(
             "prefix = '{}'\nrunner = 'missing-test-runner'\narch = 'win64'\n",
@@ -982,13 +987,14 @@ fn the_remove_dialog_reads_in_pirate_english() {
 fn the_removal_dialog_in_each_state_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
     wineo_l10n::with_language("en-x-pseudo", || {
-        let (_root, mut app) = fixture(true);
-        let prefix = app.paths.default_prefix_root().join("game");
+        let (_root, mut app) = named(true, "vossk");
+        let prefix = app.paths.default_prefix_root().join("vossk");
         let prefix = prefix.display().to_string();
-        let data = ["game", prefix.as_str(), "real failure", "late measurement"];
+        let data = ["vossk", prefix.as_str(), "real failure", "late measurement"];
         let size = iced::Size::new(600.0, 600.0);
         let mut sweep = Sweep::default();
-        open(&mut app);
+        let _ = app.update(Message::Remove("vossk".into()));
+        assert!(app.removal.is_some());
         sweep.look("measuring", app.remove_view(), size, &data);
         let _ = app.update(Message::RemoveSize(app.remove_generation, Ok(42 << 20)));
         sweep.look("measured", app.remove_view(), size, &data);

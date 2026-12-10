@@ -1316,9 +1316,9 @@ mod language_tests {
             let mut sweep = Sweep::default();
             let size = iced::Size::new(1200.0, 2000.0);
             let data = [
-                "game",
-                "broken",
-                "before",
+                "vossk",
+                "vrakt",
+                "forra",
                 "2026-01-02T03:04:05Z",
                 "/tmp/old-prefix",
                 "config is invalid",
@@ -1333,11 +1333,11 @@ mod language_tests {
                 generation,
                 Ok(vec![
                     Choice {
-                        name: "game".into(),
+                        name: "vossk".into(),
                         problem: None,
                     },
                     Choice {
-                        name: "broken".into(),
+                        name: "vrakt".into(),
                         problem: Some("config is invalid".into()),
                     },
                 ]),
@@ -1347,7 +1347,7 @@ mod language_tests {
                 generation,
                 Ok(Loaded {
                     snapshots: Ok(vec![SnapshotInfo {
-                        label: "before".into(),
+                        label: "forra".into(),
                         created_at: "2026-01-02T03:04:05Z".into(),
                         path: "/tmp/snapshots/before".into(),
                     }]),
@@ -1355,7 +1355,7 @@ mod language_tests {
                 }),
             ));
             sweep.look("snapshots", page.view(Palette::DARK, false), size, &data);
-            let _ = page.update(Event::DeleteReview("before".into()));
+            let _ = page.update(Event::DeleteReview("forra".into()));
             sweep.look(
                 "reviewing a delete",
                 page.view(Palette::DARK, false),
@@ -1372,16 +1372,16 @@ mod language_tests {
             );
             let _ = page.update(Event::Dismiss);
             for outcome in [
-                Ok(Outcome::Created("before".into())),
+                Ok(Outcome::Created("forra".into())),
                 Ok(Outcome::Restored {
-                    label: "before".into(),
+                    label: "forra".into(),
                     retained_old_prefix: None,
                 }),
                 Ok(Outcome::Restored {
-                    label: "before".into(),
+                    label: "forra".into(),
                     retained_old_prefix: Some("/tmp/old-prefix".into()),
                 }),
-                Ok(Outcome::Deleted("before".into())),
+                Ok(Outcome::Deleted("forra".into())),
                 Ok(Outcome::Recovered),
                 Err("disk full".into()),
             ] {

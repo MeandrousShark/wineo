@@ -2046,9 +2046,9 @@ fn the_art_page_is_all_from_catalogs() {
             "game",
             "alt",
             "art.png",
-            "Picked",
+            "Pikkadu",
             "2004",
-            "offline",
+            "nettvekk",
             "asset 8 is not a PNG or JPEG image",
             "the file isn't an image",
         ];
@@ -2079,7 +2079,7 @@ fn the_art_page_is_all_from_catalogs() {
         let sequence = page.lookup_sequence;
         let _ = page.update_with_key_availability(
             &paths,
-            Event::GameLoaded(sequence, 123, Err("offline".into())),
+            Event::GameLoaded(sequence, 123, Err("nettvekk".into())),
             decodes(),
             true,
         );
@@ -2091,7 +2091,7 @@ fn the_art_page_is_all_from_catalogs() {
         );
         page.game = Some(Game {
             id: 123,
-            name: "Picked".into(),
+            name: "Pikkadu".into(),
             year: Some(2004),
         });
         sweep.look(

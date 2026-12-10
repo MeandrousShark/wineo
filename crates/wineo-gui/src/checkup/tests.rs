@@ -1086,17 +1086,26 @@ fn checkup_is_all_from_catalogs() {
             ));
             sweep.look(place, app.view(), app.window_size, data);
         };
+        // The environment keeps the fixture's name; the rest are words no
+        // catalog holds.
+        let stray_fix = Fix::RemoveStateDir {
+            environment: "ostrel".into(),
+        };
+        let fetch = Fix::Download {
+            component: Component::Dxvk,
+            version: Some("v9.9".into()),
+        };
         let data = [
             "game",
-            "old",
-            "mine",
-            "missing",
+            "ostrel",
+            "minnar",
+            "v9.9",
             "the CLI's problem message",
-            "busy",
+            "travar",
             "left something behind",
             "storage is unavailable",
             "~/.config/wineo/config.toml",
-            "~/.config/wineo/templates/mine.toml",
+            "~/.config/wineo/templates/minnar.toml",
         ];
         let (_root, mut app) = fixture();
         let _ = app.update(Message::Section(crate::sidebar::Section::Checkup));
@@ -1105,17 +1114,17 @@ fn checkup_is_all_from_catalogs() {
         global.environment = None;
         let mut template = problem(Code::TemplateInvalid, None);
         template.environment = None;
-        template.template = Some("mine".into());
-        let mut leftover = problem(Code::StateDirStray, Some(other_fix()));
+        template.template = Some("minnar".into());
+        let mut leftover = problem(Code::StateDirStray, Some(stray_fix.clone()));
         leftover.environment = None;
-        leftover.stray = Some("old".into());
+        leftover.stray = Some("ostrel".into());
         let report = Report {
             environments: vec!["game".into()],
-            templates: vec!["mine".into()],
+            templates: vec!["minnar".into()],
             problems: vec![
                 global,
                 template,
-                problem(Code::BuildMissing, Some(download())),
+                problem(Code::BuildMissing, Some(fetch.clone())),
                 leftover,
             ],
         };
@@ -1129,8 +1138,8 @@ fn checkup_is_all_from_catalogs() {
         look(&mut sweep, "the page fixing", &mut app, &data);
         let generation = app.change_generation;
         let outcome = Outcome {
-            applied: vec![download()],
-            failed: vec![(other_fix(), "busy".into())],
+            applied: vec![fetch.clone()],
+            failed: vec![(stray_fix.clone(), "travar".into())],
             notes: Vec::new(),
             warnings: vec!["left something behind".into()],
             canceled: true,
@@ -1174,7 +1183,7 @@ fn checkup_is_all_from_catalogs() {
             Report {
                 problems: vec![
                     problem(Code::SnapshotRestoreInterrupted, Some(fix.clone())),
-                    problem(Code::BuildMissing, Some(download())),
+                    problem(Code::BuildMissing, Some(fetch.clone())),
                 ],
                 ..Report::default()
             },
