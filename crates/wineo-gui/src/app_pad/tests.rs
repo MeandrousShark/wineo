@@ -1481,7 +1481,6 @@ fn the_hint_bar_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
     wineo_l10n::with_language("en-x-pseudo", || {
         let (_home, mut app) = ready();
-        let buttons = crate::pad::glyph::every_label();
         let mut sweep = Sweep::default();
         tap(&mut app, Raw::DPadDown);
         for style in [
@@ -1498,7 +1497,7 @@ fn the_hint_bar_is_all_from_catalogs() {
                     &format!("{style:?}, panel {panel}"),
                     bar,
                     iced::Size::new(1200.0, 80.0),
-                    &buttons,
+                    &[],
                 );
             }
         }

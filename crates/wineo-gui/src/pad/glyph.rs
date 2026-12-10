@@ -115,22 +115,6 @@ pub(crate) fn glyph(style: Style, button: PadButton) -> Glyph {
     }
 }
 
-/// Every word printed on a button, for each style, which the pseudo sweep
-/// lets stand only where the buttons show.
-#[cfg(test)]
-pub(crate) fn every_label() -> Vec<&'static str> {
-    use wineo_core::library::PadButton;
-    [
-        Style::Xbox,
-        Style::PlayStation,
-        Style::Nintendo,
-        Style::GameCube,
-    ]
-    .into_iter()
-    .flat_map(|style| PadButton::ALL.map(move |button| label(style, button)))
-    .collect()
-}
-
 /// The word on a button that isn't a face.
 fn label(style: Style, button: PadButton) -> &'static str {
     let playstation = style == Style::PlayStation;
@@ -285,23 +269,26 @@ pub(crate) fn glyph_view<'a, M: 'a>(
             text: label,
             fill,
             ink,
-        } => container(
-            text(label)
-                .size(11)
-                .font(crate::fonts::semibold())
-                .color(ink.color().scale_alpha(opacity)),
-        )
-        .padding([2, 6])
-        .style(move |_| {
-            container::Style::default()
-                .background(fill.color().scale_alpha(opacity))
-                .border(
-                    border::rounded(GLYPH / 2.0)
-                        .width(1)
-                        .color(palette.muted.scale_alpha(opacity)),
-                )
-        })
-        .into(),
+        } => {
+            crate::ui::note_glyph(label);
+            container(
+                text(label)
+                    .size(11)
+                    .font(crate::fonts::semibold())
+                    .color(ink.color().scale_alpha(opacity)),
+            )
+            .padding([2, 6])
+            .style(move |_| {
+                container::Style::default()
+                    .background(fill.color().scale_alpha(opacity))
+                    .border(
+                        border::rounded(GLYPH / 2.0)
+                            .width(1)
+                            .color(palette.muted.scale_alpha(opacity)),
+                    )
+            })
+            .into()
+        }
     }
 }
 

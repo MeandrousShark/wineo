@@ -27,6 +27,27 @@ pub(crate) fn note(text: &str) {
     let _ = text;
 }
 
+#[cfg(test)]
+thread_local! {
+    static GLYPHS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keeps a word a controller glyph draws, which the pseudo sweep lets
+/// stand only as that glyph's own text.
+pub(crate) fn note_glyph(label: &str) {
+    #[cfg(test)]
+    GLYPHS.with(|glyphs| glyphs.borrow_mut().push(label.to_owned()));
+    #[cfg(not(test))]
+    let _ = label;
+}
+
+/// The glyph words the views built since the last call drew, on this
+/// thread.
+#[cfg(test)]
+pub(crate) fn take_glyphs() -> Vec<String> {
+    GLYPHS.with(|glyphs| std::mem::take(&mut *glyphs.borrow_mut()))
+}
+
 /// What the views built since the last call noted, on this thread.
 #[cfg(test)]
 pub(crate) fn take_noted() -> Vec<String> {

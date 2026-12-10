@@ -3,8 +3,9 @@
 //! never went through a catalog.
 
 /// Text that stays as it is in every language, shown whole: the type
-/// specimen beside each theme. The words printed on controller buttons are
-/// data only where buttons show, through `pad::glyph::every_label`.
+/// specimen beside each theme. The words printed on controller buttons
+/// stand only as the text of a glyph the view drew, through
+/// `ui::note_glyph`.
 const KEPT: &[&str] = &["Aa"];
 
 /// The names, tags, and targets `library` holds.
@@ -112,6 +113,7 @@ impl Default for Sweep {
     /// looks at count.
     fn default() -> Self {
         let _ = crate::ui::take_noted();
+        let _ = crate::ui::take_glyphs();
         Self {
             misses: Vec::new(),
             core: Vec::new(),
@@ -151,6 +153,13 @@ impl Sweep {
         // Tooltips, placeholders, and pick list labels, which no layout
         // reaches, as the view noted them while it was built and laid out.
         texts.extend(crate::ui::take_noted());
+        // A word printed on a controller stands only as the text of a glyph
+        // the view drew, once for each.
+        for glyph in crate::ui::take_glyphs() {
+            if let Some(at) = texts.iter().position(|text| *text == glyph) {
+                texts.remove(at);
+            }
+        }
         self.note(place, &texts, data);
     }
 
