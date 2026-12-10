@@ -155,13 +155,24 @@ pub fn usage(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
 /// Every comparison in the non-test `.rs` files under `sources` that holds
 /// text against a string literal with two or more letters, which is how
 /// code branches on display text, unless `allowed` lists it. Comparisons
-/// are `==`, `!=`, and the `starts_with`, `ends_with`, `strip_prefix`,
-/// `strip_suffix`, and `contains` methods, also inside macro arguments that
-/// parse as expressions.
+/// are:
+///
+/// - `==` and `!=`, with the literal on either side;
+/// - the `starts_with`, `ends_with`, `strip_prefix`, `strip_suffix`,
+///   `contains`, `eq`, `ne`, and `eq_ignore_ascii_case` methods, with the
+///   literal as their argument or as their receiver (`"Saved".eq(text)`);
+/// - an array or slice of literals as `contains`' receiver
+///   (`["a", "b"].contains(&text)`), or as the argument of `starts_with`,
+///   `ends_with`, `strip_prefix`, or `strip_suffix`
+///   (`text.starts_with(["a", "b"])`), each wordy literal in it a site;
+/// - a literal pattern, in a `match` arm, `if let`, `while let`,
+///   `let ... else`, or `matches!`, listed as `match`.
+///
+/// They're found inside macro arguments that parse as expressions too.
 ///
 /// `allowed` has one site per line, `file: method "literal": why`, with the
 /// file relative to the source it's under, `==` or `!=` for an operator,
-/// and the literal written as Rust writes it, so
+/// `match` for a pattern, and the literal written as Rust writes it, so
 /// `flow/new.rs: starts_with "no compatible stable release": core's English`.
 /// A line covers every such comparison in that file, and needs a reason.
 /// Blank lines and lines starting with `#` are skipped. A listed site no
@@ -588,6 +599,18 @@ impl<'ast> Visit<'ast> for Scan {
         {
             self.compare(call.method.span().start().line, method, literal);
         }
+        // An array of literals: `["a", "b"].contains(&text)` or
+        // `text.starts_with(["a", "b"])`.
+        let listed = match name.as_str() {
+            "contains" => Some(&*call.receiver),
+            "starts_with" | "ends_with" | "strip_prefix" | "strip_suffix" => call.args.first(),
+            _ => None,
+        };
+        if let Some(method) = METHODS.iter().find(|method| **method == name) {
+            for literal in listed.map(wordy_items).unwrap_or_default() {
+                self.compare(call.method.span().start().line, method, literal);
+            }
+        }
         if name == "placeholder" && !call.args.is_empty() {
             self.widget(
                 call.method.span().start().line,
@@ -624,9 +647,11 @@ impl<'ast> Visit<'ast> for Scan {
             .iter()
             .map(|segment| segment.ident.to_string())
             .collect();
+        let named = |at: usize| names[names.len() - at].as_str();
+        // `widget::tooltip(..)`, or the widget's own `Tooltip::new(..)`.
         if names.len() >= 2
-            && names[names.len() - 2] == "widget"
-            && is_wrapped(&names[names.len() - 1])
+            && ((named(2) == "widget" && is_wrapped(named(1)))
+                || (matches!(named(2), "Tooltip" | "TextInput" | "PickList") && named(1) == "new"))
         {
             let line = path
                 .path
@@ -709,6 +734,17 @@ fn wordy(expr: &syn::Expr) -> Option<String> {
             call.args.first().and_then(wordy)
         }
         _ => None,
+    }
+}
+
+/// The wordy literals of an array, or a reference to one.
+fn wordy_items(expr: &syn::Expr) -> Vec<String> {
+    match expr {
+        syn::Expr::Array(array) => array.elems.iter().filter_map(wordy).collect(),
+        syn::Expr::Paren(inner) => wordy_items(&inner.expr),
+        syn::Expr::Group(inner) => wordy_items(&inner.expr),
+        syn::Expr::Reference(inner) => wordy_items(&inner.expr),
+        _ => Vec::new(),
     }
 }
 

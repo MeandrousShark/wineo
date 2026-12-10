@@ -980,6 +980,10 @@ fn g(label: &str) -> bool { label.eq_ignore_ascii_case("Case") }
 fn h(label: &str) -> bool { "Prefix here".starts_with(label) }
 fn i(label: &str) -> bool { label == NAMED }
 fn j(label: &str) -> u8 { match label { "listed" => 1, _ => 2 } }
+fn k(label: &str) -> bool { ["Yes", "No", "x"].contains(&label) }
+fn l(label: &str) -> bool { label.starts_with(["Load", "1"]) || label.ends_with(&["End"]) }
+fn m(label: &str) -> Option<&str> { label.strip_prefix(["Pre"]).or(label.strip_suffix(["Post"])) }
+fn n(label: &str) -> bool { label.contains(['a', 'b']) || ["Not"].eq(&[label]) }
 "#####;
     std::fs::write(src.join("view.rs"), source).unwrap();
     let allowed = "view.rs: match \"listed\": an id, written \"listed\": as the file has it\n";
@@ -1004,6 +1008,12 @@ fn j(label: &str) -> u8 { match label { "listed" => 1, _ => 2 } }
             at(7, "ne \"Other\""),
             at(8, "eq_ignore_ascii_case \"Case\""),
             at(9, "starts_with \"Prefix here\""),
+            at(12, "contains \"Yes\""),
+            at(12, "contains \"No\""),
+            at(13, "starts_with \"Load\""),
+            at(13, "ends_with \"End\""),
+            at(14, "strip_prefix \"Pre\""),
+            at(14, "strip_suffix \"Post\""),
         ]
     );
 }
@@ -1023,6 +1033,10 @@ fn c() { let _ = crate::ui::pick_list(o, s, f).noted_placeholder(p); }
 fn d() { let _ = grid.collapse.placeholder(); }
 #[cfg(test)]
 fn e() { let _ = iced::widget::text_input("a", "b"); }
+fn f() { let _ = iced::widget::Tooltip::new(x, y, Position::Top); }
+fn g() { let _ = TextInput::new("a", "b"); }
+fn h() { let _ = widget::pick_list::PickList::new(o, s, f); }
+fn i() { let _ = Tooltip::with_gap(x); }
 "#####;
     std::fs::write(src.join("view.rs"), source).unwrap();
     std::fs::write(
@@ -1045,6 +1059,9 @@ fn e() { let _ = iced::widget::text_input("a", "b"); }
             at(4, "imports iced::widget::pick_list"),
             at(5, "calls iced::widget::tooltip"),
             at(6, "a pick list's placeholder set directly"),
+            at(11, "calls iced::widget::Tooltip::new"),
+            at(12, "calls TextInput::new"),
+            at(13, "calls widget::pick_list::PickList::new"),
         ]
     );
 }
