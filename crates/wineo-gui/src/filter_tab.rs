@@ -370,7 +370,7 @@ fn tip<'a>(
     }
     tooltip(
         content,
-        label.into(),
+        label,
         |label| container(text(label).size(13)).padding([4, 8]).into(),
         iced::widget::tooltip::Position::Bottom,
     )
