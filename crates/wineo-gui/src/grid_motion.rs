@@ -1738,6 +1738,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Grid<'_, Message> {
         operation: &mut dyn Operation,
     ) {
         operation.container(None, layout.bounds());
+        // The pseudo sweep reads the cards' details, which the grid draws
+        // apart; nothing else operates on them.
+        #[cfg(test)]
+        let details = tree.state.downcast_ref::<GridState>().details.clone();
         operation.traverse(&mut |operation| {
             // Leaving cards are no target for focus or a scroll to them.
             self.cards[..self.shown]
@@ -1763,6 +1767,24 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Grid<'_, Message> {
                         .as_widget_mut()
                         .operate(state, layout, renderer, operation);
                 });
+            #[cfg(test)]
+            {
+                let origin = layout.position() - Point::ORIGIN;
+                let first = self.first_details();
+                for (index, node) in details.iter().enumerate() {
+                    if let (Some(element), Some(state)) = (
+                        self.cards.get_mut(first + index),
+                        tree.children.get_mut(first + index),
+                    ) {
+                        element.as_widget_mut().operate(
+                            state,
+                            Layout::with_offset(origin, node),
+                            renderer,
+                            operation,
+                        );
+                    }
+                }
+            }
         });
     }
 
