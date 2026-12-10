@@ -83,8 +83,15 @@ fn the_library_in_each_layout_and_grouping_is_all_from_catalogs() {
             sweep.window(&format!("the library grouped by {group:?}"), &app, LIBRARY);
         }
         let mut app = loaded();
-        let _ = app.update(Message::SearchChanged("nothing like it".into()));
-        sweep.window("a search that finds nothing", &app, &["nothing like it"]);
+        let _ = app.update(Message::SearchChanged("zyxquv".into()));
+        // The empty state waits for the last card to finish leaving.
+        let _ = crate::tests::settle_grid(&mut app);
+        let heading = tr!("empty-no-matches");
+        assert!(
+            crate::layout_probe::texts(app.view(), app.window_size).contains(&heading),
+            "a search that finds nothing shows its empty state"
+        );
+        sweep.window("a search that finds nothing", &app, &["zyxquv"]);
         sweep.done();
     });
 }
