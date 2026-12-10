@@ -12,3 +12,13 @@ target/
 /docs/plans/*
 /docs/workflow.md
 /docs/design/*
+# macOS Finder and filesystem metadata, in any folder
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+.fseventsd
+.TemporaryItems
+.DocumentRevisions-V100
