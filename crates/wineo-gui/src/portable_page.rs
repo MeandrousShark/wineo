@@ -331,6 +331,12 @@ impl Page {
         self.finishing
     }
 
+    /// Puts the copy where it publishes, so a test can see what waits on it.
+    #[cfg(test)]
+    pub(crate) fn set_finishing(&mut self) {
+        self.finishing = true;
+    }
+
     pub(crate) fn cancel(&mut self) {
         if self.finishing {
             return;

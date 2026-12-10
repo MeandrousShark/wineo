@@ -285,6 +285,139 @@ fn the_windows_dialogs_menus_banners_and_toasts_are_all_from_catalogs() {
     });
 }
 
+#[test]
+fn the_notes_dialogs_states_are_all_from_catalogs() {
+    use crate::notes_dialog::{Event, Problem};
+    use iced::widget::text_editor::Content;
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        // What another save stored, what was typed, and a save's failure,
+        // which is core's English.
+        let data = [LIBRARY, &["Zorbel krant", "Vossk qorvel", "disk full"]].concat();
+        let edited = || {
+            let mut app = loaded();
+            let _ = app.update(Message::Notes(Event::Open("hades".into())));
+            app.notes.as_mut().expect("the dialog opened").content =
+                Content::with_text("Vossk qorvel");
+            app
+        };
+        let mut app = edited();
+        let _ = app.update(Message::Notes(Event::Cancel));
+        assert!(app.notes.as_ref().unwrap().asking);
+        sweep.window("the notes dialog, discarding", &app, &data);
+        for (place, problem) in [
+            (
+                "changed elsewhere",
+                Problem::Changed(Some("Zorbel krant".into())),
+            ),
+            ("cleared elsewhere", Problem::Changed(None)),
+            ("gone", Problem::Gone),
+            ("failed", Problem::Failed("disk full".into())),
+        ] {
+            let mut app = edited();
+            app.notes.as_mut().unwrap().problem = Some(problem);
+            sweep.window(&format!("the notes dialog, {place}"), &app, &data);
+        }
+        let mut app = edited();
+        app.notes.as_mut().unwrap().saving = Some(1);
+        sweep.window("the notes dialog, saving", &app, &data);
+        let mut app = edited();
+        app.notes.as_mut().unwrap().content =
+            Content::with_text(&"x".repeat(wineo_core::library::NOTES_MAX_CHARS + 1));
+        sweep.window("the notes dialog, too long", &app, &data);
+        let mut app = edited();
+        app.close_prompt = true;
+        app.close_notes = true;
+        sweep.window("the close prompt over unsaved notes", &app, &data);
+        sweep.done();
+    });
+}
+
+#[test]
+fn the_close_prompt_while_work_finishes_is_all_from_catalogs() {
+    use crate::{Operation, OperationKind};
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        let closing = || {
+            let mut app = loaded();
+            app.close_prompt = true;
+            app.closing = true;
+            app
+        };
+        let mut app = loaded();
+        app.close_prompt = true;
+        app.quit_after_notes = true;
+        sweep.window("the close prompt, notes still saving", &app, LIBRARY);
+        let app = closing();
+        sweep.window("the close prompt, cleaning up", &app, LIBRARY);
+        let mut app = closing();
+        app.change = Some(crate::removal::Change::Restore {
+            id: "entry".into(),
+            name: "hades".into(),
+        });
+        sweep.window("the close prompt, waiting on a change", &app, LIBRARY);
+        let mut app = closing();
+        app.operation = Some(Operation {
+            name: "hades".into(),
+            kind: OperationKind::Start,
+            token: Some(wineo_core::cancel::Token::new()),
+            cancelled: true,
+            status: tr!("status-canceling"),
+            install_done: None,
+            installing: false,
+            after_hook: false,
+        });
+        sweep.window("the close prompt, a start to stop", &app, LIBRARY);
+        let mut app = loaded();
+        native(&app, "dusk");
+        let mut card = crate::tests::card("dusk", State::Inactive, 0);
+        card.prefix = Some(app.paths.default_prefix_root().join("dusk"));
+        app.cards.push(card);
+        app.reorder();
+        let _ = app.update(Message::CopyPortable("dusk".into()));
+        app.portable_pages
+            .get_mut("dusk")
+            .expect("the page opened")
+            .set_finishing();
+        app.close_prompt = true;
+        app.closing = true;
+        assert!(app.feature_finishing());
+        let data = [LIBRARY, &["dusk"]].concat();
+        sweep.window("the close prompt, a copy finishing", &app, &data);
+        sweep.done();
+    });
+}
+
+#[test]
+fn the_import_toasts_are_all_from_catalogs() {
+    use crate::tests::steam_card;
+    use wineo_core::steam::AppState;
+    with_language(PSEUDO, || {
+        let mut sweep = Sweep::default();
+        let mut app = loaded();
+        let mut first = steam_card("dusk", AppState::Installed);
+        let mut second = steam_card("yrsk", AppState::Installed);
+        second.steam.as_mut().unwrap().app_id = "2".into();
+        for card in [&mut first, &mut second] {
+            card.tags = vec!["vossk".into()];
+        }
+        app.cards.extend([first, second]);
+        app.reorder();
+        let data = [LIBRARY, &["dusk", "yrsk", "vossk"]].concat();
+        for (place, ids) in [("one game", vec!["1"]), ("two games", vec!["1", "2"])] {
+            let ids: Vec<String> = ids.into_iter().map(str::to_owned).collect();
+            app.import_toast.await_cards(&ids);
+            let cards = app.cards.clone();
+            app.import_toast.resolve(&cards);
+            // It shows once the Library has been on screen.
+            app.import_toast.settle(true, Instant::now());
+            assert!(app.import_toast_view().is_some());
+            sweep.window(&format!("the import toast, {place}"), &app, &data);
+        }
+        sweep.done();
+    });
+}
+
 /// A card in each state the panel words differently.
 fn panel_cards() -> Vec<(&'static str, crate::library::Card)> {
     use crate::tests::{card, steam_card};
