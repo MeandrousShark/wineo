@@ -98,18 +98,45 @@ fn is_color(text: &str) -> bool {
 
 /// Collects what each place shows outside brackets, so one run names every
 /// miss at once.
-pub(crate) struct Sweep(Vec<String>);
+pub(crate) struct Sweep {
+    misses: Vec<String>,
+    /// Core-composed values: review value cells, progress lines, and the
+    /// like, which core words in English this plan. Each passes only as a
+    /// whole text of its own, never as part of another, so one can't
+    /// excuse a label beside it.
+    core: Vec<String>,
+}
 
 impl Default for Sweep {
     /// Drops what views built before the sweep noted, so only the views it
     /// looks at count.
     fn default() -> Self {
         let _ = crate::ui::take_noted();
-        Self(Vec::new())
+        Self {
+            misses: Vec::new(),
+            core: Vec::new(),
+        }
     }
 }
 
 impl Sweep {
+    /// Allows `values`, which core composed, as whole texts. Take them from
+    /// the core call that makes them, never write them out.
+    pub(crate) fn core_composed(&mut self, values: impl IntoIterator<Item = String>) {
+        self.core.extend(values);
+    }
+
+    fn note(&mut self, place: &str, texts: &[String], data: &[&str]) {
+        let texts: Vec<String> = texts
+            .iter()
+            .filter(|text| !self.core.iter().any(|value| value.trim() == text.trim()))
+            .cloned()
+            .collect();
+        for text in unbracketed(&texts, data) {
+            self.misses.push(format!("{place}: {text:?}"));
+        }
+    }
+
     /// Lays `element` out in `size` and notes what it shows outside
     /// brackets, besides `data`.
     pub(crate) fn look<M>(
@@ -124,25 +151,21 @@ impl Sweep {
         // Tooltips, placeholders, and pick list labels, which no layout
         // reaches, as the view noted them while it was built and laid out.
         texts.extend(crate::ui::take_noted());
-        for text in unbracketed(&texts, data) {
-            self.0.push(format!("{place}: {text:?}"));
-        }
+        self.note(place, &texts, data);
     }
 
     /// Notes what `labels` show outside brackets, besides `data`, for
     /// labels a test makes itself, like a pick list type's `Display`.
     pub(crate) fn labels(&mut self, place: &str, labels: &[String], data: &[&str]) {
-        for text in unbracketed(labels, data) {
-            self.0.push(format!("{place}: {text:?}"));
-        }
+        self.note(place, labels, data);
     }
 
     #[track_caller]
     pub(crate) fn done(self) {
         assert!(
-            self.0.is_empty(),
+            self.misses.is_empty(),
             "text that isn't from a catalog:\n{}",
-            self.0.join("\n")
+            self.misses.join("\n")
         );
     }
 }
@@ -308,6 +331,22 @@ mod tests {
                 "Tools",
                 "Hold",
             ]
+        );
+    }
+
+    #[test]
+    fn a_core_composed_value_passes_only_as_a_whole_text() {
+        let mut sweep = Sweep::default();
+        sweep.core_composed(["about 7 MiB (an estimate)".to_owned()]);
+        let texts = [
+            "about 7 MiB (an estimate)",
+            "Unpacked: about 7 MiB (an estimate)",
+        ]
+        .map(str::to_owned);
+        sweep.labels("a review", &texts, &[]);
+        assert_eq!(
+            sweep.misses,
+            ["a review: \"Unpacked: about 7 MiB (an estimate)\""]
         );
     }
 
