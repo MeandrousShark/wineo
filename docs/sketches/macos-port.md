@@ -1,6 +1,6 @@
 ---
 type: proposal
-status: parked
+status: active
 tags: [macos, runners]
 ---
 # macOS port
@@ -127,3 +127,60 @@ Parked by the maintainer (2026-10-17): no plan or code until there's a
 route to an ARM64 Wine that is free to use and runs signed. Check again
 when CrossOver 27's sources publish or upstream Wine merges the macOS
 ARM64 work, whichever comes first. Then it needs a plan.
+
+Recheck (2026-12-10), with CrossOver Preview 27.0.0.41303 (build
+20261111) installed on macOS 27.3, read without running it:
+
+- Upstream merged it: Wine 11.23 (2026-11-27) lists "Support for ARM64
+  macOS", and its README requires macOS 27 for ARM64. The loader is still
+  signed with `loader/wine_arm64_entitlements.plist`, which claims only
+  `com.apple.developer.cross-architecture-support`, so an upstream build
+  has the same signing problem as before. Whether upstream ships x86
+  emulation or expects FEX's libraries from elsewhere is unchecked.
+- CrossOver's ARM64 loader is
+  `Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/wine.app`,
+  signed with CodeWeavers' Developer ID and hardened runtime, with an
+  embedded profile that has `ProvisionsAllDevices` and expires in 2044. So
+  CodeWeavers' build runs on any Mac without per-user signing. That holds
+  for their Developer ID profile, not for what another signer can get.
+  x86 code runs through `libarm64ecfex.so` and `libwow64fex.so` in
+  `aarch64-unix`.
+- `bin/wine` is a Perl wrapper that picks the host per bottle: a bottle
+  with `WineArch=win64` (the template default) runs the x86_64 Wine under
+  Rosetta with `wineserver-x86`, and only `WineArch=arm64` runs the ARM64
+  loader with `wineserver-arm64`. `cxbottle --convert --winearch arm64`
+  switches a bottle by swapping `wow64cpu.dll` for `xtajit.dll`. A
+  CrossOver runner would have to create arm64 bottles to avoid Rosetta.
+- The wrapper exits 1 with no message for a bottle without
+  `Preview=1` in its `cxbottle.conf` or with `WineArch=win32`, so a
+  runner has to check those itself to explain a failure. It reads
+  `$WINEPREFIX/cxbottle.conf` directly, and `CX_BOTTLE_PATH` overrides
+  where bottles live.
+- Still open: whether upstream ships x86 emulation, whether an unlicensed
+  or trial install refuses command-line runs (this one is licensed), and
+  whether CrossOver 27's sources have published (only secondary reports
+  were found, none from CodeWeavers).
+
+Live test (2026-12-10, same install, licensed), everything from the
+command line with `CX_BOTTLE_PATH` pointing at a scratch folder:
+
+- `cxbottle --bottle NAME --create --template win11_64 --winearch arm64`
+  made an arm64 bottle with `Preview=1` and a `fex-emu` folder in 11
+  seconds. `--winearch` isn't in `--help`. So a wineo-owned bottle folder
+  works.
+- `bin/wine --bottle NAME --no-gui` ran ARM64 `cmd` (`arch=ARM64`), the
+  i386 `syswow64\cmd.exe` (`arch=x86`, `PROCESSOR_ARCHITEW6432=ARM64`), and
+  CrossOver's x86_64 `cmd.exe` (`arch=AMD64`), all under
+  `wineserver-arm64`, with no Rosetta process. The program's exit code
+  comes back as the wrapper's (`exit 7` gave 7).
+- Process tree: the Perl wrapper execs into the loader running
+  `winewrapper.exe`, which keeps the launched pid and the caller's process
+  group. The Windows program itself is reparented to launchd in a new
+  process group, with its children in that group. Sending SIGTERM to the
+  wrapper exits it with 143 and leaves the program running.
+  `WINEPREFIX=<bottle> wineserver-arm64 -k` stopped the program,
+  `winedevice.exe`, and the wineserver. So the macOS process layer can't
+  stop a game through the launched pid or its group: it has to find the
+  program's group, or stop through the bottle's wineserver.
+
+Unparked by the maintainer (2026-12-10): "bring your own licensed CrossOver" first, upstream Wine once it can be used without per-Mac signing. Planned in plan 0078, queued third.
