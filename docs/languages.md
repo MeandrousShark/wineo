@@ -94,9 +94,17 @@ Catalogs ship inside wineo; there's no folder to drop one into.
 4. Run `cargo test`. The guard tests check that:
    - every catalog parses, has every `en-US` message with the same argument
      names and no others, and every `en-US` message is used by the code;
-   - every page, flow, dialog, and menu renders under `en-x-pseudo` with no
+   - the desktop app's pages, flows, dialogs, menus, banners, and toasts,
+     in the states the tests can reach, render under `en-x-pseudo` with no
      text that skipped the catalogs (`cargo test -p wineo-gui
-     all_from_catalogs`);
+     all_from_catalogs`). The sweep reads labels, tooltips, placeholders,
+     pick-list choices, and text the app draws itself, like Coverflow's
+     captions. It lets through test data written in no catalog's words, and
+     core's composed values only as whole texts taken from the core call
+     that makes them. It can't reach states that only real work makes:
+     the GOG import's inspection, the Steam client's update phases, and
+     Legendary's live output. The tray menu has a Pirate English test of
+     its own;
    - no code decides anything by comparing display text. Comparisons the
      scan allows (core's English, file names, ids, config keys) are listed
      with a reason in `crates/wineo-gui/src/language/compared_text.txt`.
