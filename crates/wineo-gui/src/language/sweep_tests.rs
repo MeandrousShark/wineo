@@ -449,8 +449,8 @@ fn panel_cards() -> Vec<(&'static str, crate::library::Card)> {
     marked.hidden = true;
     marked.progress = Some(wineo_core::library::Progress::Playing);
     marked.notes = Some("Saved before the boss".into());
-    marked.tags = vec!["game".into(), "co-op".into()];
-    marked.targets = vec!["game".into(), "editor".into()];
+    marked.tags = vec!["vossk".into(), "kozzop".into()];
+    marked.targets = vec!["vossk".into(), "redaktor".into()];
     marked.last_played_at = Some(jiff::Timestamp::now());
     cards.push(("marked, with notes and two targets", marked));
     for state in [
@@ -464,6 +464,17 @@ fn panel_cards() -> Vec<(&'static str, crate::library::Card)> {
     ] {
         cards.push(("a Steam game", steam_card("dusk", state)));
     }
+    // The fixture's English tag and target, as words no catalog holds.
+    for (_, card) in &mut cards {
+        for word in card.tags.iter_mut().chain(&mut card.targets) {
+            if word == "game" {
+                *word = "vossk".into();
+            }
+        }
+        if card.default_target.as_deref() == Some("game") {
+            card.default_target = Some("vossk".into());
+        }
+    }
     cards
 }
 
@@ -471,9 +482,9 @@ fn panel_cards() -> Vec<(&'static str, crate::library::Card)> {
 fn the_panel_in_each_state_is_all_from_catalogs() {
     let data = [
         "dusk",
-        "game",
-        "co-op",
-        "editor",
+        "vossk",
+        "kozzop",
+        "redaktor",
         "invalid config",
         "Saved before the boss",
         // Core's problem, which stays English like its errors.
@@ -602,9 +613,9 @@ fn the_shared_pick_list_labels_are_all_from_catalogs() {
         ]
         .map(|source| source.to_string());
         sweep.labels("sources", &sources, &[]);
-        let showing = [None, Some("editor".to_owned())]
+        let showing = [None, Some("redaktor".to_owned())]
             .map(|target| crate::art_page::Showing(target).to_string());
-        sweep.labels("Art's showing", &showing, &["editor"]);
+        sweep.labels("Art's showing", &showing, &["redaktor"]);
         let languages = [
             crate::settings::appearance::LanguageChoice::System,
             crate::settings::appearance::LanguageChoice::Tag("en-US".into()),
