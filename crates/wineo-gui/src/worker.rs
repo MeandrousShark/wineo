@@ -26,7 +26,11 @@ use crate::language::tr;
 use crate::panel::{PanelError, event_status};
 use crate::task;
 
-pub(crate) const AFTER_HOOK_ENDED_NOTE: &str = "The after hook already ended.";
+/// The panel's note when the after hook a stop asked about had already
+/// ended.
+pub(crate) fn after_hook_ended_note() -> String {
+    tr!("panel-after-hook-ended")
+}
 
 /// Which of an environment's logs the panel follows.
 #[derive(Debug, Clone)]
@@ -216,7 +220,7 @@ pub(crate) fn stop_after(
     Task::perform(
         async move {
             let Some(expected) = expected else {
-                return Ok(vec![AFTER_HOOK_ENDED_NOTE.to_owned()]);
+                return Ok(vec![after_hook_ended_note()]);
             };
             task::join(
                 move || launch::force_stop_after(&paths, &name, &expected),
@@ -232,7 +236,7 @@ pub(crate) fn stop_after(
 
 fn after_stop_messages(outcome: launch::StopOutcome) -> Vec<String> {
     match outcome {
-        launch::StopOutcome::NotRunning { .. } => vec![AFTER_HOOK_ENDED_NOTE.to_owned()],
+        launch::StopOutcome::NotRunning { .. } => vec![after_hook_ended_note()],
         outcome => outcome.messages().to_vec(),
     }
 }

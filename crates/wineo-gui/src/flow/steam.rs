@@ -1,9 +1,10 @@
+use crate::ui::text_input;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key};
-use iced::widget::{column, container, image, row, text, text_input};
+use iced::widget::{column, container, image, row, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::art::Kind;
 use wineo_core::cancel::Token;

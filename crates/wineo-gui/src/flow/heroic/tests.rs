@@ -156,6 +156,47 @@ fn gamescope_toggle_preserves_edited_options() {
     assert!(scope.grab_cursor);
 }
 
+/// Each gamescope picker sets its field from the token picked, whatever
+/// language the picker's words are in, and the standard choice clears it.
+#[test]
+fn each_gamescope_pick_sets_its_token_and_the_standard_choice_clears_it() {
+    use wineo_core::gamescope::{Scaler, Window};
+    let root = tempdir().unwrap();
+    let (mut page, _) = Page::new(paths(root.path()));
+    page.draft.gamescope =
+        ScopeDraft::from_setting(Some(GamescopeSetting::On(Gamescope::default())));
+    let picked = |page: &Page| {
+        let scope = page.draft.gamescope.resolved().unwrap().unwrap();
+        let scope = scope.on().unwrap();
+        [
+            scope.filter.map(Filter::as_str),
+            scope.scaler.map(Scaler::as_str),
+            scope.window.map(Window::as_str),
+        ]
+    };
+    let tokens: [Vec<&'static str>; 3] = [
+        Filter::ALL.iter().map(|value| value.as_str()).collect(),
+        Scaler::ALL.iter().map(|value| value.as_str()).collect(),
+        Window::ALL.iter().map(|value| value.as_str()).collect(),
+    ];
+    for (index, tokens) in tokens.iter().enumerate() {
+        for token in tokens {
+            let _ = page.update(Event::GamescopeChoice(index, ScopePick::Token(token)));
+            assert_eq!(picked(&page)[index], Some(*token), "picker {index}");
+            assert!(page.draft.gamescope.dirty);
+        }
+        let _ = page.update(Event::GamescopeChoice(index, ScopePick::Default));
+        assert_eq!(picked(&page)[index], None, "picker {index}");
+    }
+    assert_eq!(picked(&page), [None, None, None]);
+    // A token reads as itself in any language; the standard choice is words.
+    assert_eq!(ScopePick::Default.to_string(), "Default");
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(ScopePick::Default.to_string(), "Standard");
+        assert_eq!(ScopePick::Token("fsr").to_string(), "fsr");
+    });
+}
+
 #[test]
 fn stale_discovery_reply_does_not_replace_selected_source() {
     let root = tempdir().unwrap();
@@ -265,7 +306,7 @@ const STORE: usize = 4;
 
 /// Native games Dusk (a PNG poster), Dawn (a poster with a JPEG signature
 /// but a corrupt body),
-/// Noon (no poster), and Old, then Store, which Heroic's store owns.
+/// Noon (no poster), and Ostrel, then Skarnhold, which Heroic's store owns.
 fn grid_fixture(root: &std::path::Path) -> (Paths, HeroicListing) {
     let heroic = root.join("heroic");
     for dir in ["sideload_apps", "GamesConfig", "store", "images-cache"] {
@@ -277,7 +318,7 @@ fn grid_fixture(root: &std::path::Path) -> (Paths, HeroicListing) {
         ("dusk", "Dusk"),
         ("dawn", "Dawn"),
         ("noon", "Noon"),
-        ("old", "Old"),
+        ("ostrel", "Ostrel"),
     ] {
         let exe = root.join("games").join(id);
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
@@ -298,7 +339,7 @@ fn grid_fixture(root: &std::path::Path) -> (Paths, HeroicListing) {
         ));
     }
     games.push(
-        r#"{"app_name":"store","title":"Store","runner":"legendary","install":{"platform":"Windows","executable":"x.exe"}}"#
+        r#"{"app_name":"skarn","title":"Skarnhold","runner":"legendary","install":{"platform":"Windows","executable":"x.exe"}}"#
             .to_owned(),
     );
     fs::write(
@@ -330,7 +371,8 @@ fn grid_page(root: &std::path::Path) -> Page {
     page.listing = Some(listing);
     // A finished listing reply clears the "Reading Heroic games" status.
     page.status.clear();
-    page.already.insert("old".to_owned(), "old".to_owned());
+    page.already
+        .insert("ostrel".to_owned(), "ostrel".to_owned());
     page
 }
 
@@ -813,7 +855,7 @@ fn toggling_and_select_all_skip_ineligible_games() {
     assert!(
         page.ineligible(OLD)
             .unwrap()
-            .contains("Already imported as old")
+            .contains("Already imported as ostrel")
     );
     assert!(page.ineligible(STORE).is_some());
     let _ = page.update(Event::Toggle(OLD));
@@ -2977,4 +3019,61 @@ fn inspecting_a_chosen_game_reads_in_pirate_english() {
         .title
         .clone();
     assert_eq!(page.status, format!("Inspectin' {title}..."));
+}
+
+/// Under the pseudo-locale every step of Haul in from Heroic shows only
+/// catalog text, besides titles, names, paths, and core's English.
+#[test]
+fn every_step_of_the_heroic_import_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let root = tempdir().unwrap();
+        let shown = root.path().display().to_string();
+        let data = [
+            "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City",
+            "grand-theft-auto-iv-the-complete-edition-and-episodes-from-liberty-city",
+            "grand-theft-auto-iv-the-complete-edition",
+            "Dusk",
+            "Dawn",
+            "Noon",
+            "Ostrel",
+            "Skarnhold",
+            "dusk",
+            "dawn",
+            "noon",
+            "ostrel",
+            "skarn",
+            shown.as_str(),
+            "Desktop entry: the menu folder couldn't be written",
+            "Heroic no longer lists the install folder for this game, so it can't be imported",
+            // The variables field's example, in the form it takes.
+            "KEY=VALUE",
+            // Core's reason for leaving a store's game out.
+            "only manually added sideloaded games can be imported",
+        ];
+        let mut sweep = Sweep::default();
+        for (label, mut page) in staged_pages(root.path()) {
+            for leave_prompt in [false, true] {
+                page.leave_prompt = leave_prompt;
+                sweep.look(
+                    &format!("{label}, prompt {leave_prompt}"),
+                    page.view_with_key_availability(Palette::DARK, 900.0, true),
+                    iced::Size::new(900.0, 1600.0),
+                    &data,
+                );
+            }
+        }
+        sweep.done();
+    });
+}
+
+#[test]
+fn the_gamescope_scope_labels_are_from_catalogs_under_pseudo() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let scopes = [ScopePick::Default, ScopePick::Token("fsr")].map(|scope| scope.to_string());
+        sweep.labels("gamescope scopes", &scopes, &["fsr"]);
+        sweep.done();
+    });
 }

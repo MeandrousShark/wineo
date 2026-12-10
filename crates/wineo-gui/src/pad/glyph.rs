@@ -269,23 +269,26 @@ pub(crate) fn glyph_view<'a, M: 'a>(
             text: label,
             fill,
             ink,
-        } => container(
-            text(label)
-                .size(11)
-                .font(crate::fonts::semibold())
-                .color(ink.color().scale_alpha(opacity)),
-        )
-        .padding([2, 6])
-        .style(move |_| {
-            container::Style::default()
-                .background(fill.color().scale_alpha(opacity))
-                .border(
-                    border::rounded(GLYPH / 2.0)
-                        .width(1)
-                        .color(palette.muted.scale_alpha(opacity)),
-                )
-        })
-        .into(),
+        } => {
+            crate::ui::note_glyph(label);
+            container(
+                text(label)
+                    .size(11)
+                    .font(crate::fonts::semibold())
+                    .color(ink.color().scale_alpha(opacity)),
+            )
+            .padding([2, 6])
+            .style(move |_| {
+                container::Style::default()
+                    .background(fill.color().scale_alpha(opacity))
+                    .border(
+                        border::rounded(GLYPH / 2.0)
+                            .width(1)
+                            .color(palette.muted.scale_alpha(opacity)),
+                    )
+            })
+            .into()
+        }
     }
 }
 

@@ -4,11 +4,12 @@
 //! across the marked games and a field for a new one; **Progress** is in
 //! `bulk_progress`.
 
+use crate::ui::text_input;
 use std::collections::BTreeSet;
 
 use iced::alignment::Vertical;
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Row, button, column, container, row, scrollable, text, text_input, tooltip};
+use iced::widget::{Row, button, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Padding, Point, Rectangle, Task};
 
 use crate::grid::{
@@ -475,7 +476,7 @@ impl App {
                 clear.into(),
                 tr!("bar-clear"),
                 palette,
-                tooltip::Position::Top,
+                iced::widget::tooltip::Position::Top,
             ),
             true,
             CLEAR_ID,

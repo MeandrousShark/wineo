@@ -694,6 +694,10 @@ fn a_repair_from_the_picker_reviews_as_a_repair() {
     };
     assert_eq!(plan.kind(), JournalKind::Repair);
     let ready = Ready::Galaxy(plan);
+    assert!(ready_rows(&world.paths, &ready).contains(&(
+        "Download".to_owned(),
+        "only what's missing or damaged".to_owned()
+    )));
     assert_eq!(ready.action("foo"), "Repair foo");
     assert_eq!(ready.button(), "Repair");
 }
@@ -854,4 +858,139 @@ fn debug_output_never_shows_a_password() {
     for line in typed {
         assert!(!line.contains(BRANCH_PASSWORD), "{line}");
     }
+}
+
+/// Under the pseudo-locale every step of a Galaxy update shows only
+/// catalog text, besides names, paths, builds, and core's English.
+#[test]
+fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let world = world();
+        let plan = planned_by(&world);
+        let mut said = Vec::new();
+        let failing = self::world();
+        failing.runtime(b"vc 2", "1");
+        let failed_plan = planned_by(&failing);
+        let Err(Failure::Failed(failed_text)) =
+            apply(&failing, &failed_plan, &Token::new(), |_| {})
+        else {
+            panic!("expected a failed setup step");
+        };
+        let repair = match plan_from_page(
+            &world,
+            Options {
+                repair: true,
+                ..Options::default()
+            },
+        ) {
+            Ok(Planned::Galaxy(repair)) => repair,
+            other => panic!("expected a repair: {other:?}"),
+        };
+        let follow = match plan_from_page(
+            &world,
+            Options {
+                choice: core_galaxy::Choice::Build("100".to_owned()),
+                ..Options::default()
+            },
+        ) {
+            Ok(Planned::Follow(follow)) => follow,
+            other => panic!("expected a change of pin: {other:?}"),
+        };
+        let updated = apply(&world, &plan, &Token::new(), |line| said.push(line)).unwrap();
+        let root = world.root.path().display().to_string();
+        let failing_root = failing.root.path().display().to_string();
+        let mut sweep = Sweep::default();
+        // Core-composed values: core's review value cells, each product's
+        // change, the Reporter's progress lines, and the plan's notes.
+        let show = |path: &std::path::Path| path.display().to_string();
+        sweep.core_composed(
+            [&plan, &repair, &failed_plan]
+                .iter()
+                .flat_map(|plan| {
+                    let repair = plan.kind() == JournalKind::Repair;
+                    // A repair's download row is the app's words.
+                    plan.review_rows(&world.paths, show, Wording::App)
+                        .into_iter()
+                        .filter(move |(label, _)| !(repair && matches!(label, Label::Download)))
+                })
+                .chain(follow.review_rows(show, Wording::App))
+                // The track is the app's word, not core's.
+                .filter(|(label, _)| !matches!(label, Label::Track))
+                .map(|(_, value)| value),
+        );
+        sweep.core_composed(
+            plan.changes(&world.paths, &updated)
+                .into_iter()
+                .map(|(_, change)| change),
+        );
+        sweep.core_composed(said.iter().cloned());
+        sweep.core_composed(plan.note_lines().into_iter().map(str::to_owned));
+        // Core's error from the failed step, which stays English.
+        let data: Vec<&str> = vec![
+            root.as_str(),
+            failing_root.as_str(),
+            NAME,
+            "Papers, Please",
+            failed_text.as_str(),
+        ];
+        let size = iced::Size::new(900.0, 2000.0);
+        let reviewing = |planned: Planned| {
+            let mut page = Page::new(world.paths.clone(), NAME.to_owned()).0;
+            let generation = page.generation;
+            let _ = page.update(Event::Planned(generation, Ok(planned)));
+            page
+        };
+        let look = |sweep: &mut Sweep, place: &str, page: &Page| {
+            sweep.look(place, page.view(Palette::DARK), size, &data);
+        };
+        let mut page = reviewing(Planned::Galaxy(plan.clone()));
+        look(&mut sweep, "the review", &page);
+        look(&mut sweep, "a repair", &reviewing(Planned::Galaxy(repair)));
+        look(
+            &mut sweep,
+            "a change of pin",
+            &reviewing(Planned::Follow(follow)),
+        );
+        let _ = page.update(Event::Update);
+        let generation = page.generation;
+        for line in &said {
+            let _ = page.update(Event::Progress(generation, line.clone()));
+            look(&mut sweep, &format!("progress {line}"), &page);
+        }
+        let _ = page.update(Event::Finished(generation, Ok(Box::new(updated))));
+        look(&mut sweep, "updated", &page);
+        let mut stopped = reviewing(Planned::Galaxy(plan.clone()));
+        let _ = stopped.update(Event::Update);
+        let generation = stopped.generation;
+        let _ = stopped.update(Event::Finished(
+            generation,
+            Err(Failure::Failed(failed_text.clone())),
+        ));
+        look(&mut sweep, "a failed setup step", &stopped);
+        let mut asking = reviewing(Planned::NeedsPassword {
+            title: "Papers, Please".to_owned(),
+            branch: "beta".to_owned(),
+        });
+        sweep.look(
+            "asking for a password",
+            asking.view(Palette::DARK),
+            size,
+            &[&data[..], &["beta"]].concat(),
+        );
+        // Core's refusal, as a wrong password gets it.
+        let refused = core_galaxy::GalaxyError::Refused {
+            title: "Papers, Please".to_owned(),
+            branch: "beta".to_owned(),
+        }
+        .to_string();
+        asking.error = Some(refused.clone());
+        sweep.look(
+            "a wrong password",
+            asking.view(Palette::DARK),
+            size,
+            &[&data[..], &[refused.as_str(), "beta"]].concat(),
+        );
+        sweep.done();
+    });
 }

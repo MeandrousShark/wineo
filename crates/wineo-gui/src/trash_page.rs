@@ -1,7 +1,8 @@
+use crate::ui::{text_input, tooltip};
 use std::collections::HashMap;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Space, column, container, row, scrollable, text, text_input, tooltip};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::paths::Paths;
 use wineo_core::trash::{Entry, PendingEntry, Phase, PruneReview, Unreadable};
@@ -652,8 +653,9 @@ impl App {
             let mut entry_view = column![
                 tooltip(
                     label,
-                    text(hover_label(&self.paths, entry)),
-                    tooltip::Position::FollowCursor
+                    hover_label(&self.paths, entry),
+                    |label| text(label).into(),
+                    iced::widget::tooltip::Position::FollowCursor
                 )
                 .style(move |_| container::Style::default()
                     .background(palette.surface)

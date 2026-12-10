@@ -5,12 +5,14 @@
 //! game that names no program to start offers the programs it installed,
 //! its own folder's first.
 
+use crate::ui::NotedPlaceholder;
+use crate::ui::{pick_list, text_input};
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, pick_list, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
@@ -1074,7 +1076,7 @@ impl Install {
                     platform.map(Shown),
                     |shown| Event::Platform(shown.0),
                 )
-                .placeholder(tr!("gog-choose-platform"))
+                .noted_placeholder(tr!("gog-choose-platform"))
                 .wineo_style(palette)
                 .into(),
             ));
@@ -1092,7 +1094,7 @@ impl Install {
                     plan.map(Plan::track).or(self.choices.track).map(TrackShown),
                     |shown| Event::Track(shown.0),
                 )
-                .placeholder(tr!("gog-choose-track"))
+                .noted_placeholder(tr!("gog-choose-track"))
                 .wineo_style(palette)
                 .into(),
             ));
@@ -1134,7 +1136,7 @@ impl Install {
                         Some(Choice::find(&prepared.runners, runner)),
                         |choice| Event::Runner(choice.name),
                     )
-                    .placeholder(tr!("store-choose-runner"))
+                    .noted_placeholder(tr!("store-choose-runner"))
                     .wineo_style(palette)
                     .into(),
                 ));
@@ -1176,14 +1178,14 @@ impl Install {
                         .map(|name| Choice::find(&prepared.runners, name)),
                     |choice| Event::Runner(choice.name),
                 )
-                .placeholder(tr!("store-choose-runner"))
+                .noted_placeholder(tr!("store-choose-runner"))
                 .wineo_style(palette)
                 .into(),
             ));
             summary = summary.push(control_row(
                 tr!("store-row-arch"),
                 pick_list([Arch::Win64, Arch::Win32], self.choices.arch, Event::Arch)
-                    .placeholder(tr!("store-choose-arch"))
+                    .noted_placeholder(tr!("store-choose-arch"))
                     .wineo_style(palette)
                     .into(),
             ));
@@ -2590,6 +2592,153 @@ pub(super) mod tests {
         both.choices.runner = Some("missing-runner".to_owned());
         assert!(both.corrects_runner());
         set_graphical_session(None);
+    }
+
+    /// Under the pseudo-locale every stage of installing a GOG game shows
+    /// only catalog text, besides titles, names, paths, and core's English.
+    #[test]
+    fn every_stage_of_a_gog_install_is_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        // Planned and installed in the language too, as the app's work is.
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let world = World::new();
+            set_graphical_session(Some(true));
+            let native = world.prepare(&rimworld(), &Choices::default(), false);
+            let windows = world.prepare(&disco(), &inno(), false);
+            let unplanned = world.prepare(
+                &disco(),
+                &Choices {
+                    runner: Some("missing-runner".to_owned()),
+                    ..Choices::default()
+                },
+                false,
+            );
+            world.disco("1", "", false);
+            let plan = world.prepare(&disco(), &inno(), false).plan.unwrap();
+            let unnamed = world.install(&plan, &plan).unwrap();
+            // Another world, since the first now holds Disco Elysium's folder.
+            let other = World::new();
+            other.disco("1", &other.fails_once(3), true);
+            let stalled = other.prepare(&disco(), &inno(), false);
+            let first = stalled.plan.clone().unwrap();
+            let never_started = other.install(&first, &first).unwrap_err();
+            set_graphical_session(None);
+            let root = world.root.path().display().to_string();
+            let other_root = other.root.path().display().to_string();
+            let games = world.games().display().to_string();
+            let other_games = other.games().display().to_string();
+            let exe = world.games().join("Disco Elysium/disco.exe");
+            let exe = exe.display().to_string();
+            let data = [
+                root.as_str(),
+                other_root.as_str(),
+                games.as_str(),
+                other_games.as_str(),
+                exe.as_str(),
+                "RimWorld",
+                "rimworld",
+                "Disco Elysium",
+                "disco-elysium",
+                "disco",
+                "RimWorld - Royalty",
+                "RimWorld - Ideology",
+                "Royalty",
+                "Ideology",
+                "inno",
+                // The system runner, by the name the Runner picker lists.
+                "wine",
+                "missing-runner",
+                "1.0",
+                "1",
+                "English",
+                "en-US",
+                "win64",
+                "win32",
+            ];
+            let look = |sweep: &mut Sweep, place: &str, page: &Install| {
+                let (body, footer) = page.view(iced::widget::column![], Palette::DARK);
+                let mut view = iced::widget::column![body];
+                if let Some(footer) = footer {
+                    view = view.push(footer);
+                }
+                sweep.look(place, view.into(), iced::Size::new(900.0, 2000.0), &data);
+            };
+            let mut sweep = Sweep::default();
+            // Core-composed values: core's notes on each plan and the
+            // warnings its install returned.
+            for prepared in [&native, &windows] {
+                let plan = prepared.plan.as_ref().expect("planned");
+                sweep.core_composed(review_notes(plan).into_iter().map(str::to_owned));
+            }
+            sweep.core_composed(unnamed.warnings.clone());
+            let (preparing, _) = Install::new(world.paths.clone(), rimworld());
+            look(&mut sweep, "preparing", &preparing);
+            look(
+                &mut sweep,
+                "a native review",
+                &page(&world.paths, rimworld(), native.clone()),
+            );
+            look(
+                &mut sweep,
+                "a Windows review",
+                &page(&world.paths, disco(), windows.clone()),
+            );
+            look(
+                &mut sweep,
+                "a plan that failed",
+                &page(&world.paths, disco(), unplanned),
+            );
+
+            let mut working = page(&world.paths, rimworld(), native.clone());
+            let _ = working.update(Event::Install);
+            look(&mut sweep, "installing", &working);
+            let _ = working.update(Event::Cancel);
+            look(&mut sweep, "canceling", &working);
+            let _ = working.update(Event::Force);
+            look(&mut sweep, "forcing a stop", &working);
+            let generation = working.generation;
+            let canceled = Failure::new(tr!("store-install-canceled"));
+            let _ = working.update(Event::Finished(generation, Err(canceled)));
+            look(&mut sweep, "canceled", &working);
+
+            let mut target = page(&world.paths, disco(), windows.clone());
+            let _ = target.update(Event::Install);
+            let generation = target.generation;
+            let _ = target.update(Event::Finished(generation, Ok(Box::new(unnamed.clone()))));
+            assert_eq!(target.stage, Stage::Target);
+            look(&mut sweep, "picking a program", &target);
+            let _ = target.update(Event::Program(exe.clone()));
+            let _ = target.update(Event::AddTarget);
+            look(&mut sweep, "adding the program", &target);
+            let generation = target.generation;
+            let _ = target.update(Event::TargetAdded(generation, Ok(Vec::new())));
+            look(&mut sweep, "finished", &target);
+
+            let mut question = page(&other.paths, disco(), stalled.clone());
+            let _ = question.update(Event::Install);
+            let generation = question.generation;
+            let _ = question.update(Event::Finished(generation, Err(never_started.clone())));
+            assert_eq!(question.stage, Stage::Question);
+            look(&mut sweep, "the setup window question", &question);
+            let _ = question.update(Event::SetupWindow(false));
+            look(&mut sweep, "declining the setup window", &question);
+            sweep.done();
+        });
+    }
+
+    #[test]
+    fn the_platform_and_track_labels_are_from_catalogs_under_pseudo() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let mut sweep = Sweep::default();
+            let platforms =
+                [Platform::Linux, Platform::Windows].map(|platform| Shown(platform).to_string());
+            sweep.labels("platforms", &platforms, &[]);
+            let tracks =
+                [Track::Galaxy, Track::Installer].map(|track| TrackShown(track).to_string());
+            sweep.labels("tracks", &tracks, &[]);
+            sweep.done();
+        });
     }
 }
 

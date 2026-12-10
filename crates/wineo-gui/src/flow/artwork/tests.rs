@@ -1447,3 +1447,70 @@ fn the_art_editor_and_its_sentences_read_in_pirate_english() {
         assert_eq!(crate::flow::import_grid::import_label(4), "Haul in 4 games");
     });
 }
+
+/// Under the pseudo-locale the art editor and its offers show only
+/// catalog text, besides titles and SteamGridDB's own words: empty, with
+/// the paths shown, searching, with matches and one picked, an error, and
+/// each offer.
+#[test]
+fn the_art_editor_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let size = iced::Size::new(900.0, 1400.0);
+        let data = [
+            "Hades",
+            "Hades II",
+            "2020",
+            "SteamGridDB couldn't be reached",
+        ];
+        let mut sweep = Sweep::default();
+        let mut draft = Draft::new();
+        sweep.look("empty", draft.view(Palette::DARK, true), size, &data);
+        sweep.look(
+            "without a key",
+            draft.view(Palette::DARK, false),
+            size,
+            &data,
+        );
+        draft.manual_entry = true;
+        sweep.look(
+            "with the paths shown",
+            draft.view(Palette::DARK, true),
+            size,
+            &data,
+        );
+        draft.manual_entry = false;
+        draft.search = "Hades".into();
+        draft.searching = true;
+        sweep.look("searching", draft.view(Palette::DARK, true), size, &data);
+        draft.searching = false;
+        draft.matches = vec![
+            Match(Game {
+                id: 1,
+                name: "Hades".into(),
+                year: Some(2020),
+            }),
+            Match(Game {
+                id: 2,
+                name: "Hades II".into(),
+                year: None,
+            }),
+        ];
+        sweep.look("with matches", draft.view(Palette::DARK, true), size, &data);
+        draft.selected = Some(draft.matches[0].clone());
+        sweep.look(
+            "with one picked",
+            draft.view(Palette::DARK, true),
+            size,
+            &data,
+        );
+        draft.error = Some("SteamGridDB couldn't be reached".into());
+        sweep.look("an error", draft.view(Palette::DARK, true), size, &data);
+        for offer in [ArtOffer::Off, ArtOffer::NoKey, ArtOffer::Fetch(true)] {
+            let after = tr!("new-create");
+            let view = offer.view(Palette::DARK, &after, |_| ()).unwrap();
+            sweep.look(&format!("{offer:?}"), view, size, &data);
+        }
+        sweep.done();
+    });
+}

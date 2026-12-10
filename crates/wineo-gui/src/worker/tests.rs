@@ -6,7 +6,7 @@ fn finished_after_hook_reports_a_panel_note() {
     let messages = after_stop_messages(launch::StopOutcome::NotRunning {
         messages: Vec::new(),
     });
-    assert_eq!(messages, vec![AFTER_HOOK_ENDED_NOTE]);
+    assert_eq!(messages, vec!["The after hook already ended."]);
 }
 
 #[test]

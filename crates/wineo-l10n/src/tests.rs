@@ -909,3 +909,159 @@ fn the_catalog_check_formats_every_plural_branch() {
     );
     assert!(!has(&problems, "en-US: "), "{problems:#?}");
 }
+
+#[test]
+fn the_comparison_scan_finds_text_compared_against_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(src.join("flow")).unwrap();
+    let source = r#####"
+fn a(label: &str) -> bool { label == "Saved" }
+fn b(label: &str) -> bool { "Saved" != label }
+fn c(label: &str) -> bool { label.starts_with("Saving") || label.ends_with("done") }
+fn d(label: &str) -> Option<&str> { label.strip_prefix("Error: ").or(label.strip_suffix(" ok")) }
+fn e(label: &str) -> bool { label.contains("retry") }
+fn f(label: Option<&str>) -> bool { label == Some("Done") }
+fn g(label: &str) -> String { format!("{}", label == "In a macro") }
+fn h(label: &str) -> bool { matches!(label, _ if label.contains("guarded")) }
+fn i(label: &str) -> bool { label == "x" || label == "1 2" || label.contains('a') }
+fn j(label: &str) -> bool { label == name() }
+#[cfg(test)]
+fn k(label: &str) -> bool { label == "Test only" }
+fn l(path: &std::path::Path) -> bool { path.ends_with("listed.exe") }
+"#####;
+    std::fs::write(src.join("flow/view.rs"), source).unwrap();
+    std::fs::write(
+        src.join("tests.rs"),
+        "fn t(a: &str) -> bool { a == \"Tests\" }",
+    )
+    .unwrap();
+    let allowed = "# a comment\n\nflow/view.rs: ends_with \"listed.exe\": a file name\nflow/view.rs: == \"Gone\": was here once\nflow/view.rs: != \"Why\":\n";
+    let problems = check::comparisons(&[&src], allowed);
+    let view = src.join("flow/view.rs");
+    let at = |line: usize, site: &str| {
+        format!(
+            "{}:{line}: {site} compares against English; compare a value, or list the site with why",
+            view.display()
+        )
+    };
+    assert_eq!(
+        problems,
+        [
+            "allowlist: flow/view.rs: != \"Why\": needs a site and a reason".to_owned(),
+            at(2, "== \"Saved\""),
+            at(3, "!= \"Saved\""),
+            at(4, "starts_with \"Saving\""),
+            at(4, "ends_with \"done\""),
+            at(5, "strip_prefix \"Error: \""),
+            at(5, "strip_suffix \" ok\""),
+            at(6, "contains \"retry\""),
+            at(7, "== \"Done\""),
+            at(8, "== \"In a macro\""),
+            at(9, "contains \"guarded\""),
+            "allowlist: flow/view.rs: == \"Gone\" isn't in the source any more".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn the_comparison_scan_finds_word_patterns_and_either_sides_method() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let source = r#####"
+fn a(label: &str) -> u8 { match label { "Saved" => 1, "x" | "1" => 2, _ => 3 } }
+fn b(label: Option<&str>) -> bool { if let Some("Done") = label { true } else { false } }
+fn c(mut label: Option<&str>) { while let Some("More") = label { label = None; } }
+fn d(label: Option<&str>) { let Some("Ready") = label else { return }; }
+fn e(label: &str) -> bool { matches!(label, "Open" | "Closed") }
+fn f(label: &str) -> bool { label.eq("Same") || label.ne("Other") }
+fn g(label: &str) -> bool { label.eq_ignore_ascii_case("Case") }
+fn h(label: &str) -> bool { "Prefix here".starts_with(label) }
+fn i(label: &str) -> bool { label == NAMED }
+fn j(label: &str) -> u8 { match label { "listed" => 1, _ => 2 } }
+fn k(label: &str) -> bool { ["Yes", "No", "x"].contains(&label) }
+fn l(label: &str) -> bool { label.starts_with(["Load", "1"]) || label.ends_with(&["End"]) }
+fn m(label: &str) -> Option<&str> { label.strip_prefix(["Pre"]).or(label.strip_suffix(["Post"])) }
+fn n(label: &str) -> bool { label.contains(['a', 'b']) || ["Not"].eq(&[label]) }
+"#####;
+    std::fs::write(src.join("view.rs"), source).unwrap();
+    let allowed = "view.rs: match \"listed\": an id, written \"listed\": as the file has it\n";
+    let problems = check::comparisons(&[&src], allowed);
+    let view = src.join("view.rs");
+    let at = |line: usize, site: &str| {
+        format!(
+            "{}:{line}: {site} compares against English; compare a value, or list the site with why",
+            view.display()
+        )
+    };
+    assert_eq!(
+        problems,
+        [
+            at(2, "match \"Saved\""),
+            at(3, "match \"Done\""),
+            at(4, "match \"More\""),
+            at(5, "match \"Ready\""),
+            at(6, "match \"Open\""),
+            at(6, "match \"Closed\""),
+            at(7, "eq \"Same\""),
+            at(7, "ne \"Other\""),
+            at(8, "eq_ignore_ascii_case \"Case\""),
+            at(9, "starts_with \"Prefix here\""),
+            at(12, "contains \"Yes\""),
+            at(12, "contains \"No\""),
+            at(13, "starts_with \"Load\""),
+            at(13, "ends_with \"End\""),
+            at(14, "strip_prefix \"Pre\""),
+            at(14, "strip_suffix \"Post\""),
+        ]
+    );
+}
+
+#[test]
+fn views_that_skip_the_noting_wrappers_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let source = r#####"
+use iced::widget::{column, text_input};
+use iced::widget::tooltip::Position;
+use iced::widget::pick_list as picker;
+fn a() { let _ = iced::widget::tooltip(x, y, Position::Top); }
+fn b() { let _ = picker(o, s, f).placeholder("Pick"); }
+fn c() { let _ = crate::ui::pick_list(o, s, f).noted_placeholder(p); }
+fn d() { let _ = grid.collapse.placeholder(); }
+#[cfg(test)]
+fn e() { let _ = iced::widget::text_input("a", "b"); }
+fn f() { let _ = iced::widget::Tooltip::new(x, y, Position::Top); }
+fn g() { let _ = TextInput::new("a", "b"); }
+fn h() { let _ = widget::pick_list::PickList::new(o, s, f); }
+fn i() { let _ = Tooltip::with_gap(x); }
+"#####;
+    std::fs::write(src.join("view.rs"), source).unwrap();
+    std::fs::write(
+        src.join("ui.rs"),
+        "pub fn text_input() { iced::widget::text_input(\"a\", \"b\"); }",
+    )
+    .unwrap();
+    let problems = check::direct_widgets(&[&src], "ui.rs");
+    let view = src.join("view.rs");
+    let at = |line: usize, what: &str| {
+        format!(
+            "{}:{line}: {what}; use the wrapper in ui.rs, which the pseudo sweep sees",
+            view.display()
+        )
+    };
+    assert_eq!(
+        problems,
+        [
+            at(2, "imports iced::widget::text_input"),
+            at(4, "imports iced::widget::pick_list"),
+            at(5, "calls iced::widget::tooltip"),
+            at(6, "a pick list's placeholder set directly"),
+            at(11, "calls iced::widget::Tooltip::new"),
+            at(12, "calls TextInput::new"),
+            at(13, "calls widget::pick_list::PickList::new"),
+        ]
+    );
+}

@@ -365,3 +365,66 @@ fn closing_the_window_mid_startup_check_stops_legendary() {
     assert!(!calls.running());
     assert!(epic.sweep().is_empty());
 }
+
+/// Under the pseudo-locale an Epic game's panel and menu read from catalogs,
+/// besides names and core's reason: an update, and an update to finish.
+#[test]
+fn an_epic_games_panel_and_menu_are_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut app = app();
+        let mut current = test_card("vossk", State::Inactive, 0);
+        current.epic = epic_card(None);
+        let mut unfinished = test_card("vrakt", State::Inactive, 0);
+        unfinished.epic = epic_card(Some(Work::Update));
+        app.cards = vec![current, unfinished];
+        for card in &mut app.cards {
+            card.targets = vec!["vossk".into()];
+            card.default_target = Some("vossk".into());
+        }
+        app.reorder();
+        let mut available = status("vossk", UpdateState::Available);
+        // A reason as core words it, for a game Epic lists with no Windows
+        // build.
+        let record: wineo_core::epic::game::Record = serde_json::from_value(serde_json::json!({
+            "app_name": "AppOffline",
+            "folder": "/games/vossk",
+            "installed_version": "1.0",
+        }))
+        .unwrap();
+        let owned = wineo_core::epic::owned::Owned {
+            account: "vossk".to_owned(),
+            games: vec![
+                serde_json::from_value(serde_json::json!({
+                    "app_name": "AppOffline",
+                    "title": "Offline Game",
+                    "version": null,
+                    "third_party": null,
+                    "partner_link": null,
+                }))
+                .unwrap(),
+            ],
+            warning: None,
+        };
+        available.reason = wineo_core::epic::update::status_of("vossk", &record, &owned).reason;
+        assert!(available.reason.is_some());
+        let mut sweep = Sweep::default();
+        sweep.core_composed(available.reason.clone());
+        app.epic_updates.insert("vossk", available);
+        let data = ["vossk", "vrakt", "Offline Game"];
+        for index in 0..app.cards.len() {
+            let card = &app.cards[index];
+            let place = format!("the panel of {}", card.name);
+            sweep.look(
+                &place,
+                app.panel(card),
+                iced::Size::new(420.0, 900.0),
+                &data,
+            );
+        }
+        let _ = app.update(Message::Context("vossk".to_owned()));
+        assert_eq!(app.action_menu.as_deref(), Some("vossk"));
+        sweep.look("the menu of vossk", app.view(), app.window_size, &data);
+        sweep.done();
+    });
+}

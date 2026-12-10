@@ -72,10 +72,6 @@ trash-recovered = Recovered { $name }.
 trash-none-selected = No trash entries selected.
 trash-review-failed = Could not review trash entry { $id }: { $error }
 
-## What a Trash change is doing, which the busy notices name.
-
-
-
 ## Lists of names. $first, $second, $rest, and $last are names, $names a list of them.
 
 pages-separator = { ", " }
@@ -240,6 +236,7 @@ tools-environment = Environment: { $name }
 tools-program-placeholder = winecfg or /path/to/program.exe
 tools-choose-program = Choose program
 tools-arguments = Arguments (each chip is one exact argument)
+tools-argv = argv: { $preview }
 tools-add-argument = Add argument
 tools-declared = Declared verbs
 tools-no-verbs = No verbs declared.

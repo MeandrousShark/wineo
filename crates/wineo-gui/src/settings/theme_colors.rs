@@ -1,8 +1,9 @@
 //! The Appearance tab's Colors section: the nine roles of the theme showing,
 //! read-only for a built-in, a field each for a custom theme.
 
+use crate::ui::text_input;
 use iced::theme::Mode;
-use iced::widget::{Space, column, container, row, text, text_input};
+use iced::widget::{Space, column, container, row, text};
 use iced::{Center, Element, Fill, border};
 use wineo_core::themes::ROLES;
 

@@ -71,6 +71,24 @@ pub(crate) enum Caption {
     Section { name: String, count: usize },
 }
 
+#[cfg(test)]
+impl Caption {
+    /// Notes its lines for the pseudo sweep, which can't read the text the
+    /// strip draws itself.
+    fn note(&self) {
+        match self {
+            Self::Game { title, state, .. } => {
+                crate::ui::note(title);
+                crate::ui::note(state);
+            }
+            Self::Section { name, count } => {
+                crate::ui::note(name);
+                crate::ui::note(&games(*count));
+            }
+        }
+    }
+}
+
 /// The captions under the middle cover: the one for the middle now, and
 /// while the title crossfades, the one it's replacing and how far the new
 /// one has come in.
@@ -95,6 +113,10 @@ pub(crate) fn strip<'a>(
     captions: Captions,
     palette: Palette,
 ) -> Element<'a, Message> {
+    #[cfg(test)]
+    for caption in [&captions.now, &captions.before].into_iter().flatten() {
+        caption.note();
+    }
     Element::new(Strip {
         faces,
         count,

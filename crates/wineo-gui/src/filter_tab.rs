@@ -3,6 +3,7 @@
 //! them all. It sits over the gap between the toolbar and the grid, so it
 //! never moves the grid.
 
+use crate::ui::tooltip;
 use std::borrow::Cow;
 
 use iced::advanced::widget::{Id, Operation, operation::Focusable};
@@ -10,7 +11,7 @@ use iced::advanced::{
     Clipboard, Layout, Renderer as AdvancedRenderer, Shell, Widget, layout, mouse, overlay,
     renderer, widget::tree,
 };
-use iced::widget::{Row, button, container, mouse_area, text, tooltip};
+use iced::widget::{Row, button, container, mouse_area, text};
 use iced::{Center, Color, Element, Fill, Font, Length, Rectangle, Size, Task, Vector, border};
 use wineo_core::library::Progress;
 use wineo_core::source::{Platform, Store};
@@ -369,8 +370,9 @@ fn tip<'a>(
     }
     tooltip(
         content,
-        container(text(label).size(13)).padding([4, 8]),
-        tooltip::Position::Bottom,
+        label,
+        |label| container(text(label).size(13)).padding([4, 8]).into(),
+        iced::widget::tooltip::Position::Bottom,
     )
     .style(move |_| {
         container::Style::default()

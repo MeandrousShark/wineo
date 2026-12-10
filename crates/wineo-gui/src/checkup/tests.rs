@@ -1067,3 +1067,137 @@ fn counts_take_their_singular_and_the_pirate_forms() {
         );
     });
 }
+
+/// Under the pseudo-locale Checkup shows only catalog text, besides names,
+/// paths, and core's English, on the page and in the panel: checking,
+/// problems with their fixes, a fix running and done, a recovery to
+/// confirm, a failed check, and nothing wrong.
+#[test]
+fn checkup_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use std::time::{Duration, Instant};
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let look = |sweep: &mut Sweep, place: &str, app: &mut App, data: &[&str]| {
+            let generation = app.panel_motion.generation();
+            let _ = app.update(Message::PanelTick(
+                generation,
+                Instant::now() + Duration::from_secs(1),
+            ));
+            sweep.look(place, app.view(), app.window_size, data);
+        };
+        // The environment keeps the fixture's name; the rest are words no
+        // catalog holds.
+        let stray_fix = Fix::RemoveStateDir {
+            environment: "ostrel".into(),
+        };
+        let fetch = Fix::Download {
+            component: Component::Dxvk,
+            version: Some("v9.9".into()),
+        };
+        let data = [
+            "game",
+            "ostrel",
+            "minnar",
+            "v9.9",
+            "the CLI's problem message",
+            "travar",
+            "left something behind",
+            "storage is unavailable",
+            "~/.config/wineo/config.toml",
+            "~/.config/wineo/templates/minnar.toml",
+        ];
+        let (_root, mut app) = fixture();
+        let _ = app.update(Message::Section(crate::sidebar::Section::Checkup));
+        look(&mut sweep, "the page, checking", &mut app, &data);
+        let mut global = problem(Code::GlobalConfigInvalid, None);
+        global.environment = None;
+        let mut template = problem(Code::TemplateInvalid, None);
+        template.environment = None;
+        template.template = Some("minnar".into());
+        let mut leftover = problem(Code::StateDirStray, Some(stray_fix.clone()));
+        leftover.environment = None;
+        leftover.stray = Some("ostrel".into());
+        let report = Report {
+            environments: vec!["game".into()],
+            templates: vec!["minnar".into()],
+            problems: vec![
+                global,
+                template,
+                problem(Code::BuildMissing, Some(fetch.clone())),
+                leftover,
+            ],
+        };
+        let generation = app.checkups[&Scope::Global].generation;
+        send(
+            &mut app,
+            Event::Checked(Scope::Global, generation, Ok(report)),
+        );
+        look(&mut sweep, "the page with problems", &mut app, &data);
+        send(&mut app, Event::Fix(Scope::Global));
+        look(&mut sweep, "the page fixing", &mut app, &data);
+        let generation = app.change_generation;
+        let outcome = Outcome {
+            applied: vec![fetch.clone()],
+            failed: vec![(stray_fix.clone(), "travar".into())],
+            notes: Vec::new(),
+            warnings: vec!["left something behind".into()],
+            canceled: true,
+            skipped: 1,
+        };
+        send(&mut app, Event::Finished(generation, Ok(outcome)));
+        look(
+            &mut sweep,
+            "the page rechecking after fixes",
+            &mut app,
+            &data,
+        );
+        let generation = app.checkups[&Scope::Global].generation;
+        send(
+            &mut app,
+            Event::Checked(Scope::Global, generation, Ok(Report::default())),
+        );
+        look(&mut sweep, "the page with nothing wrong", &mut app, &data);
+        let generation = app.checkups[&Scope::Global].generation;
+        send(&mut app, Event::Check(Scope::Global));
+        let generation = generation.max(app.checkups[&Scope::Global].generation);
+        send(
+            &mut app,
+            Event::Checked(
+                Scope::Global,
+                generation,
+                Err("storage is unavailable".into()),
+            ),
+        );
+        look(&mut sweep, "the page after a failed check", &mut app, &data);
+
+        let (_root, mut app) = fixture();
+        let _ = app.update(Message::OpenCard("game".into()));
+        open(&mut app);
+        look(&mut sweep, "the panel, checking", &mut app, &data);
+        let fix = Fix::RecoverSnapshot {
+            environment: "game".into(),
+        };
+        loaded(
+            &mut app,
+            Report {
+                problems: vec![
+                    problem(Code::SnapshotRestoreInterrupted, Some(fix.clone())),
+                    problem(Code::BuildMissing, Some(fetch.clone())),
+                ],
+                ..Report::default()
+            },
+        );
+        look(&mut sweep, "the panel with problems", &mut app, &data);
+        send(&mut app, Event::ReviewRecovery(scope(), fix));
+        look(
+            &mut sweep,
+            "the panel confirming a recovery",
+            &mut app,
+            &data,
+        );
+        send(&mut app, Event::ConfirmRecovery(scope()));
+        look(&mut sweep, "the panel recovering", &mut app, &data);
+        sweep.done();
+    });
+}

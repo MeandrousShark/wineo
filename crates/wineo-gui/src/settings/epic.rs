@@ -54,7 +54,7 @@ pub(crate) enum Account {
 /// Which Legendary is in use, or why there is none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Program {
-    InUse(String),
+    InUse(crate::epic_legendary::InUse),
     /// None, and Log in offers to download one.
     Missing,
     /// None, and none can be had or used, with why.
@@ -78,7 +78,8 @@ impl Status {
 
     pub(crate) fn legendary_label(&self) -> String {
         match &self.legendary {
-            Program::InUse(line) | Program::Unusable(line) => line.clone(),
+            Program::InUse(in_use) => in_use.label(),
+            Program::Unusable(line) => line.clone(),
             Program::Missing => tr!("settings-epic-missing"),
         }
     }

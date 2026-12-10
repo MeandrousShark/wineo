@@ -1,7 +1,8 @@
+use crate::ui::{pick_list, text_input};
 use std::fs;
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, pick_list, row, scrollable, text, text_input};
+use iced::widget::{column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
@@ -1278,6 +1279,23 @@ mod language_tests {
     use super::*;
 
     #[test]
+    fn a_snapshot_choice_reads_from_a_catalog_under_pseudo() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let mut sweep = Sweep::default();
+            let choices = [None, Some("broken".to_owned())].map(|problem| {
+                Choice {
+                    name: "before-boss".into(),
+                    problem,
+                }
+                .to_string()
+            });
+            sweep.labels("snapshot choices", &choices, &["before-boss"]);
+            sweep.done();
+        });
+    }
+
+    #[test]
     fn copy_progress_counts_one_entry_in_the_singular() {
         let line = |entries| progress_status(&ImportProgress::Checking { entries });
         assert_eq!(line(1), "Checking 1 entry...");
@@ -1285,6 +1303,126 @@ mod language_tests {
         wineo_l10n::with_language("en-x-pirate", || {
             assert_eq!(line(1), "Checkin' 1 entry...");
             assert_eq!(line(5), "Checkin' 5 entries...");
+        });
+    }
+
+    /// Under the pseudo-locale the page shows only catalog text, besides
+    /// names, labels, and paths: environments, snapshots, a review, work,
+    /// each outcome, and errors.
+    #[test]
+    fn the_snapshots_page_is_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let mut sweep = Sweep::default();
+            let size = iced::Size::new(1200.0, 2000.0);
+            let data = [
+                "vossk",
+                "vrakt",
+                "forra",
+                "2026-01-02T03:04:05Z",
+                "/tmp/old-prefix",
+                "config is invalid",
+                "marker is malformed",
+                "disk full",
+            ];
+            let paths = Paths::from_lookup(|key| (key == "HOME").then(|| "/tmp".into())).unwrap();
+            let (mut page, _) = Page::new(paths);
+            sweep.look("loading", page.view(Palette::DARK, false), size, &data);
+            let generation = page.generation;
+            let _ = page.update(Event::EnvironmentsLoaded(
+                generation,
+                Ok(vec![
+                    Choice {
+                        name: "vossk".into(),
+                        problem: None,
+                    },
+                    Choice {
+                        name: "vrakt".into(),
+                        problem: Some("config is invalid".into()),
+                    },
+                ]),
+            ));
+            let generation = page.generation;
+            let _ = page.update(Event::Loaded(
+                generation,
+                Ok(Loaded {
+                    snapshots: Ok(vec![SnapshotInfo {
+                        label: "forra".into(),
+                        created_at: "2026-01-02T03:04:05Z".into(),
+                        path: "/tmp/snapshots/before".into(),
+                    }]),
+                    recovery: Recovery::Ready,
+                }),
+            ));
+            sweep.look("snapshots", page.view(Palette::DARK, false), size, &data);
+            let _ = page.update(Event::DeleteReview("forra".into()));
+            sweep.look(
+                "reviewing a delete",
+                page.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+            let _ = page.update(Event::Dismiss);
+            let _ = page.update(Event::RecoverReview);
+            sweep.look(
+                "reviewing a recovery",
+                page.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+            let _ = page.update(Event::Dismiss);
+            for outcome in [
+                Ok(Outcome::Created("forra".into())),
+                Ok(Outcome::Restored {
+                    label: "forra".into(),
+                    retained_old_prefix: None,
+                }),
+                Ok(Outcome::Restored {
+                    label: "forra".into(),
+                    retained_old_prefix: Some("/tmp/old-prefix".into()),
+                }),
+                Ok(Outcome::Deleted("forra".into())),
+                Ok(Outcome::Recovered),
+                Err("disk full".into()),
+            ] {
+                let (generation, _) = page.begin_work(tr!("snapshots-finishing"), true);
+                let _ = page.update(Event::Progress(
+                    generation,
+                    progress_status(&ImportProgress::Checking { entries: 3 }),
+                ));
+                sweep.look("working", page.view(Palette::DARK, true), size, &data);
+                page.cancel();
+                sweep.look("canceling", page.view(Palette::DARK, true), size, &data);
+                let place = format!("finished: {outcome:?}");
+                let _ = page.update(Event::Finished(generation, outcome));
+                sweep.look(&place, page.view(Palette::DARK, false), size, &data);
+            }
+            let generation = page.generation;
+            let _ = page.update(Event::Loaded(
+                generation,
+                Ok(Loaded {
+                    snapshots: Err("disk full".into()),
+                    recovery: Recovery::Invalid("marker is malformed".into()),
+                }),
+            ));
+            sweep.look(
+                "unreadable snapshots",
+                page.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+            let generation = page.generation;
+            let _ = page.update(Event::EnvironmentsLoaded(
+                generation,
+                Err("disk full".into()),
+            ));
+            sweep.look(
+                "unreadable environments",
+                page.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+            sweep.done();
         });
     }
 

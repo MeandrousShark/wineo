@@ -1,6 +1,7 @@
 //! The Heroic page's view and the widgets only it draws.
 
-use iced::widget::{checkbox, column, pick_list, row, text, text_input};
+use crate::ui::{pick_list, text_input};
+use iced::widget::{checkbox, column, row, text};
 use iced::{Center, Element, Fill};
 use wineo_core::gamescope::{Filter, GamescopeSetting, Scaler, Window};
 use wineo_core::heroic::{

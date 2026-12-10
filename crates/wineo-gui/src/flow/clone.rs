@@ -1,6 +1,7 @@
+use crate::ui::text_input;
 use std::path::PathBuf;
 
-use iced::widget::{column, container, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 use wineo_core::clone::{self, CloneInspection, NativeCloneInspection};
@@ -1120,5 +1121,69 @@ mod tests {
         has(&button(1, true), "Stow below 1 external dependency");
         has(&button(2, true), "Stow below 2 external dependencies");
         has(&button(2, true), "/games/0 -> /prefix/0");
+    }
+
+    /// Under the pseudo-locale every step of Clone shows only catalog text,
+    /// besides names, paths, and runners: Details with its prompt, both
+    /// reviews, the work, a failure, and the end.
+    #[test]
+    fn every_step_of_clone_is_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let root = tempfile::tempdir().unwrap();
+            let paths = paths(root.path());
+            fake_runner(&paths);
+            wine_source(&paths, root.path());
+            let wine = inspect_clone(&paths, "origin", "copy", "", &Token::new()).unwrap();
+            Environment::create_native(
+                &paths,
+                &GlobalConfig::default(),
+                "native",
+                None,
+                false,
+                |_| {},
+            )
+            .unwrap();
+            let native = inspect_clone(&paths, "native", "copy", "", &Token::new()).unwrap();
+            let shown_root = root.path().display().to_string();
+            let data = [
+                shown_root.as_str(),
+                "origin",
+                "native",
+                "copy",
+                "fake-wine",
+                "win64",
+                "the disk is full",
+            ];
+            let mut sweep = Sweep::default();
+            let size = iced::Size::new(900.0, 2000.0);
+            let mut page = Page::new(paths, "origin".to_owned()).0;
+            sweep.look("loading the source", page.view(Palette::DARK), size, &data);
+            page.name = "copy".to_owned();
+            let _ = page.update(Event::SourceLoaded(Ok(false)));
+            sweep.look("details", page.view(Palette::DARK), size, &data);
+            page.discard_prompt = true;
+            sweep.look("the discard prompt", page.view(Palette::DARK), size, &data);
+            page.discard_prompt = false;
+            for (label, review) in [("a Wine review", wine), ("a native review", native)] {
+                page.step = Step::Review;
+                page.review = Some(review);
+                sweep.look(label, page.view(Palette::DARK), size, &data);
+            }
+            let _task = page.submit();
+            assert_eq!(page.step, Step::Working);
+            sweep.look("cloning", page.view(Palette::DARK), size, &data);
+            let generation = page.generation;
+            let _ = page.update(Event::CloneFinished(
+                generation,
+                Err("the disk is full".into()),
+            ));
+            sweep.look("a failed clone", page.view(Palette::DARK), size, &data);
+            page.step = Step::Working;
+            let _ = page.update(Event::CloneFinished(generation, Ok("copy".into())));
+            page.step = Step::Finished;
+            sweep.look("finished", page.view(Palette::DARK), size, &data);
+            sweep.done();
+        });
     }
 }

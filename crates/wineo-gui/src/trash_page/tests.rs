@@ -1117,3 +1117,101 @@ fn an_unparseable_entry_offers_no_delete() {
     assert!(!app.trash_page.reviewing);
     assert!(dir.join("manifest.toml").exists());
 }
+
+/// Under the pseudo-locale the page shows only catalog text, besides names,
+/// trash ids, and core's English: listed, reviewed, pruned, restored, empty,
+/// and unreadable.
+#[test]
+fn the_trash_page_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let look = |sweep: &mut Sweep, place: &str, app: &App, data: &[&str]| {
+            sweep.look(place, app.view(), app.window_size, data);
+        };
+        let (_root, mut app) = fixture();
+        open_trash(&mut app);
+        look(&mut sweep, "an empty trash", &app, &[]);
+        let _ = review(&mut app, Selection::All);
+        look(&mut sweep, "an empty review", &app, &[]);
+        send(&mut app, Event::Days("1.5".into()));
+        send(&mut app, Event::ReviewOlder);
+        look(&mut sweep, "a bad number of days", &app, &["1.5"]);
+
+        let (_root, mut app) = fixture();
+        native(&app.paths, "kept");
+        let kept = remove(&app, "kept");
+        native(&app.paths, "damaged");
+        let damaged = remove(&app, "damaged");
+        let prefix = wine(&app.paths, "winey");
+        let winey = remove(&app, "winey");
+        open_trash(&mut app);
+        let ids = [kept.id.as_str(), damaged.id.as_str(), winey.id.as_str()];
+        let prefix = prefix.display().to_string();
+        let data = [&ids[..], &["kept", "damaged", "winey", &prefix]].concat();
+        look(&mut sweep, "a list", &app, &data);
+        let _ = review(&mut app, Selection::OlderThan(30));
+        look(&mut sweep, "a review of older entries", &app, &data);
+        send(&mut app, Event::Dismiss);
+        let manifest = app
+            .paths
+            .trash_dir()
+            .join(&damaged.id)
+            .join("manifest.toml");
+        fs::write(manifest, "not valid TOML = [").unwrap();
+        let reviewed = review(&mut app, Selection::All);
+        let errors = reviewed
+            .errors
+            .iter()
+            .map(|(_, error)| error.clone())
+            .collect::<Vec<_>>();
+        let data = [
+            &data[..],
+            &errors.iter().map(String::as_str).collect::<Vec<_>>(),
+        ]
+        .concat();
+        look(&mut sweep, "a review with an unreadable entry", &app, &data);
+        let frozen = app.trash_page.review.clone().unwrap();
+        send(&mut app, Event::Confirm);
+        look(&mut sweep, "pruning", &app, &data);
+        let outcomes = trash_work::prune_selection(&app.paths, &frozen);
+        let generation = app.change_generation;
+        send(&mut app, Event::Pruned(generation, Ok(outcomes)));
+        look(&mut sweep, "pruned", &app, &data);
+        load_current(&mut app);
+        look(&mut sweep, "reloaded after pruning", &app, &data);
+
+        let (_root, mut app) = fixture();
+        native(&app.paths, "back");
+        let entry = remove(&app, "back");
+        open_trash(&mut app);
+        let generation = start_restore(&mut app, &entry);
+        look(&mut sweep, "restoring", &app, &[&entry.id, "back"]);
+        let _ = finish_restore(&mut app, generation, &entry.id);
+        look(&mut sweep, "restored", &app, &[&entry.id, "back"]);
+        native(&app.paths, "back");
+        let entry = remove(&app, "back");
+        native(&app.paths, "back");
+        load_current(&mut app);
+        let generation = start_restore(&mut app, &entry);
+        let error = finish_restore(&mut app, generation, &entry.id).unwrap_err();
+        look(
+            &mut sweep,
+            "a restore that collides",
+            &app,
+            &[&entry.id, "back", &error],
+        );
+
+        let (_root, mut app) = fixture();
+        let dir = app.paths.trash_dir();
+        fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        fs::write(&dir, "trash storage is a file").unwrap();
+        open_trash(&mut app);
+        let error = match &app.trash_page.snapshot {
+            Some(Err(error)) => error.clone(),
+            _ => panic!("the list can't be read"),
+        };
+        look(&mut sweep, "an unreadable trash", &app, &[&error]);
+        sweep.done();
+    });
+}

@@ -1,11 +1,10 @@
+use crate::ui::{pick_list, text_input};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use iced::widget::{
-    Column, button, checkbox, column, container, image, pick_list, row, text, text_input,
-};
+use iced::widget::{Column, button, checkbox, column, container, image, row, text};
 use iced::{Color, ContentFit, Element, Fill, Task, border};
 use wineo_core::art::{self, Kind};
 use wineo_core::art_fetch::{self, Mode};

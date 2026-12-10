@@ -308,9 +308,9 @@ impl Card {
     pub(super) fn last_played_label(&self) -> String {
         match self.last_played_at {
             Some(when) => {
-                let zone = TimeZone::system();
+                let (zone, today) = zone_and_today();
                 let day = when.to_zoned(zone.clone()).date();
-                memo(Memo::LastPlayed(day, today()), || {
+                memo(Memo::LastPlayed(day, today), || {
                     wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &zone)
                 })
             }
@@ -370,20 +370,22 @@ fn memo(key: Memo, make: impl FnOnce() -> String) -> String {
     words
 }
 
-/// Today in the system's time zone, worked out once a second, so each
-/// card's last played day doesn't ask for the zone again.
-fn today() -> jiff::civil::Date {
-    use std::cell::Cell;
+/// The system's time zone and today in it, worked out once a second, so
+/// each card's last played day doesn't ask for the zone again.
+fn zone_and_today() -> (TimeZone, jiff::civil::Date) {
+    use std::cell::RefCell;
     thread_local! {
-        static TODAY: Cell<Option<(i64, jiff::civil::Date)>> = const { Cell::new(None) };
+        static TODAY: RefCell<Option<(i64, TimeZone, jiff::civil::Date)>> =
+            const { RefCell::new(None) };
     }
     let now = crate::clock::timestamp();
-    TODAY.with(|today| match today.get() {
-        Some((second, date)) if second == now.as_second() => date,
+    TODAY.with_borrow_mut(|today| match today {
+        Some((second, zone, date)) if *second == now.as_second() => (zone.clone(), *date),
         _ => {
-            let date = now.to_zoned(TimeZone::system()).date();
-            today.set(Some((now.as_second(), date)));
-            date
+            let zone = TimeZone::system();
+            let date = now.to_zoned(zone.clone()).date();
+            *today = Some((now.as_second(), zone.clone(), date));
+            (zone, date)
         }
     })
 }

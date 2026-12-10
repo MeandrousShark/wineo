@@ -1696,3 +1696,121 @@ fn the_emulated_flow_reads_in_pirate_english_with_one_game_and_two() {
     assert!(page_of(&two, "finished").contains(&"Hauled in 2 o' 2 games.".to_owned()));
     assert!(page_of(&one, "finished").contains(&"Hauled in 1 o' 1 game.".to_owned()));
 }
+
+/// Under the pseudo-locale every step of Add emulated games shows only
+/// catalog text, besides titles, file and core names, paths, and core's
+/// English.
+#[test]
+fn every_step_of_emulated_games_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use wineo_core::rom_import::{Already, Failure};
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let temp = TempDir::new().unwrap();
+        let paths = paths(temp.path(), false);
+        let host = host(temp.path());
+        let cores = user_cores(temp.path());
+        core(&cores, "snes9x", "Snes9x", "super_nes", "sfc");
+        core(&cores, "bsnes", "bsnes", "super_nes", "sfc");
+        let files: Vec<String> = (0..4)
+            .map(|index| format!("The Legend of a Game {index} (USA).sfc"))
+            .collect();
+        let files: Vec<&str> = files.iter().map(String::as_str).collect();
+        let folder = roms(temp.path(), &files);
+        let shown_root = temp.path().display().to_string();
+        let titles: Vec<String> = (0..4)
+            .map(|index| format!("The Legend of a Game {index}"))
+            .collect();
+        let mut data: Vec<&str> = files.clone();
+        data.extend(titles.iter().map(String::as_str));
+        let programs: Vec<String> = ["dolphin-emu", "retroarch", "mgba-qt"]
+            .iter()
+            .map(|program| format!("{shown_root}/bin/{program}"))
+            .collect();
+        data.extend(programs.iter().map(String::as_str));
+        data.extend([
+            shown_root.as_str(),
+            // The custom fields' examples, values each field takes.
+            "~/Apps/Emulator.AppImage",
+            "~/Apps/emulator.AppImage",
+            "-f -g {rom}",
+            "nsp, xci",
+            "switch",
+            "~/Games/roms",
+            "dolphin-emu",
+            "retroarch",
+            "mgba-qt",
+            "snes",
+            "Snes9x",
+            "bsnes",
+            "snes9x",
+            "sfc",
+            "super_nes",
+            "Zelda",
+            "zelda",
+            "metroid",
+            "The emulator's arguments have an unclosed quote or a trailing backslash.",
+            "zelda: Artwork: SteamGridDB couldn't be reached",
+        ]);
+        let mut page = open(&paths, &host);
+        to_folder(&mut page, Emulator::RetroArch, &folder);
+        let _ = page.update(Event::Core(0), false);
+        settle(&mut page);
+        let _ = page.update(Event::SelectAll, false);
+        let _ = page.update(Event::ImportSelected, false);
+        settle(&mut page);
+        let mut review = page.review.clone().unwrap();
+        let failure = Failure {
+            rom: folder.join(files[0]),
+            title: "The Legend of a Game 0".to_owned(),
+            name: None,
+            reason: "The emulator's arguments have an unclosed quote or a trailing backslash."
+                .to_owned(),
+        };
+        review.already.push(Already {
+            rom: folder.join(files[1]),
+            title: "Zelda".to_owned(),
+            name: "zelda".to_owned(),
+        });
+        review.failures.push(failure.clone());
+        page.review = Some(review);
+        page.report = Some(BatchReport {
+            done: vec!["zelda".to_owned()],
+            total: 3,
+            already: vec!["metroid".to_owned()],
+            failures: vec![failure],
+            warnings: vec!["zelda: Artwork: SteamGridDB couldn't be reached".to_owned()],
+            canceled: true,
+        });
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(900.0, 1600.0);
+        let no_core = tr!(
+            "flow-emulated-no-matching-core",
+            folder = shown_root.as_str()
+        );
+        for error in [None, Some(no_core)] {
+            page.error = error.clone();
+            for step in [
+                Step::Emulator,
+                Step::Other,
+                Step::Custom,
+                Step::Folder,
+                Step::Core,
+                Step::System,
+                Step::Games,
+                Step::Review,
+                Step::Working,
+                Step::Finished,
+            ] {
+                page.step = step;
+                page.token = (step == Step::Working).then(Token::new);
+                sweep.look(
+                    &format!("{step:?}, error {}", error.is_some()),
+                    page.view(crate::theme::Palette::DARK, 900.0, true),
+                    size,
+                    &data,
+                );
+            }
+        }
+        sweep.done();
+    });
+}

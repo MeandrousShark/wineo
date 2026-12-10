@@ -465,6 +465,7 @@ improve_readability = false
 motion = "system"         # system (default), full, or reduced
 interface_size = 125      # percent, 100 (default) to 200
 font = "Inter"            # no key means the built-in Noto Sans
+language = "en-x-pirate"  # no key means follow the system
 
 [desktop]
 tray = true               # show a tray icon (default)
@@ -612,6 +613,17 @@ installed when the app starts falls back to the built-in font without
 rewriting the file; an empty or non-string value does the same, and
 `validate` reports that. Repair keeps any integer `interface_size` and any
 string `font` and drops other types.
+
+`language` (plan 0075) is the language tag the app speaks, like `en-US` or
+`en-x-pirate`. Without the key, the app follows the system's locale, and
+choosing Follow the system in Settings removes it; `WINEO_LANGUAGE` overrides
+it. A tag this version has no catalog for is kept as written and the app
+falls back as if it were unset, so a newer wineo's choice survives an older
+one. A string that isn't a well-formed tag is kept too, and the app falls back
+the same way and shows it in Settings as "<value> (not a language tag)"; an
+empty value or one that isn't a string reads as unset. `validate` reports a
+malformed tag or a non-string, and repair keeps any string and drops other
+types. See [Languages](languages.md).
 
 `[desktop]` (plan 0063) is how the desktop app sits on the desktop. `tray`
 shows a tray icon and defaults to `true`. `close` is what the window's close

@@ -5,11 +5,13 @@
 //! the desktop entries. With no Legendary to run, it first asks to download
 //! one, in the terminal's words.
 
+use crate::ui::NotedPlaceholder;
+use crate::ui::{pick_list, text_input};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, pick_list, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
@@ -651,7 +653,7 @@ impl Install {
                     runner.map(|name| Choice::find(&review.runners, &name)),
                     |choice| Event::Runner(choice.name),
                 )
-                .placeholder(tr!("store-choose-runner"))
+                .noted_placeholder(tr!("store-choose-runner"))
                 .wineo_style(palette)
                 .into(),
             ));
@@ -664,7 +666,7 @@ impl Install {
                         .or(self.choices.arch),
                     Event::Arch,
                 )
-                .placeholder(tr!("store-choose-arch"))
+                .noted_placeholder(tr!("store-choose-arch"))
                 .wineo_style(palette)
                 .into(),
             ));

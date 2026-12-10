@@ -18,6 +18,20 @@ fn every_message_the_app_names_exists_and_every_one_is_used() {
     assert_eq!(check::usage(&[source()], CATALOGS), Vec::<String>::new());
 }
 
+#[test]
+fn no_code_branches_on_display_text() {
+    let problems = check::comparisons(&[source()], include_str!("compared_text.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Tooltips, placeholders, and pick lists go through `ui`'s wrappers, which
+/// note their text for the pseudo sweep, since no layout reaches it.
+#[test]
+fn every_view_builds_its_unlaid_text_through_the_noting_wrappers() {
+    let problems = check::direct_widgets(&[source()], "ui.rs");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 /// Call sites name the app's wrapper as `tr!`, so the usage check reads them
 /// as it reads the library's.
 #[test]
@@ -134,7 +148,11 @@ fn nothing_to_translate(text: &str) -> bool {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         });
-        let literal = inner.len() >= 2 && inner.starts_with('"') && inner.ends_with('"');
+        // A quoted literal holds words of its own unless it's punctuation.
+        let literal = inner.len() >= 2
+            && inner.starts_with('"')
+            && inner.ends_with('"')
+            && !inner[1..inner.len() - 1].chars().any(char::is_alphanumeric);
         if !variable && !literal {
             // A select or a call, whose variants hold words.
             return false;
@@ -226,6 +244,8 @@ fn only_placeables_and_punctuation_leave_nothing_to_translate() {
         "{ $count ->\n    [one] { $count } game\n   *[other] { $count } games\n}",
         "Filters ({ $count })",
         "#rrggbb",
+        "{ \"Saved\" }",
+        "{ $name }{ \" (copy)\" }",
     ] {
         assert!(!nothing_to_translate(text), "{text}");
     }

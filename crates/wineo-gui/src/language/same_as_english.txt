@@ -131,6 +131,7 @@ tools-variables
 tools-key
 tools-value
 tools-output
+tools-argv
 portable-source
 portable-folder
 portable-source-prefix

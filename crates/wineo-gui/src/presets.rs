@@ -4,7 +4,8 @@
 //! `[view]` keeps what the controls last saved, and launching still opens
 //! the saved view.
 
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use crate::ui::text_input;
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Center, Element, Fill, Font, Task, border};
 use wineo_core::error::Error;
 use wineo_core::library::{self, GroupBy, Library, Preset, ViewLayout};
@@ -852,10 +853,7 @@ impl App {
             items.push(danger_line(problem, palette));
         }
         if let Some(taken) = taken {
-            items.push(danger_line(
-                Error::PresetNameTaken(taken.to_owned()).to_string(),
-                palette,
-            ));
+            items.push(danger_line(tr!("preset-name-taken", name = taken), palette));
         }
         items
     }

@@ -2,12 +2,11 @@
 //! the system, Improve readability, custom themes, and Accessibility. Its
 //! edits preview at once.
 
+use crate::ui::{pick_list, text_input};
 use std::collections::{BTreeMap, HashSet};
 
 use iced::theme::Mode;
-use iced::widget::{
-    Column, Space, button, column, container, pick_list, row, scrollable, stack, text, text_input,
-};
+use iced::widget::{Column, Space, button, column, container, row, scrollable, stack, text};
 use iced::{Center, Element, Fill, Font, border};
 use wineo_core::library::{INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion};
 use wineo_core::themes::{ROLES, normalize_color};

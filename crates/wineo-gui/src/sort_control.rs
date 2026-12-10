@@ -1,8 +1,9 @@
 //! The library's sort control: the Sort menu with its keys and "Favorites
 //! first", the direction button, and saving each change to `library.toml`.
 
+use crate::ui::tooltip;
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{button, column, container, row, scrollable, text, tooltip};
+use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Point, Rectangle, Task, border};
 use wineo_core::library::{self, GroupBy, ListColumn, RandomPool, SortKey, ViewLayout};
 use wineo_core::paths::Paths;
@@ -595,9 +596,9 @@ pub(crate) fn toolbar(app: &App) -> Element<'_, Message> {
         .style(move |_, status| ui::secondary_style(palette, status));
     let flip = tooltip(
         flip,
-        container(text(direction_label(app.query.sort, app.query.descending)).size(13))
-            .padding([4, 8]),
-        tooltip::Position::Bottom,
+        direction_label(app.query.sort, app.query.descending),
+        |label| container(text(label).size(13)).padding([4, 8]).into(),
+        iced::widget::tooltip::Position::Bottom,
     )
     .style(move |_| {
         container::Style::default()

@@ -115,6 +115,7 @@ gog-install-prerequisite-installed = Installed { $name }. It stays installed if 
 gog-track-galaxy = Galaxy
 gog-track-installer = Offline installer
 gog-track-move = { $from } -> { $to }
+gog-download-repair = only what's missing or damaged
 gog-choose-platform = Choose a platform
 gog-choose-track = Choose a track
 gog-row-installs-in = Installs in

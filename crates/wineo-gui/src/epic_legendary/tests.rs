@@ -34,6 +34,26 @@ fn the_offer_asks_in_the_terminals_words_and_names_an_older_copy() {
     );
 }
 
+/// The app's en-US words are core's, which the terminal prints.
+#[test]
+fn the_offers_english_is_cores_word_for_word() {
+    assert_eq!(question(), own_copy::question());
+    let missing = missing(true);
+    assert_eq!(Offer::new(&missing).older_line(), missing.older_line());
+}
+
+/// An offer made in one language shows in the next after a switch.
+#[test]
+fn an_offer_on_screen_follows_a_switch_of_language() {
+    let offer = Offer::new(&missing(true));
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            texts(&offer)[0],
+            "The legendary on PATH (/usr/bin/legendary) be 0.20.34, older'n 0.21.1."
+        );
+    });
+}
+
 #[test]
 fn the_offer_and_its_download_speak_the_apps_language() {
     let epic = Epic::new();
@@ -144,13 +164,15 @@ fn finding_uses_the_setting_and_says_which_legendary_is_in_use() {
     let Found::Usable(legendary) = found else {
         panic!("{found:?}");
     };
+    // Read in one language and shown in the next, as after a switch.
+    let in_use = in_use(&epic.paths, &legendary);
     assert_eq!(
-        in_use(&epic.paths, &legendary),
+        in_use.label(),
         "Legendary 0.21.1, from [epic] legendary (~/bin/legendary)"
     );
     wineo_l10n::with_language("en-x-pirate", || {
         assert_eq!(
-            in_use(&epic.paths, &legendary),
+            in_use.label(),
             "Legendary 0.21.1, as [epic] legendary charts it (~/bin/legendary)"
         );
     });

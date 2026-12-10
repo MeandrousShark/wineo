@@ -1128,3 +1128,35 @@ fn a_theme_a_failed_save_created_merges_with_a_hand_edit() {
     assert!(save.creates.is_empty() && save.updates.is_empty() && save.renames.is_empty());
     assert_eq!(save.appearance.unwrap().dark, "custom:midnight-copy");
 }
+
+/// Under the pseudo-locale the Appearance tab shows only catalog text,
+/// besides theme names and colors, with a custom theme open to edit and
+/// with its delete asked.
+#[test]
+fn the_theme_editor_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (_root, paths) = setup();
+        let mut app = open_global_app(&paths);
+        show_appearance(&mut app);
+        edit(&mut app, Edit::Copy(Slot::Dark));
+        let names = names(&app);
+        let data: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut sweep = Sweep::default();
+        sweep.look(
+            "a copy to edit",
+            page_of(&app).view(&paths, Palette::DARK),
+            SIZE,
+            &data,
+        );
+        let id = draft_id(&app, &names[0]);
+        edit(&mut app, Edit::AskDelete(id));
+        sweep.look(
+            "asking to delete it",
+            page_of(&app).view(&paths, Palette::DARK),
+            SIZE,
+            &data,
+        );
+        sweep.done();
+    });
+}

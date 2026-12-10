@@ -12,6 +12,109 @@ pub(crate) const SECTION_RADIUS: f32 = 12.0;
 /// Vertical and horizontal.
 pub(crate) const PICK_LIST_PADDING: [u16; 2] = [8, 10];
 
+#[cfg(test)]
+thread_local! {
+    static NOTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keeps `text` for the pseudo sweep, which can't reach a tooltip, a
+/// placeholder, a pick list's labels, or text a widget draws itself
+/// through a layout.
+pub(crate) fn note(text: &str) {
+    #[cfg(test)]
+    NOTED.with(|noted| noted.borrow_mut().push(text.to_owned()));
+    #[cfg(not(test))]
+    let _ = text;
+}
+
+#[cfg(test)]
+thread_local! {
+    static GLYPHS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keeps a word a controller glyph draws, which the pseudo sweep lets
+/// stand only as that glyph's own text.
+pub(crate) fn note_glyph(label: &str) {
+    #[cfg(test)]
+    GLYPHS.with(|glyphs| glyphs.borrow_mut().push(label.to_owned()));
+    #[cfg(not(test))]
+    let _ = label;
+}
+
+/// The glyph words the views built since the last call drew, on this
+/// thread.
+#[cfg(test)]
+pub(crate) fn take_glyphs() -> Vec<String> {
+    GLYPHS.with(|glyphs| std::mem::take(&mut *glyphs.borrow_mut()))
+}
+
+/// What the views built since the last call noted, on this thread.
+#[cfg(test)]
+pub(crate) fn take_noted() -> Vec<String> {
+    NOTED.with(|noted| std::mem::take(&mut *noted.borrow_mut()))
+}
+
+/// iced's `text_input`, with its placeholder noted. Every view uses this
+/// one, which `language::tests` checks.
+pub(crate) fn text_input<'a, M: Clone>(
+    placeholder: &str,
+    value: &str,
+) -> iced::widget::TextInput<'a, M> {
+    note(placeholder);
+    iced::widget::text_input(placeholder, value)
+}
+
+/// iced's `pick_list`, with the shown choice and every option noted.
+pub(crate) fn pick_list<'a, T, L, V, M>(
+    options: L,
+    selected: Option<V>,
+    on_select: impl Fn(T) -> M + 'a,
+) -> iced::widget::PickList<'a, T, L, V, M>
+where
+    T: ToString + PartialEq + Clone + 'a,
+    L: Borrow<[T]> + 'a,
+    V: Borrow<T> + 'a,
+    M: Clone,
+{
+    for option in options.borrow() {
+        note(&option.to_string());
+    }
+    if let Some(selected) = &selected {
+        note(&selected.borrow().to_string());
+    }
+    iced::widget::pick_list(options, selected, on_select)
+}
+
+/// iced's `tooltip`, with `label` noted and shown the way `tip` lays it
+/// out.
+pub(crate) fn tooltip<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    label: String,
+    tip: impl FnOnce(String) -> Element<'a, M>,
+    position: iced::widget::tooltip::Position,
+) -> iced::widget::Tooltip<'a, M> {
+    note(&label);
+    iced::widget::tooltip(content, tip(label), position)
+}
+
+/// A pick list's placeholder, noted.
+pub(crate) trait NotedPlaceholder {
+    fn noted_placeholder(self, placeholder: String) -> Self;
+}
+
+impl<'a, T, L, V, M> NotedPlaceholder for iced::widget::PickList<'a, T, L, V, M>
+where
+    T: ToString + PartialEq + Clone,
+    L: Borrow<[T]> + 'a,
+    V: Borrow<T> + 'a,
+    M: Clone,
+{
+    fn noted_placeholder(self, placeholder: String) -> Self {
+        note(&placeholder);
+        self.placeholder(placeholder)
+    }
+}
+
 pub(crate) trait PickListStyle<'a, T, L, V, M>
 where
     T: ToString + PartialEq + Clone,

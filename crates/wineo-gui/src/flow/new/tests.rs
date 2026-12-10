@@ -789,7 +789,8 @@ fn install_with(installer: &str, cancel_when_running: bool) -> Report {
         review,
         token,
         |line| {
-            if cancel_when_running && line == "Running installer..." {
+            // In the language in effect, so the wait ends in any of them.
+            if cancel_when_running && line == tr!("new-running-installer") {
                 cancel.cancel();
             }
         },
@@ -4802,4 +4803,148 @@ fn a_template_says_whether_it_turns_gamescope_on_or_off() {
         };
         assert_eq!(template_effects(&template, &draft), [line]);
     }
+}
+
+/// Under the pseudo-locale each step of New environment shows only catalog
+/// text, besides names, paths, and core's English: the choices, details
+/// for each kind, a check that passed, failed, or needs a download, the
+/// offer, the discard prompt, the work, picking a program, and the end.
+#[test]
+fn every_step_of_new_environment_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(720.0, 1400.0);
+        let look = |sweep: &mut Sweep, place: &str, page: &Page, data: &[&str]| {
+            sweep.look(
+                place,
+                page.view_with_key_availability(Palette::DARK, true),
+                size,
+                data,
+            );
+        };
+        let data = [
+            "fake",
+            "/prefixes/test-game",
+            "old-game",
+            "GE-Proton11-3",
+            "installed-game",
+            "Vossk",
+            "the disk is full",
+            // A template, by the name its file has.
+            "gaming",
+            // Architectures read as the config writes them.
+            "win64",
+            "win32",
+        ];
+        let mut page = choosing();
+        look(&mut sweep, "the choices", &page, &data);
+        for kind in Kind::ALL {
+            for source in [Source::Empty, Source::Executable, Source::Installer] {
+                if (kind, source) == (Kind::Native, Source::Installer) {
+                    continue;
+                }
+                switch(&mut page, kind, source);
+                look(
+                    &mut sweep,
+                    &format!("details, {kind:?} {source:?}"),
+                    &page,
+                    &data,
+                );
+            }
+        }
+        let mut page = self::page();
+        let _ = page.update(Event::Name("old-game".into()));
+        land(&mut page, ready_review());
+        look(&mut sweep, "a passed check", &page, &data);
+        let (before, _) = before_and_after_a_download("GE-Proton11-3", DXVK, false);
+        let prefix = before.prefix.clone().unwrap().display().to_string();
+        land(&mut page, before);
+        look(
+            &mut sweep,
+            "a check that needs a download",
+            &page,
+            &[&data[..], &[&prefix]].concat(),
+        );
+        let _ = page.update(Event::Checked(
+            page.check_sequence,
+            Box::new(page.draft.clone()),
+            Err("the disk is full".into()),
+        ));
+        look(&mut sweep, "a failed check", &page, &data);
+        page.leave_prompt = true;
+        look(&mut sweep, "the discard prompt", &page, &data);
+
+        let root = tempfile::tempdir().unwrap();
+        let paths =
+            Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(root.path()))).unwrap();
+        let mut offer = offer_page(&paths);
+        let _ = offer.update(Event::Template("gaming".to_owned()));
+        look(
+            &mut sweep,
+            "the offer of other launchers' builds",
+            &offer,
+            &data,
+        );
+
+        let mut page = self::page();
+        page.stage = Stage::Working;
+        page.generation = 9;
+        page.token = Some(Token::new());
+        page.status = tr!("new-creating");
+        let _ = page.update(Event::LogChunk(9, "wine: starting\n".into()));
+        look(&mut sweep, "working", &page, &data);
+        let failed = install_with(
+            "mkdir -p \"$WINEPREFIX/drive_c/Games/Vossk\"; : > \"$WINEPREFIX/drive_c/Games/Vossk/Vossk.exe\"; exit 3",
+            false,
+        );
+        let programs: Vec<String> = failed
+            .programs
+            .iter()
+            .flat_map(|(name, path)| [name.clone(), path.clone()])
+            .collect();
+        let programs: Vec<&str> = programs.iter().map(String::as_str).collect();
+        let _ = page.update(Event::Done(9, failed));
+        assert_eq!(page.stage, Stage::Target);
+        look(
+            &mut sweep,
+            "picking a program",
+            &page,
+            &[&data[..], &programs].concat(),
+        );
+
+        let mut page = self::page();
+        page.stage = Stage::Working;
+        page.generation = 9;
+        let _ = page.update(Event::Done(
+            9,
+            install_with(
+                "while [ ! -e \"$WINEPREFIX/stopped\" ]; do sleep 0.02; done",
+                true,
+            ),
+        ));
+        look(&mut sweep, "a canceled installer", &page, &data);
+        sweep.done();
+    });
+}
+
+#[test]
+fn the_new_environment_pick_list_labels_are_from_catalogs_under_pseudo() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let arches = [
+            ArchPick::Default,
+            ArchPick::Arch(Arch::Win64),
+            ArchPick::Arch(Arch::Win32),
+        ]
+        .map(|arch| arch.to_string());
+        sweep.labels("arches", &arches, &["win64", "win32"]);
+        let picks = [Pick::Default.to_string()];
+        sweep.labels("runners", &picks, &[]);
+        let templates = [TemplateChoice::None, TemplateChoice::Named("gaming".into())]
+            .map(|template| template.to_string());
+        sweep.labels("templates", &templates, &["gaming"]);
+        sweep.done();
+    });
 }

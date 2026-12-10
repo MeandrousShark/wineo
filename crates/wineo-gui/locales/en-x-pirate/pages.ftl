@@ -72,10 +72,6 @@ trash-recovered = Salvaged { $name }.
 trash-none-selected = Ye've picked no trash entries.
 trash-review-failed = Could not look over trash entry { $id }: { $error }
 
-## What a Trash change is doing, which the busy notices name.
-
-
-
 ## Lists of names. $first, $second, $rest, and $last are names, $names a list of them.
 
 pages-separator = { ", " }
@@ -167,9 +163,9 @@ snapshots-list-failed = Couldn't round up the snapshots: { $error }
 snapshots-roll-back = Roll back the restore
 snapshots-restore = Haul back
 snapshots-delete = Scuttle
-snapshots-create = Make it
-snapshots-create-ellipsis = Make a snapshot...
-snapshots-create-title = Make a snapshot
+snapshots-create = Build it
+snapshots-create-ellipsis = Build a snapshot...
+snapshots-create-title = Build a snapshot
 snapshots-label = Snapshot label
 snapshots-result = Outcome
 snapshots-check = Check fer problems
@@ -240,13 +236,14 @@ tools-environment = Environment: { $name }
 tools-program-placeholder = winecfg or /path/to/yer/program.exe
 tools-choose-program = Choose a program
 tools-arguments = Arguments (each chip be one exact argument)
+tools-argv = argv: { $preview }
 tools-add-argument = Add an argument
 tools-declared = Declared verbs
 tools-no-verbs = Nary a verb declared.
 tools-verb-installed = { $verb }: Aboard
 tools-verb-missing = { $verb }: Missin'
 tools-install-missing = Bring aboard what's missin'
-tools-edit-settings = Edit it in Settings
+tools-edit-settings = Change it in Settings
 tools-one-off = Single-use verbs
 tools-add-verb = Add a verb
 tools-additional = Extra arguments

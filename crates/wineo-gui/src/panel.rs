@@ -1,8 +1,9 @@
+use crate::ui::pick_list;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use iced::widget::{
-    Space, button, column, container, image, pick_list, row, scrollable, stack, text, text_editor,
+    Space, button, column, container, image, row, scrollable, stack, text, text_editor,
 };
 use iced::{Center, Color, ContentFit, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
@@ -631,7 +632,7 @@ impl App {
             return Task::none();
         }
         let Some(expected) = expected else {
-            self.panel_note = Some(worker::AFTER_HOOK_ENDED_NOTE.to_owned());
+            self.panel_note = Some(worker::after_hook_ended_note());
             return Task::none();
         };
         let own_start = self.operation.as_ref().is_some_and(|operation| {

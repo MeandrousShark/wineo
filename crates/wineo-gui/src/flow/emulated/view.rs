@@ -1,6 +1,8 @@
 //! The emulated games page's view.
 
-use iced::widget::{checkbox, column, container, pick_list, row, text, text_input};
+use crate::ui::NotedPlaceholder;
+use crate::ui::{pick_list, text_input};
+use iced::widget::{checkbox, column, container, row, text};
 use iced::{Center, Element, Fill, border};
 use wineo_core::emulator::Emulator;
 use wineo_core::rom_import::EntryState;
@@ -220,7 +222,7 @@ impl Page {
                             self.other_emulator.map(EmulatorChoice),
                             Event::OtherEmulator
                         )
-                        .placeholder(tr!("flow-emulated-which-placeholder"))
+                        .noted_placeholder(tr!("flow-emulated-which-placeholder"))
                         .wineo_style(palette),
                     ]
                     .spacing(4),

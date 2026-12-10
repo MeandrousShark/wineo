@@ -1,6 +1,7 @@
+use crate::ui::text_input;
 use std::path::{Path, PathBuf};
 
-use iced::widget::{column, container, row, scrollable, text, text_input};
+use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::config::{GlobalConfig, Kind};
@@ -328,6 +329,12 @@ impl Page {
 
     pub(crate) fn finishing(&self) -> bool {
         self.finishing
+    }
+
+    /// Puts the copy where it publishes, so a test can see what waits on it.
+    #[cfg(test)]
+    pub(crate) fn set_finishing(&mut self) {
+        self.finishing = true;
     }
 
     pub(crate) fn cancel(&mut self) {
@@ -1187,6 +1194,72 @@ mod language_tests {
         assert_eq!(copying(1).as_deref(), Some("Copying 1 file..."));
         wineo_l10n::with_language("en-x-pirate", || {
             assert_eq!(copying(2).as_deref(), Some("Copyin' 2 files..."));
+        });
+    }
+
+    /// Under the pseudo-locale the page shows only catalog text, besides
+    /// names, folders, and core's English, at each step but the review,
+    /// whose inspection only core can make.
+    #[test]
+    fn the_portable_page_is_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let root = tempfile::tempdir().unwrap();
+            let home = root.path().to_owned();
+            let paths = Paths::from_lookup(move |key| {
+                (key == "HOME").then(|| std::ffi::OsString::from(home.as_os_str()))
+            })
+            .unwrap();
+            let page = |step: Step| Page {
+                paths: paths.clone(),
+                source: "origin".into(),
+                folder: "/tmp/portable".into(),
+                native: Some(false),
+                source_error: None,
+                review: None,
+                step,
+                generation: 1,
+                token: Some(Token::new()),
+                status: String::new(),
+                error: None,
+                dirty: true,
+                discard_prompt: false,
+                finishing: false,
+                action: None,
+                outcome: None,
+                warnings: Vec::new(),
+            };
+            let data = ["origin", "/tmp/portable", "no such folder", "disk full"];
+            let size = iced::Size::new(1000.0, 1400.0);
+            let mut sweep = Sweep::default();
+            let mut details = page(Step::Details);
+            details.error = Some("no such folder".into());
+            details.source_error = Some("disk full".into());
+            sweep.look("details", details.view(Palette::DARK, false), size, &data);
+            let _ = details.update(Event::Back);
+            sweep.look(
+                "discard prompt",
+                details.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+
+            let mut copying = page(Step::Copying);
+            let line = status(ImportProgress::Started { entries: 2 }).unwrap();
+            let _ = copying.update(Event::Progress(1, line));
+            let _ = copying.update(Event::Warning(1, "disk full".into()));
+            sweep.look("copying", copying.view(Palette::DARK, true), size, &data);
+            let _ = copying.update(Event::Publishing(1));
+            sweep.look("finishing", copying.view(Palette::DARK, true), size, &data);
+            let _ = copying.update(Event::CopyFinished(1, Ok(())));
+            sweep.look("finished", copying.view(Palette::DARK, false), size, &data);
+            sweep.look(
+                "inspecting",
+                page(Step::Inspecting).view(Palette::DARK, true),
+                size,
+                &data,
+            );
+            sweep.done();
         });
     }
 

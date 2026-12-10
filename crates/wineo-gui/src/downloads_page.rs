@@ -1,7 +1,8 @@
+use crate::ui::pick_list;
 use std::collections::HashMap;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Space, column, container, pick_list, row, scrollable, text};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::build_lock::Kind;
 use wineo_core::cancel::Token;

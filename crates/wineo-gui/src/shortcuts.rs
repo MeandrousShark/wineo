@@ -175,7 +175,6 @@ pub(crate) mod tests {
     use crate::{App, Message, sidebar::Section};
     use iced::event::Status;
     use iced::keyboard::{self, Key, Modifiers};
-    use iced::widget::text_input;
 
     pub(crate) fn input_messages(
         value: &str,
@@ -191,8 +190,9 @@ pub(crate) mod tests {
         modifiers: Modifiers,
         undo: bool,
     ) -> (Vec<Message>, Status) {
-        let input = text_input::TextInput::<Message, iced::Theme, ()>::new("Search", value)
-            .on_input(Message::SearchChanged);
+        let input =
+            iced::widget::text_input::TextInput::<Message, iced::Theme, ()>::new("Search", value)
+                .on_input(Message::SearchChanged);
         let mut widget =
             capture_with_undo(input, Message::Section, undo.then_some(Message::Undo), None);
         let mut tree = tree::Tree::new(widget.as_widget());
@@ -201,7 +201,9 @@ pub(crate) mod tests {
             widget
                 .as_widget_mut()
                 .layout(&mut tree, &(), &layout::Limits::new(Size::ZERO, bounds));
-        let state = tree.state.downcast_mut::<text_input::State<()>>();
+        let state = tree
+            .state
+            .downcast_mut::<iced::widget::text_input::State<()>>();
         state.focus();
         state.move_cursor_to_end();
         let key = Key::Character(digit.into());
