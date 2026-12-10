@@ -384,9 +384,31 @@ fn an_epic_games_panel_and_menu_are_all_from_catalogs() {
         }
         app.reorder();
         let mut available = status("vossk", UpdateState::Available);
-        available.reason = Some("Legendary says the manifest moved".to_owned());
+        // A reason as core words it, for a game Epic lists with no Windows
+        // build.
+        let record: wineo_core::epic::game::Record = serde_json::from_value(serde_json::json!({
+            "app_name": "AppOffline",
+            "folder": "/games/vossk",
+            "installed_version": "1.0",
+        }))
+        .unwrap();
+        let owned = wineo_core::epic::owned::Owned {
+            account: "vossk".to_owned(),
+            games: vec![
+                serde_json::from_value(serde_json::json!({
+                    "app_name": "AppOffline",
+                    "title": "Offline Game",
+                    "version": null,
+                    "third_party": null,
+                    "partner_link": null,
+                }))
+                .unwrap(),
+            ],
+            warning: None,
+        };
+        available.reason = wineo_core::epic::update::status_of("vossk", &record, &owned).reason;
+        assert!(available.reason.is_some());
         let mut sweep = Sweep::default();
-        // Core's reason, which it words this plan.
         sweep.core_composed(available.reason.clone());
         app.epic_updates.insert("vossk", available);
         let data = ["vossk", "vrakt", "Offline Game"];

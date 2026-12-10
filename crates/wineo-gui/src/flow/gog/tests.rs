@@ -1858,6 +1858,8 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
                         .migration
                         .review_rows(prepared.heroic.clone(), |path| path.display().to_string())
                 })
+                // The page leaves the runner row out.
+                .filter(|(label, _)| !matches!(label, ReviewLabel::Runner))
                 .map(|(_, value)| value),
         );
         let playtime = wineo_core::gog::extras::Report {

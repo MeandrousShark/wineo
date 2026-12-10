@@ -123,9 +123,19 @@ impl Default for Sweep {
 
 impl Sweep {
     /// Allows `values`, which core composed, as whole texts. Take them from
-    /// the core call that makes them, never write them out.
+    /// the core call that makes them, never write them out. A value that
+    /// reads as one of the app's own en-US messages is refused, so a label
+    /// like "Galaxy" can't pass as core's.
+    #[track_caller]
     pub(crate) fn core_composed(&mut self, values: impl IntoIterator<Item = String>) {
-        self.core.extend(values);
+        let messages = plain_messages();
+        for value in values {
+            assert!(
+                !messages.contains(&value.trim()),
+                "{value:?} is the app's own en-US message, not a core-composed value"
+            );
+            self.core.push(value);
+        }
     }
 
     fn note(&mut self, place: &str, texts: &[String], data: &[&str]) {
@@ -177,6 +187,30 @@ impl Sweep {
             self.misses.join("\n")
         );
     }
+}
+
+/// The app's en-US messages that are plain text, one line with no
+/// placeable, as they read on screen.
+fn plain_messages() -> Vec<&'static str> {
+    let mut found = Vec::new();
+    for catalog in crate::language::CATALOGS
+        .iter()
+        .filter(|catalog| catalog.tag == "en-US")
+    {
+        let mut lines = catalog.source.lines().peekable();
+        while let Some(line) = lines.next() {
+            let continued = lines.peek().is_some_and(|next| next.starts_with(' '));
+            if let Some((id, value)) = line.split_once(" = ")
+                && !id.is_empty()
+                && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                && !value.contains('{')
+                && !continued
+            {
+                found.push(value.trim());
+            }
+        }
+    }
+    found
 }
 
 /// `text` with every bracketed run taken out, nested ones included.
@@ -357,6 +391,12 @@ mod tests {
             sweep.misses,
             ["a review: \"Unpacked: about 7 MiB (an estimate)\""]
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "the app's own en-US message")]
+    fn a_core_composed_value_cant_be_an_app_message() {
+        Sweep::default().core_composed([crate::language::tr!("tray-quit")]);
     }
 
     #[test]

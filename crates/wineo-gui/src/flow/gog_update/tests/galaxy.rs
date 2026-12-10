@@ -903,8 +903,16 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
         sweep.core_composed(
             [&plan, &repair, &failed_plan]
                 .iter()
-                .flat_map(|plan| plan.review_rows(&world.paths, show, Wording::App))
+                .flat_map(|plan| {
+                    let repair = plan.kind() == JournalKind::Repair;
+                    // A repair's download row is the app's words.
+                    plan.review_rows(&world.paths, show, Wording::App)
+                        .into_iter()
+                        .filter(move |(label, _)| !(repair && matches!(label, Label::Download)))
+                })
                 .chain(follow.review_rows(show, Wording::App))
+                // The track is the app's word, not core's.
+                .filter(|(label, _)| !matches!(label, Label::Track))
                 .map(|(_, value)| value),
         );
         sweep.core_composed(
