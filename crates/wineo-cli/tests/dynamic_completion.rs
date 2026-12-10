@@ -321,6 +321,34 @@ fn fish_omits_environment_names_in_other_positions() {
 }
 
 #[test]
+fn set_global_completes_the_shipped_languages_after_language_equals() {
+    let root = tempfile::tempdir().unwrap();
+    fixture(root.path());
+    let both = ["language=en-US", "language=en-x-pirate"];
+    for words in [
+        vec!["wineo", "set", "--global", "language="],
+        vec!["wineo", "set", "--global", "steam=native", "language="],
+        vec!["wineo", "set", "steam=native", "--global", "language="],
+    ] {
+        let names = complete(root.path(), "fish", &words);
+        assert_eq!(names, both, "{words:?}");
+    }
+    let names = complete(
+        root.path(),
+        "fish",
+        &["wineo", "set", "--global", "language=en-x"],
+    );
+    assert_eq!(names, ["language=en-x-pirate"]);
+    for words in [
+        vec!["wineo", "set", "--global", "lang"],
+        vec!["wineo", "set", "hades", "language="],
+    ] {
+        let names = complete(root.path(), "fish", &words);
+        assert!(names.is_empty(), "{words:?}: {names:?}");
+    }
+}
+
+#[test]
 fn targets_use_only_the_selected_environment() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());

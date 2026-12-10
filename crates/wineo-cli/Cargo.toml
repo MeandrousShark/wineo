@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 wineo-core.workspace = true
+wineo-l10n.workspace = true
 anstream.workspace = true
 anstyle.workspace = true
 anyhow.workspace = true
@@ -33,6 +34,7 @@ sha2.workspace = true
 tar.workspace = true
 wineo-core = { workspace = true, features = ["test-support"] }
 wineo-gog = { workspace = true, features = ["test-server"] }
+wineo-l10n = { workspace = true, features = ["check"] }
 rustix = { workspace = true, features = ["pty"] }
 tempfile.workspace = true
 zip.workspace = true

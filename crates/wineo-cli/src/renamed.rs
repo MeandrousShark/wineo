@@ -13,6 +13,7 @@ use std::ffi::OsString;
 
 use clap::Command;
 
+use crate::language::tr;
 use crate::style;
 
 /// What changed at a command, named by its current path.
@@ -70,15 +71,23 @@ fn line(renamed: &Renamed, typed: &Typed) -> Option<String> {
             .flags
             .iter()
             .any(|(at, flag)| *at == depth && flag == old)
-            .then(|| format!("warning: --{old} is deprecated; use --{new}")),
+            .then(|| {
+                tr!(
+                    "warning-line",
+                    message = tr!("renamed-flag", old = old, new = new)
+                )
+            }),
         Change::Command { old } => {
             let (_, spelling) = &reached[depth - 1];
             let parent = renamed.path[..depth - 1].join(" ");
             (spelling == old).then(|| {
-                format!(
-                    "warning: {parent} {old} is deprecated; use {}",
-                    renamed.path.join(" ")
-                )
+                let message = tr!(
+                    "renamed-command",
+                    parent = parent,
+                    old = old,
+                    new = renamed.path.join(" ")
+                );
+                tr!("warning-line", message = message)
             })
         }
     }

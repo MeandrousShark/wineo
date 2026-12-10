@@ -135,7 +135,7 @@ pub fn environments(current: &OsStr) -> Vec<CompletionCandidate> {
         return Vec::new();
     };
     if command == "set" && args.iter().any(|arg| arg == "--global") {
-        return Vec::new();
+        return global_settings(prefix);
     }
     if command == "winetricks" && !first_winetricks_value(args) {
         return Vec::new();
@@ -145,6 +145,29 @@ pub fn environments(current: &OsStr) -> Vec<CompletionCandidate> {
         .into_iter()
         .filter(|name| name.starts_with(prefix))
         .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// Completes `set`'s settings: with `--global`, the shipped languages after
+/// `language=`, the one key that completes so far.
+pub fn settings(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(Completing { prefix, words, .. }) = Completing::new(current) else {
+        return Vec::new();
+    };
+    match command_args(&words) {
+        Some(("set", args)) if args.iter().any(|arg| arg == "--global") => global_settings(prefix),
+        _ => Vec::new(),
+    }
+}
+
+fn global_settings(prefix: &str) -> Vec<CompletionCandidate> {
+    if !prefix.starts_with("language=") {
+        return Vec::new();
+    }
+    wineo_l10n::listed()
+        .map(|language| (format!("language={}", language.tag), language.name))
+        .filter(|(candidate, _)| candidate.starts_with(prefix))
+        .map(|(candidate, name)| CompletionCandidate::new(candidate).help(Some(name.into())))
         .collect()
 }
 

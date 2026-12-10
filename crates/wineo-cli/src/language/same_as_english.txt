@@ -1,0 +1,9 @@
+# Pirate messages that may read exactly like en-US: the glossary's bare
+# names (pages, tabs, sections, features, field and column labels, group-by
+# and progress values, state words, and store, tool, and product names),
+# and labels with values.
+# Messages made only of placeables and punctuation have nothing to translate
+# and aren't listed. Everything else must be flavored in its wording. A
+# trailing ", arr", "matey", or "!" alone still counts as the same, so a
+# string nobody translated stands out.
+

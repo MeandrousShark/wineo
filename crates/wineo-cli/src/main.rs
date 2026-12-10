@@ -31,6 +31,7 @@ macro_rules! eprintln {
 mod cancel;
 mod commands;
 mod completion;
+mod language;
 mod output;
 mod picker;
 mod prompt;
@@ -55,6 +56,8 @@ use wineo_core::components::Component;
 use wineo_core::deprecated;
 use wineo_core::paths::Paths;
 use wineo_core::supervisor;
+
+use crate::language::tr;
 
 #[derive(Parser)]
 #[command(
@@ -174,7 +177,7 @@ fn report_error(error: &anyhow::Error) -> ExitCode {
 }
 
 fn error_message(error: &anyhow::Error) -> String {
-    format!("error: {error:#}")
+    tr!("error-line", message = format!("{error:#}"))
 }
 
 fn run() -> anyhow::Result<ExitCode> {
@@ -205,8 +208,12 @@ fn run() -> anyhow::Result<ExitCode> {
             return Ok(ExitCode::from(error.exit_code() as u8));
         }
     };
+    let paths = Paths::from_env(cli.portable.as_deref());
+    if let Ok(paths) = &paths {
+        language::resolve(paths);
+    }
     renamed::warn_used(&Cli::command(), std::env::args_os());
-    let paths = Paths::from_env(cli.portable.as_deref())?;
+    let paths = paths?;
     let verbose = cli.verbose;
     if !matches!(
         cli.command,
@@ -261,7 +268,10 @@ fn run() -> anyhow::Result<ExitCode> {
 /// runs, so a long `run` shows it up front. `validate` lists each key itself.
 fn warn_deprecated(paths: &Paths) {
     if let Some(line) = deprecated::summary(deprecated::count_configs(paths)) {
-        eprintln!("{}", style::warning_stderr(format!("warning: {line}")));
+        eprintln!(
+            "{}",
+            style::warning_stderr(tr!("warning-line", message = line))
+        );
     }
 }
 
