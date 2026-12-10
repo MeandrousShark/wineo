@@ -1189,7 +1189,7 @@ fn ready_rows(paths: &Paths, ready: &Ready) -> Vec<(String, String)> {
         Ready::Follow(plan) => plan
             .review_rows(|path| path.display().to_string(), Wording::App)
             .into_iter()
-            .map(|(label, value)| (galaxy_label(label), value))
+            .map(|row| galaxy_row(row, None))
             .collect(),
     }
 }
@@ -1199,10 +1199,30 @@ pub(crate) fn galaxy_review_rows(
     paths: &Paths,
     plan: &core_galaxy::update::Plan,
 ) -> Vec<(String, String)> {
+    let repair = plan.kind() == JournalKind::Repair;
     plan.review_rows(paths, |path| path.display().to_string(), Wording::App)
         .into_iter()
-        .map(|(label, value)| (galaxy_label(label), value))
+        .map(|(label, value)| match label {
+            // A repair's download is no size, so the app words it.
+            Label::Download if repair => (galaxy_label(label), tr!("gog-download-repair")),
+            _ => galaxy_row((label, value), plan.moves_from()),
+        })
         .collect()
+}
+
+/// A Galaxy row as the app shows it: its label in the app's words, and the
+/// track by the app's names for the tracks, moving from `from` if it does.
+fn galaxy_row((label, value): (Label, String), from: Option<Track>) -> (String, String) {
+    let value = match (&label, from) {
+        (Label::Track, Some(from)) => tr!(
+            "gog-track-move",
+            from = super::gog_install::track_name(from),
+            to = super::gog_install::track_name(Track::Galaxy)
+        ),
+        (Label::Track, None) => super::gog_install::track_name(Track::Galaxy),
+        _ => value,
+    };
+    (galaxy_label(label), value)
 }
 
 /// A Galaxy row's label as the app words it.
