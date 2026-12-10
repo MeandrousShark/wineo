@@ -1814,3 +1814,46 @@ future = 1
     assert_eq!(saved.group, GroupBy::Progress);
     assert_eq!(button_label(&app), "Filters (Backlog)");
 }
+
+/// Under the pseudo-locale the presets in the Filters popup read from
+/// catalogs, besides their names: the list, saving one, a row's actions,
+/// renaming, and the delete question.
+#[test]
+fn the_presets_in_each_state_are_all_from_catalogs() {
+    use crate::language::sweep::{LIBRARY, Sweep, library};
+    const SWEPT: &str = r#"schema_version = 1
+
+[presets.Kozzop]
+tags = ["vossk"]
+
+[presets.Pellixar]
+tags = ["pellix"]
+"#;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (_root, mut app) = booted(SWEPT);
+        let _ = app.update(Message::Loaded(Ok(library())));
+        open_filters(&mut app);
+        let first = names(&app)[0].to_owned();
+        // Core's word on a taken name, which stays English like its errors.
+        let taken = Error::PresetNameTaken(first.clone()).to_string();
+        let mut data = [LIBRARY, &["Kozzop", "Pellixar", "Quxbaz"]].concat();
+        data.push(&taken);
+        let mut sweep = Sweep::default();
+        let look = |sweep: &mut Sweep, place: &str, app: &App| {
+            sweep.look(place, app.view(), app.window_size, &data);
+        };
+        look(&mut sweep, "the list", &app);
+        let _ = send(&mut app, Event::StartSave);
+        let _ = send(&mut app, Event::Draft("Quxbaz".into()));
+        look(&mut sweep, "saving one", &app);
+        let _ = send(&mut app, Event::Draft(first.clone()));
+        look(&mut sweep, "saving over a taken name", &app);
+        let _ = send(&mut app, Event::Actions(first.clone()));
+        look(&mut sweep, "a row's actions", &app);
+        let _ = send(&mut app, Event::Rename(first.clone()));
+        look(&mut sweep, "renaming", &app);
+        let _ = send(&mut app, Event::AskDelete(first));
+        look(&mut sweep, "the delete question", &app);
+        sweep.done();
+    });
+}
