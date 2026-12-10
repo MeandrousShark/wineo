@@ -472,3 +472,47 @@ fn clear_filters_from_an_exclude_only_no_matches_shows_the_library_again() {
     assert_eq!(app.empty_state(), None);
     assert_eq!(app.filtered().len(), 4);
 }
+
+/// Under the pseudo-locale the library's banners read from catalogs around
+/// core's word on the file: a broken file, a newer one, and each reach of
+/// an unreadable trash entry.
+#[test]
+fn the_librarys_banners_are_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        for (place, text) in [
+            ("a broken file", BROKEN),
+            ("a newer file", "schema_version = 2\n"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let paths = paths(&root);
+            write_library(&paths, text);
+            let app = App::boot(paths).0;
+            // Core's word on the file, which stays English like its errors.
+            let problem = app.library_problem.clone().expect("boot read the problem");
+            let message = problem.message();
+            let banner = app.library_banner().expect("the banner shows");
+            sweep.look(
+                place,
+                banner,
+                iced::Size::new(900.0, 200.0),
+                &[message.trim_end_matches('.')],
+            );
+        }
+        let (_root, mut app) = loaded();
+        for (place, unreadable) in [
+            ("every environment", vec![None]),
+            ("one", vec![Some("dusk".to_owned())]),
+            (
+                "some",
+                vec![Some("dusk".to_owned()), Some("dawn".to_owned())],
+            ),
+        ] {
+            app.trash_badge.unreadable = unreadable;
+            let banner = app.trash_banner().expect("the banner shows");
+            sweep.look(place, banner, iced::Size::new(900.0, 200.0), &["dusk"]);
+        }
+        sweep.done();
+    });
+}
