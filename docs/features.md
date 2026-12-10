@@ -27,11 +27,11 @@ with Update installed runners (plan 0074) in 1.11.0, and Completion status
 and notes (plan 0076) in 1.12.0. The rest get a plan when they come up, and
 the rows below have the details.
 
-1. Localization: wineo in more than one language, Pirate English first,
-   the desktop app and the terminal together in 1.13.0 (plan 0075).
-2. Hooks in the app, and a `started` hook that runs once the game is up
-   (plan 0077).
-3. macOS with CrossOver: wineo and the desktop app on Apple Silicon Macs,
+1. Localization and hooks, together in 1.13.0: wineo in more than one
+   language, Pirate English first, in the desktop app and the terminal
+   (plan 0075); and hooks in the app, with a `started` hook that runs once
+   the game is up (plan 0077).
+2. macOS with CrossOver: wineo and the desktop app on Apple Silicon Macs,
    with the user's own licensed CrossOver as the runner, in one release
    (plan 0078).
 
