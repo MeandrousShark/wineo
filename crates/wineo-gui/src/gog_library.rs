@@ -888,6 +888,93 @@ pub(crate) mod tests {
         assert!(matches!(app.flow, Some(crate::flow::Page::GogUpdate(_))));
     }
 
+    /// Under the pseudo-locale a GOG game's panel and menu read from
+    /// catalogs in each update state, besides names, versions, and the
+    /// notes core words: an update, a Windows game's status, a pin with
+    /// and without an update past it, an update to finish, and a folder another game owns. A Steam game's
+    /// menu offers Uninstall.
+    #[test]
+    fn a_store_games_panel_and_menu_are_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        use crate::library::CardKind;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let mut app = app();
+            let mut native = card("vossk", State::Inactive, 0);
+            native.gog = gog_card(false, None);
+            let mut windows = card("zembla", State::Inactive, 0);
+            windows.kind = Some(CardKind::Wine);
+            windows.gog = gog_card(false, None);
+            let mut pinned = card("pappyr", State::Inactive, 0);
+            pinned.kind = Some(CardKind::Wine);
+            pinned.gog = gog_card(false, None);
+            let mut level = card("lyng", State::Inactive, 0);
+            level.kind = Some(CardKind::Wine);
+            level.gog = gog_card(false, None);
+            let mut unfinished = card("vrakt", State::Inactive, 0);
+            unfinished.gog = gog_card(true, None);
+            let mut blocked = card("kopir", State::Inactive, 0);
+            blocked.gog = gog_card(false, Some("vossk"));
+            let steam = crate::tests::steam_card("dusk", wineo_core::steam::AppState::Installed);
+            app.cards = vec![native, windows, pinned, level, unfinished, blocked, steam];
+            for card in &mut app.cards {
+                card.targets = vec!["vossk".into()];
+                card.default_target = Some("vossk".into());
+                card.tags.clear();
+            }
+            app.reorder();
+            // Pinned with nothing newer, so only the pin is told.
+            let mut pinned_level = pinned_status("lyng");
+            pinned_level.state = UpdateState::UpToDate;
+            pinned_level.reason = None;
+            let statuses = [
+                status("vossk", UpdateState::Available, true),
+                status("zembla", UpdateState::Available, false),
+                pinned_status("pappyr"),
+                pinned_level,
+            ];
+            let mut sweep = Sweep::default();
+            // Core-composed values: the notes core words for each status.
+            for status in &statuses {
+                sweep.core_composed(
+                    status
+                        .reason
+                        .iter()
+                        .map(|reason| reason.note_for(Wording::App)),
+                );
+                sweep.core_composed(status.pin_note_for(Wording::App));
+            }
+            for status in statuses {
+                app.gog_updates.insert(status.environment.clone(), status);
+            }
+            app.gog_updates.insert_version("zembla", "1.0");
+            let data = [
+                "vossk", "zembla", "pappyr", "lyng", "vrakt", "kopir", "dusk", "RimWorld",
+            ];
+            for index in 0..app.cards.len() {
+                let card = &app.cards[index];
+                let place = format!("the panel of {}", card.name);
+                sweep.look(
+                    &place,
+                    app.panel(card),
+                    iced::Size::new(420.0, 900.0),
+                    &data,
+                );
+            }
+            for name in ["vossk", "zembla", "dusk"] {
+                app.action_menu = None;
+                let _ = app.update(Message::Context(name.to_owned()));
+                assert_eq!(app.action_menu.as_deref(), Some(name));
+                sweep.look(
+                    &format!("the menu of {name}"),
+                    app.view(),
+                    app.window_size,
+                    &data,
+                );
+            }
+            sweep.done();
+        });
+    }
+
     #[test]
     fn the_panel_shows_finish_update_the_blocked_note_and_windows_status() {
         let mut app = app();
