@@ -951,6 +951,9 @@ mod language_tests {
             })
             .unwrap();
             let size = iced::Size::new(1000.0, 1600.0);
+            // Core's refusal, which stays English like its errors.
+            let refused = wineo_core::config::validate_env_key("WINEPREFIX", true)
+                .expect_err("core refuses WINEPREFIX");
             let data = [
                 "notes",
                 "C:/setup.exe",
@@ -963,8 +966,7 @@ mod language_tests {
                 "output line",
                 "test failure",
                 "no winetricks",
-                // Core's refusal, which stays English like its errors.
-                "WINEPREFIX is managed by wineo and can't be set in [env]",
+                refused.as_str(),
             ];
             let mut sweep = Sweep::default();
             for kind in [Kind::Exec, Kind::Winetricks] {

@@ -487,9 +487,14 @@ fn the_panel_in_each_state_is_all_from_catalogs() {
         "redaktor",
         "invalid config",
         "Saved before the boss",
-        // Core's problem, which stays English like its errors.
-        "Steam's library at /mnt/steam isn't available",
     ];
+    // Core's problem with the library, which stays English like its errors.
+    let unavailable = wineo_core::report::InstallReport::from(
+        wineo_core::steam::AppState::Unavailable("/mnt/steam".into()),
+    )
+    .problem
+    .expect("core says why");
+    let data = [&data[..], &[unavailable.as_str()]].concat();
     with_language(PSEUDO, || {
         let mut sweep = Sweep::default();
         let mut app = crate::tests::app();

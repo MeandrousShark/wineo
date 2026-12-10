@@ -1844,25 +1844,33 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             "en-US",
             "DLC",
             "win64",
-            "Imported 41 h of GOG playtime.",
-            "Skipped SteamGridDB art: no key",
         ];
-        // Core-composed values: the review rows' value cells, which core
-        // words this plan, taken from the rows themselves so nothing else
-        // passes as one. Their labels must still be the app's.
-        let core_composed: Vec<String> = [DISCO, RIMWORLD]
-            .iter()
-            .flat_map(|id| {
-                let prepared = fx.prepared(id);
-                review_rows(&prepared.migration, prepared.heroic.as_deref())
-            })
-            .map(|(_, value)| value)
-            .collect();
-        let data: Vec<&str> = data
-            .into_iter()
-            .chain(core_composed.iter().map(String::as_str))
-            .collect();
         let mut sweep = Sweep::default();
+        // Core-composed values: the review rows' value cells, from core's
+        // own rows, and the line core's extras report. Their labels must
+        // still be the app's.
+        sweep.core_composed(
+            [DISCO, RIMWORLD]
+                .iter()
+                .flat_map(|id| {
+                    let prepared = fx.prepared(id);
+                    prepared
+                        .migration
+                        .review_rows(prepared.heroic.clone(), |path| path.display().to_string())
+                })
+                .map(|(_, value)| value),
+        );
+        let playtime = wineo_core::gog::extras::Report {
+            playtime: Some(wineo_core::gog::extras::Playtime {
+                gog_seconds: 41 * 3600,
+                before_seconds: 0,
+                after_seconds: 41 * 3600,
+            }),
+            art: Vec::new(),
+            notes: Vec::new(),
+        }
+        .lines();
+        sweep.core_composed(playtime.clone());
         let size = iced::Size::new(900.0, 2000.0);
         let (loading, _) = Page::new(fx.paths.clone());
         sweep.look("reading Heroic", loading.view(Palette::DARK), size, &data);
@@ -1897,8 +1905,9 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             &Token::new(),
             |_| {},
             |_, _, _, _, _, _| Extras {
-                lines: vec!["Imported 41 h of GOG playtime.".to_owned()],
-                notes: vec!["Skipped SteamGridDB art: no key".to_owned()],
+                lines: playtime.clone(),
+                // The app's own note, around core's word on the key.
+                notes: vec![tr!("store-skipped-steamgriddb", error = "no key")],
                 icon: false,
             },
         )

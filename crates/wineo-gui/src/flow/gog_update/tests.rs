@@ -707,19 +707,7 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
     wineo_l10n::with_language("en-x-pseudo", || {
         let (root, paths, pending) = planned();
         let shown_root = root.path().display().to_string();
-        // Core-composed values: the review's value cells and each product's
-        // change, taken from where the page gets them.
-        let mut core_composed: Vec<String> = review_rows(&pending)
-            .into_iter()
-            .map(|(_, value)| value)
-            .collect();
-        core_composed.extend(
-            pending
-                .changes(&updated())
-                .into_iter()
-                .map(|(_, change)| change),
-        );
-        let mut data: Vec<&str> = vec![
+        let data: Vec<&str> = vec![
             shown_root.as_str(),
             "rimworld",
             "RimWorld",
@@ -728,11 +716,36 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
             "Data/Core/About.xml.wineo-saved",
             "Mods/old.dll",
             "RimWorldLinux",
-            "Kept the downloaded GOG packages",
-            "Downloading RimWorld: 1.0 MiB / 7.0 MiB",
         ];
-        data.extend(core_composed.iter().map(String::as_str));
         let mut sweep = Sweep::default();
+        // Core-composed values: core's review value cells, each product's
+        // change, a progress line from core's Reporter, and the warnings
+        // core's report carries.
+        sweep.core_composed(
+            pending
+                .review_rows(|path| path.display().to_string())
+                .into_iter()
+                .map(|(_, value)| value),
+        );
+        sweep.core_composed(
+            pending
+                .changes(&updated())
+                .into_iter()
+                .map(|(_, change)| change),
+        );
+        let progress = wineo_core::gog::update::Reporter::new(
+            pending.product_labels(),
+            std::time::Duration::ZERO,
+        )
+        .line(&Progress::Download {
+            product: RIMWORLD,
+            file_id: "1".to_owned(),
+            done: 1 << 20,
+            total: 7 << 20,
+        })
+        .expect("the first download line");
+        sweep.core_composed([progress.clone()]);
+        sweep.core_composed(updated().warnings);
         let size = iced::Size::new(900.0, 2000.0);
         let look = |sweep: &mut Sweep, place: &str, page: &Page, data: &[&str]| {
             sweep.look(place, page.view(Palette::DARK), size, data);
@@ -753,10 +766,7 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         let _ = page.update(Event::Update);
         look(&mut sweep, "updating", &page, &data);
         let generation = page.generation;
-        let _ = page.update(Event::Progress(
-            generation,
-            "Downloading RimWorld: 1.0 MiB / 7.0 MiB".to_owned(),
-        ));
+        let _ = page.update(Event::Progress(generation, progress.clone()));
         look(&mut sweep, "a progress line", &page, &data);
         let _ = page.update(Event::Cancel);
         look(&mut sweep, "canceling", &page, &data);
@@ -810,13 +820,20 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
             panic!("expected the installer not to start");
         };
         let world_root = world.root.path().display().to_string();
-        let mut windows_data: Vec<String> = review_rows(&windows)
-            .into_iter()
-            .map(|(_, value)| value)
-            .collect();
-        windows_data.extend([world_root, message.clone()]);
-        let mut windows_data: Vec<&str> = windows_data.iter().map(String::as_str).collect();
-        windows_data.extend(["Disco Elysium", "disco-elysium"]);
+        let message = message.clone();
+        sweep.core_composed(
+            windows
+                .review_rows(|path| path.display().to_string())
+                .into_iter()
+                .map(|(_, value)| value),
+        );
+        // Core's error, which stays English.
+        let windows_data = [
+            world_root.as_str(),
+            message.as_str(),
+            "Disco Elysium",
+            "disco-elysium",
+        ];
         let mut question = Page::new(world.paths.clone(), "disco-elysium".to_owned()).0;
         let generation = question.generation;
         let _ = question.update(Event::Planned(generation, Ok(Planned::Update(windows))));

@@ -896,27 +896,32 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
         let updated = apply(&world, &plan, &Token::new(), |line| said.push(line)).unwrap();
         let root = world.root.path().display().to_string();
         let failing_root = failing.root.path().display().to_string();
-        // Core-composed values: the review's value cells, each product's
-        // change, and the Reporter's progress lines, from where the page
-        // gets them.
-        let mut core_composed: Vec<String> = [&plan, &repair, &failed_plan]
-            .iter()
-            .flat_map(|plan| galaxy_review_rows(&world.paths, plan))
-            .chain(ready_rows(&world.paths, &Ready::Follow(follow.clone())))
-            .map(|(_, value)| value)
-            .collect();
-        core_composed.extend(
+        let mut sweep = Sweep::default();
+        // Core-composed values: core's review value cells, each product's
+        // change, the Reporter's progress lines, and the plan's notes.
+        let show = |path: &std::path::Path| path.display().to_string();
+        sweep.core_composed(
+            [&plan, &repair, &failed_plan]
+                .iter()
+                .flat_map(|plan| plan.review_rows(&world.paths, show, Wording::App))
+                .chain(follow.review_rows(show, Wording::App))
+                .map(|(_, value)| value),
+        );
+        sweep.core_composed(
             plan.changes(&world.paths, &updated)
                 .into_iter()
                 .map(|(_, change)| change),
         );
-        core_composed.extend(said.iter().cloned());
-        core_composed.extend(plan.note_lines().into_iter().map(str::to_owned));
-        core_composed.push(failed_text.clone());
-        let mut data: Vec<&str> =
-            vec![root.as_str(), failing_root.as_str(), NAME, "Papers, Please"];
-        data.extend(core_composed.iter().map(String::as_str));
-        let mut sweep = Sweep::default();
+        sweep.core_composed(said.iter().cloned());
+        sweep.core_composed(plan.note_lines().into_iter().map(str::to_owned));
+        // Core's error from the failed step, which stays English.
+        let data: Vec<&str> = vec![
+            root.as_str(),
+            failing_root.as_str(),
+            NAME,
+            "Papers, Please",
+            failed_text.as_str(),
+        ];
         let size = iced::Size::new(900.0, 2000.0);
         let reviewing = |planned: Planned| {
             let mut page = Page::new(world.paths.clone(), NAME.to_owned()).0;
@@ -948,7 +953,7 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
         let generation = stopped.generation;
         let _ = stopped.update(Event::Finished(
             generation,
-            Err(Failure::Failed(failed_text)),
+            Err(Failure::Failed(failed_text.clone())),
         ));
         look(&mut sweep, "a failed setup step", &stopped);
         let mut asking = reviewing(Planned::NeedsPassword {
@@ -962,21 +967,17 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
             &[&data[..], &["beta"]].concat(),
         );
         // Core's refusal, as a wrong password gets it.
-        asking.error = Some(
-            "GOG lists no branch beta for Papers, Please, or refused its password.".to_owned(),
-        );
+        let refused = core_galaxy::GalaxyError::Refused {
+            title: "Papers, Please".to_owned(),
+            branch: "beta".to_owned(),
+        }
+        .to_string();
+        asking.error = Some(refused.clone());
         sweep.look(
             "a wrong password",
             asking.view(Palette::DARK),
             size,
-            &[
-                &data[..],
-                &[
-                    "GOG lists no branch beta for Papers, Please, or refused its password.",
-                    "beta",
-                ],
-            ]
-            .concat(),
+            &[&data[..], &[refused.as_str(), "beta"]].concat(),
         );
         sweep.done();
     });

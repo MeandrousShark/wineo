@@ -2654,9 +2654,6 @@ pub(super) mod tests {
                 "en-US",
                 "win64",
                 "win32",
-                // Core's notes on the plan and the download.
-                "Ideology (1827857764) has no Linux installer.",
-                "GOG publishes no checksum for Disco Elysium's package, so only its size was checked.",
             ];
             let look = |sweep: &mut Sweep, place: &str, page: &Install| {
                 let (body, footer) = page.view(iced::widget::column![], Palette::DARK);
@@ -2667,6 +2664,13 @@ pub(super) mod tests {
                 sweep.look(place, view.into(), iced::Size::new(900.0, 2000.0), &data);
             };
             let mut sweep = Sweep::default();
+            // Core-composed values: core's notes on each plan and the
+            // warnings its install returned.
+            for prepared in [&native, &windows] {
+                let plan = prepared.plan.as_ref().expect("planned");
+                sweep.core_composed(review_notes(plan).into_iter().map(str::to_owned));
+            }
+            sweep.core_composed(unnamed.warnings.clone());
             let (preparing, _) = Install::new(world.paths.clone(), rimworld());
             look(&mut sweep, "preparing", &preparing);
             look(
