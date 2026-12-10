@@ -1834,10 +1834,7 @@ tags = ["pellix"]
         let _ = app.update(Message::Loaded(Ok(library())));
         open_filters(&mut app);
         let first = names(&app)[0].to_owned();
-        // Core's word on a taken name, which stays English like its errors.
-        let taken = Error::PresetNameTaken(first.clone()).to_string();
-        let mut data = [LIBRARY, &["Kozzop", "Pellixar", "Quxbaz"]].concat();
-        data.push(&taken);
+        let data = [LIBRARY, &["Kozzop", "Pellixar", "Quxbaz"]].concat();
         let mut sweep = Sweep::default();
         let look = |sweep: &mut Sweep, place: &str, app: &App| {
             sweep.look(place, app.view(), app.window_size, &data);
@@ -1856,4 +1853,16 @@ tags = ["pellix"]
         look(&mut sweep, "the delete question", &app);
         sweep.done();
     });
+}
+
+/// The field's taken line reads in English exactly as core words the same
+/// refusal, so a save and the field never disagree.
+#[test]
+fn the_taken_line_matches_cores_refusal_in_english() {
+    for name in ["Couch co-op", "Late"] {
+        assert_eq!(
+            tr!("preset-name-taken", name = name),
+            Error::PresetNameTaken(name.to_owned()).to_string()
+        );
+    }
 }

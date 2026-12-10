@@ -853,10 +853,7 @@ impl App {
             items.push(danger_line(problem, palette));
         }
         if let Some(taken) = taken {
-            items.push(danger_line(
-                Error::PresetNameTaken(taken.to_owned()).to_string(),
-                palette,
-            ));
+            items.push(danger_line(tr!("preset-name-taken", name = taken), palette));
         }
         items
     }

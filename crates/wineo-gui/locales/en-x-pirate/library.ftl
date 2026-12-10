@@ -178,6 +178,7 @@ chip-clear-all = Clear every filter
 
 preset-save-as = Save as a preset
 preset-name = Preset name
+preset-name-taken = The name { $name } be spoken fer already.
 preset-update = Refit "{ $name }"
 preset-rename = Rechristen
 preset-delete = Scuttle

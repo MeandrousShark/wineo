@@ -178,6 +178,7 @@ chip-clear-all = Clear all filters
 
 preset-save-as = Save as preset
 preset-name = Preset name
+preset-name-taken = The name { $name } is taken.
 preset-update = Update "{ $name }"
 preset-rename = Rename
 preset-delete = Delete
