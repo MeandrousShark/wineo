@@ -694,6 +694,10 @@ fn a_repair_from_the_picker_reviews_as_a_repair() {
     };
     assert_eq!(plan.kind(), JournalKind::Repair);
     let ready = Ready::Galaxy(plan);
+    assert!(ready_rows(&world.paths, &ready).contains(&(
+        "Download".to_owned(),
+        "only what's missing or damaged".to_owned()
+    )));
     assert_eq!(ready.action("foo"), "Repair foo");
     assert_eq!(ready.button(), "Repair");
 }
