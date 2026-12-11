@@ -13,6 +13,7 @@ use wineo_core::paths::Paths;
 use crate::commands::components;
 use crate::commands::import::choose_runner;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 use crate::prompt::{Canceled, Input, Prompt, Reply, numbered};
 
 /// The runner picked for a game, and what copying Heroic's runner left linked
@@ -128,13 +129,16 @@ fn copy_heroic_runner<I: Input, W: Write>(
         |_| {},
     ))?;
     eprintln!(
-        "Copied Heroic runner {} to {}",
-        receipt.name,
-        receipt.path.display()
+        "{}",
+        tr!(
+            "import-heroic-runner-copied",
+            runner = receipt.name.as_str(),
+            path = receipt.path.display().to_string()
+        )
     );
-    eprintln!("This runner copy is retained if the prefix import is canceled.");
+    eprintln!("{}", tr!("import-heroic-runner-kept"));
     for line in runner_dependency_lines(&receipt.external_dependencies, false) {
-        eprintln!("Runner dependency: {line}");
+        eprintln!("{}", tr!("import-heroic-runner-dependency", line = line));
     }
     Ok(ChosenRunner {
         name: receipt.name,

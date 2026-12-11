@@ -22,6 +22,7 @@ use super::import::ReturnToSourceMenu;
 use super::table::render_columns;
 use super::transfer::Cancellation;
 use crate::cancel;
+use crate::language::tr;
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
 use crate::text;
@@ -71,7 +72,7 @@ pub struct Args {
 pub fn run(paths: &Paths, args: Args, first_question: bool) -> anyhow::Result<ExitCode> {
     anyhow::ensure!(
         paths.portable_root().is_none(),
-        "Steam games can't be imported into a portable folder."
+        tr!("import-steam-not-portable")
     );
     let global = GlobalConfig::load(paths)?;
     let result = (|| {
@@ -86,7 +87,7 @@ pub fn run(paths: &Paths, args: Args, first_question: bool) -> anyhow::Result<Ex
         } else {
             anyhow::ensure!(
                 !args.dry_run && prompt::interactive(),
-                "guided Steam import needs a terminal; pass --game <appid> or --all --yes"
+                tr!("import-steam-needs-terminal")
             );
             let mut out = Prompt::new(Terminal::open()?, crate::output::stdout());
             guided(paths, &global, &args, &mut out, first_question)
@@ -94,7 +95,7 @@ pub fn run(paths: &Paths, args: Args, first_question: bool) -> anyhow::Result<Ex
     })();
     match result {
         Err(error) if canceled(&error) => {
-            eprintln!("Import canceled.");
+            eprintln!("{}", tr!("import-canceled-period"));
             Ok(cancel::exit_code())
         }
         other => other,
@@ -119,9 +120,9 @@ fn single(
     let games = data.games();
     match steam_import::plan(paths, global, games, app_id, args.name.as_deref())? {
         PlanOutcome::AlreadyImported(name) => {
-            println!("Already imported as {name}.");
+            println!("{}", tr!("import-already", name = name.as_str()));
             if args.dry_run {
-                println!("Dry run, nothing was imported.");
+                println!("{}", tr!("import-dry-run"));
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -131,7 +132,7 @@ fn single(
             let key = art_key(paths, global, args.art);
             review(&plan, key.is_some(), &mut out)?;
             if args.dry_run {
-                println!("Dry run, nothing was imported.");
+                println!("{}", tr!("import-dry-run"));
             } else {
                 let cancellation = Cancellation::new()?;
                 apply(
@@ -189,7 +190,13 @@ fn list(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
     let data = Data::load(paths, global, args.refresh, true)?;
     let entries = steam_import::listing(paths, global, data.games())?;
     if !entries.is_empty() {
-        let mut rows = vec![["APP ID", "TITLE", "SIZE", "STATE", "IMPORTED"].map(str::to_owned)];
+        let mut rows = vec![[
+            tr!("import-steam-column-app-id"),
+            tr!("import-steam-column-title"),
+            tr!("import-steam-column-size"),
+            tr!("import-steam-column-state"),
+            tr!("import-steam-column-imported"),
+        ]];
         rows.extend(entries.iter().map(|entry| {
             [
                 entry.app_id.clone(),
@@ -212,14 +219,16 @@ fn list(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
 
 fn state_label(entry: &steam_import::Entry) -> String {
     match (&entry.state, entry.install_progress) {
-        (EntryState::Installed, _) => "installed".to_owned(),
-        (EntryState::Updating, _) => "updating".to_owned(),
-        (EntryState::Installing, Some(percent)) => format!("installing {percent}%"),
-        (EntryState::Installing, None) => "installing".to_owned(),
-        (EntryState::InstallQueued, _) => "install queued".to_owned(),
-        (EntryState::Uninstalling, _) => "uninstalling".to_owned(),
-        (EntryState::NotInstalled, _) => "not installed".to_owned(),
-        (EntryState::Unreadable(_), _) => "unreadable manifest".to_owned(),
+        (EntryState::Installed, _) => tr!("install-installed"),
+        (EntryState::Updating, _) => tr!("install-updating"),
+        (EntryState::Installing, Some(percent)) => {
+            tr!("install-installing-percent", percent = percent)
+        }
+        (EntryState::Installing, None) => tr!("install-installing"),
+        (EntryState::InstallQueued, _) => tr!("install-queued"),
+        (EntryState::Uninstalling, _) => tr!("install-uninstalling"),
+        (EntryState::NotInstalled, _) => tr!("install-not-installed"),
+        (EntryState::Unreadable(_), _) => tr!("import-steam-unreadable-manifest"),
     }
 }
 
@@ -240,10 +249,14 @@ fn key(paths: &Paths, global: &GlobalConfig, remove: bool) -> anyhow::Result<Exi
         || Ok(steam::key::remove_key(paths, &*keyring())?),
         |key| {
             let install = steam::active_for(paths, global)
-                .ok_or_else(|| anyhow::anyhow!("Steam wasn't found."))?;
+                .ok_or_else(|| anyhow::anyhow!(tr!("import-steam-not-found")))?;
             let api = SteamApi::from_env().map_err(|error| anyhow::anyhow!("{error}"))?;
-            owned::check_key(&api, &install, key)
-                .map_err(|error| anyhow::anyhow!("Couldn't check the key: {error}"))
+            owned::check_key(&api, &install, key).map_err(|error| {
+                anyhow::anyhow!(tr!(
+                    "import-steam-key-check-failed",
+                    error = error.to_string()
+                ))
+            })
         },
         |key| Ok(steam::key::save_key(paths, &*keyring(), key)?),
     )?;
@@ -294,7 +307,7 @@ fn apply(
             imported(paths, global, plan, &applied, key, &connect(https), cancel)
         }
         ApplyOutcome::AlreadyImported(name) => {
-            println!("Already imported as {name}.");
+            println!("{}", tr!("import-already", name = name.as_str()));
             Ok(())
         }
     }
@@ -319,9 +332,12 @@ fn imported(
     cancel: &Token,
 ) -> anyhow::Result<()> {
     for warning in &applied.warnings {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
     }
-    println!("Imported {}.", applied.environment.name);
+    println!(
+        "{}",
+        tr!("import-imported", name = applied.environment.name.as_str())
+    );
     if cancel.is_canceled() {
         return Err(Canceled.into());
     }
@@ -349,7 +365,7 @@ fn fetch_art(
         let app_id = plan
             .app_id()
             .parse()
-            .map_err(|_| anyhow::anyhow!("Invalid app_id: not a number."))?;
+            .map_err(|_| anyhow::anyhow!(tr!("art-app-id-invalid")))?;
         store_art(
             (paths, plan.name()),
             app_id,
@@ -361,7 +377,7 @@ fn fetch_art(
         Ok::<(), anyhow::Error>(())
     })();
     if let Err(error) = result {
-        eprintln!("warning: SteamGridDB art couldn't be fetched: {error:#}.");
+        eprintln!("{}", steamgriddb_failed(&error));
     }
     if cancel.is_canceled() {
         return Err(Canceled.into());
@@ -386,10 +402,7 @@ fn store_art(
         match identity.map_or_else(|| EnvironmentIdentity::acquire_existing(paths, name), Ok) {
             Ok(identity) => identity,
             Err(error) => {
-                let _ = writeln!(
-                    err,
-                    "warning: SteamGridDB art couldn't be fetched: {error:#}."
-                );
+                let _ = writeln!(err, "{}", steamgriddb_failed(&error));
                 return;
             }
         };
@@ -403,8 +416,15 @@ fn store_art(
                 match fetched {
                     Err(error) if art::environment_changed(&error) => changed = true,
                     Err(error) => {
-                        let _ =
-                            writeln!(err, "warning: {kind} art couldn't be fetched: {error:#}.");
+                        let line = tr!(
+                            "warning-line",
+                            message = tr!(
+                                "import-steam-kind-art-failed",
+                                kind = kind.to_string(),
+                                error = format!("{error:#}")
+                            )
+                        );
+                        let _ = writeln!(err, "{line}");
                     }
                     Ok(_) => {}
                 }
@@ -412,10 +432,7 @@ fn store_art(
         }
         Err(error) if art::environment_changed(&error) => changed = true,
         Err(error) => {
-            let _ = writeln!(
-                err,
-                "warning: SteamGridDB art couldn't be fetched: {error:#}."
-            );
+            let _ = writeln!(err, "{}", steamgriddb_failed(&error));
         }
     }
     if changed {
@@ -426,17 +443,25 @@ fn store_art(
     }
 }
 
+/// The unstyled warning for art that couldn't be fetched at all.
+fn steamgriddb_failed(error: &dyn std::fmt::Display) -> String {
+    tr!(
+        "warning-line",
+        message = tr!("import-steam-art-failed", error = format!("{error:#}"))
+    )
+}
+
 fn bulk(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<ExitCode> {
     anyhow::ensure!(
         args.dry_run || args.yes || prompt::interactive(),
-        "bulk Steam import needs a terminal; pass --yes to skip the confirmation"
+        tr!("import-steam-bulk-needs-terminal")
     );
     // One fetch for the whole run. Without the owned games, only installed
     // ones are imported.
     let data = if args.owned {
         let data = Data::load(paths, global, args.refresh, !args.dry_run)?;
         match &data {
-            Data::NoKey => anyhow::bail!("Add a Steam Web API key to import uninstalled games."),
+            Data::NoKey => anyhow::bail!(tr!("import-steam-needs-key")),
             other => other.require()?,
         }
         data.warn();
@@ -457,13 +482,15 @@ fn bulk(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
     let batch = steam_import::plan_batch(paths, global, games, wanted, None, |planned| {
         match planned {
             Planned::Ready(plan) => review(plan, key.is_some(), &mut out)?,
-            Planned::AlreadyImported(name) => println!("Already imported as {name}."),
+            Planned::AlreadyImported(name) => {
+                println!("{}", tr!("import-already", name = name.to_string()))
+            }
         }
         Ok(())
     })?;
     let report =
         if args.dry_run {
-            println!("Dry run, nothing was imported.");
+            println!("{}", tr!("import-dry-run"));
             BatchReport::from(batch)
         } else if batch.ready.is_empty() {
             BatchReport::from(batch)
@@ -499,7 +526,7 @@ fn bulk(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
                             cancel,
                         ),
                         Applying::AlreadyImported(name) => {
-                            println!("Already imported as {name}.");
+                            println!("{}", tr!("import-already", name = name.to_string()));
                             Ok(())
                         }
                     }
@@ -510,18 +537,32 @@ fn bulk(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
             report
         };
     for failure in &report.failures {
-        eprintln!("Failed {}: {}", failure.app_id, failure.reason);
+        eprintln!(
+            "{}",
+            tr!(
+                "import-failed",
+                name = failure.app_id.as_str(),
+                reason = failure.reason.as_str()
+            )
+        );
     }
     if !args.dry_run {
         println!(
             "{}",
-            text::games_summary("Imported", report.done.len(), report.total)
+            tr!(
+                "import-imported-summary",
+                done = report.done.len(),
+                total = report.total
+            )
         );
         if !report.already.is_empty() {
             println!(
-                "{} already imported: {}",
-                report.already.len(),
-                report.already.join(", ")
+                "{}",
+                tr!(
+                    "import-already-summary",
+                    count = report.already.len(),
+                    names = report.already.join(", ")
+                )
             );
         }
         if !report.failures.is_empty() {
@@ -530,7 +571,14 @@ fn bulk(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
                 .iter()
                 .map(|failure| failure.name.as_str())
                 .collect();
-            println!("{} failed: {}", report.failures.len(), names.join(", "));
+            println!(
+                "{}",
+                tr!(
+                    "import-failed-summary",
+                    count = report.failures.len(),
+                    names = names.join(", ")
+                )
+            );
         }
     }
     Ok(if report.failures.is_empty() {
@@ -563,7 +611,7 @@ fn guided<I: Input, W: Write>(
         })
         .collect();
     data.notes(true);
-    anyhow::ensure!(!entries.is_empty(), "Steam has no games to import.");
+    anyhow::ensure!(!entries.is_empty(), tr!("import-steam-none"));
     let choices = numbered(entries.iter().map(|entry| {
         let title = entry.title.as_deref().unwrap_or("-");
         let label = if entry.state == EntryState::NotInstalled {

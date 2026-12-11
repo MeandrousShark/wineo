@@ -70,6 +70,12 @@ update-review-owner = owner
 update-review-download = download
 update-review-unpacked = unpacked
 update-review-track = track
+update-review-branch = branch
+update-review-pin = pin
+update-review-version = version
+update-review-dlc = dlc
+update-review-support = support
+update-review-setup = setup
 # $from and $to are update-track words.
 update-review-track-move = { $from } -> { $to }
 update-track-galaxy = Galaxy

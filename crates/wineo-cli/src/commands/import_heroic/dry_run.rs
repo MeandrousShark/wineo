@@ -8,8 +8,8 @@ use wineo_core::paths::Paths;
 use wineo_core::steamgriddb::{Api, Game as ArtGame};
 
 use super::{Access, ArtChoice};
+use crate::language::tr;
 use crate::style;
-use crate::text;
 
 #[cfg(test)]
 use crate::snapshot;
@@ -28,13 +28,17 @@ pub(super) fn art(
         let transport = (access.transport)()?;
         let games = Api::new(&*transport, &key.value).search(&choice.term)?;
         let Some(top) = games.first() else {
-            anyhow::bail!("no SteamGridDB games match `{}`", choice.term);
+            anyhow::bail!(tr!("art-no-games", term = choice.term.as_str()));
         };
         writeln!(
             out,
-            "{env}: art from SteamGridDB game {}, {}",
-            top.id,
-            game_name(top)
+            "{}",
+            tr!(
+                "art-picked-top",
+                name = env,
+                id = top.id.to_string(),
+                game = game_name(top)
+            )
         )?;
         Ok(())
     })();
@@ -42,7 +46,10 @@ pub(super) fn art(
         let _ = writeln!(
             err,
             "{}",
-            style::warning_stderr(format!("warning: art fetch failed: {error:#}"))
+            style::warning_stderr(tr!(
+                "warning-line",
+                message = tr!("art-fetch-failed", error = format!("{error:#}"))
+            ))
         );
     }
 }
@@ -69,10 +76,13 @@ pub(super) fn library(
             .map(|backfill| backfill.environment.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        let noun = text::plural(backfills.len(), "environment", "environments");
         println!(
-            "Would record the Heroic id for {} existing {noun}: {names}",
-            backfills.len()
+            "{}",
+            tr!(
+                "import-heroic-would-backfill",
+                count = backfills.len(),
+                names = names
+            )
         );
     }
     for (component, versions) in if yes {
@@ -82,13 +92,16 @@ pub(super) fn library(
     } {
         for (version, count) in versions {
             let build = version.map_or_else(
-                || format!("the latest {}", component.label()),
+                || tr!("import-heroic-latest-build", component = component.label()),
                 |version| format!("{} {version}", component.label()),
             );
-            let noun = text::plural(count, "game", "games");
-            let target = text::plural(count, "it", "them");
             println!(
-                "Would offer to download {build} for {count} {noun}. Declining skips {target}."
+                "{}",
+                tr!(
+                    "import-heroic-would-offer-build",
+                    build = build,
+                    count = count
+                )
             );
         }
     }
@@ -134,7 +147,14 @@ pub(super) fn library(
             Entry::Pending(_) | Entry::Skipped(_) => continue,
         };
         if let Err(error) = checked {
-            println!("{name}: would fail: {error:#}");
+            println!(
+                "{}",
+                tr!(
+                    "import-would-fail",
+                    name = name,
+                    error = format!("{error:#}")
+                )
+            );
             failed = true;
             continue;
         }

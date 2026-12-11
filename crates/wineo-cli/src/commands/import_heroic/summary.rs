@@ -18,22 +18,22 @@ use wineo_core::paths::Paths;
 use super::ReviewContext;
 use crate::commands::external_runners;
 use crate::commands::table;
+use crate::language::tr;
 use crate::prompt::{Input, Prompt};
 use crate::style;
-use crate::text;
 
 /// One labeled row of a rendered block, and any continuation lines under it.
 pub(super) struct Block {
-    pub(super) label: &'static str,
+    pub(super) label: String,
     pub(super) lines: Vec<String>,
 }
 
 pub(super) fn render_blocks(blocks: &[Block]) -> String {
-    let width = table::label_column(blocks.iter().map(|block| block.label));
+    let width = table::label_column(blocks.iter().map(|block| block.label.as_str()));
     let mut out = String::new();
     for block in blocks {
         for (index, line) in block.lines.iter().enumerate() {
-            let label = if index == 0 { block.label } else { "" };
+            let label = if index == 0 { block.label.as_str() } else { "" };
             out.push_str(&format!("  {label:width$}{line}\n"));
         }
     }
@@ -41,13 +41,17 @@ pub(super) fn render_blocks(blocks: &[Block]) -> String {
     out
 }
 
-pub(super) fn on_off(value: bool) -> &'static str {
-    if value { "on" } else { "off" }
+pub(super) fn on_off(value: bool) -> String {
+    if value {
+        tr!("heroic-on")
+    } else {
+        tr!("heroic-off")
+    }
 }
 
 pub(super) fn display_args(args: &[String]) -> String {
     if args.is_empty() {
-        return "none".to_owned();
+        return tr!("heroic-none");
     }
     args.iter()
         .map(|arg| {
@@ -63,9 +67,8 @@ pub(super) fn display_args(args: &[String]) -> String {
 
 pub(super) fn env_count_label(env: &BTreeMap<String, String>) -> String {
     match env.len() {
-        0 => "none".to_owned(),
-        1 => "1 variable".to_owned(),
-        n => format!("{n} variables"),
+        0 => tr!("heroic-none"),
+        count => tr!("heroic-variables", count = count),
     }
 }
 
@@ -81,20 +84,24 @@ fn sync_block(review: &SettingsReview) -> Option<Block> {
     };
     match (find("enableEsync"), find("enableFsync")) {
         (Some(esync), Some(fsync)) if esync == fsync => Some(Block {
-            label: "esync/fsync",
-            lines: vec![on_off(esync).to_owned()],
+            label: tr!("heroic-label-esync-fsync"),
+            lines: vec![on_off(esync)],
         }),
         (Some(esync), Some(fsync)) => Some(Block {
-            label: "esync/fsync",
-            lines: vec![format!("esync {}, fsync {}", on_off(esync), on_off(fsync))],
+            label: tr!("heroic-label-esync-fsync"),
+            lines: vec![tr!(
+                "heroic-esync-fsync",
+                esync = on_off(esync),
+                fsync = on_off(fsync)
+            )],
         }),
         (Some(esync), None) => Some(Block {
-            label: "esync",
-            lines: vec![on_off(esync).to_owned()],
+            label: tr!("heroic-label-esync"),
+            lines: vec![on_off(esync)],
         }),
         (None, Some(fsync)) => Some(Block {
-            label: "fsync",
-            lines: vec![on_off(fsync).to_owned()],
+            label: tr!("heroic-label-fsync"),
+            lines: vec![on_off(fsync)],
         }),
         (None, None) => None,
     }
@@ -105,7 +112,7 @@ pub(super) fn hook_blocks(review: &SettingsReview) -> Vec<Block> {
         .hooks()
         .into_iter()
         .map(|(label, path)| Block {
-            label,
+            label: label.to_owned(),
             lines: vec![path],
         })
         .collect()
@@ -113,13 +120,13 @@ pub(super) fn hook_blocks(review: &SettingsReview) -> Vec<Block> {
 
 pub(super) fn gamescope_display(setting: &GamescopeSetting) -> String {
     match setting {
-        GamescopeSetting::Off => "off".to_owned(),
+        GamescopeSetting::Off => tr!("heroic-off"),
         GamescopeSetting::On(game) => {
             let args = game.args(false);
             if args.is_empty() {
-                "on".to_owned()
+                tr!("heroic-on")
             } else {
-                format!("on: {}", display_args(&args))
+                tr!("heroic-on-with", args = display_args(&args))
             }
         }
     }
@@ -140,20 +147,10 @@ fn warning_text(warning: &Warning, adopt: bool) -> String {
     match warning {
         Warning::SharedPrefix(shared) => shared_prefix_lines(shared, adopt, false).join(" "),
         Warning::UmuDisabled(message) | Warning::NvapiNotInstalled(message) => message.clone(),
-        Warning::AntiCheatNotImported => "EAC/BattlEye runtimes aren't imported".to_owned(),
-        Warning::Omitted(count) => {
-            format!(
-                "{count} unsupported setting{} omitted",
-                text::plural(*count, "", "s")
-            )
-        }
-        Warning::Dropped(count) => {
-            format!(
-                "{count} managed conflict{} dropped",
-                text::plural(*count, "", "s")
-            )
-        }
-        Warning::NeedsAttention(_) => "settings need attention, see -v".to_owned(),
+        Warning::AntiCheatNotImported => tr!("heroic-anticheat-short"),
+        Warning::Omitted(count) => tr!("heroic-omitted", count = *count),
+        Warning::Dropped(count) => tr!("heroic-dropped", count = *count),
+        Warning::NeedsAttention(_) => tr!("heroic-needs-attention"),
     }
 }
 
@@ -177,71 +174,68 @@ pub(super) fn show_game_summary<I: Input, W: Write>(
 
     let mut runner_label = imported.runner.name.clone();
     if imported.runner.source.is_some() {
-        runner_label.push_str(" (Heroic's copy)");
+        runner_label = tr!("heroic-runner-copy", runner = runner_label);
     }
     blocks.push(Block {
-        label: "runner",
+        label: tr!("heroic-label-runner"),
         lines: vec![runner_label],
     });
     blocks.push(Block {
-        label: "exe",
+        label: tr!("heroic-label-exe"),
         lines: vec![style::path(paths, &imported.exe)],
     });
     if !imported.args.is_empty() {
         blocks.push(Block {
-            label: "arguments",
+            label: tr!("heroic-label-arguments"),
             lines: vec![display_args(&imported.args)],
         });
     }
     if let Some(cwd) = &imported.cwd {
         blocks.push(Block {
-            label: "working dir",
+            label: tr!("heroic-label-working-dir"),
             lines: vec![style::path(paths, cwd)],
         });
     }
     if let Some(gamemode) = imported.gamemode {
         blocks.push(Block {
-            label: "gamemode",
-            lines: vec![on_off(gamemode).to_owned()],
+            label: tr!("heroic-label-gamemode"),
+            lines: vec![on_off(gamemode)],
         });
     }
     if imported.enable_wine_wayland || imported.wayland == Some(false) {
         blocks.push(Block {
-            label: "wayland",
-            lines: vec![
-                if imported.wayland == Some(false) {
-                    "off"
-                } else if imported.wayland == Some(true) {
-                    "on"
-                } else {
-                    "requested"
-                }
-                .to_owned(),
-            ],
+            label: tr!("heroic-label-wayland"),
+            lines: vec![if imported.wayland == Some(false) {
+                tr!("heroic-off")
+            } else if imported.wayland == Some(true) {
+                tr!("heroic-on")
+            } else {
+                tr!("heroic-wayland-requested")
+            }],
         });
     }
     if let Some(mangohud) = imported.mangohud {
         blocks.push(Block {
-            label: "mangohud",
-            lines: vec![on_off(mangohud).to_owned()],
+            label: tr!("heroic-label-mangohud"),
+            lines: vec![on_off(mangohud)],
         });
     }
     if let Some(gamescope) = &imported.gamescope {
         blocks.push(Block {
-            label: "gamescope",
+            label: tr!("heroic-label-gamescope"),
             lines: vec![gamescope_display(gamescope)],
         });
     }
     blocks.extend(hook_blocks(&imported.settings_review));
     if let Some(dxvk) = &imported.dxvk {
         blocks.push(Block {
-            label: "dxvk",
+            label: tr!("heroic-label-dxvk"),
             lines: vec![dxvk.clone()],
         });
     }
     if let Some(vkd3d) = &imported.vkd3d {
         blocks.push(Block {
-            label: "vkd3d",
+            label: tr!("heroic-label-vkd3d"),
             lines: vec![vkd3d.clone()],
         });
     }
@@ -250,7 +244,7 @@ pub(super) fn show_game_summary<I: Input, W: Write>(
     }
     if !imported.env.is_empty() {
         blocks.push(Block {
-            label: "env",
+            label: tr!("heroic-label-env"),
             lines: imported
                 .env
                 .iter()
@@ -266,7 +260,7 @@ pub(super) fn show_game_summary<I: Input, W: Write>(
             Some("eacRuntime") | Some("battlEyeRuntime")
         )
     }) {
-        warnings.push("EAC and BattlEye runtimes aren't imported".to_owned());
+        warnings.push(tr!("heroic-anticheat"));
     }
     for issue in &imported.issues {
         if matches!(
@@ -288,7 +282,7 @@ pub(super) fn show_game_summary<I: Input, W: Write>(
                 warnings.push(issue.message.clone());
             }
             HeroicIssueKind::Conflict if is_dropped_conflict(issue) => {
-                warnings.push(format!("{field} is dropped, wineo manages it"));
+                warnings.push(tr!("heroic-field-dropped", field = field));
             }
             _ => {}
         }
@@ -310,14 +304,11 @@ pub(super) fn show_game_summary<I: Input, W: Write>(
         })
         .count();
     if !verbose && hidden > 0 {
-        warnings.push(format!(
-            "{hidden} more Heroic {} not imported, -v lists them",
-            text::plural(hidden, "setting is", "settings are")
-        ));
+        warnings.push(tr!("heroic-hidden", count = hidden));
     }
     if !warnings.is_empty() {
         blocks.push(Block {
-            label: "warning",
+            label: tr!("heroic-label-warning"),
             lines: warnings.iter().map(style::warning).collect(),
         });
     }
@@ -336,7 +327,7 @@ pub(super) fn show_game_summary<I: Input, W: Write>(
         .collect();
     if !errors.is_empty() {
         blocks.push(Block {
-            label: "error",
+            label: tr!("heroic-label-error"),
             lines: errors,
         });
     }
@@ -357,17 +348,14 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
     let title = style::title(format!("{} -> {}", imported.title, request.name));
     let mut blocks = Vec::new();
 
-    let prefix_note = if request.adopt {
-        "(adopted, launches modify it)"
-    } else {
-        "(left in place)"
-    };
+    let prefix = style::path(paths, &inspection.source_root);
     blocks.push(Block {
-        label: "prefix",
-        lines: vec![format!(
-            "{} {prefix_note}",
-            style::path(paths, &inspection.source_root)
-        )],
+        label: tr!("heroic-label-prefix"),
+        lines: vec![if request.adopt {
+            tr!("heroic-prefix-adopted", path = prefix)
+        } else {
+            tr!("heroic-prefix-left", path = prefix)
+        }],
     });
 
     let runner_label = external_runners::with_owner(
@@ -380,52 +368,49 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
         },
     );
     blocks.push(Block {
-        label: "runner",
+        label: tr!("heroic-label-runner"),
         lines: vec![runner_label],
     });
     if imported.enable_wine_wayland || imported.wayland == Some(false) {
         blocks.push(Block {
-            label: "wayland",
-            lines: vec![
-                if imported.wayland == Some(false) {
-                    "off"
-                } else if imported.wayland == Some(true) {
-                    "on"
-                } else {
-                    "not imported"
-                }
-                .to_owned(),
-            ],
+            label: tr!("heroic-label-wayland"),
+            lines: vec![if imported.wayland == Some(false) {
+                tr!("heroic-off")
+            } else if imported.wayland == Some(true) {
+                tr!("heroic-on")
+            } else {
+                tr!("heroic-wayland-not-imported")
+            }],
         });
     }
     if let Some(mangohud) = imported.mangohud {
         blocks.push(Block {
-            label: "mangohud",
-            lines: vec![on_off(mangohud).to_owned()],
+            label: tr!("heroic-label-mangohud"),
+            lines: vec![on_off(mangohud)],
         });
     }
     if let Some(gamescope) = &imported.gamescope {
         blocks.push(Block {
-            label: "gamescope",
+            label: tr!("heroic-label-gamescope"),
             lines: vec![gamescope_display(gamescope)],
         });
     }
     blocks.extend(hook_blocks(&imported.settings_review));
     if let Some(dxvk) = &imported.dxvk {
         blocks.push(Block {
-            label: "dxvk",
+            label: tr!("heroic-label-dxvk"),
             lines: vec![dxvk.clone()],
         });
     }
     if let Some(vkd3d) = &imported.vkd3d {
         blocks.push(Block {
-            label: "vkd3d",
+            label: tr!("heroic-label-vkd3d"),
             lines: vec![vkd3d.clone()],
         });
     }
     if !imported.args.is_empty() {
         blocks.push(Block {
-            label: "arguments",
+            label: tr!("heroic-label-arguments"),
             lines: vec![display_args(&imported.args)],
         });
     }
@@ -433,14 +418,14 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
     let shared = shared_prefix_lines(plan.shared_prefix(), request.adopt, verbose);
     if !shared.is_empty() {
         blocks.push(Block {
-            label: "shared prefix",
+            label: tr!("heroic-label-shared-prefix"),
             lines: shared,
         });
     }
     let runner_deps = runner_dependency_lines(plan.runner_dependencies(), verbose);
     if !runner_deps.is_empty() {
         blocks.push(Block {
-            label: "runner links",
+            label: tr!("heroic-label-runner-links"),
             lines: runner_deps,
         });
     }
@@ -451,7 +436,7 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
         .collect();
     if let Some(warn) = warnings_line(&review_warnings, request.adopt) {
         blocks.push(Block {
-            label: "warning",
+            label: tr!("heroic-label-warning"),
             lines: vec![style::warning(warn)],
         });
     }
@@ -470,14 +455,14 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
             .map(|issue| {
                 format!(
                     "{}: {}",
-                    issue.field.as_deref().unwrap_or("setting"),
+                    issue.field.clone().unwrap_or_else(|| tr!("heroic-setting")),
                     issue.message
                 )
             })
             .collect();
         if !detail.is_empty() {
             blocks.push(Block {
-                label: "review",
+                label: tr!("heroic-label-review"),
                 lines: detail,
             });
         }
@@ -487,15 +472,15 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
         && let Some(dir) = imported.exe.parent()
     {
         blocks.push(Block {
-            label: "game dir",
-            lines: vec![format!("{} (stays in place)", style::path(paths, dir))],
+            label: tr!("heroic-label-game-dir"),
+            lines: vec![tr!("heroic-stays-in-place", path = style::path(paths, dir))],
         });
     }
 
     let links = link_lines(paths, source, &inspection.external_dependencies, verbose);
     if !links.is_empty() {
         blocks.push(Block {
-            label: "links",
+            label: tr!("heroic-label-links"),
             lines: links,
         });
     }
@@ -511,26 +496,26 @@ fn global_block(global: &GlobalConfig, verbose: bool) -> Block {
     if verbose {
         let mut lines = Vec::new();
         if let Some(enabled) = global.gamemode {
-            lines.push(format!("gamemode {}", on_off(enabled)));
+            lines.push(tr!("heroic-global-gamemode", state = on_off(enabled)));
         }
         for (key, value) in &global.env {
             lines.push(format!("{key}={}", redact_env_value(key, value)));
         }
         Block {
-            label: "global",
+            label: tr!("heroic-label-global"),
             lines,
         }
     } else {
         let mut parts = Vec::new();
         if global.gamemode.is_some() {
-            parts.push("gamemode".to_owned());
+            parts.push(tr!("heroic-gamemode"));
         }
         if !global.env.is_empty() {
             parts.push(env_count_label(&global.env));
         }
         Block {
-            label: "global",
-            lines: vec![format!("{} apply unless overridden", parts.join(", "))],
+            label: tr!("heroic-label-global"),
+            lines: vec![tr!("heroic-global-applies", settings = parts.join(", "))],
         }
     }
 }
@@ -575,12 +560,7 @@ pub(super) fn link_lines(
     }
     groups
         .into_iter()
-        .map(|(label, count)| {
-            format!(
-                "{count} prefix file{} point into {label}",
-                text::plural(count, "", "s")
-            )
-        })
+        .map(|(label, count)| tr!("heroic-links-into", count = count, place = label))
         .collect()
 }
 
@@ -594,7 +574,7 @@ fn link_group_label(paths: &Paths, config_dir: &Path, target: &Path) -> String {
             .nth(1)
             .and_then(|c| c.as_os_str().to_str())
     {
-        return format!("Heroic's {name}");
+        return tr!("heroic-tool", name = name);
     }
     style::path(paths, target.parent().unwrap_or(target))
 }

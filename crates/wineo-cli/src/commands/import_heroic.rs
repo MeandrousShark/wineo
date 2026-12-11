@@ -16,6 +16,7 @@ use super::external_runners;
 use super::import::{ReturnToSourceMenu, finish_guided};
 use super::transfer::Cancellation;
 use crate::cancel;
+use crate::language::tr;
 use crate::picker;
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
@@ -216,7 +217,7 @@ fn run_with_access(
         return match run_all(paths, &global, access, args, verbose) {
             Ok(code) => Ok(code),
             Err(error) if cancel::prompted(&error) => {
-                eprintln!("Import canceled");
+                eprintln!("{}", tr!("import-canceled"));
                 Ok(cancel::exit_code())
             }
             Err(error) => Err(error),
@@ -280,21 +281,21 @@ fn run_with_access(
                     &mut crate::output::stderr(),
                 );
             }
-            println!("Dry run, nothing was imported.");
+            println!("{}", tr!("import-dry-run"));
             return Ok(ExitCode::SUCCESS);
         }
         let log_body = verbose.then(|| plan.log_text(&global, &source) + &art.log_line());
         let registered = match apply_plan(paths, &global, &source, &plan) {
             Ok(registered) => registered,
             Err(error) if cancel::prompted(&error) => {
-                eprintln!("Import canceled");
+                eprintln!("{}", tr!("import-canceled"));
                 return Ok(cancel::exit_code());
             }
             Err(error) => return Err(error),
         };
         report_playtime(&registered.playtime);
         for warning in &registered.warnings {
-            eprintln!("warning: {warning}");
+            eprintln!("{}", tr!("warning-line", message = warning.as_str()));
         }
         let environment = &registered.environment;
         let mut prompt = (art.enabled && prompt::interactive())
@@ -319,12 +320,15 @@ fn run_with_access(
         finish_registered(paths, &global, &registered)?;
         if fetched.is_err() {
             let name = &environment.name;
-            eprintln!("Canceled. Kept {name}, continue with `wineo setup {name}`.");
+            eprintln!(
+                "{}",
+                tr!("import-heroic-canceled-kept", name = name.as_str())
+            );
             return Ok(cancel::exit_code());
         }
         println!(
-            "Imported {}. Add or edit targets with wineo setup {}",
-            environment.name, environment.name
+            "{}",
+            tr!("import-heroic-imported", name = environment.name.as_str())
         );
         if let Some(body) = log_body {
             print_log_path(paths, &environment.name, &body);
@@ -341,14 +345,15 @@ fn run_with_access(
         if imported.runner.source.is_some()
             && let Err(error) = inspect_copyable_runner(&imported)
         {
-            bail!(
-                "Heroic runner cannot be copied: {error:#}; pass --runner with a compatible host runner"
-            );
+            bail!(tr!(
+                "import-heroic-runner-not-copyable",
+                error = format!("{error:#}")
+            ));
         }
     }
     anyhow::ensure!(
         !args.dry_run && prompt::interactive(),
-        "guided Heroic import needs a terminal; use --list or specify --game, -n, and --runner"
+        tr!("import-heroic-needs-terminal")
     );
     let mut prompt = Prompt::new(Terminal::open()?, crate::output::stdout())
         .with_color(style::stdout_enabled())
@@ -363,7 +368,7 @@ fn run_with_access(
     match result {
         Ok(code) => Ok(code),
         Err(error) if cancel::prompted(&error) => {
-            eprintln!("Import canceled");
+            eprintln!("{}", tr!("import-canceled"));
             Ok(cancel::exit_code())
         }
         Err(error) => Err(error),
@@ -372,17 +377,14 @@ fn run_with_access(
 
 fn sources(paths: &Paths, explicit: Option<&str>) -> anyhow::Result<Vec<HeroicSource>> {
     let sources = heroic_import::sources(paths, explicit)?;
-    anyhow::ensure!(
-        !sources.is_empty(),
-        "no Heroic configuration found; pass --config-dir /path/to/heroic"
-    );
+    anyhow::ensure!(!sources.is_empty(), tr!("import-heroic-no-config"));
     Ok(sources)
 }
 
 fn source(paths: &Paths, explicit: Option<&str>) -> anyhow::Result<HeroicSource> {
     let sources = sources(paths, explicit)?;
     if sources.len() > 1 {
-        bail!("multiple Heroic configurations found; choose one with --config-dir");
+        bail!(tr!("import-heroic-several-configs"));
     }
     Ok(sources.into_iter().next().unwrap())
 }
@@ -430,12 +432,15 @@ fn source_guided<I: Input, W: Write>(
 fn list(paths: &Paths, global: &GlobalConfig, source: &HeroicSource) -> anyhow::Result<()> {
     let listing = listing(paths, global, source)?;
     println!(
-        "Heroic source: {} ({:?})",
-        source.config_dir().display(),
-        source.origin()
+        "{}",
+        tr!(
+            "import-heroic-source",
+            path = source.config_dir().display().to_string(),
+            origin = format!("{:?}", source.origin())
+        )
     );
     for issue in &listing.issues {
-        print_issue("source", issue);
+        print_issue(&tr!("import-heroic-label-source"), issue);
     }
     for candidate in listing.candidates {
         println!(
@@ -447,13 +452,26 @@ fn list(paths: &Paths, global: &GlobalConfig, source: &HeroicSource) -> anyhow::
             continue;
         }
         if let Some(prefix) = candidate.prefix {
-            println!("  prefix: {}", prefix.display());
+            println!(
+                "{}",
+                tr!(
+                    "import-heroic-list-prefix",
+                    path = prefix.display().to_string()
+                )
+            );
         }
         if let Some(runner) = candidate.runner {
-            println!("  runner: {} ({:?})", runner.name, runner.kind);
+            println!(
+                "{}",
+                tr!(
+                    "import-heroic-list-runner",
+                    runner = runner.name.as_str(),
+                    kind = format!("{:?}", runner.kind)
+                )
+            );
         }
         for issue in candidate.issues {
-            print_issue("  issue", &issue);
+            print_issue(&format!("  {}", tr!("import-heroic-label-issue")), &issue);
         }
     }
     Ok(())
@@ -481,8 +499,10 @@ fn guided<I: Input, W: Write>(
         .collect();
     anyhow::ensure!(
         !candidates.is_empty(),
-        "Heroic has no importable sideloads in {}",
-        source.config_dir().display()
+        tr!(
+            "import-heroic-no-sideloads",
+            path = source.config_dir().display().to_string()
+        )
     );
     let game = if let Some(game) = args.game.clone() {
         candidates
@@ -594,7 +614,7 @@ fn guided<I: Input, W: Write>(
     let registered = apply_plan(paths, global, &source, &plan)?;
     report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
     }
     let environment = &registered.environment;
     let fetched = fetch_art(
@@ -658,10 +678,18 @@ pub(super) fn report_playtime(playtime: &Playtime) {
     match playtime {
         Playtime::None | Playtime::Imported => {}
         Playtime::Unreadable(reason) => {
-            eprintln!("warning: could not read Heroic's playtime: {reason}");
+            let message = tr!(
+                "import-heroic-playtime-unreadable",
+                reason = reason.to_string()
+            );
+            eprintln!("{}", tr!("warning-line", message = message));
         }
         Playtime::NotRecorded(reason) => {
-            eprintln!("warning: could not import playtime from Heroic: {reason}");
+            let message = tr!(
+                "import-heroic-playtime-not-recorded",
+                reason = reason.to_string()
+            );
+            eprintln!("{}", tr!("warning-line", message = message));
         }
     }
 }
@@ -711,8 +739,17 @@ fn print_issue(prefix: &str, issue: &HeroicIssue) {
 
 fn print_log_path(paths: &Paths, name: &str, body: &str) {
     match write_import_log(paths, name, body) {
-        Ok(path) => println!("Import log: {}", style::path(paths, &path)),
-        Err(error) => eprintln!("warning: could not write the import log: {error:#}"),
+        Ok(path) => println!(
+            "{}",
+            tr!("import-heroic-log", path = style::path(paths, &path))
+        ),
+        Err(error) => eprintln!(
+            "{}",
+            tr!(
+                "warning-line",
+                message = tr!("import-heroic-log-failed", error = format!("{error:#}"))
+            )
+        ),
     }
 }
 
