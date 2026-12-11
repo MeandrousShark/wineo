@@ -25,8 +25,8 @@ validate-errors-and-warnings =
         [one] { $errors } blunder
        *[other] { $errors } blunders
     }, { $warnings ->
-        [one] { $warnings } warnin'
-       *[other] { $warnings } warnin's
+        [one] { $warnings } storm warnin'
+       *[other] { $warnings } storm warnin's
     }
 # $counts is validate-errors, validate-warnings, or both.
 validate-summary = { $counts }.

@@ -4,9 +4,9 @@
 ## can't be read show them as unknown.
 
 card-playtime-never = ne'er set sail
-card-playtime-unknown = uncharted
+card-playtime-unknown = no tellin'
 card-last-played-never = ne'er
-card-last-played-unknown = uncharted
+card-last-played-unknown = no tellin'
 
 ## A card's state when it can't be read, or something else holds it.
 
@@ -43,7 +43,7 @@ panel-tags = Tags
 panel-progress = Progress
 panel-version = Version
 panel-version-change = Swap
-panel-version-unknown = Uncharted
+panel-version-unknown = No tellin'
 panel-log = Ship's log
 panel-settings = Settin's
 panel-art = Art
