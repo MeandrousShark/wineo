@@ -30,8 +30,8 @@ help-clone--name = What to call the copy
 help-clone--dir = Where the copy goes, the configured prefix root unless ye say otherwise, or DIR/prefixes with --portable
 
 ## wineo portable
-help-portable = Copy an environment into a portable chest
-help-portable-copy = Copy an environment an' its snapshots into a portable chest
+help-portable = Carry a copy of an environment into a portable folder
+help-portable-copy = Copy an environment an' its snapshots into a portable folder
 help-portable-copy--name = Environment to copy from the standard ports
 help-portable-copy--to = Portable folder to copy it into
 
@@ -49,7 +49,7 @@ help-set = Swap the settin's of an environment, or the global config
 help-set--name = Environment to change, left off with --global
 help-set--settings = Settin's to change, like runner=wine or targets.app.exe='C:\app.exe'
 help-set--unset = Strike a settin' off
-help-set--global = Change the global config 'stead of an environment
+help-set--global = Swap the global config 'stead of an environment
 
 ## wineo tag
 help-tag = Nail a tag onto environments, or pry one off
@@ -201,13 +201,13 @@ help-import-gog--track = With --game, galaxy or installer; Galaxy's builds when 
 help-import-gog--branch = With --game, bring it aboard from this Galaxy branch an' follow that branch
 help-import-gog--password-stdin = With --branch, read the branch's password off standard input
 help-import-gog--build = With --game, bring aboard one o' the builds GOG lists, by id or version name, an' stay on it
-help-import-gog--language = With --game, the tongue to install it in, a locale tag like fr-FR
+help-import-gog--language = With --game, the tongue to bring it aboard in, a locale tag like fr-FR
 help-import-gog--runner = With --game, the runner a Windows game's environment be given
 help-import-gog--arch = With --game, a Windows game's prefix architecture, win64 or win32, take yer pick
 help-import-gog--dir = With --game, the folder to bring it aboard in 'stead of the games folder
 help-import-gog--all = Move over every game Heroic installed
 help-import-gog--yes = Skip the askin', an' sail on without a terminal at the helm
-help-import-gog--dry-run = Look over the install or move without changin' a thing
+help-import-gog--dry-run = Look over the bringin' aboard or move without changin' a thing
 help-import-epic = Sign aboard Epic, list yer games, an' bring 'em aboard
 help-import-epic--login = Sign aboard Epic in yer browser
 help-import-epic--logout = Sign off Epic an' cast off the list of owned games
