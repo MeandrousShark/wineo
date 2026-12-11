@@ -56,7 +56,7 @@ fn an_update_reads_in_pirate_english() {
         for line in ["Look over the Epic update", "Offline Game", "Refit"] {
             assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
         }
-        assert_eq!(working(&plan), "Updatin' offline-game...");
+        assert_eq!(working(&plan), "Refittin' offline-game...");
         assert_eq!(
             interrupted("offline-game", Work::Update),
             "The update were interrupted. Use Finish refittin' on offline-game to finish the job."

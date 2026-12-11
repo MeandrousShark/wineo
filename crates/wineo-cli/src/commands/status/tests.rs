@@ -33,6 +33,7 @@ fn run(status: RunStatus, mode: RunMode) -> RunState {
         requested_target: None,
         args: Vec::new(),
         env: BTreeMap::new(),
+        started: None,
     }
 }
 

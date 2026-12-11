@@ -28,7 +28,7 @@ art-app-id-invalid = Bad app_id: that ain't a number.
 art-no-steam-game = SteamGridDB knows no game for Steam app { $app_id }
 art-fetched = { $kind }: fetched SteamGridDB { $asset } aboard
 art-fetch-skipped = { $kind }: passed over, it already has art
-art-fetch-none-found = { $kind }: nothin' found
+art-fetch-none-found = { $kind }: not a thing found
 art-asset-not-found = asset { $asset } ain't among this game's { $kind } art
 art-no-games = no SteamGridDB games be matchin' `{ $term }`
 art-review-searching = Art from SteamGridDB, searchin' for "{ $term }":
@@ -56,7 +56,7 @@ art-source-unrecorded = not on record
 ## Picking a SteamGridDB game. $term is the search.
 
 art-pick-which = Which game be it?
-art-pick-search-again = Search for somethin' else
+art-pick-search-again = Hunt fer somethin' else
 art-pick-skip = None o' these, pass over the art
 art-pick-no-matches = No SteamGridDB games answer to `{ $term }`.
 # The label each service's key is typed after.

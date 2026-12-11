@@ -271,3 +271,47 @@ fn pirate_english_reads_differently_unless_the_message_is_a_listed_bare_name() {
         allowed.len()
     );
 }
+
+/// Messages that say settings for what they are, config values, and not
+/// the Settings page.
+const SETTINGS_AS_VALUES: [&str; 5] = [
+    "portable-changed-settings",
+    "settings-advanced-switch",
+    "flow-heroic-launch-settings",
+    "flow-heroic-settings-changed-plan",
+    "flow-heroic-settings-changed-games",
+];
+
+/// The Settings page is "Settin's" in every sentence that names it. The
+/// plain word survives only in the messages listed above, which are about
+/// config values.
+#[test]
+fn no_pirate_message_spells_the_settings_page_the_plain_way() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales/en-x-pirate");
+    let mut plain = Vec::new();
+    let mut allowed_found = Vec::new();
+    for file in std::fs::read_dir(&root).unwrap() {
+        let path = file.unwrap().path();
+        for (id, text) in messages(&path) {
+            if !text.to_lowercase().contains("settings") {
+                continue;
+            }
+            if SETTINGS_AS_VALUES.contains(&id.as_str()) {
+                allowed_found.push(id);
+            } else {
+                plain.push(id);
+            }
+        }
+    }
+    assert!(
+        plain.is_empty(),
+        "these pirate messages say settings; the page is Settin's, or list the message in SETTINGS_AS_VALUES: {plain:?}"
+    );
+    allowed_found.sort();
+    let mut listed: Vec<_> = SETTINGS_AS_VALUES.iter().map(|id| id.to_string()).collect();
+    listed.sort();
+    assert_eq!(
+        allowed_found, listed,
+        "every listed message should still say settings"
+    );
+}

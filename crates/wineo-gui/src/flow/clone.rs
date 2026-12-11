@@ -1078,7 +1078,7 @@ mod tests {
             );
         };
 
-        has(&shown(&page), "Clone the environment");
+        has(&shown(&page), "Make a twin o' the environment");
         has(&shown(&page), "Name o' the new environment");
         page.step = Step::Review;
         page.review = Some(wine);

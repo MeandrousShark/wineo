@@ -33,7 +33,12 @@ const THUMB_GAP: f32 = 12.0;
 /// What the Title column keeps, thumbnail and marks included, before the
 /// other columns start leaving.
 pub(crate) const TITLE_MIN: f32 = 200.0;
+/// State's width before it's resized, which a language with longer state
+/// words grows (see `state_default`). It is also the width `library.toml`
+/// leaves unwritten.
 const STATE_WIDTH: f32 = ListColumn::State.default_width() as f32;
+/// The gap between the state's dot and its word.
+const STATE_GAP: f32 = 8.0;
 const TITLE_SIZE: f32 = 14.0;
 const CELL_SIZE: f32 = 13.0;
 const IDENTIFIER_SIZE: f32 = 12.0;
@@ -108,6 +113,8 @@ impl Column {
 /// Each resizable column's width in use, which starts as the saved ones.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Widths {
+    /// As `library.toml` holds it, so `STATE_WIDTH` means State was never
+    /// resized and it takes `state_default`. Read it through `state()`.
     state: f32,
     /// In `Column::ALL`'s order.
     columns: [f32; 4],
@@ -122,6 +129,31 @@ impl Default for Widths {
     }
 }
 
+/// The widest base state word's width in the language and font showing,
+/// with its dot, as State's default; never under `STATE_WIDTH`, so a
+/// language whose words fit keeps today's width. Measured once per language
+/// and font, since the rows ask on every frame.
+pub(crate) fn state_default() -> f32 {
+    use std::cell::Cell;
+    thread_local! {
+        static CACHE: Cell<Option<((&'static str, u64), f32)>> = const { Cell::new(None) };
+    }
+    let key = (crate::language::key(), crate::fonts::generation());
+    if let Some((cached, width)) = CACHE.get()
+        && cached == key
+    {
+        return width;
+    }
+    let widest = crate::words::state_column_words()
+        .iter()
+        .map(|word| crate::tile_title::line_width(word, CELL_SIZE, Font::DEFAULT))
+        .fold(0.0, f32::max);
+    // Whole pixels, like every width in use, and never short of the word.
+    let width = STATE_WIDTH.max((widest + DOT + STATE_GAP).ceil());
+    CACHE.set(Some((key, width)));
+    width
+}
+
 impl Widths {
     /// The defaults with `[view.list_columns]`'s widths over them.
     pub(crate) fn saved(saved: &std::collections::BTreeMap<ListColumn, u16>) -> Self {
@@ -132,13 +164,31 @@ impl Widths {
         widths
     }
 
+    /// State's width in use: the one `library.toml` holds, or its default
+    /// in the language showing.
+    pub(crate) fn state(&self) -> f32 {
+        if self.state == STATE_WIDTH {
+            state_default()
+        } else {
+            self.state
+        }
+    }
+
+    /// The width `column` has until it's resized.
+    pub(crate) fn default_of(column: ListColumn) -> f32 {
+        match column {
+            ListColumn::State => state_default(),
+            _ => f32::from(column.default_width()),
+        }
+    }
+
     pub(crate) fn of(&self, column: Column) -> f32 {
         self.columns[column as usize]
     }
 
     pub(crate) fn get(&self, column: ListColumn) -> f32 {
         match column {
-            ListColumn::State => self.state,
+            ListColumn::State => self.state(),
             ListColumn::Playtime => self.of(Column::Playtime),
             ListColumn::LastPlayed => self.of(Column::LastPlayed),
             ListColumn::Source => self.of(Column::Source),
@@ -157,9 +207,18 @@ impl Widths {
         *slot = width;
     }
 
+    /// What `set` was last given for `column`, which for State is the width
+    /// as `library.toml` holds it, not the default it resolves to.
+    pub(crate) fn stored(&self, column: ListColumn) -> f32 {
+        match column {
+            ListColumn::State => self.state,
+            _ => self.get(column),
+        }
+    }
+
     /// The width as `library.toml` holds it. Widths in use are always whole.
     pub(crate) fn saved_width(&self, column: ListColumn) -> u16 {
-        self.get(column) as u16
+        self.stored(column) as u16
     }
 }
 
@@ -170,7 +229,7 @@ pub(crate) fn title_cell(widths: &Widths, columns: &[Column], width: f32) -> f32
         .iter()
         .map(|column| CELL_GAP + widths.of(*column))
         .sum();
-    width - 2.0 * ROW_PADDING - CELL_GAP - widths.state - others
+    width - 2.0 * ROW_PADDING - CELL_GAP - widths.state() - others
 }
 
 /// State's width as it's drawn in a row `width` wide with `columns`: the
@@ -183,7 +242,8 @@ pub(crate) fn drawn_state(widths: &Widths, columns: &[Column], width: f32) -> f3
         .map(|column| CELL_GAP + widths.of(*column))
         .sum();
     let room = (width - 2.0 * ROW_PADDING - CELL_GAP - TITLE_MIN - others).floor();
-    widths.state.min(room).max(STATE_WIDTH.min(widths.state))
+    let saved = widths.state();
+    saved.min(room).max(state_default().min(saved))
 }
 
 /// The widest `column` can be made in a row `width` wide with `columns`
@@ -216,7 +276,7 @@ pub(crate) fn bounded(wanted: f32, widest: f32) -> f32 {
 
 /// The columns a row `width` wide has room for besides Title and State.
 pub(crate) fn columns(width: f32, widths: &Widths) -> &'static [Column] {
-    let mut used = 2.0 * ROW_PADDING + TITLE_MIN + CELL_GAP + widths.state;
+    let mut used = 2.0 * ROW_PADDING + TITLE_MIN + CELL_GAP + widths.state();
     let mut count = 0;
     for column in Column::ALL {
         used += CELL_GAP + widths.of(column);
@@ -505,11 +565,14 @@ impl App {
                 .color(palette.foreground)
                 .wrapping(text::Wrapping::None),
         ]
-        .spacing(8)
+        .spacing(STATE_GAP)
         .align_y(Center);
-        let mut cells = row![title_cell, container(state).width(widths.state).clip(true)]
-            .spacing(CELL_GAP)
-            .align_y(Center);
+        let mut cells = row![
+            title_cell,
+            container(state).width(widths.state()).clip(true)
+        ]
+        .spacing(CELL_GAP)
+        .align_y(Center);
         for (column, value) in fitted.cells {
             cells = cells.push(
                 container(
@@ -590,8 +653,8 @@ impl App {
             self.header_cell(
                 &tr!("list-state"),
                 None,
-                Length::Fixed(widths.state + 2.0 * HEADER_INSET),
-                widths.state,
+                Length::Fixed(widths.state() + 2.0 * HEADER_INSET),
+                widths.state(),
             ),
         ]
         .spacing(HEADER_GAP)
@@ -702,7 +765,7 @@ pub(crate) fn title_room(facts: &RowFacts, columns: &[Column], width: f32, width
 
 /// The state's room beside its dot in a State column `width` wide.
 pub(crate) fn state_room(width: f32) -> f32 {
-    width - DOT - 8.0
+    width - DOT - STATE_GAP
 }
 
 /// The row's text for a row `width` wide with `columns`, the ones
@@ -722,7 +785,7 @@ pub(crate) fn row_text(
             .map(|identifier| fit(identifier, room, IDENTIFIER_SIZE, Font::DEFAULT)),
         state: fit(
             &facts.state,
-            state_room(widths.state),
+            state_room(widths.state()),
             CELL_SIZE,
             Font::DEFAULT,
         ),

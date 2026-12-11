@@ -299,6 +299,7 @@ mod tests {
             requested_target: None,
             args: Vec::new(),
             env: BTreeMap::new(),
+            started: None,
         }
     }
 

@@ -49,7 +49,7 @@ picker-pick-new-default = { $target } were the standard one. Pick a new one:
 ## A target's card. The field labels are lined up in a column.
 
 # $label is the program's name.
-picker-adding = Addin' "{ $label }":
+picker-adding = Lashin' on "{ $label }":
 picker-editing = Changin' { $target }:
 picker-field-target = target
 picker-field-exe = exe
@@ -78,7 +78,7 @@ picker-args-how = One argument to a line, an empty line when ye're done. These r
 # Numbered after it, like "argument 1".
 picker-argument = argument no.
 picker-cwd = Working directory, or nothin' for the executable's own folder
-picker-desktop-question = A desktop entry?
+picker-desktop-question = Want a desktop entry?
 picker-desktop-name = The desktop entry's name
 picker-enter-desktop-name = Give it a name
 picker-not-a-directory = `{ $path }` ain't a directory

@@ -1075,7 +1075,7 @@ mod language_tests {
         wineo_l10n::with_language("en-x-pirate", || {
             assert_eq!(
                 launch_status(&LaunchEvent::AskingEpic).as_deref(),
-                Some("Askin' Epic...")
+                Some("Hailin' Epic...")
             );
         });
         assert_eq!(launch_status(&LaunchEvent::NoWaylandSession), None);

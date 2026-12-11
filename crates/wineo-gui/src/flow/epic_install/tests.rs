@@ -622,7 +622,7 @@ fn planning_again_reads_in_pirate_english() {
     wineo_l10n::with_language("en-x-pirate", || {
         let _ = page.update(Event::FolderDone);
     });
-    assert_eq!(page.status, "Checkin' Dlc Game with Epic...");
+    assert_eq!(page.status, "Havin' a look at Dlc Game with Epic...");
     assert!(epic.sweep().is_empty());
 }
 

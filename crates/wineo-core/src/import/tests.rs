@@ -958,6 +958,7 @@ fn execute_allows_an_idle_shared_prefix_but_rejects_a_lost_run() {
         requested_target: None,
         args: Vec::new(),
         env: BTreeMap::new(),
+        started: None,
     };
     Runtime::new(&paths, "old").write_state(&state).unwrap();
     let lost = execute(

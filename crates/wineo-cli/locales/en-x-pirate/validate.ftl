@@ -2,7 +2,7 @@
 # --json stays English.
 
 validate-canceled = Belayed. Nothin' was fixed.
-validate-nothing-fixed = Nothin' was fixed.
+validate-nothing-fixed = Nothin' got mended.
 # $fix is a fix's label and $error why it failed, both core's English.
 validate-fix-failed = { $fix } ran aground: { $error }
 # $heading is a file or an environment.
@@ -17,16 +17,16 @@ validate-errors =
     }
 validate-warnings =
     { $warnings ->
-        [one] { $warnings } warnin'
-       *[other] { $warnings } warnin's
+        [one] { $warnings } storm warnin'
+       *[other] { $warnings } storm warnin's
     }
 validate-errors-and-warnings =
     { $errors ->
         [one] { $errors } blunder
        *[other] { $errors } blunders
     }, { $warnings ->
-        [one] { $warnings } warnin'
-       *[other] { $warnings } warnin's
+        [one] { $warnings } storm warnin'
+       *[other] { $warnings } storm warnin's
     }
 # $counts is validate-errors, validate-warnings, or both.
 validate-summary = { $counts }.

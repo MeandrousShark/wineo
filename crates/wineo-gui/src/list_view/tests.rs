@@ -920,3 +920,96 @@ fn the_row_hover_and_star_follow_the_posters_fade_and_pop() {
     assert_eq!(popping.star, Star::Filled);
     assert!(popping.lift > 0.0, "{}", popping.lift);
 }
+
+#[test]
+fn state_defaults_to_todays_width_unless_a_language_has_longer_words() {
+    crate::language::register();
+    let widest = |tag: &str| {
+        wineo_l10n::with_language(tag, || {
+            assert_eq!(Widths::default().get(ListColumn::State), state_default());
+            state_default()
+        })
+    };
+    assert_eq!(STATE_WIDTH, 128.0);
+    assert_eq!(widest("en-US"), STATE_WIDTH);
+    assert_eq!(widest("en-x-pirate"), STATE_WIDTH);
+    let pseudo = widest("en-x-pseudo");
+    assert!(pseudo > STATE_WIDTH, "{pseudo}");
+    // The cache follows the language back and forth.
+    assert_eq!(widest("en-US"), STATE_WIDTH);
+    assert_eq!(widest("en-x-pseudo"), pseudo);
+    // Never wider than the widest word and its dot need, whole pixels.
+    assert_eq!(pseudo.fract(), 0.0);
+}
+
+#[test]
+fn every_state_word_fits_the_state_column_unclipped_in_every_language() {
+    use crate::tile_title::{fit, line_width};
+    crate::language::register();
+    for tag in ["en-US", "en-x-pirate", "en-x-pseudo"] {
+        wineo_l10n::with_language(tag, || {
+            let room = state_room(state_default());
+            let words = crate::words::state_column_words();
+            assert_eq!(words.len(), 15, "{tag}");
+            for word in words {
+                assert!(
+                    line_width(&word, 13.0, Font::DEFAULT) <= room,
+                    "{tag}: {word}"
+                );
+                assert_eq!(fit(&word, room, 13.0, Font::DEFAULT), word, "{tag}");
+            }
+            // And as a row draws one, from the game's own state.
+            let (_root, mut app) = fixture();
+            let states = [
+                State::Running,
+                State::Starting,
+                State::Exited,
+                State::Failed,
+                State::Stopped,
+                State::Inactive,
+            ];
+            let cards = states
+                .into_iter()
+                .enumerate()
+                .map(|(index, state)| card(&format!("game-{index}"), state, 0))
+                .collect();
+            let _ = app.update(Message::Loaded(Ok(cards)));
+            let widths = Widths::default();
+            for index in 0..states.len() {
+                let facts = facts(&app, &format!("game-{index}"));
+                let shown = row_text(&facts, &[], 700.0, &widths);
+                assert_eq!(shown.state, facts.state, "{tag}");
+            }
+        });
+    }
+}
+
+#[test]
+fn a_saved_state_width_stays_what_it_was_saved_as() {
+    crate::language::register();
+    let wide = ListColumn::State;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let floor = state_default();
+        assert!(floor > 130.0);
+        // Narrower than the new default, and wider.
+        for saved in [90, 130, 300] {
+            let widths = Widths::saved(&[(wide, saved)].into());
+            assert_eq!(widths.get(wide), f32::from(saved));
+            assert_eq!(widths.saved_width(wide), saved);
+            // A wide row draws it as it was, never grown to the default.
+            let drawn = drawn_state(&widths, &[], 2000.0);
+            assert_eq!(drawn, f32::from(saved));
+        }
+        // Never resized: it draws at the default and saves as none.
+        let unset = Widths::saved(&Default::default());
+        assert_eq!(unset.get(wide), floor);
+        assert_eq!(unset.saved_width(wide), STATE_WIDTH as u16);
+        assert_eq!(drawn_state(&unset, &[], 2000.0), floor);
+        // A squeezed one never goes under the default either.
+        assert_eq!(drawn_state(&unset, &[], 300.0), floor);
+    });
+    // English reads the same file as it always did.
+    let widths = Widths::saved(&[(wide, 130)].into());
+    assert_eq!(widths.get(wide), 130.0);
+    assert_eq!(Widths::saved(&Default::default()).get(wide), STATE_WIDTH);
+}

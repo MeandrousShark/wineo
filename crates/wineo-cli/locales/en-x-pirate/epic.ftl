@@ -2,7 +2,7 @@
 # Epic game id, $title a game's title, and $name an environment.
 
 epic-login-needs-terminal = Signin' aboard Epic needs a terminal at the helm.
-epic-dry-run-unchanged = A dry run, nothin' was changed.
+epic-dry-run-unchanged = Dry run only, so nothin' got changed.
 epic-login-browser = Sign aboard Epic in yer browser. If she won't open, sail to:
 epic-login-paste = Then paste what the page shows, or just its authorizationCode.
 epic-login-no-code = Nary a code entered.
@@ -53,4 +53,4 @@ epic-legendary-question = Epic be needin' Legendary { $version } ({ $megabytes }
 epic-install-it = Bring it aboard?
 epic-install-finish-it = Finish loadin' it?
 # The label a pasted login code is typed after.
-epic-login-code = The code
+epic-login-code = Code ye were given

@@ -55,6 +55,11 @@ matches. The tags are:
 didn't come from a catalog, or that clips when it grows, stands out. It
 isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
 
+The list view's State column is as wide as the language's longest state
+word in your font, and never narrower than its usual width, so a longer
+language or a wider font doesn't cut it off. A width you've dragged it to
+stays as you set it.
+
 ## What stays English
 
 - Core's errors and warnings, and `wineo validate`'s messages. They appear
@@ -95,11 +100,12 @@ isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
 Pirate English is a full second catalog, and it's how wineo keeps itself
 honest: a string that skipped the catalogs shows up as plain English among
 the pirate. Page, tab, section, and field names stay recognizable
-(**Library**, **Trash**, **Playtime**), and so do progress values, state
-words, and product names. The flavor goes into verbs, sentences, and
-buttons: **Belay that** cancels, **Bring aboard** installs, **Haul down**
-downloads. Each control has one pirate label everywhere, and a message that
-points at a control uses that label.
+(**Library**, **Trash**, **Playtime**, and **Settin's**), and so do state
+words and product names. The flavor goes into verbs, sentences, buttons,
+and progress values: **Belay that** cancels, **Bring aboard** installs,
+**Haul down** downloads, and an abandoned game is **Marooned**. Each
+control has one pirate label everywhere, and a message that points at a
+control uses that label.
 
 ## Adding a language
 

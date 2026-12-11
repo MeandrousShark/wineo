@@ -4685,7 +4685,7 @@ fn the_flow_reads_in_pirate_english_from_the_choice_page_to_finished() {
         let _ = page.update(Event::Start(Kind::Windows, Source::Installer));
         let details = shown(&page);
         for expected in [
-            "New environment - a Windows installer",
+            "New environment - by way o' a Windows installer",
             "Give it a name",
             "Build it",
             "Environment: (nothin' yet)",
@@ -4708,7 +4708,7 @@ fn the_flow_reads_in_pirate_english_from_the_choice_page_to_finished() {
         land(&mut page, ready_review());
         let summary = shown(&page);
         for expected in [
-            "Startin' point",
+            "Where ye start",
             "Fire up an installer",
             "Environment be hades",
         ] {
@@ -4722,7 +4722,7 @@ fn the_flow_reads_in_pirate_english_from_the_choice_page_to_finished() {
         let finished = shown(&finished);
         for expected in [
             "hades be in yer library.",
-            "Head to Settings",
+            "Head to Settin's",
             "Back to yer library",
         ] {
             assert!(

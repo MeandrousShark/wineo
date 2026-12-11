@@ -28,7 +28,7 @@ notes-no-editor = Neither VISUAL nor EDITOR be set, so there's no editor to open
 notes-file-unreadable = couldn't read { $path }
 notes-editor-did-not-start = couldn't get the editor goin': { $error }
 notes-not-utf8 = the notes ain't UTF-8 text
-notes-changed-meanwhile = the notes for { $name } were changed while the editor was open, so nothin' was saved
+notes-changed-meanwhile = the notes for { $name } were changed while the editor was open, so naught was saved
 notes-editor-exited = the editor quit with code { $code }, so nothin' was saved
 notes-editor-signaled = the editor was felled by signal { $signal }, so nothin' was saved
 notes-editor-failed = the editor ran aground, so nothin' was saved
@@ -85,8 +85,11 @@ prune-canceled = Belayed. Nothin' was scuttled.
 prune-question = Scuttle forever?
 prune-pruned = Scuttled { $id }
 prune-failed = Couldn't scuttle { $id }: { $error }
-# Always more than one in English, which wineo has always said as "entries".
-prune-need-attention = { $count } trash entries still be needin' a look; run `wineo validate --fix`
+prune-need-attention =
+    { $count ->
+        [one] { $count } trash entry still be needin' a look; run `wineo validate --fix`
+       *[other] { $count } trash entries still be needin' a look; run `wineo validate --fix`
+    }
 
 ## An environment replaced while it was being saved.
 

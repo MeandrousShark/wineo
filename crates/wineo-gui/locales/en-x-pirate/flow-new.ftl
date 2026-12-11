@@ -7,7 +7,7 @@
 ## Page titles.
 
 new-title = New environment
-new-title-windows-installer = New environment - a Windows installer
+new-title-windows-installer = New environment - by way o' a Windows installer
 new-title-windows-existing = New environment - a Windows install already aboard
 new-title-windows-empty = New environment - an empty Windows hold
 new-title-native-existing = New environment - a Native Linux install already aboard
@@ -37,7 +37,7 @@ new-source-empty = Empty, logged in the books
 new-environment = Environment be { $name }
 new-environment-none = Environment: (nothin' yet)
 new-edit = Change it
-new-open-existing = Head to that environment's Settings
+new-open-existing = Head to that environment's Settin's
 new-installer-path = Path to the installer
 new-template = Template
 new-template-none = Nothin'
@@ -71,10 +71,10 @@ new-sets-feature = { $feature }: { $on ->
 new-sets-hooks-before = Hooks run afore
 new-sets-hooks-after = Hooks run after
 new-sets-hooks-both = Hooks run afore an' after
-new-sets-hooks-started = Hooks run once under way
-new-sets-hooks-before-started = Hooks run afore an' once under way
-new-sets-hooks-started-after = Hooks run once under way an' after
-new-sets-hooks-all = Hooks run afore, once under way, an' after
+new-sets-hooks-started = Hooks run once she's afloat
+new-sets-hooks-before-started = Hooks run afore an' once she's afloat
+new-sets-hooks-started-after = Hooks run once she's afloat an' after
+new-sets-hooks-all = Hooks run afore, once she's afloat, an' after
 new-sets-game-id = Game ID be { $value }
 new-sets-store = Store be { $value }
 new-sets-winetricks = Winetricks aboard: { $list }
@@ -84,14 +84,14 @@ new-sets-env = Environment variables set: { $list }
 ## The Summary under Details, and the strip beside Create.
 
 new-summary = Summary
-new-checking = Checkin'...
+new-checking = Havin' a look...
 new-notes = Notes
 new-group-application = Application
 new-group-source = Source
 new-group-runtime = Runtime
 new-field-environment = Environment
 new-field-type = Type
-new-field-starting-point = Startin' point
+new-field-starting-point = Where ye start
 new-field-program = Program
 new-field-runner = Runner
 new-field-runner-missing = { $runner } (not aboard)
@@ -111,7 +111,7 @@ new-choose-executable = Pick an executable or installer
 new-native-installer = A Native environment can't be runnin' a Windows installer
 new-name-no-letters = The name be needin' letters or digits.
 new-name-too-long = That name be too long.
-new-name-taken = There be an environment named { $name } already. Open its Settings from the library.
+new-name-taken = There be an environment named { $name } already. Open its Settin's from the library.
 new-not-exe-or-msi = Pick an .exe or .msi installer
 new-installer-not-found = Couldn't find the installer { $path }
 new-prefix-occupied = { $path } be taken an' ain't a fittin' prefix
@@ -137,7 +137,7 @@ new-canceling = Turnin' back an' waitin' fer the swabbin'...
 new-creating = Buildin' the environment...
 new-finding-release = Lookin' fer a { $provider } release...
 new-downloading-release = Haulin' down { $tag } ({ $verification })
-new-adding-target = Addin' the target...
+new-adding-target = Lashin' on the target...
 new-cleaning-up = Swabbin' up after the installer...
 new-registered = Environment logged in the books
 new-native-registered = Native environment logged in the books
@@ -153,7 +153,7 @@ new-desktop-changes =
        *[other] Made { $count } desktop changes
     }
 new-target-checked = Default target looked over
-new-running-installer = Runnin' the installer...
+new-running-installer = Gettin' the installer goin'...
 
 ## Choosing a target after an installer.
 
@@ -165,7 +165,7 @@ new-in-library = { $title } be in yer library.
 new-not-registered = The buildin' didn't log an environment.
 new-clean-up = Swab up after the installer
 new-launch-on-close = Launch it once this page shuts
-new-back-to-details = Back to the details
+new-back-to-details = Back out to the details
 new-discard-draft = Toss this new environment draft?
 new-cleaned-up = Swabbed up after the installer
 new-cleanup-unresolved = The installer's swabbin' still ain't settled
@@ -174,8 +174,8 @@ new-installer-not-started = The installer couldn't set sail: { $error }
 new-installed = Installed, smooth sailin'
 new-installer-code = The installer hit rough waters (code { $code })
 new-installer-unknown = The installer finished, but who knows how it fared
-new-installer-canceled = Installer called off. Add a target in Settings.
-new-installer-still-running = Programs the installer started may still be runnin': { $error }
+new-installer-canceled = Installer called off. Add a target in Settin's.
+new-installer-still-running = Programs the installer fired up may still be chuggin' along: { $error }
 new-installer-failed = The installer ran aground: { $error }
 new-program-scan-failed = Scannin' fer programs ran aground: { $error }
-new-exe-not-found = Couldn't find the executable. Add a target in Settings.
+new-exe-not-found = Couldn't find the executable. Add a target in Settin's.

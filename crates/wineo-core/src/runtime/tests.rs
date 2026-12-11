@@ -41,6 +41,7 @@ fn run_state(status: RunStatus) -> RunState {
         requested_target: None,
         args: Vec::new(),
         env: BTreeMap::new(),
+        started: None,
     }
 }
 
@@ -506,4 +507,179 @@ fn a_lost_run_is_logged_exactly_once_even_across_a_failed_state_write() {
         log.contains("\"ended_at\":\"2026-09-16T21:03:00Z\""),
         "{log}"
     );
+}
+
+/// A Steam run lost with a live started hook, both standing in as `sleep`.
+fn lost_steam_run_with_hook(
+    runtime: &Runtime,
+    hook: &crate::test_script::KillOnDrop,
+    boot_id: Option<String>,
+) -> RunState {
+    let mut run = run_state(RunStatus::Running);
+    run.launcher = Some(Launcher::Steam);
+    run.group = None;
+    run.boot_id = boot_id;
+    let identity = crate::process::Identity {
+        group: hook.id(),
+        boot_id: run.boot_id.clone().unwrap_or_default(),
+        leader_start: process::start_time(hook.id()).unwrap(),
+    };
+    assert!(run.boot_id.is_none() || run.record_started(&identity));
+    if run.boot_id.is_none() {
+        run.started = Some(HookRecord {
+            group: identity.group,
+            leader_start: identity.leader_start,
+        });
+    }
+    runtime.write_state(&run).unwrap();
+    run
+}
+
+fn sleeping_group() -> crate::test_script::KillOnDrop {
+    crate::test_script::KillOnDrop::group(
+        std::process::Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn a_lost_runs_verified_hook_is_killed_and_its_record_cleared() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let mut hook = sleeping_group();
+    lost_steam_run_with_hook(&runtime, &hook, process::boot_id());
+    let lost = runtime
+        .clean_up_lost(Duration::from_secs(1), &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(lost.hook, HookCleanup::Killed);
+    assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
+    assert!(!hook.wait().unwrap().success());
+    let state = runtime.read_state().unwrap().unwrap();
+    assert_eq!(state.status, RunStatus::Stopped);
+    assert_eq!(state.started, None);
+}
+
+#[test]
+fn a_hook_recorded_before_a_reboot_reads_as_gone() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let mut hook = sleeping_group();
+    lost_steam_run_with_hook(&runtime, &hook, Some("an-earlier-boot".to_owned()));
+    let lost = runtime
+        .clean_up_lost(Duration::from_secs(1), &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(lost.hook, HookCleanup::Gone);
+    assert_eq!(lost.hook.warning(), None);
+    assert!(
+        hook.try_wait().unwrap().is_none(),
+        "a stranger was signaled"
+    );
+    assert_eq!(runtime.read_state().unwrap().unwrap().started, None);
+}
+
+#[test]
+fn a_hook_without_a_boot_id_is_left_alone_with_a_warning_naming_it() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let mut hook = sleeping_group();
+    lost_steam_run_with_hook(&runtime, &hook, None);
+    let lost = runtime
+        .clean_up_lost(Duration::from_secs(1), &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(lost.hook, HookCleanup::Unverified { group: hook.id() });
+    let warning = lost.hook.warning().unwrap();
+    assert!(
+        warning.contains(&format!("process group {}", hook.id())),
+        "{warning}"
+    );
+    assert!(hook.try_wait().unwrap().is_none());
+    // Not unresolved: the run is released all the same.
+    assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
+    assert_eq!(runtime.read_state().unwrap().unwrap().started, None);
+    runtime.check_quiet("game").unwrap();
+}
+
+#[test]
+fn a_hook_warning_reaches_the_log_when_the_cleanup_fails() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let mut hook = sleeping_group();
+    lost_steam_run_with_hook(&runtime, &hook, None);
+    // The log is already there, so it can still be appended to once the
+    // folder can't be written to, which fails the state write.
+    drop(runtime.rotate_log().unwrap());
+    drop(runtime.try_lock().unwrap());
+    let dir = runtime.dir().to_owned();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let failed = runtime.clean_up_lost(Duration::from_secs(1), &root.path().join("stats.jsonl"));
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(failed.is_err(), "{failed:?}");
+    let log = fs::read_to_string(runtime.log_path()).unwrap();
+    assert!(
+        log.contains(&format!(
+            "wineo: warning: the started hook of the lost run (process group {})",
+            hook.id()
+        )),
+        "{log}"
+    );
+    assert!(hook.try_wait().unwrap().is_none());
+}
+
+#[test]
+fn a_live_runs_hook_is_never_touched_by_cleanup() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let mut hook = sleeping_group();
+    let lock = runtime.try_lock().unwrap().unwrap();
+    lost_steam_run_with_hook(&runtime, &hook, process::boot_id());
+    let lost = runtime
+        .clean_up_lost(Duration::from_secs(1), &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(lost.run, LostRunCleanup::NotLost);
+    assert_eq!(lost.hook, HookCleanup::None);
+    assert!(hook.try_wait().unwrap().is_none());
+    assert!(runtime.read_state().unwrap().unwrap().started.is_some());
+    drop(lock);
+}
+
+#[test]
+fn every_finish_clears_the_hook_record() {
+    let identity = crate::process::Identity {
+        group: 7,
+        boot_id: "boot".to_owned(),
+        leader_start: 9,
+    };
+    let mut run = run_state(RunStatus::Running);
+    assert!(!run.record_started(&identity), "a run with no boot id");
+    run.boot_id = Some("other".to_owned());
+    assert!(!run.record_started(&identity), "another boot's hook");
+    run.boot_id = Some("boot".to_owned());
+    assert!(run.record_started(&identity));
+    assert_eq!(run.started_identity(), Some(identity.clone()));
+    let mut finished = run.clone();
+    finished.finish(RunStatus::Exited);
+    assert_eq!(finished.started, None);
+    let at: Timestamp = "2026-09-16T21:04:00Z".parse().unwrap();
+    run.finish_at(RunStatus::Stopped, at);
+    assert_eq!(run.started, None);
+    assert_eq!(run.ended_at, Some(at));
+}
+
+#[test]
+fn a_hook_record_round_trips_and_is_absent_without_one() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let mut run = run_state(RunStatus::Running);
+    runtime.write_state(&run).unwrap();
+    let text = fs::read_to_string(runtime.state_path()).unwrap();
+    assert!(!text.contains("started]"), "{text}");
+    run.started = Some(HookRecord {
+        group: 12,
+        leader_start: 34,
+    });
+    runtime.write_state(&run).unwrap();
+    assert_eq!(runtime.read_state().unwrap(), Some(run));
 }

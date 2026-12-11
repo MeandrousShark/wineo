@@ -6,7 +6,7 @@
 pages-back = Back out
 pages-cancel = Belay that
 pages-save = Save it
-pages-reload = Reload it
+pages-reload = Fetch it afresh
 pages-revert = Put it back
 pages-reset = Start over
 pages-discard = Toss it
@@ -14,11 +14,11 @@ pages-remove = Cast off
 pages-browse = Rummage...
 pages-log-in = Sign aboard
 pages-log-out = Sign off
-pages-copy-link = Copy the link
+pages-copy-link = Copy the link down
 pages-open-checkup = Open Checkup
-pages-loading = Loadin'...
-pages-saving = Savin'...
-pages-checking = Checkin'...
+pages-loading = Gatherin' it up...
+pages-saving = Lockin' it in...
+pages-checking = Havin' a look...
 
 ## The file chooser's words. $error is what the system's portal said.
 
@@ -30,7 +30,7 @@ pages-picker-unavailable = The file chooser be out o' reach: { $error }. Type a 
 ## The Trash page. $name is an environment's name, $id its trash entry's id, $removed how long ago it was removed, $path a folder, $reason and $why come from wineo's core, in English, and $error says what went wrong.
 
 pages-id-error = { $id }: { $error }
-trash-loading = Loadin' the trash...
+trash-loading = Gatherin' the trash...
 trash-check-again = Have another look
 trash-empty = The trash be empty.
 trash-removed-environments = Removed environments
@@ -43,7 +43,7 @@ trash-restore = Haul back
 trash-delete-forever = Scuttle forever
 trash-delete-entry = Scuttle this entry
 trash-delete = Scuttle
-trash-empty-trash = Empty the trash
+trash-empty-trash = Dump the trash overboard
 trash-recover = Salvage
 trash-interrupted = Interrupted operations
 trash-interrupted-note = These trash jobs be needin' recovery.
@@ -99,9 +99,9 @@ downloads-release = Release
 downloads-load-more = Fetch more
 downloads-install = Bring aboard
 downloads-download = Haul down
-downloads-loading = Loadin' builds...
-downloads-loading-releases = Loadin' releases...
-downloads-warnings = Warnin's
+downloads-loading = Gatherin' builds...
+downloads-loading-releases = Gatherin' releases...
+downloads-warnings = Storm warnin's
 downloads-not-usable = Not fit fer use
 downloads-try-again = Have another go
 downloads-update-title = Freshen the downloads
@@ -112,21 +112,21 @@ downloads-update-ask =
     }
 downloads-older-kept = Older builds be kept.
 downloads-offer-name = { $name } ({ $size })
-downloads-offer-replacing = { $provider }, replacin' { $installed }
+downloads-offer-replacing = { $provider }, takin' the place o' { $installed }
 downloads-delete-title = Scuttle download
 downloads-delete-ask = Scuttle { $name }?
 downloads-frees = This frees up { $size } o' space.
-downloads-measuring = Measurin' size...
+downloads-measuring = Sizin' it up...
 
 ## What the Downloads page reports. Each is one sentence, shown until another replaces it.
 
-downloads-starting = Startin' download...
-downloads-canceling-check = Cancelin' check...
-downloads-canceling-download = Cancelin' download...
+downloads-starting = Kickin' off the haul down...
+downloads-canceling-check = Belayin' the check...
+downloads-canceling-download = Belayin' the haul down...
 downloads-checking = Checkin' fer newer builds
 downloads-check-canceled = Check belayed.
 downloads-canceled = Download belayed.
-downloads-nothing-to-update = Nothin' to update.
+downloads-nothing-to-update = Nothin' needs a refit.
 downloads-up-to-date = Everythin' be up to date.
 downloads-no-releases = No supported stable releases spotted.
 downloads-deleted = Scuttled { $name }. { $size } freed.
@@ -143,9 +143,9 @@ downloads-check-failed = Couldn't get word from { $provider }: { $error }
 downloads-download-failed = Couldn't fetch { $name }: { $error }
 downloads-step-downloaded = Downloaded { $received } o' { $total }
 downloads-step = { $index } o' { $count }: { $line }
-downloads-progress-downloading = Downloadin' { $provider }: { $received } of { $total }
-downloads-progress-verifying = Verifyin' { $provider }
-downloads-progress-extracting = Extractin' { $provider }
+downloads-progress-downloading = Haulin' down { $provider }: { $received } of { $total }
+downloads-progress-verifying = Makin' sure { $provider } be sound
+downloads-progress-extracting = Unpackin' { $provider }
 
 pages-refresh = Refresh it
 
@@ -155,12 +155,12 @@ snapshots-needs-attention = { $name } (needs a look)
 snapshots-environment = Environment
 snapshots-saved = Saved snapshots
 snapshots-none = Nary a snapshot yet.
-snapshots-loading = Loadin' snapshots...
+snapshots-loading = Gatherin' snapshots...
 snapshots-no-environments = Nary a Wine environment in this library.
 snapshots-needs-recovery = An interrupted restore needs salvagin'.
 snapshots-marker-error = Trouble with the restore recovery marker: { $error }
 snapshots-list-failed = Couldn't round up the snapshots: { $error }
-snapshots-roll-back = Roll back the restore
+snapshots-roll-back = Wind back the restore
 snapshots-restore = Haul back
 snapshots-delete = Scuttle
 snapshots-create = Build it
@@ -175,30 +175,30 @@ snapshots-restore-title = Haul back a snapshot
 snapshots-restore-ask = Haul { $name } back from { $label }?
 snapshots-restore-note = The prefix and config will be replaced. External files, art, and playtime stay put.
 snapshots-hide-config = Stow the config changes below
-snapshots-show-config = Show the config changes
+snapshots-show-config = Lay out the config changes
 snapshots-delete-title = Scuttle snapshot
 snapshots-delete-ask = Scuttle snapshot { $label }?
 snapshots-delete-note = It can't be fetched back from Trash.
 snapshots-recover-title = Salvage interrupted restore
-snapshots-recover-ask = Roll back the restore that got cut short?
+snapshots-recover-ask = Wind back the restore that got cut short?
 snapshots-recover-note = This hauls back the old prefix and config.
 
 ## What the Snapshots page reports while it works and when it is done.
 
-snapshots-canceling = Cancelin' snapshot work...
-snapshots-finishing = Finishin' changes...
+snapshots-canceling = Belayin' snapshot work...
+snapshots-finishing = Wrappin' up changes...
 snapshots-waiting = Waitin' fer the prefix, then checkin'...
-snapshots-checking-reviewed = Checkin' reviewed snapshot...
+snapshots-checking-reviewed = Havin' a look at the reviewed snapshot...
 snapshots-deleting = Scuttlin' snapshot...
-snapshots-rolling-back = Rollin' back restore...
+snapshots-rolling-back = Windin' back the restore...
 snapshots-invalid-label = That snapshot label won't do: use letters, numbers, - or _.
 snapshots-created = Took snapshot { $label }.
 snapshots-restored = Hauled back snapshot { $label }. Art and playtime stayed put.
 snapshots-restored-keep-prefix = Restored snapshot { $label }. Art and playtime stayed in place. Cast off the old prefix by hand: { $path }
 snapshots-deleted = Scuttled snapshot { $label }.
-snapshots-recovered = Rolled back the restore that got cut short.
+snapshots-recovered = Wound back the restore that got cut short.
 snapshots-progress-checking =
-    Checkin' { $count ->
+    Havin' a look at { $count ->
         [one] { $count } entry
        *[other] { $count } entries
     }...
@@ -230,58 +230,58 @@ snapshots-report-saved-config = Saved config:
 
 ## The Tools pages (Run program and Winetricks). $name is an environment, $verb a winetricks verb, $code an exit code, $error what went wrong.
 
-tools-run-program = Run a program
+tools-run-program = Run any program ye like
 tools-winetricks = Winetricks
 tools-environment = Environment: { $name }
 tools-program-placeholder = winecfg or /path/to/yer/program.exe
-tools-choose-program = Choose a program
+tools-choose-program = Pick a program
 tools-arguments = Arguments (each chip be one exact argument)
 tools-argv = argv: { $preview }
-tools-add-argument = Add an argument
+tools-add-argument = Add a fresh argument
 tools-declared = Declared verbs
 tools-no-verbs = Nary a verb declared.
 tools-verb-installed = { $verb }: Aboard
-tools-verb-missing = { $verb }: Missin'
+tools-verb-missing = { $verb }: Gone missin'
 tools-install-missing = Bring aboard what's missin'
-tools-edit-settings = Change it in Settings
+tools-edit-settings = Change it in Settin's
 tools-one-off = Single-use verbs
-tools-add-verb = Add a verb
+tools-add-verb = Add a fresh verb
 tools-additional = Extra arguments
-tools-add-exact = Add an exact argument
+tools-add-exact = Add an argument word fer word
 tools-installer-note = An installer window may pop open.
 tools-variables = Temporary environment variables
 tools-key = KEY
 tools-value = VALUE
-tools-add-variable = Add a variable
+tools-add-variable = Add a fresh variable
 tools-force-stop = Cut the line
 tools-run = Run it
-tools-run-verbs = Run the verbs
-tools-open-winetricks = Open up winetricks
+tools-run-verbs = Run them verbs
+tools-open-winetricks = Crack open winetricks
 tools-output = Output
 tools-hint = Press Enter to run it, Esc to turn back.
 
 ## What the Tools pages report while a run goes and when it ends.
 
-tools-stopping = Stoppin'...
-tools-stopping-now = Stoppin' now...
-tools-preparing = Preparin'...
-tools-running = Runnin'...
-tools-starting = Startin'...
-tools-building-prefix = Buildin' prefix...
-tools-preparing-components = Preparin' components...
-tools-updating-desktop = Updatin' desktop entries...
-tools-preparing-winetricks = Preparin' winetricks...
-tools-asking-epic = Askin' Epic...
-tools-installing = Installin' { $verbs }...
-tools-installing-step = Installin' { $verb } ({ $position } of { $total })...
-tools-warning = Warnin': { $note }
+tools-stopping = Droppin' anchor...
+tools-stopping-now = Cuttin' the line...
+tools-preparing = Gettin' ready...
+tools-running = Up an' runnin'...
+tools-starting = Kickin' things off...
+tools-building-prefix = Layin' down the prefix...
+tools-preparing-components = Gettin' the components ready...
+tools-updating-desktop = Refittin' the desktop entries...
+tools-preparing-winetricks = Gettin' winetricks ready...
+tools-asking-epic = Hailin' Epic...
+tools-installing = Bringin' aboard { $verbs }...
+tools-installing-step = Bringin' aboard { $verb } ({ $position } of { $total })...
+tools-warning = Storm warnin': { $note }
 tools-choose-program-error = Pick a program first.
 tools-add-verb-error = Put in a verb or argument.
-tools-exec-exited-zero = Program exited with code 0. Other programs may still be runnin' in the prefix.
-tools-exec-exited = Program exited with code { $code }. Other programs may still be runnin' in the prefix.
+tools-exec-exited-zero = Program exited with code 0. Other programs may still be chuggin' along in the prefix.
+tools-exec-exited = Program exited with code { $code }. Other programs may still be chuggin' along in the prefix.
 tools-winetricks-finished = Winetricks be finished.
 tools-winetricks-exited = Winetricks sailed off with code { $code }.
-tools-installed-missing = Missin' declared verbs installed.
+tools-installed-missing = Missin' declared verbs brought aboard.
 tools-canceled = Belayed.
 tools-failed = Went awry: { $error }
 
@@ -289,9 +289,9 @@ pages-none = Nothin'
 
 ## The Portable page. $name is an environment, $folder and $path are folders, $list is a list of names, $count a number of files.
 
-portable-title = Copy to a portable folder
+portable-title = Copy it over to a portable folder
 portable-choose-folder = Pick a portable folder
-portable-finishing = Finishin' changes...
+portable-finishing = Wrappin' up changes...
 portable-canceling = Belayin'...
 portable-source = Source: { $name }
 portable-folder = Portable folder
@@ -301,11 +301,11 @@ portable-review = Look it over
 portable-review-again = Look again
 portable-copy = Copy it
 portable-copy-name = Copy { $name } over
-portable-preparing = Preparin' the review...
+portable-preparing = Gettin' the review ready...
 portable-copied = Copied { $name } over to the portable folder.
 portable-copied-to = Copied { $name } over to { $folder }.
 portable-unchanged = The source environment be unchanged.
-portable-warning = Warnin': { $warning }
+portable-warning = Storm warnin': { $warning }
 portable-another = Copy to yet another folder...
 portable-source-failed = The source environment couldn't be loaded aboard.
 portable-choose-error = Pick a portable folder first.
@@ -314,7 +314,7 @@ portable-rechecking = Checkin' that the review be still current...
 
 ## Progress while a portable copy is reviewed and made.
 
-portable-progress-checking = Checkin' source files... { $count } checked
+portable-progress-checking = Havin' a look at source files... { $count } checked
 portable-progress-copying =
     { $count ->
         [one] Copyin' { $count } file...
@@ -350,7 +350,7 @@ portable-program-files = Program files stay where they be.
 portable-full-space = This copy be takin' full space.
 portable-reflink-unknown = Reflink support be unknown.
 portable-snapshots-reflinks = Copied snapshots need reflinks fer future create or restore.
-portable-changed-settings = Settings that changed:
+portable-changed-settings = These settings be changed:
 portable-external-paths = These paths be external:
 portable-literal-paths = These source paths be literal:
 portable-external-files = External files and links (they stay put at the source):
@@ -366,7 +366,7 @@ portable-still-snapshot-links = Some copied snapshot links still be pointin' out
 portable-still-outside = Some target or ROM paths still be pointin' outside the portable folder.
 portable-discard-title = Toss the portable copy details?
 portable-discard-note = The folder path will be wiped clean.
-portable-keep-editing = Keep editin'
+portable-keep-editing = Keep tinkerin'
 
 
 ## The Art page and its picker. $name is an environment, $kind a kind of art (icon, grid, hero, or logo) that each message words in its own select, $id a SteamGridDB number.
@@ -378,9 +378,9 @@ art-where-logo = Over the hero, up in the panel corner
 art-showing-target = Target: { $name }
 art-showing-environment = Environment
 art-not-picked = Not picked yet
-art-downloading-of = Downloadin' { $received } of { $total }
-art-downloading = Downloadin' { $received }
-art-downloading-start = Downloadin'...
+art-downloading-of = Haulin' down { $received } of { $total }
+art-downloading = Haulin' down { $received }
+art-downloading-start = Haulin' down...
 art-select-artwork = Choose { $kind ->
         [icon] icon
         [grid] grid
@@ -397,10 +397,10 @@ art-picker-title = { $kind ->
 art-title = { $name }'s art
 art-game = SteamGridDB game
 art-change = Swap
-art-needs-key = Add a SteamGridDB key in Settings to hunt down artwork or swap the game.
-art-settings = Settings
-art-loading = Loadin' art...
-art-showing = Showin'
+art-needs-key = Add a SteamGridDB key in Settin's to hunt down artwork or swap the game.
+art-settings = Settin's
+art-loading = Gatherin' art...
+art-showing = Lookin' at
 art-from-environment = Inherited from the environment
 art-find = Hunt...
 art-use-environment = Use the environment's art
@@ -411,11 +411,11 @@ art-enter-path = Enter a path fer { $kind ->
        *[logo] logo
     } artwork
 art-file-path = Path to the file
-art-use-file = Use the file
+art-use-file = Take that file
 art-choose-game = Choose yer SteamGridDB game
 art-search-games = Search fer games
 art-search = Search it
-art-searching = Searchin'...
+art-searching = Huntin'...
 art-game-matches = Games that match
 art-use-game = Use this game
 art-source-steamgriddb = SteamGridDB { $id }
@@ -435,16 +435,16 @@ art-unknown-score = Score unknown
 art-details = SteamGridDB #{ $id }, drawn by { $author } - { $dimensions } - { $style } - scored { $score }
 art-filters-open = Filters ^
 art-filters-closed = Filters v
-art-loading-images = Loadin' SteamGridDB images...
+art-loading-images = Gatherin' SteamGridDB images...
 art-no-images = No images spotted.
 art-select-image = Pick an image to see its details.
-art-use = Use it
+art-use = Take it
 art-animated = Movin' picture
 art-nsfw = NSFW
 art-humor = Humor
 art-other-sizes = Odd sizes
 art-preview-unavailable = No preview to be had
-art-loading-preview = Loadin' preview...
+art-loading-preview = Gatherin' the preview...
 art-no-preview = No preview aboard
 art-best-match = Best catch
 art-other-size = Odd size
@@ -467,49 +467,49 @@ checkup-errors =
     }
 checkup-warnings =
     { $count ->
-        [one] { $count } warnin'
-       *[other] { $count } warnin's
+        [one] { $count } storm warnin'
+       *[other] { $count } storm warnin's
     }
 checkup-fix =
     { $count ->
         [one] Mend { $count } problem
        *[other] Mend { $count } problems
     }
-checkup-roll-back = Roll back the restore
+checkup-roll-back = Wind back the restore
 checkup-install-log = Install logbook
 checkup-recover-title = Salvage interrupted restore
-checkup-recover-ask = Roll back the interrupted restore fer { $environment }?
-checkup-recover-note = This restores the old prefix and config. The rollback must finish before closin'.
+checkup-recover-ask = Wind back the interrupted restore fer { $environment }?
+checkup-recover-note = This restores the old prefix and config. The rollback must finish before ye close up.
 checkup-delete-title = Scuttle unreadable trash entry
 checkup-delete-ask = Permanently scuttle trash entry { $id }?
 checkup-delete-note = This scuttles everythin' it kept and can't be undone.
 
 ## What the Checkup page reports while it fixes and when it is done.
 
-checkup-fixing = Fixin'...
+checkup-fixing = Mendin'...
 checkup-deleting-entry = Scuttlin' trash entry...
-checkup-rolling-back = Rollin' back restore...
+checkup-rolling-back = Windin' back the restore...
 checkup-canceling = Belayin'...
 checkup-force-stopping = Cuttin' the line...
-checkup-nothing-fixed = Nothin' was fixed.
+checkup-nothing-fixed = Nothin' got mended.
 checkup-fixed =
     { $count ->
         [one] Mended { $count } problem.
        *[other] Mended { $count } problems.
     }
 checkup-fix-failed = error: { $fix } went awry: { $error }
-checkup-warning = warnin': { $warning }
+checkup-warning = storm warnin': { $warning }
 checkup-canceled = Belayed.
 checkup-canceled-skipped =
     { $count ->
         [one] Belayed. { $count } fix skipped.
        *[other] Belayed. { $count } fixes skipped.
     }
-checkup-downloading = Downloadin' { $tag } ({ $verification })
+checkup-downloading = Haulin' down { $tag } ({ $verification })
 
 ## What each fix does, in a few words. These match core's own labels; $kind is icon, grid, hero, or logo; $component, $target, and $folder name what they act on.
 
-checkup-fix-install-winetricks = Install { $environment }'s missin' winetricks verbs
+checkup-fix-install-winetricks = Bring aboard { $environment }'s missin' winetricks verbs
 checkup-fix-download = Haul down { $component } { $version }
 checkup-fix-download-latest = Haul down the newest { $component }
 checkup-fix-lost-run = Tidy up { $environment }'s lost run
@@ -524,7 +524,7 @@ checkup-fix-art-record-target = Drop { $environment }'s missin' { $kind ->
         [hero] hero
        *[logo] logo
     } record fer { $target }
-checkup-fix-art-record = Drop { $environment }'s missin' { $kind ->
+checkup-fix-art-record = Drop { $environment }'s lost { $kind ->
         [icon] icon
         [grid] grid
         [hero] hero
@@ -534,7 +534,7 @@ checkup-fix-art-target = Drop { $environment }'s art records fer { $target }
 checkup-fix-stats = Cast off { $environment }'s leftover play stats
 checkup-fix-recover-trash = Salvage interrupted trash entry { $id }
 checkup-fix-delete-trash = Scuttle unreadable trash entry { $id }
-checkup-fix-snapshot = Roll back { $environment }'s snapshot restore that got cut short
+checkup-fix-snapshot = Wind back { $environment }'s snapshot restore that got cut short
 checkup-fix-forget-gog = Forget the scuttled GOG folder { $folder }
 checkup-fix-release-gog = Clear { $owner } as the owner o' { $folder }
 checkup-fix-rename-global = Give the global config's deprecated keys their new names

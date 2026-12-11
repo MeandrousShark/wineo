@@ -11,7 +11,7 @@ use iced::{
 };
 use wineo_core::library::ListColumn;
 
-use crate::list_view::{Column, HEADER_INSET, bounded, header_style, widest};
+use crate::list_view::{Column, HEADER_INSET, Widths, bounded, header_style, widest};
 use crate::sort_control::Field;
 use crate::theme::Palette;
 use crate::{App, Message};
@@ -58,7 +58,8 @@ pub(crate) struct Drag {
     /// The width the drag starts from, as drawn.
     from: f32,
     /// The saved width, which differs from `from` for a State squeezed to
-    /// fit, so a drag that never moves saves nothing.
+    /// fit, so a drag that never moves saves nothing. As stored, so a State
+    /// that was never resized stays so.
     saved: f32,
     /// State as drawn when it started, which a drag of another column holds.
     pub(crate) state: f32,
@@ -110,7 +111,7 @@ impl App {
         self.column_drag = Some(Drag {
             column,
             from: drawn.get(column),
-            saved: self.list_widths.get(column),
+            saved: self.list_widths.stored(column),
             state: drawn.get(ListColumn::State),
             start_x: x,
             held: self.list_columns(),
@@ -141,7 +142,7 @@ impl App {
         let Some(drag) = self.column_drag.take() else {
             return Task::none();
         };
-        if self.list_widths.get(drag.column) == drag.saved && !drag.owed {
+        if self.list_widths.stored(drag.column) == drag.saved && !drag.owed {
             return Task::none();
         }
         self.save_field(Field::Column(
@@ -155,12 +156,19 @@ impl App {
     fn reset_column(&mut self, column: ListColumn) -> Task<Message> {
         let ended = self.end_column_drag();
         let now = self.list_widths.get(column);
-        let default = f32::from(column.default_width());
+        let default = Widths::default_of(column);
         let width = bounded(default, self.column_widest(column, now));
         if width == now {
             return ended;
         }
-        self.list_widths.set(column, width);
+        // Back at its default State is stored as never resized, which a
+        // language with a wider default keeps from being saved as a width.
+        let stored = if width == default {
+            f32::from(column.default_width())
+        } else {
+            width
+        };
+        self.list_widths.set(column, stored);
         let save = self.save_field(Field::Column(column, self.list_widths.saved_width(column)));
         Task::batch([ended, save])
     }

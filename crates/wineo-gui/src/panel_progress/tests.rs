@@ -144,6 +144,24 @@ fn the_labels_and_their_order() {
 }
 
 #[test]
+fn pirate_english_names_every_value_in_its_own_words() {
+    let labels: Vec<_> =
+        wineo_l10n::with_language("en-x-pirate", || choices().map(label).collect());
+    assert_eq!(
+        labels,
+        [
+            "Uncharted",
+            "Underway",
+            "Becalmed",
+            "On the horizon",
+            "Vanquished",
+            "Plundered dry",
+            "Marooned"
+        ]
+    );
+}
+
+#[test]
 fn the_row_shows_for_a_game_or_a_value() {
     let mut card = card("app", State::Inactive, 0);
     assert!(!progress_row_shown(&card));
