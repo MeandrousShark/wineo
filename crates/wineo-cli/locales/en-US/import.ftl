@@ -40,6 +40,7 @@ import-steam-art-failed = SteamGridDB art couldn't be fetched: { $error }.
 import-steam-kind-art-failed = { $kind } art couldn't be fetched: { $error }.
 import-steam-bulk-needs-terminal = bulk Steam import needs a terminal; pass --yes to skip the confirmation
 import-steam-needs-key = Add a Steam Web API key to import uninstalled games.
+import-steam-no-key = Add a Steam Web API key to see uninstalled games.
 import-steam-none = Steam has no games to import.
 
 ## Heroic. $path is a folder, $runner a runner's name, and $title a game's.

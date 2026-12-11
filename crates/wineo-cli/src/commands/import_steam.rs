@@ -12,8 +12,8 @@ use wineo_core::steam::api::SteamApi;
 use wineo_core::steam::owned;
 use wineo_core::steam::{self, InstallState};
 use wineo_core::steam_import::{
-    self, Applied, ApplyOutcome, Applying, BatchReport, EntryState, NO_KEY_HINT, OwnedData as Data,
-    OwnedGames, Plan, PlanOutcome, Planned, Wanted,
+    self, Applied, ApplyOutcome, Applying, BatchReport, EntryState, OwnedData as Data, OwnedGames,
+    Plan, PlanOutcome, Planned, Wanted,
 };
 use wineo_core::steamgriddb::Key;
 
@@ -171,7 +171,7 @@ impl Notes for Data {
     /// or with an old one. With `hint`, a missing key is said too.
     fn notes(&self, hint: bool) {
         if hint && matches!(self, Data::NoKey) {
-            eprintln!("{NO_KEY_HINT}");
+            eprintln!("{}", tr!("import-steam-no-key"));
         } else if let Some(problem) = self.problem() {
             eprintln!("{}", style::warning_stderr(problem));
         }

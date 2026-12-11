@@ -40,6 +40,7 @@ import-steam-art-failed = SteamGridDB art couldn't be fished up: { $error }.
 import-steam-kind-art-failed = { $kind } art couldn't be fished up: { $error }.
 import-steam-bulk-needs-terminal = a bulk Steam haul-in needs a terminal at the helm; pass --yes to skip the askin'
 import-steam-needs-key = Add a Steam Web API key to haul in games not yet installed.
+import-steam-no-key = Add a Steam Web API key to spy games not yet aboard.
 import-steam-none = Steam has no games to haul in.
 
 ## Heroic. $path is a folder, $runner a runner's name, and $title a game's.
