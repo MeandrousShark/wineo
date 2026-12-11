@@ -331,3 +331,81 @@ import-prefix-copy-note = The source prefix stays in place. `rm --include-prefix
 import-continue-later = Imported { $name }. Continue later with `wineo setup { $name }`
 import-set-up-now = Set up launch targets now?
 import-kept = Kept { $name } and its prefix. Continue with `wineo setup { $name }`
+import-kept-native = Kept { $name }. Continue with `wineo setup { $name }`
+
+## The guided Heroic import's questions, and its review's rows.
+
+heroic-which-config = Which Heroic configuration should be imported?
+heroic-which-game = Which Heroic game?
+heroic-game-label = Game
+heroic-mode-question = How should the prefix be imported?
+heroic-mode-copy = Copy it into wineo
+heroic-mode-adopt = Adopt the original files in place
+heroic-edit-mode = Prefix import mode
+heroic-label-name = name
+heroic-label-copy-to = copy to
+heroic-label-desktop = desktop
+heroic-label-art = art
+heroic-yes = yes
+heroic-no = no
+heroic-review-cwd-default = default
+heroic-review-adopt = adopt in place
+heroic-review-close-first = Close Heroic and the game first.
+# What Enter does, after "Press Enter to".
+heroic-review-enter = import
+heroic-edit-exe = Executable path
+heroic-edit-exe-empty = Executable path cannot be empty
+heroic-edit-cwd = Working directory (empty for default)
+heroic-edit-args = Launch arguments
+heroic-edit-env-how = Enter environment values as KEY=VALUE, one per line. An empty line keeps the current values.
+# Numbered after it, like "environment 1".
+heroic-edit-env-item = environment
+heroic-edit-gamemode = Enable GameMode?
+heroic-edit-name = Environment name
+# $reason is core's English for why there are no desktop entries here.
+heroic-no-desktop = { $reason }.
+heroic-edit-desktop = Create a desktop entry?
+heroic-correct-args = Correct launcher arguments
+
+## Heroic's runner. $runner is a runner's name and $path a folder.
+
+heroic-runner-missing = Heroic runner is not installed
+heroic-runner-copy-named = Copy Heroic runner { $runner } from { $path }
+heroic-runner-other = Choose another installed or downloaded runner
+heroic-runner-selected-missing = Selected runner is not installed
+heroic-runner-copy-from = Copy Heroic runner from { $path }
+heroic-runner-another = Choose another runner
+# $reason is core's English.
+heroic-runner-not-copyable = Heroic runner cannot be copied: { $reason }. Choose a compatible host runner.
+heroic-runner-name = Wineo runner name
+heroic-runner-name-invalid = runner names may use letters, digits, dots, dashes, and underscores
+heroic-runner-name-alias = latest aliases are managed by wineo; choose a concrete runner name
+heroic-runner-name-taken = runner `{ $runner }` is already installed
+
+## Heroic's --all. $count is how many games, and $component DXVK or
+## vkd3d-proton.
+
+heroic-bulk-desktop = Create desktop entries for these games?
+heroic-bulk-import = Import { $count } games?
+heroic-bulk-art = Fetch art for these games?
+heroic-bulk-ge-proton = No Proton runner is installed. Download the latest GE-Proton?
+heroic-bulk-build-latest =
+    { $count ->
+        [one] No matching { $component } build is installed for { $count } game. Download the latest release?
+       *[other] No matching { $component } build is installed for { $count } games. Download the latest release?
+    }
+# $versions are the builds asked for, joined with commas, and $pinned how
+# many there are.
+heroic-bulk-build-exact =
+    { $count ->
+        [one]
+            { $pinned ->
+                [one] { $component } is missing for { $count } game ({ $versions }). Download the exact requested version?
+               *[other] { $component } is missing for { $count } game ({ $versions }). Download the exact requested versions?
+            }
+       *[other]
+            { $pinned ->
+                [one] { $component } is missing for { $count } games ({ $versions }). Download the exact requested version?
+               *[other] { $component } is missing for { $count } games ({ $versions }). Download the exact requested versions?
+            }
+    }

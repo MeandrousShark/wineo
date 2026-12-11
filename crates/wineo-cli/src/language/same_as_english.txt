@@ -158,6 +158,10 @@ heroic-label-warning
 heroic-label-wayland
 heroic-label-working-dir
 heroic-esync-fsync
+heroic-label-name
+heroic-label-copy-to
+heroic-label-desktop
+heroic-label-art
 
 # gog.ftl: labels, columns, and names.
 gog-game

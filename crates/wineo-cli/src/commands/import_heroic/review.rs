@@ -14,6 +14,7 @@ use crate::language::tr;
 use crate::picker;
 use crate::prompt::{Canceled, Input, Prompt, Reply, numbered};
 use crate::style;
+use crate::text;
 
 #[derive(Clone, Copy)]
 enum EditField {
@@ -53,56 +54,72 @@ pub(super) fn final_review<I: Input, W: Write>(
         let imported = plan.resolved();
         let cwd_display = match &imported.cwd {
             Some(cwd) => style::path(paths, cwd),
-            None => "default".to_owned(),
+            None => tr!("heroic-review-cwd-default"),
         };
         let copy_to_display = if plan.is_adopt() {
-            "adopt in place".to_owned()
+            tr!("heroic-review-adopt")
         } else {
             style::path(paths, plan.destination())
         };
-        let desktop_display = if plan.desktop().enabled { "yes" } else { "no" }.to_owned();
-        let mut items: Vec<(&str, String, EditField)> = vec![
+        let mut items: Vec<(String, String, EditField)> = vec![
             (
-                "exe",
+                tr!("heroic-label-exe"),
                 style::path(paths, &imported.exe),
                 EditField::Executable,
             ),
-            ("working dir", cwd_display, EditField::WorkingDirectory),
             (
-                "arguments",
+                tr!("heroic-label-working-dir"),
+                cwd_display,
+                EditField::WorkingDirectory,
+            ),
+            (
+                tr!("heroic-label-arguments"),
                 display_args(&imported.args),
                 EditField::Arguments,
             ),
             (
-                "env",
+                tr!("heroic-label-env"),
                 env_count_label(&imported.env),
                 EditField::Environment,
             ),
             (
-                "gamemode",
-                on_off(imported.gamemode.unwrap_or(false)).to_owned(),
+                tr!("heroic-label-gamemode"),
+                on_off(imported.gamemode.unwrap_or(false)),
                 EditField::GameMode,
             ),
-            ("name", plan.name().to_owned(), EditField::Name),
-            ("copy to", copy_to_display, EditField::Destination),
-            ("desktop", desktop_display, EditField::Desktop),
+            (
+                tr!("heroic-label-name"),
+                plan.name().to_owned(),
+                EditField::Name,
+            ),
+            (
+                tr!("heroic-label-copy-to"),
+                copy_to_display,
+                EditField::Destination,
+            ),
+            (
+                tr!("heroic-label-desktop"),
+                yes_no(plan.desktop().enabled),
+                EditField::Desktop,
+            ),
         ];
-        let mut note = "Close Heroic and the game first.".to_owned();
+        let mut note = tr!("heroic-review-close-first");
         if art.key.is_some() {
-            items.push(("art", art.display(), EditField::Art));
+            items.push((tr!("heroic-label-art"), art.display(), EditField::Art));
         }
-        let width = table::label_column(items.iter().map(|(label, _, _)| *label));
+        let width = table::label_column(items.iter().map(|(label, _, _)| label.as_str()));
         if art.key.is_none() {
             // Unnumbered without a key, lined up with the numbered rows.
             let indent = " ".repeat(items.len().to_string().len() + 4);
-            note = format!("{indent}{:width$}{}\n{note}", "art", art.display());
+            let label = text::pad(&tr!("heroic-label-art"), width);
+            note = format!("{indent}{label}{}\n{note}", art.display());
         }
-        let choices = numbered(
-            items
-                .into_iter()
-                .map(|(label, value, field)| (format!("{label:width$}{value}"), field)),
-        );
-        let choice = prompt.review(&heading, Some(&note), "import", &choices, true)?;
+        let choices =
+            numbered(items.into_iter().map(|(label, value, field)| {
+                (format!("{}{value}", text::pad(&label, width)), field)
+            }));
+        let enter = tr!("heroic-review-enter");
+        let choice = prompt.review(&heading, Some(&note), &enter, &choices, true)?;
         match choice {
             Reply::Value(None) => return Ok(()),
             Reply::Value(Some(field)) => match field {
@@ -128,15 +145,24 @@ pub(super) fn final_review<I: Input, W: Write>(
     }
 }
 
+/// A review row's yes or no.
+pub(super) fn yes_no(value: bool) -> String {
+    if value {
+        tr!("heroic-yes")
+    } else {
+        tr!("heroic-no")
+    }
+}
+
 pub(super) fn edit_executable<I: Input, W: Write>(
     paths: &Paths,
     plan: &mut GamePlan,
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<()> {
     let current = plan.resolved().exe.display().to_string();
-    match prompt.text("Executable path", Some(&current), |value| {
+    match prompt.text(&tr!("heroic-edit-exe"), Some(&current), |value| {
         if value.trim().is_empty() {
-            Err("Executable path cannot be empty".to_owned())
+            Err(tr!("heroic-edit-exe-empty"))
         } else {
             Ok(value.to_owned())
         }
@@ -161,11 +187,9 @@ pub(super) fn edit_working_directory<I: Input, W: Write>(
         .as_deref()
         .map(|path| path.display().to_string())
         .unwrap_or_default();
-    match prompt.text(
-        "Working directory (empty for default)",
-        Some(&current),
-        |value| Ok(value.to_owned()),
-    )? {
+    match prompt.text(&tr!("heroic-edit-cwd"), Some(&current), |value| {
+        Ok(value.to_owned())
+    })? {
         Reply::Value(value) if value.is_empty() => plan.set_working_directory(None),
         Reply::Value(value) => {
             let cwd = plan.resolve_path(paths, &picker::clean_path(&value))?;
@@ -181,7 +205,7 @@ fn edit_arguments<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<()> {
     let current = plan.resolved().launcher_args.clone();
-    match prompt.text("Launch arguments", Some(&current), |value| {
+    match prompt.text(&tr!("heroic-edit-args"), Some(&current), |value| {
         wineo_core::heroic::parse_launcher_args(value).map(|_| value.to_owned())
     })? {
         Reply::Value(value) => plan.set_launcher_args(&value)?,
@@ -194,8 +218,8 @@ fn edit_environment<I: Input, W: Write>(
     plan: &mut GamePlan,
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<()> {
-    prompt.say("Enter environment values as KEY=VALUE, one per line. An empty line keeps the current values.")?;
-    let Reply::Value(values) = prompt.list("environment")? else {
+    prompt.say(tr!("heroic-edit-env-how"))?;
+    let Reply::Value(values) = prompt.list(&tr!("heroic-edit-env-item"))? else {
         return Ok(());
     };
     if values.is_empty() {
@@ -210,7 +234,7 @@ fn edit_gamemode<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<()> {
     let current = plan.resolved().gamemode.unwrap_or(false);
-    match prompt.confirm("Enable GameMode?", current)? {
+    match prompt.confirm(&tr!("heroic-edit-gamemode"), current)? {
         Reply::Value(value) => plan.set_gamemode(value),
         Reply::Back => {}
     }
@@ -224,7 +248,7 @@ fn edit_name<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<()> {
     let current = plan.name().to_owned();
-    match prompt.text("Environment name", Some(&current), |value| {
+    match prompt.text(&tr!("heroic-edit-name"), Some(&current), |value| {
         picker::name_problem(value).map_or_else(|| Ok(value.to_owned()), Err)
     })? {
         Reply::Value(value) => plan.set_name(paths, global, &value)?,
@@ -240,11 +264,11 @@ fn edit_destination<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<()> {
     let adopt = match prompt.choose(
-        "Prefix import mode",
-        "Mode",
+        &tr!("heroic-edit-mode"),
+        &tr!("import-mode-label"),
         &numbered([
-            ("Copy into wineo".to_owned(), false),
-            ("Adopt the original files in place".to_owned(), true),
+            (tr!("import-mode-copy"), false),
+            (tr!("heroic-mode-adopt"), true),
         ]),
         Some(if plan.is_adopt() { "2" } else { "1" }),
         true,
@@ -258,7 +282,7 @@ fn edit_destination<I: Input, W: Write>(
     }
     plan.set_copy(paths, global, None)?;
     let default = plan.destination().display().to_string();
-    match prompt.text("Copy destination", Some(&default), |value| {
+    match prompt.text(&tr!("import-destination-label"), Some(&default), |value| {
         paths
             .absolute(&picker::clean_path(value))
             .map_err(|error| error.to_string())
@@ -277,19 +301,19 @@ pub(super) fn edit_desktop<I: Input, W: Write>(
 ) -> anyhow::Result<DesktopEntry> {
     if let Err(err) = wineo_core::desktop::supported(paths) {
         desktop.enabled = false;
-        prompt.say(format!("{err}."))?;
+        prompt.say(tr!("heroic-no-desktop", reason = err.to_string()))?;
         return Ok(desktop);
     }
-    match prompt.confirm("Create a desktop entry?", desktop.enabled)? {
+    match prompt.confirm(&tr!("heroic-edit-desktop"), desktop.enabled)? {
         Reply::Value(true) => {
             let current = if desktop.name.is_empty() {
                 title.to_owned()
             } else {
                 desktop.name.clone()
             };
-            match prompt.text("Desktop entry name", Some(&current), |value| {
+            match prompt.text(&tr!("picker-desktop-name"), Some(&current), |value| {
                 if value.is_empty() {
-                    Err("Enter a name".to_owned())
+                    Err(tr!("picker-enter-desktop-name"))
                 } else {
                     Ok(value.to_owned())
                 }
@@ -311,11 +335,11 @@ pub(super) fn edit_art<I: Input, W: Write>(
     art: &mut ArtChoice,
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<()> {
-    match prompt.confirm("Fetch art from SteamGridDB?", art.enabled)? {
+    match prompt.confirm(&tr!("wizard-art-question"), art.enabled)? {
         Reply::Value(true) => {
-            match prompt.text("Search for", Some(&art.term), |value| {
+            match prompt.text(&tr!("wizard-art-search"), Some(&art.term), |value| {
                 if value.is_empty() {
-                    Err("Enter a search term.".to_owned())
+                    Err(tr!("wizard-art-enter-term"))
                 } else {
                     Ok(value.to_owned())
                 }
@@ -361,7 +385,7 @@ pub(super) fn review_settings<I: Input, W: Write>(
     }
     if plan.needs_input() == Some(InputKind::LauncherArgs) {
         let current = plan.resolved().launcher_args.clone();
-        let args = match prompt.text("Correct launcher arguments", Some(&current), |value| {
+        let args = match prompt.text(&tr!("heroic-correct-args"), Some(&current), |value| {
             wineo_core::heroic::parse_launcher_args(value).map(|_| value.to_owned())
         })? {
             Reply::Value(value) => value,

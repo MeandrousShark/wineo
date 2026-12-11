@@ -44,24 +44,26 @@ pub(crate) fn pick_runner<I: Input, W: Write>(
     match suggest_runner(paths, global, imported, requested)? {
         RunnerSuggestion::Use(name) => return Ok(ChosenRunner::named(name)),
         RunnerSuggestion::Copy(copy) => {
+            let source = copy.source.display().to_string();
             let (heading, label, other) = match requested {
                 None => (
-                    "Heroic runner is not installed",
-                    format!(
-                        "Copy Heroic runner {} from {}",
-                        copy.name,
-                        copy.source.display()
+                    tr!("heroic-runner-missing"),
+                    tr!(
+                        "heroic-runner-copy-named",
+                        runner = copy.name.as_str(),
+                        path = source
                     ),
-                    "Choose another installed or downloaded runner",
+                    tr!("heroic-runner-other"),
                 ),
                 Some(_) => (
-                    "Selected runner is not installed",
-                    format!("Copy Heroic runner from {}", copy.source.display()),
-                    "Choose another runner",
+                    tr!("heroic-runner-selected-missing"),
+                    tr!("heroic-runner-copy-from", path = source),
+                    tr!("heroic-runner-another"),
                 ),
             };
-            let choices = numbered([(label, true), (other.to_owned(), false)]);
-            match prompt.choose(heading, "Runner", &choices, Some("1"), true)? {
+            let choices = numbered([(label, true), (other, false)]);
+            let runner_label = tr!("wizard-runner-label");
+            match prompt.choose(&heading, &runner_label, &choices, Some("1"), true)? {
                 Reply::Value(true) => {
                     return copy_heroic_runner(paths, global, imported, &copy, prompt);
                 }
@@ -71,8 +73,9 @@ pub(crate) fn pick_runner<I: Input, W: Write>(
         }
         RunnerSuggestion::Choose { copy_blocked, .. } => {
             if let Some(reason) = copy_blocked {
-                prompt.say(format!(
-                    "Heroic runner cannot be copied: {reason}. Choose a compatible host runner."
+                prompt.say(tr!(
+                    "heroic-runner-not-copyable",
+                    reason = reason.to_string()
                 ))?;
             }
         }
@@ -98,23 +101,22 @@ fn copy_heroic_runner<I: Input, W: Write>(
     {
         imported.runner.name.clone()
     } else {
-        match prompt.text("Wineo runner name", Some(&imported.runner.name), |value| {
-            if !wineo_core::name::is_valid_runner(value) {
-                return Err(
-                    "runner names may use letters, digits, dots, dashes, and underscores"
-                        .to_owned(),
-                );
-            }
-            if wineo_core::runner_alias::is_alias(value) {
-                return Err(
-                    "latest aliases are managed by wineo; choose a concrete runner name".to_owned(),
-                );
-            }
-            if root.join(value).exists() {
-                return Err(format!("runner `{value}` is already installed"));
-            }
-            Ok(value.to_owned())
-        })? {
+        match prompt.text(
+            &tr!("heroic-runner-name"),
+            Some(&imported.runner.name),
+            |value| {
+                if !wineo_core::name::is_valid_runner(value) {
+                    return Err(tr!("heroic-runner-name-invalid"));
+                }
+                if wineo_core::runner_alias::is_alias(value) {
+                    return Err(tr!("heroic-runner-name-alias"));
+                }
+                if root.join(value).exists() {
+                    return Err(tr!("heroic-runner-name-taken", runner = value));
+                }
+                Ok(value.to_owned())
+            },
+        )? {
             Reply::Value(value) => value,
             Reply::Back => return Err(Canceled.into()),
         }

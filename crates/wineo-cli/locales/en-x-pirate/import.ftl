@@ -331,3 +331,81 @@ import-prefix-copy-note = The prefix it comes from stays where it be. `rm --incl
 import-continue-later = Hauled in { $name }. Carry on later with `wineo setup { $name }`
 import-set-up-now = Set up the launch targets now, then?
 import-kept = Kept { $name } and its prefix. Carry on with `wineo setup { $name }`
+import-kept-native = Kept { $name }. Carry on with `wineo setup { $name }`
+
+## The guided Heroic import's questions, and its review's rows.
+
+heroic-which-config = Which Heroic configuration should be hauled in?
+heroic-which-game = Which Heroic game, then?
+heroic-game-label = Which game
+heroic-mode-question = How should the prefix come aboard?
+heroic-mode-copy = Copy it aboard wineo
+heroic-mode-adopt = Take the original files where they lie
+heroic-edit-mode = How the prefix comes aboard
+heroic-label-name = name
+heroic-label-copy-to = copy to
+heroic-label-desktop = desktop
+heroic-label-art = art
+heroic-yes = aye
+heroic-no = nay
+heroic-review-cwd-default = standard
+heroic-review-adopt = take it where it lies
+heroic-review-close-first = Close Heroic and the game first, matey, the both of 'em.
+# What Enter does, after "Press Enter to".
+heroic-review-enter = haul it in
+heroic-edit-exe = The executable's path
+heroic-edit-exe-empty = The executable's path can't be empty
+heroic-edit-cwd = Working directory (nothin' for the standard one)
+heroic-edit-args = Arguments to launch with
+heroic-edit-env-how = Give environment values as KEY=VALUE, one to a line. An empty line keeps the ones there now.
+# Numbered after it, like "environment 1".
+heroic-edit-env-item = environment no.
+heroic-edit-gamemode = Turn on GameMode?
+heroic-edit-name = The environment's name
+# $reason is core's English for why there are no desktop entries here.
+heroic-no-desktop = No desktop entries here: { $reason }.
+heroic-edit-desktop = Build a desktop entry?
+heroic-correct-args = Mend the launcher arguments
+
+## Heroic's runner. $runner is a runner's name and $path a folder.
+
+heroic-runner-missing = Heroic's runner ain't aboard
+heroic-runner-copy-named = Copy Heroic's runner { $runner } from { $path }
+heroic-runner-other = Pick another runner, aboard or hauled down
+heroic-runner-selected-missing = The runner ye picked ain't aboard
+heroic-runner-copy-from = Copy Heroic's runner from { $path }
+heroic-runner-another = Pick another runner
+# $reason is core's English.
+heroic-runner-not-copyable = Heroic's runner can't be copied: { $reason }. Pick a host runner that fits.
+heroic-runner-name = The runner's name in wineo
+heroic-runner-name-invalid = runner names may use letters, digits, dots, dashes, an' underscores, nothin' else
+heroic-runner-name-alias = wineo minds the latest aliases itself; pick a runner's own name
+heroic-runner-name-taken = runner `{ $runner }` be aboard already
+
+## Heroic's --all. $count is how many games, and $component DXVK or
+## vkd3d-proton.
+
+heroic-bulk-desktop = Build desktop entries for these games?
+heroic-bulk-import = Haul in { $count } games?
+heroic-bulk-art = Fetch art for these games, then?
+heroic-bulk-ge-proton = No Proton runner be aboard. Haul down the latest GE-Proton?
+heroic-bulk-build-latest =
+    { $count ->
+        [one] No { $component } build that fits be aboard for { $count } game. Haul down the latest release?
+       *[other] No { $component } build that fits be aboard for { $count } games. Haul down the latest release?
+    }
+# $versions are the builds asked for, joined with commas, and $pinned how
+# many there are.
+heroic-bulk-build-exact =
+    { $count ->
+        [one]
+            { $pinned ->
+                [one] { $component } be missin' for { $count } game ({ $versions }). Haul down the very version asked for?
+               *[other] { $component } be missin' for { $count } game ({ $versions }). Haul down the very versions asked for?
+            }
+       *[other]
+            { $pinned ->
+                [one] { $component } be missin' for { $count } games ({ $versions }). Haul down the very version asked for?
+               *[other] { $component } be missin' for { $count } games ({ $versions }). Haul down the very versions asked for?
+            }
+    }

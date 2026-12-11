@@ -167,7 +167,7 @@ pub(super) fn run_all(
         Some(value) => value,
         None => {
             let prompt = prompt.as_mut().expect("interactive was checked above");
-            match prompt.confirm("Create desktop entries for these games?", true)? {
+            match prompt.confirm(&tr!("heroic-bulk-desktop"), true)? {
                 Reply::Value(value) => value,
                 Reply::Back => return Err(Canceled.into()),
             }
@@ -183,7 +183,7 @@ pub(super) fn run_all(
     if !args.yes {
         let prompt = prompt.as_mut().expect("interactive was checked above");
         let count = library.ready_count();
-        match prompt.confirm(&format!("Import {count} games?"), true)? {
+        match prompt.confirm(&tr!("heroic-bulk-import", count = count), true)? {
             Reply::Value(true) => {}
             _ => return Err(Canceled.into()),
         }
@@ -227,7 +227,7 @@ pub(super) fn bulk_art<I: Input, W: Write>(
         return Ok(Some(key));
     }
     let prompt = prompt.expect("interactive was checked above");
-    match prompt.confirm("Fetch art for these games?", true)? {
+    match prompt.confirm(&tr!("heroic-bulk-art"), true)? {
         Reply::Value(wanted) => Ok(wanted.then_some(key)),
         Reply::Back => Err(Canceled.into()),
     }
@@ -239,10 +239,7 @@ fn download_latest_ge_proton<I: Input, W: Write>(
     runners: &Runners,
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<String> {
-    match prompt.confirm(
-        "No Proton runner is installed. Download the latest GE-Proton?",
-        true,
-    )? {
+    match prompt.confirm(&tr!("heroic-bulk-ge-proton"), true)? {
         Reply::Value(true) => {}
         _ => return Err(Canceled.into()),
     }
@@ -285,18 +282,18 @@ pub(super) fn resolve_pending_with<I: Input, W: Write>(
         offered.push(component);
         let pinned: Vec<&str> = unique.iter().filter_map(|v| v.as_deref()).collect();
         let question = if pinned.is_empty() {
-            format!(
-                "No matching {} build is installed for {count} game{}. Download the latest release?",
-                component.label(),
-                text::plural(count, "", "s")
+            tr!(
+                "heroic-bulk-build-latest",
+                component = component.label(),
+                count = count
             )
         } else {
-            format!(
-                "{} is missing for {count} game{} ({}). Download the exact requested version{}?",
-                component.label(),
-                text::plural(count, "", "s"),
-                pinned.join(", "),
-                text::plural(pinned.len(), "", "s")
+            tr!(
+                "heroic-bulk-build-exact",
+                component = component.label(),
+                count = count,
+                versions = pinned.join(", "),
+                pinned = pinned.len()
             )
         };
         if !matches!(prompt.confirm(&question, true)?, Reply::Value(true)) {
