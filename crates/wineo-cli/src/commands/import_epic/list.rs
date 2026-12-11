@@ -186,7 +186,7 @@ pub(crate) fn dry_run(
     paths: &Paths,
     global: &GlobalConfig,
     args: &Args,
-    warnings: &mut Vec<(String, String)>,
+    warnings: &mut Warnings,
 ) -> anyhow::Result<Option<Owned>> {
     let found = setup::find(paths, global)?;
     let account = match &found {
@@ -248,6 +248,9 @@ pub(crate) fn not_listed(missing: Option<&Missing>) -> Error {
         None => Error::Python,
     }
 }
+
+/// Warnings, each as `--json` says it in English and as stderr says it.
+pub(crate) type Warnings = Vec<(String, String)>;
 
 /// The warning over a saved list shown because no Legendary can be run, as
 /// `--json` says it in English and as stderr says it.

@@ -56,12 +56,11 @@ pub(super) fn has_games(paths: &Paths) -> anyhow::Result<bool> {
 
 /// The owned list to check against, never asking to download Legendary:
 /// Legendary's, else the saved one with a warning, else why there is none.
-/// The warnings are the second part, each as `--json` says it in English
-/// and as stderr says it.
+/// The warnings are the second part.
 pub(super) fn offered(
     paths: &Paths,
     refresh: bool,
-) -> anyhow::Result<(Result<Owned, String>, Vec<(String, String)>)> {
+) -> anyhow::Result<(Result<Owned, String>, list::Warnings)> {
     let global = GlobalConfig::load(paths)?;
     let mut warnings = Vec::new();
     let found = match setup::find(paths, &global) {
