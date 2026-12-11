@@ -1309,6 +1309,12 @@ button, and the page reloads once the file is fixed.
   or **+**.
 - **Environment variables:** name and value rows. `WINEPREFIX` is refused
   in Wine environments, since wineo manages it.
+- **Hooks:** **Before launch**, **Once started**, and **After exit**, one
+  line each, run with `sh -c`. A hook is saved exactly as typed, and
+  clearing a field removes it. A hook written over several lines in the
+  config shows as "Set in the config (several lines)." and a save leaves
+  it alone. Targets with their own hooks are named here and on their
+  card; edit those in the config. See [Hooks](hooks.md).
 - **Targets:** a card per target with its exe, arguments, working
   directory, desktop entry and its name, and whether it's the default. Its
   gamemode, MangoHud, Wayland, and gamescope follow the environment until
@@ -1330,8 +1336,8 @@ button, and the page reloads once the file is fixed.
   the section's heading.
 
 Native environments only show what they can use. A Steam game's page has
-only **Tags**, **Title**, and **Desktop entry**, since Steam owns
-everything else. Its **Title** is read-only: it shows the saved fallback, or
+only **Tags**, **Title**, **Desktop entry**, and **Hooks**, since Steam
+owns everything else. Its **Title** is read-only: it shows the saved fallback, or
 **Not set**, and says it's used when Steam doesn't know the game. The card
 keeps Steam's own name. Paths typed on the page
 have to be absolute or start with `~/`, except inside a portable folder.
