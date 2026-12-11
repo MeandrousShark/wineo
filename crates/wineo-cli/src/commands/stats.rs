@@ -12,16 +12,8 @@ use super::{json, table};
 use wineo_core::time::{LocalZone, Zone};
 
 use crate::language::tr;
-use crate::text;
+use crate::text::{self, pad_left};
 use crate::words::{day_label, duration_hm};
-
-/// `text` with spaces before it up to `width` columns.
-fn pad_left(text: &str, width: usize) -> String {
-    format!(
-        "{}{text}",
-        " ".repeat(width.saturating_sub(text::width(text)))
-    )
-}
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -152,14 +144,14 @@ fn print_by_tag(overview: &Overview) {
     let sessions = tr!("stats-sessions");
     let sessions_w = totals
         .iter()
-        .map(|(_, totals)| totals.sessions.to_string().len())
+        .map(|(_, totals)| text::width(&totals.sessions.to_string()))
         .max()
         .unwrap_or(0)
         .max(text::width(&sessions));
     let mut rows = vec![[
         String::new(),
         tr!("stats-played"),
-        format!("{sessions:>sessions_w$}"),
+        pad_left(&sessions, sessions_w),
         tr!("stats-played-by"),
         tr!("stats-last-played"),
     ]];
@@ -167,7 +159,7 @@ fn print_by_tag(overview: &Overview) {
         [
             (*tag).to_owned(),
             duration_hm(totals.seconds),
-            format!("{:>sessions_w$}", totals.sessions),
+            pad_left(&totals.sessions.to_string(), sessions_w),
             tr!(
                 "stats-played-by-value",
                 played = totals.played_environments,
@@ -203,13 +195,13 @@ fn print_overview(overview: &Overview, tz: &dyn Zone) {
         let sessions_header = tr!("stats-sessions");
         let played_w = played
             .iter()
-            .map(|(_, s)| duration_hm(s.seconds).len())
+            .map(|(_, s)| text::width(&duration_hm(s.seconds)))
             .max()
             .unwrap_or(0)
             .max(text::width(&played_header));
         let sessions_w = played
             .iter()
-            .map(|(_, summary)| overview_sessions(summary).len())
+            .map(|(_, summary)| text::width(&overview_sessions(summary)))
             .max()
             .unwrap_or(0)
             .max(text::width(&sessions_header));
@@ -229,10 +221,10 @@ fn print_overview(overview: &Overview, tz: &dyn Zone) {
                 last.push_str(&tr!("stats-running-suffix"));
             }
             println!(
-                "{}  {:played_w$}  {:>sessions_w$}  {last}",
+                "{}  {}  {}  {last}",
                 text::pad(name, name_w),
-                duration_hm(summary.seconds),
-                overview_sessions(summary),
+                text::pad(&duration_hm(summary.seconds), played_w),
+                pad_left(&overview_sessions(summary), sessions_w),
             );
         }
     }

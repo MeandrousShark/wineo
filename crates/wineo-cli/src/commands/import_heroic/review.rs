@@ -107,11 +107,19 @@ pub(super) fn final_review<I: Input, W: Write>(
         if art.key.is_some() {
             items.push((tr!("heroic-label-art"), art.display(), EditField::Art));
         }
-        let width = table::label_column(items.iter().map(|(label, _, _)| label.as_str()));
+        // Without a key the art row is a note, but it still lines up with the
+        // numbered rows, so its label sets the width too.
+        let art_label = tr!("heroic-label-art");
+        let width = table::label_column(
+            items
+                .iter()
+                .map(|(label, _, _)| label.as_str())
+                .chain(art.key.is_none().then_some(art_label.as_str())),
+        );
         if art.key.is_none() {
             // Unnumbered without a key, lined up with the numbered rows.
             let indent = " ".repeat(items.len().to_string().len() + 4);
-            let label = text::pad(&tr!("heroic-label-art"), width);
+            let label = text::pad(&art_label, width);
             note = format!("{indent}{label}{}\n{note}", art.display());
         }
         let choices =
