@@ -139,6 +139,8 @@ fn pirate_help_comes_from_the_catalog_and_the_command_still_checks_out() {
 
 #[test]
 fn a_message_the_catalogs_lack_keeps_the_derived_english() {
+    // `translate` and `message_named` don't register the catalogs themselves.
+    crate::language::register();
     let command = Command::new("rm")
         .about("Demo about")
         .arg(Arg::new("no_such_flag").long("flag").help("Demo flag"));
