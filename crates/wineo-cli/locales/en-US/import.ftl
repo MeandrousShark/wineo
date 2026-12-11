@@ -273,3 +273,61 @@ roms-batch-emulator = Emulator: { $emulator }
 roms-batch-art = Art: SteamGridDB, top match
 roms-no-new-games = No new games to import.
 import-heroic-not-importable = Heroic game { $game } is not importable
+
+## The guided prefix import's questions.
+
+import-where = Import from where?
+import-where-label = Source
+import-where-prefix = An existing prefix
+import-where-heroic = A manually added Heroic game
+import-where-steam = A Steam game
+import-where-gog = A GOG game
+import-where-epic = An Epic game
+import-where-roms = Emulated games
+import-prefix-label = Existing prefix
+import-prefix-not-a-directory = Choose an existing prefix directory
+import-name-taken = `{ $name }` is already registered
+import-as-question = Is it a game or software?
+import-as-label = Game or software
+import-as-game = Game
+import-as-software = Software
+import-mode-question = Copy the prefix, or use its original files?
+import-mode-label = Mode
+import-mode-copy = Copy into wineo
+import-mode-adopt = Adopt in place (launches modify the original)
+import-destination-label = Copy destination
+import-cant = Can't import: { $error }
+import-arch-question = The prefix has no architecture marker. Which architecture is it?
+import-arch-label = Architecture
+import-ready = Ready to import?
+import-review-import = Import
+import-review-source = Change source
+import-review-name = Change name
+import-review-as = Change game or software
+import-review-mode = Change destination or mode
+import-review-runner = Change runner
+import-failed-error = Import failed: { $error }
+import-download-proton = Download a Proton runner
+# The review, guided or not. $kind is import-as-game or import-as-software,
+# $selection the runner asked for and $runner the one it resolves to, and
+# $layout and $arch core's names, like Proton and win64.
+import-prefix-review-copy =
+    Import { $name }
+      game or software: { $kind }
+      source: { $source }
+      copy to: { $destination }
+      runner: { $selection } -> { $runner }
+      layout: { $layout }, { $arch }
+import-prefix-review-adopt =
+    Import { $name }
+      game or software: { $kind }
+      source: { $source }
+      adopt in place: { $destination }
+      runner: { $selection } -> { $runner }
+      layout: { $layout }, { $arch }
+import-prefix-idle = The source game and launcher must be idle. External game files and saves stay where they are.
+import-prefix-adopt-note = Later launches modify the original prefix. `rm --include-prefix` moves that original to trash.
+import-prefix-copy-note = The source prefix stays in place. `rm --include-prefix` moves the imported copy to trash.
+import-continue-later = Imported { $name }. Continue later with `wineo setup { $name }`
+import-set-up-now = Set up launch targets now?
+import-kept = Kept { $name } and its prefix. Continue with `wineo setup { $name }`
