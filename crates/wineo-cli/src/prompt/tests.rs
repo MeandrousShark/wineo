@@ -403,6 +403,47 @@ fn a_plain_confirm_still_reads_b_and_q_as_wrong_answers() {
 }
 
 #[test]
+fn pirate_english_shows_its_own_letters_and_takes_its_words_and_english() {
+    wineo_l10n::with_language("en-x-pirate", || {
+        let mut p = prompt(&["aye", "NAY", "a", "n", "y", "yes", "no", "maybe", "nay"]);
+        let got: Vec<_> = (0..8).map(|_| p.confirm("Go?", false).unwrap()).collect();
+        let expected = [true, false, true, false, true, true, false, false];
+        assert_eq!(got, expected.map(Reply::Value));
+        let text = printed(&p);
+        assert!(text.contains("Go? [a/N]: "), "{text}");
+        assert_eq!(text.matches("Sing out aye or nay\n").count(), 1, "{text}");
+        assert!(!text.contains("[y/N]"), "{text}");
+
+        let mut p = prompt(&[""]);
+        assert_eq!(p.confirm("Go?", true).unwrap(), Reply::Value(true));
+        assert_eq!(printed(&p), "Go? [A/n]: ");
+    });
+}
+
+#[test]
+fn every_language_keeps_its_yes_and_no_apart_and_off_the_menu_keys() {
+    let pseudo = wineo_l10n::find("en-x-pseudo").unwrap();
+    for language in wineo_l10n::listed().chain([pseudo]) {
+        wineo_l10n::with_language(language.tag, || {
+            let answers = Answers::new();
+            for yes in &answers.yes {
+                assert_eq!(answers.read(yes), Some(true), "{}: {yes}", language.tag);
+            }
+            for no in &answers.no {
+                assert_eq!(answers.read(no), Some(false), "{}: {no}", language.tag);
+            }
+            for word in answers.yes.iter().chain(&answers.no) {
+                assert!(
+                    !["b", "q", "<", ""].contains(&word.as_str()),
+                    "{}: {word}",
+                    language.tag
+                );
+            }
+        });
+    }
+}
+
+#[test]
 fn a_list_keeps_each_value_whole() {
     let mut p = prompt(&["-config", r"C:\My Games\settings.ini", "  spaced  ", ""]);
     assert_eq!(

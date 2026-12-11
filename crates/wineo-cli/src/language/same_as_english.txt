@@ -195,3 +195,13 @@ roms-batch-emulator
 roms-what-emulator
 roms-what-game
 roms-what-game-dry-run
+
+# prompt.ftl: the letter that answers no, which Pirate English's nay shares.
+answer-no-key
+
+# picker.ftl: a target card's field labels.
+picker-field-target
+picker-field-exe
+picker-field-args
+picker-field-cwd
+picker-field-desktop

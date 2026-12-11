@@ -19,6 +19,8 @@ use rustyline::{
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::{Handle, Signals};
 
+use crate::language::tr;
+
 /// Ends a guided flow early, on Ctrl+C, Ctrl+D, or `q`. Carried as an error so
 /// `?` unwinds the flow, and turned into exit code 130 at the top.
 #[derive(Debug)]
@@ -214,8 +216,7 @@ fn read_secret_with(
 ) -> anyhow::Result<Option<String>> {
     let mut restore_on_exit = None;
     if terminal {
-        let saved = tcgetattr(fd)
-            .map_err(|_| anyhow::anyhow!("Can't turn off echo here, so nothing was read."))?;
+        let saved = tcgetattr(fd).map_err(|_| anyhow::anyhow!(tr!("prompt-no-echo")))?;
         // A signal puts the terminal back before wineo exits. Changing the
         // terminal's modes and that restore-then-exit share one lock, which
         // the signal thread keeps until the process is gone, so a signal can
@@ -247,7 +248,7 @@ fn read_secret_with(
             }
             if (hooks.set_modes)(fd, &quiet).is_err() {
                 guard.close();
-                anyhow::bail!("Can't turn off echo here, so nothing was read.");
+                anyhow::bail!(tr!("prompt-no-echo"));
             }
         }
         restore_on_exit = Some((saved, guard, leaving));
@@ -329,7 +330,18 @@ pub enum Picked<T> {
     One(T),
 }
 
-const REVIEW_LABEL: &str = "Choice: ";
+/// The label of a menu's answer, for callers whose menu has no better one.
+pub fn choice_label() -> String {
+    tr!("prompt-choice")
+}
+
+fn review_label() -> String {
+    format!("{}: ", choice_label())
+}
+
+fn not_a_choice(answer: &str) -> String {
+    tr!("prompt-not-a-choice", answer = answer)
+}
 
 pub struct Prompt<I, W> {
     input: I,
@@ -364,13 +376,13 @@ impl<I: Input, W: Write> Prompt<I, W> {
         self.first_question = enabled;
     }
 
-    fn key_hint(&self, back: bool) -> &'static str {
+    fn key_hint(&self, back: bool) -> String {
         if self.first_question {
-            "Esc or Ctrl+C to cancel."
+            tr!("prompt-keys-first")
         } else if back {
-            "Esc to go back, Ctrl+C to cancel."
+            tr!("prompt-keys-back")
         } else {
-            "Ctrl+C to cancel."
+            tr!("prompt-keys")
         }
     }
 
@@ -416,7 +428,7 @@ impl<I: Input, W: Write> Prompt<I, W> {
                 }
                 match choices.iter().find(|choice| choice.key == answer) {
                     Some(choice) => return Ok(Reply::Value(choice.value.clone())),
-                    None => self.say(format!("`{answer}` is not one of the choices"))?,
+                    None => self.say(not_a_choice(&answer))?,
                 }
             }
         })();
@@ -487,7 +499,7 @@ impl<I: Input, W: Write> Prompt<I, W> {
         back: bool,
     ) -> anyhow::Result<Reply<Option<T>>> {
         let result = (|| {
-            self.review_menu(heading, note, enter_action, choices, back, "a number")?;
+            self.review_menu(heading, note, enter_action, choices, back, false)?;
             self.choose_or_enter(choices, back)
         })();
         if result.is_ok() {
@@ -508,9 +520,9 @@ impl<I: Input, W: Write> Prompt<I, W> {
         back: bool,
     ) -> anyhow::Result<Reply<Option<Vec<T>>>> {
         let result = (|| {
-            self.review_menu(heading, note, enter_action, choices, back, "numbers")?;
+            self.review_menu(heading, note, enter_action, choices, back, true)?;
             loop {
-                let answer = match self.read(REVIEW_LABEL)? {
+                let answer = match self.read(&review_label())? {
                     Reply::Value(answer) => answer,
                     Reply::Back if back => return Ok(Reply::Back),
                     Reply::Back => continue,
@@ -540,7 +552,8 @@ impl<I: Input, W: Write> Prompt<I, W> {
         result
     }
 
-    /// Prints a review menu. `pick` is what the keys line offers besides Enter.
+    /// Prints a review menu. `many` says the keys line offers picking
+    /// several numbers besides Enter, rather than one.
     fn review_menu<T>(
         &mut self,
         heading: &str,
@@ -548,7 +561,7 @@ impl<I: Input, W: Write> Prompt<I, W> {
         enter_action: &str,
         choices: &[Choice<T>],
         back: bool,
-        pick: &str,
+        many: bool,
     ) -> anyhow::Result<()> {
         writeln!(
             self.out,
@@ -562,10 +575,16 @@ impl<I: Input, W: Write> Prompt<I, W> {
             self.say(note)?;
         }
         writeln!(self.out)?;
-        let rest = self.key_hint(back);
-        self.say(format!(
-            "Press Enter to {enter_action}, or pick {pick}. {rest}"
-        ))?;
+        let keys = self.key_hint(back);
+        self.say(if many {
+            tr!(
+                "prompt-review-keys-many",
+                action = enter_action,
+                keys = keys
+            )
+        } else {
+            tr!("prompt-review-keys", action = enter_action, keys = keys)
+        })?;
         Ok(())
     }
 
@@ -575,7 +594,7 @@ impl<I: Input, W: Write> Prompt<I, W> {
         back: bool,
     ) -> anyhow::Result<Reply<Option<T>>> {
         loop {
-            let answer = match self.read(REVIEW_LABEL)? {
+            let answer = match self.read(&review_label())? {
                 Reply::Value(answer) => answer,
                 Reply::Back if back => return Ok(Reply::Back),
                 Reply::Back => continue,
@@ -588,7 +607,7 @@ impl<I: Input, W: Write> Prompt<I, W> {
             }
             match choices.iter().find(|choice| choice.key == answer) {
                 Some(choice) => return Ok(Reply::Value(Some(choice.value.clone()))),
-                None => self.say(format!("`{answer}` is not one of the choices"))?,
+                None => self.say(not_a_choice(&answer))?,
             }
         }
     }
@@ -673,7 +692,8 @@ impl<I: Input, W: Write> Prompt<I, W> {
             self.say(self.key_hint(false))?;
         }
         let result = (|| {
-            let shown = if default { "Y/n" } else { "y/N" };
+            let answers = Answers::new();
+            let shown = answers.shown(default);
             loop {
                 let answer = match self.read(&format!("{label} [{shown}]: "))? {
                     Reply::Value(answer) => answer,
@@ -684,13 +704,14 @@ impl<I: Input, W: Write> Prompt<I, W> {
                 {
                     return Ok(reply);
                 }
-                match answer.to_ascii_lowercase().as_str() {
+                match answer.as_str() {
                     "" => return Ok(Reply::Value(default)),
-                    "y" | "yes" => return Ok(Reply::Value(true)),
-                    "n" | "no" => return Ok(Reply::Value(false)),
                     "<" if self.first_question => return Err(Canceled.into()),
                     "<" => return Ok(Reply::Back),
-                    _ => self.say("Answer y or n")?,
+                    _ => match answers.read(&answer) {
+                        Some(answer) => return Ok(Reply::Value(answer)),
+                        None => self.say(tr!("prompt-yes-or-no"))?,
+                    },
                 }
             }
         })();
@@ -794,6 +815,51 @@ impl<I: Input, W: Write> Prompt<I, W> {
     }
 }
 
+/// What a yes or no question accepts: the language's own letters and words,
+/// then English's, so `y` and `yes` work in every language.
+struct Answers {
+    yes: [String; 2],
+    no: [String; 2],
+}
+
+impl Answers {
+    fn new() -> Self {
+        Self {
+            yes: [tr!("answer-yes-key"), wineo_l10n::shared::yes()],
+            no: [tr!("answer-no-key"), wineo_l10n::shared::no()],
+        }
+    }
+
+    /// The letters shown after a question, the default's in capitals, like
+    /// `Y/n`.
+    fn shown(&self, default: bool) -> String {
+        let (yes, no) = (&self.yes[0], &self.no[0]);
+        if default {
+            format!("{}/{no}", yes.to_uppercase())
+        } else {
+            format!("{yes}/{}", no.to_uppercase())
+        }
+    }
+
+    /// The answer `typed` gives, in any case. The language's own words come
+    /// first, so a letter it uses for the other answer still means its own.
+    fn read(&self, typed: &str) -> Option<bool> {
+        let typed = typed.to_lowercase();
+        let own = |words: &[String; 2]| words.iter().any(|word| word.to_lowercase() == typed);
+        if own(&self.yes) {
+            Some(true)
+        } else if own(&self.no) {
+            Some(false)
+        } else {
+            match typed.as_str() {
+                "y" | "yes" => Some(true),
+                "n" | "no" => Some(false),
+                _ => None,
+            }
+        }
+    }
+}
+
 fn is_number(key: &str) -> bool {
     key.bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -802,9 +868,9 @@ fn is_number(key: &str) -> bool {
 /// without repeats.
 fn parse_numbers(answer: &str, count: usize) -> Result<Vec<usize>, String> {
     if count == 0 {
-        return Err(format!("`{answer}` is not one of the choices"));
+        return Err(not_a_choice(answer));
     }
-    let invalid = || format!("`{answer}` is not one of the choices. Pick numbers like 1 3 or 2-4");
+    let invalid = || tr!("prompt-not-numbers", answer = answer);
     let mut picked = Vec::new();
     let parts: Vec<&str> = answer
         .split(|c: char| c == ',' || c.is_whitespace())
@@ -822,7 +888,7 @@ fn parse_numbers(answer: &str, count: usize) -> Result<Vec<usize>, String> {
             return Err(invalid());
         };
         if first == 0 || last < first || last > count {
-            return Err(format!("Pick numbers between 1 and {count}"));
+            return Err(tr!("prompt-numbers-between", count = count));
         }
         for number in first..=last {
             if !picked.contains(&(number - 1)) {
