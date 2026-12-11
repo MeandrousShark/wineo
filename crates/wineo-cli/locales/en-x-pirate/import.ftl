@@ -84,7 +84,11 @@ import-heroic-hidden-windows =
        *[other] { $count } Windows games not shown: they need a Proton runner, which wineo would offer to haul down. Pass --runner to have a look at 'em.
     }
 import-heroic-no-proton = no Proton runner be aboard; pass --runner or haul one down first
-import-heroic-checking = Havin' a look at { $count } Heroic games...
+import-heroic-checking =
+    { $count ->
+        [one] Havin' a look at { $count } Heroic game...
+       *[other] Havin' a look at { $count } Heroic games...
+    }
 import-heroic-mode-adopt = adopt
 import-heroic-mode-copy = copy
 import-heroic-none-ready = No Heroic games be ready to haul in.

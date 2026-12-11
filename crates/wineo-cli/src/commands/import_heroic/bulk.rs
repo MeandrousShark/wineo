@@ -113,7 +113,7 @@ pub(super) fn run_all(
         }
     };
 
-    println!("{}", tr!("import-heroic-checking", count = candidate_count));
+    println!("{}", checking_line(candidate_count));
     let mut library = plan_library(
         paths,
         global,
@@ -205,6 +205,12 @@ pub(super) fn run_all(
 /// as a number so the catalog's plural picks the singular.
 pub(super) fn import_question(count: usize) -> String {
     tr!("heroic-bulk-import", count = count)
+}
+
+/// The line before `--all` plans `count` candidates, with the count as a
+/// number so the plural picks the singular.
+pub(super) fn checking_line(count: usize) -> String {
+    tr!("import-heroic-checking", count = count)
 }
 
 /// The key `--all` fetches art with, or None for no art. `--art` answers yes

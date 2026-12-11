@@ -84,7 +84,11 @@ import-heroic-hidden-windows =
        *[other] { $count } Windows games not shown: they need a Proton runner, which wineo would offer to download. Pass --runner to preview them.
     }
 import-heroic-no-proton = no Proton runner is installed; pass --runner or download one first
-import-heroic-checking = Checking { $count } Heroic games...
+import-heroic-checking =
+    { $count ->
+        [one] Checking { $count } Heroic game...
+       *[other] Checking { $count } Heroic games...
+    }
 import-heroic-mode-adopt = adopt
 import-heroic-mode-copy = copy
 import-heroic-none-ready = No Heroic games are ready to import.

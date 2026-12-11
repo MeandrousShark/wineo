@@ -85,8 +85,11 @@ prune-canceled = Canceled. Nothing was deleted.
 prune-question = Delete permanently?
 prune-pruned = Pruned { $id }
 prune-failed = Failed to prune { $id }: { $error }
-# Always more than one in English, which wineo has always said as "entries".
-prune-need-attention = { $count } trash entries still need attention; run `wineo validate --fix`
+prune-need-attention =
+    { $count ->
+        [one] { $count } trash entry still needs attention; run `wineo validate --fix`
+       *[other] { $count } trash entries still need attention; run `wineo validate --fix`
+    }
 
 ## An environment replaced while it was being saved.
 

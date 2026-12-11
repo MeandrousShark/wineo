@@ -124,7 +124,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         }
     }
     if failed > 0 {
-        eprintln!("{}", tr!("prune-need-attention", count = failed));
+        eprintln!("{}", attention_line(failed));
     }
     Ok(if failed == 0 {
         ExitCode::SUCCESS
@@ -133,9 +133,37 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     })
 }
 
+/// What is left to fix after a prune, with the count as a number so the
+/// plural picks the singular and its verb.
+fn attention_line(count: usize) -> String {
+    tr!("prune-need-attention", count = count)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_age;
+    use super::{attention_line, parse_age};
+
+    #[test]
+    fn one_entry_needing_attention_agrees_in_every_language() {
+        for (tag, one, many) in [
+            (
+                "en-US",
+                "1 trash entry still needs attention; run `wineo validate --fix`",
+                "2 trash entries still need attention; run `wineo validate --fix`",
+            ),
+            (
+                "en-x-pirate",
+                "1 trash entry still be needin' a look; run `wineo validate --fix`",
+                "2 trash entries still be needin' a look; run `wineo validate --fix`",
+            ),
+        ] {
+            wineo_l10n::with_language(tag, || {
+                assert_eq!(attention_line(1), one);
+                assert_eq!(attention_line(2), many);
+                assert_eq!(attention_line(3), many.replace('2', "3"));
+            });
+        }
+    }
 
     #[test]
     fn age_requires_positive_whole_days() {
