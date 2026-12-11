@@ -144,10 +144,11 @@ pub(crate) fn setup<I: Input, W: Write>(
     }
     let dir = environment.prefix(paths)?;
     let wine = environment.wine()?;
-    prompt.say(format!(
-        "{name}: runs on {}, prefix {}",
-        wine.runner,
-        paths.shown(&wine.prefix)
+    prompt.say(tr!(
+        "setup-runs-on",
+        name = name,
+        runner = wine.runner.as_str(),
+        prefix = paths.shown(&wine.prefix)
     ))?;
     let wine_prefix = match prefix::wine_prefix_in(&dir) {
         Some(wine_prefix) => Some(wine_prefix),
@@ -193,16 +194,10 @@ fn offer_build<I: Input, W: Write>(
             return Ok(None);
         }
     };
-    let skip = numbered([("Skip for now".to_owned(), ())]);
-    if prompt.review(
-        "Its prefix doesn't exist yet.",
-        None,
-        "create it",
-        &skip,
-        false,
-    )? != Reply::Value(None)
-    {
-        prompt.say("Its prefix is missing, so there is nothing installed to pick from.")?;
+    let skip = numbered([(tr!("setup-build-skip"), ())]);
+    let (heading, enter) = (tr!("setup-build-question"), tr!("setup-build-enter"));
+    if prompt.review(&heading, None, &enter, &skip, false)? != Reply::Value(None) {
+        prompt.say(tr!("setup-build-skipped"))?;
         return Ok(None);
     }
     let cancellation = Cancellation::new()?;
@@ -247,15 +242,15 @@ pub(crate) fn menu<I: Input, W: Write>(
             shown = Some(targets.clone());
         }
         let mut entries = vec![
-            ("Add targets".to_owned(), Action::Add),
-            ("Edit a target".to_owned(), Action::Edit),
-            ("Remove a target".to_owned(), Action::Remove),
+            (tr!("setup-menu-add"), Action::Add),
+            (tr!("setup-menu-edit"), Action::Edit),
+            (tr!("setup-menu-remove"), Action::Remove),
         ];
         // An installer runs in a prefix, which a native environment has none of.
         if place.native_env.is_none() {
-            entries.push(("Run an installer or updater".to_owned(), Action::Install));
+            entries.push((tr!("setup-menu-install"), Action::Install));
         }
-        entries.push(("Finish".to_owned(), Action::Finish));
+        entries.push((tr!("setup-menu-finish"), Action::Finish));
         let default = if targets.is_empty() {
             "1".to_owned()
         } else {
@@ -263,8 +258,9 @@ pub(crate) fn menu<I: Input, W: Write>(
         };
         let choices = numbered(entries);
         prompt.set_first_question(true);
+        let (heading, label) = (tr!("setup-menu-question"), prompt::choice_label());
         let Reply::Value(action) =
-            prompt.choose("What next?", "Choice", &choices, Some(&default), false)?
+            prompt.choose(&heading, &label, &choices, Some(&default), false)?
         else {
             unreachable!("the menu offers no way back");
         };
@@ -280,15 +276,12 @@ pub(crate) fn menu<I: Input, W: Write>(
             }
             Action::Install => {
                 if !batch.is_empty() {
-                    prompt.say("You have unsaved changes:")?;
+                    prompt.say(tr!("setup-unsaved"))?;
                     for line in picker::review(&batch) {
                         prompt.say(line)?;
                     }
-                    match prompt.confirm_review(
-                        "They are saved before the installer runs.",
-                        "Save and run the installer?",
-                        true,
-                    )? {
+                    let heading = tr!("setup-unsaved-saved-first");
+                    match prompt.confirm_review(&heading, &tr!("setup-save-and-run"), true)? {
                         Reply::Value(true) => {}
                         Reply::Value(false) => return Err(Canceled.into()),
                         Reply::Back => continue,
@@ -350,49 +343,56 @@ fn offer_cleanup<I: Input, W: Write>(
         return Ok(false);
     }
     if let Some(operation) = Locks::new(paths).busy_with(name)? {
-        prompt.say(format!(
-            "{name} is busy: {}. Its targets can still be changed.",
-            operation.describe()
+        prompt.say(tr!(
+            "setup-busy",
+            name = name,
+            operation = operation.describe()
         ))?;
         return Ok(true);
     }
     if Runtime::new(paths, name).check_resolved(name).is_ok() {
         return Ok(true);
     }
-    let heading = format!("{name}'s last installer didn't finish cleanly.");
+    let heading = tr!("setup-cleanup-question", name = name);
     let choices = numbered([
-        ("Stop what it left running".to_owned(), true),
-        ("Leave it for now".to_owned(), false),
+        (tr!("setup-cleanup-stop"), true),
+        (tr!("setup-cleanup-leave"), false),
     ]);
-    if prompt.choose(&heading, "Choice", &choices, Some("1"), false)? != Reply::Value(true) {
-        prompt.say(format!(
-            "Cleanup remains unresolved. Run `wineo stop {name}` before scanning or running anything in the prefix."
-        ))?;
+    let label = prompt::choice_label();
+    if prompt.choose(&heading, &label, &choices, Some("1"), false)? != Reply::Value(true) {
+        prompt.say(tr!("setup-cleanup-remains", name = name))?;
         return Ok(false);
     }
     let timeout = Duration::from_secs(u64::from(global.stop_timeout) + 10);
     match installer::clean_up(paths, global, name, timeout) {
-        Ok(Some(Cleaned::Stopped)) => prompt.say("Stopped what it left running.")?,
-        Ok(Some(Cleaned::Gone)) => prompt.say("What it started had already exited.")?,
+        Ok(Some(Cleaned::Stopped)) => prompt.say(tr!("setup-cleanup-stopped"))?,
+        Ok(Some(Cleaned::Gone)) => prompt.say(tr!("setup-cleanup-gone"))?,
         Ok(Some(Cleaned::Untracked)) => {
-            prompt.say(format!(
-                "Cleanup is unresolved: the installer recorded no process group. Check the prefix, then remove {} only after confirming nothing it started is still running.",
-                Runtime::new(paths, name).operation_path().display()
+            prompt.say(tr!(
+                "setup-cleanup-untracked",
+                path = Runtime::new(paths, name)
+                    .operation_path()
+                    .display()
+                    .to_string()
             ))?;
             return Ok(false);
         }
         Ok(Some(Cleaned::Unresolved)) => {
-            prompt.say(format!(
-                "Cleanup is unresolved because ownership could not be confirmed. Check the prefix, then remove {} only after confirming nothing it started is still running.",
-                Runtime::new(paths, name).operation_path().display()
+            prompt.say(tr!(
+                "setup-cleanup-unconfirmed",
+                path = Runtime::new(paths, name)
+                    .operation_path()
+                    .display()
+                    .to_string()
             ))?;
             return Ok(false);
         }
         Ok(None) => {}
         Err(err) => {
-            prompt.say(format!(
-                "Could not clean up after it: {:#}. Try `wineo stop {name}`",
-                anyhow::Error::from(err)
+            prompt.say(tr!(
+                "setup-cleanup-failed",
+                name = name,
+                error = format!("{:#}", anyhow::Error::from(err))
             ))?;
             return Ok(false);
         }
@@ -401,9 +401,7 @@ fn offer_cleanup<I: Input, W: Write>(
         return Ok(false);
     }
     if Runtime::new(paths, name).check_resolved(name).is_err() {
-        prompt.say(format!(
-            "Cleanup remains unresolved. Run `wineo stop {name}` before scanning or running anything in the prefix."
-        ))?;
+        prompt.say(tr!("setup-cleanup-remains", name = name))?;
         return Ok(false);
     }
     Ok(true)
@@ -416,14 +414,14 @@ fn check_run_recovery<I: Input, W: Write>(
 ) -> anyhow::Result<bool> {
     match Runtime::new(paths, name).status() {
         Ok(status) if status.lost => {
-            prompt.say(format!(
-                "{name}'s last run is unresolved. Run `wineo stop {name}` before scanning or running anything in the prefix."
-            ))?;
+            prompt.say(tr!("setup-run-unresolved", name = name))?;
             Ok(false)
         }
         Err(err) => {
-            prompt.say(format!(
-                "Could not read {name}'s run state: {err:#}. Run `wineo stop {name}` before scanning or running anything in the prefix."
+            prompt.say(tr!(
+                "setup-run-unreadable",
+                name = name,
+                error = format!("{err:#}")
             ))?;
             Ok(false)
         }
@@ -434,21 +432,21 @@ fn check_run_recovery<I: Input, W: Write>(
 fn list<I: Input, W: Write>(prompt: &mut Prompt<I, W>, batch: &Batch) -> anyhow::Result<()> {
     let targets = batch.targets();
     if targets.is_empty() {
-        prompt.say("No targets yet.")?;
+        prompt.say(tr!("setup-no-targets"))?;
         return Ok(());
     }
-    prompt.say("Targets:")?;
+    prompt.say(tr!("setup-targets"))?;
     let default = batch.default();
     let width = text::widest(targets.keys().map(String::as_str));
     for (target, spec) in &targets {
         let mut notes = Vec::new();
         if default.as_deref() == Some(target.as_str()) {
-            notes.push("default".to_owned());
+            notes.push(tr!("setup-target-default"));
         }
         if spec.desktop {
-            notes.push(format!(
-                "desktop entry \"{}\"",
-                spec.name.as_deref().unwrap_or(target)
+            notes.push(tr!(
+                "setup-target-desktop",
+                name = spec.name.as_deref().unwrap_or(target)
             ));
         }
         let notes = if notes.is_empty() {
@@ -478,26 +476,25 @@ pub(crate) fn save<I: Input, W: Write>(
     let mut review_before_save = review_before_save;
     loop {
         if batch.targets().len() > 1 && batch.default().is_none() {
-            let heading = format!("Which target should `wineo start {name}` launch?");
+            let heading = tr!("setup-which-default", name = name);
             if picker::choose_default(prompt, batch, &heading)? == Reply::Back {
                 return Ok(Reply::Back);
             }
         }
         if review_before_save {
-            prompt.say(format!("Changes to {name}:"))?;
+            prompt.say(tr!("setup-changes", name = name))?;
             for line in picker::review(batch) {
                 prompt.say(line)?;
             }
-            let choices = numbered([("Keep editing".to_owned(), ())]);
-            if prompt.review("Save these changes?", None, "save them", &choices, false)?
-                != Reply::Value(None)
-            {
+            let choices = numbered([(tr!("setup-keep-editing"), ())]);
+            let (heading, enter) = (tr!("setup-save-question"), tr!("setup-save-enter"));
+            if prompt.review(&heading, None, &enter, &choices, false)? != Reply::Value(None) {
                 return Ok(Reply::Back);
             }
         }
         match wineo_core::targets::write(paths, name, batch)? {
             Written::Saved => {
-                prompt.say(format!("Saved {name}."))?;
+                prompt.say(tr!("setup-saved", name = name))?;
                 *batch = Batch::new(Environment::load(paths, name)?.config.targets);
                 reconcile(paths, global, name, prompt);
                 return Ok(Reply::Value(()));
@@ -506,12 +503,12 @@ pub(crate) fn save<I: Input, W: Write>(
                 let (rebased, dropped) = batch.rebase(current);
                 *batch = rebased;
                 review_before_save = true;
-                prompt.say("The config changed meanwhile. Review again:")?;
+                prompt.say(tr!("setup-changed-meanwhile"))?;
                 for note in dropped {
                     prompt.say(note)?;
                 }
                 if batch.is_empty() {
-                    prompt.say("Nothing is left to save.")?;
+                    prompt.say(tr!("setup-nothing-left"))?;
                     return Ok(Reply::Value(()));
                 }
             }
@@ -546,8 +543,10 @@ fn reconcile<I: Input, W: Write>(
     match reconciled {
         Ok(()) => true,
         Err(err) => {
-            let _ = prompt.say(format!(
-                "Saved, but desktop entries failed: {err:#}. Rerun `wineo setup {name}` to retry."
+            let _ = prompt.say(tr!(
+                "setup-desktop-failed",
+                name = name,
+                error = format!("{err:#}")
             ));
             false
         }
@@ -560,20 +559,16 @@ fn install<I: Input, W: Write>(
     name: &str,
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<Ran> {
-    let reply = prompt.text(
-        "Installer or updater, as a Unix path or a Windows one",
-        None,
-        |answer| {
-            let answer = picker::clean_path(answer);
-            if answer.is_empty() {
-                Err("Enter the path to the installer".to_owned())
-            } else {
-                wineo_core::launch::check_program_path(paths, &answer)
-                    .map(|()| answer)
-                    .map_err(|err| format!("{err}"))
-            }
-        },
-    )?;
+    let reply = prompt.text(&tr!("setup-installer-label"), None, |answer| {
+        let answer = picker::clean_path(answer);
+        if answer.is_empty() {
+            Err(tr!("setup-enter-installer"))
+        } else {
+            wineo_core::launch::check_program_path(paths, &answer)
+                .map(|()| answer)
+                .map_err(|err| format!("{err}"))
+        }
+    })?;
     let Reply::Value(program) = reply else {
         return Ok(Ran::Back);
     };
@@ -581,12 +576,15 @@ fn install<I: Input, W: Write>(
     let shown_log = paths
         .contract(&log)
         .unwrap_or_else(|_| log.display().to_string());
-    let heading = format!(
-        "Run {} in {name}? Its output goes to {shown_log}",
-        file_name(&program)
+    let heading = tr!(
+        "setup-run-question",
+        program = file_name(&program),
+        name = name,
+        log = shown_log
     );
-    let choices = numbered([("Run it".to_owned(), ())]);
-    if prompt.choose(&heading, "Choice", &choices, Some("1"), true)? == Reply::Back {
+    let choices = numbered([(tr!("setup-run-it"), ())]);
+    let label = prompt::choice_label();
+    if prompt.choose(&heading, &label, &choices, Some("1"), true)? == Reply::Back {
         return Ok(Ran::Back);
     }
 
@@ -617,7 +615,7 @@ pub(crate) fn run_installer<I: Input, W: Write>(
 ) -> anyhow::Result<Ran> {
     let log = Runtime::new(paths, name).install_log_path();
     ready_installer(paths, global, name, installer.launch())?;
-    prompt.say(RUNNING)?;
+    prompt.say(running())?;
     let cancellation = Cancellation::new()?;
     let outcome = installer.run(
         &cancellation.token,
@@ -635,7 +633,9 @@ pub(crate) fn run_installer<I: Input, W: Write>(
 }
 
 /// Said right before an installer starts.
-pub(crate) const RUNNING: &str = "Running it now. Ctrl+C asks it to close.";
+pub(crate) fn running() -> String {
+    tr!("setup-running")
+}
 
 /// Brings the prefix's components in line with the config, once the installer
 /// holds the prefix and right before it starts.
@@ -679,7 +679,10 @@ pub(crate) fn report_installer<I: Input, W: Write>(
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(err) => {
-            prompt.say(format!("error: {:#}", anyhow::Error::from(err)))?;
+            prompt.say(tr!(
+                "error-line",
+                message = format!("{:#}", anyhow::Error::from(err))
+            ))?;
             report_recovery(paths, name, prompt)?;
             return Ok(Ran::Ended(ExitCode::FAILURE));
         }
@@ -687,11 +690,11 @@ pub(crate) fn report_installer<I: Input, W: Write>(
     Ok(match outcome {
         Outcome::Finished { exit_code: Some(0) } => {
             if Runtime::new(paths, name).check_resolved(name).is_err() {
-                prompt.say("The installer finished, but cleanup is unresolved.")?;
+                prompt.say(tr!("new-installer-cleanup-unresolved"))?;
                 report_recovery(paths, name, prompt)?;
                 return Ok(Ran::Ended(ExitCode::FAILURE));
             }
-            prompt.say("The installer finished and the prefix is idle.")?;
+            prompt.say(tr!("setup-installer-finished"))?;
             Ran::Finished
         }
         Outcome::Finished { exit_code } => {
@@ -703,20 +706,19 @@ pub(crate) fn report_installer<I: Input, W: Write>(
             Ran::Ended(ExitCode::from(code))
         }
         Outcome::Canceled { .. } => {
-            prompt.say("The installer was canceled.")?;
+            prompt.say(tr!("setup-installer-canceled"))?;
             report_recovery(paths, name, prompt)?;
             Ran::Ended(cancel::exit_code())
         }
         Outcome::Unresolved {
             exit_code, error, ..
         } => {
-            prompt.say(format!(
-                "error: couldn't confirm the installer's processes stopped: {:#}",
-                anyhow::Error::from(error)
-            ))?;
+            let error = format!("{:#}", anyhow::Error::from(error));
+            let message = tr!("new-installer-unconfirmed", error = error);
+            prompt.say(tr!("error-line", message = message))?;
             match exit_code {
-                Some(0) => prompt.say("The installer itself finished.")?,
-                Some(code) => prompt.say(format!("The installer exited with code {code}."))?,
+                Some(0) => prompt.say(tr!("setup-installer-itself-finished"))?,
+                Some(code) => prompt.say(tr!("new-installer-exited-code", code = code))?,
                 None => {}
             }
             report_recovery(paths, name, prompt)?;
@@ -738,10 +740,10 @@ pub(crate) fn report_failed_exit<I: Input, W: Write>(
         .contract(&log)
         .unwrap_or_else(|_| log.display().to_string());
     match exit_code {
-        Some(code) => prompt.say(format!("The installer exited with code {code}."))?,
-        None => prompt.say("The installer's exit code could not be collected.")?,
+        Some(code) => prompt.say(tr!("new-installer-exited-code", code = code))?,
+        None => prompt.say(tr!("setup-installer-code-unknown"))?,
     }
-    prompt.say(format!("Its output is in {shown_log}."))?;
+    prompt.say(tr!("setup-installer-output", log = shown_log))?;
     Ok(())
 }
 
@@ -753,7 +755,7 @@ fn next_steps<I: Input, W: Write>(
 ) -> anyhow::Result<()> {
     let targets = batch.targets();
     let Some(first) = targets.keys().next().cloned() else {
-        prompt.say(format!("Add a target later with: wineo setup {name}"))?;
+        prompt.say(tr!("setup-add-later", name = name))?;
         return Ok(());
     };
     // A lone target is launched without being marked.
@@ -763,29 +765,28 @@ fn next_steps<I: Input, W: Write>(
     let mut lines = Vec::new();
     let started = match default {
         Some(default) => {
-            lines.push(("Start it", format!("wineo start {name}")));
+            lines.push((tr!("setup-next-start"), format!("wineo start {name}")));
             default
         }
         None => {
-            lines.push(("Start one", format!("wineo start {name} --target {first}")));
+            lines.push((
+                tr!("setup-next-start-one"),
+                format!("wineo start {name} --target {first}"),
+            ));
             first
         }
     };
     if let Some(other) = targets.keys().find(|target| **target != started) {
         lines.push((
-            "Start another",
+            tr!("setup-next-start-another"),
             format!("wineo start {name} --target {other}"),
         ));
     }
-    lines.push(("Change setup", format!("wineo setup {name}")));
-    lines.push(("See its output", format!("wineo logs {name}")));
-    let width = lines
-        .iter()
-        .map(|(label, _)| label.len() + 1)
-        .max()
-        .unwrap_or(0);
+    lines.push((tr!("setup-next-change"), format!("wineo setup {name}")));
+    lines.push((tr!("setup-next-output"), format!("wineo logs {name}")));
+    let width = text::widest(lines.iter().map(|(label, _)| label.as_str()));
     for (label, command) in lines {
-        prompt.say(format!("{:width$}  {command}", format!("{label}:")))?;
+        prompt.say(format!("{}  {command}", text::pad(&label, width)))?;
     }
     Ok(())
 }

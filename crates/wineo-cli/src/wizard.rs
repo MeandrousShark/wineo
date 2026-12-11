@@ -1505,7 +1505,7 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
     }
 
     fn ready(&mut self, _launch: &Launch) -> anyhow::Result<()> {
-        self.prompt.say(setup::RUNNING)?;
+        self.prompt.say(setup::running())?;
         self.cancellation = Some(Cancellation::with_token(&self.install_token)?);
         Ok(())
     }
