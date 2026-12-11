@@ -1622,7 +1622,7 @@ fn the_art_log_line_stays_english_in_pirate_english() {
         // The review shows the same choice translated, so the language took.
         assert_eq!(
             art.display(),
-            "fetch it from SteamGridDB, searchin' \"Game Two\""
+            "fetch from SteamGridDB, huntin' fer \"Game Two\""
         );
     });
 }

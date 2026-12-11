@@ -79,7 +79,7 @@ download-unguided-all = `wineo runners download <provider>`, `wineo dxvk downloa
 
 download-which-tool = What would ye haul down?
 download-tool-label = Which tool
-download-list-failed = Couldn't list the releases: { $error }
+download-list-failed = Couldn't chart the releases: { $error }
 download-releases = { $provider } releases on offer:
 # $page counts from 1.
 download-releases-page = { $provider } releases on offer (page { $page }):

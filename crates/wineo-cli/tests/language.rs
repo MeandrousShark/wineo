@@ -529,7 +529,7 @@ fn new_to_review(f: &Fixture) -> Pty {
     pty.expect("Yer pick [1]: ");
     pty.send("1");
     pty.expect("How does game come by its program?");
-    pty.expect("  3) Nothin' for now");
+    pty.expect("  3) Naught fer now");
     pty.expect("Yer pick [1]: ");
     pty.send("3");
     pty.expect("mark ye: run `wineo art key` so ye can fetch art from SteamGridDB");

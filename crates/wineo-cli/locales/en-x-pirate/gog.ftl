@@ -131,7 +131,7 @@ gog-install-finish-it = Finish loadin' it?
 # $label is the game's title.
 gog-run-setup-window = { $label }'s installer never got under way. Run its own setup window?
 # The labels a pasted login address and a password are typed after.
-gog-login-address = The address
+gog-login-address = Address from yer browser
 gog-password = Secret word
 # $branch is a GOG build branch's name and $title the game's.
 gog-branch-password = Branch { $branch } of { $title } be private. Secret word

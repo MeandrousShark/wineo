@@ -37,8 +37,8 @@ update-updated-summary =
 update-failed-summary = { $count } ran aground: { $names }
 update-setup-stopped = Riggin' { $title } stopped: { $label } ran aground ({ $detail }). Finish it with: wineo update { $name }
 # $label is a product, $code a number.
-update-installer-not-started-finish = { $label }'s installer never weighed anchor (exit code { $code }). Finish the refit with: wineo update { $name }
-update-installer-not-started = { $label }'s installer never weighed anchor (exit code { $code }), so nothin' changed.
+update-installer-not-started-finish = { $label }'s installer never left port (exit code { $code }). Finish the refit with: wineo update { $name }
+update-installer-not-started = { $label }'s installer never left port (exit code { $code }), so nothin' changed.
 update-now-owns = { $name } now lays claim to { $path }.
 update-moved-aside = Moved yer files aside where the new version has files o' its own:
 update-moved-aside-file = { "  " }{ $path } -> { $saved }

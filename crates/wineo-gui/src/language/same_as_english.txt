@@ -1,6 +1,6 @@
 # Pirate messages that may read exactly like en-US: the glossary's bare
 # names (pages, tabs, sections, features, field and column labels, group-by
-# and progress values, state words, and store, tool, and product names),
+# values, state words, and store, tool, and product names),
 # and labels with values.
 # Messages made only of placeables and punctuation have nothing to translate
 # and aren't listed. Everything else must be flavored in its wording. A
@@ -40,18 +40,9 @@ panel-sessions
 panel-tags
 panel-progress
 panel-version
-panel-settings
 panel-art
 panel-actions
-progress-none
-progress-playing
-progress-on-hold
-progress-plan-to-play
-progress-beaten
-progress-completed
-progress-abandoned
 notes-title
-menu-settings
 menu-art
 menu-snapshots
 menu-winetricks
@@ -143,7 +134,6 @@ portable-snapshots
 art-showing-target
 art-showing-environment
 art-game
-art-settings
 art-source-steamgriddb
 art-source-size
 art-filters-open

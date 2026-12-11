@@ -1415,15 +1415,15 @@ fn the_art_editor_and_its_sentences_read_in_pirate_english() {
         assert_eq!(offer(ArtOffer::Unknown), None);
         assert_eq!(
             offer(ArtOffer::Off).unwrap(),
-            ["Art to fetch be off in Settings."]
+            ["Art to fetch be off in Settin's."]
         );
         assert_eq!(
             offer(ArtOffer::NoKey).unwrap(),
-            ["Add a SteamGridDB key in Settings to fetch art, or pick it after Haul in."]
+            ["Add a SteamGridDB key in Settin's to fetch art, or pick it after Haul in."]
         );
         assert_eq!(
             offer(ArtOffer::Fetch(true)).unwrap(),
-            ["Fetch art usin' the top SteamGridDB match"]
+            ["Fetch art from the best SteamGridDB match"]
         );
         assert!(
             too_big().starts_with("Artwork be bigger than "),

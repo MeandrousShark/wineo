@@ -1301,8 +1301,8 @@ mod language_tests {
         assert_eq!(line(1), "Checking 1 entry...");
         assert_eq!(line(2), "Checking 2 entries...");
         wineo_l10n::with_language("en-x-pirate", || {
-            assert_eq!(line(1), "Checkin' 1 entry...");
-            assert_eq!(line(5), "Checkin' 5 entries...");
+            assert_eq!(line(1), "Havin' a look at 1 entry...");
+            assert_eq!(line(5), "Havin' a look at 5 entries...");
         });
     }
 

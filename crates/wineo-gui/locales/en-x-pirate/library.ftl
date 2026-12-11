@@ -4,9 +4,9 @@
 ## can't be read show them as unknown.
 
 card-playtime-never = ne'er set sail
-card-playtime-unknown = uncharted
+card-playtime-unknown = no tellin'
 card-last-played-never = ne'er
-card-last-played-unknown = uncharted
+card-last-played-unknown = no tellin'
 
 ## A card's state when it can't be read, or something else holds it.
 
@@ -18,7 +18,7 @@ card-state-busy = busy aboard
 
 library-load-failed = Arr, couldn't load yer library: { $error }
 library-empty = Yer library be empty
-library-add-something = Add somethin'
+library-add-something = Add some booty
 
 ## The panel beside a selected card. $owner is another environment's name.
 
@@ -43,9 +43,9 @@ panel-tags = Tags
 panel-progress = Progress
 panel-version = Version
 panel-version-change = Swap
-panel-version-unknown = Uncharted
+panel-version-unknown = No tellin'
 panel-log = Ship's log
-panel-settings = Settings
+panel-settings = Settin's
 panel-art = Art
 panel-actions = Actions
 panel-clean-up = Swab up
@@ -71,13 +71,13 @@ update-pinned = Nailed down
 
 ## A game's progress, in the panel, the bar, filters, and sections.
 
-progress-none = No progress
-progress-playing = Playing
-progress-on-hold = On hold
-progress-plan-to-play = Plan to play
-progress-beaten = Beaten
-progress-completed = Completed
-progress-abandoned = Abandoned
+progress-none = Uncharted
+progress-playing = Underway
+progress-on-hold = Becalmed
+progress-plan-to-play = On the horizon
+progress-beaten = Vanquished
+progress-completed = Plundered dry
+progress-abandoned = Marooned
 
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.
@@ -85,12 +85,12 @@ progress-abandoned = Abandoned
 notes-title = Notes
 notes-add = Scribble notes
 notes-edit = Change it
-notes-reload = Reload it
+notes-reload = Fetch it afresh
 notes-save = Save it
-notes-save-anyway = Save it anyway
-notes-saving = Savin'...
+notes-save-anyway = Save it, come what may
+notes-saving = Lockin' it in...
 notes-cancel = Belay that
-notes-keep-editing = Keep editin'
+notes-keep-editing = Keep tinkerin'
 notes-discard = Toss it
 notes-discard-question = Toss yer note changes?
 notes-gone = Not saved: it be gone from the library.
@@ -99,19 +99,19 @@ notes-save-failed = Couldn't get the notes saved: { $error }
 
 ## A card's context menu, and what toggling a flag does.
 
-menu-settings = Settings
+menu-settings = Settin's
 menu-art = Art...
 menu-update = Refit
 menu-version = Pick a version...
 menu-uninstall = Unload
 menu-snapshots = Snapshots...
-menu-copy-portable = Copy to a portable folder...
-menu-run-program = Run a program...
+menu-copy-portable = Copy it over to a portable folder...
+menu-run-program = Run any program ye like...
 menu-winetricks = Winetricks...
 menu-check = Check fer problems
 menu-clone = Clone it
 menu-remove = Cast off...
-menu-close = Close the menu
+menu-close = Shut the menu
 action-favorite = Add to yer treasures
 action-unfavorite = Take from yer treasures
 action-hide = Stow below
@@ -132,13 +132,13 @@ bar-new-tag = Fresh tag
 ## The prompt when closing the window with work still running.
 
 close-question = There be work still runnin'. Belay it and close wineo?
-close-finishing = Finishin' changes...
+close-finishing = Wrappin' up changes...
 close-canceling = Cancelin' and waitin' fer cleanup...
 close-notes-still-saving = Still savin' notes. Cut the line closes without 'em.
 close-waiting-for-change = Waitin' fer the change to finish...
 close-waiting-for-cleanup = Waitin' fer cleanup...
 close-force-stop = Cut the line
-close-keep-working = Keep workin'
+close-keep-working = Keep at it
 close-cancel-and-close = Belay that and close
 
 ## The Filters popup. $count is how many hidden games there are.
@@ -149,7 +149,7 @@ filters-store = Store
 filters-platform = Platform
 filters-progress = Progress
 filters-tags = Tags
-filters-clear = Clear the filters
+filters-clear = Wipe the filters
 filters-show-hidden = Show the hidden ones ({ $count })
 filters-exclude-hint = Right-click or press X to keep it out.
 
@@ -159,12 +159,12 @@ filters-exclude-hint = Right-click or press X to keep it out.
 
 chip-not = Anythin' but { $name }
 chip-has-progress = Makin' headway
-chip-not-playing = Anythin' but Playing
-chip-not-on-hold = Anythin' but On hold
-chip-not-planned = Anythin' but Plan to play
-chip-not-beaten = Anythin' but Beaten
-chip-not-completed = Anythin' but Completed
-chip-not-abandoned = Anythin' but Abandoned
+chip-not-playing = Anythin' but underway
+chip-not-on-hold = Anythin' but becalmed
+chip-not-planned = Anythin' but on the horizon
+chip-not-beaten = Anythin' but vanquished
+chip-not-completed = Anythin' but plundered dry
+chip-not-abandoned = Anythin' but marooned
 chip-remove = Cast off the filter: { $filter }
 chip-more =
     { $count ->
@@ -176,7 +176,7 @@ chip-clear-all = Clear every filter
 ## Saved filter presets. $name is a preset's name, and $error what went
 ## wrong, from wineo's core, in English.
 
-preset-save-as = Save as a preset
+preset-save-as = Save it as a fresh preset
 preset-name = Preset name
 preset-name-taken = The name { $name } be spoken fer already.
 preset-update = Refit "{ $name }"
@@ -287,18 +287,18 @@ steam-record-failed = Couldn't update the Steam game log: { $error }
 ## Why an action on an environment waits. $name is an environment's or a
 ## build's name.
 
-reason-roll-back-restore = Roll back the restore first.
+reason-roll-back-restore = Wind back the restore first.
 reason-changing-files = Busy: shiftin' files.
 reason-stop-first = Halt it first
 reason-stop-first-clean-up = Halt it first. Use Swab up in the panel.
 reason-tool-running = Busy: a tool be runnin' in this prefix.
 reason-starting-or-stopping = Busy: startin' or haltin' this prefix.
 busy-removing = Busy: castin' off { $name }
-busy-restoring = Busy: restorin' { $name }
-busy-recovering = Busy: recoverin' { $name }
+busy-restoring = Busy: bringin' back { $name }
+busy-recovering = Busy: salvagin' { $name }
 busy-pruning-trash = Busy: scuttlin' trash entries
 busy-deleting = Busy: scuttlin' { $name }
-busy-downloading = Busy: downloadin' { $name }
+busy-downloading = Busy: haulin' down { $name }
 busy-checking-builds = Busy: checkin' fer newer builds
 busy-fixing = Busy: mendin' { $name }
 busy-fixing-problems = Busy: mendin' problems

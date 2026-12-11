@@ -1803,7 +1803,7 @@ fn checking_a_picked_game_reads_in_pirate_english() {
     wineo_l10n::with_language("en-x-pirate", || {
         let _ = page.update(Event::Pick(0));
     });
-    assert_eq!(page.status, "Checkin' RimWorld...");
+    assert_eq!(page.status, "Havin' a look at RimWorld...");
 }
 
 /// Under the pseudo-locale every step of Haul in from GOG shows only

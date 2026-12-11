@@ -1,7 +1,7 @@
 # Changing and printing settings: set, config.
 
 set-needs-name = name an environment afore the settin's, or pass --global
-set-nothing-to-change = nothin' to change, pass KEY=VALUE settin's or --unset KEY
+set-nothing-to-change = naught to change, pass KEY=VALUE settin's or --unset KEY
 # $current and $changed are runner names, $kind a runner kind.
 set-runner-kind-mismatch = `{ $name }` sails on { $current } and `{ $changed }` be a { $kind } runner. Their prefix layouts don't fit together, so build a new environment with `wineo new --runner { $changed }` instead
 set-not-set = `{ $key }` weren't set

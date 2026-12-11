@@ -2312,7 +2312,7 @@ pub(super) mod tests {
                 assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
             }
             let _ = page.update(Event::Install);
-            assert_eq!(page.status, "Installin' RimWorld...");
+            assert_eq!(page.status, "Bringin' aboard RimWorld...");
             assert_eq!(track_name(Track::Installer), "Offline installer");
             let event = WindowsEvent::Create(CreateEvent::Fetching {
                 build: "vkd3d-proton-2.14.1".to_owned(),

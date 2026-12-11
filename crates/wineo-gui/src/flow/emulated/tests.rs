@@ -1673,7 +1673,7 @@ fn the_emulated_flow_reads_in_pirate_english_with_one_game_and_two() {
     let one = pirate_walk(&["Zelda (USA).gcm"]);
     assert!(page_of(&two, "looking").contains(&"Lookin' fer emulators...".to_owned()));
     assert!(page_of(&two, "listing").contains(&"Lookin' fer games...".to_owned()));
-    assert!(page_of(&two, "checking").contains(&"Checkin' games...".to_owned()));
+    assert!(page_of(&two, "checking").contains(&"Havin' a look at the games...".to_owned()));
     assert_eq!(
         page_of(&two, "progress"),
         [

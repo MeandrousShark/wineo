@@ -21,7 +21,7 @@ setup-unsaved = Ye've changes not yet saved:
 setup-unsaved-saved-first = They get saved afore the installer runs.
 setup-save-and-run = Save 'em and run the installer?
 setup-no-targets = No targets as yet.
-setup-targets = The targets:
+setup-targets = Yer targets:
 # Notes after a target, joined with commas.
 setup-target-default = standard
 # $name is the desktop entry's.
@@ -33,10 +33,10 @@ setup-target-desktop = with desktop entry "{ $name }"
 # running".
 setup-busy = { $name } be busy: { $operation }. Its targets can still be changed.
 setup-cleanup-question = { $name }'s last installer didn't finish shipshape.
-setup-cleanup-stop = Stop what it left runnin'
+setup-cleanup-stop = Drop anchor on whatever it left runnin'
 setup-cleanup-leave = Leave it be for now
 setup-cleanup-remains = The swabbin' up ain't settled. Run `wineo stop { $name }` afore scannin' or runnin' anything in the prefix.
-setup-cleanup-stopped = Stopped what it left runnin'.
+setup-cleanup-stopped = Dropped anchor on whatever it left runnin'.
 setup-cleanup-gone = What it started had already gone ashore.
 # $path is the installer's operation record.
 setup-cleanup-untracked = The swabbin' up ain't settled: the installer wrote down no process group. Check the prefix, then remove { $path } only once ye're sure nothin' it started still runs.
