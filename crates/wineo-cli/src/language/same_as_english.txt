@@ -86,3 +86,6 @@ art-list-game
 art-source-steamgriddb
 art-source-gog
 art-source-epic
+download-asset
+build-update-available
+join-or

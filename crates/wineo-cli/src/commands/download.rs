@@ -10,6 +10,7 @@ use wineo_core::paths::Paths;
 
 use super::transfer::Cancellation;
 use crate::cancel;
+use crate::language::tr;
 use crate::prompt::{self, Choice, Input, Prompt, Reply, Terminal, numbered};
 use crate::style;
 
@@ -127,8 +128,9 @@ pub fn run_deprecated(paths: &Paths, args: Args, verbose: bool) -> anyhow::Resul
     };
     eprintln!(
         "{}",
-        style::warning_stderr(format!(
-            "warning: download is deprecated; use {replacement}"
+        style::warning_stderr(tr!(
+            "warning-line",
+            message = tr!("download-deprecated", replacement = replacement)
         ))
     );
     run(
@@ -147,11 +149,11 @@ pub fn run_deprecated(paths: &Paths, args: Args, verbose: bool) -> anyhow::Resul
 
 pub fn run_runners(paths: &Paths, args: RunnerArgs, verbose: bool) -> anyhow::Result<ExitCode> {
     if let Some(provider @ (Provider::Dxvk | Provider::Vkd3d)) = args.provider {
-        anyhow::bail!(
-            "{} downloads with wineo {}.",
-            provider.label(),
-            command(provider)
-        );
+        anyhow::bail!(tr!(
+            "download-elsewhere",
+            provider = provider.label(),
+            command = command(provider)
+        ));
     }
     run(
         paths,
@@ -190,7 +192,7 @@ pub fn run_component(
 fn run(paths: &Paths, request: Request<'_>, verbose: bool) -> anyhow::Result<ExitCode> {
     match run_inner(paths, request, verbose) {
         Err(error) if cancel::prompted(&error) => {
-            eprintln!("{}", style::warning_stderr("Download canceled"));
+            eprintln!("{}", style::warning_stderr(tr!("download-canceled")));
             Ok(cancel::exit_code())
         }
         other => other,
@@ -235,7 +237,7 @@ fn run_inner(paths: &Paths, request: Request<'_>, verbose: bool) -> anyhow::Resu
     };
     match result {
         Err(error) if cancel::prompted(&error) => {
-            eprintln!("{}", style::warning_stderr("Download canceled"));
+            eprintln!("{}", style::warning_stderr(tr!("download-canceled")));
             Ok(cancel::exit_code())
         }
         other => other.map(|()| ExitCode::SUCCESS),
@@ -259,9 +261,9 @@ fn list_to<T: Transport, W: Write, E: Write>(
         writeln!(
             notices,
             "{}",
-            style::dim_stderr(format!(
-                "More releases: {}",
-                list_command(provider, page + 1)
+            style::dim_stderr(tr!(
+                "download-more",
+                command = list_command(provider, page + 1)
             ))
         )?;
     }
@@ -489,14 +491,23 @@ fn describe(
     release: &Release,
     color: bool,
 ) -> anyhow::Result<String> {
-    Ok(format!(
-        "{}\n  asset: {} ({})\n  verification: {}\n  destination: {}",
+    Ok([
         style::title_with_color(&release.tag, color),
-        release.asset_name,
-        style::size(release.size),
-        release.verification(),
-        style::path_with_color(paths, &release.destination(paths, global)?, color)
-    ))
+        tr!(
+            "download-asset",
+            asset = release.asset_name.as_str(),
+            size = style::size(release.size)
+        ),
+        tr!(
+            "download-verification",
+            verification = release.verification().to_string()
+        ),
+        tr!(
+            "download-destination",
+            path = style::path_with_color(paths, &release.destination(paths, global)?, color)
+        ),
+    ]
+    .join("\n"))
 }
 
 /// Also used by `import heroic --all` to fetch a GE-Proton build when no
@@ -520,28 +531,39 @@ pub(crate) fn install<T: Transport>(
                     if last.elapsed() >= Duration::from_secs(1) =>
                 {
                     eprintln!(
-                        "Downloaded {} / {}",
-                        style::size(received),
-                        style::size(total)
+                        "{}",
+                        tr!(
+                            "download-progress",
+                            received = style::size(received),
+                            total = style::size(total)
+                        )
                     );
                     last = Instant::now();
                 }
-                Progress::Verifying => eprintln!("Verifying download"),
-                Progress::Extracting => eprintln!("Extracting build"),
-                Progress::Installed(path) => {
-                    eprintln!("Installed in {}", style::path_stderr(paths, &path))
-                }
-                Progress::AlreadyInstalled(path) => {
-                    eprintln!("Already installed in {}", style::path_stderr(paths, &path))
-                }
+                Progress::Verifying => eprintln!("{}", tr!("download-verifying")),
+                Progress::Extracting => eprintln!("{}", tr!("download-extracting")),
+                Progress::Installed(path) => eprintln!(
+                    "{}",
+                    tr!(
+                        "download-installed",
+                        path = style::path_stderr(paths, &path)
+                    )
+                ),
+                Progress::AlreadyInstalled(path) => eprintln!(
+                    "{}",
+                    tr!(
+                        "download-already-installed",
+                        path = style::path_stderr(paths, &path)
+                    )
+                ),
                 _ => {}
             },
         );
     cancellation.published_result(result)?;
     if matches!(release.provider, Provider::Dxvk | Provider::Vkd3d) {
-        eprintln!("Environments set to `latest` pick this up at their next reconciliation.");
+        eprintln!("{}", tr!("download-latest-picks-up"));
     } else {
-        eprintln!("New and unpinned environments can select this release.");
+        eprintln!("{}", tr!("download-unpinned-can-select"));
     }
     Ok(release.installed_name.clone())
 }

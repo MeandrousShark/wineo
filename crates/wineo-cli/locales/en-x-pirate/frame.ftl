@@ -16,3 +16,8 @@ renamed-command = { $parent } { $old } be an old spellin'; use { $new }
 
 signal-setup-failed = couldn't rig the signal handlin'
 note-line = mark ye: { $message }
+
+## Words that join the last two of a list, as in "a, b, and c".
+
+join-and = an'
+join-or = or

@@ -20,3 +20,54 @@ remove-build-needs-terminal = remove requires a terminal or --yes; nothing was r
 remove-build-canceled = Canceled. Nothing was removed.
 remove-build-runner-removed = Removed runner { $name } ({ $freed } freed)
 remove-build-removed = Removed { $component } build { $name } ({ $freed } freed)
+
+## Downloading. $provider is a family, like GE-Proton or DXVK, $command a
+## wineo command, and $path a folder.
+
+download-canceled = Download canceled
+download-deprecated = download is deprecated; use { $replacement }
+download-elsewhere = { $provider } downloads with wineo { $command }.
+download-more = More releases: { $command }
+# $received and $total are sizes, like 320 MiB.
+download-progress = Downloaded { $received } / { $total }
+download-verifying = Verifying download
+download-extracting = Extracting build
+download-installed = Installed in { $path }
+download-already-installed = Already installed in { $path }
+download-latest-picks-up = Environments set to `latest` pick this up at their next reconciliation.
+download-unpinned-can-select = New and unpinned environments can select this release.
+download-asset = { "  " }asset: { $asset } ({ $size })
+# $verification is core's English.
+download-verification = { "  " }verification: { $verification }
+download-destination = { "  " }destination: { $path }
+
+## runners update, dxvk update, and vkd3d update. $name and $installed are
+## builds, $names several joined, and $provider a family, like GE-Proton.
+
+build-update-nothing = Nothing to update.
+build-update-download-failed = Couldn't download { $name }: { $error }
+build-update-installed = Installed { $names }.
+build-update-already = Already installed: { $names }.
+build-update-downloading = Downloading { $name }
+build-update-canceled = Update canceled
+build-update-up-to-date = up to date ({ $installed })
+build-update-available = { $installed } -> { $available } ({ $size })
+# $error is core's English, and $command what downloads the family.
+build-update-not-installed = { $error }. Download it with wineo { $command }.
+build-update-check-failed = Couldn't check { $provider }: { $error }
+build-update-check-summary =
+    { $total ->
+        [one] Couldn't check { $failed } of { $total } family: { $names }.
+       *[other] Couldn't check { $failed } of { $total } families: { $names }.
+    }
+build-update-update-summary =
+    { $total ->
+        [one] Couldn't update { $failed } of { $total } family: { $names }.
+       *[other] Couldn't update { $failed } of { $total } families: { $names }.
+    }
+# $commands are removal commands, joined.
+build-update-unused =
+    { $count ->
+        [one] Nothing uses { $names } now. Remove it with { $commands }.
+       *[other] Nothing uses { $names } now. Remove them with { $commands }.
+    }

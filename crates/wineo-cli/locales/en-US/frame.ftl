@@ -16,3 +16,8 @@ renamed-command = { $parent } { $old } is deprecated; use { $new }
 
 signal-setup-failed = failed to set up signal handling
 note-line = note: { $message }
+
+## Words that join the last two of a list, as in "a, b, and c".
+
+join-and = and
+join-or = or

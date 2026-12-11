@@ -20,3 +20,54 @@ remove-build-needs-terminal = castin' off needs a terminal at the helm or --yes;
 remove-build-canceled = Belayed. Nothin' was cast off.
 remove-build-runner-removed = Cast off runner { $name } ({ $freed } freed up)
 remove-build-removed = Cast off { $component } build { $name } ({ $freed } freed up)
+
+## Downloading. $provider is a family, like GE-Proton or DXVK, $command a
+## wineo command, and $path a folder.
+
+download-canceled = Haulin' down belayed
+download-deprecated = download be an old spellin'; use { $replacement }
+download-elsewhere = { $provider } gets hauled down with wineo { $command }.
+download-more = More releases further on: { $command }
+# $received and $total are sizes, like 320 MiB.
+download-progress = Hauled down { $received } / { $total }
+download-verifying = Checkin' the haul
+download-extracting = Unpackin' the build
+download-installed = Stowed in { $path }
+download-already-installed = Already stowed in { $path }
+download-latest-picks-up = Environments set to `latest` take this aboard at their next reckonin'.
+download-unpinned-can-select = New environments, and ones not nailed down, can pick this release.
+download-asset = { "  " }asset: { $asset } ({ $size })
+# $verification is core's English.
+download-verification = { "  " }checked by: { $verification }
+download-destination = { "  " }bound for: { $path }
+
+## runners update, dxvk update, and vkd3d update. $name and $installed are
+## builds, $names several joined, and $provider a family, like GE-Proton.
+
+build-update-nothing = Nothin' to refit.
+build-update-download-failed = Couldn't haul down { $name }: { $error }
+build-update-installed = Stowed { $names }.
+build-update-already = Already stowed: { $names }.
+build-update-downloading = Haulin' down { $name }
+build-update-canceled = Refit belayed
+build-update-up-to-date = shipshape ({ $installed })
+build-update-available = { $installed } -> { $available } ({ $size })
+# $error is core's English, and $command what downloads the family.
+build-update-not-installed = { $error }. Haul it down with wineo { $command }.
+build-update-check-failed = Couldn't check on { $provider }: { $error }
+build-update-check-summary =
+    { $total ->
+        [one] Couldn't check on { $failed } o' { $total } family: { $names }.
+       *[other] Couldn't check on { $failed } o' { $total } families: { $names }.
+    }
+build-update-update-summary =
+    { $total ->
+        [one] Couldn't refit { $failed } o' { $total } family: { $names }.
+       *[other] Couldn't refit { $failed } o' { $total } families: { $names }.
+    }
+# $commands are removal commands, joined.
+build-update-unused =
+    { $count ->
+        [one] Nobody sails with { $names } now. Cast it off with { $commands }.
+       *[other] Nobody sails with { $names } now. Cast 'em off with { $commands }.
+    }
