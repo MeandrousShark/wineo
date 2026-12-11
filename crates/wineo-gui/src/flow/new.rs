@@ -2548,11 +2548,19 @@ fn template_effects(template: &Template, draft: &Draft) -> Vec<String> {
         .as_ref()
         .and_then(wineo_core::config::HooksSetting::on)
     {
-        match (hooks.before.is_some(), hooks.after.is_some()) {
-            (true, true) => effects.push(tr!("new-sets-hooks-both")),
-            (true, false) => effects.push(tr!("new-sets-hooks-before")),
-            (false, true) => effects.push(tr!("new-sets-hooks-after")),
-            (false, false) => {}
+        match (
+            hooks.before.is_some(),
+            hooks.started.is_some(),
+            hooks.after.is_some(),
+        ) {
+            (true, false, true) => effects.push(tr!("new-sets-hooks-both")),
+            (true, false, false) => effects.push(tr!("new-sets-hooks-before")),
+            (false, false, true) => effects.push(tr!("new-sets-hooks-after")),
+            (false, true, false) => effects.push(tr!("new-sets-hooks-started")),
+            (true, true, false) => effects.push(tr!("new-sets-hooks-before-started")),
+            (false, true, true) => effects.push(tr!("new-sets-hooks-started-after")),
+            (true, true, true) => effects.push(tr!("new-sets-hooks-all")),
+            (false, false, false) => {}
         }
     }
     if let Some(value) = &template.gameid {

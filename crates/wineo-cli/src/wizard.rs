@@ -478,11 +478,19 @@ fn describe_template(template: &Template) -> String {
         }
     }
     if let Some(hooks) = template.hooks.as_ref().and_then(|hooks| hooks.on()) {
-        match (hooks.before.is_some(), hooks.after.is_some()) {
-            (false, false) => {}
-            (true, false) => parts.push(tr!("wizard-sets-before-hook")),
-            (false, true) => parts.push(tr!("wizard-sets-after-hook")),
-            (true, true) => parts.push(tr!("wizard-sets-both-hooks")),
+        match (
+            hooks.before.is_some(),
+            hooks.started.is_some(),
+            hooks.after.is_some(),
+        ) {
+            (false, false, false) => {}
+            (true, false, false) => parts.push(tr!("wizard-sets-before-hook")),
+            (false, false, true) => parts.push(tr!("wizard-sets-after-hook")),
+            (true, false, true) => parts.push(tr!("wizard-sets-both-hooks")),
+            (false, true, false) => parts.push(tr!("wizard-sets-started-hook")),
+            (true, true, false) => parts.push(tr!("wizard-sets-before-started-hooks")),
+            (false, true, true) => parts.push(tr!("wizard-sets-started-after-hooks")),
+            (true, true, true) => parts.push(tr!("wizard-sets-all-hooks")),
         }
     }
     if let Some(gameid) = &template.gameid {
