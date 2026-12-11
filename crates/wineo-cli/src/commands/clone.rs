@@ -9,6 +9,7 @@ use wineo_core::paths::Paths;
 
 use super::transfer::{self, Cancellation};
 use crate::cancel;
+use crate::language::tr;
 use crate::picker;
 
 #[derive(clap::Args)]
@@ -65,11 +66,18 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
     );
     match result {
         Ok(environment) => {
-            println!("Cloned {} as {}", reviewed.source_name, environment.name);
+            println!(
+                "{}",
+                tr!(
+                    "clone-cloned",
+                    source = reviewed.source_name.as_str(),
+                    name = environment.name.as_str()
+                )
+            );
             Ok(ExitCode::SUCCESS)
         }
         Err(error) if error.is::<clone::Canceled>() => {
-            eprintln!("Clone canceled");
+            eprintln!("{}", tr!("clone-canceled"));
             Ok(cancel::exit_code())
         }
         Err(error) => Err(error),
@@ -80,63 +88,96 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
 /// wait for or copy beyond them.
 fn clone_native(paths: &Paths, source: &str, name: &str) -> anyhow::Result<ExitCode> {
     let reviewed = clone::inspect_native(paths, source, name)?;
-    println!(
-        "Clone {} as {}\n  kind: native\n  targets: {}",
-        reviewed.source_name,
-        reviewed.new_name,
-        if reviewed.targets.is_empty() {
-            "(none)".to_owned()
-        } else {
-            reviewed.targets.join(", ")
-        }
-    );
+    for line in [
+        tr!(
+            "clone-review",
+            source = reviewed.source_name.as_str(),
+            name = reviewed.new_name.as_str()
+        ),
+        tr!("clone-review-kind-native"),
+        targets_line(&reviewed.targets),
+    ] {
+        println!("{line}");
+    }
     if reviewed.art {
-        println!("  art: copied");
+        println!("{}", tr!("clone-review-art"));
     }
     for setting in &reviewed.changed_settings {
-        println!("  change: {setting}");
+        println!(
+            "{}",
+            tr!("clone-review-change", setting = setting.to_string())
+        );
     }
     let environment = clone::execute_native(paths, &reviewed, |warning| {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.to_string()));
     })?;
-    println!("Cloned {} as {}", reviewed.source_name, environment.name);
+    println!(
+        "{}",
+        tr!(
+            "clone-cloned",
+            source = reviewed.source_name.as_str(),
+            name = environment.name.as_str()
+        )
+    );
     Ok(ExitCode::SUCCESS)
 }
 
 fn print_review(reviewed: &CloneInspection, verbose: bool) {
-    println!(
-        "Clone {} as {}\n  source: {}\n  copy to: {}\n  runner: {}\n  layout: {:?}\n  targets: {}",
-        reviewed.source_name,
-        reviewed.new_name,
-        reviewed.source_root.display(),
-        reviewed.destination.display(),
-        reviewed.runner,
-        reviewed.layout,
-        if reviewed.targets.is_empty() {
-            "(none)".to_owned()
-        } else {
-            reviewed.targets.join(", ")
-        }
-    );
+    for line in [
+        tr!(
+            "clone-review",
+            source = reviewed.source_name.as_str(),
+            name = reviewed.new_name.as_str()
+        ),
+        tr!(
+            "review-source",
+            path = reviewed.source_root.display().to_string()
+        ),
+        tr!(
+            "review-copy-to",
+            path = reviewed.destination.display().to_string()
+        ),
+        tr!("review-runner", runner = reviewed.runner.to_string()),
+        tr!("review-layout", layout = format!("{:?}", reviewed.layout)),
+        targets_line(&reviewed.targets),
+    ] {
+        println!("{line}");
+    }
     if reviewed.art {
-        println!("  art: copied");
+        println!("{}", tr!("clone-review-art"));
     }
     for setting in &reviewed.changed_settings {
-        println!("  change: {setting}");
+        println!(
+            "{}",
+            tr!("clone-review-change", setting = setting.to_string())
+        );
     }
     for path in &reviewed.literal_source_paths {
-        println!("  source path in settings: {path} (check after cloning)");
+        println!(
+            "{}",
+            tr!("clone-review-source-path", path = path.to_string())
+        );
     }
     for path in &reviewed.external_target_paths {
-        println!("  external path: {path} (kept in place)");
+        println!(
+            "{}",
+            tr!("clone-review-external-path", path = path.to_string())
+        );
     }
     transfer::print_external_links(
-        "external",
+        &tr!("links-external"),
         &reviewed.external_dependencies,
         verbose,
-        "kept in place",
+        &tr!("links-kept-in-place"),
     );
-    println!(
-        "The source and any external launcher must be idle. External game files stay where they are."
-    );
+    println!("{}", tr!("clone-must-be-idle"));
+}
+
+/// The review's targets line, `(none)` without any.
+pub(super) fn targets_line(targets: &[String]) -> String {
+    if targets.is_empty() {
+        tr!("review-targets-none")
+    } else {
+        tr!("review-targets", targets = targets.join(", "))
+    }
 }

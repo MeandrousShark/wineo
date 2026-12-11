@@ -7,6 +7,7 @@ use wineo_core::paths::Paths;
 use super::setup::{self, Found};
 use super::{Args, HOST_ONLY};
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 use crate::prompt;
 
 /// Opens Epic's login page and logs in with what the page shows. That holds
@@ -14,28 +15,28 @@ use crate::prompt;
 pub(super) fn login(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     anyhow::ensure!(
         args.dry_run || prompt::interactive(),
-        "Logging in to Epic needs a terminal."
+        tr!("epic-login-needs-terminal")
     );
     let global = GlobalConfig::load(paths)?;
     let Some(legendary) = setup::obtain(paths, &global, args)? else {
         return Ok(ExitCode::SUCCESS);
     };
     if args.dry_run {
-        println!("Dry run, nothing was changed.");
+        println!("{}", tr!("epic-dry-run-unchanged"));
         return Ok(ExitCode::SUCCESS);
     }
-    println!("Log in to Epic in your browser. If it doesn't open, go to:");
+    println!("{}", tr!("epic-login-browser"));
     println!("{LOGIN_URL}");
     open_browser(LOGIN_URL);
-    println!("Then paste what the page shows, or only its authorizationCode.");
+    println!("{}", tr!("epic-login-paste"));
     let Some(pasted) = prompt::secret("Code: ")?.filter(|pasted| !pasted.is_empty()) else {
-        anyhow::bail!("No code entered.");
+        anyhow::bail!(tr!("epic-login-no-code"));
     };
     let code = LoginCode::parse(&pasted)?;
     let cancellation = Cancellation::new()?;
     let logged_in = account::login(&legendary, &code, &cancellation.token);
     let name = cancellation.result(logged_in.map_err(anyhow::Error::from))?;
-    println!("Logged in to Epic as {name}.");
+    println!("{}", tr!("epic-logged-in", name = name.as_str()));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -65,9 +66,9 @@ pub(super) fn logout(paths: &Paths) -> anyhow::Result<ExitCode> {
     println!(
         "{}",
         if was {
-            "Removed the Epic login."
+            tr!("epic-logout-removed")
         } else {
-            "No Epic login was saved."
+            tr!("epic-logout-none")
         }
     );
     Ok(ExitCode::SUCCESS)

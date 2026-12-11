@@ -7,6 +7,7 @@ use wineo_core::config::Arch;
 use wineo_core::gog::folder::{FolderError, Platform};
 
 use crate::cancel;
+use crate::language::tr;
 
 mod account;
 mod extras;
@@ -126,7 +127,7 @@ pub fn run(
     };
     match result {
         Err(error) if canceled(&error) => {
-            eprintln!("Import canceled.");
+            eprintln!("{}", tr!("import-canceled-period"));
             Ok(cancel::exit_code())
         }
         other => other,
@@ -138,8 +139,8 @@ fn listed(flags: &[&str]) -> String {
     match flags {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [one, two] => format!("{one} and {two}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+        [one, two] => format!("{one} {} {two}", tr!("join-and")),
+        [rest @ .., last] => format!("{}, {} {last}", rest.join(", "), tr!("join-and")),
     }
 }
 

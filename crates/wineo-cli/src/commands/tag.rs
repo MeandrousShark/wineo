@@ -7,6 +7,7 @@ use wineo_core::settings::{self, TagChange, Tagged};
 use wineo_core::view::{CollectionError, TagOutput};
 
 use super::json;
+use crate::language::tr;
 use crate::style;
 
 #[derive(clap::Args)]
@@ -87,10 +88,21 @@ fn message(error: wineo_core::Error) -> String {
 fn report(result: &Result<Tagged, String>, change: TagChange, name: &str) {
     let tag = change.tag();
     match (result, change) {
-        (Ok(Tagged::Changed), TagChange::Add(_)) => println!("Added {tag} to {name}"),
-        (Ok(Tagged::Changed), TagChange::Remove(_)) => println!("Removed {tag} from {name}"),
-        (Ok(Tagged::Unchanged), TagChange::Add(_)) => eprintln!("{name} already has {tag}"),
-        (Ok(Tagged::Unchanged), TagChange::Remove(_)) => eprintln!("{name} doesn't have {tag}"),
-        (Err(message), _) => eprintln!("{}", style::error_stderr(format!("error: {message}"))),
+        (Ok(Tagged::Changed), TagChange::Add(_)) => {
+            println!("{}", tr!("tag-added", tag = tag, name = name));
+        }
+        (Ok(Tagged::Changed), TagChange::Remove(_)) => {
+            println!("{}", tr!("tag-removed", tag = tag, name = name));
+        }
+        (Ok(Tagged::Unchanged), TagChange::Add(_)) => {
+            eprintln!("{}", tr!("tag-already-has", tag = tag, name = name));
+        }
+        (Ok(Tagged::Unchanged), TagChange::Remove(_)) => {
+            eprintln!("{}", tr!("tag-does-not-have", tag = tag, name = name));
+        }
+        (Err(message), _) => eprintln!(
+            "{}",
+            style::error_stderr(tr!("error-line", message = message.as_str()))
+        ),
     }
 }

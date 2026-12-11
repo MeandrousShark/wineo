@@ -5803,6 +5803,7 @@ dependencies = [
  "unicode-width",
  "wineo-core",
  "wineo-gog",
+ "wineo-l10n",
  "zip",
 ]
 

@@ -10,6 +10,7 @@ use wineo_core::snapshot::{self, CreateInspection, RestoreInspection};
 
 use super::transfer::{self, Cancellation};
 use crate::cancel;
+use crate::language::tr;
 use crate::prompt;
 
 #[derive(clap::Args)]
@@ -75,7 +76,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         Command::List { env } => {
             let snapshots = snapshot::list(paths, &env)?;
             if snapshots.is_empty() {
-                println!("No snapshots for {env}");
+                println!("{}", tr!("snapshot-none", name = env.as_str()));
             } else {
                 for item in snapshots {
                     println!("{}\t{}", item.label, item.created_at);
@@ -86,12 +87,19 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         Command::Restore { env, label, yes } => restore(paths, &env, &label, yes),
         Command::Remove { env, label } => {
             snapshot::delete(paths, &env, &label)?;
-            println!("Removed snapshot {label} of {env}");
+            println!(
+                "{}",
+                tr!(
+                    "snapshot-removed",
+                    label = label.as_str(),
+                    name = env.as_str()
+                )
+            );
             Ok(ExitCode::SUCCESS)
         }
         Command::Recover { env } => {
             snapshot::recover(paths, &env)?;
-            println!("Recovered {env} from the interrupted restore");
+            println!("{}", tr!("snapshot-recovered", name = env.as_str()));
             Ok(ExitCode::SUCCESS)
         }
     }
@@ -112,11 +120,14 @@ fn create(paths: &Paths, env: &str, label: &str, verbose: bool) -> anyhow::Resul
     );
     match result {
         Ok(item) => {
-            println!("Created snapshot {} of {}", item.label, env);
+            println!(
+                "{}",
+                tr!("snapshot-created", label = item.label.as_str(), name = env)
+            );
             Ok(ExitCode::SUCCESS)
         }
         Err(error) if error.is::<snapshot::Canceled>() => {
-            eprintln!("Snapshot canceled");
+            eprintln!("{}", tr!("snapshot-canceled"));
             Ok(cancel::exit_code())
         }
         Err(error) => Err(error),
@@ -130,10 +141,10 @@ fn restore(paths: &Paths, env: &str, label: &str, yes: bool) -> anyhow::Result<E
     print_restore_review(paths, &reviewed);
     if !yes {
         if !prompt::interactive() {
-            bail!("restore needs an interactive terminal or --yes");
+            bail!(tr!("snapshot-restore-needs-terminal"));
         }
         if !prompt::confirm_once(&format!("Restore {env} from {label}?"), false)? {
-            println!("Restore canceled");
+            println!("{}", tr!("snapshot-restore-canceled"));
             return Ok(cancel::exit_code());
         }
     }
@@ -147,23 +158,33 @@ fn restore(paths: &Paths, env: &str, label: &str, yes: bool) -> anyhow::Result<E
     );
     match result {
         Ok(outcome) => {
-            println!("Restored {env} from snapshot {label}");
+            println!("{}", tr!("snapshot-restored", name = env, label = label));
             if let Some(gog_id) = &outcome.gog_id_added {
-                println!("Put gog_id {gog_id} back in {env}'s config.");
+                println!(
+                    "{}",
+                    tr!("snapshot-gog-id-back", id = gog_id.to_string(), name = env)
+                );
             }
             if let Some(epic_id) = &outcome.epic_id_added {
-                println!("Put epic_id {epic_id} back in {env}'s config.");
+                println!(
+                    "{}",
+                    tr!(
+                        "snapshot-epic-id-back",
+                        id = epic_id.to_string(),
+                        name = env
+                    )
+                );
             }
             if let Some(path) = outcome.retained_old_prefix {
                 println!(
-                    "The old Btrfs subvolume remains at {}. Remove it manually when you no longer need it.",
-                    path.display()
+                    "{}",
+                    tr!("snapshot-old-subvolume", path = path.display().to_string())
                 );
             }
             Ok(ExitCode::SUCCESS)
         }
         Err(error) if error.is::<snapshot::Canceled>() => {
-            eprintln!("Restore canceled");
+            eprintln!("{}", tr!("snapshot-restore-canceled"));
             Ok(cancel::exit_code())
         }
         Err(error) => Err(error),
@@ -171,40 +192,73 @@ fn restore(paths: &Paths, env: &str, label: &str, yes: bool) -> anyhow::Result<E
 }
 
 fn print_create_review(reviewed: &CreateInspection, verbose: bool) {
-    println!(
-        "Snapshot {} as {}\n  prefix: {}\n  save to: {}\n  runner: {}\n  layout: {:?}",
-        reviewed.name,
-        reviewed.label,
-        reviewed.prefix.display(),
-        reviewed.snapshot.display(),
-        reviewed.runner,
-        reviewed.layout
-    );
+    for line in [
+        tr!(
+            "snapshot-review",
+            name = reviewed.name.as_str(),
+            label = reviewed.label.as_str()
+        ),
+        tr!(
+            "review-prefix",
+            path = reviewed.prefix.display().to_string()
+        ),
+        tr!(
+            "review-save-to",
+            path = reviewed.snapshot.display().to_string()
+        ),
+        tr!("review-runner", runner = reviewed.runner.to_string()),
+        tr!("review-layout", layout = format!("{:?}", reviewed.layout)),
+    ] {
+        println!("{line}");
+    }
     transfer::print_external_links(
-        "external",
+        &tr!("links-external"),
         &reviewed.external_dependencies,
         verbose,
-        "not included",
+        &tr!("links-not-included"),
     );
-    println!("The prefix and any external launcher must be idle.");
+    println!("{}", tr!("snapshot-must-be-idle"));
 }
 
 fn print_restore_review(paths: &Paths, reviewed: &RestoreInspection) {
-    println!(
-        "Restore {} from {}\n  snapshot: {}\n  replace prefix: {}\n  restore config: {}\n  layout: {:?}\n  current runner: {}\n  saved runner: {}\n  config: {}",
-        reviewed.name,
-        reviewed.label,
-        reviewed.snapshot.display(),
-        reviewed.prefix.display(),
-        paths.environment_config(&reviewed.name).display(),
-        reviewed.layout,
-        reviewed.current_runner,
-        reviewed.saved_runner,
-        if reviewed.current_config == reviewed.saved_config {
-            "unchanged"
-        } else {
-            "restore saved settings and targets"
-        }
-    );
-    println!("Current prefix contents and config will be replaced. External files stay in place.");
+    let config = if reviewed.current_config == reviewed.saved_config {
+        tr!("snapshot-review-config-unchanged")
+    } else {
+        tr!("snapshot-review-config-restored")
+    };
+    for line in [
+        tr!(
+            "snapshot-restore-review",
+            name = reviewed.name.as_str(),
+            label = reviewed.label.as_str()
+        ),
+        tr!(
+            "snapshot-review-snapshot",
+            path = reviewed.snapshot.display().to_string()
+        ),
+        tr!(
+            "snapshot-review-replace-prefix",
+            path = reviewed.prefix.display().to_string()
+        ),
+        tr!(
+            "snapshot-review-restore-config",
+            path = paths
+                .environment_config(&reviewed.name)
+                .display()
+                .to_string()
+        ),
+        tr!("review-layout", layout = format!("{:?}", reviewed.layout)),
+        tr!(
+            "snapshot-review-current-runner",
+            runner = reviewed.current_runner.to_string()
+        ),
+        tr!(
+            "snapshot-review-saved-runner",
+            runner = reviewed.saved_runner.to_string()
+        ),
+        tr!("snapshot-review-config", config = config),
+    ] {
+        println!("{line}");
+    }
+    println!("{}", tr!("snapshot-restore-replaces"));
 }

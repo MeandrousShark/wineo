@@ -25,6 +25,7 @@ use super::import::ReturnToSourceMenu;
 use super::table::render_columns;
 use super::transfer::Cancellation;
 use crate::cancel;
+use crate::language::tr;
 use crate::picker;
 use crate::prompt::{self, Canceled, Choice, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
@@ -135,10 +136,7 @@ pub struct Args {
 
 pub fn run(paths: &Paths, args: Args, first_question: bool) -> anyhow::Result<ExitCode> {
     // Core refuses too; this says so before anything is read.
-    anyhow::ensure!(
-        paths.portable_root().is_none(),
-        "Emulated games can't be imported into a portable folder."
-    );
+    anyhow::ensure!(paths.portable_root().is_none(), tr!("roms-not-portable"));
     let global = GlobalConfig::load(paths)?;
     let host = Host::new(paths, &global);
     let result = if args.emulators {
@@ -156,7 +154,7 @@ pub fn run(paths: &Paths, args: Args, first_question: bool) -> anyhow::Result<Ex
     };
     match result {
         Err(error) if canceled(&error) => {
-            eprintln!("Import canceled.");
+            eprintln!("{}", tr!("import-canceled-period"));
             Ok(cancel::exit_code())
         }
         other => other,
@@ -222,7 +220,11 @@ pub(crate) fn emulator_by_id(id: &str) -> anyhow::Result<Emulator> {
         .find(|emulator| emulator.id() == id)
         .ok_or_else(|| {
             let known: Vec<&str> = Emulator::BUILT_IN.iter().map(|e| e.id()).collect();
-            anyhow::anyhow!("Unknown emulator `{id}`. Known: {}.", known.join(", "))
+            anyhow::anyhow!(tr!(
+                "roms-unknown-emulator",
+                id = id,
+                known = known.join(", ")
+            ))
         })
 }
 
@@ -343,10 +345,14 @@ fn emulators(paths: &Paths, host: &Host, json: bool) -> anyhow::Result<ExitCode>
         return Ok(ExitCode::SUCCESS);
     }
     if found.is_empty() {
-        println!("wineo found no emulators.");
+        println!("{}", tr!("roms-no-emulators"));
         return Ok(ExitCode::SUCCESS);
     }
-    let mut rows = vec![["ID", "NAME", "FOUND"].map(str::to_owned)];
+    let mut rows = vec![[
+        tr!("gog-list-column-id"),
+        tr!("update-column-name"),
+        tr!("roms-column-found"),
+    ]];
     for (emulator, installs) in &found {
         for install in installs {
             let place = match install {
@@ -367,10 +373,16 @@ fn emulators(paths: &Paths, host: &Host, json: bool) -> anyhow::Result<ExitCode>
         }
         for install in installs {
             println!();
-            println!("Cores for {}:", install_label(*emulator, install));
+            println!(
+                "{}",
+                tr!(
+                    "roms-cores-for",
+                    emulator = install_label(*emulator, install)
+                )
+            );
             let cores = cores(install);
             if cores.is_empty() {
-                println!("  none found");
+                println!("{}", tr!("roms-cores-none"));
                 continue;
             }
             let row = |core: &Core| {
@@ -382,11 +394,20 @@ fn emulators(paths: &Paths, host: &Host, json: bool) -> anyhow::Result<ExitCode>
             };
             // The folder tells apart cores with one id.
             let lines = if shared_ids(&cores).is_empty() {
-                let mut rows = vec![["CORE", "NAME", "SYSTEM"].map(str::to_owned)];
+                let mut rows = vec![[
+                    tr!("roms-column-core"),
+                    tr!("update-column-name"),
+                    tr!("roms-column-system"),
+                ]];
                 rows.extend(cores.iter().map(row));
                 render_columns(&rows)
             } else {
-                let mut rows = vec![["CORE", "NAME", "SYSTEM", "FOLDER"].map(str::to_owned)];
+                let mut rows = vec![[
+                    tr!("roms-column-core"),
+                    tr!("update-column-name"),
+                    tr!("roms-column-system"),
+                    tr!("roms-column-folder"),
+                ]];
                 rows.extend(cores.iter().map(|core| {
                     let [id, name, system] = row(core);
                     [id, name, system, core_folder(core)]
@@ -467,9 +488,6 @@ struct Flow<'a> {
     first_question: bool,
 }
 
-/// Said when a question needs a terminal that isn't there.
-const NEEDS_TERMINAL: &str = "guided ROM import needs a terminal";
-
 impl Flow<'_> {
     fn interactive(&self) -> bool {
         !self.args.dry_run && !self.args.list && prompt::interactive()
@@ -486,9 +504,9 @@ impl Flow<'_> {
                 } else {
                     "--dry-run"
                 };
-                anyhow::bail!("{flag} needs {what}");
+                anyhow::bail!(tr!("roms-flag-needs", flag = flag, what = what));
             }
-            anyhow::bail!("{NEEDS_TERMINAL}; pass {what}");
+            anyhow::bail!(tr!("roms-needs-terminal", what = what));
         }
         if self.prompt.is_none() {
             self.prompt = Some(
@@ -552,7 +570,7 @@ impl Flow<'_> {
                     let chosen = chosen.as_ref().expect("asked first");
                     let folder = folder.as_deref().expect("asked first");
                     let Some(install) = chosen.retroarch() else {
-                        anyhow::ensure!(args.core.is_none(), "--core is only for RetroArch.");
+                        anyhow::ensure!(args.core.is_none(), tr!("roms-core-retroarch-only"));
                         listing = self.listing(chosen, None, folder)?;
                         single = is_single(self.paths, folder, &listing);
                         step = Step::System;
@@ -563,14 +581,15 @@ impl Flow<'_> {
                         Some(query) => {
                             let found = named_cores(self.paths, &cores, query)?;
                             if found.len() > 1 && !self.interactive() {
-                                anyhow::bail!(
-                                    "`{query}` matches more than one RetroArch core: {}. Pass --core with its path.",
-                                    found
+                                anyhow::bail!(tr!(
+                                    "roms-core-ambiguous",
+                                    query = query.as_str(),
+                                    cores = found
                                         .iter()
                                         .map(|core| core.path.display().to_string())
                                         .collect::<Vec<_>>()
                                         .join(", ")
-                                );
+                                ));
                             }
                             found
                         }
@@ -579,11 +598,9 @@ impl Flow<'_> {
                                 rom_import::matching_cores(self.paths, &cores, Path::new(folder))?;
                             if matching.is_empty() {
                                 if cores.is_empty() {
-                                    anyhow::bail!("No RetroArch cores were found.");
+                                    anyhow::bail!(tr!("roms-no-cores"));
                                 }
-                                anyhow::bail!(
-                                    "No installed RetroArch core plays the files in {folder}."
-                                );
+                                anyhow::bail!(tr!("roms-no-matching-core", folder = folder));
                             }
                             matching
                         }
@@ -591,8 +608,7 @@ impl Flow<'_> {
                     let fixed = match candidates.as_slice() {
                         [one] => Some(one.clone()),
                         many => {
-                            let what =
-                                format!("--core with one of: {}", core_flags(many).join(", "));
+                            let what = tr!("roms-what-core", cores = core_flags(many).join(", "));
                             let shared = shared_ids(many);
                             let choices = numbered(many.iter().map(|core| {
                                 (core_label(core, shared.contains(core.id())), core.clone())
@@ -648,9 +664,9 @@ impl Flow<'_> {
                         step = Step::Game;
                         continue;
                     }
-                    let what = format!(
-                        "--system {}, since some games could be either",
-                        systems.join(" or --system ")
+                    let what = tr!(
+                        "roms-what-system",
+                        systems = systems.join(&format!(" {} --system ", tr!("join-or")))
                     );
                     let heading = format!(
                         "Some games could be {}. Which are they?",
@@ -688,11 +704,15 @@ impl Flow<'_> {
                     let root = root(self.paths, folder);
                     let fixed = if single {
                         let entry = &listing.entries[0];
-                        anyhow::ensure!(!args.all, "--all needs a folder of games, not one game.");
+                        anyhow::ensure!(!args.all, tr!("roms-all-needs-folder"));
                         if let Some(query) = &args.game {
                             anyhow::ensure!(
                                 game_matches(self.paths, &root, entry, query),
-                                "--game `{query}` doesn't match {folder}."
+                                tr!(
+                                    "roms-game-no-match",
+                                    query = query.as_str(),
+                                    folder = folder
+                                )
                             );
                         }
                         Some(Picked::One(entry.clone()))
@@ -780,10 +800,7 @@ impl Flow<'_> {
                 .into_iter()
                 .next()
                 .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "{} wasn't found. Install it, or pass --exe PATH.",
-                        emulator.name()
-                    )
+                    anyhow::anyhow!(tr!("roms-emulator-not-found", emulator = emulator.name()))
                 })?,
         };
         Ok(Some(Chosen::BuiltIn(emulator, install)))
@@ -808,21 +825,19 @@ impl Flow<'_> {
             })
             .collect();
         if found.is_empty() && retroarch_only {
-            anyhow::bail!("--core is only for RetroArch, and wineo found no RetroArch.");
+            anyhow::bail!(tr!("roms-core-no-retroarch"));
         }
         if found.is_empty() {
-            anyhow::bail!(
-                "wineo found no emulators; pass --emulator ID --exe PATH or --custom EXE"
-            );
+            anyhow::bail!(tr!("roms-no-emulators-pass"));
         }
         let choices = numbered(found);
-        let prompt = self.ask("--emulator ID or --custom EXE")?;
+        let prompt = self.ask(&tr!("roms-what-emulator"))?;
         prompt.choose("Which emulator?", "Emulator", &choices, None, true)
     }
 
     fn ask_folder(&mut self, current: Option<&str>) -> anyhow::Result<Reply<String>> {
         let paths = self.paths;
-        let prompt = self.ask("a folder or file of games")?;
+        let prompt = self.ask(&tr!("roms-what-folder"))?;
         prompt.text("Folder or file of games", current, |text| {
             let path = paths
                 .absolute(&picker::clean_path(text))
@@ -857,11 +872,11 @@ impl Flow<'_> {
     fn ask_game(&mut self, listing: &Listing, folder: &str) -> anyhow::Result<Reply<Picked>> {
         // --list can't be combined with --dry-run, so don't suggest it there.
         let what = if self.args.dry_run {
-            "--game NAME or --all"
+            tr!("roms-what-game-dry-run")
         } else {
-            "--game NAME, --all, or --list"
+            tr!("roms-what-game")
         };
-        self.ask(what)?;
+        self.ask(&what)?;
         let new: Vec<&Entry> = listing
             .entries
             .iter()
@@ -870,7 +885,7 @@ impl Flow<'_> {
         if new.is_empty() {
             print_skipped(listing);
             if listing.entries.is_empty() {
-                anyhow::bail!("No games found in {folder}.");
+                anyhow::bail!(tr!("roms-no-games", folder = folder));
             }
             let imported = listing
                 .entries
@@ -880,12 +895,16 @@ impl Flow<'_> {
             let unusable = listing.entries.len() - imported;
             let mut parts = Vec::new();
             if imported > 0 {
-                parts.push(format!("{imported} already imported"));
+                parts.push(tr!("roms-part-imported", count = imported));
             }
             if unusable > 0 {
-                parts.push(format!("{unusable} can't be imported"));
+                parts.push(tr!("roms-part-unusable", count = unusable));
             }
-            anyhow::bail!("No games to import in {folder}: {}.", parts.join(", "));
+            anyhow::bail!(tr!(
+                "roms-nothing-to-import",
+                folder = folder,
+                parts = parts.join(", ")
+            ));
         }
         let mut choices: Vec<Choice<Picked>> = numbered(
             new.iter()
@@ -896,7 +915,7 @@ impl Flow<'_> {
             format!("All {}", text::counted(new.len(), "game", "games")),
             Picked::All,
         ));
-        let prompt = self.ask(what)?;
+        let prompt = self.ask(&what)?;
         prompt.choose("Which game?", "Game", &choices, None, true)
     }
 
@@ -960,13 +979,18 @@ impl Flow<'_> {
             return Ok(ExitCode::SUCCESS);
         }
         if listing.entries.is_empty() {
-            println!("No games found in {folder}.");
+            println!("{}", tr!("roms-no-games", folder = folder));
         } else {
-            let mut rows = vec![["TITLE", "SYSTEM", "FILE", "IMPORTED"].map(str::to_owned)];
+            let mut rows = vec![[
+                tr!("import-steam-column-title"),
+                tr!("roms-column-system"),
+                tr!("roms-column-file"),
+                tr!("import-steam-column-imported"),
+            ]];
             rows.extend(listing.entries.iter().map(|entry| {
                 let system = entry_system(entry).unwrap_or_else(|| {
                     if entry.system == EntrySystem::Ambiguous {
-                        systems.join(" or ")
+                        systems.join(&format!(" {} ", tr!("join-or")))
                     } else {
                         "-".to_owned()
                     }
@@ -974,7 +998,9 @@ impl Flow<'_> {
                 let imported = match &entry.state {
                     EntryState::New => String::new(),
                     EntryState::AlreadyImported(name) => name.clone(),
-                    EntryState::Unusable(reason) => format!("can't import: {reason}"),
+                    EntryState::Unusable(reason) => {
+                        tr!("roms-cant-import", reason = reason.as_str())
+                    }
                 };
                 [
                     entry.title.clone(),
@@ -1029,7 +1055,7 @@ impl Flow<'_> {
             Picked::All => listing.entries.clone(),
         };
         if all && !args.dry_run && !args.yes && !guided && !self.interactive() {
-            anyhow::bail!("bulk ROM import needs a terminal; pass --yes to skip the confirmation");
+            anyhow::bail!(tr!("roms-bulk-needs-terminal"));
         }
         let custom = matches!(chosen, Chosen::Custom { .. });
         let emulating = self.emulating(chosen, core);
@@ -1038,14 +1064,18 @@ impl Flow<'_> {
             rom_import::plan_batch(self.paths, self.global, &emulating, entries, ambiguous)?;
         if !all && batch.ready.is_empty() {
             if let Some(already) = batch.already.first() {
-                println!("Already imported as {}.", already.name);
+                println!("{}", tr!("import-already", name = already.name.as_str()));
                 if args.dry_run {
-                    println!("Dry run, nothing was imported.");
+                    println!("{}", tr!("import-dry-run"));
                 }
                 return Ok(Some(ExitCode::SUCCESS));
             }
             if let Some(failure) = batch.failures.first() {
-                anyhow::bail!("Can't import {}: {}", failure.title, failure.reason);
+                anyhow::bail!(tr!(
+                    "roms-cant-import-title",
+                    title = failure.title.as_str(),
+                    reason = failure.reason.as_str()
+                ));
             }
         }
         print_skipped(listing);
@@ -1062,9 +1092,16 @@ impl Flow<'_> {
         }
         if args.dry_run {
             for failure in &batch.failures {
-                eprintln!("Failed {}: {}", failure.title, failure.reason);
+                eprintln!(
+                    "{}",
+                    tr!(
+                        "import-failed",
+                        name = failure.title.as_str(),
+                        reason = failure.reason.as_str()
+                    )
+                );
             }
-            println!("Dry run, nothing was imported.");
+            println!("{}", tr!("import-dry-run"));
             return Ok(Some(if batch.failures.is_empty() {
                 ExitCode::SUCCESS
             } else {
@@ -1078,7 +1115,7 @@ impl Flow<'_> {
             } else {
                 "Import it?".to_owned()
             };
-            let prompt = self.ask("--yes to skip the confirmation")?;
+            let prompt = self.ask(&tr!("roms-what-yes"))?;
             prompt.confirm_hint(guided)?;
             match prompt.confirm(&label, true)? {
                 Reply::Value(true) => {}
@@ -1125,7 +1162,7 @@ fn is_single(paths: &Paths, folder: &str, listing: &Listing) -> bool {
 /// Every core `query` names. Several cores can share an id.
 fn named_cores(paths: &Paths, cores: &[Core], query: &str) -> anyhow::Result<Vec<Core>> {
     if cores.is_empty() {
-        anyhow::bail!("No RetroArch cores were found.");
+        anyhow::bail!(tr!("roms-no-cores"));
     }
     let found: Vec<Core> = cores
         .iter()
@@ -1133,10 +1170,11 @@ fn named_cores(paths: &Paths, cores: &[Core], query: &str) -> anyhow::Result<Vec
         .cloned()
         .collect();
     if found.is_empty() {
-        anyhow::bail!(
-            "No RetroArch core named `{query}`. Installed: {}.",
-            core_flags(cores).join(", ")
-        );
+        anyhow::bail!(tr!(
+            "roms-no-core-named",
+            query = query,
+            installed = core_flags(cores).join(", ")
+        ));
     }
     Ok(found)
 }
@@ -1199,14 +1237,15 @@ fn find_game(
         .filter(|entry| game_matches(paths, root, entry, query))
         .collect();
     match found.as_slice() {
-        [] => anyhow::bail!("No game in {folder} matches `{query}`."),
+        [] => anyhow::bail!(tr!("roms-no-game-matches", folder = folder, query = query)),
         [one] => Ok((*one).clone()),
         many => {
             let files: Vec<String> = many.iter().map(|entry| relative(root, entry)).collect();
-            anyhow::bail!(
-                "`{query}` matches more than one game: {}. Pass one of those paths.",
-                files.join(", ")
-            )
+            anyhow::bail!(tr!(
+                "roms-game-ambiguous",
+                query = query,
+                files = files.join(", ")
+            ))
         }
     }
 }
@@ -1215,7 +1254,10 @@ fn print_skipped(listing: &Listing) {
     for dir in &listing.skipped {
         eprintln!(
             "{}",
-            style::warning_stderr(format!("warning: couldn't read {}, skipped", dir.display()))
+            style::warning_stderr(tr!(
+                "warning-line",
+                message = tr!("roms-unreadable-dir", path = dir.display().to_string())
+            ))
         );
     }
 }
@@ -1223,14 +1265,14 @@ fn print_skipped(listing: &Listing) {
 fn emulator_label(chosen: &Chosen, core: Option<&Core>) -> String {
     match (chosen, core) {
         (Chosen::BuiltIn(emulator, install), Some(core)) => {
-            format!(
-                "{}, core {}",
-                install_label(*emulator, install),
-                core.name()
+            tr!(
+                "roms-emulator-core",
+                emulator = install_label(*emulator, install),
+                core = core.name()
             )
         }
         (Chosen::BuiltIn(emulator, install), None) => install_label(*emulator, install),
-        (Chosen::Custom { .. }, _) => "custom".to_owned(),
+        (Chosen::Custom { .. }, _) => tr!("roms-custom"),
     }
 }
 
@@ -1240,30 +1282,50 @@ fn review(paths: &Paths, plan: &Plan, chosen: &Chosen, core: Option<&Core>, art:
         .collect();
     // Quoted as a shell would need it, so a path with spaces reads as one.
     let command = shlex::try_join(words.iter().copied()).unwrap_or_else(|_| words.join(" "));
-    println!("Ready to import {}:", plan.name);
-    println!("  game      {}", plan.title);
-    println!("  rom       {}", style::path(paths, &plan.rom));
-    println!("  emulator  {}", emulator_label(chosen, core));
-    println!("  command   {command}");
-    println!("  tags      {}", plan.system.as_deref().unwrap_or("none"));
-    println!("  desktop   off");
-    println!(
-        "  art       {}",
-        if art {
-            "SteamGridDB, top match"
-        } else {
-            "none"
-        }
-    );
+    println!("{}", tr!("roms-ready", name = plan.name.as_str()));
+    let rows = vec![
+        (tr!("roms-review-game"), plan.title.clone()),
+        (tr!("roms-review-rom"), style::path(paths, &plan.rom)),
+        (tr!("roms-review-emulator"), emulator_label(chosen, core)),
+        (tr!("roms-review-command"), command),
+        (
+            tr!("roms-review-tags"),
+            plan.system.clone().unwrap_or_else(|| tr!("heroic-none")),
+        ),
+        (tr!("roms-review-desktop"), tr!("heroic-off")),
+        (
+            tr!("roms-review-art"),
+            if art {
+                tr!("roms-art-top-match")
+            } else {
+                tr!("heroic-none")
+            },
+        ),
+    ];
+    let width = text::widest(rows.iter().map(|(label, _)| label.as_str())) + 2;
+    for (label, value) in rows {
+        println!("  {}{value}", text::pad(&label, width));
+    }
 }
 
 fn review_batch(batch: &Batch, chosen: &Chosen, core: Option<&Core>, art: bool) {
-    println!("Emulator: {}", emulator_label(chosen, core));
+    println!(
+        "{}",
+        tr!(
+            "roms-batch-emulator",
+            emulator = emulator_label(chosen, core)
+        )
+    );
     if art {
-        println!("Art: SteamGridDB, top match");
+        println!("{}", tr!("roms-batch-art"));
     }
     if !batch.ready.is_empty() {
-        let mut rows = vec![["NAME", "TITLE", "SYSTEM", "FILE"].map(str::to_owned)];
+        let mut rows = vec![[
+            tr!("update-column-name"),
+            tr!("import-steam-column-title"),
+            tr!("roms-column-system"),
+            tr!("roms-column-file"),
+        ]];
         rows.extend(batch.ready.iter().map(|plan| {
             [
                 plan.name.clone(),
@@ -1286,13 +1348,16 @@ fn review_batch(batch: &Batch, chosen: &Chosen, core: Option<&Core>, art: bool) 
             .map(|game| game.name.as_str())
             .collect();
         println!(
-            "{} already imported: {}",
-            batch.already.len(),
-            names.join(", ")
+            "{}",
+            tr!(
+                "import-already-summary",
+                count = batch.already.len(),
+                names = names.join(", ")
+            )
         );
     }
     if batch.ready.is_empty() {
-        println!("No new games to import.");
+        println!("{}", tr!("roms-no-new-games"));
     }
 }
 
@@ -1326,7 +1391,10 @@ fn apply(
             Applying::Starting(_) => {}
             Applying::Imported(plan, applied) => {
                 // Its warnings are in the report, printed at the end.
-                println!("Imported {}.", applied.environment.name);
+                println!(
+                    "{}",
+                    tr!("import-imported", name = applied.environment.name.as_str())
+                );
                 if let Some(key) = key {
                     let (mut out, mut err) = (Vec::new(), Vec::new());
                     let request = AutoFetch {
@@ -1347,7 +1415,9 @@ fn apply(
                     crate::output::stderr().write_all(&err)?;
                 }
             }
-            Applying::AlreadyImported(_, name) => println!("Already imported as {name}."),
+            Applying::AlreadyImported(_, name) => {
+                println!("{}", tr!("import-already", name = name.to_string()))
+            }
         }
         Ok(())
     });
@@ -1360,21 +1430,38 @@ fn apply(
 
 fn finish(report: &BatchReport, all: bool) -> ExitCode {
     for warning in &report.warnings {
-        eprintln!("{}", style::warning_stderr(format!("warning: {warning}")));
+        eprintln!(
+            "{}",
+            style::warning_stderr(tr!("warning-line", message = warning.as_str()))
+        );
     }
     for failure in &report.failures {
-        eprintln!("Failed {}: {}", failure.title, failure.reason);
+        eprintln!(
+            "{}",
+            tr!(
+                "import-failed",
+                name = failure.title.as_str(),
+                reason = failure.reason.as_str()
+            )
+        );
     }
     if all && (report.total > 0 || !report.failures.is_empty()) {
         println!(
             "{}",
-            text::games_summary("Imported", report.done.len(), report.total)
+            tr!(
+                "import-imported-summary",
+                done = report.done.len(),
+                total = report.total
+            )
         );
         if !report.already.is_empty() {
             println!(
-                "{} already imported: {}",
-                report.already.len(),
-                report.already.join(", ")
+                "{}",
+                tr!(
+                    "import-already-summary",
+                    count = report.already.len(),
+                    names = report.already.join(", ")
+                )
             );
         }
         if !report.failures.is_empty() {
@@ -1383,7 +1470,14 @@ fn finish(report: &BatchReport, all: bool) -> ExitCode {
                 .iter()
                 .map(|failure| failure.name.as_deref().unwrap_or(&failure.title))
                 .collect();
-            println!("{} failed: {}", report.failures.len(), names.join(", "));
+            println!(
+                "{}",
+                tr!(
+                    "import-failed-summary",
+                    count = report.failures.len(),
+                    names = names.join(", ")
+                )
+            );
         }
     }
     if report.failures.is_empty() {

@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use crate::cancel;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 use wineo_core::launch::{self, StopAction, StopOutcome};
 use wineo_core::paths::Paths;
 
@@ -31,9 +32,9 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         },
         // A forced program stop still runs after, so say how to kill it too.
         launch::StopEvent::WaitingAfter if args.force => {
-            eprintln!("Waiting for the after hook, run stop --force again to kill it.")
+            eprintln!("{}", tr!("stop-waiting-after-force"));
         }
-        launch::StopEvent::WaitingAfter => eprintln!("Waiting for the after hook."),
+        launch::StopEvent::WaitingAfter => eprintln!("{}", tr!("stop-waiting-after")),
     });
     drop(cancellation);
     if let Some(err) = signal_error {
@@ -49,15 +50,15 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         StopOutcome::Stopped { messages, action } => {
             print_messages(messages);
             match action {
-                StopAction::BeforeCanceled => println!("The before hook was canceled."),
-                StopAction::AfterKilled => println!("The after hook was killed."),
-                StopAction::AfterWaited => println!("The after hook finished."),
-                StopAction::Run => println!("Stopped {name}"),
+                StopAction::BeforeCanceled => println!("{}", tr!("stop-before-canceled")),
+                StopAction::AfterKilled => println!("{}", tr!("stop-after-killed")),
+                StopAction::AfterWaited => println!("{}", tr!("stop-after-finished")),
+                StopAction::Run => println!("{}", tr!("stop-stopped", name = name)),
             }
         }
         StopOutcome::NotRunning { messages } => {
             print_messages(messages);
-            eprintln!("{name} is not running");
+            eprintln!("{}", tr!("stop-not-running", name = name));
         }
         StopOutcome::CleanedUp { messages } => print_messages(messages),
         StopOutcome::Unresolved { messages } => {

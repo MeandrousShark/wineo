@@ -7,15 +7,16 @@ use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 
 use super::{components, desktop, winetricks};
+use crate::language::tr;
 
 pub fn creating_note(paths: &Paths, name: &str, runner: &Runner, dir: &Path) -> String {
     let dir = paths
         .contract(dir)
         .unwrap_or_else(|_| dir.display().to_string());
     if runner.is_proton() {
-        format!("Creating a Proton prefix for {name} in {dir}, this takes a while")
+        tr!("build-proton-prefix", name = name, dir = dir)
     } else {
-        format!("Creating a wine prefix for {name} in {dir}, this takes a few seconds")
+        tr!("build-wine-prefix", name = name, dir = dir)
     }
 }
 
@@ -36,9 +37,11 @@ pub fn print_event(paths: &Paths, name: &str, event: LaunchEvent) {
         }
         LaunchEvent::Winetricks(event) => winetricks::print_event(event),
         LaunchEvent::NoWaylandSession => {
-            eprintln!("Not a Wayland session, starting {name} on X11.");
+            eprintln!("{}", tr!("run-no-wayland", name = name));
         }
-        LaunchEvent::Warning(warning) => eprintln!("warning: {warning}"),
+        LaunchEvent::Warning(warning) => {
+            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+        }
         LaunchEvent::Notice(notice) => eprintln!("{notice}"),
         LaunchEvent::AskingEpic
         | LaunchEvent::Starting

@@ -1,0 +1,197 @@
+# Pirate messages that may read exactly like en-US: the glossary's bare
+# names (pages, tabs, sections, features, field and column labels, group-by
+# and progress values, state words, and store, tool, and product names),
+# and labels with values.
+# Messages made only of placeables and punctuation have nothing to translate
+# and aren't listed. Everything else must be flavored in its wording. A
+# trailing ", arr", "matey", or "!" alone still counts as the same, so a
+# string nobody translated stands out.
+
+# words.ftl: state words from core, and tool names.
+state-running
+state-starting
+state-steam-running
+state-exited
+state-failed
+state-stopped
+state-inactive
+state-unresolved
+install-installed
+install-updating
+install-not-installed
+install-installing
+install-installing-percent
+install-queued
+install-uninstalling
+install-unavailable
+install-unknown
+operation-snapshot
+operation-trash
+operation-winetricks
+
+# status.ftl: field and column labels, and a joiner between values.
+status-busy
+status-target
+status-kind
+status-launcher
+status-app-id
+status-title
+status-runner
+status-prefix
+status-tags
+status-progress
+status-notes
+status-hooks
+status-store
+status-desktop
+status-played
+status-pid
+stats-played
+stats-sessions
+stats-played-by
+stats-last-played
+stats-average
+stats-longest
+stats-first
+stats-last
+stats-this-week
+stats-this-month
+stats-targets
+list-or
+
+# copies.ftl: field labels with values.
+review-prefix
+review-source
+review-runner
+review-layout
+review-targets
+snapshot-review-snapshot
+snapshot-review-config
+clone-review-kind-native
+review-snapshots
+portable-review-templates
+
+# new.ftl: field labels with values.
+new-dry-target
+new-dry-desktop
+new-dry-runner-resolved
+new-dry-template
+new-dry-arch
+new-dry-components
+new-dry-installer
+
+# art.ftl: names and labels with values.
+art-review-game
+art-list-game
+art-source-steamgriddb
+art-source-gog
+art-source-epic
+download-asset
+join-or
+
+# update.ftl: column and row labels, tool names, and values.
+update-column-name
+update-column-installed
+update-column-available
+update-column-state
+update-review-folder
+update-review-owner
+update-review-download
+update-review-unpacked
+update-review-track
+update-track-galaxy
+update-track-installer
+update-review-record
+update-review-check
+update-builds-column-branch
+update-builds-column-build
+update-builds-column-version
+update-builds-column-published
+
+# import.ftl: column labels.
+import-steam-column-app-id
+import-steam-column-title
+import-steam-column-size
+import-steam-column-state
+import-steam-column-imported
+update-review-branch
+update-review-pin
+update-review-version
+update-review-dlc
+update-review-support
+update-review-setup
+
+# import.ftl: Heroic labels, tool names, and modes typed as flags.
+heroic-native
+import-heroic-label-source
+import-heroic-label-issue
+import-heroic-label-unresolved
+import-heroic-list-prefix
+import-heroic-list-runner
+import-heroic-list-exe
+import-heroic-mode-adopt
+import-heroic-mode-copy
+heroic-global-gamemode
+heroic-gamemode
+heroic-label-arguments
+heroic-label-dxvk
+heroic-label-env
+heroic-label-error
+heroic-label-esync
+heroic-label-esync-fsync
+heroic-label-exe
+heroic-label-fsync
+heroic-label-game-dir
+heroic-label-gamemode
+heroic-label-gamescope
+heroic-label-global
+heroic-label-kind
+heroic-label-links
+heroic-label-mangohud
+heroic-label-prefix
+heroic-label-review
+heroic-label-runner
+heroic-label-runner-links
+heroic-label-shared-prefix
+heroic-label-vkd3d
+heroic-label-warning
+heroic-label-wayland
+heroic-label-working-dir
+heroic-esync-fsync
+
+# gog.ftl: labels, columns, and names.
+gog-game
+gog-review-environment
+gog-review-platform
+gog-review-language
+gog-review-runner
+gog-review-arch
+gog-review-downloads
+gog-review-gamemode
+gog-review-installed
+gog-review-heroic
+gog-review-prefix
+gog-review-folder-state
+gog-list-column-id
+gog-list-column-environment
+gog-list-column-track
+gog-list-column-update
+
+# import.ftl: emulated games labels and columns.
+roms-column-found
+roms-column-core
+roms-column-system
+roms-column-folder
+roms-column-file
+roms-review-game
+roms-review-rom
+roms-review-emulator
+roms-review-command
+roms-review-tags
+roms-review-desktop
+roms-review-art
+roms-emulator-core
+roms-batch-emulator
+roms-what-emulator
+roms-what-game
+roms-what-game-dry-run

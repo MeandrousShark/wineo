@@ -14,6 +14,7 @@ use super::{
     setup,
 };
 use crate::cancel;
+use crate::language::tr;
 use crate::picker;
 use crate::prompt::{self, Canceled, Choice, Input, NoInput, Prompt, Reply, Terminal, numbered};
 
@@ -128,10 +129,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         Some(Source::Prefix(args)) => prefix(paths, args, verbose, true),
         Some(Source::Roms(args)) => import_roms::run(paths, args, true),
         None => {
-            anyhow::ensure!(
-                prompt::interactive(),
-                "guided import needs a terminal; use `wineo import prefix <path> -n <name> --runner <runner>` or list games with `wineo import heroic --list` or `wineo import steam --list`"
-            );
+            anyhow::ensure!(prompt::interactive(), tr!("import-needs-terminal"));
             loop {
                 let choice = {
                     let mut prompt = Prompt::new(Terminal::open()?, crate::output::stdout())
@@ -191,11 +189,11 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                         }
                     }
                     Ok(Reply::Back) => {
-                        eprintln!("Import canceled");
+                        eprintln!("{}", tr!("import-canceled"));
                         return Ok(cancel::exit_code());
                     }
                     Err(error) if cancel::prompted(&error) => {
-                        eprintln!("Import canceled");
+                        eprintln!("{}", tr!("import-canceled"));
                         return Ok(cancel::exit_code());
                     }
                     Err(error) => return Err(error),
@@ -241,7 +239,7 @@ fn prefix(
         )?;
         if args.dry_run {
             check_review(paths, &global, &request, &inspection)?;
-            println!("Dry run, nothing was imported.");
+            println!("{}", tr!("import-dry-run"));
             return Ok(ExitCode::SUCCESS);
         }
         return match import_reviewed(
@@ -253,13 +251,13 @@ fn prefix(
         ) {
             Ok(environment) => {
                 println!(
-                    "Imported {}. Add targets with `wineo setup {}`",
-                    environment.name, environment.name
+                    "{}",
+                    tr!("import-prefix-imported", name = environment.name.as_str())
                 );
                 Ok(ExitCode::SUCCESS)
             }
             Err(error) if cancel::prompted(&error) => {
-                eprintln!("Import canceled");
+                eprintln!("{}", tr!("import-canceled"));
                 Ok(cancel::exit_code())
             }
             Err(error) => Err(error),
@@ -267,14 +265,14 @@ fn prefix(
     }
     anyhow::ensure!(
         !args.dry_run && prompt::interactive(),
-        "guided import needs a terminal; specify a source, -n <name>, and --runner <runner> for noninteractive import"
+        tr!("import-prefix-needs-terminal")
     );
     let mut prompt =
         Prompt::new(Terminal::open()?, crate::output::stdout()).with_first_question(first_question);
     let result = guided_prefix(paths, &global, args, &mut prompt, verbose, first_question);
     match result {
         Err(error) if cancel::prompted(&error) => {
-            eprintln!("Import canceled");
+            eprintln!("{}", tr!("import-canceled"));
             Ok(cancel::exit_code())
         }
         other => other,
@@ -284,7 +282,7 @@ fn prefix(
 pub(super) fn check_name(paths: &Paths, name: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         wineo_core::name::is_valid(name),
-        "invalid environment name `{name}`"
+        tr!("import-invalid-name", name = name)
     );
     if paths.environment_config(name).symlink_metadata().is_ok() {
         return Err(wineo_core::error::Error::EnvironmentExists(name.to_owned()).into());
@@ -657,10 +655,10 @@ fn print_review<I: Input, W: Write>(
         inspection.arch
     ))?;
     for line in transfer::external_link_lines(
-        "external",
+        &tr!("links-external"),
         &inspection.external_dependencies,
         verbose,
-        "kept in place",
+        &tr!("links-kept-in-place"),
     ) {
         prompt.say(line)?;
     }

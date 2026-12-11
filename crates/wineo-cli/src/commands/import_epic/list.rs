@@ -17,6 +17,7 @@ use super::setup::{self, Found};
 use crate::commands::gog_support::{update_label, warn};
 use crate::commands::table::render_columns;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -38,10 +39,13 @@ impl State {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::NotInstalled => "not installed",
-            other => other.json(),
+            Self::NotInstalled => tr!("install-not-installed"),
+            Self::Unfinished => tr!("epic-state-unfinished"),
+            Self::Downloaded => tr!("epic-state-downloaded"),
+            Self::Installed => tr!("install-installed"),
+            Self::Unavailable => tr!("install-unavailable"),
         }
     }
 }
@@ -66,11 +70,11 @@ impl Reason {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::ThirdParty => "unavailable: another launcher manages it",
-            Self::NoWindowsBuild => "unavailable: no Windows build",
-            Self::NeedsLinking => "unavailable: needs an account at another launcher",
+            Self::ThirdParty => tr!("epic-reason-third-party"),
+            Self::NoWindowsBuild => tr!("epic-reason-no-windows"),
+            Self::NeedsLinking => tr!("epic-reason-needs-linking"),
         }
     }
 }
@@ -124,7 +128,12 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             }
         }
     };
-    warnings.extend(owned.warning.iter().cloned());
+    warnings.extend(
+        owned
+            .warning
+            .iter()
+            .map(|warning| (warning.clone(), warning.clone())),
+    );
 
     let mut games: Vec<&Game> = owned.games.iter().collect();
     games.sort_by_cached_key(|game| (game.title.to_lowercase(), game.app_name.clone()));
@@ -133,10 +142,11 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     let updates = updates(paths, &local, &owned);
 
     // On stderr in both modes, and in the JSON for scripts.
-    for warning in &warnings {
-        warn(warning);
+    for (_, shown) in &warnings {
+        warn(shown);
     }
     if args.json {
+        let warnings: Vec<&String> = warnings.iter().map(|(json, _)| json).collect();
         crate::commands::json::print(&json!({
             "games": games
                 .iter()
@@ -158,7 +168,7 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     } else {
         print_table(&games, &local, &updates);
         for error in &errors {
-            eprintln!("Failed: {error}");
+            eprintln!("{}", tr!("epic-list-failed", error = error.as_str()));
         }
     }
     Ok(if errors.is_empty() {
@@ -176,7 +186,7 @@ pub(crate) fn dry_run(
     paths: &Paths,
     global: &GlobalConfig,
     args: &Args,
-    warnings: &mut Vec<String>,
+    warnings: &mut Warnings,
 ) -> anyhow::Result<Option<Owned>> {
     let found = setup::find(paths, global)?;
     let account = match &found {
@@ -207,7 +217,7 @@ pub(crate) fn dry_run(
     });
     let Some(owned) = saved else {
         match found {
-            Found::Usable(_) => eprintln!("Dry run, so the owned Epic games weren't fetched."),
+            Found::Usable(_) => eprintln!("{}", tr!("epic-dry-run-not-fetched")),
             Found::Unusable {
                 missing: Some(missing),
             } if args.refresh => setup::say_dry_run(&missing),
@@ -216,7 +226,10 @@ pub(crate) fn dry_run(
         return Ok(None);
     };
     // Said only where a real run would have fetched the list again.
-    let not_refreshed = "Dry run, so the list wasn't refreshed.".to_owned();
+    let not_refreshed = (
+        "Dry run, so the list wasn't refreshed.".to_owned(),
+        tr!("epic-dry-run-not-refreshed"),
+    );
     match found {
         Found::Usable(_) if args.refresh || !owned::cache_is_fresh(paths) => {
             warnings.push(not_refreshed);
@@ -236,11 +249,21 @@ pub(crate) fn not_listed(missing: Option<&Missing>) -> Error {
     }
 }
 
-/// The warning over a saved list shown because no Legendary can be run.
-pub(crate) fn saved_list_warning(missing: Option<&Missing>) -> String {
+/// Warnings, each as `--json` says it in English and as stderr says it.
+pub(crate) type Warnings = Vec<(String, String)>;
+
+/// The warning over a saved list shown because no Legendary can be run, as
+/// `--json` says it in English and as stderr says it.
+pub(crate) fn saved_list_warning(missing: Option<&Missing>) -> (String, String) {
     match missing {
-        Some(_) => "Legendary isn't installed, so this is the saved list.".to_owned(),
-        None => format!("{} This is the saved list.", Error::Python),
+        Some(_) => (
+            "Legendary isn't installed, so this is the saved list.".to_owned(),
+            tr!("epic-saved-list-no-legendary"),
+        ),
+        None => (
+            format!("{} This is the saved list.", Error::Python),
+            tr!("epic-saved-list-python", error = Error::Python.to_string()),
+        ),
     }
 }
 
@@ -305,14 +328,20 @@ fn print_table(
     updates: &BTreeMap<String, UpdateState>,
 ) {
     if games.is_empty() {
-        println!("You don't own any Epic games.");
+        println!("{}", tr!("epic-list-none"));
         return;
     }
     // The environment, version, and update columns only once wineo has a
     // game.
     let wide = games.iter().any(|game| local.contains_key(&game.app_name));
-    let mut table =
-        vec![["ID", "TITLE", "STATE", "ENVIRONMENT", "VERSION", "UPDATE"].map(str::to_owned)];
+    let mut table = vec![[
+        tr!("gog-list-column-id"),
+        tr!("import-steam-column-title"),
+        tr!("update-column-state"),
+        tr!("gog-list-column-environment"),
+        tr!("update-builds-column-version"),
+        tr!("gog-list-column-update"),
+    ]];
     for game in games {
         let found = local.get(&game.app_name);
         let (state, reason) = state(game, found);
@@ -320,8 +349,8 @@ fn print_table(
             game.app_name.clone(),
             game.title.clone(),
             match reason {
-                Some(reason) => reason.label().to_owned(),
-                None => state.label().to_owned(),
+                Some(reason) => reason.label(),
+                None => state.label(),
             },
             found
                 .and_then(|local| local.environment.clone())
@@ -331,7 +360,7 @@ fn print_table(
                 .unwrap_or_default(),
             updates
                 .get(&game.app_name)
-                .map(|state| update_label(*state).to_owned())
+                .map(|state| update_label(*state))
                 .unwrap_or_default(),
         ]);
     }

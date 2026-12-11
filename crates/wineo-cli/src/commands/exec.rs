@@ -19,6 +19,7 @@ use wineo_core::supervisor::Supervisor;
 use crate::cancel;
 use crate::commands::build;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -116,7 +117,7 @@ fn run_settled(launch: &Launch, stop_timeout: Duration, program: &str) -> anyhow
         .stdin(Stdio::null())
         .process_group(0)
         .spawn()
-        .with_context(|| format!("failed to start {}", launch.host.launcher()))?;
+        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
     process::quiet_core_dumps(&child);
     let mut lines = WaitLines::default();
     let settled =
@@ -126,7 +127,10 @@ fn run_settled(launch: &Launch, stop_timeout: Duration, program: &str) -> anyhow
             child,
             stop_timeout,
             |seen| match seen {
-                Settling::Warning(err) => note(&format!("warning: {:#}", anyhow::Error::from(err))),
+                Settling::Warning(err) => note(&tr!(
+                    "warning-line",
+                    message = format!("{:#}", anyhow::Error::from(err))
+                )),
                 seen => lines.see(&seen, program, note),
             },
         );
@@ -145,19 +149,16 @@ impl WaitLines {
         match seen {
             Settling::StillWaiting => {
                 self.waiting = true;
-                say(&format!(
-                    "Waiting for programs {} started. Press Ctrl+C to stop them.",
-                    file_name(program)
-                ));
+                say(&tr!("exec-waiting", program = file_name(program)));
                 // A Ctrl+C before this line has already begun stopping them.
                 if self.stopping {
-                    say(FORCE_HINT);
+                    say(&tr!("exec-force-hint"));
                 }
             }
             Settling::Stopping => {
                 self.stopping = true;
                 if self.waiting {
-                    say(FORCE_HINT);
+                    say(&tr!("exec-force-hint"));
                 }
             }
             _ => {}
@@ -165,6 +166,8 @@ impl WaitLines {
     }
 }
 
+/// The en-US `exec-force-hint`, which the tests below expect.
+#[cfg(test)]
 const FORCE_HINT: &str = "Press Ctrl+C again to force them to stop.";
 
 /// The last part of a program as given, Windows path or not.
@@ -181,15 +184,15 @@ fn run_attached(launch: &Launch) -> anyhow::Result<i32> {
     // The program shares our process group and gets Ctrl+C itself. wineo keeps
     // waiting instead of exiting out from under it.
     signal_hook::flag::register(SIGINT, Arc::new(AtomicBool::new(false)))
-        .context("failed to set up signal handling")?;
+        .with_context(|| tr!("signal-setup-failed"))?;
     let mut child = launch
         .command()
         .spawn()
-        .with_context(|| format!("failed to start {}", launch.host.launcher()))?;
+        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
     process::quiet_core_dumps(&child);
     let status = child
         .wait()
-        .with_context(|| format!("failed to start {}", launch.host.launcher()))?;
+        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
     Ok(exit_code(status))
 }
 

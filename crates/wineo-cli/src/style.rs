@@ -108,7 +108,7 @@ pub fn path_with_color(paths: &Paths, path: &Path, enabled: bool) -> String {
     dim_with_color(text, enabled)
 }
 
-pub use wineo_core::units::size;
+pub use crate::words::size;
 
 #[cfg(test)]
 mod tests {
@@ -213,6 +213,7 @@ mod tests {
         command
             .args(["--exact", "style::tests::style_stream_probe", "--nocapture"])
             .env("WINEO_STYLE_STREAM_PROBE", "1")
+            .env("WINEO_LANGUAGE", "en-US")
             .env("TERM", "xterm-256color")
             .env_remove("CI")
             .env_remove("CLICOLOR")

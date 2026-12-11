@@ -1,0 +1,81 @@
+//! The terminal's catalogs and which language it prints in. `main` resolves
+//! the language once `Paths` is known, so the supervisor and anything
+//! printed before that stay English.
+
+use std::sync::Once;
+
+use wineo_core::paths::Paths;
+use wineo_l10n::{Catalog, catalog};
+
+pub(crate) const CATALOGS: &[Catalog] = &[
+    catalog!("en-US", "frame.ftl"),
+    catalog!("en-US", "words.ftl"),
+    catalog!("en-US", "art.ftl"),
+    catalog!("en-US", "builds.ftl"),
+    catalog!("en-US", "config.ftl"),
+    catalog!("en-US", "copies.ftl"),
+    catalog!("en-US", "environments.ftl"),
+    catalog!("en-US", "epic.ftl"),
+    catalog!("en-US", "gog.ftl"),
+    catalog!("en-US", "import.ftl"),
+    catalog!("en-US", "library.ftl"),
+    catalog!("en-US", "new.ftl"),
+    catalog!("en-US", "run.ftl"),
+    catalog!("en-US", "status.ftl"),
+    catalog!("en-US", "update.ftl"),
+    catalog!("en-US", "validate.ftl"),
+    catalog!("en-x-pirate", "frame.ftl"),
+    catalog!("en-x-pirate", "words.ftl"),
+    catalog!("en-x-pirate", "art.ftl"),
+    catalog!("en-x-pirate", "builds.ftl"),
+    catalog!("en-x-pirate", "config.ftl"),
+    catalog!("en-x-pirate", "copies.ftl"),
+    catalog!("en-x-pirate", "environments.ftl"),
+    catalog!("en-x-pirate", "epic.ftl"),
+    catalog!("en-x-pirate", "gog.ftl"),
+    catalog!("en-x-pirate", "import.ftl"),
+    catalog!("en-x-pirate", "library.ftl"),
+    catalog!("en-x-pirate", "new.ftl"),
+    catalog!("en-x-pirate", "run.ftl"),
+    catalog!("en-x-pirate", "status.ftl"),
+    catalog!("en-x-pirate", "update.ftl"),
+    catalog!("en-x-pirate", "validate.ftl"),
+];
+
+static REGISTERED: Once = Once::new();
+
+/// Adds the terminal's catalogs. `main` calls it before resolving; `tr!`
+/// calls it too, for unit tests, which never run `main`. Only the first call
+/// does anything.
+pub(crate) fn register() {
+    REGISTERED.call_once(|| wineo_l10n::register(CATALOGS));
+}
+
+/// The message `id` in the active language, like `wineo_l10n::tr!`, with the
+/// terminal's catalogs registered first. Call sites name it `tr!`, which the
+/// guard tests find.
+macro_rules! tr {
+    ($($message:tt)+) => {{
+        $crate::language::register();
+        $crate::language::library_tr!($($message)+)
+    }};
+}
+pub(crate) use tr;
+#[doc(hidden)]
+pub(crate) use wineo_l10n::tr as library_tr;
+
+/// Picks and switches to the language for this run: `WINEO_LANGUAGE`, then
+/// `[appearance] language` in `library.toml`, then the system locale. A
+/// `library.toml` that can't be read counts as unset, without a word, since
+/// the language is only cosmetic.
+pub(crate) fn resolve(paths: &Paths) {
+    register();
+    let setting = wineo_core::library::load(paths).appearance.language;
+    wineo_l10n::set_active(wineo_l10n::resolve(
+        |name| std::env::var_os(name),
+        setting.as_deref(),
+    ));
+}
+
+#[cfg(test)]
+mod tests;

@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use wineo_core::paths::Paths;
 use wineo_core::trash;
 
-use crate::text;
+use crate::language::tr;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -29,54 +29,69 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         &wineo_core::cancel::Token::new(),
         |event| {
             if event == trash::RemoveEvent::Waiting {
-                eprintln!("Waiting for wine to exit in {}", args.name);
+                eprintln!("{}", tr!("rm-waiting", name = args.name.as_str()));
             }
         },
     )?;
     for warning in &entry.warnings {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.to_string()));
     }
     if args.include_prefix && entry.prefix_present == Some(false) {
-        eprintln!("The prefix is already gone; its config was retained in trash");
+        eprintln!("{}", tr!("rm-prefix-already-gone"));
     }
     if entry.desktop_removed > 0 {
         eprintln!(
-            "Removed {} desktop entr{}",
-            entry.desktop_removed,
-            text::plural(entry.desktop_removed, "y", "ies")
+            "{}",
+            tr!("rm-desktop-entries", count = entry.desktop_removed)
         );
     }
     let prefix_was_left = !args.include_prefix && entry.prefix_present == Some(true);
     if args.include_prefix && entry.prefix_present == Some(true) {
         println!(
-            "Removed environment {} and its prefix to trash {}",
-            entry.name, entry.id
+            "{}",
+            tr!(
+                "rm-removed-with-prefix",
+                name = entry.name.as_str(),
+                id = entry.id.as_str()
+            )
         );
     } else {
-        println!("Removed environment {} to trash {}", entry.name, entry.id);
+        println!(
+            "{}",
+            tr!(
+                "rm-removed",
+                name = entry.name.as_str(),
+                id = entry.id.as_str()
+            )
+        );
     }
     if let Some(prefix) = entry.prefix_left {
         if entry.prefix_present == Some(false) {
-            println!("Prefix was already absent at {}", prefix.display());
+            println!(
+                "{}",
+                tr!("rm-prefix-absent", path = prefix.display().to_string())
+            );
         } else {
-            println!("Prefix left at {}", prefix.display());
+            println!(
+                "{}",
+                tr!("rm-prefix-left", path = prefix.display().to_string())
+            );
         }
     }
     if let Some(snapshots) = entry.snapshots_left
         && snapshots.is_dir()
         && std::fs::read_dir(&snapshots)?.next().is_some()
     {
-        println!("Snapshots left at {}", snapshots.display());
+        println!(
+            "{}",
+            tr!("rm-snapshots-left", path = snapshots.display().to_string())
+        );
     }
-    println!("Restore with: wineo restore {}", entry.id);
-    println!(
-        "To permanently delete, run: wineo prune {}{}",
-        entry.id,
-        if prefix_was_left {
-            " (the prefix stays)"
-        } else {
-            ""
-        }
-    );
+    println!("{}", tr!("rm-restore-with", id = entry.id.as_str()));
+    if prefix_was_left {
+        println!("{}", tr!("rm-prune-prefix-stays", id = entry.id.as_str()));
+    } else {
+        println!("{}", tr!("rm-prune", id = entry.id.as_str()));
+    }
     Ok(ExitCode::SUCCESS)
 }

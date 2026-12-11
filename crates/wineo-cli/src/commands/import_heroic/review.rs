@@ -10,6 +10,7 @@ use wineo_core::paths::Paths;
 use super::summary::{display_args, env_count_label, final_facts_text, on_off};
 use super::{ArtChoice, print_issue};
 use crate::commands::table;
+use crate::language::tr;
 use crate::picker;
 use crate::prompt::{Canceled, Input, Prompt, Reply, numbered};
 use crate::style;
@@ -336,9 +337,9 @@ pub(super) fn reject_unresolved(plan: &GamePlan) -> anyhow::Result<()> {
     let blocking: Vec<_> = plan.blocking().collect();
     if !blocking.is_empty() {
         for finding in blocking {
-            print_issue("unresolved", &finding.issue);
+            print_issue(&tr!("import-heroic-label-unresolved"), &finding.issue);
         }
-        bail!("Heroic launch settings need review; rerun with --interactive");
+        bail!(tr!("import-heroic-needs-review"));
     }
     Ok(())
 }
@@ -356,7 +357,7 @@ pub(super) fn review_settings<I: Input, W: Write>(
         .blocking()
         .any(|finding| finding.issue.kind == HeroicIssueKind::Invalid)
     {
-        bail!("Heroic has invalid launch settings that cannot be imported automatically");
+        bail!(tr!("import-heroic-invalid-settings"));
     }
     if plan.needs_input() == Some(InputKind::LauncherArgs) {
         let current = plan.resolved().launcher_args.clone();
@@ -369,7 +370,7 @@ pub(super) fn review_settings<I: Input, W: Write>(
         plan.set_launcher_args(&args)?;
     }
     if plan.blocking().next().is_some() {
-        bail!("Heroic import still has unresolved settings");
+        bail!(tr!("import-heroic-unresolved"));
     }
     Ok(())
 }

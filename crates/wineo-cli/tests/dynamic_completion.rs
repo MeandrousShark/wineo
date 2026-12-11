@@ -35,6 +35,7 @@ fn complete_in(
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_STATE_HOME", root.join("state"))
         .env_remove("WINEO_PORTABLE_DIR")
+        .env("WINEO_LANGUAGE", "en-US")
         .env("COMPLETE", shell)
         .env("_CLAP_COMPLETE_INDEX", (words.len() - 1).to_string())
         .env("_CLAP_IFS", "\n")
@@ -235,6 +236,7 @@ fn trash_ids_complete_for_restore_and_prune() {
         .env("XDG_DATA_HOME", root.path().join("data"))
         .env("XDG_STATE_HOME", root.path().join("state"))
         .env_remove("WINEO_PORTABLE_DIR")
+        .env("WINEO_LANGUAGE", "en-US")
         .output()
         .unwrap();
     assert!(
@@ -315,6 +317,34 @@ fn fish_omits_environment_names_in_other_positions() {
     ] {
         let names = complete(root.path(), "fish", &words);
         assert!(!names.contains(&"halo".to_owned()), "{words:?}: {names:?}");
+    }
+}
+
+#[test]
+fn set_global_completes_the_shipped_languages_after_language_equals() {
+    let root = tempfile::tempdir().unwrap();
+    fixture(root.path());
+    let both = ["language=en-US", "language=en-x-pirate"];
+    for words in [
+        vec!["wineo", "set", "--global", "language="],
+        vec!["wineo", "set", "--global", "steam=native", "language="],
+        vec!["wineo", "set", "steam=native", "--global", "language="],
+    ] {
+        let names = complete(root.path(), "fish", &words);
+        assert_eq!(names, both, "{words:?}");
+    }
+    let names = complete(
+        root.path(),
+        "fish",
+        &["wineo", "set", "--global", "language=en-x"],
+    );
+    assert_eq!(names, ["language=en-x-pirate"]);
+    for words in [
+        vec!["wineo", "set", "--global", "lang"],
+        vec!["wineo", "set", "hades", "language="],
+    ] {
+        let names = complete(root.path(), "fish", &words);
+        assert!(names.is_empty(), "{words:?}: {names:?}");
     }
 }
 
@@ -409,6 +439,7 @@ fn zsh_wrapper_completes_on_first_autoload() {
     let root = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_wineo"))
         .env("XDG_CONFIG_HOME", root.path().join("config"))
+        .env("WINEO_LANGUAGE", "en-US")
         .args(["completions", "zsh"])
         .output()
         .unwrap();
@@ -443,6 +474,7 @@ fn fish_shell_sources_live_environment_and_target_completion() {
         .env("XDG_DATA_HOME", root.path().join("data"))
         .env("XDG_STATE_HOME", root.path().join("state"))
         .env_remove("WINEO_PORTABLE_DIR")
+        .env("WINEO_LANGUAGE", "en-US")
         .output()
         .unwrap();
     assert!(

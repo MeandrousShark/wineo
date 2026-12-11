@@ -21,18 +21,19 @@ use super::epic;
 use crate::cancel;
 use crate::commands::galaxy;
 use crate::commands::gog_support::{
-    Account, LOGGED_OUT, Reporter, ask_password, ask_wizard, needs_password, offers_wizard,
+    Account, Reporter, ask_password, ask_wizard, logged_out_message, needs_password, offers_wizard,
     password_from_stdin, usage_error, warn, with_finish_hint,
 };
 use crate::commands::setup::watched_message;
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 use crate::prompt::{self, Ask, Canceled, Reply, terminal};
 use crate::style;
 use crate::text;
 
-const NEEDS_YES: &str = "Updating without a terminal needs --yes.";
-const NAME_A_GAME: &str = "Name a game to update, or use --all.";
+/// The en-US words for a missing graphical session, which tests expect.
+#[cfg(test)]
 const NEEDS_DESKTOP: &str =
     "Updating a Windows game needs a graphical session. Run this from your desktop.";
 
@@ -47,7 +48,11 @@ struct Interrupted {
 
 impl std::fmt::Display for Interrupted {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{} was interrupted while updating", self.name)
+        write!(
+            formatter,
+            "{}",
+            tr!("update-interrupted-while", name = self.name.as_str())
+        )
     }
 }
 
@@ -126,22 +131,22 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             one(paths, args, name)
         }
     } else {
-        Ok(usage_error(NAME_A_GAME))
+        Ok(usage_error(tr!("update-name-a-game")))
     };
     match result {
         Err(error) => match stopped(&error) {
             Some(Stop::Interrupted(name)) => {
-                eprintln!("Update interrupted.");
-                eprintln!("Finish the interrupted update with: wineo update {name}");
+                eprintln!("{}", tr!("update-interrupted"));
+                eprintln!("{}", tr!("update-finish-update", name = name.as_str()));
                 Ok(cancel::exit_code())
             }
             Some(Stop::InstallInterrupted(name)) => {
-                eprintln!("Install interrupted.");
-                eprintln!("Finish the interrupted install with: wineo update {name}");
+                eprintln!("{}", tr!("update-install-interrupted"));
+                eprintln!("{}", tr!("update-finish-install", name = name.as_str()));
                 Ok(cancel::exit_code())
             }
             Some(Stop::Canceled) => {
-                eprintln!("Update canceled.");
+                eprintln!("{}", tr!("update-canceled"));
                 Ok(cancel::exit_code())
             }
             Some(Stop::Epic) => {
@@ -246,25 +251,25 @@ fn plan(
             )
         {
             // Logging in comes first, and says so.
-            return anyhow::anyhow!(LOGGED_OUT);
+            return anyhow::anyhow!(logged_out_message());
         }
         let error = if matches!(
             error.downcast_ref::<SetupError>(),
             Some(SetupError::NoGraphicalSession)
         ) {
             // Core's own wording is an install's.
-            anyhow::anyhow!(NEEDS_DESKTOP)
+            anyhow::anyhow!(tr!("update-needs-desktop"))
         } else if args.repair
             && matches!(
                 error.downcast_ref::<UpdateError>(),
                 Some(UpdateError::NotGalaxy { .. })
             )
         {
-            anyhow::anyhow!(
-                "Only Galaxy games can be repaired. Move it with: wineo update {name} --reinstall --track galaxy"
-            )
-        } else if matches!(error.downcast_ref::<GalaxyError>(), Some(GalaxyError::NoBuild { .. }))
-            && !(args.reinstall && args.track.is_some())
+            anyhow::anyhow!(tr!("update-repair-galaxy-only", name = name))
+        } else if matches!(
+            error.downcast_ref::<GalaxyError>(),
+            Some(GalaxyError::NoBuild { .. })
+        ) && !(args.reinstall && args.track.is_some())
         {
             // A Galaxy game GOG has no Galaxy build of is left to its
             // installers, as the check says.
@@ -334,7 +339,7 @@ fn one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<ExitCode> {
             for warning in &warnings {
                 warn(warning);
             }
-            println!("Up to date.");
+            println!("{}", tr!("update-up-to-date"));
             return Ok(ExitCode::SUCCESS);
         }
         // Nothing to change, and the way to unpin.
@@ -349,11 +354,11 @@ fn one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<ExitCode> {
     };
     let asking = !args.yes && !args.dry_run;
     if asking && !prompt::interactive() {
-        anyhow::bail!(NEEDS_YES);
+        anyhow::bail!(tr!("update-needs-yes"));
     }
     print_review(paths, &ready);
     if args.dry_run {
-        println!("Dry run, nothing was updated.");
+        println!("{}", tr!("update-dry-run"));
         return Ok(ExitCode::SUCCESS);
     }
     if asking {
@@ -384,7 +389,7 @@ fn one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<ExitCode> {
             )? {
                 Planned::Ready(ready) => ready,
                 Planned::UpToDate(_) | Planned::Pinned(..) => {
-                    println!("Up to date.");
+                    println!("{}", tr!("update-up-to-date"));
                     return Ok(ExitCode::SUCCESS);
                 }
             };
@@ -414,12 +419,12 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         None if epic_games => {
             for name in wineo_core::environment::names(paths)? {
                 if let Ok(Some(_)) = update::recorded_gog_id(paths, &name) {
-                    gog_logged_out.push((name, LOGGED_OUT.to_owned()));
+                    gog_logged_out.push((name, logged_out_message()));
                 }
             }
             update::Batch::default()
         }
-        None => anyhow::bail!(LOGGED_OUT),
+        None => anyhow::bail!(logged_out_message()),
     };
 
     // A game that couldn't even be checked is a failure like one that can't
@@ -459,7 +464,11 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             // way forward, so it counts as a failure the rest don't wait on.
             failures.push((status.environment.clone(), reason.note()));
         } else if let Some(reason) = &status.reason {
-            skipped.push(format!("Skipped {}: {}", status.environment, reason.note()));
+            skipped.push(tr!(
+                "update-skipped",
+                name = status.environment.as_str(),
+                reason = reason.note()
+            ));
         }
     }
     for (name, journal) in journaled {
@@ -474,11 +483,17 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         if let Some(id) = galaxy_install {
             // A Galaxy install that didn't finish is finished by installing
             // it again, which the update has no way to do.
-            skipped.push(format!(
-                "Skipped {name}: Finish the interrupted install with: wineo import gog --game {id}"
+            skipped.push(tr!(
+                "update-skipped",
+                name = name.as_str(),
+                reason = tr!("update-finish-galaxy-install", id = id.to_string())
             ));
         } else if windows && !graphical {
-            skipped.push(format!("Skipped {name}: {NEEDS_DESKTOP}"));
+            skipped.push(tr!(
+                "update-skipped",
+                name = name.as_str(),
+                reason = tr!("update-needs-desktop")
+            ));
         } else {
             names.push(name);
         }
@@ -504,7 +519,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     // Only something to confirm needs a terminal, so a library with nothing
     // to update is fine without one.
     if asking && !(ready.is_empty() && epic.ready.is_empty()) && !prompt::interactive() {
-        anyhow::bail!(NEEDS_YES);
+        anyhow::bail!(tr!("update-needs-yes"));
     }
     for line in skipped.iter().chain(&epic.skipped) {
         println!("{line}");
@@ -519,7 +534,11 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             .any(|item| item.environment() == status.environment)
         {
             for warning in &status.warnings {
-                warn(format!("{}: {warning}", status.environment));
+                warn(tr!(
+                    "update-game-warning",
+                    name = status.environment.as_str(),
+                    warning = warning.as_str()
+                ));
             }
         }
     }
@@ -531,14 +550,21 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     }
     let total = ready.len() + epic.ready.len();
     if total == 0 && failures.is_empty() {
-        println!("Nothing to update.");
+        println!("{}", tr!("build-update-nothing"));
         return Ok(ExitCode::SUCCESS);
     }
     if args.dry_run {
         for (name, reason) in &failures {
-            eprintln!("{name}: would fail: {reason}");
+            eprintln!(
+                "{}",
+                tr!(
+                    "update-would-fail",
+                    name = name.as_str(),
+                    reason = reason.as_str()
+                )
+            );
         }
-        println!("Dry run, nothing was updated.");
+        println!("{}", tr!("update-dry-run"));
         return Ok(failure_code(&failures));
     }
     if total > 0 && asking {
@@ -557,7 +583,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             stop = Some(anyhow::Error::from(Canceled));
             break;
         }
-        println!("Updating {}", item.environment());
+        println!("{}", tr!("update-updating", name = item.environment()));
         match apply(paths, &mut session, item, &cancellation) {
             Ok(updated) => {
                 done += 1;
@@ -578,7 +604,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             stop = Some(anyhow::Error::from(Canceled));
             break;
         }
-        println!("Updating {}", plan.environment());
+        println!("{}", tr!("update-updating", name = plan.environment()));
         match epic.apply(paths, plan) {
             Ok(updated) => {
                 done += 1;
@@ -592,17 +618,34 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         }
     }
     for (name, reason) in &failures {
-        eprintln!("Failed {name}: {reason}");
+        eprintln!(
+            "{}",
+            tr!(
+                "update-failed",
+                name = name.as_str(),
+                reason = reason.as_str()
+            )
+        );
     }
     if total > 0 {
-        println!("{}", text::games_summary("Updated", done, total));
+        println!(
+            "{}",
+            tr!("update-updated-summary", done = done, total = total)
+        );
     }
     if let Some(error) = stop {
         return Err(error);
     }
     if !failures.is_empty() {
         let names: Vec<_> = failures.iter().map(|(name, _)| name.as_str()).collect();
-        println!("{} failed: {}", failures.len(), names.join(", "));
+        println!(
+            "{}",
+            tr!(
+                "update-failed-summary",
+                count = failures.len(),
+                names = names.join(", ")
+            )
+        );
     }
     Ok(failure_code(&failures))
 }
@@ -641,11 +684,11 @@ fn review_lines(paths: &Paths, ready: &Ready) -> Vec<String> {
         .into_iter()
         .map(|(label, value)| {
             let label = match label {
-                ReviewLabel::Folder => "folder".to_owned(),
+                ReviewLabel::Folder => tr!("update-review-folder"),
                 ReviewLabel::Product(label) => label,
-                ReviewLabel::Owner => "owner".to_owned(),
-                ReviewLabel::Download => "download".to_owned(),
-                ReviewLabel::Unpacked => "unpacked".to_owned(),
+                ReviewLabel::Owner => tr!("update-review-owner"),
+                ReviewLabel::Download => tr!("update-review-download"),
+                ReviewLabel::Unpacked => tr!("update-review-unpacked"),
             };
             (label, value)
         })
@@ -655,11 +698,11 @@ fn review_lines(paths: &Paths, ready: &Ready) -> Vec<String> {
         rows.insert(
             1,
             (
-                "track".to_owned(),
-                format!(
-                    "{} -> {}",
-                    track_word(from),
-                    track_word(pending.target().track)
+                tr!("update-review-track"),
+                tr!(
+                    "update-review-track-move",
+                    from = track_word(from),
+                    to = track_word(pending.target().track)
                 ),
             ),
         );
@@ -669,10 +712,10 @@ fn review_lines(paths: &Paths, ready: &Ready) -> Vec<String> {
     lines
 }
 
-fn track_word(track: Track) -> &'static str {
+fn track_word(track: Track) -> String {
     match track {
-        Track::Galaxy => "Galaxy",
-        Track::Installer => "installer",
+        Track::Galaxy => tr!("update-track-galaxy"),
+        Track::Installer => tr!("update-track-installer"),
     }
 }
 
@@ -740,7 +783,7 @@ fn apply_raw(
         Ready::Galaxy(plan) => {
             let session = session
                 .as_mut()
-                .ok_or_else(|| anyhow::anyhow!(LOGGED_OUT))?;
+                .ok_or_else(|| anyhow::anyhow!(logged_out_message()))?;
             let mut progress = galaxy::Reporter::new(std::time::Duration::from_secs(1));
             core_galaxy::update::apply_with_events(
                 paths,
@@ -788,22 +831,31 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
         detail,
     }) = error.downcast_ref()
     {
-        return anyhow::anyhow!(
-            "Setting up {title} stopped: {label} failed ({detail}). Finish it with: wineo update {name}"
-        );
+        return anyhow::anyhow!(tr!(
+            "update-setup-stopped",
+            title = title.as_str(),
+            label = label.as_str(),
+            detail = detail.to_string(),
+            name = name
+        ));
     }
     match error.downcast_ref::<SetupError>() {
-        Some(SetupError::NoGraphicalSession) => anyhow::anyhow!(NEEDS_DESKTOP),
+        Some(SetupError::NoGraphicalSession) => anyhow::anyhow!(tr!("update-needs-desktop")),
         Some(SetupError::Canceled { .. }) if recovery => interrupted(),
         Some(SetupError::NotStarted { label, code, .. }) => {
             if recovery {
-                anyhow::anyhow!(
-                    "{label}'s installer never started (exit code {code}). Finish the update with: wineo update {name}"
-                )
+                anyhow::anyhow!(tr!(
+                    "update-installer-not-started-finish",
+                    label = label.as_str(),
+                    code = code.to_string(),
+                    name = name
+                ))
             } else {
-                anyhow::anyhow!(
-                    "{label}'s installer never started (exit code {code}), so nothing changed."
-                )
+                anyhow::anyhow!(tr!(
+                    "update-installer-not-started",
+                    label = label.as_str(),
+                    code = code.to_string()
+                ))
             }
         }
         _ => error,
@@ -823,9 +875,12 @@ fn report(paths: &Paths, ready: &Ready, updated: &Updated) {
     }
     if updated.claimed {
         println!(
-            "{} now owns {}.",
-            updated.environment,
-            style::path(paths, &updated.folder)
+            "{}",
+            tr!(
+                "update-now-owns",
+                name = updated.environment.as_str(),
+                path = style::path(paths, &updated.folder)
+            )
         );
     }
     match ready {
@@ -837,21 +892,28 @@ fn report(paths: &Paths, ready: &Ready, updated: &Updated) {
         Ready::Follow(_) => {}
         Ready::Installer(_) => {
             if !updated.saved.is_empty() {
-                println!("Moved your files aside where the new version has files:");
+                println!("{}", tr!("update-moved-aside"));
                 for saved in &updated.saved {
-                    println!("  {} -> {}", saved.path, saved.saved_as);
+                    println!(
+                        "{}",
+                        tr!(
+                            "update-moved-aside-file",
+                            path = saved.path.as_str(),
+                            saved = saved.saved_as.as_str()
+                        )
+                    );
                 }
             }
         }
     }
     if !updated.kept.is_empty() {
-        println!("Kept these old files you changed, which the new version no longer ships:");
+        println!("{}", tr!("update-kept-changed"));
         for path in &updated.kept {
             println!("  {path}");
         }
     }
     if !updated.overwritten.is_empty() {
-        println!("Overwrote these files that differed from the new version:");
+        println!("{}", tr!("update-overwrote"));
         for path in &updated.overwritten {
             println!("  {path}");
         }

@@ -2,6 +2,7 @@ use std::fs;
 use std::io;
 use std::process::ExitCode;
 
+use crate::language::tr;
 use anyhow::{Context, bail};
 use wineo_core::environment::Environment;
 use wineo_core::name;
@@ -41,12 +42,13 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         Ok(text) => print!("{text}"),
         Err(err) if err.kind() == io::ErrorKind::NotFound && args.name.is_none() => {
             eprintln!(
-                "No global config at {}, defaults are in use",
-                file.display()
+                "{}",
+                tr!("config-no-global", path = file.display().to_string())
             );
         }
         Err(err) => {
-            return Err(err).with_context(|| format!("failed to read {}", file.display()));
+            return Err(err)
+                .with_context(|| tr!("notes-file-unreadable", path = file.display().to_string()));
         }
     }
     Ok(ExitCode::SUCCESS)

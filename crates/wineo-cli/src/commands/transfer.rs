@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::thread::{self, JoinHandle};
 
+use crate::language::tr;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::exfiltrator::raw::WithRawSiginfo;
 use signal_hook::iterator::{Handle, SignalsInfo};
@@ -17,7 +18,7 @@ pub fn wait_idle(paths: &Paths, global: &GlobalConfig, name: &str) -> anyhow::Re
         return Ok(());
     };
     environment.wait_idle(paths, global, || {
-        eprintln!("Waiting for wine to exit in {name}");
+        eprintln!("{}", tr!("rm-waiting", name = name));
     })?;
     Ok(())
 }
@@ -26,12 +27,12 @@ pub fn copy_progress() -> impl FnMut(ImportProgress) {
     let mut copied = 0_u64;
     move |event| {
         if let ImportProgress::Warning(warning) = &event {
-            eprintln!("warning: {warning}");
+            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
         }
         if let ImportProgress::Copied { .. } = event {
             copied += 1;
             if copied.is_multiple_of(500) {
-                eprintln!("Copied {copied} entries");
+                eprintln!("{}", tr!("transfer-copied", count = copied));
             }
         }
     }
@@ -56,11 +57,19 @@ pub fn external_link_lines(
     }
     let count = links.len();
     if !verbose {
-        return vec![format!(
-            "  {label} links: {count}, {note} (-v to list them)"
+        return vec![tr!(
+            "transfer-links-hidden",
+            label = label,
+            count = count,
+            note = note
         )];
     }
-    let mut lines = vec![format!("  {label} links: {count}, {note}")];
+    let mut lines = vec![tr!(
+        "transfer-links",
+        label = label,
+        count = count,
+        note = note
+    )];
     lines.extend(links.iter().map(|link| {
         format!(
             "  {label}: {} -> {}",
@@ -125,7 +134,7 @@ impl Cancellation {
                     } else if after {
                         // Drop joins this thread, so the line is out before exit.
                         if !listener.is_forced() {
-                            say("The after hook was killed.");
+                            say(&tr!("stop-after-killed"));
                         }
                         listener.force();
                     } else if signal == SIGUSR1 || listener.is_canceled() {
@@ -170,7 +179,7 @@ enum Mode {
 }
 
 fn say_waiting_for_after() {
-    say("Waiting for the after hook, press Ctrl+C again to kill it.");
+    say(&tr!("transfer-waiting-after"));
 }
 
 /// The terminal may be gone after a SIGHUP, and a failed write must not

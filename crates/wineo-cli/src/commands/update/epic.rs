@@ -21,10 +21,9 @@ use crate::commands::import_epic::setup::{self, Found};
 use crate::commands::import_epic::{self, list};
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 use crate::prompt::{self, Canceled, Reply, terminal};
 use crate::style;
-
-const NEEDS_YES: &str = "Updating without a terminal needs --yes.";
 
 /// The GOG-only flag given, in the order they're named, for refusing it on
 /// an Epic game.
@@ -61,7 +60,7 @@ pub(super) fn has_games(paths: &Paths) -> anyhow::Result<bool> {
 pub(super) fn offered(
     paths: &Paths,
     refresh: bool,
-) -> anyhow::Result<(Result<Owned, String>, Vec<String>)> {
+) -> anyhow::Result<(Result<Owned, String>, list::Warnings)> {
     let global = GlobalConfig::load(paths)?;
     let mut warnings = Vec::new();
     let found = match setup::find(paths, &global) {
@@ -84,7 +83,12 @@ pub(super) fn offered(
         },
     };
     if let Ok(owned) = &owned {
-        warnings.extend(owned.warning.iter().cloned());
+        warnings.extend(
+            owned
+                .warning
+                .iter()
+                .map(|warning| (warning.clone(), warning.clone())),
+        );
     }
     Ok((owned, warnings))
 }
@@ -98,17 +102,23 @@ pub(super) fn check_all(paths: &Paths, offered: &Result<Owned, String>) -> anyho
 pub(super) fn check_one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<ExitCode> {
     let (offered, warnings) = offered(paths, args.refresh)?;
     let status = core_update::check(paths, name, offered.as_ref().map_err(String::as_str))?;
-    for warning in &warnings {
-        warn(warning);
+    for (_, shown) in &warnings {
+        warn(shown);
     }
     if args.json {
+        let warnings: Vec<&String> = warnings.iter().map(|(json, _)| json).collect();
         crate::commands::json::print(&json!({
             "environments": [status_json(&status)],
             "errors": [],
             "warnings": warnings,
         }))?;
     } else {
-        let mut rows = vec![["NAME", "INSTALLED", "AVAILABLE", "STATE"].map(str::to_owned)];
+        let mut rows = vec![[
+            tr!("update-column-name"),
+            tr!("update-column-installed"),
+            tr!("update-column-available"),
+            tr!("update-column-state"),
+        ]];
         rows.push(table_row(&status));
         for line in table::render_columns(&rows) {
             println!("{line}");
@@ -159,7 +169,7 @@ pub(super) fn table_row(status: &Status) -> [String; 4] {
         status.environment.clone(),
         shown(&status.installed),
         shown(&status.available),
-        update_label(status.state).to_owned(),
+        update_label(status.state),
     ]
 }
 
@@ -171,10 +181,7 @@ pub(super) fn notes(status: &Status) -> Vec<String> {
         notes.push(format!("  {reason}"));
     }
     if let (Some(work), Some(command)) = (status.unfinished, status.finish_command()) {
-        notes.push(format!(
-            "  Finish the interrupted {} with: {command}",
-            work_noun(work)
-        ));
+        notes.push(format!("  {}", finish_line(work, &command)));
     }
     for dlc in &status.dlc {
         let what = match dlc.state {
@@ -184,10 +191,10 @@ pub(super) fn notes(status: &Status) -> Vec<String> {
                 dlc.installed.as_deref().unwrap_or("?"),
                 dlc.available.as_deref().unwrap_or("?")
             ),
-            DlcState::CantCompare => "can't compare".to_owned(),
-            DlcState::Failed => "failed".to_owned(),
-            DlcState::Unavailable => "unavailable".to_owned(),
-            DlcState::NotInstalled => "not installed".to_owned(),
+            DlcState::CantCompare => tr!("update-state-cant-compare"),
+            DlcState::Failed => tr!("dlc-failed"),
+            DlcState::Unavailable => tr!("dlc-unavailable"),
+            DlcState::NotInstalled => tr!("dlc-not-installed"),
         };
         let label = dlc.title.as_deref().unwrap_or(&dlc.app_name);
         notes.push(format!("  DLC {label}: {what}"));
@@ -195,11 +202,12 @@ pub(super) fn notes(status: &Status) -> Vec<String> {
     notes
 }
 
-fn work_noun(work: Work) -> &'static str {
+/// How to finish the interrupted `work`.
+fn finish_line(work: Work, command: &str) -> String {
     match work {
-        Work::Install => "install",
-        Work::Update => "update",
-        Work::Repair | Work::Unknown => "repair",
+        Work::Install => tr!("update-epic-finish-install", command = command),
+        Work::Update => tr!("update-epic-finish-update", command = command),
+        Work::Repair | Work::Unknown => tr!("update-epic-finish-repair", command = command),
     }
 }
 
@@ -213,16 +221,13 @@ pub(super) struct Interrupted {
 
 impl std::fmt::Display for Interrupted {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "{} was interrupted while {}",
-            self.name,
-            if self.work == Work::Repair {
-                "repairing"
-            } else {
-                "updating"
-            }
-        )
+        let name = self.name.as_str();
+        let line = if self.work == Work::Repair {
+            tr!("update-interrupted-while-repairing", name = name)
+        } else {
+            tr!("update-interrupted-while", name = name)
+        };
+        write!(formatter, "{line}")
     }
 }
 
@@ -231,14 +236,16 @@ impl std::error::Error for Interrupted {}
 impl Interrupted {
     /// What the command says as it exits with the cancel's code.
     pub fn say(&self) {
-        let noun = work_noun(self.work);
-        let mut word = noun.to_owned();
-        word[..1].make_ascii_uppercase();
-        eprintln!("{word} interrupted.");
         eprintln!(
-            "Finish the interrupted {noun} with: {}",
-            core_update::finish_command(&self.name, "", self.work)
+            "{}",
+            match self.work {
+                Work::Install => tr!("update-install-interrupted"),
+                Work::Update => tr!("update-interrupted"),
+                Work::Repair | Work::Unknown => tr!("update-repair-interrupted"),
+            }
         );
+        let command = core_update::finish_command(&self.name, "", self.work);
+        eprintln!("{}", finish_line(self.work, &command));
     }
 }
 
@@ -277,8 +284,8 @@ fn dry_run_owned(paths: &Paths, args: &Args) -> anyhow::Result<Option<Owned>> {
     }
     let mut warnings = Vec::new();
     let owned = list::dry_run(paths, &global, &import_args(args), &mut warnings)?;
-    for warning in &warnings {
-        warn(warning);
+    for (_, shown) in &warnings {
+        warn(shown);
     }
     Ok(owned)
 }
@@ -305,18 +312,18 @@ pub(super) fn one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<Exit
     };
     let plan = match core_update::plan(paths, name, Some(&owned), args.repair)? {
         Planned::UpToDate => {
-            println!("Up to date.");
+            println!("{}", tr!("update-up-to-date"));
             return Ok(ExitCode::SUCCESS);
         }
         Planned::Ready(plan) => plan,
     };
     let asking = !args.yes && !args.dry_run;
     if asking && !prompt::interactive() {
-        anyhow::bail!(NEEDS_YES);
+        anyhow::bail!(tr!("update-needs-yes"));
     }
     print_review(paths, &plan);
     if args.dry_run {
-        println!("Dry run, nothing was updated.");
+        println!("{}", tr!("update-dry-run"));
         return Ok(ExitCode::SUCCESS);
     }
     if asking {
@@ -394,9 +401,11 @@ pub(super) fn plan_all(paths: &Paths, args: &Args) -> anyhow::Result<All> {
         match status.unfinished {
             // An install that didn't finish is finished by installing again.
             Some(Work::Install) => {
-                all.skipped.push(format!(
-                    "Skipped {name}: Finish the interrupted install with: {}",
-                    status.finish_command().unwrap_or_default()
+                all.skipped.push(tr!(
+                    "update-skipped",
+                    name = name.as_str(),
+                    reason =
+                        finish_line(Work::Install, &status.finish_command().unwrap_or_default())
                 ));
                 continue;
             }
@@ -404,7 +413,11 @@ pub(super) fn plan_all(paths: &Paths, args: &Args) -> anyhow::Result<All> {
             None if status.applicable => {}
             None => {
                 if let Some(reason) = &status.reason {
-                    all.skipped.push(format!("Skipped {name}: {reason}"));
+                    all.skipped.push(tr!(
+                        "update-skipped",
+                        name = name.as_str(),
+                        reason = reason.as_str()
+                    ));
                 }
                 continue;
             }
@@ -440,43 +453,52 @@ fn confirm(plan: &Plan) -> anyhow::Result<()> {
     }
 }
 
-fn action(plan: &Plan) -> &'static str {
+/// The review's first line, which names the game.
+fn action(plan: &Plan) -> String {
+    let name = plan.environment();
     match (plan.work(), plan.resumes()) {
-        (Work::Repair, false) => "Repair",
-        (Work::Repair, true) => "Finish the interrupted repair of",
-        (_, true) => "Finish the interrupted update of",
-        (_, false) => "Update",
+        (Work::Repair, false) => tr!("update-epic-action-repair", name = name),
+        (Work::Repair, true) => tr!("update-epic-action-finish-repair", name = name),
+        (_, true) => tr!("update-epic-action-finish-update", name = name),
+        (_, false) => tr!("update-epic-action-update", name = name),
     }
 }
 
 fn finished(plan: &Plan) -> String {
     let name = plan.environment();
     match (plan.work(), plan.resumes()) {
-        (Work::Repair, false) => format!("Repaired {name}."),
-        (Work::Repair, true) => format!("Finished the interrupted repair of {name}."),
-        (_, true) => format!("Finished the interrupted update of {name}."),
-        (_, false) => format!("Updated {name}."),
+        (Work::Repair, false) => tr!("update-epic-repaired", name = name),
+        (Work::Repair, true) => tr!("update-epic-finished-repair", name = name),
+        (_, true) => tr!("update-epic-finished-update", name = name),
+        (_, false) => tr!("update-epic-updated", name = name),
     }
 }
 
-fn version(version: Option<&str>) -> &str {
-    version.unwrap_or("unknown")
+fn version(version: Option<&str>) -> String {
+    version.map_or_else(|| tr!("update-version-unknown"), str::to_owned)
 }
 
 pub(super) fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
-    let mut rows = vec![("folder".to_owned(), style::path(paths, plan.folder()))];
+    let mut rows = vec![(
+        tr!("update-review-folder"),
+        style::path(paths, plan.folder()),
+    )];
     if plan.rebuilds() {
         rows.push((
-            "record".to_owned(),
-            "missing, rebuilt from Legendary's".to_owned(),
+            tr!("update-review-record"),
+            tr!("update-review-record-rebuilt"),
         ));
     }
     let repair = plan.work() == Work::Repair;
     for run in &plan.runs()[plan.first()..] {
         let value = if repair {
-            version(run.from.as_deref()).to_owned()
+            version(run.from.as_deref())
         } else if run.new {
-            format!("not installed -> {}", version(run.to.as_deref()))
+            format!(
+                "{} -> {}",
+                tr!("dlc-not-installed"),
+                version(run.to.as_deref())
+            )
         } else {
             format!(
                 "{} -> {}",
@@ -487,13 +509,13 @@ pub(super) fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
         rows.push((run.title.clone(), value));
     }
     if repair {
-        rows.push(("check".to_owned(), "every file".to_owned()));
+        rows.push((tr!("update-review-check"), tr!("update-review-every-file")));
         rows.push((
-            "download".to_owned(),
-            "only what's missing or damaged".to_owned(),
+            tr!("update-review-download"),
+            tr!("update-review-only-damaged"),
         ));
     }
-    let mut lines = vec![format!("{} {}", action(plan), plan.environment())];
+    let mut lines = vec![action(plan)];
     lines.extend(table::aligned_rows(rows));
     lines
 }
@@ -508,7 +530,7 @@ pub(super) fn print_review(paths: &Paths, plan: &Plan) {
 fn apply(paths: &Paths, legendary: &Legendary, plan: &Plan) -> anyhow::Result<Updated> {
     let cancellation = Cancellation::new()?;
     let repair = plan.work() == Work::Repair;
-    let mut progress = Progress::new(if repair { "Repairing" } else { "Downloading" });
+    let mut progress = Progress::new(repair);
     let applied = core_update::apply(legendary, plan, stall(), &cancellation.token, |event| {
         progress.show(&event)
     });
@@ -531,7 +553,11 @@ fn apply(paths: &Paths, legendary: &Legendary, plan: &Plan) -> anyhow::Result<Up
                     return Err(error);
                 }
                 let sep = if message.ends_with('.') { "" } else { "." };
-                Err(anyhow::anyhow!("{message}{sep} Finish it with: {command}"))
+                Err(anyhow::anyhow!(tr!(
+                    "gog-finish-hint",
+                    message = format!("{message}{sep}"),
+                    command = command
+                )))
             }
             None => Err(error),
         },
@@ -547,17 +573,14 @@ pub(super) fn report(paths: &Paths, plan: &Plan, updated: &Updated) {
         .iter()
         .map(|change| {
             let value = if repair {
-                version(change.to.as_deref()).to_owned()
+                version(change.to.as_deref())
             } else {
-                format!(
-                    "{} -> {}",
-                    change.from.as_deref().unwrap_or(if change.dlc {
-                        "not installed"
-                    } else {
-                        "unknown"
-                    }),
-                    version(change.to.as_deref())
-                )
+                let from = match (&change.from, change.dlc) {
+                    (Some(from), _) => from.clone(),
+                    (None, true) => tr!("dlc-not-installed"),
+                    (None, false) => tr!("update-version-unknown"),
+                };
+                format!("{from} -> {}", version(change.to.as_deref()))
             };
             (change.title.clone(), value)
         })
@@ -568,7 +591,7 @@ pub(super) fn report(paths: &Paths, plan: &Plan, updated: &Updated) {
     if updated.program_changed {
         // The entry's window class and icon come from the program.
         if let Err(error) = crate::commands::art::apply_desktop(paths, &updated.environment) {
-            warn(format!("Couldn't update desktop entries: {error:#}"));
+            warn(tr!("update-desktop-failed", error = format!("{error:#}")));
         }
     }
     if updated.program_changed
@@ -580,9 +603,12 @@ pub(super) fn report(paths: &Paths, plan: &Plan, updated: &Updated) {
             .get(wineo_core::epic::install::TARGET)
     {
         println!(
-            "{}'s main program is now {}.",
-            updated.environment,
-            style::path(paths, std::path::Path::new(&target.exe))
+            "{}",
+            tr!(
+                "update-main-program",
+                name = updated.environment.as_str(),
+                path = style::path(paths, std::path::Path::new(&target.exe))
+            )
         );
     }
     for warning in &updated.warnings {

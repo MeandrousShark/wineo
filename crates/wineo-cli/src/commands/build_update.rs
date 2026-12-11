@@ -14,6 +14,7 @@ use wineo_core::download::{Client, Progress, Provider};
 use wineo_core::paths::Paths;
 
 use super::transfer::Cancellation;
+use crate::language::tr;
 use crate::{cancel, style, text};
 
 #[derive(clap::Args)]
@@ -79,7 +80,7 @@ fn update(paths: &Paths, families: &[Provider], mode: Mode) -> anyhow::Result<Ex
         }
     };
     if report.families.is_empty() {
-        say("Nothing to update.");
+        say(&tr!("build-update-nothing"));
         return Ok(ExitCode::SUCCESS);
     }
     for line in table(&report) {
@@ -87,11 +88,14 @@ fn update(paths: &Paths, families: &[Provider], mode: Mode) -> anyhow::Result<Ex
     }
     let mut failures = check_failures(&report);
     for (_, message) in &failures {
-        eprintln!("{}", style::error_stderr(format!("error: {message}")));
+        eprintln!(
+            "{}",
+            style::error_stderr(tr!("error-line", message = message.as_str()))
+        );
     }
     if mode.check {
         if !failures.is_empty() {
-            eprintln!("{}", summary("check", &failures, &report));
+            eprintln!("{}", summary(Verb::Check, &failures, &report));
         }
         return Ok(exit_code(!failures.is_empty()));
     }
@@ -115,17 +119,36 @@ fn update(paths: &Paths, families: &[Provider], mode: Mode) -> anyhow::Result<Ex
             // A canceled batch says so once, not once per family it skipped.
             Outcome::Failed(error) if stopped && cancel::core(error) => {}
             Outcome::Failed(error) => {
-                let message = format!("Couldn't download {}: {error:#}", release.installed_name);
-                eprintln!("{}", style::error_stderr(format!("error: {message}")));
+                let message = tr!(
+                    "build-update-download-failed",
+                    name = release.installed_name.as_str(),
+                    error = format!("{error:#}")
+                );
+                eprintln!(
+                    "{}",
+                    style::error_stderr(tr!("error-line", message = message.as_str()))
+                );
                 failures.push((provider.label(), message));
             }
         }
     }
     if !installed.is_empty() {
-        eprintln!("Installed {}.", join(&installed, "and"));
+        eprintln!(
+            "{}",
+            tr!(
+                "build-update-installed",
+                names = join(&installed, &tr!("join-and"))
+            )
+        );
     }
     if !already.is_empty() {
-        eprintln!("Already installed: {}.", join(&already, "and"));
+        eprintln!(
+            "{}",
+            tr!(
+                "build-update-already",
+                names = join(&already, &tr!("join-and"))
+            )
+        );
     }
     if stopped {
         return Ok(canceled());
@@ -134,7 +157,7 @@ fn update(paths: &Paths, families: &[Provider], mode: Mode) -> anyhow::Result<Ex
         eprintln!("{line}");
     }
     if !failures.is_empty() {
-        eprintln!("{}", summary("update", &failures, &report));
+        eprintln!("{}", summary(Verb::Update, &failures, &report));
     }
     Ok(exit_code(!failures.is_empty()))
 }
@@ -157,28 +180,37 @@ fn download(
         ) && current != Some(step.index)
         {
             current = Some(step.index);
-            eprintln!("Downloading {}", step.release.installed_name);
+            eprintln!(
+                "{}",
+                tr!(
+                    "build-update-downloading",
+                    name = step.release.installed_name.as_str()
+                )
+            );
         }
         match step.progress {
             Progress::Downloading { received, total }
                 if last.elapsed() >= Duration::from_secs(1) =>
             {
                 eprintln!(
-                    "Downloaded {} / {}",
-                    style::size(received),
-                    style::size(total)
+                    "{}",
+                    tr!(
+                        "download-progress",
+                        received = style::size(received),
+                        total = style::size(total)
+                    )
                 );
                 last = Instant::now();
             }
-            Progress::Verifying => eprintln!("Verifying download"),
-            Progress::Extracting => eprintln!("Extracting build"),
+            Progress::Verifying => eprintln!("{}", tr!("download-verifying")),
+            Progress::Extracting => eprintln!("{}", tr!("download-extracting")),
             _ => {}
         }
     })
 }
 
 fn canceled() -> ExitCode {
-    eprintln!("{}", style::warning_stderr("Update canceled"));
+    eprintln!("{}", style::warning_stderr(tr!("build-update-canceled")));
     cancel::exit_code()
 }
 
@@ -199,11 +231,12 @@ fn table(report: &Report) -> Vec<String> {
         .filter_map(|family| {
             let installed = family.installed.as_deref()?;
             let detail = match &family.status {
-                Status::UpToDate => format!("up to date ({installed})"),
-                Status::Available(release) => format!(
-                    "{installed} -> {} ({})",
-                    release.installed_name,
-                    style::size(release.size)
+                Status::UpToDate => tr!("build-update-up-to-date", installed = installed),
+                Status::Available(release) => tr!(
+                    "build-update-available",
+                    installed = installed,
+                    available = release.installed_name.as_str(),
+                    size = style::size(release.size)
                 ),
                 Status::Failed(_) => return None,
             };
@@ -224,13 +257,31 @@ fn check_failures(report: &Report) -> Vec<(&'static str, String)> {
         .filter_map(|family| match &family.status {
             Status::Failed(error) => Some((
                 family.provider.label(),
-                failure_message(family.provider, error),
+                failure_text(family.provider, error),
             )),
             _ => None,
         })
         .collect()
 }
 
+/// What a person reads for a family that couldn't be checked.
+fn failure_text(provider: Provider, error: &anyhow::Error) -> String {
+    if error.is::<NotInstalled>() {
+        tr!(
+            "build-update-not-installed",
+            error = error.to_string(),
+            command = super::download::invocation(provider)
+        )
+    } else {
+        tr!(
+            "build-update-check-failed",
+            provider = provider.label(),
+            error = format!("{error:#}")
+        )
+    }
+}
+
+/// `failure_text` for `--json`, which stays English.
 fn failure_message(provider: Provider, error: &anyhow::Error) -> String {
     if error.is::<NotInstalled>() {
         // The core knows a family isn't installed; the command knows how to get one.
@@ -244,15 +295,35 @@ fn failure_message(provider: Provider, error: &anyhow::Error) -> String {
 }
 
 /// The closing line after one or more families failed.
-fn summary(verb: &str, failures: &[(&str, String)], report: &Report) -> String {
+fn summary(verb: Verb, failures: &[(&str, String)], report: &Report) -> String {
     let total = report.families.len();
-    let names: Vec<&str> = failures.iter().map(|(label, _)| *label).collect();
-    style::error_stderr(format!(
-        "Couldn't {verb} {} of {total} {}: {}.",
-        failures.len(),
-        text::plural(total, "family", "families"),
-        names.join(", ")
-    ))
+    let names = failures
+        .iter()
+        .map(|(label, _)| *label)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let failed = failures.len();
+    style::error_stderr(match verb {
+        Verb::Check => tr!(
+            "build-update-check-summary",
+            failed = failed,
+            total = total,
+            names = names
+        ),
+        Verb::Update => tr!(
+            "build-update-update-summary",
+            failed = failed,
+            total = total,
+            names = names
+        ),
+    })
+}
+
+/// What a run of `update` was doing when families failed.
+#[derive(Clone, Copy)]
+enum Verb {
+    Check,
+    Update,
 }
 
 #[derive(Serialize)]
@@ -346,11 +417,11 @@ fn older_builds_line(paths: &Paths, global: &GlobalConfig, updated: &[Provider])
         }
     }
     let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
-    Some(format!(
-        "Nothing uses {} now. Remove {} with {}.",
-        join(&names, "or"),
-        text::plural(names.len(), "it", "them"),
-        join(&commands, "and"),
+    Some(tr!(
+        "build-update-unused",
+        names = join(&names, &tr!("join-or")),
+        count = names.len(),
+        commands = join(&commands, &tr!("join-and"))
     ))
 }
 

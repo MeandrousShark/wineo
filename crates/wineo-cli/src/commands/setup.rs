@@ -20,6 +20,7 @@ use wineo_core::targets::{Batch, Written};
 use super::transfer::Cancellation;
 use super::{build, components, desktop};
 use crate::cancel;
+use crate::language::tr;
 use crate::picker::{self, Place};
 use crate::prompt::{self, Canceled, Input, Prompt, Reply, numbered};
 use crate::text;
@@ -38,9 +39,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         refuse_proxied(&environment)?;
     }
     if !prompt::interactive() {
-        bail!(
-            "wineo setup needs a terminal. Without one, use `wineo programs {name}` and `wineo set {name} targets.<target>.exe=<path>`"
-        );
+        bail!(tr!("setup-needs-terminal", name = name));
     }
     // A broken config is reported with its path, before anything is asked.
     Environment::load(paths, name)?;
@@ -48,7 +47,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     let mut prompt = prompt::terminal()?;
     match setup(paths, &global, name, &mut prompt) {
         Err(err) if cancel::prompted(&err) => {
-            eprintln!("Canceled. Unsaved changes were dropped.");
+            eprintln!("{}", tr!("setup-canceled"));
             Ok(cancel::exit_code())
         }
         other => other,
@@ -95,11 +94,11 @@ pub(crate) fn recovery_message(paths: &Paths, name: &str) -> String {
         || status.as_ref().is_err()
         || status.as_ref().is_ok_and(|status| status.lost)
     {
-        format!("Kept {name}. Clean up first with `wineo stop {name}`.")
+        tr!("setup-kept-clean-up", name = name)
     } else if status.is_ok_and(|status| status.state == wineo_core::runtime::State::Running) {
-        format!("Kept {name}. Stop it first with `wineo stop {name}`.")
+        tr!("setup-kept-stop", name = name)
     } else {
-        format!("Kept {name}. Continue with `wineo setup {name}`.")
+        tr!("setup-kept-continue", name = name)
     }
 }
 
@@ -660,18 +659,13 @@ pub(crate) fn watched_message(watched: Watched) -> Option<String> {
     Some(match watched {
         // Nothing worth telling whoever is watching the installer.
         Watched::Notice(Notice::Heartbeat) => return None,
-        Watched::Exited(_) => {
-            "The installer exited. Waiting for anything it started to finish".to_owned()
-        }
-        Watched::Notice(Notice::Stopping) => {
-            "Canceling the installer, press Ctrl+C again to force it".to_owned()
-        }
-        Watched::Notice(Notice::Killing) => {
-            "Killing everything the installer left running".to_owned()
-        }
-        Watched::Notice(Notice::Warning(err)) => {
-            format!("warning: {:#}", anyhow::Error::from(err))
-        }
+        Watched::Exited(_) => tr!("setup-installer-exited"),
+        Watched::Notice(Notice::Stopping) => tr!("new-installer-stopping"),
+        Watched::Notice(Notice::Killing) => tr!("new-installer-killing"),
+        Watched::Notice(Notice::Warning(err)) => tr!(
+            "warning-line",
+            message = format!("{:#}", anyhow::Error::from(err))
+        ),
     })
 }
 

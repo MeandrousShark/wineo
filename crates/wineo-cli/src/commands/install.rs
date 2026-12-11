@@ -7,6 +7,7 @@ use wineo_core::steam_install::{self, Action, End, Follow, Outcome, Update};
 
 use super::transfer::Cancellation;
 use crate::cancel;
+use crate::language::tr;
 use crate::style;
 
 #[derive(clap::Args)]
@@ -32,8 +33,8 @@ pub fn act(paths: &Paths, name: &str, follow: bool, action: Action) -> anyhow::R
     match outcome.note() {
         Some(note) => println!("{note}"),
         None if !follow => match action {
-            Action::Install => println!("Asked Steam to install {name}."),
-            Action::Uninstall => println!("Asked Steam to uninstall {name}."),
+            Action::Install => println!("{}", tr!("install-asked", name = name)),
+            Action::Uninstall => println!("{}", tr!("uninstall-asked", name = name)),
         },
         None => {}
     }
@@ -67,14 +68,14 @@ fn follow(
     });
     screen.finish();
     match (end, action) {
-        (End::Finished, Action::Install) => println!("Installed."),
-        (End::Finished, Action::Uninstall) => println!("Uninstalled."),
+        (End::Finished, Action::Install) => println!("{}", tr!("install-done")),
+        (End::Finished, Action::Uninstall) => println!("{}", tr!("uninstall-done")),
         (End::SteamCanceled, Action::Install) => {
-            eprintln!("Steam canceled the install.");
+            eprintln!("{}", tr!("install-steam-canceled"));
             return Ok(ExitCode::FAILURE);
         }
         (End::SteamCanceled, Action::Uninstall) => {
-            eprintln!("Steam canceled the uninstall.");
+            eprintln!("{}", tr!("uninstall-steam-canceled"));
             return Ok(ExitCode::FAILURE);
         }
         (End::Stopped, _) => return Ok(cancel::exit_code()),
@@ -87,25 +88,31 @@ fn follow(
 fn line(action: Action, title: &str, update: &Update) -> Option<String> {
     match update {
         Update::Waiting => Some(match action {
-            Action::Install => "Waiting for Steam's install dialog...".to_owned(),
-            Action::Uninstall => format!("Uninstalling {title}..."),
+            Action::Install => tr!("install-waiting-dialog"),
+            Action::Uninstall => tr!("uninstall-progress", title = title),
         }),
-        Update::Queued => Some(format!("Install queued for {title}...")),
+        Update::Queued => Some(tr!("install-queued-for", title = title)),
         Update::Installing {
             percent,
             done,
             total,
         } => Some(match percent {
-            Some(percent) if *total > 0 => format!(
-                "Installing {title}... {percent}% ({} of {})",
-                style::size(*done),
-                style::size(*total)
+            Some(percent) if *total > 0 => tr!(
+                "install-progress-size",
+                title = title,
+                percent = *percent,
+                done = style::size(*done),
+                total = style::size(*total)
             ),
-            Some(percent) => format!("Installing {title}... {percent}%"),
-            None => format!("Installing {title}..."),
+            Some(percent) => tr!(
+                "install-progress-percent",
+                title = title,
+                percent = *percent
+            ),
+            None => tr!("install-progress", title = title),
         }),
-        Update::Uninstalling => Some(format!("Uninstalling {title}...")),
-        Update::Unreadable(reason) => Some(format!("Can't read Steam's files: {reason}")),
+        Update::Uninstalling => Some(tr!("uninstall-progress", title = title)),
+        Update::Unreadable(reason) => Some(tr!("install-unreadable", reason = reason.as_str())),
         Update::Finished | Update::SteamCanceled => None,
     }
 }

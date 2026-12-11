@@ -1,0 +1,15 @@
+# Changing and printing settings: set, config.
+
+set-needs-name = name an environment afore the settin's, or pass --global
+set-nothing-to-change = nothin' to change, pass KEY=VALUE settin's or --unset KEY
+# $current and $changed are runner names, $kind a runner kind.
+set-runner-kind-mismatch = `{ $name }` sails on { $current } and `{ $changed }` be a { $kind } runner. Their prefix layouts don't fit together, so build a new environment with `wineo new --runner { $changed }` instead
+set-not-set = `{ $key }` weren't set
+set-prefix-not-migrated = The prefix weren't moved over. If a newer wine than `{ $runner }` set it up, it may not work
+set-applies-next-start = { $name } be under way, changes take hold the next time it starts
+
+## set --global language. $tag is the tag as typed.
+
+set-language-set-and-unset = set language or unset it, not both at once
+set-language-malformed = wanted a locale tag like en-US for language, found "{ $tag }"
+set-language-no-catalog = this wineo has no { $tag } catalog aboard, so it follows the system language instead

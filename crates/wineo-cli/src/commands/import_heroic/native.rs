@@ -18,6 +18,7 @@ use crate::cancel;
 use crate::commands::art::{Access, Pick};
 use crate::commands::import::finish_guided;
 use crate::commands::table;
+use crate::language::tr;
 use crate::picker;
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
@@ -35,31 +36,35 @@ fn refuse_wine_flags(args: &Args, title: &str) -> anyhow::Result<()> {
     } else {
         return Ok(());
     };
-    anyhow::bail!("{title} is a native game, so {flag} can't be used")
+    anyhow::bail!(tr!("heroic-native-flag", title = title, flag = flag))
 }
 
 /// The game as it will be imported, with what Heroic had that isn't.
 fn summary(paths: &Paths, imported: &HeroicNativeImport, name: &str) -> String {
-    let title = style::title(format!("Import {} as {name}", imported.title));
+    let title = style::title(tr!(
+        "heroic-native-title",
+        title = imported.title.as_str(),
+        name = name
+    ));
     let mut blocks = vec![
         Block {
-            label: "kind",
-            lines: vec!["native".to_owned()],
+            label: tr!("heroic-label-kind"),
+            lines: vec![tr!("heroic-native")],
         },
         Block {
-            label: "exe",
+            label: tr!("heroic-label-exe"),
             lines: vec![style::path(paths, &imported.exe)],
         },
     ];
     if !imported.args.is_empty() {
         blocks.push(Block {
-            label: "arguments",
+            label: tr!("heroic-label-arguments"),
             lines: vec![display_args(&imported.args)],
         });
     }
     if !imported.env.is_empty() {
         blocks.push(Block {
-            label: "env",
+            label: tr!("heroic-label-env"),
             lines: imported
                 .env
                 .iter()
@@ -68,18 +73,18 @@ fn summary(paths: &Paths, imported: &HeroicNativeImport, name: &str) -> String {
         });
     }
     blocks.push(Block {
-        label: "gamemode",
-        lines: vec![on_off(imported.gamemode.unwrap_or(false)).to_owned()],
+        label: tr!("heroic-label-gamemode"),
+        lines: vec![on_off(imported.gamemode.unwrap_or(false))],
     });
     if imported.mangohud == Some(true) {
         blocks.push(Block {
-            label: "mangohud",
-            lines: vec!["on".to_owned()],
+            label: tr!("heroic-label-mangohud"),
+            lines: vec![tr!("heroic-on")],
         });
     }
     if let Some(gamescope) = &imported.gamescope {
         blocks.push(Block {
-            label: "gamescope",
+            label: tr!("heroic-label-gamescope"),
             lines: vec![gamescope_display(gamescope)],
         });
     }
@@ -104,7 +109,7 @@ fn summary(paths: &Paths, imported: &HeroicNativeImport, name: &str) -> String {
         .collect();
     if !warnings.is_empty() {
         blocks.push(Block {
-            label: "warning",
+            label: tr!("heroic-label-warning"),
             lines: warnings,
         });
     }
@@ -144,13 +149,13 @@ pub(super) fn direct(
                 &mut crate::output::stderr(),
             );
         }
-        println!("Dry run, nothing was imported.");
+        println!("{}", tr!("import-dry-run"));
         return Ok(ExitCode::SUCCESS);
     }
     let registered = apply_native(paths, source, &plan)?;
     super::report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
     }
     let environment = &registered.environment;
     let mut prompt = (art.enabled && prompt::interactive())
@@ -175,12 +180,15 @@ pub(super) fn direct(
     super::finish_registered(paths, global, &registered)?;
     if fetched.is_err() {
         let name = &environment.name;
-        eprintln!("Canceled. Kept {name}, continue with `wineo setup {name}`.");
+        eprintln!(
+            "{}",
+            tr!("import-heroic-canceled-kept", name = name.as_str())
+        );
         return Ok(cancel::exit_code());
     }
     println!(
-        "Imported {}. Add or edit targets with wineo setup {}",
-        environment.name, environment.name
+        "{}",
+        tr!("import-heroic-imported", name = environment.name.as_str())
     );
     Ok(ExitCode::SUCCESS)
 }
@@ -276,7 +284,7 @@ pub(super) fn guided<I: Input, W: Write>(
     let registered = apply_native(paths, source, &plan)?;
     super::report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
     }
     let environment = &registered.environment;
     let fetched = fetch_art(
@@ -326,7 +334,7 @@ pub(super) fn import_one(
     let registered = apply_native(paths, bulk.source, &plan)?;
     super::report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
     }
     let top = Pick::<NoInput, Vec<u8>>::Top(out);
     // A top match can't be canceled.
@@ -338,10 +346,13 @@ pub(super) fn import_one(
 /// The `--list` lines for a native candidate.
 pub(super) fn list_lines(candidate: &HeroicCandidate) {
     if let Some(exe) = &candidate.executable {
-        println!("  exe: {}", exe.display());
+        println!(
+            "{}",
+            tr!("import-heroic-list-exe", path = exe.display().to_string())
+        );
     }
     for issue in &candidate.issues {
-        print_issue("  issue", issue);
+        print_issue(&format!("  {}", tr!("import-heroic-label-issue")), issue);
     }
 }
 

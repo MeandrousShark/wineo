@@ -14,14 +14,6 @@ pub fn counted<T: PartialEq + From<u8> + std::fmt::Display + Copy>(
     format!("{count} {}", plural(count, one, many))
 }
 
-/// The closing line of a batch over games, like `Imported 2 of 3 games.`
-pub fn games_summary(verb: &str, done: usize, total: usize) -> String {
-    format!(
-        "{verb} {done} of {total} {}.",
-        plural(total, "game", "games")
-    )
-}
-
 /// How many terminal columns `text` takes, which is what a table lines up on.
 /// Bytes and chars are both wrong for accents and wide characters.
 pub fn width(text: &str) -> usize {
