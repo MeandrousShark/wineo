@@ -9,7 +9,7 @@ use wineo_core::launch::{self, Overrides, Wayland, parse_launch_env_assignment};
 use wineo_core::paths::Paths;
 use wineo_core::process;
 use wineo_core::runtime::{RunMode, RunState, RunStatus, Runtime};
-use wineo_core::supervisor::{Notice, Supervisor};
+use wineo_core::supervisor::{self, Notice, SteamHook, Supervisor};
 
 use crate::cancel;
 use crate::commands::build;
@@ -54,6 +54,11 @@ impl LaunchArgs {
             args: self.args,
         }
     }
+}
+
+/// The started hook writes to the terminal, like `before` and `after`.
+fn inherit() -> wineo_core::error::Result<wineo_core::hooks::Output> {
+    Ok(wineo_core::hooks::Output::Inherit)
 }
 
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
@@ -123,19 +128,24 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
 
         let supervisor = Supervisor::with_token(&cancellation.token);
         if matches!(launch.host, launch::Host::Proxied { .. }) {
-            let (state, _, shaders) = supervisor.begin_steam(
+            let hook = prepared.started.as_ref().map(|hook| SteamHook {
+                hook,
+                output: &inherit,
+            });
+            let begun = supervisor.begin_steam(
                 &runtime,
                 launch,
                 RunMode::Attached,
                 &overrides,
                 &environment.name,
+                hook.as_ref(),
                 |notice| {
                     if let Notice::Warning(err) = notice {
                         warn(err.into());
                     }
                 },
             )?;
-            return Ok((runtime, supervisor, None, Some((state, shaders))));
+            return Ok((runtime, supervisor, None, Some(begun)));
         }
         // A separate process group keeps the terminal's Ctrl+C away from wine, so
         // wineo can ask the app to close instead of it being cut off. It is also
@@ -169,9 +179,11 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     let launch = &prepared.launch;
     let proxied = steam_state.is_some();
     let mut shaders = None;
-    let mut state = if let Some((state, watch)) = steam_state {
-        shaders = Some(watch);
-        state
+    let mut started = None;
+    let mut state = if let Some(begun) = steam_state {
+        shaders = Some(begun.shaders);
+        started = begun.started;
+        begun.state
     } else {
         let child = child.as_ref().expect("ordinary run child");
         let mut state = RunState::running(
@@ -189,6 +201,19 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     // Wine is already running, so bailing out here would orphan it and free the lock.
     if let Err(err) = runtime.write_state(&state) {
         warn(err.into());
+    }
+    if !proxied {
+        started = supervisor::start_hook(
+            &runtime,
+            &mut state,
+            prepared.started.as_ref(),
+            inherit,
+            &mut |notice| {
+                if let Notice::Warning(err) = notice {
+                    warn(err.into());
+                }
+            },
+        );
     }
 
     let name = &environment.name;
@@ -212,6 +237,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     };
     let timeout = Duration::from_secs(global.stop_timeout.into());
     let result = if proxied {
+        let hook = prepared.started.as_ref().map(|hook| SteamHook {
+            hook,
+            output: &inherit,
+        });
         supervisor.wait_steam(
             &runtime,
             launch,
@@ -219,6 +248,8 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             shaders.take().expect("Steam run's shader watch"),
             name,
             timeout,
+            hook.as_ref(),
+            started,
             &mut notify,
         )
     } else {
@@ -229,6 +260,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             &mut state,
             timeout,
             &paths.stats_log(name),
+            started,
             &mut notify,
         )
     };

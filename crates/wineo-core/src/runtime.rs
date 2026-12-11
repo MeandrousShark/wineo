@@ -113,6 +113,18 @@ pub struct RunState {
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// The started hook while it runs, so it can still be found if wineo
+    /// dies. A finished run never has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<HookRecord>,
+}
+
+/// A started hook's process group, with when its leader started. The run's
+/// own leader fields belong to the game, and its boot id covers both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookRecord {
+    pub group: u32,
+    pub leader_start: u64,
 }
 
 impl RunState {
@@ -146,6 +158,7 @@ impl RunState {
             requested_target: overrides.target.clone(),
             args: overrides.args.clone(),
             env: overrides.env.clone(),
+            started: None,
         }
     }
 
@@ -200,10 +213,42 @@ impl RunState {
         self.heartbeat_at = Some(Timestamp::now());
     }
 
+    /// Whoever calls this has dealt with the started hook already, so the
+    /// record goes with it.
     pub fn finish(&mut self, status: RunStatus) {
+        self.finish_at(status, Timestamp::now());
+    }
+
+    /// Finishes the run at when the game ended, which can be a moment before
+    /// its started hook was stopped.
+    pub fn finish_at(&mut self, status: RunStatus, ended_at: Timestamp) {
         self.status = status;
         self.phase = None;
-        self.ended_at = Some(Timestamp::now());
+        self.ended_at = Some(ended_at);
+        self.started = None;
+    }
+
+    /// Records the started hook's group. False when it can't be checked
+    /// against the run's boot id later, which makes the record useless.
+    pub fn record_started(&mut self, hook: &crate::process::Identity) -> bool {
+        if self.boot_id.as_deref() != Some(hook.boot_id.as_str()) {
+            return false;
+        }
+        self.started = Some(HookRecord {
+            group: hook.group,
+            leader_start: hook.leader_start,
+        });
+        true
+    }
+
+    /// The recorded started hook, checked with the run's boot id.
+    pub fn started_identity(&self) -> Option<crate::process::Identity> {
+        let record = self.started?;
+        crate::process::Identity::recorded(
+            Some(record.group),
+            self.boot_id.as_deref(),
+            Some(record.leader_start),
+        )
     }
 
     /// The command line overrides this run was started with.
@@ -324,6 +369,40 @@ pub enum LostRunCleanup {
     /// Ownership or cleanup could not be confirmed, so the state is kept.
     /// `warning` is the error behind it, when there is one.
     Unresolved { warning: Option<String> },
+}
+
+/// What cleaning up after a lost run did with its started hook. It is apart
+/// from the game's answer, so a killed hook can't stand for a stopped game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HookCleanup {
+    /// The run recorded no started hook.
+    None,
+    /// It had already exited, or the machine rebooted since.
+    Gone,
+    Killed,
+    /// Its group can't be told apart from a stranger's, as when its shell
+    /// exited and left a child behind, so nothing in it was signaled.
+    Unverified {
+        group: u32,
+    },
+}
+
+impl HookCleanup {
+    pub fn warning(&self) -> Option<String> {
+        match self {
+            Self::Unverified { group } => Some(format!(
+                "the started hook of the lost run (process group {group}) could not be confirmed as wineo's, so it was left alone"
+            )),
+            Self::None | Self::Gone | Self::Killed => None,
+        }
+    }
+}
+
+/// Both parts of cleaning up after a lost run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LostRun {
+    pub run: LostRunCleanup,
+    pub hook: HookCleanup,
 }
 
 /// A probe from `is_running` holds a shared lock for a moment, so taking the
@@ -547,33 +626,84 @@ impl Runtime {
         }
     }
 
-    /// Kills whatever a run left in the prefix when the process that owned it
-    /// died, then records the run as stopped so this only happens once. A
-    /// Wine or native run's session is logged to `stats_log` as `lost`,
-    /// ending at its last heartbeat rather than whenever this cleanup
-    /// happened to run. A proxied (Steam) run is only released and logs
-    /// nothing.
+    /// The game's part of `clean_up_lost`, for tests that only look at it.
+    #[cfg(test)]
     pub fn clean_up_lost_run(
         &self,
         settle_timeout: Duration,
         stats_log: &Path,
     ) -> Result<LostRunCleanup> {
-        let unresolved = |warning: Option<String>| Ok(LostRunCleanup::Unresolved { warning });
+        self.clean_up_lost(settle_timeout, stats_log)
+            .map(|lost| lost.run)
+    }
+
+    /// Kills whatever a run left in the prefix when the process that owned it
+    /// died, then records the run as stopped so this only happens once. A
+    /// Wine or native run's session is logged to `stats_log` as `lost`,
+    /// ending at its last heartbeat rather than whenever this cleanup
+    /// happened to run. A proxied (Steam) run is only released and logs
+    /// nothing. A started hook is dealt with first, on every path: killed
+    /// when it is still provably wineo's, left alone otherwise. When the
+    /// game's part fails, the hook's warning goes to the run's log instead.
+    pub fn clean_up_lost(&self, settle_timeout: Duration, stats_log: &Path) -> Result<LostRun> {
+        let not_lost = || {
+            Ok(LostRun {
+                run: LostRunCleanup::NotLost,
+                hook: HookCleanup::None,
+            })
+        };
         match self.status() {
             Ok(status) if status.lost => {}
-            Ok(_) => return Ok(LostRunCleanup::NotLost),
-            Err(err) => return unresolved(Some(chain(&err))),
+            Ok(_) => return not_lost(),
+            Err(err) => {
+                return Ok(LostRun {
+                    run: LostRunCleanup::Unresolved {
+                        warning: Some(chain(&err)),
+                    },
+                    hook: HookCleanup::None,
+                });
+            }
         }
         // Holding the lock keeps a new run from starting in the middle of this,
         // and the state is read again in case one already came and went.
         let Some(_lock) = self.try_lock()? else {
-            return Ok(LostRunCleanup::NotLost);
+            return not_lost();
         };
-        let mut run = match self.read_state() {
+        let run = match self.read_state() {
             Ok(Some(run)) if run.status == RunStatus::Running => run,
-            Ok(_) => return Ok(LostRunCleanup::NotLost),
-            Err(err) => return unresolved(Some(chain(&err))),
+            Ok(_) => return not_lost(),
+            Err(err) => {
+                return Ok(LostRun {
+                    run: LostRunCleanup::Unresolved {
+                        warning: Some(chain(&err)),
+                    },
+                    hook: HookCleanup::None,
+                });
+            }
         };
+        // Before any return, so whatever finishes the run below has dealt
+        // with the hook, and one that can't be verified blocks nothing.
+        let hook = end_lost_hook(&run);
+        let cleanup = self.clean_up_lost_game(run, settle_timeout, stats_log);
+        // An error has no room for the warning, and it's still worth having.
+        if cleanup.is_err()
+            && let Some(warning) = hook.warning()
+        {
+            self.log_warning(&warning);
+        }
+        Ok(LostRun {
+            run: cleanup?,
+            hook,
+        })
+    }
+
+    fn clean_up_lost_game(
+        &self,
+        mut run: RunState,
+        settle_timeout: Duration,
+        stats_log: &Path,
+    ) -> Result<LostRunCleanup> {
+        let unresolved = |warning: Option<String>| Ok(LostRunCleanup::Unresolved { warning });
         if matches!(run.kind(), RunKind::Proxied(_)) {
             // Steam playtime comes from Steam, so wineo records no sessions
             // for Steam games, lost or not (docs/stats.md, "Steam playtime").
@@ -658,6 +788,17 @@ impl Runtime {
         )
     }
 
+    /// Adds a warning to the latest run's log, as the supervisor words its
+    /// own. Best effort.
+    pub fn log_warning(&self, warning: &str) {
+        use std::io::Write;
+        let _ = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.log_path())
+            .and_then(|mut log| writeln!(log, "wineo: warning: {warning}"));
+    }
+
     /// Output of the latest detached run.
     pub fn log_path(&self) -> PathBuf {
         self.dir.join("output.log")
@@ -725,6 +866,30 @@ impl Runtime {
     /// Where an installer's output goes when it is not shown on the terminal.
     pub fn install_log_path(&self) -> PathBuf {
         self.dir.join("install.log")
+    }
+}
+
+/// Kills a lost run's started hook while its leader still proves the group
+/// is the hook's. Nothing pins the group once its supervisor is gone, so a
+/// group whose shell has exited is never signaled.
+fn end_lost_hook(run: &RunState) -> HookCleanup {
+    let Some(record) = run.started else {
+        return HookCleanup::None;
+    };
+    let unverified = HookCleanup::Unverified {
+        group: record.group,
+    };
+    let Some(identity) = run.started_identity() else {
+        return unverified;
+    };
+    match identity.ownership() {
+        GroupOwnership::Gone => HookCleanup::Gone,
+        GroupOwnership::Unknown => unverified,
+        GroupOwnership::Owned => match identity.signal_if_owned(rustix::process::Signal::KILL) {
+            Ok(GroupOwnership::Owned) => HookCleanup::Killed,
+            Ok(GroupOwnership::Gone) => HookCleanup::Gone,
+            Ok(GroupOwnership::Unknown) | Err(_) => unverified,
+        },
     }
 }
 

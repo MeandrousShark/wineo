@@ -635,16 +635,21 @@ fn picked_installer_program_takes_the_title() {
 #[test]
 fn template_preview_names_only_configured_hook_phases() {
     let draft = page().draft;
-    for (before, after, expected) in [
-        (true, true, Some("Hooks: before, after")),
-        (true, false, Some("Hooks: before")),
-        (false, true, Some("Hooks: after")),
-        (false, false, None),
+    for (before, started, after, expected) in [
+        (true, false, true, Some("Hooks: before, after")),
+        (true, false, false, Some("Hooks: before")),
+        (false, false, true, Some("Hooks: after")),
+        (false, true, false, Some("Hooks: started")),
+        (true, true, false, Some("Hooks: before, started")),
+        (false, true, true, Some("Hooks: started, after")),
+        (true, true, true, Some("Hooks: before, started, after")),
+        (false, false, false, None),
     ] {
         let template = Template {
             hooks: Some(wineo_core::config::HooksSetting::On(
                 wineo_core::config::Hooks {
                     before: before.then(|| "private command".into()),
+                    started: started.then(|| "private command".into()),
                     after: after.then(|| "private command".into()),
                 },
             )),

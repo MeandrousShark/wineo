@@ -682,15 +682,62 @@ fn hooks_edits_keep_comments_and_empty_override_tables() {
 }
 
 #[test]
+fn started_hook_edits_keep_comments_and_the_other_hooks() {
+    for prefix in ["hooks", "targets.game.hooks"] {
+        let mut doc = parse(&format!(
+            "[targets.game]\nexe = 'game'\n\n[{prefix}] # hooks\nbefore = 'mount' # before\nstarted = 'comet' # started\nafter = 'sync' # after\n"
+        ));
+        let key = format!("{prefix}.started");
+        // The same command leaves the quoting alone.
+        let before = doc.to_string();
+        set(&mut doc, Scope::Environment, &key, "comet").unwrap();
+        assert_eq!(doc.to_string(), before);
+        set(&mut doc, Scope::Environment, &key, "comet --other").unwrap();
+        let text = doc.to_string();
+        assert!(
+            text.contains("started = \"comet --other\" # started"),
+            "{text}"
+        );
+        assert!(text.contains("before = 'mount' # before"), "{text}");
+        assert!(text.contains("after = 'sync' # after"), "{text}");
+        assert!(unset(&mut doc, Scope::Environment, &key).unwrap());
+        assert!(!unset(&mut doc, Scope::Environment, &key).unwrap());
+        let text = doc.to_string();
+        assert!(!text.contains("started"), "{text}");
+        assert!(text.contains(&format!("[{prefix}] # hooks")), "{text}");
+
+        // `hooks = false` becomes a table holding only the new hook.
+        set(&mut doc, Scope::Environment, prefix, "false").unwrap();
+        set(&mut doc, Scope::Environment, &key, "comet").unwrap();
+        let config = crate::config::EnvironmentConfig::parse(
+            std::path::Path::new("/x.toml"),
+            &format!("kind = 'native'\n{doc}"),
+        )
+        .unwrap();
+        let setting = if prefix.starts_with("targets") {
+            &config.targets["game"].hooks
+        } else {
+            &config.hooks
+        };
+        let hooks = setting.as_ref().unwrap().on().unwrap();
+        assert_eq!(hooks.started.as_deref(), Some("comet"));
+        assert_eq!((hooks.before.as_ref(), hooks.after.as_ref()), (None, None));
+    }
+}
+
+#[test]
 fn invalid_hooks_edits_leave_the_document_unchanged() {
     for (key, value) in [
         ("hooks", "true"),
         ("hooks", "{before = 'sync'}"),
         ("hooks.before", ""),
         ("hooks.after", ""),
+        ("hooks.started", ""),
+        ("hooks.started", "   "),
         ("hooks.unknown", "sync"),
         ("targets.new.hooks", "true"),
         ("targets.new.hooks.before", ""),
+        ("targets.new.hooks.started", ""),
         ("targets.new.hooks.unknown", "sync"),
     ] {
         let mut doc = parse("hooks = false # mine\n");

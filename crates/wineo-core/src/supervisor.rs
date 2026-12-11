@@ -21,7 +21,8 @@ use signal_hook::iterator::{Handle, SignalsInfo};
 
 use crate::cancel::{Subscription, Token};
 use crate::error::{self, Error, IoContext, Result};
-use crate::launch::{Host, Launch, Overrides};
+use crate::hooks;
+use crate::launch::{Host, Launch, Overrides, StartedHook};
 use crate::log::{Cap, Log};
 use crate::operation::{Locks, Operation};
 use crate::prefix;
@@ -31,6 +32,7 @@ use crate::runtime::{RunMode, RunState, RunStatus, Runtime, exit_code};
 mod steam;
 
 pub(crate) use steam::request as request_steam;
+pub use steam::{SteamBegun, SteamHook};
 
 /// The hidden command a detached supervisor runs as.
 pub const SUPERVISE_COMMAND: &str = "__supervise";
@@ -126,6 +128,8 @@ pub(crate) struct Ending {
     pub exit_status: Option<ExitStatus>,
     /// A stop was requested, so an exit code can't tell a kill apart.
     pub stopped: bool,
+    /// The user forced the stop, as against a `stop_timeout` that ran out.
+    pub forced: bool,
     /// Err when it could not be confirmed that nothing is left running.
     pub settled: Result<()>,
 }
@@ -209,6 +213,10 @@ impl Supervisor {
     /// Waits until the program has exited and nothing is left running in the
     /// prefix, recording in `state` when the program exits and how the run
     /// ended, and appending the finished session to `stats_log`.
+    ///
+    /// A started hook is stopped once the program has ended, before the run
+    /// is finished, so the run stays live until the hook is gone. The
+    /// session still ends when the program did.
     #[allow(clippy::too_many_arguments)]
     pub fn wait(
         &self,
@@ -218,6 +226,7 @@ impl Supervisor {
         state: &mut RunState,
         stop_timeout: Duration,
         stats_log: &Path,
+        started: Option<hooks::Running>,
         mut notify: impl FnMut(Notice),
     ) -> Result<()> {
         let identity = state.identity();
@@ -250,6 +259,8 @@ impl Supervisor {
         );
 
         if let Err(error) = ending.settled {
+            // The hook goes now, with nothing left to end with.
+            drop(started);
             // Keep the run marked live so ordinary commands cannot pass a
             // process we failed to observe or settle. A failure here must not
             // hide the settle error, which is the one worth reporting.
@@ -266,7 +277,17 @@ impl Supervisor {
             (false, Some(0)) => RunStatus::Exited,
             (false, _) => RunStatus::Failed,
         };
-        state.finish(status);
+        let ended_at = jiff::Timestamp::now();
+        if let Some(hook) = started {
+            self.stop_started(
+                hook,
+                stop_timeout,
+                ending.forced,
+                ending.stopped,
+                &mut notify,
+            );
+        }
+        state.finish_at(status, ended_at);
         runtime.write_state(state)?;
         // A failed append must not fail the run: it already happened.
         if let Err(err) = crate::stats::append(stats_log, &session(state, status)) {
@@ -348,11 +369,15 @@ impl Supervisor {
         let kills = CloseGuard(TrackedChild::default());
         let mut kill_out = false;
         let mut rekill_waiting = false;
+        let mut forced = false;
         let lost = || Err(Error::Unsettled("lost track of the program".to_owned()));
         let settled = loop {
             let followed =
                 (self.token.as_ref()).and_then(|token| escalation.follow(token, Instant::now()));
             let step = if followed.is_some() {
+                // `follow` also hands back the kill a timeout makes due, which
+                // isn't the user's, so the force is read from the token.
+                forced |= self.token.as_ref().is_some_and(Token::is_forced);
                 followed
             } else {
                 // Heartbeats continue through a stop, since a lost run's end
@@ -398,8 +423,16 @@ impl Supervisor {
                     }
                     Event::WaitFailed(error) => break Err(error),
                     Event::Idle(result) => break result,
-                    Event::Stop => escalation.request(false, Instant::now()),
-                    Event::Force => escalation.request(true, Instant::now()),
+                    Event::Stop => {
+                        let step = escalation.request(false, Instant::now());
+                        // A second request is a force.
+                        forced |= matches!(step, Some(Step::Kill | Step::Rekill));
+                        step
+                    }
+                    Event::Force => {
+                        forced = true;
+                        escalation.request(true, Instant::now())
+                    }
                     Event::StopTimeout => escalation.poll(Instant::now()),
                     Event::Killed(result) => {
                         kill_out = false;
@@ -478,9 +511,83 @@ impl Supervisor {
             exit_code: exit,
             exit_status,
             stopped: escalation.stopping(),
+            forced,
             settled,
         }
     }
+
+    /// Stops the started hook once the game has ended. It gets its own TERM
+    /// and grace whatever ended the game, unless the user forced the stop,
+    /// before or now. wineo's own TERM to the hook isn't a request.
+    fn stop_started(
+        &self,
+        hook: hooks::Running,
+        stop_timeout: Duration,
+        forced: bool,
+        requested: bool,
+        notify: &mut impl FnMut(Notice),
+    ) {
+        let mut requested = requested;
+        if let Err(err) = hook.stop(stop_timeout, forced, || self.hook_force(&mut requested)) {
+            notify(Notice::Warning(err));
+        }
+    }
+
+    /// Whether the user has forced the stop by now. `wineo run` follows its
+    /// token. The supervisor reads the requests the program's watch left,
+    /// where a second stop is a force; other events were the watch's own.
+    fn hook_force(&self, requested: &mut bool) -> bool {
+        if let Some(token) = &self.token {
+            return token.is_forced();
+        }
+        for event in self.events.try_iter() {
+            match event {
+                Event::Force => return true,
+                Event::Stop if *requested => return true,
+                Event::Stop => *requested = true,
+                _ => {}
+            }
+        }
+        false
+    }
+}
+
+/// Starts the started hook for a run that is recorded, and records its
+/// group. A hook that can't be recorded is killed at once, since nothing
+/// could find it if wineo died. Failing to start is a warning: the game
+/// runs on.
+pub fn start_hook(
+    runtime: &Runtime,
+    state: &mut RunState,
+    hook: Option<&StartedHook>,
+    output: impl FnOnce() -> Result<hooks::Output>,
+    notify: &mut impl FnMut(Notice),
+) -> Option<hooks::Running> {
+    let hook = hook?;
+    let running = match output().and_then(|output| hook.spawn(output)) {
+        Ok(running) => running,
+        Err(err) => {
+            notify(Notice::Warning(err));
+            return None;
+        }
+    };
+    let recorded = if state.record_started(running.identity()) {
+        runtime.write_state(state)
+    } else {
+        Err(Error::Unsettled(
+            "the run has no boot id to check the hook against".to_owned(),
+        ))
+    };
+    if let Err(err) = recorded {
+        drop(running);
+        state.started = None;
+        notify(Notice::Warning(Error::Unsettled(format!(
+            "the started hook was stopped, since the run state could not record it: {}",
+            error::chain(&err)
+        ))));
+        return None;
+    }
+    Some(running)
 }
 
 /// The session a finished run adds to its environment's play log.
@@ -545,6 +652,8 @@ pub struct Spec {
     pub overrides: Overrides,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<crate::launch::AfterHook>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<StartedHook>,
 }
 
 /// What a detached supervisor needs to hold its own operation lock and confirm
@@ -756,13 +865,24 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
         log.try_clone()
             .context(|| format!("failed to open {}", log_path.display()))
     };
+    let hook_output = || Ok(hooks::Output::File(clone_log()?));
     if matches!(spec.launch.host, Host::Proxied { .. }) {
-        let (mut state, adopted, shaders) = supervisor.begin_steam(
+        let started_hook = spec.started.as_ref().map(|hook| SteamHook {
+            hook,
+            output: &hook_output,
+        });
+        let SteamBegun {
+            mut state,
+            adopted,
+            shaders,
+            started,
+        } = supervisor.begin_steam(
             &runtime,
             &spec.launch,
             RunMode::Detached,
             &spec.overrides,
             &spec.claim.name,
+            started_hook.as_ref(),
             |notice| log_notice(&log, false, notice),
         )?;
         reporter.send(if adopted {
@@ -778,6 +898,8 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
             shaders,
             &spec.claim.name,
             Duration::from_secs(spec.stop_timeout.into()),
+            started_hook.as_ref(),
+            started,
             |notice| log_notice(&log, false, notice),
         );
         drop(cap);
@@ -814,6 +936,15 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
     if let Err(err) = runtime.write_state(&state) {
         log_notice(&log, native, Notice::Warning(err));
     }
+    let started = start_hook(
+        &runtime,
+        &mut state,
+        spec.started.as_ref(),
+        hook_output,
+        &mut |notice| log_notice(&log, native, notice),
+    );
+    // After the hook is recorded, so a `stop` as soon as `start` returns
+    // knows to wait for it too.
     reporter.send(Report::Started(child.id()));
 
     // Started once wine is up, so an oversized log is cleared throughout the
@@ -830,6 +961,7 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
         &mut state,
         stop_timeout,
         &spec.stats_log,
+        started,
         |notice| {
             if matches!(notice, Notice::Killing) {
                 forced = true;
@@ -1335,6 +1467,32 @@ done
         f.assert_kills_ended();
     }
 
+    /// With no grace, the timeout's kill is due on the pass right after the
+    /// request to close, so the token hands it back as it would an event's.
+    #[test]
+    fn a_kill_the_timeout_makes_due_is_not_a_force() {
+        let f = HungKill::new();
+        let token = Token::new();
+        let (watching, _notices, _events) = f.watch(&token, None);
+        token.cancel();
+        f.wait_for_kills(1);
+        f.release("kill-release");
+        f.release("idle-release");
+        let ending = watching.join().unwrap();
+        assert!(ending.settled.is_ok(), "{:?}", ending.settled);
+        assert!(ending.stopped);
+        assert!(!ending.forced, "the timeout's kill counted as a force");
+
+        let f = HungKill::new();
+        let token = Token::new();
+        let (watching, _notices, _events) = f.watch(&token, None);
+        token.force();
+        f.wait_for_kills(1);
+        f.release("kill-release");
+        f.release("idle-release");
+        assert!(watching.join().unwrap().forced);
+    }
+
     #[test]
     fn the_loop_stays_responsive_during_a_hung_kill_and_idle_ends_it() {
         let f = HungKill::new();
@@ -1581,6 +1739,7 @@ done
                 args: vec!["-x".to_owned()],
             },
             after: None,
+            started: None,
         };
         let text = toml::to_string(&spec).unwrap();
         let parsed: Spec = toml::from_str(&text).unwrap();

@@ -2358,15 +2358,21 @@ fn clean_up_lost_run(paths: &Paths, name: &str) -> Result<Vec<Note>> {
     let (stop_timeout, _) = launch::stop_timeout(paths);
     let timeout = Duration::from_secs(u64::from(stop_timeout) + 10);
     match launch::clean_up_lost_run(paths, name, timeout)? {
-        launch::LostRunOutcome::Unresolved { warning, message } => {
-            Err(Error::Unsettled(match warning {
-                Some(warning) => format!("{warning}. {message}"),
-                None => message,
-            }))
-        }
+        launch::LostRunOutcome::Unresolved {
+            warning,
+            message,
+            hook,
+        } => Err(Error::Unsettled(
+            hook.into_iter()
+                .chain(warning)
+                .chain([message])
+                .collect::<Vec<_>>()
+                .join(". "),
+        )),
         launch::LostRunOutcome::NotLost => Ok(Vec::new()),
-        launch::LostRunOutcome::Gone { warning } | launch::LostRunOutcome::Killed { warning } => {
-            Ok(warning.into_iter().map(Note::Warning).collect())
+        launch::LostRunOutcome::Gone { warning, hook }
+        | launch::LostRunOutcome::Killed { warning, hook } => {
+            Ok(hook.into_iter().chain(warning).map(Note::Warning).collect())
         }
     }
 }

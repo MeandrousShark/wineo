@@ -114,6 +114,36 @@ impl AfterHook {
     }
 }
 
+/// The started hook of a launch, run beside the game by whatever owns the
+/// run.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StartedHook {
+    paths: Paths,
+    environment: String,
+    target: String,
+    exe: String,
+    wine: Option<(Runner, PathBuf)>,
+    command: String,
+    #[serde(default)]
+    steam: Option<hooks::Steam>,
+}
+
+impl StartedHook {
+    pub fn spawn(&self, output: hooks::Output) -> crate::error::Result<hooks::Running> {
+        let context = hooks::StartedContext {
+            environment: &self.environment,
+            target: &self.target,
+            exe: &self.exe,
+            wine: self
+                .wine
+                .as_ref()
+                .map(|(runner, prefix)| (runner, prefix.as_path())),
+            steam: self.steam.as_ref(),
+        };
+        hooks::spawn_started(&self.command, &self.paths, &context, output)
+    }
+}
+
 #[derive(Debug)]
 pub enum LaunchEvent {
     BuildingPrefix {
@@ -152,6 +182,7 @@ pub struct PreparedLaunch {
     pub environment: Environment,
     pub launch: Launch,
     pub after: Option<AfterHook>,
+    pub started: Option<StartedHook>,
     guard: Option<Guard>,
     hook_output: hooks::Output,
     _reservation: Option<LaunchReservation>,
@@ -248,10 +279,13 @@ pub fn prepare(
     // Before anything else, so no hook runs for a launch that can't happen.
     let steam_baseline = if let Kind::Proxied(proxied) = &environment.config.kind {
         super::check_steam_overrides(&environment, overrides)?;
-        Runtime::new(paths, name).clean_up_lost_run(
+        let lost = Runtime::new(paths, name).clean_up_lost(
             Duration::from_secs(global.stop_timeout.into()),
             &paths.stats_log(name),
         )?;
+        if let Some(warning) = lost.hook.warning() {
+            events(LaunchEvent::Warning(warning));
+        }
         if Runtime::new(paths, name).is_running()? {
             return Err(Error::AlreadyRunning(name.to_owned()).into());
         }
@@ -290,9 +324,9 @@ pub fn prepare(
     };
     let locks = Locks::new(paths);
     let runtime = Runtime::new(paths, name);
-    let configured = selected
-        .and_then(|(_, target)| super::hooks(&environment, Some(target)))
-        .filter(|hooks| hooks.before.is_some() || hooks.after.is_some());
+    let set = selected.and_then(|(_, target)| super::hooks(&environment, Some(target)));
+    // Only before and after take locks: a started hook belongs to the run.
+    let configured = set.filter(|hooks| hooks.before.is_some() || hooks.after.is_some());
     let reservation = if configured.is_some() {
         let (target_name, _) = selected.expect("hooks have a selected target");
         check_not_running(&locks, &runtime, name, target_name)?;
@@ -304,7 +338,10 @@ pub fn prepare(
     } else {
         None
     };
-    let wine = if configured.is_some() && environment.config.wine().is_some() {
+    let any = set.is_some_and(|hooks| {
+        hooks.before.is_some() || hooks.started.is_some() || hooks.after.is_some()
+    });
+    let wine = if any && environment.config.wine().is_some() {
         Some((
             runner(paths, &global, &environment)?,
             environment.prefix(paths)?,
@@ -326,6 +363,18 @@ pub fn prepare(
                 steam: steam_hook.clone(),
             }
         });
+    let started = set.and_then(|hooks| hooks.started.as_ref()).map(|command| {
+        let (target_name, target) = selected.expect("hooks have a selected target");
+        StartedHook {
+            paths: paths.clone(),
+            environment: name.to_owned(),
+            target: target_name.to_owned(),
+            exe: target.exe.clone(),
+            wine: wine.clone(),
+            command: command.clone(),
+            steam: steam_hook.clone(),
+        }
+    });
     if let Some(before) = configured.and_then(|hooks| hooks.before.as_deref()) {
         let (target_name, target) = selected.expect("hooks have a selected target");
         let prefixes: Vec<&Path> = wine
@@ -443,6 +492,7 @@ pub fn prepare(
         environment,
         launch,
         after,
+        started,
         guard,
         hook_output,
         _reservation: reservation,
@@ -848,6 +898,7 @@ pub fn start(
         environment,
         launch,
         after,
+        started,
         mut guard,
         hook_output,
         _reservation,
@@ -918,6 +969,7 @@ pub fn start(
             launch,
             overrides,
             after: after.clone(),
+            started,
         };
         events(LaunchEvent::Starting);
         match supervisor::start(exe, paths.portable_root(), &spec)
