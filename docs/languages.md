@@ -1,7 +1,8 @@
 # Languages
 
-wineo's desktop app speaks English and English (Pirate) (plan 0075). The
-words change; what wineo does, what it saves, and what scripts read don't.
+wineo speaks English and English (Pirate), in the desktop app and in the
+terminal (plan 0075). The words change; what wineo does, what it saves, and
+what scripts read don't.
 
 ## Choosing a language
 
@@ -13,10 +14,22 @@ puts back what was saved. Save writes the choice to `library.toml` as
 [`[appearance] language`](config-files.md#library-state), and Follow the
 system removes it.
 
+In the terminal, `wineo set --global language=en-x-pirate` writes the same
+setting, and `wineo set --global --unset language` removes it, so the app
+and the terminal always agree. It goes to `library.toml`, not
+`config.toml`, so a broken or newer `config.toml` can't block it. Set with
+other keys in one call, the `config.toml` change happens first and the
+language is written only if that worked. A tag that isn't well formed, or an
+empty one, is refused and nothing is written; a well-formed tag wineo has no
+catalog for is written with a warning, since a newer wineo may have it.
+With `--portable` or `WINEO_PORTABLE_DIR`, the portable folder keeps its
+own setting.
+
 wineo picks the language in this order:
 
-1. `WINEO_LANGUAGE`, if it names a language wineo has. Then the Language
-   row is locked and says so; a value that matches nothing is ignored.
+1. `WINEO_LANGUAGE`, if it names a language wineo has. Then the app's
+   Language row is locked and says so; a value that matches nothing is
+   ignored.
 2. The saved setting.
 3. The system: `LC_ALL`, `LC_MESSAGES`, then `LANG`, with a `LANGUAGE`
    list ahead of them, the way gettext reads them. A `C` or `POSIX` locale
@@ -44,13 +57,27 @@ isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
 
 ## What stays English
 
-- Core's errors and warnings, and `wineo validate`'s messages. In the app
-  they appear inside a translated sentence: in English (Pirate), "Arr,
-  couldn't load yer library: " and then the error in English. A later plan gives core errors the app can phrase.
+- Core's errors and warnings, and `wineo validate`'s messages. They appear
+  after a translated sentence or prefix: in English (Pirate), the app says
+  "Arr, couldn't load yer library: " and the terminal says "blunder: ",
+  each followed by the error in English. A later plan gives core errors
+  that wineo can phrase.
 - Values core puts together itself, like the rows of a GOG update or
   migration review and Galaxy's progress lines; the labels beside them are
   translated.
-- Logs, stderr lines, and `--json` output.
+- Logs and `--json` output, free text included. A warning the terminal
+  prints and also puts in its JSON is translated on screen and English in
+  the JSON.
+- Validate codes, exit codes, commands, flags, and config keys.
+- In `--help`, clap's own words ("Usage:", "Options:", "Print help",
+  "[default: ]", "[possible values: ]"), value names like `<DIR>`, and the
+  help for each possible value; each command's and option's description is
+  translated. Shell completion scripts and man pages stay English in any
+  language.
+- In questions, the menu letters, numbers, `q`, `b`, and `<`. A yes-or-no
+  question shows the language's own letters (English (Pirate) asks
+  `[A/n]` and takes "aye" and "nay"), and English `y`, `yes`, `n`, and `no`
+  always work too.
 - Anything wineo saves: the title it gives a game it knows nothing about
   (like "GOG game 1207658924", and the environment name made from it), a
   copied theme's name ("<Name> copy"), config values, desktop entries, and

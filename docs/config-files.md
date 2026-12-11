@@ -614,10 +614,12 @@ rewriting the file; an empty or non-string value does the same, and
 `validate` reports that. Repair keeps any integer `interface_size` and any
 string `font` and drops other types.
 
-`language` (plan 0075) is the language tag the app speaks, like `en-US` or
-`en-x-pirate`. Without the key, the app follows the system's locale, and
-choosing Follow the system in Settings removes it; `WINEO_LANGUAGE` overrides
-it. A tag this version has no catalog for is kept as written and the app
+`language` (plan 0075) is the language tag wineo speaks in the app and the
+terminal, like `en-US` or `en-x-pirate`. Without the key, wineo follows the
+system's locale. Choosing Follow the system in Settings removes it, and so
+does `wineo set --global --unset language`; `wineo set --global
+language=TAG` writes it, refusing a malformed tag and warning about one this
+version has no catalog for. `WINEO_LANGUAGE` overrides it. A tag this version has no catalog for is kept as written and the app
 falls back as if it were unset, so a newer wineo's choice survives an older
 one. A string that isn't a well-formed tag is kept too, and the app falls back
 the same way and shows it in Settings as "<value> (not a language tag)"; an
