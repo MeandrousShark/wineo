@@ -1,6 +1,8 @@
 use unicode_width::UnicodeWidthStr;
 
-/// Picks the word for `count`, like `plural(n, "entry", "entries")`.
+/// Picks the word for `count`, like `plural(n, "entry", "entries")`. Only
+/// tests use it now: shown counts go through a catalog's plural.
+#[cfg(test)]
 pub fn plural<'a, T: PartialEq + From<u8>>(count: T, one: &'a str, many: &'a str) -> &'a str {
     if count == T::from(1) { one } else { many }
 }

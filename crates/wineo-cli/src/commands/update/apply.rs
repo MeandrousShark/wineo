@@ -30,7 +30,6 @@ use crate::commands::transfer::Cancellation;
 use crate::language::tr;
 use crate::prompt::{self, Ask, Canceled, Reply, terminal};
 use crate::style;
-use crate::text;
 
 /// The en-US words for a missing graphical session, which tests expect.
 #[cfg(test)]
@@ -568,8 +567,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         return Ok(failure_code(&failures));
     }
     if total > 0 && asking {
-        let noun = text::plural(total, "game", "games");
-        match terminal()?.confirm(&format!("Update {total} {noun}?"), true)? {
+        match terminal()?.confirm(&tr!("update-many", count = total), true)? {
             Reply::Value(true) => {}
             _ => return Err(Canceled.into()),
         }
@@ -660,14 +658,14 @@ fn failure_code(failures: &[(String, String)]) -> ExitCode {
 
 fn confirm(prompt: &mut Ask, ready: &Ready) -> anyhow::Result<()> {
     let question = match (ready.kind(), ready.is_recovery()) {
-        _ if matches!(ready, Ready::Follow(_)) => "Change it?",
-        (_, true) => "Finish it?",
-        (JournalKind::Reinstall, false) => "Reinstall it?",
-        (JournalKind::Repair, false) => "Repair it?",
-        _ => "Update it?",
+        _ if matches!(ready, Ready::Follow(_)) => tr!("update-change-it"),
+        (_, true) => tr!("update-finish-it"),
+        (JournalKind::Reinstall, false) => tr!("update-reinstall-it"),
+        (JournalKind::Repair, false) => tr!("update-repair-it"),
+        _ => tr!("update-it"),
     };
     prompt.confirm_hint(false)?;
-    match prompt.confirm(question, true)? {
+    match prompt.confirm(&question, true)? {
         Reply::Value(true) => Ok(()),
         _ => Err(Canceled.into()),
     }

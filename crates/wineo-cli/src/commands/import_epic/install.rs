@@ -157,13 +157,13 @@ fn say_finish(app: &str) {
 fn confirm(plan: &Plan) -> anyhow::Result<bool> {
     let mut prompt = terminal()?;
     let question = if plan.resumes() {
-        "Finish it?"
+        tr!("epic-install-finish-it")
     } else {
-        "Install it?"
+        tr!("epic-install-it")
     };
     prompt.confirm_hint(false)?;
     Ok(matches!(
-        prompt.confirm(question, true)?,
+        prompt.confirm(&question, true)?,
         Reply::Value(true)
     ))
 }
