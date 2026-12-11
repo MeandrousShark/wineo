@@ -134,11 +134,7 @@ impl Sweep {
     /// besides `data`: what the fixture supplied, like environment names,
     /// targets, and paths, which show as typed in every language.
     pub fn look(&mut self, place: &str, output: &str, data: &[&str]) {
-        let wrappers = wrappers();
-        let mut lines: Vec<String> = output
-            .lines()
-            .map(|line| unwrapped(line, &wrappers))
-            .collect();
+        let mut lines = unwrapped(output, &wrappers());
         for value in &self.core {
             without_core(&mut lines, value);
         }
@@ -150,7 +146,8 @@ impl Sweep {
     }
 
     /// `look` for `--help`, whose clap words stay English, as do the
-    /// command names its Commands list starts each row with.
+    /// command names its Commands list starts each row with and the command
+    /// path on the Usage line.
     pub fn help(&mut self, place: &str, output: &str) {
         let mut in_commands = false;
         let mut lines = Vec::new();
@@ -159,27 +156,26 @@ impl Sweep {
                 in_commands = false;
             }
             let row = line.trim_start();
-            lines.push(if in_commands && line.starts_with("  ") {
-                // The name, then at least two spaces before its help.
-                row.split_once("  ").map_or("", |(_, help)| help)
+            let shown = if let Some(usage) = line.strip_prefix("Usage: ") {
+                // Lowercase words there are the command path, as typed.
+                let rest: Vec<&str> = usage
+                    .split_whitespace()
+                    .filter(|word| !word.chars().all(|c| c.is_ascii_lowercase()))
+                    .collect();
+                format!("Usage: {}", rest.join(" "))
+            } else if in_commands && line.starts_with("  ") {
+                // The name, then at least two spaces before its help; a
+                // wrapped row's further lines are all help.
+                row.split_once("  ")
+                    .map_or(line, |(_, help)| help)
+                    .to_owned()
             } else {
-                line
-            });
+                line.to_owned()
+            };
+            lines.push(shown);
             in_commands |= line == "Commands:";
         }
-        // The usage line names the command path, which stays as typed.
-        let usage: Vec<&str> = output
-            .lines()
-            .filter_map(|line| line.strip_prefix("Usage: "))
-            .flat_map(str::split_whitespace)
-            .collect();
-        let mut data = CLAP.to_vec();
-        data.extend(
-            usage
-                .iter()
-                .filter(|word| word.chars().all(|c| c.is_ascii_lowercase())),
-        );
-        self.look(place, &lines.join("\n"), &data);
+        self.look(place, &lines.join("\n"), CLAP);
     }
 
     /// What's been noted so far, for the check's own tests.
@@ -211,19 +207,35 @@ fn wrappers() -> Vec<String> {
     .collect()
 }
 
-/// `line` without a wrapper's own brackets around it, so what it wraps is
-/// checked like any other line: a message from the terminal shows its own
-/// brackets, and core's English must be a core-composed value.
-fn unwrapped(line: &str, wrappers: &[String]) -> String {
-    for wrapper in wrappers {
-        if let Some(inner) = line.strip_prefix(wrapper.as_str()) {
-            // The pseudo-locale pads a message with tildes before its
-            // closing bracket.
-            let inner = inner.strip_suffix(']').unwrap_or(inner);
-            return format!("{wrapper}] {}", inner.trim_end_matches('~'));
+/// The lines of `output` without a wrapper's own brackets around what it
+/// wraps, so that's checked like any other line: a message from the
+/// terminal shows its own brackets, and core's English must be a
+/// core-composed value. A wrapped message may run over several lines, and
+/// the pseudo-locale's closing, tildes then a bracket, ends its last.
+fn unwrapped(output: &str, wrappers: &[String]) -> Vec<String> {
+    let closing = |line: &str| {
+        line.strip_suffix(']')
+            .filter(|rest| rest.ends_with('~'))
+            .map(|rest| rest.trim_end_matches('~').to_owned())
+    };
+    let mut open = false;
+    let mut lines = Vec::new();
+    for line in output.lines() {
+        let wrapper = wrappers
+            .iter()
+            .find_map(|wrapper| Some((wrapper, line.strip_prefix(wrapper.as_str())?)));
+        if let Some((wrapper, inner)) = wrapper {
+            let shut = closing(inner);
+            open = shut.is_none();
+            lines.push(format!("{wrapper}] {}", shut.as_deref().unwrap_or(inner)));
+        } else if open && let Some(inner) = closing(line) {
+            open = false;
+            lines.push(inner);
+        } else {
+            lines.push(line.to_owned());
         }
     }
-    line.to_owned()
+    lines
 }
 
 /// Takes `value` out of `lines` where it stands as a whole cell: at the
@@ -258,10 +270,40 @@ fn without_core(lines: &mut [String], value: &str) {
 pub fn unbracketed(line: &str, data: &[&str]) -> bool {
     let mut data = data.to_vec();
     data.extend(PRODUCTS);
-    let rest = outside(&without(line, &data));
+    let rest = outside(&without_value_names(&without(line, &data)));
     rest.split_whitespace()
         .filter(|word| !excused(word))
         .any(has_words)
+}
+
+/// `text` without clap's value names, like `<NAME>` or `<ENV[.TARGET]>`,
+/// which may hold brackets of their own.
+fn without_value_names(text: &str) -> String {
+    let mut rest = text;
+    let mut kept = String::new();
+    while let Some(open) = rest.find('<') {
+        let name = rest[open + 1..]
+            .find('>')
+            .map(|close| &rest[open + 1..open + 1 + close]);
+        match name {
+            Some(name)
+                if !name.is_empty()
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || "0123456789_.-[]".contains(c)) =>
+            {
+                kept.push_str(&rest[..open]);
+                kept.push(' ');
+                rest = &rest[open + name.len() + 2..];
+            }
+            _ => {
+                kept.push_str(&rest[..=open]);
+                rest = &rest[open + 1..];
+            }
+        }
+    }
+    kept.push_str(rest);
+    kept
 }
 
 /// Flags like `--include-prefix` or `-v,`, value names like `<NAME>`, and

@@ -312,3 +312,47 @@ fn only_words_outside_brackets_data_and_cores_cells_pass() {
 fn a_core_composed_value_cant_be_a_terminal_message() {
     Sweep::default().core_composed([common::pseudo::english(|| wineo_l10n::tr!("new-dry-done"))]);
 }
+
+/// Help's own excuses: clap's words, a Commands row's name, and the command
+/// path on the Usage line, and nothing past them.
+#[test]
+fn help_excuses_only_clap_words_command_names_and_the_usage_path() {
+    let clean = "[Ŕéɱöṽé~]\n\nUsage: wineo snapshot restore [OPTIONS] <ENV> <LABEL>\n\nCommands:\n  rm    [Ŕéɱöṽé~]\n        [ɱöŕé~]\n  help  Print this message or the help of the given subcommand(s)\n\nArguments:\n  <ENV[.TARGET]>  [Éñṽ~]\n\nOptions:\n  -h, --help  Print help\n";
+    let mut sweep = Sweep::default();
+    sweep.help("clean", clean);
+    assert_eq!(sweep.misses(), &[] as &[String]);
+    for leak in [
+        "Commands:\n  rm  Remove an environment\n",
+        "Usage: wineo Rm <NAME>\n",
+        "Usage: wineo snapshot restore <ENV>\n\nArguments:\n  <ENV>  restore\n",
+        "Commands:\n  rm    [Ŕéɱöṽé~]\n        and more English\n",
+    ] {
+        let mut sweep = Sweep::default();
+        sweep.help("leak", leak);
+        assert_eq!(sweep.misses().len(), 1, "{leak:?}");
+    }
+}
+
+/// Core's error over several lines behind the error prefix passes as a
+/// whole, and an English line inside it doesn't.
+#[test]
+fn a_multi_line_core_error_behind_the_prefix_passes_whole() {
+    let core = "invalid config: parse error\n  |\ninvalid type: integer";
+    let line = shown(|| wineo_l10n::tr!("error-line", message = core));
+    assert!(line.lines().last().unwrap().ends_with("~]"), "{line:?}");
+    let mut sweep = Sweep::default();
+    sweep.core_composed([core.to_owned()]);
+    sweep.look("core", &line, &[]);
+    assert_eq!(sweep.misses(), &[] as &[String]);
+
+    let leaked = shown(|| {
+        wineo_l10n::tr!(
+            "error-line",
+            message = "invalid config: parse error\n  |\nleaked words"
+        )
+    });
+    let mut sweep = Sweep::default();
+    sweep.core_composed([core.to_owned()]);
+    sweep.look("leak", &leaked, &[]);
+    assert_eq!(sweep.misses().len(), 2, "{:?}", sweep.misses());
+}
