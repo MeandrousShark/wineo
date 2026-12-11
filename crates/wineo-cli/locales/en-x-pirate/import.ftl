@@ -35,9 +35,9 @@ import-steam-column-imported = IMPORTED
 import-steam-unreadable-manifest = manifest can't be made out
 import-steam-not-found = Steam be nowhere to be found.
 import-steam-key-check-failed = Couldn't test the key's mettle: { $error }
-import-steam-art-failed = SteamGridDB art couldn't be fished up: { $error }.
+import-steam-art-failed = SteamGridDB art couldn't be fetched aboard: { $error }.
 # $kind is an art kind, like cover.
-import-steam-kind-art-failed = { $kind } art couldn't be fished up: { $error }.
+import-steam-kind-art-failed = { $kind } art couldn't be fetched aboard: { $error }.
 import-steam-bulk-needs-terminal = a bulk Steam haul-in needs a terminal at the helm; pass --yes to skip the askin'
 import-steam-needs-key = Add a Steam Web API key to haul in games not yet installed.
 import-steam-no-key = Add a Steam Web API key to spy games not yet aboard.

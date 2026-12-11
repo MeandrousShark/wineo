@@ -16,7 +16,7 @@ art-key-none-saved = No { $service } key was tucked away
 art-key-not-entered = nary a key entered
 art-key-saved = Tucked away the { $service } key in the keyring
 art-key-plain-text = no keyring aboard, so the key be tucked away in plain text in { $path }
-art-no-key = run `wineo art key` to fish up art from SteamGridDB
+art-no-key = run `wineo art key` so ye can fetch art from SteamGridDB
 # $error is core's English.
 art-key-failed = { $error }, passin' over the art
 
@@ -26,7 +26,7 @@ art-key-failed = { $error }, passin' over the art
 art-desktop-not-updated = library.toml can't be read. The desktop entries for `{ $name }` weren't refitted.
 art-app-id-invalid = Bad app_id: that ain't a number.
 art-no-steam-game = SteamGridDB knows no game for Steam app { $app_id }
-art-fetched = { $kind }: fished up SteamGridDB { $asset }
+art-fetched = { $kind }: fetched SteamGridDB { $asset } aboard
 art-fetch-skipped = { $kind }: passed over, it already has art
 art-fetch-none-found = { $kind }: nothin' found
 art-asset-not-found = asset { $asset } ain't among this game's { $kind } art
@@ -35,8 +35,8 @@ art-review-searching = Art from SteamGridDB, searchin' for "{ $term }":
 art-review-game = { "  " }{ $number }. { $name }, game { $id }
 art-review-game-picked = { "  " }{ $number }. { $name }, game { $id } <- would be picked on its own
 art-fetch-failed = art fetch ran aground: { $error }
-art-picked-top = { $name }: art from SteamGridDB game { $id }, { $game }, fished up
-art-skipped = Passed over the art. Fish it up later with: wineo art fetch { $name } --search <term>
+art-picked-top = { $name }: art from SteamGridDB game { $id }, { $game }, fetched aboard
+art-skipped = Passed over the art. Fetch it later with: wineo art fetch { $name } --search <term>
 art-pick-needs-terminal = pickin' a game needs a terminal at the helm, pass --game instead
 
 ## art list. $path and $used are art files.

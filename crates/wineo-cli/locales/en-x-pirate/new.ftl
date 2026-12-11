@@ -6,7 +6,7 @@ new-canceled = Belayed. Nothin' was built.
 new-canceled-kept = Belayed. Kept { $name }, carry on with `wineo setup { $name }`.
 new-add-target = Add a target thus: wineo set { $name } targets.<target>.exe=<path>
 new-add-target-setup = Add a target thus: wineo setup { $name }
-new-art-not-fetched = Art weren't fetched. Run `wineo art fetch { $name }` to fish it up.
+new-art-not-fetched = Art weren't fetched. Run `wineo art fetch { $name }` to fetch it aboard.
 # $runner is a runner's name.
 new-components-omitted = { $runner } carries its own DXVK and vkd3d-proton, so the template's be left ashore
 new-proton-prefix = Buildin' a Proton prefix in { $dir }. The first umu run also hauls down the Steam Linux Runtime, which takes a good while
