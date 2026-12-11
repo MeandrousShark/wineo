@@ -264,21 +264,44 @@ fn key(paths: &Paths, global: &GlobalConfig, remove: bool) -> anyhow::Result<Exi
 }
 
 fn review<I: Input, W: Write>(plan: &Plan, fetch: bool, out: &mut Prompt<I, W>) -> io::Result<()> {
-    out.say(format!("Ready to import {}:", plan.name()))?;
-    out.say(format!("  game      {} ({})", plan.title(), plan.app_id()))?;
+    let labels = [
+        tr!("steam-review-game"),
+        tr!("steam-review-state"),
+        tr!("steam-review-size"),
+        tr!("steam-review-launcher"),
+        tr!("steam-review-tags"),
+        tr!("steam-review-desktop"),
+        tr!("steam-review-art"),
+    ];
+    let width = text::widest(labels.iter().map(String::as_str));
+    let [game, state, size, launcher, tags, desktop, art] = labels;
+    let row = |label: &str, value: &str| format!("  {}  {value}", text::pad(label, width));
+    out.say(tr!("steam-review-title", name = plan.name()))?;
+    out.say(row(
+        &game,
+        &tr!(
+            "steam-review-game-value",
+            title = plan.title(),
+            app_id = plan.app_id()
+        ),
+    ))?;
     if plan.state() == InstallState::NotInstalled {
-        out.say("  state     not installed")?;
+        out.say(row(&state, &tr!("install-not-installed")))?;
     } else {
-        out.say(format!("  size      {}", style::size(plan.size_on_disk())))?;
+        out.say(row(&size, &style::size(plan.size_on_disk())))?;
     }
-    out.say("  launcher  Steam")?;
-    out.say("  tags      game")?;
-    out.say("  desktop   off")?;
-    out.say(if fetch {
-        "  art       Steam cache, then SteamGridDB"
-    } else {
-        "  art       Steam cache"
-    })
+    out.say(row(&launcher, "Steam"))?;
+    // The tag is saved as is.
+    out.say(row(&tags, "game"))?;
+    out.say(row(&desktop, &tr!("steam-review-off")))?;
+    out.say(row(
+        &art,
+        &if fetch {
+            tr!("steam-review-art-fetch")
+        } else {
+            tr!("steam-review-art-cache")
+        },
+    ))
 }
 
 fn art_key(paths: &Paths, global: &GlobalConfig, wanted: bool) -> Option<Key> {
@@ -497,13 +520,8 @@ fn bulk(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
         } else {
             if !args.yes {
                 let mut out = prompt::terminal()?;
-                match out.confirm(
-                    &format!(
-                        "Import {}?",
-                        text::counted(batch.ready.len(), "game", "games")
-                    ),
-                    true,
-                )? {
+                let question = tr!("steam-bulk-import", count = batch.ready.len());
+                match out.confirm(&question, true)? {
                     Reply::Value(true) => {}
                     _ => return Err(Canceled.into()),
                 }
@@ -615,7 +633,11 @@ fn guided<I: Input, W: Write>(
     let choices = numbered(entries.iter().map(|entry| {
         let title = entry.title.as_deref().unwrap_or("-");
         let label = if entry.state == EntryState::NotInstalled {
-            format!("{title} ({}, not installed)", entry.app_id)
+            tr!(
+                "steam-choice-not-installed",
+                title = title,
+                app_id = entry.app_id.as_str()
+            )
         } else {
             format!("{title} ({})", entry.app_id)
         };
@@ -627,7 +649,13 @@ fn guided<I: Input, W: Write>(
     loop {
         out.set_first_question(step == Step::Game && first_question);
         match step {
-            Step::Game => match out.choose("Which Steam game?", "Game", &choices, None, true)? {
+            Step::Game => match out.choose(
+                &tr!("steam-which-game"),
+                &tr!("heroic-game-label"),
+                &choices,
+                None,
+                true,
+            )? {
                 Reply::Value(value) => {
                     game = value;
                     name = args.name.clone();
@@ -643,7 +671,7 @@ fn guided<I: Input, W: Write>(
                     None,
                 );
                 match out.text(
-                    "Environment name",
+                    &tr!("heroic-edit-name"),
                     Some(name.as_deref().unwrap_or(&default)),
                     |value| {
                         steam_import::plan(paths, global, games, &game, Some(value))
@@ -662,14 +690,14 @@ fn guided<I: Input, W: Write>(
                 let plan = match steam_import::plan(paths, global, games, &game, name.as_deref())? {
                     PlanOutcome::Ready(plan) => plan,
                     PlanOutcome::AlreadyImported(name) => {
-                        out.say(format!("Already imported as {name}."))?;
+                        out.say(tr!("import-already", name = name.as_str()))?;
                         return Ok(ExitCode::SUCCESS);
                     }
                 };
                 let key = art_key(paths, global, args.art);
                 review(&plan, key.is_some(), out)?;
                 out.confirm_hint(true)?;
-                match out.confirm("Import it?", true)? {
+                match out.confirm(&tr!("steam-import-it"), true)? {
                     Reply::Back => step = Step::Name,
                     Reply::Value(false) => return Err(Canceled.into()),
                     Reply::Value(true) => {

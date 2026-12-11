@@ -200,6 +200,15 @@ roms-what-emulator
 roms-what-game
 roms-what-game-dry-run
 
+# import.ftl: the Steam import review's labels.
+steam-review-game
+steam-review-state
+steam-review-size
+steam-review-launcher
+steam-review-tags
+steam-review-desktop
+steam-review-art
+
 # prompt.ftl: the letter that answers no, which Pirate English's nay shares.
 answer-no-key
 

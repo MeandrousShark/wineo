@@ -5,15 +5,6 @@ pub fn plural<'a, T: PartialEq + From<u8>>(count: T, one: &'a str, many: &'a str
     if count == T::from(1) { one } else { many }
 }
 
-/// Like `1 error` or `2 errors`.
-pub fn counted<T: PartialEq + From<u8> + std::fmt::Display + Copy>(
-    count: T,
-    one: &str,
-    many: &str,
-) -> String {
-    format!("{count} {}", plural(count, one, many))
-}
-
 /// How many terminal columns `text` takes, which is what a table lines up on.
 /// Bytes and chars are both wrong for accents and wide characters.
 pub fn width(text: &str) -> usize {

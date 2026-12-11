@@ -409,3 +409,46 @@ heroic-bulk-build-exact =
                *[other] { $component } is missing for { $count } games ({ $versions }). Download the exact requested versions?
             }
     }
+
+## The guided Steam import's questions and review. The review's labels are
+## lined up in a column.
+
+steam-which-game = Which Steam game?
+# $app_id is the game's Steam id.
+steam-choice-not-installed = { $title } ({ $app_id }, not installed)
+steam-review-title = Ready to import { $name }:
+steam-review-game = game
+steam-review-state = state
+steam-review-size = size
+steam-review-launcher = launcher
+steam-review-tags = tags
+steam-review-desktop = desktop
+steam-review-art = art
+steam-review-game-value = { $title } ({ $app_id })
+steam-review-off = off
+steam-review-art-fetch = Steam cache, then SteamGridDB
+steam-review-art-cache = Steam cache
+steam-import-it = Import it?
+steam-bulk-import =
+    { $count ->
+        [one] Import { $count } game?
+       *[other] Import { $count } games?
+    }
+
+## The emulated games import's questions.
+
+roms-which-core = Which core?
+roms-core-label = Core
+# $systems are the ids a game could be, joined with join-or.
+roms-which-system = Some games could be { $systems }. Which are they?
+roms-system-label = System
+roms-which-emulator = Which emulator?
+roms-emulator-label = Emulator
+roms-folder-label = Folder or file of games
+roms-folder-missing = { $path } doesn't exist
+roms-which-game = Which game?
+roms-choice-all =
+    { $count ->
+        [one] All { $count } game
+       *[other] All { $count } games
+    }
