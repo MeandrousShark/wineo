@@ -41,6 +41,8 @@ gog-install-kept-changed = Kept these files ye changed, which the game no longer
 gog-install-overwrote = Wrote over these files that differed from the game's:
 gog-install-finished = Finished loadin' { $name }.
 gog-install-installed = Brought { $title } aboard as { $name }.
+# $id is a GOG product id, for a product the plan has no label for.
+gog-product-fallback = GOG wares { $id }
 
 ## Review rows.
 

@@ -131,7 +131,7 @@ impl Plan {
             Planned::Galaxy(plan) => plan
                 .product_labels()
                 .remove(&id)
-                .unwrap_or_else(|| format!("GOG product {id}")),
+                .unwrap_or_else(|| tr!("gog-product-fallback", id = id.to_string())),
         }
     }
 }

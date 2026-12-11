@@ -41,6 +41,8 @@ gog-install-kept-changed = Kept these files you changed, which the game no longe
 gog-install-overwrote = Overwrote these files that differed from the game's:
 gog-install-finished = Finished the interrupted install of { $name }.
 gog-install-installed = Installed { $title } as { $name }.
+# $id is a GOG product id, for a product the plan has no label for.
+gog-product-fallback = GOG product { $id }
 
 ## Review rows.
 

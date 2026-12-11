@@ -60,6 +60,36 @@ fn pirate_english_is_one_with_language_away() {
     assert_eq!(tr!("warning-line", message = "x"), "warning: x");
 }
 
+#[test]
+fn the_gog_product_fallback_and_finish_hint_say_what_english_does() {
+    assert_eq!(
+        tr!("gog-product-fallback", id = "1207658924"),
+        "GOG product 1207658924"
+    );
+    assert_eq!(
+        tr!(
+            "gog-finish-hint",
+            message = "It stopped.",
+            command = "wineo x"
+        ),
+        "It stopped. Finish it with: wineo x"
+    );
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            tr!("gog-product-fallback", id = "1207658924"),
+            "GOG wares 1207658924"
+        );
+        // Shown for interrupted updates and repairs too, so no loading.
+        let hint = tr!(
+            "gog-finish-hint",
+            message = "It stopped.",
+            command = "wineo x"
+        );
+        assert!(!hint.contains("loadin"), "{hint}");
+        assert_eq!(tr!("update-builds-default-branch"), "standard");
+    });
+}
+
 /// Reads `id = value` pairs from one catalog file, with a message's later
 /// lines folded in, so a plural compares as a whole.
 fn messages(path: &Path) -> std::collections::BTreeMap<String, String> {
