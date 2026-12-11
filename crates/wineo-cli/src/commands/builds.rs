@@ -32,6 +32,7 @@ enum Action {
 
 #[derive(clap::Args)]
 struct RemoveArgs {
+    /// Build to remove
     #[arg(value_name = "NAME", add = clap_complete::ArgValueCompleter::new(crate::completion::removable_build_names))]
     name: String,
 

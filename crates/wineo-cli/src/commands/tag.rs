@@ -27,6 +27,7 @@ enum Command {
 
 #[derive(clap::Args)]
 struct Change {
+    /// Tag to add or remove
     #[arg(add = ArgValueCompleter::new(crate::completion::tags))]
     tag: String,
     /// Environments to change

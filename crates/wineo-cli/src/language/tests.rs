@@ -26,6 +26,12 @@ fn every_message_the_terminal_names_exists_and_every_one_is_used() {
 }
 
 #[test]
+fn no_code_branches_on_display_text() {
+    let problems = check::comparisons(&[source()], include_str!("compared_text.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
 fn every_catalog_file_is_registered() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
     for tag in ["en-US", "en-x-pirate"] {

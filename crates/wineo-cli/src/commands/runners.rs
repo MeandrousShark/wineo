@@ -43,6 +43,7 @@ the rest ran.";
 
 #[derive(clap::Args)]
 struct RemoveArgs {
+    /// Runner to remove
     #[arg(value_name = "NAME", add = clap_complete::ArgValueCompleter::new(crate::completion::removable_build_names))]
     name: String,
 

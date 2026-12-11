@@ -33,20 +33,25 @@ pub struct Args {
 enum Command {
     /// Copy an image into the store as an environment's or a target's art
     Set {
+        /// Environment, or one of its targets
         #[arg(value_name = "ENV[.TARGET]", add = ArgValueCompleter::new(crate::completion::spots))]
         spot: String,
+        /// Kind of art
         #[arg(value_parser = kind_parser())]
         kind: Kind,
+        /// Image file to copy
         #[arg(value_hint = ValueHint::FilePath)]
         file: PathBuf,
     },
     /// Show an environment's art and its targets' overrides
     List {
+        /// Environment whose art to show
         #[arg(add = ArgValueCompleter::new(crate::completion::environments))]
         env: String,
     },
     /// Fetch art from SteamGridDB for kinds that have none
     Fetch {
+        /// Environment, or one of its targets
         #[arg(value_name = "ENV[.TARGET]", add = ArgValueCompleter::new(crate::completion::spots))]
         spot: String,
         /// Search for TERM instead of the environment's name
@@ -74,8 +79,10 @@ enum Command {
     /// Remove one piece of art
     #[command(visible_alias = "remove")]
     Rm {
+        /// Environment, or one of its targets
         #[arg(value_name = "ENV[.TARGET]", add = ArgValueCompleter::new(crate::completion::spots))]
         spot: String,
+        /// Kind of art
         #[arg(value_parser = kind_parser())]
         kind: Kind,
     },

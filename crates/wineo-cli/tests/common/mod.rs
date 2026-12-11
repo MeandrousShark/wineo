@@ -26,6 +26,7 @@ pub use test_script::KillOnDrop;
 pub mod epic;
 pub mod gog_api;
 pub mod gog_world;
+pub mod pseudo;
 pub mod pty;
 pub mod releases_api;
 #[allow(unused_imports)]

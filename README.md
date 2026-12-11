@@ -266,6 +266,9 @@ wineo manpages ~/.local/share/man/man1
   your own files or SteamGridDB.
 - **Desktop app.** A poster library of everything you have, with guided
   flows for the rest. See [Desktop app](#desktop-app) below.
+- **Languages.** The app and the terminal speak English and English
+  (Pirate), picked in Settings, with `wineo set --global language=`, or from
+  the system's locale. See [Languages](docs/languages.md).
 - **Scripting friendly.** `--json` output for `status` and `list`, and live
   shell completion for environment and target names.
 
@@ -383,6 +386,7 @@ you pass `--portable DIR` or set it up for a portable folder.
 - [Validate](docs/validate.md)
 - [Playtime](docs/stats.md)
 - [JSON output](docs/json-output.md)
+- [Languages](docs/languages.md)
 - [Stability](docs/stability.md)
 - [Core API for frontends](docs/core-api.md)
 - [Shell completion](docs/shell-completion.md)
