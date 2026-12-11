@@ -534,6 +534,28 @@ fn a_game_killed_by_its_timeout_leaves_the_hook_its_term_and_full_grace() {
 }
 
 #[test]
+fn a_game_killed_by_its_timeout_in_run_leaves_the_hook_its_term_and_full_grace() {
+    let f = Fixture::new();
+    stop_timeout(&f, 2);
+    let hook = Hook::new(&f, "hook");
+    native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
+    let run = spawn(&f, &["run", "app"]);
+    hook.pid();
+    let stop = spawn(&f, &["stop", "app"]);
+    wait_for("the hook's TERM", || hook.termed().exists());
+    let termed = Instant::now();
+    let output = finish(run, Duration::from_secs(30));
+    assert!(
+        termed.elapsed() >= Duration::from_millis(1500),
+        "the hook was cut short: {}",
+        stderr(&output)
+    );
+    assert_success(&finish(stop, Duration::from_secs(30)));
+    assert!(!hook.alive());
+    sweep(f.root.path());
+}
+
+#[test]
 fn stop_force_kills_the_hook_at_once_before_and_after_the_game_ended() {
     // Before: the force carries over, and the hook never gets a TERM.
     let f = Fixture::new();

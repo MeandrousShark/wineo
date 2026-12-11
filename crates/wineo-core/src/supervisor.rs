@@ -375,8 +375,9 @@ impl Supervisor {
             let followed =
                 (self.token.as_ref()).and_then(|token| escalation.follow(token, Instant::now()));
             let step = if followed.is_some() {
-                // Every step the token drives is the user's.
-                forced |= matches!(followed, Some(Step::Kill | Step::Rekill));
+                // `follow` also hands back the kill a timeout makes due, which
+                // isn't the user's, so the force is read from the token.
+                forced |= self.token.as_ref().is_some_and(Token::is_forced);
                 followed
             } else {
                 // Heartbeats continue through a stop, since a lost run's end
@@ -1462,6 +1463,32 @@ done
         assert!(matches!(ending.settled, Err(Error::StillRunning(_))));
         assert!(ending.stopped);
         f.assert_kills_ended();
+    }
+
+    /// With no grace, the timeout's kill is due on the pass right after the
+    /// request to close, so the token hands it back as it would an event's.
+    #[test]
+    fn a_kill_the_timeout_makes_due_is_not_a_force() {
+        let f = HungKill::new();
+        let token = Token::new();
+        let (watching, _notices, _events) = f.watch(&token, None);
+        token.cancel();
+        f.wait_for_kills(1);
+        f.release("kill-release");
+        f.release("idle-release");
+        let ending = watching.join().unwrap();
+        assert!(ending.settled.is_ok(), "{:?}", ending.settled);
+        assert!(ending.stopped);
+        assert!(!ending.forced, "the timeout's kill counted as a force");
+
+        let f = HungKill::new();
+        let token = Token::new();
+        let (watching, _notices, _events) = f.watch(&token, None);
+        token.force();
+        f.wait_for_kills(1);
+        f.release("kill-release");
+        f.release("idle-release");
+        assert!(watching.join().unwrap().forced);
     }
 
     #[test]
