@@ -58,3 +58,24 @@ stats-this-week
 stats-this-month
 stats-targets
 list-or
+
+# copies.ftl: field labels with values.
+review-prefix
+review-source
+review-runner
+review-layout
+review-targets
+snapshot-review-snapshot
+snapshot-review-config
+clone-review-kind-native
+review-snapshots
+portable-review-templates
+
+# new.ftl: field labels with values.
+new-dry-target
+new-dry-desktop
+new-dry-runner-resolved
+new-dry-template
+new-dry-arch
+new-dry-components
+new-dry-installer

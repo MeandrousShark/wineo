@@ -14,6 +14,7 @@ use wineo_core::supervisor::{Notice, Supervisor};
 use crate::cancel;
 use crate::commands::build;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -101,7 +102,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         lock = runtime.try_lock()?;
         if lock.is_none() {
             already_running = true;
-            bail!("{} is already running", environment.name);
+            bail!(tr!(
+                "start-already-running",
+                name = environment.name.as_str()
+            ));
         }
         launch::install_winetricks(
             global,
@@ -114,10 +118,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         )?;
 
         if launch.wayland == Wayland::NoSession {
-            note(&format!(
-                "Not a Wayland session, starting {} on X11.",
-                environment.name
-            ));
+            note(&tr!("run-no-wayland", name = environment.name.as_str()));
         }
 
         let supervisor = Supervisor::with_token(&cancellation.token);
@@ -144,7 +145,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             .stdin(Stdio::null())
             .process_group(0)
             .spawn()
-            .with_context(|| format!("failed to start {}", launch.host.launcher()));
+            .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()));
         let child = spawned?;
         Ok::<_, anyhow::Error>((runtime, supervisor, Some(child), None))
     })();
@@ -196,13 +197,13 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     let mut notify = |notice| match notice {
         Notice::Stopping => {
             stopping = true;
-            note(&format!("Stopping {name}, press Ctrl+C again to force it"))
+            note(&tr!("run-stopping", name = name.as_str()))
         }
         Notice::Killing => {
             // Both interrupts can arrive before the Steam watcher polls the token.
             if proxied && !stopping {
                 stopping = true;
-                note(&format!("Stopping {name}, press Ctrl+C again to force it"));
+                note(&tr!("run-stopping", name = name.as_str()));
             }
             forced = true;
         }
@@ -297,5 +298,5 @@ fn note(message: &str) {
 }
 
 fn warn(err: anyhow::Error) {
-    note(&format!("warning: {err:#}"));
+    note(&tr!("warning-line", message = format!("{err:#}")));
 }

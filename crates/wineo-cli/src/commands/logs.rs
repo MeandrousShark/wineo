@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io;
 use std::process::ExitCode;
 
+use crate::language::tr;
 use anyhow::Context;
 use wineo_core::cancel::Token;
 use wineo_core::environment::Environment;
@@ -42,16 +43,16 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         Ok(file) => file,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             if args.previous {
-                eprintln!("{} has no previous log", args.name);
+                eprintln!("{}", tr!("logs-no-previous", name = args.name.as_str()));
             } else {
-                eprintln!(
-                    "{} has no log yet, only runs started with `wineo start` are logged",
-                    args.name
-                );
+                eprintln!("{}", tr!("logs-none-yet", name = args.name.as_str()));
             }
             return Ok(ExitCode::SUCCESS);
         }
-        Err(err) => return Err(err).with_context(|| format!("failed to open {}", path.display())),
+        Err(err) => {
+            return Err(err)
+                .with_context(|| tr!("logs-unopenable", path = path.display().to_string()));
+        }
     };
 
     // Attached runs aren't logged, so this log is from an earlier detached run.
@@ -61,10 +62,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             && status.run.is_some_and(|run| run.mode == RunMode::Attached)
     });
     if attached {
-        eprintln!(
-            "{} is running attached, so its output is in that terminal",
-            args.name
-        );
+        eprintln!("{}", tr!("logs-attached", name = args.name.as_str()));
     }
 
     // Only the current log is ever cleared, so only that one needs coordination.

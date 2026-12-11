@@ -14,6 +14,7 @@ use super::{
     setup,
 };
 use crate::cancel;
+use crate::language::tr;
 use crate::picker;
 use crate::prompt::{self, Canceled, Choice, Input, NoInput, Prompt, Reply, Terminal, numbered};
 
@@ -657,10 +658,10 @@ fn print_review<I: Input, W: Write>(
         inspection.arch
     ))?;
     for line in transfer::external_link_lines(
-        "external",
+        &tr!("links-external"),
         &inspection.external_dependencies,
         verbose,
-        "kept in place",
+        &tr!("links-kept-in-place"),
     ) {
         prompt.say(line)?;
     }

@@ -15,3 +15,30 @@ stop-after-finished = The after hook finished.
 stop-stopped = Stopped { $name }
 stop-not-running = { $name } is not running
 restart-restarted = Restarted { $name }
+
+## run and exec. $launcher is what starts a program, like wine or Steam.
+
+run-no-wayland = Not a Wayland session, starting { $name } on X11.
+run-launcher-failed = failed to start { $launcher }
+run-stopping = Stopping { $name }, press Ctrl+C again to force it
+# $program is a program's file name.
+exec-waiting = Waiting for programs { $program } started. Press Ctrl+C to stop them.
+exec-force-hint = Press Ctrl+C again to force them to stop.
+
+## logs. $path is a file.
+
+logs-no-previous = { $name } has no previous log
+logs-none-yet = { $name } has no log yet, only runs started with `wineo start` are logged
+logs-unopenable = failed to open { $path }
+logs-attached = { $name } is running attached, so its output is in that terminal
+
+## winetricks. $verbs are winetricks verbs joined with commas.
+
+winetricks-installing = Installing { $verbs } with winetricks
+winetricks-stopping = Canceling winetricks, press Ctrl+C again to force it
+winetricks-killing = Killing everything left in the prefix
+
+## A prefix being made. $dir is a folder.
+
+build-proton-prefix = Creating a Proton prefix for { $name } in { $dir }, this takes a while
+build-wine-prefix = Creating a wine prefix for { $name } in { $dir }, this takes a few seconds

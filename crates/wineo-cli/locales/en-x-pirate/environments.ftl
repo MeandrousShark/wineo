@@ -33,3 +33,28 @@ programs-noise =
        *[other] { $count } executables looked like flotsam. Pass --all to see 'em
     }
 programs-add-hint = Add one thus: wineo set { $name } targets.<target>.exe='{ $exe }'
+
+## config and templates. $path is a file and $dir a folder.
+
+config-no-global = No global config at { $path }, the standard settin's be in use
+templates-built-in = came with the ship
+templates-add = Add yer own in { $dir }
+
+## Copying a prefix: clone, portable, snapshot, and import. $label is
+## links-external or links-snapshot-external, and $note links-kept-in-place
+## or links-not-included.
+
+transfer-copied = Copied { $count } entries so far
+transfer-links-hidden = { "  " }{ $label } links: { $count }, { $note } (-v to see 'em)
+transfer-links = { "  " }{ $label } links counted: { $count }, { $note }
+transfer-waiting-after = Waitin' on the after hook, press Ctrl+C again to finish it off.
+links-external = outside
+links-snapshot-external = snapshot outside
+links-kept-in-place = left where they lie
+links-not-included = left behind
+
+## manpages.
+
+manpages-create = couldn't make { $dir }
+manpages-write = couldn't write man pages to { $dir }
+manpages-wrote = Wrote { $count } pages to { $dir }, all shipshape.
