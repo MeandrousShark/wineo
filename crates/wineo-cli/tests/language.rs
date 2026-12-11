@@ -314,6 +314,40 @@ fn a_malformed_or_empty_tag_is_refused_and_nothing_is_written() {
 }
 
 #[test]
+fn a_malformed_tag_is_refused_even_when_a_later_language_is_fine() {
+    let f = Fixture::new();
+    let result = run(
+        f.wineo(),
+        &[
+            "set",
+            "--global",
+            "language=bad_tag",
+            "language=en-x-pirate",
+            "log_limit_mb=100",
+        ],
+    );
+    assert!(!result.status.success());
+    assert!(
+        stderr(&result)
+            .starts_with("error: expected a locale tag like en-US for language, found \"bad_tag\""),
+        "{}",
+        stderr(&result)
+    );
+    assert_eq!(language_line(&f), None);
+    assert_eq!(config(&f), "");
+    // The last one still wins when every one is well formed.
+    let result = run(
+        f.wineo(),
+        &["set", "--global", "language=en-US", "language=en-x-pirate"],
+    );
+    assert_success(&result);
+    assert_eq!(
+        language_line(&f).as_deref(),
+        Some("language = \"en-x-pirate\"")
+    );
+}
+
+#[test]
 fn a_well_formed_tag_with_no_catalog_is_written_with_a_warning() {
     let f = Fixture::new();
     let result = run(f.wineo(), &["set", "--global", "language=de"]);
