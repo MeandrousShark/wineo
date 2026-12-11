@@ -603,6 +603,32 @@ fn a_hook_without_a_boot_id_is_left_alone_with_a_warning_naming_it() {
 }
 
 #[test]
+fn a_hook_warning_reaches_the_log_when_the_cleanup_fails() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let mut hook = sleeping_group();
+    lost_steam_run_with_hook(&runtime, &hook, None);
+    // The log is already there, so it can still be appended to once the
+    // folder can't be written to, which fails the state write.
+    drop(runtime.rotate_log().unwrap());
+    drop(runtime.try_lock().unwrap());
+    let dir = runtime.dir().to_owned();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let failed = runtime.clean_up_lost(Duration::from_secs(1), &root.path().join("stats.jsonl"));
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(failed.is_err(), "{failed:?}");
+    let log = fs::read_to_string(runtime.log_path()).unwrap();
+    assert!(
+        log.contains(&format!(
+            "wineo: warning: the started hook of the lost run (process group {})",
+            hook.id()
+        )),
+        "{log}"
+    );
+    assert!(hook.try_wait().unwrap().is_none());
+}
+
+#[test]
 fn a_live_runs_hook_is_never_touched_by_cleanup() {
     let root = tempfile::tempdir().unwrap();
     let runtime = runtime(root.path());

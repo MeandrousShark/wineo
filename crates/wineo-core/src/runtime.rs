@@ -643,7 +643,8 @@ impl Runtime {
     /// ending at its last heartbeat rather than whenever this cleanup
     /// happened to run. A proxied (Steam) run is only released and logs
     /// nothing. A started hook is dealt with first, on every path: killed
-    /// when it is still provably wineo's, left alone otherwise.
+    /// when it is still provably wineo's, left alone otherwise. When the
+    /// game's part fails, the hook's warning goes to the run's log instead.
     pub fn clean_up_lost(&self, settle_timeout: Duration, stats_log: &Path) -> Result<LostRun> {
         let not_lost = || {
             Ok(LostRun {
@@ -684,6 +685,12 @@ impl Runtime {
         // with the hook, and one that can't be verified blocks nothing.
         let hook = end_lost_hook(&run);
         let cleanup = self.clean_up_lost_game(run, settle_timeout, stats_log);
+        // An error has no room for the warning, and it's still worth having.
+        if cleanup.is_err()
+            && let Some(warning) = hook.warning()
+        {
+            self.log_warning(&warning);
+        }
         Ok(LostRun {
             run: cleanup?,
             hook,
