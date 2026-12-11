@@ -1,6 +1,6 @@
 # Settings pages.
 
-settings-global-title = Fleet settings
+settings-global-title = Fleet settin's
 
 ## The Appearance tab's Language row. A language is named in itself, from
 ## the tag table, not here. $tag is the setting as written: a tag this
@@ -72,7 +72,7 @@ settings-hold-new-env = Add yer new variable or clear it first.
 
 ## The environment page and the save bar. $name is the environment's name, $count how many changes are unsaved.
 
-settings-environment-title = { $name }'s settings
+settings-environment-title = { $name }'s settin's
 settings-open-config = Open the config file
 settings-changes =
     { $count ->

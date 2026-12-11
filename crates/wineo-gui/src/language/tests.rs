@@ -271,3 +271,23 @@ fn pirate_english_reads_differently_unless_the_message_is_a_listed_bare_name() {
         allowed.len()
     );
 }
+
+/// The Settings page is "Settin's" in every sentence that names it. The
+/// plain word survives only in lowercase, about settings in general.
+#[test]
+fn no_pirate_message_spells_the_settings_page_the_plain_way() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales/en-x-pirate");
+    let mut plain = Vec::new();
+    for file in std::fs::read_dir(&root).unwrap() {
+        let path = file.unwrap().path();
+        for (id, text) in messages(&path) {
+            if text.contains("Settings") {
+                plain.push(id);
+            }
+        }
+    }
+    assert!(
+        plain.is_empty(),
+        "these pirate messages say Settings; the page is Settin's: {plain:?}"
+    );
+}

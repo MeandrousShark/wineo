@@ -45,7 +45,7 @@ panel-version = Version
 panel-version-change = Swap
 panel-version-unknown = Uncharted
 panel-log = Ship's log
-panel-settings = Settings
+panel-settings = Settin's
 panel-art = Art
 panel-actions = Actions
 panel-clean-up = Swab up
@@ -99,7 +99,7 @@ notes-save-failed = Couldn't get the notes saved: { $error }
 
 ## A card's context menu, and what toggling a flag does.
 
-menu-settings = Settings
+menu-settings = Settin's
 menu-art = Art...
 menu-update = Refit
 menu-version = Pick a version...

@@ -40,7 +40,6 @@ panel-sessions
 panel-tags
 panel-progress
 panel-version
-panel-settings
 panel-art
 panel-actions
 progress-none
@@ -51,7 +50,6 @@ progress-beaten
 progress-completed
 progress-abandoned
 notes-title
-menu-settings
 menu-art
 menu-snapshots
 menu-winetricks
@@ -143,7 +141,6 @@ portable-snapshots
 art-showing-target
 art-showing-environment
 art-game
-art-settings
 art-source-steamgriddb
 art-source-size
 art-filters-open

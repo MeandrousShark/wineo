@@ -69,7 +69,7 @@ gog-title-finished = GOG migration be done
 gog-reading = Readin' yer GOG games...
 gog-checking = Checkin' { $title }...
 gog-migrating = Migratin' { $title }...
-gog-owned-logged-out = Sign aboard GOG in Settings to install the games ye own.
+gog-owned-logged-out = Sign aboard GOG in Settin's to install the games ye own.
 gog-login-unreadable = Couldn't make out the GOG login: { $error }
 gog-empty-heroic = Heroic holds no GOG games.
 gog-empty-owned = Ye don't own any GOG games.
@@ -132,7 +132,7 @@ gog-pick-program = Pick the program
 gog-use-program = Use this program
 gog-choose-program-first = Pick a program first.
 gog-adding-program = Addin' the program...
-gog-add-program-hint = Add a program in { $name }'s settings afore ye play it.
+gog-add-program-hint = Add a program in { $name }'s settin's afore ye play it.
 gog-not-windows = { $name } ain't a Windows environment.
 gog-product-label = GOG product { $id }
 gog-installer-opening = Openin' { $label }'s setup window
@@ -147,7 +147,7 @@ gog-install-overwrote = Wrote over these files that differed from the game's:
 
 ## GOG: updating, repairing, and moving between tracks and branches.
 
-gog-logged-out = Sign aboard GOG first, over in Settings.
+gog-logged-out = Sign aboard GOG first, over in Settin's.
 gog-update-working = { $action }...
 gog-update-action-update = Bring { $name } up to date
 gog-update-action-update-finish = Finish the interrupted update o' { $name }
@@ -194,7 +194,7 @@ gog-installer-partway = { $label }'s installer gave up partway ({ $detail }). { 
 epic-title-games = Pick an Epic game
 epic-reading = Readin' yer Epic games...
 epic-empty = Ye don't own any Epic games.
-epic-logged-out = Sign aboard Epic in Settings to install the games ye own.
+epic-logged-out = Sign aboard Epic in Settin's to install the games ye own.
 epic-saved-list-no-legendary = Legendary ain't installed, so this be the saved list.
 epic-saved-list = { $why } This be the saved list.
 epic-tile-not-installed = Not installed
