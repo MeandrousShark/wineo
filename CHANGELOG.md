@@ -4,6 +4,31 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.13.0 - 2026-12-11
+
+Localization (plan 0075, done) and hooks in the app, with a `started` hook (plan 0077, done).
+
+New in this release:
+
+- wineo speaks English (Pirate) in the desktop app and the terminal, picked under **Settings**, **Appearance**, **Language** or with `wineo set --global language=en-x-pirate`, and follows the system language by default.
+- `WINEO_LANGUAGE` picks a language for one run, and the unlisted `en-x-pseudo` brackets and lengthens every message for testing.
+- The terminal's yes or no questions take the language's own answers, like Pirate's `[A/n]`, as well as English ones.
+- A `started` hook runs beside the game from when it's up and ends with it, for helpers like comet.
+- The desktop app's Settings page for an environment has a Hooks section for the `before`, `started`, and `after` hooks, Steam games included.
+
+Behavior changes:
+
+- Core's error messages, `--json` output, logs, and anything scripts read stay English in every language.
+- `hooks` in `status --json` and `list --json` has a `started` key.
+- A wineo older than 1.13.0 refuses a config with a `started` hook and says it's from a newer wineo.
+- The list view's State column grows to fit the language's longest state word, never narrower than before.
+- `wineo set --global language=X --unset language` in one call is refused.
+
+Fixes:
+
+- "Import 1 game?", "Checking 1 Heroic game...", and "1 trash entry still needs attention" read right for one.
+- The hooks docs now say a Steam game's `before` hook runs after wineo checks the game is installed.
+
 ## 1.12.0 - 2026-12-08
 
 Completion status and notes (plan 0076, done).

@@ -23,15 +23,12 @@ views part 5 (plan 0066), shipped in 1.6.0, Resizable list columns
 search (plan 0069) in 1.8.0, Settings in tabs (plan 0070) in 1.9.0,
 Stable environment identity (plan 0071) with the GameCube adapter as a
 controller (plan 0072) in 1.10.0, the Epic Games library (plan 0073)
-with Update installed runners (plan 0074) in 1.11.0, and Completion status
-and notes (plan 0076) in 1.12.0. The rest get a plan when they come up, and
-the rows below have the details.
+with Update installed runners (plan 0074) in 1.11.0, Completion status
+and notes (plan 0076) in 1.12.0, and Localization (plan 0075) with Hooks
+in the app and a `started` hook (plan 0077) in 1.13.0. The rest get a plan
+when they come up, and the rows below have the details.
 
-1. Localization and hooks, together in 1.13.0: wineo in more than one
-   language, Pirate English first, in the desktop app and the terminal
-   (plan 0075); and hooks in the app, with a `started` hook that runs once
-   the game is up (plan 0077).
-2. macOS with CrossOver: wineo and the desktop app on Apple Silicon Macs,
+1. macOS with CrossOver: wineo and the desktop app on Apple Silicon Macs,
    with the user's own licensed CrossOver as the runner, in one release
    (plan 0078).
 
@@ -116,7 +113,7 @@ the first 1.x releases from 1.0 on:
 | Achievements | UX | **4** | 0052, emulated games | Earn and see achievements for GOG, Epic, and emulated games outside Steam | Parked by the maintainer (2026-10-14): GOG through comet and RetroAchievements. Details in the [sketch](sketches/achievements.md). |
 | Controller fullscreen mode | UX | **4** | 0066 | A whole controller-first mode for the couch, like Playnite's Fullscreen or Steam's Big Picture | Beyond plan 0066's coverflow picker: every page reachable from a gamepad. From the Playnite comparison (2026-10-14). Plan 0066 drives only the Library from a pad. Its acceptance (2026-11-14) found the expected way in: Left from the first column moves into the sidebar, Up and Down pick a page, A opens it, and Right or B comes back, which needs every page to answer B so a pad is never stranded (maintainer: full controller support later, partial for now). |
 | Engwish | UX | **3** | 0075, core structured errors | Cute uwu English for the desktop app and terminal, translated all the way | From the maintainer (2026-12-11), who tests it themselves. Engwish gets the full treatment a real language would, so it proves every part can be translated: page, tab, section, and field names, state words, and core's errors, validate messages, and warnings too (Pirate English keeps those English). Product names, titles, paths, and text saved as data stay as they are. So it needs core structured errors first. |
-| Shakespearean English | UX | **3** | 0075 | A second silly English for the desktop app and terminal | From the maintainer (2026-11-24): the 1.15.0 language (2026-12-11). Uses plan 0075's catalogs. |
+| Shakespearean English | UX | **3** | 0075 | A second silly English for the desktop app and terminal | From the maintainer (2026-11-24): the 1.14.0 language, with macOS (2026-12-11). Uses plan 0075's catalogs. |
 | English (UK) | UX | **4** | 0075 | British spelling and wording, which the maintainer can check fully | From the maintainer (2026-12-11): after Engwish and Shakespearean English, before German. Plan 0075 resolves `en-GB` to en-US today; this gives it its own catalog. |
 | German | UX | **4** | 0075, core structured errors | The first real language, which the maintainer can roughly check | From the maintainer (2026-11-24); comes after English (UK) (2026-12-11). Its plan decides whether `WINEO_LANGUAGE` becomes a promised name (plan 0075, Q9). |
 | More real languages | UX | **4** | German | One a release, written by the agents, until the popular languages of Europe and South America are in | From the maintainer (2026-12-11), in this order: Spanish (Latin American, `es-419`, not Spain's), Russian (early, so a Cyrillic script tests fonts and text layout before the rest), Brazilian Portuguese, French (France, `fr-FR`), French (Canada, `fr-CA`, mostly a pass over France's), Italian, Polish. Then the run ends. Each is marked unchecked until a native speaker reviews it. |

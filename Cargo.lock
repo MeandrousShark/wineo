@@ -5780,7 +5780,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "wineo-cli"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -5809,7 +5809,7 @@ dependencies = [
 
 [[package]]
 name = "wineo-core"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "anyhow",
  "filetime",
@@ -5841,7 +5841,7 @@ dependencies = [
 
 [[package]]
 name = "wineo-gog"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "flate2",
  "md-5",
@@ -5857,7 +5857,7 @@ dependencies = [
 
 [[package]]
 name = "wineo-gui"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -5887,7 +5887,7 @@ dependencies = [
 
 [[package]]
 name = "wineo-l10n"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
