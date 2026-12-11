@@ -1056,6 +1056,33 @@ fn a_lost_steam_runs_hook_is_ended_by_stop_and_by_status() {
 }
 
 #[test]
+fn a_lost_steam_runs_hook_is_ended_by_validate_fix() {
+    let s = SteamFixture::new();
+    let hook = steam_hook(&s);
+    assert_success(&s.run(&["start", "civ"]));
+    wait_for_claim(&s);
+    hook.pid();
+    hook.child();
+    lose_the_run(&s.f, "civ");
+    assert!(hook.alive());
+    let fixed = s.run(&["validate", "civ", "--fix"]);
+    assert_success(&fixed);
+    assert!(
+        !stderr(&fixed).contains("started hook"),
+        "{}",
+        stderr(&fixed)
+    );
+    hook.wait_gone();
+    let state = s.f.state("civ");
+    assert!(state.contains("status = \"stopped\""), "{state}");
+    assert!(state.contains("lost = true"), "{state}");
+    assert_no_record(&s.f, "civ");
+    // Steam's game is still Steam's to stop.
+    assert_success(&s.run(&["stop", "civ"]));
+    sweep(s.f.root.path());
+}
+
+#[test]
 fn status_logs_a_lost_steam_hook_it_cant_verify() {
     let s = SteamFixture::new();
     let hook = Hook::new(&s.f, "hook");
