@@ -368,7 +368,7 @@ fn finish_hint(journal: Option<&Journal>, name: &str) -> String {
 /// earlier question to go back to.
 fn confirm(prompt: &mut Ask) -> anyhow::Result<()> {
     prompt.confirm_hint(false)?;
-    match prompt.confirm("Migrate it?", true)? {
+    match prompt.confirm(&tr!("gog-migrate-it"), true)? {
         Reply::Value(true) => Ok(()),
         _ => Err(Canceled.into()),
     }
@@ -499,8 +499,7 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
     }
     if !ready.is_empty() {
         if let Some(prompt) = prompt.as_mut() {
-            let noun = text::plural(total, "game", "games");
-            match prompt.confirm(&format!("Migrate {total} {noun}?"), true)? {
+            match prompt.confirm(&tr!("gog-migrate-many", count = total), true)? {
                 Reply::Value(true) => {}
                 _ => return Err(Canceled.into()),
             }
@@ -622,7 +621,13 @@ pub(super) fn guided(
     loop {
         prompt.set_first_question(step == Step::Game && first_question);
         match step {
-            Step::Game => match prompt.choose("Which GOG game?", "Game", &choices, None, true)? {
+            Step::Game => match prompt.choose(
+                &tr!("gog-which-game"),
+                &tr!("heroic-game-label"),
+                &choices,
+                None,
+                true,
+            )? {
                 Reply::Value(index) => {
                     picked = index;
                     step = Step::Confirm;
@@ -646,7 +651,7 @@ pub(super) fn guided(
                     if super::canceled(&error) {
                         return Err(error);
                     }
-                    prompt.say(format!("Can't migrate: {error:#}"))?;
+                    prompt.say(tr!("gog-migrate-cant", error = format!("{error:#}")))?;
                     step = Step::Game;
                     continue;
                 }
@@ -654,14 +659,14 @@ pub(super) fn guided(
                     prompt.say(line)?;
                 }
                 if args.dry_run {
-                    prompt.say("Dry run, nothing was migrated.")?;
+                    prompt.say(tr!("gog-migrate-dry-run"))?;
                     return Ok(ExitCode::SUCCESS);
                 }
                 let answer = if args.yes {
                     Reply::Value(true)
                 } else {
                     prompt.confirm_hint(true)?;
-                    prompt.confirm("Migrate it?", true)?
+                    prompt.confirm(&tr!("gog-migrate-it"), true)?
                 };
                 match answer {
                     Reply::Back => step = Step::Game,

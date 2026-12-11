@@ -114,3 +114,24 @@ gog-password-empty = No password entered.
 gog-branch-private-flag = Branch { $branch } is private. Give its password with --password-stdin.
 # $command is the command that was run.
 gog-branch-private-command = Branch { $branch } is private. Give its password with: { $command } --password-stdin
+
+## The GOG questions. $count is how many games.
+
+gog-which-game = Which GOG game?
+gog-migrate-it = Migrate it?
+gog-migrate-many =
+    { $count ->
+        [one] Migrate { $count } game?
+       *[other] Migrate { $count } games?
+    }
+# $error is core's English.
+gog-migrate-cant = Can't migrate: { $error }
+gog-install-it = Install it?
+gog-install-finish-it = Finish it?
+# $label is the game's title.
+gog-run-setup-window = { $label }'s installer didn't start. Run its own setup window?
+# The labels a pasted login address and a password are typed after.
+gog-login-address = Address
+gog-password = Password
+# $branch is a GOG build branch's name and $title the game's.
+gog-branch-password = Branch { $branch } of { $title } is private. Password

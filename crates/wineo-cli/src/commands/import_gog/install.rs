@@ -517,13 +517,13 @@ fn pick_target(paths: &Paths, plan: &Plan, prompt: Option<&mut Ask>) -> anyhow::
 /// Whether the install goes ahead.
 fn confirm(prompt: &mut Ask, plan: &Plan) -> anyhow::Result<bool> {
     let question = if plan.resumes() {
-        "Finish it?"
+        tr!("gog-install-finish-it")
     } else {
-        "Install it?"
+        tr!("gog-install-it")
     };
     prompt.confirm_hint(false)?;
     Ok(matches!(
-        prompt.confirm(question, true)?,
+        prompt.confirm(&question, true)?,
         Reply::Value(true)
     ))
 }

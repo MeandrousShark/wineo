@@ -256,10 +256,7 @@ pub fn ask_wizard<I: crate::prompt::Input, W: std::io::Write>(
 ) -> anyhow::Result<bool> {
     // Nothing comes before it to go back to, so Esc cancels.
     prompt.set_first_question(true);
-    match prompt.confirm(
-        &format!("{label}'s installer didn't start. Run its own setup window?"),
-        true,
-    )? {
+    match prompt.confirm(&tr!("gog-run-setup-window", label = label), true)? {
         Reply::Value(answer) => Ok(answer),
         Reply::Back => Err(Canceled.into()),
     }
@@ -310,7 +307,8 @@ pub fn needs_password(error: &anyhow::Error) -> Option<NeedsPassword> {
 /// without echo when it comes from a terminal. Spaces around it are part
 /// of it.
 pub fn password_from_stdin() -> anyhow::Result<Secret> {
-    let Some(password) = prompt::password("Password: ")?.filter(|password| !password.is_empty())
+    let Some(password) = prompt::password(&format!("{}: ", tr!("gog-password")))?
+        .filter(|password| !password.is_empty())
     else {
         anyhow::bail!(tr!("gog-password-stdin-empty"));
     };
@@ -344,7 +342,12 @@ pub fn ask_password(needed: &NeedsPassword, branch_named: bool) -> anyhow::Resul
         anyhow::bail!("{}", without_terminal(needed, branch_named));
     }
     let Some(password) = prompt::password(&format!(
-        "Branch {branch} of {title} is private. Password: "
+        "{}: ",
+        tr!(
+            "gog-branch-password",
+            branch = branch.as_str(),
+            title = title.as_str()
+        )
     ))?
     .filter(|password| !password.is_empty()) else {
         anyhow::bail!(tr!("gog-password-empty"));

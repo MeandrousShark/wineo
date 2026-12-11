@@ -21,7 +21,9 @@ pub(super) fn login(paths: &Paths) -> anyhow::Result<ExitCode> {
     println!("{url}");
     open_browser(&client, &url);
     println!("{}", tr!("gog-login-copy-address"));
-    let Some(pasted) = prompt::secret("Address: ")?.filter(|pasted| !pasted.is_empty()) else {
+    let Some(pasted) = prompt::secret(&format!("{}: ", tr!("gog-login-address")))?
+        .filter(|pasted| !pasted.is_empty())
+    else {
         anyhow::bail!(tr!("gog-login-no-address"));
     };
     let account = Account::new();
