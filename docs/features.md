@@ -39,14 +39,15 @@ itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
 
 After 1.13.0, every major or minor release adds one language (maintainer,
-2026-12-11): Engwish in 1.14.0, Shakespearean English in 1.15.0, then
-German with core structured errors, then the real languages in the
-"More real languages" row. The one-a-release run ends once the popular
-languages of Europe and South America are in. The maintainer checks
-Engwish, English (UK), and, roughly, German; the agents write the rest,
-and real users fix them through issues. A language nobody has checked
-says so: a note under the Language row when it's picked, and a "Checked
-by" column in `docs/languages.md`.
+2026-12-11): Engwish and Shakespearean English first (which release each
+gets is still open, since Engwish needs core structured errors), then
+English (UK), then German, then the real languages in the "More real
+languages" row. The one-a-release run ends once the popular languages of
+Europe and South America are in. The maintainer checks Engwish, English
+(UK), and, roughly, German; the agents write the rest, and real users
+fix them through issues. A language nobody has checked says so: a note
+under the Language row when it's picked, and a "Checked by" column in
+`docs/languages.md`.
 
 ## Backlog
 
@@ -114,12 +115,12 @@ the first 1.x releases from 1.0 on:
 | Use Heroic's native file list | Compatibility | **4** | 0049 | Know which files a migrated native GOG game shipped before its first update | Left out of plan 0049. heroic-gogdl keeps `.gogdl-linux-manifest` (each file's name, size, CRC32, and whether it's a symlink) in the game folder. Importing it, checked against the folder, would give a migrated game winning files at once, so its first update could tell your changes from GOG's. Until then the first rebuild overwrites and lists files that differ. |
 | Achievements | UX | **4** | 0052, emulated games | Earn and see achievements for GOG, Epic, and emulated games outside Steam | Parked by the maintainer (2026-10-14): GOG through comet and RetroAchievements. Details in the [sketch](sketches/achievements.md). |
 | Controller fullscreen mode | UX | **4** | 0066 | A whole controller-first mode for the couch, like Playnite's Fullscreen or Steam's Big Picture | Beyond plan 0066's coverflow picker: every page reachable from a gamepad. From the Playnite comparison (2026-10-14). Plan 0066 drives only the Library from a pad. Its acceptance (2026-11-14) found the expected way in: Left from the first column moves into the sidebar, Up and Down pick a page, A opens it, and Right or B comes back, which needs every page to answer B so a pad is never stranded (maintainer: full controller support later, partial for now). |
-| Engwish | UX | **3** | 0075 | Cute uwu English for the desktop app and terminal | From the maintainer (2026-12-11): the 1.14.0 language, which they will test themselves. English-based like Pirate English, so it needs no core work. |
+| Engwish | UX | **3** | 0075, core structured errors | Cute uwu English for the desktop app and terminal, translated all the way | From the maintainer (2026-12-11), who tests it themselves. Engwish gets the full treatment a real language would, so it proves every part can be translated: page, tab, section, and field names, state words, and core's errors, validate messages, and warnings too (Pirate English keeps those English). Product names, titles, paths, and text saved as data stay as they are. So it needs core structured errors first. |
 | Shakespearean English | UX | **3** | 0075 | A second silly English for the desktop app and terminal | From the maintainer (2026-11-24): the 1.15.0 language (2026-12-11). Uses plan 0075's catalogs. |
-| English (UK) | UX | **4** | 0075 | British spelling and wording, which the maintainer can check fully | From the maintainer (2026-12-11). Plan 0075 resolves `en-GB` to en-US today; this gives it its own catalog. Its release is still to be picked. |
-| German | UX | **4** | 0075, core structured errors | The first real language, which the maintainer can roughly check | From the maintainer (2026-11-24); comes after Shakespearean English (2026-12-11). Its plan decides whether `WINEO_LANGUAGE` becomes a promised name (plan 0075, Q9), and it needs core structured errors first. |
-| More real languages | UX | **4** | German | One a release, written by the agents, until the popular languages of Europe and South America are in | From the maintainer (2026-12-11): Spanish is Latin American (`es-419`), not Spain's; French comes as both France (`fr-FR`) and Canadian (`fr-CA`); Brazilian Portuguese, Italian, Polish, and others follow. A non-Latin script (a Cyrillic language, or Japanese) tests fonts and text layout before the rest. Each is marked unchecked until a native speaker reviews it. The full list and order are still to be picked. |
-| Core structured errors | Core | **4** | 0075 | Core returns errors that each front end phrases in its own language | Plan 0075 keeps core's errors English and wraps them. A real language needs core to hand back what went wrong, not a sentence, so the CLI and the desktop app can word it. Comes before German. Priority set by the primary session; the maintainer may move it. |
+| English (UK) | UX | **4** | 0075 | British spelling and wording, which the maintainer can check fully | From the maintainer (2026-12-11): after Engwish and Shakespearean English, before German. Plan 0075 resolves `en-GB` to en-US today; this gives it its own catalog. |
+| German | UX | **4** | 0075, core structured errors | The first real language, which the maintainer can roughly check | From the maintainer (2026-11-24); comes after English (UK) (2026-12-11). Its plan decides whether `WINEO_LANGUAGE` becomes a promised name (plan 0075, Q9). |
+| More real languages | UX | **4** | German | One a release, written by the agents, until the popular languages of Europe and South America are in | From the maintainer (2026-12-11), in this order: Spanish (Latin American, `es-419`, not Spain's), Russian (early, so a Cyrillic script tests fonts and text layout before the rest), Brazilian Portuguese, French (France, `fr-FR`), French (Canada, `fr-CA`, mostly a pass over France's), Italian, Polish. Then the run ends. Each is marked unchecked until a native speaker reviews it. |
+| Core structured errors | Core | **3** | 0075 | Core returns errors that each front end phrases in its own language | Plan 0075 keeps core's errors English and wraps them. A real language needs core to hand back what went wrong, not a sentence, so the CLI and the desktop app can word it. Ships with Engwish, whose full treatment includes errors (maintainer, 2026-12-11). |
 | Epic overlay and cloud saves | Compatibility | **4** | 0073 | Show Epic's overlay and sync cloud saves for Epic games | Left out of plan 0073 (Scope limits). The probe found a real case: Rocket League sat at its title screen because its own Epic login wanted the overlay to show a "corrective action" (new terms), then fell back to a browser tab, which needs the desktop session bus. Priority set by the primary session; the maintainer may move it. |
 | Epic games from other launchers | Compatibility | **4** | 0073 | Install Epic games that Ubisoft Connect or the EA app manage, or that need an account there | Plan 0073 lists them (`third_party`, `needs_linking`) and refuses installing them (Q18 A). Would need setting up the other launcher in the prefix. Priority set by the primary session; the maintainer may move it. |
 | Epic prerequisite installers | Compatibility | **4** | 0073 | Run an Epic game's prerequisite installers, like Epic's online services or Easy Anti-Cheat's | Plan 0073 names them in the install review and never runs them. Legendary's pre-launch command comes only from its own `config.ini`, which wineo never sets, so there's nothing to run there. Priority set by the primary session; the maintainer may move it. |
