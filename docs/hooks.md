@@ -107,8 +107,9 @@ game has been spawned. For a Steam game it starts when wineo sees the
 game appear, or right away when wineo takes over a game Steam started
 while `before` was running.
 
-It ends with the game. When the game ends, the hook and everything it
-started get SIGTERM, then SIGKILL after `stop_timeout`. Until it's gone,
+It ends with the game. Once the run is over (for a Wine game, once its
+prefix is empty; see below), the hook and everything it started get
+SIGTERM, then SIGKILL after `stop_timeout`. Until it's gone,
 the run is still running in `wineo status`, but the game's playtime ends
 when the game did, so a slow hook adds nothing to it. `after` runs once
 the hook is gone.
