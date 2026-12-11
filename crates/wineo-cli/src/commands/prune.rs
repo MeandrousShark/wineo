@@ -105,7 +105,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         if !prompt::interactive() {
             bail!(tr!("prune-needs-terminal"));
         }
-        if !prompt::confirm_once("Delete permanently?", false)? {
+        if !prompt::confirm_once(&tr!("prune-question"), false)? {
             println!("{}", tr!("prune-canceled"));
             return Ok(cancel::exit_code());
         }

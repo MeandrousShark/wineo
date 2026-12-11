@@ -90,10 +90,10 @@ enum ImportAs {
 }
 
 impl ImportAs {
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            ImportAs::Game => "Game",
-            ImportAs::Software => "Software",
+            ImportAs::Game => tr!("import-as-game"),
+            ImportAs::Software => tr!("import-as-software"),
         }
     }
 
@@ -135,15 +135,15 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                     let mut prompt = Prompt::new(Terminal::open()?, crate::output::stdout())
                         .with_first_question(true);
                     prompt.choose(
-                        "Import from where?",
-                        "Source",
+                        &tr!("import-where"),
+                        &tr!("import-where-label"),
                         &numbered([
-                            ("An existing prefix".to_owned(), Menu::Prefix),
-                            ("A manually added Heroic game".to_owned(), Menu::Heroic),
-                            ("A Steam game".to_owned(), Menu::Steam),
-                            ("A GOG game".to_owned(), Menu::Gog),
-                            ("An Epic game".to_owned(), Menu::Epic),
-                            ("Emulated games".to_owned(), Menu::Roms),
+                            (tr!("import-where-prefix"), Menu::Prefix),
+                            (tr!("import-where-heroic"), Menu::Heroic),
+                            (tr!("import-where-steam"), Menu::Steam),
+                            (tr!("import-where-gog"), Menu::Gog),
+                            (tr!("import-where-epic"), Menu::Epic),
+                            (tr!("import-where-roms"), Menu::Roms),
                         ]),
                         Some("1"),
                         true,
@@ -332,14 +332,14 @@ fn guided_prefix<I: Input, W: Write>(
         prompt.set_first_question(step == Step::Source && first_question);
         match step {
             Step::Source => {
-                match prompt.text("Existing prefix", Some(&source), |text| {
+                match prompt.text(&tr!("import-prefix-label"), Some(&source), |text| {
                     let path = paths
                         .absolute(&picker::clean_path(text))
                         .map_err(|err| err.to_string())?;
                     if path.is_dir() {
                         Ok(path.display().to_string())
                     } else {
-                        Err("Choose an existing prefix directory".to_owned())
+                        Err(tr!("import-prefix-not-a-directory"))
                     }
                 })? {
                     Reply::Value(value) => {
@@ -359,14 +359,14 @@ fn guided_prefix<I: Input, W: Write>(
                     &source,
                 );
                 match prompt.text(
-                    "Install name",
+                    &tr!("wizard-name-label"),
                     Some(if name.is_empty() { &suggested } else { &name }),
                     |text| {
                         if let Some(problem) = picker::name_problem(text) {
                             return Err(problem);
                         }
                         if paths.environment_config(text).symlink_metadata().is_ok() {
-                            return Err(format!("`{text}` is already registered"));
+                            return Err(tr!("import-name-taken", name = text));
                         }
                         Ok(text.to_owned())
                     },
@@ -380,11 +380,11 @@ fn guided_prefix<I: Input, W: Write>(
             }
             Step::GameOrSoftware => {
                 match prompt.choose(
-                    "Is it a game or software?",
-                    "Game or software",
+                    &tr!("import-as-question"),
+                    &tr!("import-as-label"),
                     &numbered([
-                        (ImportAs::Game.label().to_owned(), ImportAs::Game),
-                        (ImportAs::Software.label().to_owned(), ImportAs::Software),
+                        (ImportAs::Game.label(), ImportAs::Game),
+                        (ImportAs::Software.label(), ImportAs::Software),
                     ]),
                     Some(if import_as == Some(ImportAs::Software) {
                         "2"
@@ -402,14 +402,11 @@ fn guided_prefix<I: Input, W: Write>(
             }
             Step::Mode => {
                 match prompt.choose(
-                    "Copy the prefix, or use its original files?",
-                    "Mode",
+                    &tr!("import-mode-question"),
+                    &tr!("import-mode-label"),
                     &numbered([
-                        ("Copy into wineo".to_owned(), false),
-                        (
-                            "Adopt in place (launches modify the original)".to_owned(),
-                            true,
-                        ),
+                        (tr!("import-mode-copy"), false),
+                        (tr!("import-mode-adopt"), true),
                     ]),
                     Some(if adopt { "2" } else { "1" }),
                     true,
@@ -428,7 +425,7 @@ fn guided_prefix<I: Input, W: Write>(
             Step::Destination => {
                 let default = global.prefix_root(paths)?.join(&name).display().to_string();
                 match prompt.text(
-                    "Copy destination",
+                    &tr!("import-destination-label"),
                     Some(dir.as_deref().unwrap_or(&default)),
                     |text| {
                         paths
@@ -476,11 +473,11 @@ fn guided_prefix<I: Input, W: Write>(
                 let inspection = match import::inspect(&request.source, Some(&resolved), arch) {
                     Ok(value) => value,
                     Err(error) => {
-                        prompt.say(format!("Can't import: {error:#}"))?;
+                        prompt.say(tr!("import-cant", error = format!("{error:#}")))?;
                         if error.to_string().contains("#arch") {
                             match prompt.choose(
-                                "The prefix has no architecture marker. Which architecture is it?",
-                                "Architecture",
+                                &tr!("import-arch-question"),
+                                &tr!("import-arch-label"),
                                 &numbered([
                                     ("win64".to_owned(), Arch::Win64),
                                     ("win32".to_owned(), Arch::Win32),
@@ -517,15 +514,15 @@ fn guided_prefix<I: Input, W: Write>(
                     Runner,
                 }
                 match prompt.choose(
-                    "Ready to import?",
-                    "Choice",
+                    &tr!("import-ready"),
+                    &prompt::choice_label(),
                     &numbered([
-                        ("Import".to_owned(), Review::Import),
-                        ("Change source".to_owned(), Review::Source),
-                        ("Change name".to_owned(), Review::Name),
-                        ("Change game or software".to_owned(), Review::GameOrSoftware),
-                        ("Change destination or mode".to_owned(), Review::Mode),
-                        ("Change runner".to_owned(), Review::Runner),
+                        (tr!("import-review-import"), Review::Import),
+                        (tr!("import-review-source"), Review::Source),
+                        (tr!("import-review-name"), Review::Name),
+                        (tr!("import-review-as"), Review::GameOrSoftware),
+                        (tr!("import-review-mode"), Review::Mode),
+                        (tr!("import-review-runner"), Review::Runner),
                     ]),
                     Some("1"),
                     true,
@@ -548,7 +545,10 @@ fn guided_prefix<I: Input, W: Write>(
                             }
                             Err(error) if cancel::prompted(&error) => return Err(error),
                             Err(error) => {
-                                prompt.say(format!("Import failed: {error:#}"))?;
+                                prompt.say(tr!(
+                                    "import-failed-error",
+                                    error = format!("{error:#}")
+                                ))?;
                                 step = Step::Source;
                             }
                         }
@@ -594,11 +594,11 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
             .map(|i| (i + 1).to_string());
         let mut choices = numbered(entries);
         if proton != Some(false) {
-            choices.push(Choice::letter('d', "Download a Proton runner", None));
+            choices.push(Choice::letter('d', tr!("import-download-proton"), None));
         }
         match prompt.choose(
-            "Which runner?",
-            "Runner",
+            &tr!("wizard-runner-question"),
+            &tr!("wizard-runner-label"),
             &choices,
             default.as_deref(),
             true,
@@ -638,22 +638,46 @@ fn print_review<I: Input, W: Write>(
             .unwrap_or(global.prefix_root(paths)?.join(&request.name))
     };
     let runner = Runners::new(paths, global)?.resolve(&request.runner)?;
-    prompt.say(format!(
-        "Import {}\n  game or software: {}\n  source: {}\n  {}: {}\n  runner: {} -> {}\n  layout: {:?}, {}",
-        request.name,
+    let (source, destination) = (
+        inspection.source_root.display().to_string(),
+        destination.display().to_string(),
+    );
+    let runner = external_runners::with_owner(paths, &runner, runner.name().to_owned());
+    // The layout and arch are core's names for them, like win64.
+    let (layout, arch) = (
+        format!("{:?}", inspection.layout),
+        inspection.arch.to_string(),
+    );
+    let (name, selection, kind) = (
+        request.name.as_str(),
+        request.runner.as_str(),
         import_as.label(),
-        inspection.source_root.display(),
-        if request.adopt {
-            "adopt in place"
-        } else {
-            "copy to"
-        },
-        destination.display(),
-        request.runner,
-        external_runners::with_owner(paths, &runner, runner.name().to_owned()),
-        inspection.layout,
-        inspection.arch
-    ))?;
+    );
+    prompt.say(if request.adopt {
+        tr!(
+            "import-prefix-review-adopt",
+            name = name,
+            kind = kind,
+            source = source,
+            destination = destination,
+            selection = selection,
+            runner = runner,
+            layout = layout,
+            arch = arch
+        )
+    } else {
+        tr!(
+            "import-prefix-review-copy",
+            name = name,
+            kind = kind,
+            source = source,
+            destination = destination,
+            selection = selection,
+            runner = runner,
+            layout = layout,
+            arch = arch
+        )
+    })?;
     for line in transfer::external_link_lines(
         &tr!("links-external"),
         &inspection.external_dependencies,
@@ -662,11 +686,11 @@ fn print_review<I: Input, W: Write>(
     ) {
         prompt.say(line)?;
     }
-    prompt.say("The source game and launcher must be idle. External game files and saves stay where they are.")?;
+    prompt.say(tr!("import-prefix-idle"))?;
     prompt.say(if request.adopt {
-        "Later launches modify the original prefix. `rm --include-prefix` moves that original to trash."
+        tr!("import-prefix-adopt-note")
     } else {
-        "The source prefix stays in place. `rm --include-prefix` moves the imported copy to trash."
+        tr!("import-prefix-copy-note")
     })?;
     Ok(())
 }
@@ -701,11 +725,9 @@ pub(crate) fn finish_guided<I: Input, W: Write>(
     environment: &Environment,
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<ExitCode> {
-    prompt.say(format!(
-        "Imported {}. Continue later with `wineo setup {}`",
-        environment.name, environment.name
-    ))?;
-    let result = (|| match prompt.confirm("Set up launch targets now?", true)? {
+    let name = environment.name.as_str();
+    prompt.say(tr!("import-continue-later", name = name))?;
+    let result = (|| match prompt.confirm(&tr!("import-set-up-now"), true)? {
         Reply::Value(true) => setup::setup(paths, global, &environment.name, prompt),
         _ => Ok(ExitCode::SUCCESS),
     })();
@@ -713,10 +735,7 @@ pub(crate) fn finish_guided<I: Input, W: Write>(
         .as_ref()
         .is_err_and(|error: &anyhow::Error| error.is::<Canceled>())
     {
-        prompt.say(format!(
-            "Kept {} and its prefix. Continue with `wineo setup {}`",
-            environment.name, environment.name
-        ))?;
+        prompt.say(tr!("import-kept", name = name))?;
     }
     result
 }

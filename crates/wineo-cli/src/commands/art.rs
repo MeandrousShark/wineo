@@ -197,11 +197,7 @@ fn keyring() -> Box<dyn Keyring> {
 
 fn key(paths: &Paths, keyring: &dyn Keyring, remove: bool) -> anyhow::Result<()> {
     manage_key(
-        &KeyService {
-            name: "SteamGridDB",
-            ask: "SteamGridDB API key: ",
-            var: KEY_VAR,
-        },
+        &key_service(),
         remove,
         || Ok(steamgriddb::remove_key(paths, keyring)?),
         |key| {
@@ -214,13 +210,29 @@ fn key(paths: &Paths, keyring: &dyn Keyring, remove: bool) -> anyhow::Result<()>
     )
 }
 
+fn key_service() -> KeyService<'static> {
+    KeyService {
+        name: "SteamGridDB",
+        ask: tr!("art-key-ask-steamgriddb"),
+        var: KEY_VAR,
+    }
+}
+
 /// A service whose API key `key` commands save and remove.
 pub struct KeyService<'a> {
     /// How messages name it.
     pub name: &'a str,
-    pub ask: &'a str,
+    /// What the prompt calls the key. Its own message, since a service's key
+    /// isn't always named after the service alone.
+    pub ask: String,
     /// The variable that overrides the saved key.
     pub var: &'a str,
+}
+
+impl KeyService<'_> {
+    pub fn prompt(&self) -> String {
+        format!("{}: ", self.ask)
+    }
 }
 
 /// The flow `art key` and `import --steam key` share. The key is never printed.
@@ -250,7 +262,7 @@ pub fn manage_key(
         }
         return Ok(());
     }
-    let Some(key) = prompt::secret(service.ask)?.filter(|key| !key.is_empty()) else {
+    let Some(key) = prompt::secret(&service.prompt())?.filter(|key| !key.is_empty()) else {
         bail!(tr!("art-key-not-entered"));
     };
     check(&key)?;
@@ -909,17 +921,15 @@ fn ask_game<I: Input, W: Write>(
                 Reply::Back => return Ok(None),
             }
         }
-        let skip_entry = skip.then(|| ("None of these, skip art".to_owned(), GamePick::Skip));
+        let skip_entry = skip.then(|| (tr!("art-pick-skip"), GamePick::Skip));
         let entries = games
             .iter()
             .map(|game| (game_label(game), GamePick::Game(game.id)))
-            .chain([(
-                "Search for something else".to_owned(),
-                GamePick::SearchAgain,
-            )])
+            .chain([(tr!("art-pick-search-again"), GamePick::SearchAgain)])
             .chain(skip_entry);
         let choices = numbered(entries);
-        match prompt.choose("Which game is it?", "Game", &choices, Some("1"), false)? {
+        let (heading, label) = (tr!("art-pick-which"), tr!("heroic-game-label"));
+        match prompt.choose(&heading, &label, &choices, Some("1"), false)? {
             Reply::Value(GamePick::Game(game)) => return Ok(Some((game, term))),
             Reply::Value(GamePick::Skip) => return Ok(None),
             Reply::Value(GamePick::SearchAgain) => match ask_search_term(prompt)? {
@@ -940,15 +950,15 @@ fn ask_after_no_matches<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
     term: &str,
 ) -> anyhow::Result<Reply<String>> {
-    prompt.say(format!("No SteamGridDB games match `{term}`."))?;
+    prompt.say(tr!("art-pick-no-matches", term = term))?;
     ask_search_term(prompt)
 }
 
 /// An empty line editor, re-asked on an empty answer.
 fn ask_search_term<I: Input, W: Write>(prompt: &mut Prompt<I, W>) -> anyhow::Result<Reply<String>> {
-    prompt.text("Search for", None, |answer| {
+    prompt.text(&tr!("wizard-art-search"), None, |answer| {
         if answer.is_empty() {
-            Err("Enter a search term.".to_owned())
+            Err(tr!("wizard-art-enter-term"))
         } else {
             Ok(answer.to_owned())
         }

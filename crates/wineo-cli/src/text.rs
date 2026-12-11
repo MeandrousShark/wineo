@@ -1,17 +1,10 @@
 use unicode_width::UnicodeWidthStr;
 
-/// Picks the word for `count`, like `plural(n, "entry", "entries")`.
+/// Picks the word for `count`, like `plural(n, "entry", "entries")`. Only
+/// tests use it now: shown counts go through a catalog's plural.
+#[cfg(test)]
 pub fn plural<'a, T: PartialEq + From<u8>>(count: T, one: &'a str, many: &'a str) -> &'a str {
     if count == T::from(1) { one } else { many }
-}
-
-/// Like `1 error` or `2 errors`.
-pub fn counted<T: PartialEq + From<u8> + std::fmt::Display + Copy>(
-    count: T,
-    one: &str,
-    many: &str,
-) -> String {
-    format!("{count} {}", plural(count, one, many))
 }
 
 /// How many terminal columns `text` takes, which is what a table lines up on.

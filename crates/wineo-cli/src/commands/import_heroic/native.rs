@@ -11,7 +11,7 @@ use wineo_core::heroic_import::{NativePlan, apply_native, plan_native, redact_en
 use wineo_core::paths::Paths;
 
 use super::bulk::Bulk;
-use super::review::{edit_art, edit_desktop};
+use super::review::{edit_art, edit_desktop, yes_no};
 use super::summary::{Block, display_args, gamescope_display, hook_blocks, on_off, render_blocks};
 use super::{Args, ArtChoice, fetch_art, print_issue, review_art};
 use crate::cancel;
@@ -22,6 +22,7 @@ use crate::language::tr;
 use crate::picker;
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
+use crate::text;
 
 /// Refuses the flags that only mean something for a Windows game.
 fn refuse_wine_flags(args: &Args, title: &str) -> anyhow::Result<()> {
@@ -216,7 +217,7 @@ pub(super) fn guided<I: Input, W: Write>(
     plan.reject_invalid()?;
     let suggested = plan.name().to_owned();
     let name = match prompt.text(
-        "Environment name",
+        &tr!("heroic-edit-name"),
         Some(args.name.as_deref().unwrap_or(&suggested)),
         |value| picker::name_problem(value).map_or_else(|| Ok(value.to_owned()), Err),
     )? {
@@ -229,33 +230,37 @@ pub(super) fn guided<I: Input, W: Write>(
     loop {
         let heading = format!("{}\n", summary(paths, plan.resolved(), plan.name()));
         let mut items = vec![
-            ("name", plan.name().to_owned(), Field::Name),
             (
-                "gamemode",
-                on_off(plan.resolved().gamemode.unwrap_or(false)).to_owned(),
+                tr!("heroic-label-name"),
+                plan.name().to_owned(),
+                Field::Name,
+            ),
+            (
+                tr!("heroic-label-gamemode"),
+                on_off(plan.resolved().gamemode.unwrap_or(false)),
                 Field::GameMode,
             ),
             (
-                "desktop",
-                if plan.desktop().enabled { "yes" } else { "no" }.to_owned(),
+                tr!("heroic-label-desktop"),
+                yes_no(plan.desktop().enabled),
                 Field::Desktop,
             ),
         ];
         if art.key.is_some() {
-            items.push(("art", art.display(), Field::Art));
+            items.push((tr!("heroic-label-art"), art.display(), Field::Art));
         }
-        let width = table::label_column(items.iter().map(|(label, _, _)| *label));
-        let choices = numbered(
-            items
-                .into_iter()
-                .map(|(label, value, field)| (format!("{label:width$}{value}"), field)),
-        );
-        match prompt.review(&heading, None, "import", &choices, true)? {
+        let width = table::label_column(items.iter().map(|(label, _, _)| label.as_str()));
+        let choices =
+            numbered(items.into_iter().map(|(label, value, field)| {
+                (format!("{}{value}", text::pad(&label, width)), field)
+            }));
+        let enter = tr!("heroic-review-enter");
+        match prompt.review(&heading, None, &enter, &choices, true)? {
             Reply::Value(None) => break,
             Reply::Value(Some(Field::Name)) => {
                 let current = plan.name().to_owned();
                 if let Reply::Value(value) =
-                    prompt.text("Environment name", Some(&current), |value| {
+                    prompt.text(&tr!("heroic-edit-name"), Some(&current), |value| {
                         picker::name_problem(value).map_or_else(|| Ok(value.to_owned()), Err)
                     })?
                 {
@@ -264,7 +269,9 @@ pub(super) fn guided<I: Input, W: Write>(
             }
             Reply::Value(Some(Field::GameMode)) => {
                 let current = plan.resolved().gamemode.unwrap_or(false);
-                if let Reply::Value(value) = prompt.confirm("Enable GameMode?", current)? {
+                if let Reply::Value(value) =
+                    prompt.confirm(&tr!("heroic-edit-gamemode"), current)?
+                {
                     plan.set_gamemode(value);
                 }
             }
@@ -298,10 +305,7 @@ pub(super) fn guided<I: Input, W: Write>(
     );
     super::finish_registered(paths, global, &registered)?;
     if fetched.is_err() {
-        prompt.say(format!(
-            "Kept {}. Continue with `wineo setup {}`",
-            environment.name, environment.name
-        ))?;
+        prompt.say(tr!("import-kept-native", name = environment.name.as_str()))?;
         return Err(Canceled.into());
     }
     finish_guided(paths, global, environment, prompt)

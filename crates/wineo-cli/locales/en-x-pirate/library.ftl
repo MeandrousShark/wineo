@@ -82,6 +82,7 @@ prune-entry-with-prefix = { "  " }{ $id }  { $name }  { $removed }  prefix: aboa
 prune-entry-unreadable = { "  " }{ $id }  { $scope }  can't be read: { $reason }
 prune-needs-terminal = prune needs a terminal at the helm or --yes; nothin' was scuttled
 prune-canceled = Belayed. Nothin' was scuttled.
+prune-question = Scuttle forever?
 prune-pruned = Scuttled { $id }
 prune-failed = Couldn't scuttle { $id }: { $error }
 # Always more than one in English, which wineo has always said as "entries".

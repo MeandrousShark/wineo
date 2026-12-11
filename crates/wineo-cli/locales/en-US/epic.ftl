@@ -45,3 +45,12 @@ epic-dry-run-not-asked = Dry run, so wineo didn't ask or download anything.
 epic-legendary-needs-yes = Downloading Legendary needs a terminal, or --yes to agree to it.
 epic-legendary-downloading = Downloading Legendary { $version }...
 epic-legendary-downloaded = Downloaded Legendary { $version }.
+
+## The Epic questions.
+
+# $version is the Legendary wineo downloads, and $megabytes its size.
+epic-legendary-question = Epic needs Legendary { $version } ({ $megabytes } MB, from its GitHub releases). Download it?
+epic-install-it = Install it?
+epic-install-finish-it = Finish it?
+# The label a pasted login code is typed after.
+epic-login-code = Code

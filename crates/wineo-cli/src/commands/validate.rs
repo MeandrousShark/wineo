@@ -256,13 +256,8 @@ fn review<I: Input, W: Write>(
                 .enumerate()
                 .map(|(index, fix)| (fix.label(), index)),
         );
-        match prompt.review_many(
-            heading,
-            Some("Numbers skip those fixes, like 1 3 4."),
-            "fix them",
-            &choices,
-            false,
-        )? {
+        let (note, enter) = (tr!("validate-review-note"), tr!("validate-review-enter"));
+        match prompt.review_many(heading, Some(&note), &enter, &choices, false)? {
             Reply::Value(None) => return Ok(fixes),
             Reply::Value(Some(skipped)) => {
                 fixes = fixes

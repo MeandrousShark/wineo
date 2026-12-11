@@ -17,16 +17,6 @@ pub enum What {
     Build(Component),
 }
 
-impl What {
-    /// For the confirmation, which the guided flows' conversion words.
-    fn noun(self) -> String {
-        match self {
-            What::Runner => "runner".to_owned(),
-            What::Build(component) => format!("{} build", component.label()),
-        }
-    }
-}
-
 pub fn run(
     paths: &Paths,
     name: &str,
@@ -50,7 +40,16 @@ pub fn run(
         if uses.labels.is_empty() && lock.try_exclusive()?.is_some() {
             build_removal::refuse_unreadable(name, &uses.errors)?;
         }
-        let question = format!("Remove {} {name} ({})?", what.noun(), style::size(size));
+        let size = style::size(size);
+        let question = match what {
+            What::Runner => tr!("remove-build-runner-question", name = name, size = size),
+            What::Build(component) => tr!(
+                "remove-build-question",
+                component = component.label(),
+                name = name,
+                size = size
+            ),
+        };
         if !prompt::confirm_once(&question, false)? {
             println!("{}", tr!("remove-build-canceled"));
             return Ok(cancel::exit_code());

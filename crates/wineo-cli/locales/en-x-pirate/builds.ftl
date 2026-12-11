@@ -73,3 +73,28 @@ build-update-unused =
     }
 download-needs-terminal = a guided haul needs a terminal at the helm; use { $commands }
 download-unguided-all = `wineo runners download <provider>`, `wineo dxvk download`, or else `wineo vkd3d download`
+
+## Picking a release to download. $provider is a tool's name, like
+## GE-Proton, and $error core's English.
+
+download-which-tool = What would ye haul down?
+download-tool-label = Which tool
+download-list-failed = Couldn't list the releases: { $error }
+download-releases = { $provider } releases on offer:
+# $page counts from 1.
+download-releases-page = { $provider } releases on offer (page { $page }):
+download-release-label = Which release
+# $release is the release's row.
+download-latest-row = { $release }  [freshest]
+download-more-choice = show more
+download-next-page = Next page over
+download-previous-page = Page afore
+download-this-release = Haul down this release?
+download-failed = Haulin' it down came to grief: { $error }
+
+## Questions about builds. $size is how much room it takes.
+
+remove-build-runner-question = Cast off runner { $name } ({ $size })?
+# $component is DXVK or vkd3d-proton.
+remove-build-question = Cast off { $component } build { $name } ({ $size })?
+external-runners-question = Sail with the Proton and Wine builds from Steam, Heroic, and Lutris too?

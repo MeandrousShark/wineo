@@ -1279,3 +1279,8 @@ fn set_and_rm_update_entries_only_for_the_environment_they_wrote_to() {
     assert!(!entry(&paths).exists());
     assert_eq!(String::from_utf8(err).unwrap(), ENTRIES_SKIPPED);
 }
+
+#[test]
+fn the_key_prompt_names_the_steamgriddb_api_key() {
+    assert_eq!(key_service().prompt(), "SteamGridDB API key: ");
+}

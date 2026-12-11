@@ -8,9 +8,8 @@ use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 use wineo_core::settings;
 
+use crate::language::tr;
 use crate::prompt::{Input, Prompt, Reply};
-
-const QUESTION: &str = "Use Proton and Wine builds from Steam, Heroic, and Lutris too?";
 
 /// Whether the question is still open. A portable folder never uses other
 /// launchers' builds, so there it isn't worth asking.
@@ -32,7 +31,7 @@ pub fn offer<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
     paths: &Paths,
 ) -> anyhow::Result<Reply<bool>> {
-    let reply = prompt.confirm(QUESTION, true)?;
+    let reply = prompt.confirm(&tr!("external-runners-question"), true)?;
     if let Reply::Value(on) = reply {
         settings::set_external_runners(paths, on)?;
     }

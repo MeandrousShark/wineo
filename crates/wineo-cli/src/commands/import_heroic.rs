@@ -129,14 +129,22 @@ impl ArtChoice {
 
     fn display(&self) -> String {
         if self.enabled {
-            format!("fetch from SteamGridDB, searching \"{}\"", self.term)
+            tr!("wizard-review-art", term = self.term.as_str())
         } else {
-            "none".to_owned()
+            tr!("wizard-none")
         }
     }
 
+    /// The import log's line, which stays English like the rest of the log.
     fn log_line(&self) -> String {
-        format!("  art: {}\n", self.display())
+        if self.enabled {
+            format!(
+                "  art: fetch from SteamGridDB, searching \"{}\"\n",
+                self.term
+            )
+        } else {
+            "  art: none\n".to_owned()
+        }
     }
 }
 
@@ -414,8 +422,8 @@ fn source_guided<I: Input, W: Write>(
         )
     }));
     match prompt.choose(
-        "Which Heroic configuration should be imported?",
-        "Source",
+        &tr!("heroic-which-config"),
+        &tr!("import-where-label"),
         &choices,
         Some("1"),
         true,
@@ -519,8 +527,13 @@ fn guided<I: Input, W: Write>(
                 candidate.id.clone(),
             )
         }));
-        let Reply::Value(game_id) =
-            prompt.choose("Which Heroic game?", "Game", &choices, None, true)?
+        let Reply::Value(game_id) = prompt.choose(
+            &tr!("heroic-which-game"),
+            &tr!("heroic-game-label"),
+            &choices,
+            None,
+            true,
+        )?
         else {
             return if return_to_source_menu {
                 Err(ReturnToSourceMenu.into())
@@ -542,7 +555,7 @@ fn guided<I: Input, W: Write>(
     let suggested_name =
         wineo_core::targets::suggest_name(&imported.title, &imported.exe.to_string_lossy());
     let name_default = args.name.as_deref().unwrap_or(&suggested_name);
-    let name = match prompt.text("Environment name", Some(name_default), |value| {
+    let name = match prompt.text(&tr!("heroic-edit-name"), Some(name_default), |value| {
         if let Some(problem) = picker::name_problem(value) {
             Err(problem)
         } else {
@@ -589,11 +602,11 @@ fn guided<I: Input, W: Write>(
     review_settings(prompt, &mut plan)?;
     if !args.adopt && args.dir.is_none() {
         match prompt.choose(
-            "How should the prefix be imported?",
-            "Mode",
+            &tr!("heroic-mode-question"),
+            &tr!("import-mode-label"),
             &numbered([
-                ("Copy it into wineo".to_owned(), false),
-                ("Adopt the original files in place".to_owned(), true),
+                (tr!("heroic-mode-copy"), false),
+                (tr!("heroic-mode-adopt"), true),
             ]),
             Some("1"),
             true,
@@ -630,10 +643,7 @@ fn guided<I: Input, W: Write>(
     );
     finish_registered(paths, global, &registered)?;
     if fetched.is_err() {
-        prompt.say(format!(
-            "Kept {} and its prefix. Continue with `wineo setup {}`",
-            environment.name, environment.name
-        ))?;
+        prompt.say(tr!("import-kept", name = environment.name.as_str()))?;
         return Err(Canceled.into());
     }
     if let Some(body) = log_body {

@@ -52,3 +52,13 @@ art-source-manual = manual, from { $original }
 art-source-gog = GOG, game { $game }
 art-source-epic = Epic, game { $game }
 art-source-unrecorded = unrecorded
+
+## Picking a SteamGridDB game. $term is the search.
+
+art-pick-which = Which game is it?
+art-pick-search-again = Search for something else
+art-pick-skip = None of these, skip art
+art-pick-no-matches = No SteamGridDB games match `{ $term }`.
+# The label each service's key is typed after.
+art-key-ask-steamgriddb = SteamGridDB API key
+art-key-ask-steam = Steam Web API key

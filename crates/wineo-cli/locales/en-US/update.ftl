@@ -116,3 +116,18 @@ gog-logged-out = Log in to GOG first: wineo import gog --login.
 gog-install-unfinished = { $name }'s GOG install didn't finish.
 # $message is the failure, ending in a period, and $command what finishes it.
 gog-finish-hint = { $message } Finish it with: { $command }
+
+## The update questions.
+
+update-many =
+    { $count ->
+        [one] Update { $count } game?
+       *[other] Update { $count } games?
+    }
+update-it = Update it?
+# For an update that was cut short.
+update-finish-it = Finish it?
+update-repair-it = Repair it?
+update-reinstall-it = Reinstall it?
+# For a game that follows another build branch now.
+update-change-it = Change it?

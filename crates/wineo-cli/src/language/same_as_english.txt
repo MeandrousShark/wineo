@@ -158,6 +158,10 @@ heroic-label-warning
 heroic-label-wayland
 heroic-label-working-dir
 heroic-esync-fsync
+heroic-label-name
+heroic-label-copy-to
+heroic-label-desktop
+heroic-label-art
 
 # gog.ftl: labels, columns, and names.
 gog-game
@@ -195,3 +199,34 @@ roms-batch-emulator
 roms-what-emulator
 roms-what-game
 roms-what-game-dry-run
+
+# import.ftl: the Steam import review's labels.
+steam-review-game
+steam-review-state
+steam-review-size
+steam-review-launcher
+steam-review-tags
+steam-review-desktop
+steam-review-art
+
+# prompt.ftl: the letter that answers no, which Pirate English's nay shares.
+answer-no-key
+
+# picker.ftl: a target card's field labels.
+picker-field-target
+picker-field-exe
+picker-field-args
+picker-field-cwd
+picker-field-desktop
+
+# wizard.ftl: the guided new's review field labels.
+wizard-field-location
+wizard-field-runner
+wizard-field-arch
+wizard-field-template
+wizard-field-program
+wizard-field-art
+wizard-field-kind
+
+# setup.ftl: the glossary's Run wording, "Run it", which en-US also uses.
+setup-run-it

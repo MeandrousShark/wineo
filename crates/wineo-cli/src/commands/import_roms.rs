@@ -614,7 +614,8 @@ impl Flow<'_> {
                                 (core_label(core, shared.contains(core.id())), core.clone())
                             }));
                             let prompt = self.ask(&what)?;
-                            match prompt.choose("Which core?", "Core", &choices, None, true)? {
+                            let (heading, label) = (tr!("roms-which-core"), tr!("roms-core-label"));
+                            match prompt.choose(&heading, &label, &choices, None, true)? {
                                 Reply::Value(value) => {
                                     core = Some(value);
                                     None
@@ -668,9 +669,9 @@ impl Flow<'_> {
                         "roms-what-system",
                         systems = systems.join(&format!(" {} --system ", tr!("join-or")))
                     );
-                    let heading = format!(
-                        "Some games could be {}. Which are they?",
-                        systems.join(" or ")
+                    let heading = tr!(
+                        "roms-which-system",
+                        systems = systems.join(&format!(" {} ", tr!("join-or")))
                     );
                     let choices = numbered(
                         systems
@@ -682,7 +683,8 @@ impl Flow<'_> {
                         .and_then(|current| systems.iter().position(|id| *id == current))
                         .map(|index| (index + 1).to_string());
                     let prompt = self.ask(&what)?;
-                    match prompt.choose(&heading, "System", &choices, default.as_deref(), true)? {
+                    let label = tr!("roms-system-label");
+                    match prompt.choose(&heading, &label, &choices, default.as_deref(), true)? {
                         Reply::Value(value) => {
                             system = Some(value);
                             Reply::Value(())
@@ -832,20 +834,24 @@ impl Flow<'_> {
         }
         let choices = numbered(found);
         let prompt = self.ask(&tr!("roms-what-emulator"))?;
-        prompt.choose("Which emulator?", "Emulator", &choices, None, true)
+        let (heading, label) = (tr!("roms-which-emulator"), tr!("roms-emulator-label"));
+        prompt.choose(&heading, &label, &choices, None, true)
     }
 
     fn ask_folder(&mut self, current: Option<&str>) -> anyhow::Result<Reply<String>> {
         let paths = self.paths;
         let prompt = self.ask(&tr!("roms-what-folder"))?;
-        prompt.text("Folder or file of games", current, |text| {
+        prompt.text(&tr!("roms-folder-label"), current, |text| {
             let path = paths
                 .absolute(&picker::clean_path(text))
                 .map_err(|error| error.to_string())?;
             if path.exists() {
                 Ok(path.display().to_string())
             } else {
-                Err(format!("{} doesn't exist", path.display()))
+                Err(tr!(
+                    "roms-folder-missing",
+                    path = path.display().to_string()
+                ))
             }
         })
     }
@@ -912,11 +918,12 @@ impl Flow<'_> {
         );
         choices.push(Choice::letter(
             'a',
-            format!("All {}", text::counted(new.len(), "game", "games")),
+            tr!("roms-choice-all", count = new.len()),
             Picked::All,
         ));
         let prompt = self.ask(&what)?;
-        prompt.choose("Which game?", "Game", &choices, None, true)
+        let (heading, label) = (tr!("roms-which-game"), tr!("heroic-game-label"));
+        prompt.choose(&heading, &label, &choices, None, true)
     }
 
     fn list(
@@ -1111,9 +1118,9 @@ impl Flow<'_> {
         let count = batch.ready.len();
         if count > 0 && !args.yes && (guided || all) {
             let label = if all {
-                format!("Import {}?", text::counted(count, "game", "games"))
+                tr!("steam-bulk-import", count = count)
             } else {
-                "Import it?".to_owned()
+                tr!("steam-import-it")
             };
             let prompt = self.ask(&tr!("roms-what-yes"))?;
             prompt.confirm_hint(guided)?;
@@ -1188,7 +1195,7 @@ fn core_label(core: &Core, shared: bool) -> String {
         format!("{} ({})", core.name(), core.id())
     };
     if shared {
-        format!("{label} in {}", core_folder(core))
+        tr!("roms-core-in", core = label, folder = core_folder(core))
     } else {
         label
     }

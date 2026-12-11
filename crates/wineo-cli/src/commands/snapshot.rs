@@ -143,7 +143,10 @@ fn restore(paths: &Paths, env: &str, label: &str, yes: bool) -> anyhow::Result<E
         if !prompt::interactive() {
             bail!(tr!("snapshot-restore-needs-terminal"));
         }
-        if !prompt::confirm_once(&format!("Restore {env} from {label}?"), false)? {
+        if !prompt::confirm_once(
+            &tr!("snapshot-restore-question", name = env, label = label),
+            false,
+        )? {
             println!("{}", tr!("snapshot-restore-canceled"));
             return Ok(cancel::exit_code());
         }

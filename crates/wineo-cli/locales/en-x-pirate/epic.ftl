@@ -45,3 +45,12 @@ epic-dry-run-not-asked = A dry run, so wineo didn't ask or haul down anythin'.
 epic-legendary-needs-yes = Haulin' down Legendary needs a terminal at the helm, or --yes to agree to it.
 epic-legendary-downloading = Haulin' down Legendary { $version }...
 epic-legendary-downloaded = Hauled down Legendary { $version }.
+
+## The Epic questions.
+
+# $version is the Legendary wineo downloads, and $megabytes its size.
+epic-legendary-question = Epic be needin' Legendary { $version } ({ $megabytes } MB, from its GitHub releases). Haul it down?
+epic-install-it = Bring it aboard?
+epic-install-finish-it = Finish loadin' it?
+# The label a pasted login code is typed after.
+epic-login-code = The code

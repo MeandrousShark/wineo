@@ -441,13 +441,13 @@ impl All {
 
 fn confirm(plan: &Plan) -> anyhow::Result<()> {
     let question = match (plan.work(), plan.resumes()) {
-        (_, true) => "Finish it?",
-        (Work::Repair, false) => "Repair it?",
-        _ => "Update it?",
+        (_, true) => tr!("update-finish-it"),
+        (Work::Repair, false) => tr!("update-repair-it"),
+        _ => tr!("update-it"),
     };
     let mut prompt = terminal()?;
     prompt.confirm_hint(false)?;
-    match prompt.confirm(question, true)? {
+    match prompt.confirm(&question, true)? {
         Reply::Value(true) => Ok(()),
         _ => Err(Canceled.into()),
     }

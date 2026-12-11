@@ -273,3 +273,185 @@ roms-batch-emulator = Emulator: { $emulator }
 roms-batch-art = Art: SteamGridDB, top match
 roms-no-new-games = No new games to import.
 import-heroic-not-importable = Heroic game { $game } is not importable
+
+## The guided prefix import's questions.
+
+import-where = Import from where?
+import-where-label = Source
+import-where-prefix = An existing prefix
+import-where-heroic = A manually added Heroic game
+import-where-steam = A Steam game
+import-where-gog = A GOG game
+import-where-epic = An Epic game
+import-where-roms = Emulated games
+import-prefix-label = Existing prefix
+import-prefix-not-a-directory = Choose an existing prefix directory
+import-name-taken = `{ $name }` is already registered
+import-as-question = Is it a game or software?
+import-as-label = Game or software
+import-as-game = Game
+import-as-software = Software
+import-mode-question = Copy the prefix, or use its original files?
+import-mode-label = Mode
+import-mode-copy = Copy into wineo
+import-mode-adopt = Adopt in place (launches modify the original)
+import-destination-label = Copy destination
+import-cant = Can't import: { $error }
+import-arch-question = The prefix has no architecture marker. Which architecture is it?
+import-arch-label = Architecture
+import-ready = Ready to import?
+import-review-import = Import
+import-review-source = Change source
+import-review-name = Change name
+import-review-as = Change game or software
+import-review-mode = Change destination or mode
+import-review-runner = Change runner
+import-failed-error = Import failed: { $error }
+import-download-proton = Download a Proton runner
+# The review, guided or not. $kind is import-as-game or import-as-software,
+# $selection the runner asked for and $runner the one it resolves to, and
+# $layout and $arch core's names, like Proton and win64.
+import-prefix-review-copy =
+    Import { $name }
+      game or software: { $kind }
+      source: { $source }
+      copy to: { $destination }
+      runner: { $selection } -> { $runner }
+      layout: { $layout }, { $arch }
+import-prefix-review-adopt =
+    Import { $name }
+      game or software: { $kind }
+      source: { $source }
+      adopt in place: { $destination }
+      runner: { $selection } -> { $runner }
+      layout: { $layout }, { $arch }
+import-prefix-idle = The source game and launcher must be idle. External game files and saves stay where they are.
+import-prefix-adopt-note = Later launches modify the original prefix. `rm --include-prefix` moves that original to trash.
+import-prefix-copy-note = The source prefix stays in place. `rm --include-prefix` moves the imported copy to trash.
+import-continue-later = Imported { $name }. Continue later with `wineo setup { $name }`
+import-set-up-now = Set up launch targets now?
+import-kept = Kept { $name } and its prefix. Continue with `wineo setup { $name }`
+import-kept-native = Kept { $name }. Continue with `wineo setup { $name }`
+
+## The guided Heroic import's questions, and its review's rows.
+
+heroic-which-config = Which Heroic configuration should be imported?
+heroic-which-game = Which Heroic game?
+heroic-game-label = Game
+heroic-mode-question = How should the prefix be imported?
+heroic-mode-copy = Copy it into wineo
+heroic-mode-adopt = Adopt the original files in place
+heroic-edit-mode = Prefix import mode
+heroic-label-name = name
+heroic-label-copy-to = copy to
+heroic-label-desktop = desktop
+heroic-label-art = art
+heroic-yes = yes
+heroic-no = no
+heroic-review-cwd-default = default
+heroic-review-adopt = adopt in place
+heroic-review-close-first = Close Heroic and the game first.
+# What Enter does, after "Press Enter to".
+heroic-review-enter = import
+heroic-edit-exe = Executable path
+heroic-edit-exe-empty = Executable path cannot be empty
+heroic-edit-cwd = Working directory (empty for default)
+heroic-edit-args = Launch arguments
+heroic-edit-env-how = Enter environment values as KEY=VALUE, one per line. An empty line keeps the current values.
+# Numbered after it, like "environment 1".
+heroic-edit-env-item = environment
+heroic-edit-gamemode = Enable GameMode?
+heroic-edit-name = Environment name
+# $reason is core's English for why there are no desktop entries here.
+heroic-no-desktop = { $reason }.
+heroic-edit-desktop = Create a desktop entry?
+heroic-correct-args = Correct launcher arguments
+
+## Heroic's runner. $runner is a runner's name and $path a folder.
+
+heroic-runner-missing = Heroic runner is not installed
+heroic-runner-copy-named = Copy Heroic runner { $runner } from { $path }
+heroic-runner-other = Choose another installed or downloaded runner
+heroic-runner-selected-missing = Selected runner is not installed
+heroic-runner-copy-from = Copy Heroic runner from { $path }
+heroic-runner-another = Choose another runner
+# $reason is core's English.
+heroic-runner-not-copyable = Heroic runner cannot be copied: { $reason }. Choose a compatible host runner.
+heroic-runner-name = Wineo runner name
+heroic-runner-name-invalid = runner names may use letters, digits, dots, dashes, and underscores
+heroic-runner-name-alias = latest aliases are managed by wineo; choose a concrete runner name
+heroic-runner-name-taken = runner `{ $runner }` is already installed
+
+## Heroic's --all. $count is how many games, and $component DXVK or
+## vkd3d-proton.
+
+heroic-bulk-desktop = Create desktop entries for these games?
+heroic-bulk-import = Import { $count } games?
+heroic-bulk-art = Fetch art for these games?
+heroic-bulk-ge-proton = No Proton runner is installed. Download the latest GE-Proton?
+heroic-bulk-build-latest =
+    { $count ->
+        [one] No matching { $component } build is installed for { $count } game. Download the latest release?
+       *[other] No matching { $component } build is installed for { $count } games. Download the latest release?
+    }
+# $versions are the builds asked for, joined with commas, and $pinned how
+# many there are.
+heroic-bulk-build-exact =
+    { $count ->
+        [one]
+            { $pinned ->
+                [one] { $component } is missing for { $count } game ({ $versions }). Download the exact requested version?
+               *[other] { $component } is missing for { $count } game ({ $versions }). Download the exact requested versions?
+            }
+       *[other]
+            { $pinned ->
+                [one] { $component } is missing for { $count } games ({ $versions }). Download the exact requested version?
+               *[other] { $component } is missing for { $count } games ({ $versions }). Download the exact requested versions?
+            }
+    }
+
+## The guided Steam import's questions and review. The review's labels are
+## lined up in a column.
+
+steam-which-game = Which Steam game?
+# $app_id is the game's Steam id.
+steam-choice-not-installed = { $title } ({ $app_id }, not installed)
+steam-review-title = Ready to import { $name }:
+steam-review-game = game
+steam-review-state = state
+steam-review-size = size
+steam-review-launcher = launcher
+steam-review-tags = tags
+steam-review-desktop = desktop
+steam-review-art = art
+steam-review-game-value = { $title } ({ $app_id })
+steam-review-off = off
+steam-review-art-fetch = Steam cache, then SteamGridDB
+steam-review-art-cache = Steam cache
+steam-import-it = Import it?
+steam-bulk-import =
+    { $count ->
+        [one] Import { $count } game?
+       *[other] Import { $count } games?
+    }
+
+## The emulated games import's questions.
+
+roms-which-core = Which core?
+# A core in the "Which core?" list, when the same core sits in several
+# folders.
+roms-core-in = { $core } in { $folder }
+roms-core-label = Core
+# $systems are the ids a game could be, joined with join-or.
+roms-which-system = Some games could be { $systems }. Which are they?
+roms-system-label = System
+roms-which-emulator = Which emulator?
+roms-emulator-label = Emulator
+roms-folder-label = Folder or file of games
+roms-folder-missing = { $path } doesn't exist
+roms-which-game = Which game?
+roms-choice-all =
+    { $count ->
+        [one] All { $count } game
+       *[other] All { $count } games
+    }

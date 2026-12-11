@@ -29,7 +29,9 @@ pub(super) fn login(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     println!("{LOGIN_URL}");
     open_browser(LOGIN_URL);
     println!("{}", tr!("epic-login-paste"));
-    let Some(pasted) = prompt::secret("Code: ")?.filter(|pasted| !pasted.is_empty()) else {
+    let Some(pasted) = prompt::secret(&format!("{}: ", tr!("epic-login-code")))?
+        .filter(|pasted| !pasted.is_empty())
+    else {
         anyhow::bail!(tr!("epic-login-no-code"));
     };
     let code = LoginCode::parse(&pasted)?;
