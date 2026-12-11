@@ -33,6 +33,7 @@ use crate::commands::art::{Access, AutoFetch, KeyCheck, Pick, Picked};
 use crate::commands::setup::{self, Ran};
 use crate::commands::transfer::Cancellation;
 use crate::commands::{components, desktop, external_runners};
+use crate::language::tr;
 use crate::picker::{self, Place};
 use crate::prompt::{Canceled, Input, Prompt, Reply, numbered};
 
@@ -1120,7 +1121,7 @@ fn create_native<I: Input, W: Write>(
 ) -> anyhow::Result<ExitCode> {
     let (environment, identity) =
         match Environment::create_native(paths, global, name, None, false, |warning| {
-            eprintln!("warning: {warning}")
+            eprintln!("{}", tr!("warning-line", message = warning.to_string()))
         }) {
             Ok(created) => created,
             Err(err) => {
@@ -1448,7 +1449,9 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
     fn event(&mut self, event: CreateEvent) {
         let (name, shown) = (self.name, self.shown);
         match event {
-            CreateEvent::Warning(warning) => eprintln!("warning: {warning}"),
+            CreateEvent::Warning(warning) => {
+                eprintln!("{}", tr!("warning-line", message = warning.as_str()))
+            }
             CreateEvent::BuildingPrefix { runner, .. } => {
                 let _ = self.prompt.say(if runner.is_proton() {
                     format!("Creating a Proton prefix in {shown}, which takes a while")
