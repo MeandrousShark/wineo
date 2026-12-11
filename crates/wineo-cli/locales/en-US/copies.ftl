@@ -22,6 +22,7 @@ snapshot-created = Created snapshot { $label } of { $name }
 snapshot-canceled = Snapshot canceled
 snapshot-restore-needs-terminal = restore needs an interactive terminal or --yes
 snapshot-restore-canceled = Restore canceled
+snapshot-restore-question = Restore { $name } from { $label }?
 snapshot-restored = Restored { $name } from snapshot { $label }
 snapshot-gog-id-back = Put gog_id { $id } back in { $name }'s config.
 snapshot-epic-id-back = Put epic_id { $id } back in { $name }'s config.

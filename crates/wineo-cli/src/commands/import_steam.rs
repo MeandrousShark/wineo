@@ -242,7 +242,6 @@ fn key(paths: &Paths, global: &GlobalConfig, remove: bool) -> anyhow::Result<Exi
     art::manage_key(
         &art::KeyService {
             name: "Steam Web API",
-            ask: "Steam Web API key: ",
             var: steam::key::KEY_VAR,
         },
         remove,

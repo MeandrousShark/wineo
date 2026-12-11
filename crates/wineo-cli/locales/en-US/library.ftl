@@ -82,6 +82,7 @@ prune-entry-with-prefix = { "  " }{ $id }  { $name }  { $removed }  prefix: incl
 prune-entry-unreadable = { "  " }{ $id }  { $scope }  unreadable: { $reason }
 prune-needs-terminal = prune requires a terminal or --yes; nothing was deleted
 prune-canceled = Canceled. Nothing was deleted.
+prune-question = Delete permanently?
 prune-pruned = Pruned { $id }
 prune-failed = Failed to prune { $id }: { $error }
 # Always more than one in English, which wineo has always said as "entries".

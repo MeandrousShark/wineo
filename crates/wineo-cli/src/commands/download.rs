@@ -289,8 +289,8 @@ pub fn choose_and_install<I: Input, W: Write>(
             providers[0]
         } else {
             match prompt.choose(
-                "What would you like to download?",
-                "Tool",
+                &tr!("download-which-tool"),
+                &tr!("download-tool-label"),
                 &numbered(
                     providers
                         .iter()
@@ -329,7 +329,10 @@ fn pick_release<I: Input, W: Write, T: Transport>(
             Ok(catalog) => catalog,
             Err(error) if cancel::prompted(&error) => return Err(error),
             Err(error) => {
-                prompt.say(style::error(format!("Couldn't list releases: {error:#}")))?;
+                prompt.say(style::error(tr!(
+                    "download-list-failed",
+                    error = format!("{error:#}")
+                )))?;
                 return Ok(Reply::Back);
             }
         };
@@ -341,16 +344,16 @@ fn pick_release<I: Input, W: Write, T: Transport>(
         let top = &catalog.releases[..catalog.releases.len().min(SHORT_LIST)];
         let mut choices = numbered(top.iter().enumerate().map(|(index, release)| {
             let label = if index == 0 {
-                format!("{}  [latest]", row(release, verbose))
+                tr!("download-latest-row", release = row(release, verbose))
             } else {
                 row(release, verbose)
             };
             (label, Pick::Release(index))
         }));
-        choices.push(Choice::letter('m', "more", Pick::More));
+        choices.push(Choice::letter('m', tr!("download-more-choice"), Pick::More));
         match prompt.choose(
-            &format!("{provider} releases:"),
-            "Release",
+            &tr!("download-releases", provider = provider.to_string()),
+            &tr!("download-release-label"),
             &choices,
             Some("1"),
             true,
@@ -366,7 +369,7 @@ fn pick_release<I: Input, W: Write, T: Transport>(
                 let release = &top[index];
                 prompt.say(describe(paths, global, release, style::stdout_enabled())?)?;
                 if !matches!(
-                    prompt.confirm("Download this release?", true)?,
+                    prompt.confirm(&tr!("download-this-release"), true)?,
                     Reply::Value(true)
                 ) {
                     continue;
@@ -375,7 +378,10 @@ fn pick_release<I: Input, W: Write, T: Transport>(
                     Ok(name) => return Ok(Reply::Value(name)),
                     Err(error) if cancel::prompted(&error) => return Err(error),
                     Err(error) => {
-                        prompt.say(style::error(format!("Download failed: {error:#}")))?;
+                        prompt.say(style::error(tr!(
+                            "download-failed",
+                            error = format!("{error:#}")
+                        )))?;
                     }
                 }
             }
@@ -398,7 +404,10 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
             Ok(catalog) => catalog,
             Err(error) if cancel::prompted(&error) => return Err(error),
             Err(error) => {
-                prompt.say(style::error(format!("Couldn't list releases: {error:#}")))?;
+                prompt.say(style::error(tr!(
+                    "download-list-failed",
+                    error = format!("{error:#}")
+                )))?;
                 return Ok(Reply::Back);
             }
         };
@@ -416,14 +425,22 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
                 .map(|(i, r)| (row(r, verbose), Pick::Release(i))),
         );
         if catalog.has_more {
-            choices.push(Choice::letter('n', "Next page", Pick::Next));
+            choices.push(Choice::letter('n', tr!("download-next-page"), Pick::Next));
         }
         if page > 1 {
-            choices.push(Choice::letter('p', "Previous page", Pick::Previous));
+            choices.push(Choice::letter(
+                'p',
+                tr!("download-previous-page"),
+                Pick::Previous,
+            ));
         }
         match prompt.choose(
-            &format!("{provider} releases (page {page}):"),
-            "Release",
+            &tr!(
+                "download-releases-page",
+                provider = provider.to_string(),
+                page = page
+            ),
+            &tr!("download-release-label"),
             &choices,
             None,
             true,
@@ -435,7 +452,7 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
                 let release = &catalog.releases[index];
                 prompt.say(describe(paths, global, release, style::stdout_enabled())?)?;
                 if !matches!(
-                    prompt.confirm("Download this release?", true)?,
+                    prompt.confirm(&tr!("download-this-release"), true)?,
                     Reply::Value(true)
                 ) {
                     continue;
@@ -444,7 +461,10 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
                     Ok(name) => return Ok(Reply::Value(name)),
                     Err(error) if cancel::prompted(&error) => return Err(error),
                     Err(error) => {
-                        prompt.say(style::error(format!("Download failed: {error:#}")))?;
+                        prompt.say(style::error(tr!(
+                            "download-failed",
+                            error = format!("{error:#}")
+                        )))?;
                     }
                 }
             }

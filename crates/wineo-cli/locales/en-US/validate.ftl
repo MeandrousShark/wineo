@@ -42,3 +42,9 @@ validate-fixed =
        *[other] Fixed { $count } problems.
     }
 validate-fixed-left = { $done } { $counts } left.
+
+## The review of fixes.
+
+validate-review-note = Numbers skip those fixes, like 1 3 4.
+# What Enter does, after "Press Enter to".
+validate-review-enter = fix them
