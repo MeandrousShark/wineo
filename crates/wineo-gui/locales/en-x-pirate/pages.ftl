@@ -180,7 +180,7 @@ snapshots-delete-title = Scuttle snapshot
 snapshots-delete-ask = Scuttle snapshot { $label }?
 snapshots-delete-note = It can't be fetched back from Trash.
 snapshots-recover-title = Salvage interrupted restore
-snapshots-recover-ask = Roll back the restore that got cut short?
+snapshots-recover-ask = Wind back the restore that got cut short?
 snapshots-recover-note = This hauls back the old prefix and config.
 
 ## What the Snapshots page reports while it works and when it is done.
@@ -196,18 +196,18 @@ snapshots-created = Took snapshot { $label }.
 snapshots-restored = Hauled back snapshot { $label }. Art and playtime stayed put.
 snapshots-restored-keep-prefix = Restored snapshot { $label }. Art and playtime stayed in place. Cast off the old prefix by hand: { $path }
 snapshots-deleted = Scuttled snapshot { $label }.
-snapshots-recovered = Rolled back the restore that got cut short.
+snapshots-recovered = Wound back the restore that got cut short.
 snapshots-progress-checking =
     Havin' a look at { $count ->
         [one] { $count } entry
        *[other] { $count } entries
     }...
 snapshots-progress-started =
-    Ferryin' { $count ->
+    Copyin' { $count ->
         [one] { $count } entry
        *[other] { $count } entries
     }...
-snapshots-progress-copied = Ferryin' { $path }...
+snapshots-progress-copied = Copyin' { $path }...
 snapshots-progress-finished = Copyin' be done.
 
 ## The review report beside a snapshot. Each is a block of lines; the code adds the final newline.
@@ -256,7 +256,7 @@ tools-add-variable = Add a fresh variable
 tools-force-stop = Cut the line
 tools-run = Run it
 tools-run-verbs = Run them verbs
-tools-open-winetricks = Open up winetricks
+tools-open-winetricks = Crack open winetricks
 tools-output = Output
 tools-hint = Press Enter to run it, Esc to turn back.
 
@@ -265,7 +265,7 @@ tools-hint = Press Enter to run it, Esc to turn back.
 tools-stopping = Droppin' anchor...
 tools-stopping-now = Cuttin' the line...
 tools-preparing = Gettin' ready...
-tools-running = Workin' on it...
+tools-running = Up an' runnin'...
 tools-starting = Kickin' things off...
 tools-building-prefix = Layin' down the prefix...
 tools-preparing-components = Gettin' the components ready...
@@ -281,7 +281,7 @@ tools-exec-exited-zero = Program exited with code 0. Other programs may still be
 tools-exec-exited = Program exited with code { $code }. Other programs may still be chuggin' along in the prefix.
 tools-winetricks-finished = Winetricks be finished.
 tools-winetricks-exited = Winetricks sailed off with code { $code }.
-tools-installed-missing = Lost declared verbs brought aboard.
+tools-installed-missing = Missin' declared verbs brought aboard.
 tools-canceled = Belayed.
 tools-failed = Went awry: { $error }
 
@@ -317,8 +317,8 @@ portable-rechecking = Checkin' that the review be still current...
 portable-progress-checking = Havin' a look at source files... { $count } checked
 portable-progress-copying =
     { $count ->
-        [one] Ferryin' { $count } file...
-       *[other] Ferryin' { $count } files...
+        [one] Copyin' { $count } file...
+       *[other] Copyin' { $count } files...
     }
 portable-progress-checked =
     { $count ->
@@ -478,7 +478,7 @@ checkup-fix =
 checkup-roll-back = Wind back the restore
 checkup-install-log = Install logbook
 checkup-recover-title = Salvage interrupted restore
-checkup-recover-ask = Roll back the interrupted restore fer { $environment }?
+checkup-recover-ask = Wind back the interrupted restore fer { $environment }?
 checkup-recover-note = This restores the old prefix and config. The rollback must finish before ye close up.
 checkup-delete-title = Scuttle unreadable trash entry
 checkup-delete-ask = Permanently scuttle trash entry { $id }?
@@ -509,7 +509,7 @@ checkup-downloading = Haulin' down { $tag } ({ $verification })
 
 ## What each fix does, in a few words. These match core's own labels; $kind is icon, grid, hero, or logo; $component, $target, and $folder name what they act on.
 
-checkup-fix-install-winetricks = Bring aboard { $environment }'s lost winetricks verbs
+checkup-fix-install-winetricks = Bring aboard { $environment }'s missin' winetricks verbs
 checkup-fix-download = Haul down { $component } { $version }
 checkup-fix-download-latest = Haul down the newest { $component }
 checkup-fix-lost-run = Tidy up { $environment }'s lost run
@@ -534,7 +534,7 @@ checkup-fix-art-target = Drop { $environment }'s art records fer { $target }
 checkup-fix-stats = Cast off { $environment }'s leftover play stats
 checkup-fix-recover-trash = Salvage interrupted trash entry { $id }
 checkup-fix-delete-trash = Scuttle unreadable trash entry { $id }
-checkup-fix-snapshot = Roll back { $environment }'s snapshot restore that got cut short
+checkup-fix-snapshot = Wind back { $environment }'s snapshot restore that got cut short
 checkup-fix-forget-gog = Forget the scuttled GOG folder { $folder }
 checkup-fix-release-gog = Clear { $owner } as the owner o' { $folder }
 checkup-fix-rename-global = Give the global config's deprecated keys their new names

@@ -1193,7 +1193,7 @@ mod language_tests {
         let copying = |entries| status(ImportProgress::Started { entries });
         assert_eq!(copying(1).as_deref(), Some("Copying 1 file..."));
         wineo_l10n::with_language("en-x-pirate", || {
-            assert_eq!(copying(2).as_deref(), Some("Ferryin' 2 files..."));
+            assert_eq!(copying(2).as_deref(), Some("Copyin' 2 files..."));
         });
     }
 

@@ -462,7 +462,7 @@ flow-heroic-importing-phase = Haulin' in { $title }: { $phase }
 flow-heroic-importing-phase-of = ({ $position } o' { $count }) Haulin' in { $title }: { $phase }
 flow-heroic-phase-art = lashin' on artwork
 flow-heroic-phase-entries = wrappin' up the desktop entries
-flow-heroic-phase-copying = ferryin' the prefix across ({ $counts })
+flow-heroic-phase-copying = copyin' the prefix across ({ $counts })
 flow-heroic-phase-checking =
     { $count ->
         [one] havin' a look at the prefix ({ $shown } file)
@@ -476,9 +476,9 @@ flow-heroic-files-of =
     }
 flow-heroic-playtime-unreadable = Couldn't read the Heroic playtime: { $reason }
 flow-heroic-playtime-not-recorded = Couldn't record the Heroic playtime: { $reason }
-flow-heroic-copying-runner = Ferryin' Heroic runner { $name } across...
+flow-heroic-copying-runner = Copyin' Heroic runner { $name } across...
 flow-heroic-downloading = Haulin' down { $provider }...
-flow-heroic-runner-copying = Ferryin' { $name } across ({ $counts })
+flow-heroic-runner-copying = Copyin' { $name } across ({ $counts })
 flow-heroic-runner-checking =
     { $count ->
         [one] Havin' a look at { $name } ({ $shown } file)

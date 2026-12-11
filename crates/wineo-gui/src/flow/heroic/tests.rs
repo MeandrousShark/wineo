@@ -2975,12 +2975,12 @@ fn heroic_counts_and_progress_read_in_pirate_english() {
         assert_eq!(
             copy.record(&import::ImportProgress::Started { entries: 1 }, start)
                 .as_deref(),
-            Some("ferryin' the prefix across (0 o' 1 file)")
+            Some("copyin' the prefix across (0 o' 1 file)")
         );
         assert_eq!(
             copy.record(&import::ImportProgress::Started { entries: 2151 }, start)
                 .as_deref(),
-            Some("ferryin' the prefix across (0 o' 2,151 files)")
+            Some("copyin' the prefix across (0 o' 2,151 files)")
         );
         assert_eq!(
             skip_reason(&SkipReason::NeedsRunner { proton: true }),
