@@ -4,18 +4,20 @@
 # environments/hades.toml
 [hooks]
 before = 'mount /mnt/games'
+started = 'comet --username me'
 after = 'rclone sync ~/Saves/Hades remote:saves/hades'
 ```
 
-A hook is a shell command wineo runs before a target starts or after its
-run ends, like mounting the drive a game lives on, syncing saves, or
-turning notifications off while you play. Each one runs with `sh -c`, so
+A hook is a shell command wineo runs before a target starts, alongside it
+while it runs, or after its run ends, like mounting the drive a game lives
+on, running a helper the game needs, syncing saves, or turning
+notifications off while you play. Each one runs with `sh -c`, so
 pipes, `&&`, and `~` work as they do in a terminal.
 
 ## Where they go
 
-`[hooks]` goes on an environment, a target, or a template, with `before`,
-`after`, or both. A target's table replaces the environment's whole table,
+`[hooks]` goes on an environment, a target, or a template, with any of
+`before`, `started`, and `after`. A target's table replaces the environment's whole table,
 like [gamescope](launch-options.md#gamescope), and `hooks = false` on a
 target turns them off for it:
 
@@ -36,6 +38,7 @@ From the command line:
 
 ```sh
 wineo set hades 'hooks.before=mount /mnt/games'
+wineo set hades 'hooks.started=comet --username me'
 wineo set hades --unset hooks.after
 wineo set hades targets.server.hooks=false
 ```
@@ -43,6 +46,15 @@ wineo set hades targets.server.hooks=false
 A template's hooks are copied into the environments made from it, and
 `wineo new` and the desktop app's Add flow show them when you pick the
 template. There are no global hooks.
+
+In the desktop app, an environment's Settings page has a Hooks section,
+after Environment variables for Wine and native games and after Tags for
+Steam games, with a field for each hook: Before launch, Once started, and
+After exit. A field holds one line and is saved exactly as typed; clearing
+it removes that hook. A hook written over several lines in the config
+shows as "Set in the config (several lines)." and is left alone by a
+save. Targets with their own hooks are named in the section, with a line
+on their card, and are edited in the config.
 
 Hooks run for game launches: `start`, `run`, `restart`, desktop entries,
 and the desktop app's Play. They never run for `exec`, `winetricks`,
@@ -53,17 +65,20 @@ and the desktop app's Play. They never run for `exec`, `winetricks`,
 ```text
 before   first thing, before wineo checks the exe and its folder
 run      the game, as usual
-after    once the run ends, after its playtime is recorded
+started  beside the game, from when it's up until it ends
+after    once the run ends and started is gone, after playtime is recorded
 ```
 
-`before` runs before anything else about the launch is checked, so a hook
-that mounts the drive a game lives on works. Both hooks run in your home
+`before` runs before the exe and its folder are checked, so a hook that
+mounts the drive a game lives on works. For a [Steam game](steam.md) wineo
+works out which game to launch first, then runs `before`. Both hooks run in your home
 folder, since the game's folder may not exist yet; `cd` somewhere else if a
 hook needs to.
 
-While a hook runs, the environment is busy: `wineo status` says `running
-its before hook` or `running its after hook`, and another launch of it is
-refused with that message. `restart` waits for `after` to finish, then
+While `before` or `after` runs, the environment is busy: `wineo status`
+says `running its before hook` or `running its after hook`, and another
+launch of it is refused with that message. A `started` hook doesn't make
+it busy; the game itself does. `restart` waits for `after` to finish, then
 starts again. Hook time never counts as played.
 
 `after` runs whenever the launch got past `before`, like a `finally` block,
@@ -81,6 +96,35 @@ so a hook that turned something off gets the chance to turn it back on:
 If the game turns out to be running already, which only happens when an
 older wineo started it, the launch skips `after` and leaves cleanup to
 that run.
+
+## The started hook
+
+`started` runs alongside the game, for helpers that only make sense while
+it's up, like comet for a GOG game's achievements. It starts once the
+game has been spawned. For a Steam game it starts when wineo sees the
+game appear, or right away if the game was already running.
+
+It ends with the game. When the game ends, the hook and everything it
+started get SIGTERM, then SIGKILL after `stop_timeout`. Until it's gone,
+the run is still running in `wineo status`, but the game's playtime ends
+when the game did, so a slow hook adds nothing to it. `after` runs once
+the hook is gone.
+
+- If it can't start, wineo warns and the game runs on. If it exits with
+  anything but 0 on its own, wineo warns; being stopped at the end doesn't
+  count.
+- `wineo stop` and `restart` wait for the hook's grace too. A second
+  `wineo stop`, `wineo stop --force`, or a second Ctrl+C in `wineo run`
+  kills it at once.
+- A hook that leaves its process group, say with `setsid`, isn't ended
+  with the game.
+- If wineo itself dies, the hook is dealt with when the run is next looked
+  at, by `wineo stop`, `wineo validate --fix`, `wineo status`, or a new
+  launch of a Steam game. wineo kills it only once it's sure the process
+  is the hook it started. One from before a reboot counts as gone, and one
+  it can't be sure about is left alone with a warning.
+- An environment with only a `started` hook takes no locks for it, and the
+  hook still gets `WINEO_PREFIX`.
 
 ## Failures and stopping
 
@@ -114,9 +158,9 @@ change.
 ## Output
 
 `before` prints to the terminal for `wineo start` and `wineo run`. The
-desktop app keeps it and only shows it if the hook fails. `after` writes to
-the run log (`wineo logs NAME`) for `start`, and to the terminal for `wineo
-run`.
+desktop app keeps it and only shows it if the hook fails. `started` and
+`after` write to the run log (`wineo logs NAME`) for `start`, and to the
+terminal for `wineo run`.
 
 ## Variables
 
@@ -129,7 +173,7 @@ Hooks get your environment, minus `WINEPREFIX`, plus:
 | `WINEO_EXE` | The target's exe as configured. Not set for a Steam game |
 | `WINEO_PREFIX` | The prefix the game runs in, so the `pfx` folder for Proton. For a Steam game, Steam's `compatdata/<app_id>/pfx` when it exists. Not set for native |
 | `WINEO_LAUNCHER`, `WINEO_APP_ID` | Steam games only: `steam` and the game's app id |
-| `WINEO_HOOK` | `before` or `after` |
+| `WINEO_HOOK` | `before`, `started`, or `after` |
 | `WINEO_END` | `after` only: `exited`, `failed`, or `stopped` |
 | `WINEO_EXIT_CODE` | `after` only: the game's exit code, empty if it's unknown, which it always is for a Steam game |
 | `WINEO_SECONDS` | `after` only: how long the run lasted. For a Steam game, only once the game appeared |
@@ -143,8 +187,8 @@ that wants to run `wine` in the game's prefix can set
 ## Elsewhere
 
 - `wineo status NAME` shows a `hooks` line, and `status --json` has
-  `"hooks": {"before": true, "after": false}`, or `null` when neither is
-  set. The commands themselves are never printed.
+  `"hooks": {"before": true, "started": false, "after": false}`, or `null`
+  when none is set. The commands themselves are never printed.
 - [Heroic import](downloads-and-imports.md#import-a-manually-added-heroic-game)
   carries Heroic's before and after launch scripts over as hooks, and the
   review lists them.
