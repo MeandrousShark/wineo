@@ -9,17 +9,20 @@ use wineo_core::winetricks::{self, WinetricksEvent};
 
 use super::transfer::Cancellation;
 use crate::cancel;
+use crate::language::tr;
 
 pub fn print_event(event: WinetricksEvent) {
     match event {
         WinetricksEvent::Installing(verbs) => {
-            eprintln!("Installing {} with winetricks", verbs.join(", "));
+            eprintln!("{}", tr!("winetricks-installing", verbs = verbs.join(", ")));
         }
         WinetricksEvent::Stopping => {
-            eprintln!("Canceling winetricks, press Ctrl+C again to force it");
+            eprintln!("{}", tr!("winetricks-stopping"));
         }
-        WinetricksEvent::Killing => eprintln!("Killing everything left in the prefix"),
-        WinetricksEvent::Warning(warning) => eprintln!("warning: {warning}"),
+        WinetricksEvent::Killing => eprintln!("{}", tr!("winetricks-killing")),
+        WinetricksEvent::Warning(warning) => {
+            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+        }
         WinetricksEvent::OutputLine(_)
         | WinetricksEvent::Progress(_)
         | WinetricksEvent::LogStarted

@@ -577,7 +577,7 @@ fn the_motion_dropdown_previews_live_and_save_writes_only_it() {
     let shown = super::custom_themes::texts(&app, &paths);
     for label in ["Accessibility", "Motion"] {
         assert!(
-            shown.iter().any(|text| text == label),
+            shown.iter().any(|text| *text == label),
             "{label} in {shown:?}"
         );
     }
@@ -898,23 +898,20 @@ fn the_font_dropdown_previews_live_and_save_writes_only_it() {
         "the bundle needs no remap"
     );
     let shown = super::custom_themes::texts(&app, &paths);
-    for label in ["Font", appearance::BUILT_IN_LABEL] {
-        assert!(
-            shown.iter().any(|text| text == label),
-            "{label} in {shown:?}"
-        );
+    for label in ["Font".to_owned(), appearance::built_in_label()] {
+        assert!(shown.contains(&label), "{label} in {shown:?}");
     }
 
     edit(&mut app, Edit::FontOpen);
     assert!(page_of(&app).menu_open, "Escape and the sidebar wait");
     let picker = font_form(&app).font_picker.as_ref().unwrap();
     let rows = picker.rows();
-    assert_eq!(rows[0], (appearance::BUILT_IN_LABEL, None));
-    assert!(rows.contains(&(WIDE, Some(WIDE))));
-    assert!(!rows.iter().any(|(label, _)| *label == BUILT_IN));
+    assert_eq!(rows[0], (appearance::built_in_label(), None));
+    assert!(rows.contains(&(WIDE.to_owned(), Some(WIDE))));
+    assert!(!rows.iter().any(|(label, _)| label == BUILT_IN));
     edit(&mut app, Edit::FontQuery("TEST wide".into()));
     let rows = font_form(&app).font_picker.as_ref().unwrap().rows();
-    assert_eq!(rows, [(WIDE, Some(WIDE))]);
+    assert_eq!(rows, [(WIDE.to_owned(), Some(WIDE))]);
     edit(&mut app, Edit::FontSubmit);
     assert!(font_form(&app).font_picker.is_none());
     assert!(!page_of(&app).menu_open);
@@ -981,7 +978,11 @@ fn a_missing_font_shows_the_bundle_and_the_draft_keeps_its_name() {
     assert_eq!(form.draft.font.as_deref(), Some("Not Installed Anywhere"));
     assert_eq!(form.font_in_use, BUILT_IN);
     let shown = super::custom_themes::texts(&app, &paths);
-    assert!(shown.iter().any(|text| text == appearance::BUILT_IN_LABEL));
+    assert!(
+        shown
+            .iter()
+            .any(|text| *text == appearance::built_in_label())
+    );
 
     // Saving another change keeps the name it doesn't show.
     edit(&mut app, Edit::Motion(Motion::Reduced));
@@ -1024,7 +1025,7 @@ fn each_font_row_draws_in_its_own_family() {
     assert!(own > in_noto * 1.8, "{own} against {in_noto}");
     assert_eq!(
         label(0),
-        crate::tile_title::line_width(appearance::BUILT_IN_LABEL, 14.0, iced::Font::DEFAULT)
+        crate::tile_title::line_width(&appearance::built_in_label(), 14.0, iced::Font::DEFAULT)
     );
 }
 
@@ -1045,7 +1046,12 @@ fn a_font_row_whose_family_cant_draw_its_name_draws_in_the_built_in_font() {
         picker.families.len(),
         "one check per family as the list is built"
     );
-    assert!(picker.rows().contains(&(NO_LATIN, Some(NO_LATIN))), "kept");
+    assert!(
+        picker
+            .rows()
+            .contains(&(NO_LATIN.to_owned(), Some(NO_LATIN))),
+        "kept"
+    );
     assert!(picker.fallback.contains(NO_LATIN));
     assert!(!picker.fallback.contains(WIDE));
 
@@ -1224,9 +1230,9 @@ fn font_picker(app: &App) -> &appearance::FontPicker {
     font_form(app).font_picker.as_ref().unwrap()
 }
 
-fn highlighted(app: &App) -> Option<&'static str> {
+fn highlighted(app: &App) -> Option<String> {
     let picker = font_picker(app);
-    picker.rows().get(picker.highlight).map(|row| row.0)
+    picker.rows().get(picker.highlight).map(|row| row.0.clone())
 }
 
 #[test]
@@ -1236,12 +1242,12 @@ fn the_font_highlight_starts_on_the_chosen_family_and_the_arrows_wrap() {
     let mut app = open_global_app(&paths);
     show_appearance(&mut app);
     edit(&mut app, Edit::FontOpen);
-    assert_eq!(highlighted(&app), Some(appearance::BUILT_IN_LABEL));
+    assert_eq!(highlighted(&app), Some(appearance::built_in_label()));
     edit(&mut app, Edit::FontClose);
 
     edit(&mut app, Edit::Font(Some(WIDE.to_owned())));
     edit(&mut app, Edit::FontOpen);
-    assert_eq!(highlighted(&app), Some(WIDE));
+    assert_eq!(highlighted(&app).as_deref(), Some(WIDE));
     let count = font_picker(&app).rows().len();
     let wide = font_picker(&app).highlight;
 
@@ -1281,7 +1287,7 @@ fn searching_moves_the_font_highlight_to_the_first_match() {
     assert_eq!(font_picker(&app).highlight, 0);
     assert_eq!(
         highlighted(&app),
-        font_picker(&app).rows().first().map(|row| row.0)
+        font_picker(&app).rows().first().map(|row| row.0.clone())
     );
     // With nothing matching, the arrows and Enter do nothing.
     edit(&mut app, Edit::FontQuery("no family is called this".into()));
@@ -1351,7 +1357,7 @@ fn the_highlighted_font_row_scrolls_into_the_lists_view() {
     let mut laid = lay_out(popup(&app), size);
     assert_eq!(laid.offsets(), [0.0]);
     let task = app.update(Message::Settings(Event::Appearance(Edit::FontMove(true))));
-    assert_eq!(highlighted(&app), Some("Family 30"));
+    assert_eq!(highlighted(&app).as_deref(), Some("Family 30"));
     let mut laid = relay_out(popup(&app), laid.into_tree(), size);
     run_task(&mut laid, task);
     let offset = laid.offsets()[0];
@@ -1707,7 +1713,7 @@ fn the_font_control_has_a_tooltip_only_for_a_name_cut_at_its_full_width() {
         crate::tile_title::line_width(name, 14.0, iced::Font::with_name(font))
             > appearance::FONT_LABEL_ROOM
     };
-    assert!(!cut(appearance::BUILT_IN_LABEL, BUILT_IN));
+    assert!(!cut(&appearance::built_in_label(), BUILT_IN));
     assert!(!font_has_tooltip(&app), "the built-in name fits");
 
     edit(&mut app, Edit::Font(Some(NO_LATIN.to_owned())));
@@ -1765,4 +1771,197 @@ fn opening_the_font_popup_with_a_long_name_still_focuses_its_search() {
     let found = Arc::new(Mutex::new(None));
     laid.run_in_overlay(Box::new(Focus(found.clone())));
     assert_eq!(*found.lock().unwrap(), Some(true), "the search takes focus");
+}
+
+#[test]
+fn a_language_changed_outside_reaches_a_draft_with_other_edits() {
+    let loaded = crate::theme::Appearance::default();
+    let mut form = appearance::Form::new(loaded.clone(), Vec::new());
+    form.draft.font = Some("Inter".to_owned());
+    assert!(form.is_dirty());
+
+    let outside = crate::theme::Appearance {
+        language: Some("en-x-pirate".to_owned()),
+        ..loaded
+    };
+    form.rebase(outside, Vec::new());
+    assert_eq!(form.draft.language.as_deref(), Some("en-x-pirate"));
+    assert_eq!(form.draft.font.as_deref(), Some("Inter"));
+    let saved = form.edits().unwrap().appearance.unwrap();
+    assert_eq!(saved.language.as_deref(), Some("en-x-pirate"));
+}
+
+#[test]
+fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
+    use appearance::{LanguageChoice, language_choices};
+    let shown = |current: &LanguageChoice| -> Vec<String> {
+        language_choices(current)
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    let listed = ["Follow the system", "English", "English (Pirate)"];
+    assert_eq!(shown(&LanguageChoice::System), listed);
+    assert_eq!(shown(&LanguageChoice::of(Some("EN-x-PIRATE"))), listed);
+    assert_eq!(
+        shown(&LanguageChoice::of(Some("de"))),
+        [
+            "Follow the system",
+            "English",
+            "English (Pirate)",
+            "de (not in this version)"
+        ]
+    );
+    assert_eq!(
+        LanguageChoice::of(Some("en-x-pseudo")).to_string(),
+        "en-x-pseudo"
+    );
+    wineo_l10n::with_language("en-x-pirate", || {
+        // Each language keeps its own name; only the row's words change.
+        assert_eq!(
+            shown(&LanguageChoice::of(Some("de"))),
+            [
+                "Follow yer system",
+                "English",
+                "English (Pirate)",
+                "de (not aboard this version)"
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_language_previews_at_once_counts_as_an_edit_and_discard_puts_it_back() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    crate::language::live::take();
+    edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+    assert_eq!(crate::language::live::take(), ["en-x-pirate"]);
+    assert_eq!(app.language.tag, "en-x-pirate");
+    assert_eq!(page_of(&app).changes(), 1);
+
+    let _ = app.update(Message::Section(crate::sidebar::Section::Library));
+    let _ = app.update(Message::Settings(Event::Discard));
+    assert!(app.settings.is_none());
+    assert_eq!(crate::language::live::take(), ["en-US"]);
+    assert!(!library_text(&paths).contains("language"));
+}
+
+#[test]
+fn a_saved_language_stays_after_save() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+    save(&mut app, &paths);
+    assert!(library_text(&paths).contains("language = \"en-x-pirate\""));
+    assert!(!page_of(&app).is_dirty());
+    let _ = app.update(Message::Section(crate::sidebar::Section::Library));
+    assert_eq!(app.language.tag, "en-x-pirate");
+}
+
+#[test]
+fn a_language_this_version_lacks_falls_through_to_the_system() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    app.language_env =
+        crate::language::Env::of(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "en-x-pirate")]);
+    crate::language::live::take();
+    edit(&mut app, Edit::Language(Some("de".to_owned())));
+    assert_eq!(crate::language::live::take(), ["en-x-pirate"]);
+    edit(&mut app, Edit::Language(Some("en-US".to_owned())));
+    assert_eq!(crate::language::live::take(), ["en-US"]);
+}
+
+#[test]
+fn wineo_language_locks_the_row_with_a_note_naming_it() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    let texts =
+        |app: &App| crate::layout_probe::texts(page_of(app).view(&paths, Palette::DARK), SIZE);
+    let note = "WINEO_LANGUAGE is set and overrides this";
+    assert!(!texts(&app).iter().any(|text| text == note));
+
+    app.language_env = crate::language::Env::of(&[("WINEO_LANGUAGE", "en-US")]);
+    edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+    assert_eq!(app.language.tag, "en-US", "the variable wins");
+    let shown = texts(&app);
+    assert!(shown.iter().any(|text| text == note), "{shown:?}");
+    assert!(shown.iter().any(|text| text == "English (Pirate)"));
+}
+
+/// The Language row as drawn from the page's form: its words, and whether
+/// any point over it takes a click. A pick list doesn't report its text, so
+/// the words come from the row drawn locked, which shows the same value as
+/// plain text.
+fn language_row_shown(app: &App) -> (Vec<String>, bool) {
+    let form = page_of(app).appearance().unwrap();
+    let size = iced::Size::new(900.0, 120.0);
+    let mut shown =
+        crate::layout_probe::texts(appearance::language_row(form, false, Palette::DARK), size);
+    shown.extend(crate::layout_probe::texts(
+        appearance::language_row(form, true, Palette::DARK),
+        size,
+    ));
+    let laid = lay_out(appearance::language_row(form, false, Palette::DARK), size);
+    let editable = (0..90).any(|x| {
+        (0..12).any(|y| {
+            let at = iced::Point::new(x as f32 * 10.0 + 5.0, y as f32 * 10.0 + 5.0);
+            laid.interaction_at(iced::mouse::Cursor::Available(at))
+                == iced::mouse::Interaction::Pointer
+        })
+    });
+    (shown, editable)
+}
+
+#[test]
+fn a_saved_language_shows_what_it_gets_why_it_gets_nothing_or_that_it_isnt_a_tag() {
+    for (saved, expected) in [
+        ("en-GB", "en-GB (English)"),
+        ("de", "de (not in this version)"),
+        ("pirate", "pirate (not a language tag)"),
+    ] {
+        let (_root, paths) = setup();
+        write_library(&paths, &format!("[appearance]\nlanguage = \"{saved}\"\n"));
+        let mut app = open_global_app(&paths);
+        show_appearance(&mut app);
+        let (shown, editable) = language_row_shown(&app);
+        assert!(
+            shown.iter().any(|text| text == expected),
+            "{saved}: {shown:?}"
+        );
+        assert!(editable, "{saved}");
+    }
+}
+
+#[test]
+fn wineo_language_naming_nothing_shipped_leaves_the_row_editable_without_a_note() {
+    for value in ["de", "not a tag"] {
+        let (_root, paths) = setup();
+        let mut app = open_global_app(&paths);
+        show_appearance(&mut app);
+        app.language_env = crate::language::Env::of(&[("WINEO_LANGUAGE", value)]);
+        crate::language::live::take();
+        edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+        assert_eq!(app.language.tag, "en-x-pirate", "{value}: the setting wins");
+        let (shown, editable) = language_row_shown(&app);
+        assert!(editable, "{value}: {shown:?}");
+        assert!(
+            !shown.iter().any(|text| text.contains("WINEO_LANGUAGE")),
+            "{value}: {shown:?}"
+        );
+        assert!(shown.iter().any(|text| text == "Language"), "{shown:?}");
+    }
+}
+
+#[test]
+fn wineo_language_naming_a_shipped_language_leaves_nothing_to_click() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    app.language_env = crate::language::Env::of(&[("WINEO_LANGUAGE", "en-US")]);
+    edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
+    let (_, editable) = language_row_shown(&app);
+    assert!(!editable);
 }

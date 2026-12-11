@@ -11,17 +11,15 @@ use wineo_core::paths::Paths;
 
 use super::galaxy::GogTrack;
 use super::gog_support::{
-    Account, LOGGED_OUT, dlc_json, dlc_notes, error_json, reason_json, state_label, usage_error,
-    warn,
+    Account, LOGGED_OUT, dlc_json, dlc_notes, error_json, logged_out_message, reason_json,
+    state_label, usage_error, warn,
 };
 use super::table::render_columns;
+use crate::language::tr;
 
 mod apply;
 mod builds;
 mod epic;
-
-/// What every form of `update` says in a portable root.
-const HOST_ONLY: &str = "GOG and Epic games live in the host library. Run this without --portable.";
 
 #[derive(clap::Args)]
 #[command(group = clap::ArgGroup::new("listing").args(["check", "builds"]))]
@@ -117,23 +115,21 @@ impl Args {
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     // clap lets this through beside the flags that conflict with --branch.
     if args.password_stdin && args.branch.is_none() {
-        return Ok(usage_error("--password-stdin needs --branch."));
+        return Ok(usage_error(tr!("update-password-needs-branch")));
     }
     // A branch is Galaxy's; clap can't tell this value from --track galaxy.
     if let (Some(GogTrack::Installer), (_, Some(flag))) = (args.track, args.choice()) {
-        return Ok(usage_error(format!(
-            "{flag} is for Galaxy games, so leave out --track installer."
-        )));
+        return Ok(usage_error(tr!("update-flag-galaxy-only", flag = flag)));
     }
     // Before any store is asked, so neither login is needed to be told.
     if paths.portable_root().is_some() {
-        anyhow::bail!(HOST_ONLY);
+        anyhow::bail!(tr!("update-host-only"));
     }
     if let Some(name) = &args.name
         && epic::is_epic(paths, name)
     {
         if let Some(flag) = epic::gog_flag(&args) {
-            anyhow::bail!("{flag} is for GOG games.");
+            anyhow::bail!(tr!("update-flag-gog-only", flag = flag));
         }
         return if args.check {
             epic::check_one(paths, &args, name)
@@ -182,10 +178,17 @@ fn check(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     } else {
         print_table(&batch.statuses.iter().map(Row::Gog).collect::<Vec<_>>());
         for error in &batch.errors {
-            eprintln!("Failed {}: {}", error.subject(), error.message);
+            eprintln!(
+                "{}",
+                tr!(
+                    "update-failed",
+                    name = error.subject(),
+                    reason = error.message.as_str()
+                )
+            );
         }
         if batch.statuses.is_empty() && batch.errors.is_empty() {
-            println!("No GOG games to check.");
+            println!("{}", tr!("update-no-gog-games"));
         }
     }
     Ok(if batch.errors.is_empty() {
@@ -199,55 +202,68 @@ fn check(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
 /// its games are errors and the other's are checked.
 fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     let account = Account::new();
-    let gog = match account.open(paths)? {
-        Some(mut session) => update::check_all(&mut session, args.refresh)?,
-        None => logged_out_of_gog(paths)?,
+    let (gog, gog_logged_out) = match account.open(paths)? {
+        Some(mut session) => (update::check_all(&mut session, args.refresh)?, false),
+        None => (logged_out_of_gog(paths)?, true),
     };
     let (offered, epic_warnings) = epic::offered(paths, args.refresh)?;
     let epic = epic::check_all(paths, &offered)?;
-    let mut warnings: Vec<&String> = gog
+    // Each warning as `--json` says it, in English, and as stderr says it.
+    let mut warnings: Vec<(&String, &String)> = gog
         .statuses
         .iter()
         .flat_map(|status| &status.warnings)
+        .map(|warning| (warning, warning))
         .collect();
-    warnings.extend(&epic_warnings);
-    for warning in &warnings {
-        warn(warning);
+    warnings.extend(epic_warnings.iter().map(|(json, shown)| (json, shown)));
+    for (_, shown) in &warnings {
+        warn(shown);
     }
+    let warnings: Vec<&String> = warnings.into_iter().map(|(json, _)| json).collect();
     let mut rows: Vec<Row> = gog.statuses.iter().map(Row::Gog).collect();
     rows.extend(epic.statuses.iter().map(Row::Epic));
     rows.sort_by(|a, b| a.name().cmp(b.name()));
-    let mut errors: Vec<(Option<&str>, serde_json::Value, String)> = gog
+    // Each error's JSON, which stays English, beside its reason as stderr says it.
+    let mut errors: Vec<(Option<&str>, serde_json::Value, String, String)> = gog
         .errors
         .iter()
         .map(|error| {
-            (
-                error.environment.as_deref(),
-                error_json(error),
-                error.subject(),
-            )
+            let json = error_json(error);
+            let shown = if gog_logged_out {
+                logged_out_message()
+            } else {
+                error.message.clone()
+            };
+            (error.environment.as_deref(), json, error.subject(), shown)
         })
         .collect();
     errors.extend(epic.errors.iter().map(|error| {
+        let json = epic::error_json(error);
+        let shown = json["message"].as_str().unwrap_or_default().to_owned();
         (
             Some(error.environment.as_str()),
-            epic::error_json(error),
+            json,
             error.environment.clone(),
+            shown,
         )
     }));
     errors.sort_by(|a, b| a.0.cmp(&b.0));
     if args.json {
         super::json::print(&json!({
             "environments": rows.iter().map(Row::json).collect::<Vec<_>>(),
-            "errors": errors.iter().map(|(_, json, _)| json).collect::<Vec<_>>(),
+            "errors": errors.iter().map(|(_, json, _, _)| json).collect::<Vec<_>>(),
             "warnings": warnings,
         }))?;
     } else {
         print_table(&rows);
-        for (_, json, subject) in &errors {
+        for (_, _, subject, shown) in &errors {
             eprintln!(
-                "Failed {subject}: {}",
-                json["message"].as_str().unwrap_or_default()
+                "{}",
+                tr!(
+                    "update-failed",
+                    name = subject.as_str(),
+                    reason = shown.as_str()
+                )
             );
         }
     }
@@ -324,13 +340,18 @@ fn print_table(rows: &[Row]) {
             .or_else(|| id.clone())
             .unwrap_or_else(|| "-".to_owned())
     };
-    let mut table = vec![["NAME", "INSTALLED", "AVAILABLE", "STATE"].map(str::to_owned)];
+    let mut table = vec![[
+        tr!("update-column-name"),
+        tr!("update-column-installed"),
+        tr!("update-column-available"),
+        tr!("update-column-state"),
+    ]];
     table.extend(rows.iter().map(|row| match row {
         Row::Gog(status) => [
             status.environment.clone(),
             shown(&status.installed_name, &status.installed),
             shown(&status.available_name, &status.available),
-            state_label(status).to_owned(),
+            state_label(status),
         ],
         Row::Epic(status) => epic::table_row(status),
     }));
@@ -355,13 +376,16 @@ fn print_table(rows: &[Row]) {
         }
         if status.galaxy_install {
             println!(
-                "  Finish the interrupted install with: wineo import gog --game {}",
-                status.gog_id
+                "{}",
+                tr!("update-row-finish-install", id = status.gog_id.to_string())
             );
         } else if status.unfinished {
             println!(
-                "  Finish the interrupted update with: wineo update {}",
-                status.environment
+                "{}",
+                tr!(
+                    "update-row-finish-update",
+                    name = status.environment.as_str()
+                )
             );
         }
         for note in dlc_notes(status) {

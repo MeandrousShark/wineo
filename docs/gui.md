@@ -1309,6 +1309,12 @@ button, and the page reloads once the file is fixed.
   or **+**.
 - **Environment variables:** name and value rows. `WINEPREFIX` is refused
   in Wine environments, since wineo manages it.
+- **Hooks:** **Before launch**, **Once started**, and **After exit**, one
+  line each, run with `sh -c`. A hook is saved exactly as typed, and
+  clearing a field removes it. A hook written over several lines in the
+  config shows as "Set in the config (several lines)." and a save leaves
+  it alone. Targets with their own hooks are named here and on their
+  card; edit those in the config. See [Hooks](hooks.md).
 - **Targets:** a card per target with its exe, arguments, working
   directory, desktop entry and its name, and whether it's the default. Its
   gamemode, MangoHud, Wayland, and gamescope follow the environment until
@@ -1330,8 +1336,8 @@ button, and the page reloads once the file is fixed.
   the section's heading.
 
 Native environments only show what they can use. A Steam game's page has
-only **Tags**, **Title**, and **Desktop entry**, since Steam owns
-everything else. Its **Title** is read-only: it shows the saved fallback, or
+only **Tags**, **Title**, **Desktop entry**, and **Hooks**, since Steam
+owns everything else. Its **Title** is read-only: it shows the saved fallback, or
 **Not set**, and says it's used when Steam doesn't know the game. The card
 keeps Steam's own name. Paths typed on the page
 have to be absolute or start with `~/`, except inside a portable folder.
@@ -1503,7 +1509,7 @@ same bar as the other tabs' edits, and one **Save** writes them all.
   colors that need it, in any theme. Dracula's muted text and several of
   Catppuccin Latte's colors change; the wineo themes and Macchiato already
   pass. Swatches show the colors you'll get.
-- **Accessibility** holds three rows. Like a theme, each applies as you
+- **Accessibility** holds four rows. Like a theme, each applies as you
   pick it and **Save** keeps it.
   - **Interface size**, from 100% (the default) to 200%, scales everything
     together: text, buttons, rows, menus, posters, and the panel. It stacks
@@ -1518,6 +1524,13 @@ same bar as the other tabs' edits, and one **Save** writes them all.
     neither, so it never comes from another font. Monospace text keeps the
     system's font. A family that's been uninstalled falls back to the
     built-in font.
+  - **Language**: **Follow the system** (the default), English, or
+    English (Pirate) (plan 0075). Picking one switches the whole app at
+    once, and **Save** keeps it. When `WINEO_LANGUAGE` names a language
+    wineo has, the row is locked and says the variable overrides it. A
+    saved tag this version has no catalog for shows as "<tag> (not in this
+    version)" and is kept. See [Languages](languages.md) for how the
+    language is chosen and what stays English.
   - **Motion**: **Follow the system** (the default), **Full**, or
     **Reduced**. Follow the system uses the desktop's animation switch and
     picks up a change without a restart. Reduced snaps everything that

@@ -260,8 +260,7 @@ impl App {
             work.push(page.work().to_owned());
         }
         if let Some(change) = &self.change {
-            let reason = change.reason();
-            work.push(reason.strip_prefix("Busy: ").unwrap_or(&reason).to_owned());
+            work.push(change.work());
         }
         if self
             .snapshots_page

@@ -1,6 +1,7 @@
 //! A list of values shown as removable chips, with a field to add one.
 
-use iced::widget::{Row, button, column, container, row, text, text_input};
+use crate::ui::text_input;
+use iced::widget::{Row, button, column, container, row, text};
 use iced::{Center, Element, border};
 
 use crate::theme::Palette;
@@ -8,7 +9,7 @@ use crate::theme::Palette;
 pub(crate) struct Chips<'a, Message> {
     pub(crate) items: &'a [String],
     pub(crate) input: &'a str,
-    pub(crate) placeholder: &'a str,
+    pub(crate) placeholder: std::borrow::Cow<'a, str>,
     /// Why the typed value can't be added, shown under the field.
     pub(crate) error: Option<String>,
     pub(crate) on_input: Box<dyn Fn(String) -> Message + 'a>,
@@ -42,7 +43,7 @@ impl<'a, Message: Clone + 'a> Chips<'a, Message> {
         }
         let can_add = self.enabled && self.error.is_none() && !self.input.is_empty();
         let add = self.on_add.clone();
-        let input = text_input(self.placeholder, self.input)
+        let input = text_input(&self.placeholder, self.input)
             .on_input_maybe(self.enabled.then_some(self.on_input))
             .on_submit_maybe(can_add.then_some(add))
             .width(180)
@@ -78,11 +79,14 @@ pub(crate) fn link(palette: Palette, status: button::Status) -> button::Style {
     }
 }
 
-pub(crate) fn input_style(palette: Palette, status: text_input::Status) -> text_input::Style {
-    text_input::Style {
+pub(crate) fn input_style(
+    palette: Palette,
+    status: iced::widget::text_input::Status,
+) -> iced::widget::text_input::Style {
+    iced::widget::text_input::Style {
         background: palette.background.into(),
         border: border::rounded(crate::ui::CONTROL_RADIUS).width(1).color(
-            if matches!(status, text_input::Status::Focused { .. }) {
+            if matches!(status, iced::widget::text_input::Status::Focused { .. }) {
                 palette.primary
             } else {
                 palette.border

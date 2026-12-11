@@ -13,7 +13,9 @@ use crate::grid::{
     ACTION_MENU_HEADER_HEIGHT, ACTION_MENU_MARGIN, ACTION_MENU_PADDING, ACTION_MENU_SPACING,
     ACTION_MENU_WIDTH, context_menu_style, menu_position,
 };
+use crate::language::tr;
 use crate::library_menu::{CHECK, CHEVRON, anchor_under, check_box, icon, menu_row, menu_row_with};
+use crate::slot::SourceKey;
 use crate::theme::Palette;
 use crate::ui::{self, ScrollStyle};
 use crate::{App, Message, focus_button};
@@ -153,14 +155,11 @@ fn press_row<T: Ord>(include: &mut BTreeSet<T>, exclude: &mut BTreeSet<T>, value
 }
 
 fn store_id(store: Store) -> String {
-    format!("library-filter-store-{}", store.label().to_lowercase())
+    format!("library-filter-store-{}", store.id())
 }
 
 fn platform_id(platform: Platform) -> String {
-    format!(
-        "library-filter-platform-{}",
-        platform.label().to_lowercase()
-    )
+    format!("library-filter-platform-{}", platform.id())
 }
 
 /// What the popup offers, each group A to Z by label.
@@ -435,11 +434,11 @@ pub(crate) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Messag
 pub(crate) fn button_label(app: &App) -> String {
     if let Some(name) = app.preset_shown() {
         let name = crate::tile_title::fit(name, crate::presets::BUTTON_NAME, 14.0, Font::DEFAULT);
-        return format!("Filters ({name})");
+        return tr!("toolbar-filters-preset", name = name);
     }
     match app.filters.active() {
-        0 => "Filters".to_owned(),
-        count => format!("Filters ({count})"),
+        0 => tr!("toolbar-filters"),
+        count => tr!("toolbar-filters-count", count = count),
     }
 }
 
@@ -467,7 +466,7 @@ pub(crate) fn toolbar(app: &App) -> Element<'_, Message> {
     ))
 }
 
-fn heading(label: &str, palette: Palette) -> Element<'_, Message> {
+fn heading(label: String, palette: Palette) -> Element<'static, Message> {
     text(label)
         .size(12)
         .color(palette.muted)
@@ -569,13 +568,13 @@ impl App {
         } = self.offered();
         let counts = self.order.counts(self.order_inputs());
         let mut rows = column![
-            text("Filters")
+            text(tr!("filters-title"))
                 .size(14)
                 .font(crate::fonts::semibold())
                 .color(palette.foreground)
                 .height(ACTION_MENU_HEADER_HEIGHT)
                 .align_y(Center),
-            heading("Presets", palette),
+            heading(tr!("filters-presets"), palette),
         ]
         .spacing(ACTION_MENU_SPACING);
         for item in self.presets_view() {
@@ -586,7 +585,7 @@ impl App {
         let filters = &self.filters;
         let stores = stores.into_iter().map(|store| {
             (
-                store.label(),
+                SourceKey::Store(store).name(),
                 Mark::of(&filters.stores, &filters.not_stores, &store),
                 store_id(store),
                 Event::ToggleStore(store),
@@ -595,7 +594,7 @@ impl App {
         });
         let platforms = platforms.into_iter().map(|platform| {
             (
-                platform.label(),
+                SourceKey::Platform(platform).name(),
                 Mark::of(&filters.platforms, &filters.not_platforms, &platform),
                 platform_id(platform),
                 Event::TogglePlatform(platform),
@@ -614,9 +613,9 @@ impl App {
             )
         });
         let groups = [
-            ("Store", stores.collect::<Vec<_>>()),
-            ("Platform", platforms.collect()),
-            ("Progress", progress.collect()),
+            (tr!("filters-store"), stores.collect::<Vec<_>>()),
+            (tr!("filters-platform"), platforms.collect()),
+            (tr!("filters-progress"), progress.collect()),
         ];
         for (title, values) in groups {
             if values.is_empty() {
@@ -638,7 +637,7 @@ impl App {
             }
         }
         if !tags.is_empty() {
-            rows = rows.push(heading("Tags", palette));
+            rows = rows.push(heading(tr!("filters-tags"), palette));
             let chips = tags.into_iter().map(|tag| {
                 let mark = Mark::of(&self.filters.tags, &self.filters.not_tags, &tag);
                 chip(tag, mark, palette)
@@ -656,7 +655,7 @@ impl App {
         let clear_enabled = self.filters_clearable();
         let clear_message = Message::Filter(Event::Clear);
         let clear = button(
-            container(text("Clear filters").size(14))
+            container(text(tr!("filters-clear")).size(14))
                 .height(iced::Fill)
                 .center_y(iced::Fill),
         )
@@ -670,7 +669,7 @@ impl App {
             .push(menu_row(
                 row![
                     check_box(self.filters.show_hidden, palette),
-                    text(format!("Show hidden ({})", counts.hidden)).size(14),
+                    text(tr!("filters-show-hidden", count = counts.hidden)).size(14),
                 ]
                 .spacing(8)
                 .align_y(Center)
@@ -688,7 +687,7 @@ impl App {
                 clear_message,
             ))
             .push(
-                text("Right-click or press X to exclude.")
+                text(tr!("filters-exclude-hint"))
                     .size(12)
                     .color(palette.muted),
             );

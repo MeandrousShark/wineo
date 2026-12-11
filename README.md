@@ -266,6 +266,9 @@ wineo manpages ~/.local/share/man/man1
   your own files or SteamGridDB.
 - **Desktop app.** A poster library of everything you have, with guided
   flows for the rest. See [Desktop app](#desktop-app) below.
+- **Languages.** The app and the terminal speak English and English
+  (Pirate), picked in Settings, with `wineo set --global language=`, or from
+  the system's locale. See [Languages](docs/languages.md).
 - **Scripting friendly.** `--json` output for `status` and `list`, and live
   shell completion for environment and target names.
 
@@ -344,7 +347,7 @@ Every command has `--help`. The common ones:
 | Run some other exe in the prefix | `wineo exec hades path/to/tool.exe` |
 | Install Windows components, once or on every launch | `wineo winetricks hades vcrun2022`, `wineo set hades 'winetricks=["vcrun2022"]'` |
 | Change settings | `wineo set hades key=value`, `wineo config hades` |
-| Run a command before a launch or after it ends | `wineo set hades 'hooks.before=mount /mnt/games'` |
+| Run a command before a launch, while it runs, or after it ends | `wineo set hades 'hooks.before=mount /mnt/games'` |
 | Use gamescope, MangoHud, or Wine Wayland | `wineo set hades mangohud=true wayland=true gamescope.window=fullscreen` |
 | Manage runners and components | `wineo runners`, `wineo dxvk`, `wineo vkd3d` |
 | Import a prefix or Heroic games | `wineo import` |
@@ -383,6 +386,7 @@ you pass `--portable DIR` or set it up for a portable folder.
 - [Validate](docs/validate.md)
 - [Playtime](docs/stats.md)
 - [JSON output](docs/json-output.md)
+- [Languages](docs/languages.md)
 - [Stability](docs/stability.md)
 - [Core API for frontends](docs/core-api.md)
 - [Shell completion](docs/shell-completion.md)

@@ -822,8 +822,8 @@ fn the_auto_import_row_explains_itself_and_fits_a_small_window() {
     steam_install(&root);
     let app = open_global_app(&paths);
     let _ = crate::layout_probe::layout(&mut app.view(), iced::Size::new(760.0, 520.0));
-    assert!(view::AUTO_IMPORT_NOTE.contains("offering now"));
-    assert!(view::AUTO_IMPORT_NOTE.contains("aren't touched"));
+    assert!(view::auto_import_note().contains("offering now"));
+    assert!(view::auto_import_note().contains("aren't touched"));
 }
 
 #[test]
@@ -1511,7 +1511,7 @@ fn a_kind_mismatch_at_save_gets_the_gui_wording() {
     };
     assert_eq!(
         load::save(&paths, "game", &edits),
-        Err(load::KIND_MISMATCH.to_owned())
+        Err(load::kind_mismatch())
     );
 }
 
@@ -2054,7 +2054,7 @@ fn stale_builds_on_proton_can_only_be_removed() {
     let shown = editor(&page);
     assert_eq!(
         shown.build_refusal.as_deref(),
-        Some(form::REMOVE_VKD3D_FIRST)
+        Some(form::remove_vkd3d_first().as_str())
     );
     assert_eq!(shown.form.draft.dxvk.as_deref(), Some("latest"));
     let _ = page.update(&paths, Event::BuildRemoved(Component::Vkd3d));
@@ -2172,7 +2172,10 @@ fn vkd3d_without_dxvk_blocks_saving_only_when_core_checks_it() {
         proton: Some(false),
     };
     let _ = page.update(&paths, Event::RunnerPicked(wine));
-    assert_eq!(page.problem().as_deref(), Some(form::VKD3D_NEEDS_DXVK));
+    assert_eq!(
+        page.problem().as_deref(),
+        Some(form::vkd3d_needs_dxvk().as_str())
+    );
     assert!(!page.can_save());
 }
 
@@ -2193,7 +2196,7 @@ fn dropping_dxvk_under_vkd3d_is_refused_with_the_reason() {
     let editor = editor(&page);
     assert_eq!(
         editor.build_refusal.as_deref(),
-        Some(form::VKD3D_NEEDS_DXVK)
+        Some(form::vkd3d_needs_dxvk().as_str())
     );
     assert_eq!(editor.form.draft.dxvk.as_deref(), Some("latest"));
     assert!(page.can_save());
@@ -3611,11 +3614,19 @@ fn adding_a_target_checks_the_path_and_the_name() {
         ("bin/sh", "The path must be absolute or start with ~/."),
         ("/nowhere/x.exe", "`/nowhere/x.exe` does not exist."),
         (r"C:\x.exe", r"`C:\x.exe` does not exist."),
+        ("\" \"", "Enter the path to the program."),
     ] {
         let _ = page.update(&paths, Event::NewTargetPath(typed.into()));
         add(&mut page, &paths);
         assert_eq!(editor(&page).add_error.as_deref(), Some(error), "{typed}");
     }
+    wineo_l10n::with_language("en-x-pirate", || {
+        add(&mut page, &paths);
+        assert_eq!(
+            editor(&page).add_error.as_deref(),
+            Some("Give the path to the program.")
+        );
+    });
     assert!(!page.is_dirty());
     // A check that lands after the form changed is dropped, and so is
     // one that isn't the latest.
@@ -3909,6 +3920,8 @@ mod advanced_switch;
 
 mod epic;
 
+mod hooks;
+
 #[test]
 fn retroarch_quit_switch_defaults_on_and_saves_through_set() {
     let (_root, paths) = setup();
@@ -3943,3 +3956,33 @@ fn retroarch_quit_switch_defaults_on_and_saves_through_set() {
 
 #[path = "tests/epic_account.rs"]
 mod epic_account;
+
+/// Under the pseudo-locale every variant of the settings' own pick list
+/// types reads from a catalog, besides the names some carry.
+#[test]
+fn the_settings_pick_list_labels_are_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use form::{Build, Choice};
+    use wineo_core::library::{CloseWindow, OnStart, OnStop};
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let builds = [
+            None,
+            Some(wineo_core::components::LATEST.to_owned()),
+            Some("v2.6".to_owned()),
+        ]
+        .map(|build| Build(build).to_string());
+        sweep.labels("builds", &builds, &["v2.6"]);
+        let choices = [Choice(None).to_string(), Choice(Some("fsr")).to_string()];
+        sweep.labels("a setting's choice", &choices, &["fsr"]);
+        let close = [CloseWindow::Quit, CloseWindow::Tray]
+            .map(|close| view::CloseChoice(close).to_string());
+        sweep.labels("closing the window", &close, &[]);
+        let start =
+            [OnStart::Keep, OnStart::Hide].map(|start| view::OnStartChoice(start).to_string());
+        sweep.labels("a start", &start, &[]);
+        let stop = [OnStop::Restore, OnStop::Show].map(|stop| view::OnStopChoice(stop).to_string());
+        sweep.labels("the last stop", &stop, &[]);
+        sweep.done();
+    });
+}

@@ -15,6 +15,7 @@ use wineo_core::epic::legendary::{self, Legendary, Missing, Source};
 use wineo_core::epic::{self, own_copy};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
 use crate::theme::Palette;
 use crate::ui;
 
@@ -77,19 +78,33 @@ fn offerable(missing: Missing, python: Result<PathBuf, epic::Error>) -> Found {
     }
 }
 
-/// Which Legendary is in use and its version, for Settings.
-pub(crate) fn in_use(paths: &Paths, legendary: &Legendary) -> String {
-    let version = legendary.version();
-    match legendary.source() {
-        Source::Own => format!("Legendary {version}, downloaded by wineo"),
-        Source::Setting => format!(
-            "Legendary {version}, from [epic] legendary ({})",
-            shown(paths, legendary.path())
-        ),
-        Source::Path => format!(
-            "Legendary {version}, on PATH ({})",
-            shown(paths, legendary.path())
-        ),
+/// Which Legendary is in use and its version, for Settings, put in words
+/// when shown, so a switch of language reaches it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InUse {
+    pub(crate) source: Source,
+    pub(crate) version: String,
+    /// Where it is, home contracted.
+    pub(crate) path: String,
+}
+
+impl InUse {
+    pub(crate) fn label(&self) -> String {
+        let version = self.version.as_str();
+        let path = self.path.as_str();
+        match self.source {
+            Source::Own => tr!("legendary-own", version = version),
+            Source::Setting => tr!("legendary-setting", version = version, path = path),
+            Source::Path => tr!("legendary-path", version = version, path = path),
+        }
+    }
+}
+
+pub(crate) fn in_use(paths: &Paths, legendary: &Legendary) -> InUse {
+    InUse {
+        source: legendary.source(),
+        version: legendary.version().to_string(),
+        path: shown(paths, legendary.path()),
     }
 }
 
@@ -183,7 +198,9 @@ pub(crate) enum Outcome {
 /// The question and then the download, which a page shows in place of what
 /// needed Legendary.
 pub(crate) struct Offer {
-    older: Option<String>,
+    /// The `legendary` on `PATH` passed over for being too old, put in
+    /// words in `view`, so a switch of language reaches it.
+    older: Option<(PathBuf, epic::Version)>,
     stage: Stage,
     token: Option<Token>,
     generation: u64,
@@ -192,11 +209,23 @@ pub(crate) struct Offer {
 impl Offer {
     pub(crate) fn new(missing: &Missing) -> Self {
         Self {
-            older: missing.older_line(),
+            older: missing.older_on_path.clone(),
             stage: Stage::Asking,
             token: None,
             generation: 0,
         }
+    }
+
+    /// Core's `Missing::older_line` in the app's language.
+    fn older_line(&self) -> Option<String> {
+        self.older.as_ref().map(|(path, version)| {
+            tr!(
+                "legendary-older",
+                path = path.display().to_string(),
+                version = version.to_string(),
+                floor = epic::FLOOR.to_string()
+            )
+        })
     }
 
     pub(crate) fn stage(&self) -> Stage {
@@ -266,19 +295,15 @@ impl Offer {
         let mut content = column![].spacing(12);
         match self.stage {
             Stage::Asking => {
-                if let Some(older) = &self.older {
+                if let Some(older) = self.older_line() {
                     content = content.push(text(older).size(13).color(palette.muted));
                 }
-                content = content.push(
-                    text(own_copy::question())
-                        .size(14)
-                        .color(palette.foreground),
-                );
+                content = content.push(text(question()).size(14).color(palette.foreground));
                 content = content.push(
                     row![
                         Space::new().width(Fill),
                         crate::focus_button::answer(
-                            ui::secondary_button("No", palette)
+                            ui::secondary_button(tr!("legendary-no"), palette)
                                 .on_press(Event::Decline)
                                 .into(),
                             true,
@@ -286,7 +311,12 @@ impl Offer {
                             Event::Decline,
                         ),
                         crate::focus_button::answer(
-                            ui::accent_button("Yes", palette.primary, true, Event::Download),
+                            ui::accent_button(
+                                tr!("legendary-yes"),
+                                palette.primary,
+                                true,
+                                Event::Download,
+                            ),
                             true,
                             YES_ID,
                             Event::Download,
@@ -305,7 +335,7 @@ impl Offer {
                     palette,
                 ));
                 content = content.push(
-                    ui::secondary_button("Cancel", palette)
+                    ui::secondary_button(tr!("pages-cancel"), palette)
                         .on_press_maybe((!canceling).then_some(Event::Cancel)),
                 );
             }
@@ -323,13 +353,24 @@ pub(crate) fn card<'a>(offer: &'a Offer, palette: Palette) -> Element<'a, Event>
 /// The download's state in words beside its bar.
 pub(crate) fn progress_label(received: u64, size: u64, canceling: bool) -> String {
     if canceling {
-        return "Canceling...".to_owned();
+        return tr!("legendary-canceling");
     }
-    format!(
-        "Downloading Legendary {}: {} of {}",
-        own_copy::PINNED.version,
-        crate::size::format_bytes(received),
-        crate::size::format_bytes(size)
+    tr!(
+        "legendary-downloading",
+        version = own_copy::PINNED.version,
+        received = crate::size::format_bytes(received),
+        size = crate::size::format_bytes(size)
+    )
+}
+
+/// Core's `own_copy::question` in the app's language.
+fn question() -> String {
+    // Rounded to the nearest like core's, so 3,093,622 bytes reads as 3 MB.
+    let megabytes = ((own_copy::PINNED.size + 500_000) / 1_000_000).max(1);
+    tr!(
+        "legendary-question",
+        version = own_copy::PINNED.version,
+        megabytes = megabytes
     )
 }
 

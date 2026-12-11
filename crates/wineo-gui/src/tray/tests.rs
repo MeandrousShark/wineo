@@ -124,9 +124,9 @@ fn the_menu_reads_as_the_plan_shows() {
         "Stop Hollow Knight".into(),
         Event::Stop("hollow".into())
     )));
-    assert_eq!(entries[0], Entry::Item(OPEN.into(), Event::Open));
-    assert_eq!(entries[1], Entry::Item(ADD.into(), Event::Add));
-    assert_eq!(entries.last(), Some(&Entry::Item(QUIT.into(), Event::Quit)));
+    assert_eq!(entries[0], Entry::Item(open(), Event::Open));
+    assert_eq!(entries[1], Entry::Item(add(), Event::Add));
+    assert_eq!(entries.last(), Some(&Entry::Item(quit(), Event::Quit)));
 }
 
 #[test]
@@ -232,12 +232,12 @@ fn stop_rows_follow_the_library_sort_and_stop_at_eight() {
     );
     assert!(menu.more);
     let labels = menu.labels();
-    let more = labels.iter().position(|label| label == MORE).unwrap();
+    let more = labels.iter().position(|label| *label == more()).unwrap();
     assert_eq!(labels[more - 1], "Stop Run 07");
     assert_eq!(labels[more + 1], "-");
     assert!(
         menu.entries()
-            .contains(&Entry::Item(MORE.to_owned(), Event::Open))
+            .contains(&Entry::Item(super::more(), Event::Open))
     );
 
     app.query.descending = true;
@@ -396,12 +396,12 @@ fn a_blocked_tray_click_over_a_page_keeps_the_page_with_a_notice() {
     assert_eq!(app.selected, None);
     assert_eq!(
         app.feature_notice.as_ref().map(|(text, _)| text.as_str()),
-        Some(PLAY_BLOCKED)
+        Some(play_blocked().as_str())
     );
     let _ = app.update(Message::Tray(Event::Stop("hollow".into())));
     assert_eq!(
         app.feature_notice.as_ref().map(|(text, _)| text.as_str()),
-        Some(STOP_BLOCKED)
+        Some(stop_blocked().as_str())
     );
     assert_eq!(app.operation.as_ref().unwrap().name, "stardew");
 

@@ -16,6 +16,7 @@ use super::key_settings::Secret;
 use crate::Message;
 use crate::epic_legendary::{self as legendary, Found, Offer, Outcome};
 use crate::epic_library::{Call, Calls};
+use crate::language::tr;
 use crate::task;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,12 +31,13 @@ pub(crate) enum Busy {
 impl Busy {
     pub(crate) fn label(self) -> String {
         match self {
-            Self::Opening => "Opening Epic's login page...".to_owned(),
-            Self::LoggingIn => "Logging in...".to_owned(),
-            Self::LoggingOut => "Logging out...".to_owned(),
-            Self::Downloading => {
-                format!("Downloading Legendary {}...", own_copy::PINNED.version)
-            }
+            Self::Opening => tr!("settings-epic-opening"),
+            Self::LoggingIn => tr!("settings-logging-in"),
+            Self::LoggingOut => tr!("settings-logging-out"),
+            Self::Downloading => tr!(
+                "settings-epic-downloading",
+                version = own_copy::PINNED.version
+            ),
         }
     }
 }
@@ -52,7 +54,7 @@ pub(crate) enum Account {
 /// Which Legendary is in use, or why there is none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Program {
-    InUse(String),
+    InUse(crate::epic_legendary::InUse),
     /// None, and Log in offers to download one.
     Missing,
     /// None, and none can be had or used, with why.
@@ -68,16 +70,17 @@ pub(crate) struct Status {
 impl Status {
     pub(crate) fn label(&self) -> String {
         match &self.account {
-            Account::LoggedOut => "Not logged in".to_owned(),
-            Account::LoggedIn(name) => format!("Logged in to Epic as {name}."),
-            Account::Unread => "A login is saved, but no Legendary can read it.".to_owned(),
+            Account::LoggedOut => tr!("settings-not-logged-in"),
+            Account::LoggedIn(name) => tr!("settings-epic-logged-in", name = name.as_str()),
+            Account::Unread => tr!("settings-epic-unread"),
         }
     }
 
-    pub(crate) fn legendary_label(&self) -> &str {
+    pub(crate) fn legendary_label(&self) -> String {
         match &self.legendary {
-            Program::InUse(line) | Program::Unusable(line) => line,
-            Program::Missing => "Not installed. Log in offers to download it.",
+            Program::InUse(in_use) => in_use.label(),
+            Program::Unusable(line) => line.clone(),
+            Program::Missing => tr!("settings-epic-missing"),
         }
     }
 
@@ -541,9 +544,7 @@ pub(crate) fn login_with(paths: &Paths, pasted: &str, token: &Token) -> Result<S
         Found::Usable(found) => {
             account::login(&found, &code, token).map_err(|error| error.to_string())
         }
-        Found::Offer(_) => {
-            Err("Legendary isn't installed. Press Log in again to download it.".to_owned())
-        }
+        Found::Offer(_) => Err(tr!("settings-epic-not-installed")),
         Found::Unusable(why) => Err(why),
     }
 }
@@ -565,11 +566,10 @@ pub(crate) fn logout_from(paths: &Paths, found: Found, token: &Token) -> Result<
         }
     };
     Ok(if was {
-        "Removed the Epic login."
+        tr!("settings-epic-logout")
     } else {
-        "No Epic login was saved."
-    }
-    .to_owned())
+        tr!("settings-epic-login-absent")
+    })
 }
 
 pub(crate) fn status_task(

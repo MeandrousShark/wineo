@@ -1,0 +1,66 @@
+# Comparisons against a wordy string literal that the comparison scan
+# allows, one site per line: `file: method "literal": why`. Everything else
+# that compares text the terminal shows becomes a value first.
+
+# Core's English, which stays English in every language.
+commands/gog_support.rs: starts_with "DLC (": core's English, the label core gives an unnamed DLC
+commands/import.rs: contains "#arch": core's English, an import error naming the #arch marker
+
+# Command, flag, and key names typed on the command line, ids, file names,
+# and values other programs write.
+commands/galaxy.rs: == "download": a WINEO_TEST_UPDATE_PAUSE step name, a debug-build test hook
+commands/import_heroic/summary.rs: == "true": a Heroic setting's value, as its JSON writes it
+commands/import_heroic/summary.rs: == "winePrefix": a Heroic setting's key, as its JSON names it
+commands/import_heroic/summary.rs: == "disableUMU": a Heroic setting's key, as its JSON names it
+commands/import_heroic/summary.rs: != "disableUMU": a Heroic setting's key, as its JSON names it
+commands/import_heroic/summary.rs: == "dosdevices": a prefix directory name
+commands/manpages.rs: != "help": clap's own help command, by its name
+commands/table.rs: != "installed": core's Steam install state value, as JSON writes it
+completion.rs: == "dxvk": a command or argument word typed on the command line
+completion.rs: == "set": a command or argument word typed on the command line
+completion.rs: == "--global": a flag, by its name
+completion.rs: == "winetricks": a command or argument word typed on the command line
+completion.rs: starts_with "language=": a config key typed on the command line
+completion.rs: == "clear": a command or argument word typed on the command line
+completion.rs: != "roms": a command or argument word typed on the command line
+completion.rs: == "--portable": a flag, by its name
+completion.rs: starts_with "--target=": a flag, by its name
+completion.rs: starts_with "--env=": a flag, by its name
+
+# Literal patterns in match arms, if let, and matches!.
+prompt.rs: match "yes": the English answer words, accepted in every language
+prompt.rs: match "no": the English answer words, accepted in every language
+words.rs: match "installed": core's Steam install state value
+words.rs: match "updating": core's Steam install state value
+words.rs: match "not_installed": core's Steam install state value
+words.rs: match "installing": core's Steam install state value
+words.rs: match "install_queued": core's Steam install state value
+words.rs: match "uninstalling": core's Steam install state value
+words.rs: match "unavailable": core's Steam install state value
+words.rs: match "unknown": core's Steam install state value
+commands/gog_support.rs: match "download": a WINEO_TEST_UPDATE_PAUSE step name, a debug-build test hook
+commands/gog_support.rs: match "publish": a WINEO_TEST_UPDATE_PAUSE step name, a debug-build test hook
+commands/import_heroic/summary.rs: match "eacRuntime": a Heroic setting's key, as its JSON names it
+commands/import_heroic/summary.rs: match "battlEyeRuntime": a Heroic setting's key, as its JSON names it
+completion.rs: match "remove": a command or argument word typed on the command line
+completion.rs: match "rm": a command or argument word typed on the command line
+completion.rs: match "runners": a command or argument word typed on the command line
+completion.rs: match "dxvk": a command or argument word typed on the command line
+completion.rs: match "vkd3d": a command or argument word typed on the command line
+completion.rs: match "set": a command or argument word typed on the command line
+completion.rs: match "tag": a command or argument word typed on the command line
+completion.rs: match "add": a command or argument word typed on the command line
+completion.rs: match "progress": a command or argument word typed on the command line
+completion.rs: match "notes": a command or argument word typed on the command line
+completion.rs: match "start": a command or argument word typed on the command line
+completion.rs: match "run": a command or argument word typed on the command line
+completion.rs: match "restart": a command or argument word typed on the command line
+completion.rs: match "snapshot": a command or argument word typed on the command line
+completion.rs: match "restore": a command or argument word typed on the command line
+completion.rs: match "delete": a command or argument word typed on the command line
+completion.rs: match "import": a command or argument word typed on the command line
+completion.rs: match "retroarch": a command or argument word typed on the command line
+completion.rs: match "--env": a flag, by its name
+completion.rs: match "--target": a flag, by its name
+completion.rs: match "--verbose": a flag, by its name
+completion.rs: match "--help": a flag, by its name

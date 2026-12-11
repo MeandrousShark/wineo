@@ -15,6 +15,7 @@ use iced::widget::text_editor::{
 use iced::widget::{Id, Row, row, scrollable, text_editor as editor_widget};
 use iced::{Background, Border, Color, Element, Font, Length, Task};
 
+use crate::language::tr;
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, secondary_button};
 use crate::{WHEEL_STEP_SCALE, wheel};
@@ -341,12 +342,20 @@ pub(crate) fn controls<'a, Message: Clone + 'a>(
     palette: Palette,
 ) -> Row<'a, Message> {
     let mut controls = row![
-        secondary_button(if view.copied() { "Copied" } else { "Copy" }, palette)
-            .on_press_maybe(has_text.then_some(copy))
+        secondary_button(
+            if view.copied() {
+                tr!("log-copied")
+            } else {
+                tr!("log-copy")
+            },
+            palette
+        )
+        .on_press_maybe(has_text.then_some(copy))
     ]
     .spacing(8);
     if view.can_follow() {
-        controls = controls.push(secondary_button("Jump to end", palette).on_press(follow));
+        controls =
+            controls.push(secondary_button(tr!("log-jump-to-end"), palette).on_press(follow));
     }
     controls
 }
@@ -394,6 +403,27 @@ mod tests {
             text: text.map(Into::into),
             status: Status::Focused { is_hovered: true },
         }
+    }
+
+    #[test]
+    fn the_controls_speak_the_apps_language() {
+        let mut view = LogView::default();
+        let texts = |view: &LogView| {
+            crate::layout_probe::texts(
+                controls(view, true, (), (), Palette::DARK).into(),
+                iced::Size::new(600.0, 100.0),
+            )
+        };
+        assert_eq!(texts(&view), ["Copy"]);
+        view.copied = true;
+        view.stale = true;
+        view.at_bottom = false;
+        assert_eq!(texts(&view), ["Copied", "Jump to end"]);
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(texts(&view), ["Copied down", "Sail to the end"]);
+            view.copied = false;
+            assert_eq!(texts(&view)[0], "Copy it down");
+        });
     }
 
     #[test]

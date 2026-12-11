@@ -367,6 +367,29 @@ fn a_font_that_is_not_a_name_is_a_field_finding() {
 }
 
 #[test]
+fn a_language_that_is_not_a_locale_tag_is_a_field_finding() {
+    // Tags no catalog matches, maybe a newer wineo's, are fine here.
+    for tag in ["en-US", "en-x-pirate", "de", "zh-Hant-TW"] {
+        let inspection = inspect_text(&format!("[appearance]\nlanguage = \"{tag}\"\n"));
+        assert_eq!(inspection.findings, [], "{tag}");
+    }
+    for (language, found) in [
+        ("\"pirate\"", "\"pirate\""),
+        ("\"en_US\"", "\"en_US\""),
+        ("\"\"", "\"\""),
+        ("3", "3"),
+    ] {
+        let inspection = inspect_text(&format!("[appearance]\nlanguage = {language}\n"));
+        assert_eq!(
+            messages(&inspection, FindingKind::FieldInvalid),
+            [format!(
+                "library.toml: appearance.language: expected a locale tag like en-US, found {found}"
+            )]
+        );
+    }
+}
+
+#[test]
 fn theme_ids_that_cannot_be_used_are_field_findings() {
     let inspection = inspect_with_themes(
         "[appearance]\ndark = \"nope\"\nlight = \"custom:gone\"\ntheme = \"custom:broken\"\n",

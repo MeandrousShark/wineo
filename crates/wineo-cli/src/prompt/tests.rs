@@ -403,6 +403,120 @@ fn a_plain_confirm_still_reads_b_and_q_as_wrong_answers() {
 }
 
 #[test]
+fn pirate_english_shows_its_own_letters_and_takes_its_words_and_english() {
+    wineo_l10n::with_language("en-x-pirate", || {
+        let mut p = prompt(&["aye", "NAY", "a", "n", "y", "yes", "no", "maybe", "nay"]);
+        let got: Vec<_> = (0..8).map(|_| p.confirm("Go?", false).unwrap()).collect();
+        let expected = [true, false, true, false, true, true, false, false];
+        assert_eq!(got, expected.map(Reply::Value));
+        let text = printed(&p);
+        assert!(text.contains("Go? [a/N]: "), "{text}");
+        assert_eq!(text.matches("Sing out aye or nay\n").count(), 1, "{text}");
+        assert!(!text.contains("[y/N]"), "{text}");
+
+        let mut p = prompt(&[""]);
+        assert_eq!(p.confirm("Go?", true).unwrap(), Reply::Value(true));
+        assert_eq!(printed(&p), "Go? [A/n]: ");
+    });
+}
+
+#[test]
+fn every_language_keeps_its_yes_and_no_apart_and_off_the_menu_keys() {
+    let pseudo = wineo_l10n::find("en-x-pseudo").unwrap();
+    for language in wineo_l10n::listed().chain([pseudo]) {
+        wineo_l10n::with_language(language.tag, || {
+            let answers = Answers::new();
+            for yes in &answers.yes {
+                assert_eq!(answers.read(yes), Some(true), "{}: {yes}", language.tag);
+            }
+            for no in &answers.no {
+                assert_eq!(answers.read(no), Some(false), "{}: {no}", language.tag);
+            }
+            for word in answers.yes.iter().chain(&answers.no) {
+                assert!(
+                    !["b", "q", "<", ""].contains(&word.to_lowercase().as_str()),
+                    "{}: {word}",
+                    language.tag
+                );
+            }
+            // Each key is accepted as `shown` prints it, either way round.
+            for default in [true, false] {
+                let (yes, no) = answers
+                    .shown(default)
+                    .split_once('/')
+                    .map(|(y, n)| (y.to_owned(), n.to_owned()))
+                    .unwrap();
+                assert_eq!(answers.read(&yes), Some(true), "{}: {yes}", language.tag);
+                assert_eq!(answers.read(&no), Some(false), "{}: {no}", language.tag);
+            }
+            // English answers are always taken too, so a language's own words
+            // must never flip them.
+            for yes in &answers.yes {
+                let yes = yes.to_lowercase();
+                assert!(
+                    !["n", "no"].contains(&yes.as_str()),
+                    "{}: {yes}",
+                    language.tag
+                );
+            }
+            for no in &answers.no {
+                let no = no.to_lowercase();
+                assert!(
+                    !["y", "yes"].contains(&no.as_str()),
+                    "{}: {no}",
+                    language.tag
+                );
+            }
+        });
+    }
+}
+
+fn synthetic(yes: &str, no: &str) -> Answers {
+    Answers {
+        yes: [yes.to_owned(), "yes".to_owned()],
+        no: [no.to_owned(), "no".to_owned()],
+    }
+}
+
+#[test]
+fn only_the_default_key_is_shown_in_capitals_whatever_case_the_catalog_wrote() {
+    for (yes, no) in [("j", "n"), ("J", "N"), ("\u{f6}", "\u{dc}")] {
+        let answers = synthetic(yes, no);
+        assert_eq!(
+            answers.shown(true),
+            format!("{}/{}", yes.to_uppercase(), no.to_lowercase())
+        );
+        assert_eq!(
+            answers.shown(false),
+            format!("{}/{}", yes.to_lowercase(), no.to_uppercase())
+        );
+    }
+}
+
+#[test]
+fn a_key_is_accepted_as_typed_from_what_is_shown_even_when_its_capital_changes_length() {
+    // `\u{df}` is `SS` in capitals, and a dotless `\u{131}` is `I`.
+    for (yes, no) in [("\u{df}", "n"), ("\u{131}", "x"), ("j", "N")] {
+        let answers = synthetic(yes, no);
+        for default in [true, false] {
+            let (shown_yes, shown_no) = answers
+                .shown(default)
+                .split_once('/')
+                .map(|(y, n)| (y.to_owned(), n.to_owned()))
+                .unwrap();
+            assert_eq!(answers.read(&shown_yes), Some(true), "{yes}: {shown_yes}");
+            assert_eq!(answers.read(&shown_no), Some(false), "{no}: {shown_no}");
+        }
+        assert_eq!(answers.read(yes), Some(true));
+        assert_eq!(answers.read(&yes.to_uppercase()), Some(true));
+        // English words keep working beside it.
+        assert_eq!(answers.read("YES"), Some(true));
+        assert_eq!(answers.read("no"), Some(false));
+        assert_eq!(answers.read("maybe"), None);
+    }
+}
+
+#[test]
 fn a_list_keeps_each_value_whole() {
     let mut p = prompt(&["-config", r"C:\My Games\settings.ini", "  spaced  ", ""]);
     assert_eq!(

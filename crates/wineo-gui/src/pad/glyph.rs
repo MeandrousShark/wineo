@@ -10,6 +10,7 @@ use iced::{Alignment, Color, Element, border};
 use wineo_core::library::{Bindings, PadAction, PadButton};
 
 use super::Style;
+use crate::language::tr;
 use crate::theme::Palette;
 
 /// The bar's height, which the grid keeps clear under its last row.
@@ -168,25 +169,40 @@ fn pill_colors(style: Style, button: PadButton) -> (Rgb, Rgb) {
     }
 }
 
-/// What the bar names, in its order: each hint's actions and its word.
-/// Page's two halves share one hint. First and Last get none, to keep the
-/// bar short.
-const HINTED: [(&[PadAction], &str); 8] = [
-    (&[PadAction::Confirm], "Open"),
-    (&[PadAction::Back], "Back"),
-    (&[PadAction::Favorite], "Favorite"),
-    (&[PadAction::Mark], "Mark"),
-    (&[PadAction::Random], "Random"),
-    (&[PadAction::PageLeft, PadAction::PageRight], "Page"),
-    (&[PadAction::Layout], "Layout"),
-    (&[PadAction::Fullscreen], "Full screen"),
+/// What the bar names, in its order: each hint's actions. Page's two
+/// halves share one hint. First and Last get none, to keep the bar short.
+const HINTED: [&[PadAction]; 8] = [
+    &[PadAction::Confirm],
+    &[PadAction::Back],
+    &[PadAction::Favorite],
+    &[PadAction::Mark],
+    &[PadAction::Random],
+    &[PadAction::PageLeft, PadAction::PageRight],
+    &[PadAction::Layout],
+    &[PadAction::Fullscreen],
 ];
+
+/// A hint's word for `actions`. The buttons beside it keep the names
+/// printed on the controller.
+fn hint_word(actions: &[PadAction], panel_open: bool) -> String {
+    match actions {
+        [PadAction::Confirm] if panel_open => tr!("hint-play"),
+        [PadAction::Confirm] => tr!("hint-open"),
+        [PadAction::Back] => tr!("hint-back"),
+        [PadAction::Favorite] => tr!("hint-favorite"),
+        [PadAction::Mark] => tr!("hint-mark"),
+        [PadAction::Random] => tr!("hint-random"),
+        [PadAction::Layout] => tr!("hint-layout"),
+        [PadAction::Fullscreen] => tr!("hint-full-screen"),
+        _ => tr!("hint-page"),
+    }
+}
 
 /// One hint: the one or two buttons it names and its word.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Hint {
     pub(crate) buttons: Vec<PadButton>,
-    pub(crate) word: &'static str,
+    pub(crate) word: String,
 }
 
 /// What the bar says for each bound action. On a section's header or card
@@ -196,22 +212,21 @@ pub(crate) struct Hint {
 pub(crate) fn hints(bindings: &Bindings, panel_open: bool, on_header: bool) -> Vec<Hint> {
     HINTED
         .into_iter()
-        .filter(|(actions, _)| {
+        .filter(|actions| {
             !(on_header && matches!(actions, [PadAction::Favorite | PadAction::Mark]))
         })
-        .filter(|(actions, _)| {
+        .filter(|actions| {
             !(panel_open && matches!(actions, [PadAction::Layout | PadAction::Fullscreen]))
         })
-        .filter_map(|(actions, word)| {
-            let word = match actions {
-                [PadAction::Confirm] if panel_open => "Play",
-                _ => word,
-            };
+        .filter_map(|actions| {
             let buttons: Vec<PadButton> = actions
                 .iter()
                 .filter_map(|action| bindings.button(*action))
                 .collect();
-            (!buttons.is_empty()).then_some(Hint { buttons, word })
+            (!buttons.is_empty()).then(|| Hint {
+                buttons,
+                word: hint_word(actions, panel_open),
+            })
         })
         .collect()
 }
@@ -254,23 +269,26 @@ pub(crate) fn glyph_view<'a, M: 'a>(
             text: label,
             fill,
             ink,
-        } => container(
-            text(label)
-                .size(11)
-                .font(crate::fonts::semibold())
-                .color(ink.color().scale_alpha(opacity)),
-        )
-        .padding([2, 6])
-        .style(move |_| {
-            container::Style::default()
-                .background(fill.color().scale_alpha(opacity))
-                .border(
-                    border::rounded(GLYPH / 2.0)
-                        .width(1)
-                        .color(palette.muted.scale_alpha(opacity)),
-                )
-        })
-        .into(),
+        } => {
+            crate::ui::note_glyph(label);
+            container(
+                text(label)
+                    .size(11)
+                    .font(crate::fonts::semibold())
+                    .color(ink.color().scale_alpha(opacity)),
+            )
+            .padding([2, 6])
+            .style(move |_| {
+                container::Style::default()
+                    .background(fill.color().scale_alpha(opacity))
+                    .border(
+                        border::rounded(GLYPH / 2.0)
+                            .width(1)
+                            .color(palette.muted.scale_alpha(opacity)),
+                    )
+            })
+            .into()
+        }
     }
 }
 

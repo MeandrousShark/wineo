@@ -31,6 +31,8 @@ macro_rules! eprintln {
 mod cancel;
 mod commands;
 mod completion;
+mod help;
+mod language;
 mod output;
 mod picker;
 mod prompt;
@@ -38,6 +40,7 @@ mod renamed;
 mod style;
 mod text;
 mod wizard;
+mod words;
 
 // Shared with the integration tests, which include the same file.
 #[cfg(test)]
@@ -50,11 +53,13 @@ mod test_script;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{CommandFactory, Parser, Subcommand, ValueHint};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueHint};
 use wineo_core::components::Component;
 use wineo_core::deprecated;
 use wineo_core::paths::Paths;
 use wineo_core::supervisor;
+
+use crate::language::tr;
 
 #[derive(Parser)]
 #[command(
@@ -174,7 +179,7 @@ fn report_error(error: &anyhow::Error) -> ExitCode {
 }
 
 fn error_message(error: &anyhow::Error) -> String {
-    format!("error: {error:#}")
+    tr!("error-line", message = format!("{error:#}"))
 }
 
 fn run() -> anyhow::Result<ExitCode> {
@@ -198,15 +203,29 @@ fn run() -> anyhow::Result<ExitCode> {
         }
     }
 
-    let cli = match Cli::try_parse() {
+    // `--help` and clap's errors print while parsing, so the language comes
+    // from the folder `--portable` names before clap has read it.
+    let (portable, _) = completion::split_portable(std::env::args_os().skip(1).collect());
+    if let Ok(paths) = Paths::from_env(portable.as_deref()) {
+        language::resolve(&paths);
+    }
+    let cli = match parse() {
         Ok(cli) => cli,
         Err(error) => {
             output::handle(error.print());
             return Ok(ExitCode::from(error.exit_code() as u8));
         }
     };
+    let paths = Paths::from_env(cli.portable.as_deref());
+    // Only when clap read a different folder than the scan found, like a
+    // `--portable` clap handed to winetricks as one of its arguments.
+    if cli.portable != portable
+        && let Ok(paths) = &paths
+    {
+        language::resolve(paths);
+    }
     renamed::warn_used(&Cli::command(), std::env::args_os());
-    let paths = Paths::from_env(cli.portable.as_deref())?;
+    let paths = paths?;
     let verbose = cli.verbose;
     if !matches!(
         cli.command,
@@ -257,11 +276,22 @@ fn run() -> anyhow::Result<ExitCode> {
     }
 }
 
+/// Parses the arguments like `Cli::try_parse`, with help in the active
+/// language.
+fn parse() -> Result<Cli, clap::Error> {
+    let mut command = help::command();
+    let mut matches = command.try_get_matches_from_mut(std::env::args_os())?;
+    Cli::from_arg_matches_mut(&mut matches).map_err(|error| error.format(&mut command))
+}
+
 /// One line for every config a deprecated key is in, before the command
 /// runs, so a long `run` shows it up front. `validate` lists each key itself.
 fn warn_deprecated(paths: &Paths) {
     if let Some(line) = deprecated::summary(deprecated::count_configs(paths)) {
-        eprintln!("{}", style::warning_stderr(format!("warning: {line}")));
+        eprintln!(
+            "{}",
+            style::warning_stderr(tr!("warning-line", message = line))
+        );
     }
 }
 

@@ -7,6 +7,7 @@ use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 use wineo_core::runners::{CandidateKind, Runners};
 
+use crate::language::tr;
 use crate::text;
 
 #[derive(clap::Args)]
@@ -42,6 +43,7 @@ the rest ran.";
 
 #[derive(clap::Args)]
 struct RemoveArgs {
+    /// Runner to remove
     #[arg(value_name = "NAME", add = clap_complete::ArgValueCompleter::new(crate::completion::removable_build_names))]
     name: String,
 
@@ -67,7 +69,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
             return super::remove_build::run(
                 paths,
                 &args.name,
-                "runner",
+                super::remove_build::What::Runner,
                 wineo_core::build_lock::Kind::Runner,
                 args.yes,
                 |paths, name| Ok(wineo_core::runners::size(paths, name)?),
@@ -107,7 +109,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
             },
             (CandidateKind::Alias, Ok(runner)) => Row {
                 name: candidate.name,
-                kind: "alias".to_owned(),
+                kind: tr!("runners-alias"),
                 source: String::new(),
                 detail: format!("-> {}", runner.name()),
                 last: String::new(),
@@ -115,7 +117,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
             (kind, Err(err)) => Row {
                 name: candidate.name,
                 kind: if kind == CandidateKind::Alias {
-                    "alias".to_owned()
+                    tr!("runners-alias")
                 } else {
                     String::new()
                 },
@@ -130,7 +132,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
             name: name.clone(),
             kind: String::new(),
             source: String::new(),
-            detail: format!("skipped, {}", reason.as_str()),
+            detail: tr!("builds-skipped", reason = reason.as_str()),
             last: String::new(),
         }));
         rows.extend(listing.external_skipped.iter().map(|skipped| {
@@ -142,7 +144,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                     .unwrap_or_default(),
                 kind: String::new(),
                 source: skipped.source.to_string(),
-                detail: format!("skipped, {}", skipped.reason.as_str()),
+                detail: tr!("builds-skipped", reason = skipped.reason.as_str()),
                 last: String::new(),
             }
         }));
@@ -177,8 +179,8 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
 
     if listing.runners.is_empty() {
         eprintln!(
-            "No runners installed. Extract one into {}",
-            runners.root().display()
+            "{}",
+            tr!("runners-none", dir = runners.root().display().to_string())
         );
     }
     Ok(ExitCode::SUCCESS)
@@ -195,14 +197,22 @@ fn different_note(sources: &[Source]) -> String {
     }
     match names.as_slice() {
         [] => String::new(),
-        [one] => format!("({one} has a different build)"),
-        [first, second] => format!("({first} and {second} have different builds)"),
-        [rest @ .., last] => format!("({}, and {last} have different builds)", rest.join(", ")),
+        [one] => tr!("runners-different-one", source = one.as_str()),
+        [first, second] => tr!(
+            "runners-different-two",
+            first = first.as_str(),
+            second = second.as_str()
+        ),
+        [rest @ .., last] => tr!(
+            "runners-different-many",
+            rest = rest.join(", "),
+            last = last.as_str()
+        ),
     }
 }
 
 fn version(runner: &Runner) -> String {
     runner
         .version()
-        .unwrap_or_else(|| "unknown version".to_owned())
+        .unwrap_or_else(|| tr!("runners-unknown-version"))
 }

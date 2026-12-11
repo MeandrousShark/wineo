@@ -635,16 +635,21 @@ fn picked_installer_program_takes_the_title() {
 #[test]
 fn template_preview_names_only_configured_hook_phases() {
     let draft = page().draft;
-    for (before, after, expected) in [
-        (true, true, Some("Hooks: before, after")),
-        (true, false, Some("Hooks: before")),
-        (false, true, Some("Hooks: after")),
-        (false, false, None),
+    for (before, started, after, expected) in [
+        (true, false, true, Some("Hooks: before, after")),
+        (true, false, false, Some("Hooks: before")),
+        (false, false, true, Some("Hooks: after")),
+        (false, true, false, Some("Hooks: started")),
+        (true, true, false, Some("Hooks: before, started")),
+        (false, true, true, Some("Hooks: started, after")),
+        (true, true, true, Some("Hooks: before, started, after")),
+        (false, false, false, None),
     ] {
         let template = Template {
             hooks: Some(wineo_core::config::HooksSetting::On(
                 wineo_core::config::Hooks {
                     before: before.then(|| "private command".into()),
+                    started: started.then(|| "private command".into()),
                     after: after.then(|| "private command".into()),
                 },
             )),
@@ -789,7 +794,8 @@ fn install_with(installer: &str, cancel_when_running: bool) -> Report {
         review,
         token,
         |line| {
-            if cancel_when_running && line == "Running installer..." {
+            // In the language in effect, so the wait ends in any of them.
+            if cancel_when_running && line == tr!("new-running-installer") {
                 cancel.cancel();
             }
         },
@@ -2712,7 +2718,7 @@ fn ctrl_enter_while_checking_does_nothing_and_never_fires_later() {
 
 #[test]
 fn reasons_for_untouched_fields_are_quiet_until_they_are_touched() {
-    let quiet = |reason| Some(Problem::Untouched(reason));
+    let quiet = |reason: &str| Some(Problem::Untouched(reason.to_owned()));
     let loud = |reason: &str| Some(Problem::Error(reason.to_owned()));
     let mut page = choosing();
     let _ = page.update(Event::Start(Kind::Windows, Source::Installer));
@@ -2751,7 +2757,10 @@ fn reasons_for_untouched_fields_are_quiet_until_they_are_touched() {
     // The strip says it quietly, as the Summary does.
     let palette = Palette::DARK;
     let shown = |problem| hold_text(Hold::Problem(problem), palette).1;
-    assert_eq!(shown(Problem::Untouched("Enter a name")), palette.muted);
+    assert_eq!(
+        shown(Problem::Untouched("Enter a name".to_owned())),
+        palette.muted
+    );
     assert_eq!(
         shown(Problem::Error("Enter a name".to_owned())),
         palette.danger
@@ -2801,7 +2810,7 @@ fn the_notes_that_change_create_show_beside_it_once_it_is_ready() {
         );
         // The Summary says them in full, in the scrolling body.
         for note in consequences(&review) {
-            let bounds = labeled(&texts, note);
+            let bounds = labeled(&texts, &note);
             assert_eq!(bounds.len(), 1, "{note}");
             assert!(
                 crate::layout_probe::within(bounds[0], content),
@@ -3631,7 +3640,7 @@ fn a_cleared_override_shows_the_derived_name_as_its_placeholder() {
 #[test]
 fn the_key_strings_are_neutral_where_they_are_not_about_games() {
     let size = iced::Size::new(900.0, 720.0);
-    assert_eq!(NAME_HINT, "Name");
+    assert_eq!(tr!("flows-name"), "Name");
 
     // The target step, its error, its working status, and Finished.
     let (mut page, _) = on_target(false, 1);
@@ -4635,4 +4644,312 @@ fn a_library_that_cant_be_read_says_so_and_offers_retry_in_the_new_flow() {
     let shown = finished_texts(&page);
     assert!(shown.contains(&sentence.to_owned()), "{shown:?}");
     assert!(shown.contains(&"Retry artwork".to_owned()), "{shown:?}");
+}
+
+#[test]
+fn no_template_is_an_empty_template_even_beside_one_named_none() {
+    assert_eq!(TemplateChoice::None.template(), "");
+    assert_eq!(TemplateChoice::of(""), TemplateChoice::None);
+    let named = TemplateChoice::of("None");
+    assert_eq!(named, TemplateChoice::Named("None".into()));
+    assert_eq!(named.to_string(), TemplateChoice::None.to_string());
+    assert_eq!(named.template(), "None");
+}
+
+#[test]
+fn the_flow_reads_in_pirate_english_from_the_choice_page_to_finished() {
+    let size = iced::Size::new(900.0, 720.0);
+    let shown = |page: &Page| -> Vec<String> {
+        texts(page, size)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect()
+    };
+    wineo_l10n::with_language("en-x-pirate", || {
+        let mut page = choosing();
+        let choice = shown(&page);
+        for expected in [
+            "Back out",
+            "1 - Fire up an installer",
+            "Rig a prefix, then run its setup.",
+            "2 - Already aboard",
+            "3 - Empty hold",
+            "Native Linux",
+        ] {
+            assert!(
+                choice.iter().any(|text| text == expected),
+                "{expected}: {choice:?}"
+            );
+        }
+
+        let _ = page.update(Event::Start(Kind::Windows, Source::Installer));
+        let details = shown(&page);
+        for expected in [
+            "New environment - by way o' a Windows installer",
+            "Give it a name",
+            "Build it",
+            "Environment: (nothin' yet)",
+        ] {
+            assert!(
+                details.iter().any(|text| text == expected),
+                "{expected}: {details:?}"
+            );
+        }
+        assert_eq!(
+            page.validate(),
+            Err("The name be needin' letters or digits.".to_owned())
+        );
+
+        let _ = page.update(Event::Name("Hades".to_owned()));
+        assert_eq!(
+            page.validate(),
+            Err("Pick an executable or installer".to_owned())
+        );
+        land(&mut page, ready_review());
+        let summary = shown(&page);
+        for expected in [
+            "Where ye start",
+            "Fire up an installer",
+            "Environment be hades",
+        ] {
+            assert!(
+                summary.iter().any(|text| text == expected),
+                "{expected}: {summary:?}"
+            );
+        }
+
+        let finished = Page::finished_for_tests(page.paths.clone(), "hades");
+        let finished = shown(&finished);
+        for expected in [
+            "hades be in yer library.",
+            "Head to Settin's",
+            "Back to yer library",
+        ] {
+            assert!(
+                finished.iter().any(|text| text == expected),
+                "{expected}: {finished:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn creation_progress_counts_its_changes_in_pirate_english() {
+    use create::Hooks as _;
+    let root = tempfile::tempdir().unwrap();
+    let paths =
+        Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(root.path()))).unwrap();
+    let change = |target: &str| wineo_core::desktop::Change::Updated {
+        target: target.to_owned(),
+    };
+    let mut report = Report::new();
+    let mut lines = Vec::new();
+    let mut progress = |line: String| lines.push(line);
+    let mut log_output = |_: String| {};
+    let log = root.path().join("install.log");
+    let mut hooks = Hooks {
+        paths: &paths,
+        report: &mut report,
+        progress: &mut progress,
+        log_output: &mut log_output,
+        log: &log,
+        log_offset: 0,
+    };
+    wineo_l10n::with_language("en-x-pirate", || {
+        hooks.event(CreateEvent::Desktop(vec![change("a")]));
+        hooks.event(CreateEvent::Desktop(vec![change("a"), change("b")]));
+        hooks.event(CreateEvent::Saved);
+    });
+    hooks.event(CreateEvent::Desktop(vec![change("a")]));
+    assert_eq!(
+        lines,
+        [
+            "Made 1 desktop change",
+            "Made 2 desktop changes",
+            "Environment logged in the books",
+            "Applied 1 desktop change",
+        ]
+    );
+}
+
+#[test]
+fn a_template_says_what_it_sets_in_pirate_english() {
+    let draft = Draft::default();
+    let template = Template {
+        gamemode: Some(true),
+        wayland: Some(false),
+        tags: vec!["game".to_owned()],
+        ..Template::default()
+    };
+    let effects = wineo_l10n::with_language("en-x-pirate", || template_effects(&template, &draft));
+    assert_eq!(
+        effects,
+        ["GameMode: aye", "Wayland: nay", "Tags nailed on: game"]
+    );
+    assert_eq!(
+        template_effects(&template, &draft),
+        ["GameMode: on", "Wayland: off", "Tags: game"]
+    );
+}
+
+#[test]
+fn a_template_says_whether_it_turns_gamescope_on_or_off() {
+    let draft = Draft::default();
+    for (setting, line) in [
+        (
+            GamescopeSetting::On(wineo_core::gamescope::Gamescope::default()),
+            "Gamescope: on",
+        ),
+        (GamescopeSetting::Off, "Gamescope: off"),
+    ] {
+        let template = Template {
+            gamescope: Some(setting),
+            ..Template::default()
+        };
+        assert_eq!(template_effects(&template, &draft), [line]);
+    }
+}
+
+/// Under the pseudo-locale each step of New environment shows only catalog
+/// text, besides names, paths, and core's English: the choices, details
+/// for each kind, a check that passed, failed, or needs a download, the
+/// offer, the discard prompt, the work, picking a program, and the end.
+#[test]
+fn every_step_of_new_environment_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(720.0, 1400.0);
+        let look = |sweep: &mut Sweep, place: &str, page: &Page, data: &[&str]| {
+            sweep.look(
+                place,
+                page.view_with_key_availability(Palette::DARK, true),
+                size,
+                data,
+            );
+        };
+        let data = [
+            "fake",
+            "/prefixes/test-game",
+            "old-game",
+            "GE-Proton11-3",
+            "installed-game",
+            "Vossk",
+            "the disk is full",
+            // A template, by the name its file has.
+            "gaming",
+            // Architectures read as the config writes them.
+            "win64",
+            "win32",
+        ];
+        let mut page = choosing();
+        look(&mut sweep, "the choices", &page, &data);
+        for kind in Kind::ALL {
+            for source in [Source::Empty, Source::Executable, Source::Installer] {
+                if (kind, source) == (Kind::Native, Source::Installer) {
+                    continue;
+                }
+                switch(&mut page, kind, source);
+                look(
+                    &mut sweep,
+                    &format!("details, {kind:?} {source:?}"),
+                    &page,
+                    &data,
+                );
+            }
+        }
+        let mut page = self::page();
+        let _ = page.update(Event::Name("old-game".into()));
+        land(&mut page, ready_review());
+        look(&mut sweep, "a passed check", &page, &data);
+        let (before, _) = before_and_after_a_download("GE-Proton11-3", DXVK, false);
+        let prefix = before.prefix.clone().unwrap().display().to_string();
+        land(&mut page, before);
+        look(
+            &mut sweep,
+            "a check that needs a download",
+            &page,
+            &[&data[..], &[&prefix]].concat(),
+        );
+        let _ = page.update(Event::Checked(
+            page.check_sequence,
+            Box::new(page.draft.clone()),
+            Err("the disk is full".into()),
+        ));
+        look(&mut sweep, "a failed check", &page, &data);
+        page.leave_prompt = true;
+        look(&mut sweep, "the discard prompt", &page, &data);
+
+        let root = tempfile::tempdir().unwrap();
+        let paths =
+            Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(root.path()))).unwrap();
+        let mut offer = offer_page(&paths);
+        let _ = offer.update(Event::Template("gaming".to_owned()));
+        look(
+            &mut sweep,
+            "the offer of other launchers' builds",
+            &offer,
+            &data,
+        );
+
+        let mut page = self::page();
+        page.stage = Stage::Working;
+        page.generation = 9;
+        page.token = Some(Token::new());
+        page.status = tr!("new-creating");
+        let _ = page.update(Event::LogChunk(9, "wine: starting\n".into()));
+        look(&mut sweep, "working", &page, &data);
+        let failed = install_with(
+            "mkdir -p \"$WINEPREFIX/drive_c/Games/Vossk\"; : > \"$WINEPREFIX/drive_c/Games/Vossk/Vossk.exe\"; exit 3",
+            false,
+        );
+        let programs: Vec<String> = failed
+            .programs
+            .iter()
+            .flat_map(|(name, path)| [name.clone(), path.clone()])
+            .collect();
+        let programs: Vec<&str> = programs.iter().map(String::as_str).collect();
+        let _ = page.update(Event::Done(9, failed));
+        assert_eq!(page.stage, Stage::Target);
+        look(
+            &mut sweep,
+            "picking a program",
+            &page,
+            &[&data[..], &programs].concat(),
+        );
+
+        let mut page = self::page();
+        page.stage = Stage::Working;
+        page.generation = 9;
+        let _ = page.update(Event::Done(
+            9,
+            install_with(
+                "while [ ! -e \"$WINEPREFIX/stopped\" ]; do sleep 0.02; done",
+                true,
+            ),
+        ));
+        look(&mut sweep, "a canceled installer", &page, &data);
+        sweep.done();
+    });
+}
+
+#[test]
+fn the_new_environment_pick_list_labels_are_from_catalogs_under_pseudo() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let arches = [
+            ArchPick::Default,
+            ArchPick::Arch(Arch::Win64),
+            ArchPick::Arch(Arch::Win32),
+        ]
+        .map(|arch| arch.to_string());
+        sweep.labels("arches", &arches, &["win64", "win32"]);
+        let picks = [Pick::Default.to_string()];
+        sweep.labels("runners", &picks, &[]);
+        let templates = [TemplateChoice::None, TemplateChoice::Named("gaming".into())]
+            .map(|template| template.to_string());
+        sweep.labels("templates", &templates, &["gaming"]);
+        sweep.done();
+    });
 }

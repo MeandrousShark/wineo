@@ -10,6 +10,7 @@ use wineo_core::paths::Paths;
 
 use super::transfer::Cancellation;
 use crate::cancel;
+use crate::language::tr;
 use crate::prompt::{self, Choice, Input, Prompt, Reply, Terminal, numbered};
 use crate::style;
 
@@ -90,7 +91,7 @@ struct Request<'a> {
     /// What the guided picker offers when no provider is named.
     offered: &'a [Provider],
     /// How to name a provider's download when the picker has no terminal.
-    unguided: &'a str,
+    unguided: String,
 }
 
 /// The command that downloads `provider`, as typed after `wineo`.
@@ -127,8 +128,9 @@ pub fn run_deprecated(paths: &Paths, args: Args, verbose: bool) -> anyhow::Resul
     };
     eprintln!(
         "{}",
-        style::warning_stderr(format!(
-            "warning: download is deprecated; use {replacement}"
+        style::warning_stderr(tr!(
+            "warning-line",
+            message = tr!("download-deprecated", replacement = replacement)
         ))
     );
     run(
@@ -139,7 +141,7 @@ pub fn run_deprecated(paths: &Paths, args: Args, verbose: bool) -> anyhow::Resul
             page: args.page,
             version: args.version.as_deref(),
             offered: &PROVIDERS,
-            unguided: "`wineo runners download <provider>`, `wineo dxvk download`, or `wineo vkd3d download`",
+            unguided: tr!("download-unguided-all"),
         },
         verbose,
     )
@@ -147,11 +149,11 @@ pub fn run_deprecated(paths: &Paths, args: Args, verbose: bool) -> anyhow::Resul
 
 pub fn run_runners(paths: &Paths, args: RunnerArgs, verbose: bool) -> anyhow::Result<ExitCode> {
     if let Some(provider @ (Provider::Dxvk | Provider::Vkd3d)) = args.provider {
-        anyhow::bail!(
-            "{} downloads with wineo {}.",
-            provider.label(),
-            command(provider)
-        );
+        anyhow::bail!(tr!(
+            "download-elsewhere",
+            provider = provider.label(),
+            command = command(provider)
+        ));
     }
     run(
         paths,
@@ -161,7 +163,7 @@ pub fn run_runners(paths: &Paths, args: RunnerArgs, verbose: bool) -> anyhow::Re
             page: args.page,
             version: args.version.as_deref(),
             offered: &RUNNERS,
-            unguided: "`wineo runners download <provider> [--version <tag>]`",
+            unguided: "`wineo runners download <provider> [--version <tag>]`".to_owned(),
         },
         verbose,
     )
@@ -181,7 +183,7 @@ pub fn run_component(
             page: args.page,
             version: args.version.as_deref(),
             offered: &[],
-            unguided: "",
+            unguided: String::new(),
         },
         verbose,
     )
@@ -190,7 +192,7 @@ pub fn run_component(
 fn run(paths: &Paths, request: Request<'_>, verbose: bool) -> anyhow::Result<ExitCode> {
     match run_inner(paths, request, verbose) {
         Err(error) if cancel::prompted(&error) => {
-            eprintln!("{}", style::warning_stderr("Download canceled"));
+            eprintln!("{}", style::warning_stderr(tr!("download-canceled")));
             Ok(cancel::exit_code())
         }
         other => other,
@@ -225,8 +227,10 @@ fn run_inner(paths: &Paths, request: Request<'_>, verbose: bool) -> anyhow::Resu
         None => {
             anyhow::ensure!(
                 prompt::interactive(),
-                "guided download needs a terminal; use {}",
-                request.unguided
+                tr!(
+                    "download-needs-terminal",
+                    commands = request.unguided.as_str()
+                )
             );
             let mut prompt = Prompt::new(Terminal::open()?, crate::output::stdout())
                 .with_color(style::stdout_enabled());
@@ -235,7 +239,7 @@ fn run_inner(paths: &Paths, request: Request<'_>, verbose: bool) -> anyhow::Resu
     };
     match result {
         Err(error) if cancel::prompted(&error) => {
-            eprintln!("{}", style::warning_stderr("Download canceled"));
+            eprintln!("{}", style::warning_stderr(tr!("download-canceled")));
             Ok(cancel::exit_code())
         }
         other => other.map(|()| ExitCode::SUCCESS),
@@ -259,9 +263,9 @@ fn list_to<T: Transport, W: Write, E: Write>(
         writeln!(
             notices,
             "{}",
-            style::dim_stderr(format!(
-                "More releases: {}",
-                list_command(provider, page + 1)
+            style::dim_stderr(tr!(
+                "download-more",
+                command = list_command(provider, page + 1)
             ))
         )?;
     }
@@ -285,8 +289,8 @@ pub fn choose_and_install<I: Input, W: Write>(
             providers[0]
         } else {
             match prompt.choose(
-                "What would you like to download?",
-                "Tool",
+                &tr!("download-which-tool"),
+                &tr!("download-tool-label"),
                 &numbered(
                     providers
                         .iter()
@@ -325,7 +329,10 @@ fn pick_release<I: Input, W: Write, T: Transport>(
             Ok(catalog) => catalog,
             Err(error) if cancel::prompted(&error) => return Err(error),
             Err(error) => {
-                prompt.say(style::error(format!("Couldn't list releases: {error:#}")))?;
+                prompt.say(style::error(tr!(
+                    "download-list-failed",
+                    error = format!("{error:#}")
+                )))?;
                 return Ok(Reply::Back);
             }
         };
@@ -337,16 +344,16 @@ fn pick_release<I: Input, W: Write, T: Transport>(
         let top = &catalog.releases[..catalog.releases.len().min(SHORT_LIST)];
         let mut choices = numbered(top.iter().enumerate().map(|(index, release)| {
             let label = if index == 0 {
-                format!("{}  [latest]", row(release, verbose))
+                tr!("download-latest-row", release = row(release, verbose))
             } else {
                 row(release, verbose)
             };
             (label, Pick::Release(index))
         }));
-        choices.push(Choice::letter('m', "more", Pick::More));
+        choices.push(Choice::letter('m', tr!("download-more-choice"), Pick::More));
         match prompt.choose(
-            &format!("{provider} releases:"),
-            "Release",
+            &tr!("download-releases", provider = provider.to_string()),
+            &tr!("download-release-label"),
             &choices,
             Some("1"),
             true,
@@ -362,7 +369,7 @@ fn pick_release<I: Input, W: Write, T: Transport>(
                 let release = &top[index];
                 prompt.say(describe(paths, global, release, style::stdout_enabled())?)?;
                 if !matches!(
-                    prompt.confirm("Download this release?", true)?,
+                    prompt.confirm(&tr!("download-this-release"), true)?,
                     Reply::Value(true)
                 ) {
                     continue;
@@ -371,7 +378,10 @@ fn pick_release<I: Input, W: Write, T: Transport>(
                     Ok(name) => return Ok(Reply::Value(name)),
                     Err(error) if cancel::prompted(&error) => return Err(error),
                     Err(error) => {
-                        prompt.say(style::error(format!("Download failed: {error:#}")))?;
+                        prompt.say(style::error(tr!(
+                            "download-failed",
+                            error = format!("{error:#}")
+                        )))?;
                     }
                 }
             }
@@ -394,7 +404,10 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
             Ok(catalog) => catalog,
             Err(error) if cancel::prompted(&error) => return Err(error),
             Err(error) => {
-                prompt.say(style::error(format!("Couldn't list releases: {error:#}")))?;
+                prompt.say(style::error(tr!(
+                    "download-list-failed",
+                    error = format!("{error:#}")
+                )))?;
                 return Ok(Reply::Back);
             }
         };
@@ -412,14 +425,22 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
                 .map(|(i, r)| (row(r, verbose), Pick::Release(i))),
         );
         if catalog.has_more {
-            choices.push(Choice::letter('n', "Next page", Pick::Next));
+            choices.push(Choice::letter('n', tr!("download-next-page"), Pick::Next));
         }
         if page > 1 {
-            choices.push(Choice::letter('p', "Previous page", Pick::Previous));
+            choices.push(Choice::letter(
+                'p',
+                tr!("download-previous-page"),
+                Pick::Previous,
+            ));
         }
         match prompt.choose(
-            &format!("{provider} releases (page {page}):"),
-            "Release",
+            &tr!(
+                "download-releases-page",
+                provider = provider.to_string(),
+                page = page
+            ),
+            &tr!("download-release-label"),
             &choices,
             None,
             true,
@@ -431,7 +452,7 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
                 let release = &catalog.releases[index];
                 prompt.say(describe(paths, global, release, style::stdout_enabled())?)?;
                 if !matches!(
-                    prompt.confirm("Download this release?", true)?,
+                    prompt.confirm(&tr!("download-this-release"), true)?,
                     Reply::Value(true)
                 ) {
                     continue;
@@ -440,7 +461,10 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
                     Ok(name) => return Ok(Reply::Value(name)),
                     Err(error) if cancel::prompted(&error) => return Err(error),
                     Err(error) => {
-                        prompt.say(style::error(format!("Download failed: {error:#}")))?;
+                        prompt.say(style::error(tr!(
+                            "download-failed",
+                            error = format!("{error:#}")
+                        )))?;
                     }
                 }
             }
@@ -489,14 +513,23 @@ fn describe(
     release: &Release,
     color: bool,
 ) -> anyhow::Result<String> {
-    Ok(format!(
-        "{}\n  asset: {} ({})\n  verification: {}\n  destination: {}",
+    Ok([
         style::title_with_color(&release.tag, color),
-        release.asset_name,
-        style::size(release.size),
-        release.verification(),
-        style::path_with_color(paths, &release.destination(paths, global)?, color)
-    ))
+        tr!(
+            "download-asset",
+            asset = release.asset_name.as_str(),
+            size = style::size(release.size)
+        ),
+        tr!(
+            "download-verification",
+            verification = release.verification().to_string()
+        ),
+        tr!(
+            "download-destination",
+            path = style::path_with_color(paths, &release.destination(paths, global)?, color)
+        ),
+    ]
+    .join("\n"))
 }
 
 /// Also used by `import heroic --all` to fetch a GE-Proton build when no
@@ -520,28 +553,39 @@ pub(crate) fn install<T: Transport>(
                     if last.elapsed() >= Duration::from_secs(1) =>
                 {
                     eprintln!(
-                        "Downloaded {} / {}",
-                        style::size(received),
-                        style::size(total)
+                        "{}",
+                        tr!(
+                            "download-progress",
+                            received = style::size(received),
+                            total = style::size(total)
+                        )
                     );
                     last = Instant::now();
                 }
-                Progress::Verifying => eprintln!("Verifying download"),
-                Progress::Extracting => eprintln!("Extracting build"),
-                Progress::Installed(path) => {
-                    eprintln!("Installed in {}", style::path_stderr(paths, &path))
-                }
-                Progress::AlreadyInstalled(path) => {
-                    eprintln!("Already installed in {}", style::path_stderr(paths, &path))
-                }
+                Progress::Verifying => eprintln!("{}", tr!("download-verifying")),
+                Progress::Extracting => eprintln!("{}", tr!("download-extracting")),
+                Progress::Installed(path) => eprintln!(
+                    "{}",
+                    tr!(
+                        "download-installed",
+                        path = style::path_stderr(paths, &path)
+                    )
+                ),
+                Progress::AlreadyInstalled(path) => eprintln!(
+                    "{}",
+                    tr!(
+                        "download-already-installed",
+                        path = style::path_stderr(paths, &path)
+                    )
+                ),
                 _ => {}
             },
         );
     cancellation.published_result(result)?;
     if matches!(release.provider, Provider::Dxvk | Provider::Vkd3d) {
-        eprintln!("Environments set to `latest` pick this up at their next reconciliation.");
+        eprintln!("{}", tr!("download-latest-picks-up"));
     } else {
-        eprintln!("New and unpinned environments can select this release.");
+        eprintln!("{}", tr!("download-unpinned-can-select"));
     }
     Ok(release.installed_name.clone())
 }

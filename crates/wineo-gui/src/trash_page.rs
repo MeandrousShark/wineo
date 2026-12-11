@@ -1,11 +1,13 @@
+use crate::ui::{text_input, tooltip};
 use std::collections::HashMap;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Space, column, container, row, scrollable, text, text_input, tooltip};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::paths::Paths;
 use wineo_core::trash::{Entry, PendingEntry, Phase, PruneReview, Unreadable};
 
+use crate::language::tr;
 use crate::ui::{
     ScrollStyle, accent_button, page_title, secondary_button, section, section_heading,
 };
@@ -38,8 +40,17 @@ pub(crate) struct Outcome {
 impl Outcome {
     fn label(&self) -> String {
         match &self.result {
-            Ok(()) => format!("Deleted {} ({}) forever.", self.name, self.id),
-            Err(error) => format!("Failed to delete {} ({}): {error}", self.name, self.id),
+            Ok(()) => tr!(
+                "trash-deleted",
+                name = self.name.as_str(),
+                id = self.id.as_str()
+            ),
+            Err(error) => tr!(
+                "trash-delete-failed",
+                name = self.name.as_str(),
+                id = self.id.as_str(),
+                error = error.as_str()
+            ),
         }
     }
 }
@@ -113,7 +124,10 @@ impl Page {
                 !snapshot.entries.iter().any(|entry| &entry.id == id)
                     && !snapshot.unreadable.iter().any(|entry| &entry.id == id)
             }) {
-                feedback.push((format!("{id}: {error}"), true));
+                feedback.push((
+                    tr!("pages-id-error", id = id.as_str(), error = error.as_str()),
+                    true,
+                ));
             }
         }
         for (id, error) in &self.recovery_errors {
@@ -121,7 +135,10 @@ impl Page {
                 .snapshot()
                 .is_none_or(|snapshot| !snapshot.pending.iter().any(|entry| &entry.id == id))
             {
-                feedback.push((format!("{id}: {error}"), true));
+                feedback.push((
+                    tr!("pages-id-error", id = id.as_str(), error = error.as_str()),
+                    true,
+                ));
             }
         }
         feedback.extend(
@@ -161,11 +178,13 @@ pub(crate) enum Change {
 }
 
 impl Change {
-    pub(crate) fn reason(&self) -> String {
+    /// What it's doing, for `removal::Change::work`. English on purpose: the
+    /// only reader is the exit watchdog's stderr line.
+    pub(crate) fn work(&self) -> String {
         match self {
-            Self::Restore { name, .. } => format!("Busy: restoring {name}"),
-            Self::Prune { .. } => "Busy: deleting trash entries".into(),
-            Self::Recover { name, .. } => format!("Busy: recovering {name}"),
+            Self::Restore { name, .. } => format!("restoring {name}"),
+            Self::Prune { .. } => "deleting trash entries".into(),
+            Self::Recover { name, .. } => format!("recovering {name}"),
         }
     }
 
@@ -227,7 +246,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.trash_page.cancel_review();
             }
             app.shown.show_badge(app.trash_badge.clone());
-            app.shown.show_trash(result.clone(), jiff::Timestamp::now());
+            app.shown
+                .show_trash(result.clone(), crate::clock::timestamp());
             app.trash_page.snapshot = Some(result);
             Task::none()
         }
@@ -290,8 +310,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             match result {
                 Ok(notes) => {
-                    app.trash_page.notice =
-                        Some(format!("Restored environment {name} from trash {id}."));
+                    app.trash_page.notice = Some(tr!(
+                        "trash-restored",
+                        name = name.as_str(),
+                        id = id.as_str()
+                    ));
                     app.trash_page.notes = notes;
                 }
                 Err(error) => {
@@ -313,7 +336,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             match result {
                 Ok(notes) => {
-                    app.trash_page.notice = Some(format!("Recovered {name}."));
+                    app.trash_page.notice = Some(tr!("trash-recovered", name = name.as_str()));
                     app.trash_page.notes = notes;
                 }
                 Err(error) => {
@@ -343,7 +366,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Ok(days) => update(app, Event::Review(Selection::OlderThan(days))),
                 Err(error) => {
                     app.trash_page.clear_feedback();
-                    app.trash_page.error = Some(error.into());
+                    app.trash_page.error = Some(error);
                     Task::none()
                 }
             }
@@ -354,7 +377,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.trash_page.reviewing = false;
             match result {
                 Ok(review) if review.entries.is_empty() && review.unreadable.is_empty() => {
-                    app.trash_page.notice = Some("No trash entries selected.".into());
+                    app.trash_page.notice = Some(tr!("trash-none-selected"));
                     app.trash_page.error = review_errors(&review);
                 }
                 Ok(review) => app.trash_page.review = Some(review),
@@ -403,33 +426,42 @@ fn review_errors(review: &PruneReview) -> Option<String> {
         review
             .errors
             .iter()
-            .map(|(id, error)| format!("Could not review trash entry {id}: {error}"))
+            .map(|(id, error)| {
+                tr!(
+                    "trash-review-failed",
+                    id = id.as_str(),
+                    error = error.as_str()
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n")
     })
 }
 
-fn parse_days(days: &str) -> Result<u32, &'static str> {
-    let error = "Age must be positive whole days, such as 30.";
+fn parse_days(days: &str) -> Result<u32, String> {
     if days.is_empty() || days.starts_with('0') || !days.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(error);
+        return Err(tr!("trash-days-invalid"));
     }
     days.parse::<u32>()
         .ok()
         .filter(|days| *days > 0)
-        .ok_or(error)
+        .ok_or_else(|| tr!("trash-days-invalid"))
 }
 
 pub(crate) fn entry_label(entry: &Entry, now: jiff::Timestamp) -> String {
     let removed = entry.removed_at.parse::<jiff::Timestamp>().map_or_else(
         |_| entry.removed_at.clone(),
-        |at| wineo_core::time::relative(now, at),
+        |at| wineo_l10n::shared::relative(now, at),
     );
-    let mut label = format!("{}   removed {removed}", entry.name);
     if entry.include_prefix && entry.prefix_present == Some(true) {
-        label.push_str("   prefix included");
+        tr!(
+            "trash-entry-with-prefix",
+            name = entry.name.as_str(),
+            removed = removed
+        )
+    } else {
+        tr!("trash-entry", name = entry.name.as_str(), removed = removed)
     }
-    label
 }
 
 fn hover_label(paths: &Paths, entry: &Entry) -> String {
@@ -437,29 +469,42 @@ fn hover_label(paths: &Paths, entry: &Entry) -> String {
     if entry.prefix_present == Some(true)
         && let Some(prefix) = &entry.prefix_left
     {
-        label.push_str(&format!("\nPrefix left in place: {}", prefix.display()));
+        label.push('\n');
+        label.push_str(&tr!(
+            "trash-hover-prefix",
+            path = prefix.display().to_string()
+        ));
     }
     if let Some(snapshots) = &entry.snapshots_left {
-        label.push_str(&format!(
-            "\nSnapshots left in place: {}",
-            snapshots.display()
+        label.push('\n');
+        label.push_str(&tr!(
+            "trash-hover-snapshots",
+            path = snapshots.display().to_string()
         ));
     }
     paths.contract_text(&label)
 }
 
 pub(crate) fn unreadable_label(entry: &Unreadable) -> String {
-    format!("{}   blocks {}", entry.id, entry.scope())
+    match &entry.blocks {
+        Some(name) => tr!(
+            "trash-unreadable-blocks",
+            id = entry.id.as_str(),
+            name = name.as_str()
+        ),
+        None => tr!("trash-unreadable-blocks-all", id = entry.id.as_str()),
+    }
 }
 
 /// Why the entry can't be read, and how to fix it when wineo can't.
 pub(crate) fn unreadable_note(paths: &Paths, entry: &Unreadable) -> String {
     match &entry.deletable {
-        Ok(()) => format!("Can't be read: {}.", entry.reason),
-        Err(why) => paths.contract_text(&format!(
-            "Can't be read ({}); inspect {} and remove it by hand, since {why}.",
-            entry.reason,
-            entry.dir.display()
+        Ok(()) => tr!("trash-unreadable-note", reason = entry.reason.as_str()),
+        Err(why) => paths.contract_text(&tr!(
+            "trash-unreadable-by-hand",
+            reason = entry.reason.as_str(),
+            dir = entry.dir.display().to_string(),
+            why = why.as_str()
         )),
     }
 }
@@ -469,10 +514,10 @@ pub(crate) fn prefix_note(paths: &Paths, entry: &Entry) -> Option<String> {
         return None;
     }
     entry.prefix_left.as_ref().map(|prefix| {
-        paths.contract_text(&format!(
-            "{}'s prefix at {} stays where it is.",
-            entry.name,
-            prefix.display()
+        paths.contract_text(&tr!(
+            "trash-prefix-note",
+            name = entry.name.as_str(),
+            path = prefix.display().to_string()
         ))
     })
 }
@@ -520,14 +565,14 @@ impl App {
     pub(crate) fn trash_view(&self) -> Element<'_, Message> {
         let palette = self.palette;
         let page = &self.trash_page;
-        let mut content = column![page_title("Trash", palette)].spacing(16);
+        let mut content = column![page_title(tr!("sidebar-trash"), palette)].spacing(16);
         match &page.snapshot {
             Some(Err(error)) => {
                 content = self.trash_feedback(content);
                 return scrollable(
                     container(section(
                         content.push(text(error).color(palette.danger)).push(
-                            secondary_button("Check again", palette)
+                            secondary_button(tr!("trash-check-again"), palette)
                                 .on_press(message(Event::CheckAgain)),
                         ),
                         palette,
@@ -541,7 +586,7 @@ impl App {
             }
             None => {
                 return container(content.push(section(
-                    text("Loading trash...").color(palette.muted),
+                    text(tr!("trash-loading")).color(palette.muted),
                     palette,
                 )))
                 .padding(24)
@@ -557,15 +602,20 @@ impl App {
         };
         if !snapshot.pending.is_empty() {
             let mut recovery = column![
-                section_heading("Interrupted operations", palette),
-                text("These trash operations need recovery.").color(palette.warning),
+                section_heading(tr!("trash-interrupted"), palette),
+                text(tr!("trash-interrupted-note")).color(palette.warning),
             ]
             .spacing(8);
             for entry in &snapshot.pending {
                 let mut line = row![
-                    text(format!("{} ({})", entry.name, entry.id)).width(Fill),
+                    text(tr!(
+                        "trash-name-id",
+                        name = entry.name.as_str(),
+                        id = entry.id.as_str()
+                    ))
+                    .width(Fill),
                     accent_button(
-                        "Recover",
+                        tr!("trash-recover"),
                         palette.warning,
                         enabled,
                         message(Event::Recover(entry.id.clone())),
@@ -583,11 +633,12 @@ impl App {
             }
             content = content.push(section(recovery, palette));
         }
-        let mut entries = column![section_heading("Removed environments", palette)].spacing(8);
+        let mut entries =
+            column![section_heading(tr!("trash-removed-environments"), palette)].spacing(8);
         if snapshot.entries.is_empty() {
-            entries = entries.push(text("The trash is empty.").color(palette.muted));
+            entries = entries.push(text(tr!("trash-empty")).color(palette.muted));
         }
-        let now = jiff::Timestamp::now();
+        let now = crate::clock::timestamp();
         for (index, entry) in snapshot.entries.iter().enumerate() {
             if index > 0 {
                 entries = entries.push(crate::ui::separator(palette));
@@ -602,18 +653,19 @@ impl App {
             let mut entry_view = column![
                 tooltip(
                     label,
-                    text(hover_label(&self.paths, entry)),
-                    tooltip::Position::FollowCursor
+                    hover_label(&self.paths, entry),
+                    |label| text(label).into(),
+                    iced::widget::tooltip::Position::FollowCursor
                 )
                 .style(move |_| container::Style::default()
                     .background(palette.surface)
                     .border(border::rounded(8).width(1).color(palette.border)))
                 .gap(6),
                 row![
-                    secondary_button("Restore", palette)
+                    secondary_button(tr!("trash-restore"), palette)
                         .on_press_maybe(active.then(|| message(Event::Restore(entry.id.clone())))),
                     accent_button(
-                        "Delete forever",
+                        tr!("trash-delete-forever"),
                         palette.danger,
                         active,
                         message(Event::Review(Selection::Id(entry.id.clone()))),
@@ -643,17 +695,19 @@ impl App {
             .width(80)
             .on_input_maybe(enabled.then_some(|days| message(Event::Days(days))));
         let cleanup = column![
-            section_heading("Cleanup", palette),
-            text("Delete entries older than"),
-            row![days, text("days")].spacing(8).align_y(Center),
+            section_heading(tr!("trash-cleanup"), palette),
+            text(tr!("trash-older-than")),
+            row![days, text(tr!("trash-days"))]
+                .spacing(8)
+                .align_y(Center),
             accent_button(
-                "Delete",
+                tr!("trash-delete"),
                 palette.danger,
                 enabled,
                 message(Event::ReviewOlder)
             ),
             accent_button(
-                "Empty trash",
+                tr!("trash-empty-trash"),
                 palette.danger,
                 enabled,
                 message(Event::Review(Selection::All)),
@@ -665,7 +719,7 @@ impl App {
             content = content.push(section(
                 row![
                     spinner::spinner(palette, 16.0),
-                    text("Reviewing trash entries...").color(palette.muted)
+                    text(tr!("trash-reviewing")).color(palette.muted)
                 ]
                 .spacing(8)
                 .align_y(Center),
@@ -690,7 +744,7 @@ impl App {
             Some(removal::Change::Trash(change)) => Some(change),
             _ => None,
         };
-        let mut rows = column![section_heading("Unreadable entries", palette)].spacing(8);
+        let mut rows = column![section_heading(tr!("trash-unreadable"), palette)].spacing(8);
         for (index, entry) in snapshot.unreadable.iter().enumerate() {
             if index > 0 {
                 rows = rows.push(crate::ui::separator(palette));
@@ -711,7 +765,7 @@ impl App {
             .spacing(8);
             if entry.deletable.is_ok() {
                 view = view.push(accent_button(
-                    "Delete this entry",
+                    tr!("trash-delete-entry"),
                     palette.danger,
                     enabled && page.unreadable_enabled(&entry.id),
                     message(Event::Review(Selection::Id(entry.id.clone()))),
@@ -743,21 +797,24 @@ impl App {
         let palette = self.palette;
         let review = self.trash_page.review.as_ref().unwrap();
         let mut selection = column![
-            page_title("Delete trash entries", palette),
-            text("Permanently delete these trash entries:")
+            page_title(tr!("trash-confirm-title"), palette),
+            text(tr!("trash-confirm-intro"))
         ]
         .spacing(12);
         for entry in &review.entries {
-            selection = selection.push(text(format!(
-                "{} ({})   prefix: {}",
-                entry.name,
-                entry.id,
-                if entry.include_prefix {
-                    "included"
-                } else {
-                    "not included"
-                }
-            )));
+            selection = selection.push(text(if entry.include_prefix {
+                tr!(
+                    "trash-confirm-entry-with-prefix",
+                    name = entry.name.as_str(),
+                    id = entry.id.as_str()
+                )
+            } else {
+                tr!(
+                    "trash-confirm-entry-without-prefix",
+                    name = entry.name.as_str(),
+                    id = entry.id.as_str()
+                )
+            }));
             if let Some(note) = prefix_note(&self.paths, entry) {
                 selection = selection.push(
                     text(note)
@@ -770,7 +827,7 @@ impl App {
         for entry in &review.unreadable {
             selection = selection.push(text(unreadable_label(entry)));
             selection = selection.push(
-                text(format!("Can't be read: {}.", entry.reason))
+                text(tr!("trash-unreadable-note", reason = entry.reason.as_str()))
                     .size(13)
                     .color(palette.muted)
                     .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
@@ -783,7 +840,7 @@ impl App {
         let controls = row![
             Space::new().width(Fill),
             focus_button::control(
-                secondary_button("Cancel", palette)
+                secondary_button(tr!("pages-cancel"), palette)
                     .on_press_maybe(enabled.then(|| message(Event::Dismiss)))
                     .into(),
                 enabled,
@@ -792,7 +849,7 @@ impl App {
             ),
             focus_button::control(
                 accent_button(
-                    "Delete forever",
+                    tr!("trash-delete-forever"),
                     palette.danger,
                     enabled,
                     message(Event::Confirm),

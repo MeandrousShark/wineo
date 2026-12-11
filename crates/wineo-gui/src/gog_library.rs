@@ -8,6 +8,8 @@ use wineo_core::gog::folder::{self, FolderState, JournalKind};
 use wineo_core::gog::update::{self, Reason, Status, UpdateState};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
+
 /// What a card knows about GOG without asking GOG.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GogCard {
@@ -31,7 +33,7 @@ impl GogCard {
     pub(crate) fn blocked_note(&self) -> Option<String> {
         self.blocked_by.as_deref().map(|owner| {
             if self.install {
-                format!("{owner}'s game folder is mid-install. Use Finish install on {owner}.")
+                tr!("panel-gog-blocked-install", owner = owner)
             } else {
                 blocked_note(owner)
             }
@@ -39,17 +41,32 @@ impl GogCard {
     }
 
     /// The label of the action that finishes what was interrupted.
-    pub(crate) fn finish_label(&self) -> &'static str {
-        if self.install {
-            "Finish install"
-        } else {
-            "Finish update"
-        }
+    pub(crate) fn finish_label(&self) -> String {
+        finish_label(self.install)
     }
 }
 
 pub(crate) fn blocked_note(owner: &str) -> String {
-    format!("{owner}'s game folder is mid-update. Use Finish update on {owner}.")
+    tr!("panel-gog-blocked-update", owner = owner)
+}
+
+/// The action that finishes an interrupted install or update, for GOG and
+/// Epic alike.
+pub(crate) fn finish_label(install: bool) -> String {
+    if install {
+        tr!("panel-finish-install")
+    } else {
+        tr!("panel-finish-update")
+    }
+}
+
+/// The panel's line about what was interrupted, for GOG and Epic alike.
+pub(crate) fn interrupted_note(install: bool) -> String {
+    if install {
+        tr!("panel-install-interrupted")
+    } else {
+        tr!("panel-update-interrupted")
+    }
 }
 
 /// The GOG folder states, read once per library load.
@@ -169,11 +186,11 @@ pub(crate) enum Badge {
 }
 
 impl Badge {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Self::UpdateAvailable => "Update available",
-            Self::FinishUpdate => "Finish update",
-            Self::FinishInstall => "Finish install",
+            Self::UpdateAvailable => tr!("update-available"),
+            Self::FinishUpdate => tr!("panel-finish-update"),
+            Self::FinishInstall => tr!("panel-finish-install"),
         }
     }
 
@@ -209,20 +226,20 @@ pub(crate) fn updatable(status: &Status) -> bool {
 
 /// How a game's update status reads in the panel: a pinned game with a
 /// newer build waiting says so instead of offering it.
-pub(crate) fn status_label(status: &Status) -> &'static str {
+pub(crate) fn status_label(status: &Status) -> String {
     match status.reason {
-        Some(Reason::Pinned { .. }) => "Pinned",
+        Some(Reason::Pinned { .. }) => tr!("update-pinned"),
         _ => state_label(status.state),
     }
 }
 
 /// How a game's update state reads in the panel.
-pub(crate) fn state_label(state: UpdateState) -> &'static str {
+pub(crate) fn state_label(state: UpdateState) -> String {
     match state {
-        UpdateState::UpToDate => "Up to date",
-        UpdateState::Available => "Update available",
-        UpdateState::OnGog => "Update on GOG",
-        UpdateState::CantCompare => "Can't compare",
+        UpdateState::UpToDate => tr!("update-up-to-date"),
+        UpdateState::Available => tr!("update-available"),
+        UpdateState::OnGog => tr!("update-on-gog"),
+        UpdateState::CantCompare => tr!("update-cant-compare"),
     }
 }
 
@@ -869,6 +886,93 @@ pub(crate) mod tests {
         assert!(app.flow.is_none());
         let _ = app.update(Message::GogUpdate("broken".to_owned()));
         assert!(matches!(app.flow, Some(crate::flow::Page::GogUpdate(_))));
+    }
+
+    /// Under the pseudo-locale a GOG game's panel and menu read from
+    /// catalogs in each update state, besides names, versions, and the
+    /// notes core words: an update, a Windows game's status, a pin with
+    /// and without an update past it, an update to finish, and a folder another game owns. A Steam game's
+    /// menu offers Uninstall.
+    #[test]
+    fn a_store_games_panel_and_menu_are_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        use crate::library::CardKind;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let mut app = app();
+            let mut native = card("vossk", State::Inactive, 0);
+            native.gog = gog_card(false, None);
+            let mut windows = card("zembla", State::Inactive, 0);
+            windows.kind = Some(CardKind::Wine);
+            windows.gog = gog_card(false, None);
+            let mut pinned = card("pappyr", State::Inactive, 0);
+            pinned.kind = Some(CardKind::Wine);
+            pinned.gog = gog_card(false, None);
+            let mut level = card("lyng", State::Inactive, 0);
+            level.kind = Some(CardKind::Wine);
+            level.gog = gog_card(false, None);
+            let mut unfinished = card("vrakt", State::Inactive, 0);
+            unfinished.gog = gog_card(true, None);
+            let mut blocked = card("kopir", State::Inactive, 0);
+            blocked.gog = gog_card(false, Some("vossk"));
+            let steam = crate::tests::steam_card("dusk", wineo_core::steam::AppState::Installed);
+            app.cards = vec![native, windows, pinned, level, unfinished, blocked, steam];
+            for card in &mut app.cards {
+                card.targets = vec!["vossk".into()];
+                card.default_target = Some("vossk".into());
+                card.tags.clear();
+            }
+            app.reorder();
+            // Pinned with nothing newer, so only the pin is told.
+            let mut pinned_level = pinned_status("lyng");
+            pinned_level.state = UpdateState::UpToDate;
+            pinned_level.reason = None;
+            let statuses = [
+                status("vossk", UpdateState::Available, true),
+                status("zembla", UpdateState::Available, false),
+                pinned_status("pappyr"),
+                pinned_level,
+            ];
+            let mut sweep = Sweep::default();
+            // Core-composed values: the notes core words for each status.
+            for status in &statuses {
+                sweep.core_composed(
+                    status
+                        .reason
+                        .iter()
+                        .map(|reason| reason.note_for(Wording::App)),
+                );
+                sweep.core_composed(status.pin_note_for(Wording::App));
+            }
+            for status in statuses {
+                app.gog_updates.insert(status.environment.clone(), status);
+            }
+            app.gog_updates.insert_version("zembla", "1.0");
+            let data = [
+                "vossk", "zembla", "pappyr", "lyng", "vrakt", "kopir", "dusk", "RimWorld",
+            ];
+            for index in 0..app.cards.len() {
+                let card = &app.cards[index];
+                let place = format!("the panel of {}", card.name);
+                sweep.look(
+                    &place,
+                    app.panel(card),
+                    iced::Size::new(420.0, 900.0),
+                    &data,
+                );
+            }
+            for name in ["vossk", "zembla", "dusk"] {
+                app.action_menu = None;
+                let _ = app.update(Message::Context(name.to_owned()));
+                assert_eq!(app.action_menu.as_deref(), Some(name));
+                sweep.look(
+                    &format!("the menu of {name}"),
+                    app.view(),
+                    app.window_size,
+                    &data,
+                );
+            }
+            sweep.done();
+        });
     }
 
     #[test]

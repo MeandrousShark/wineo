@@ -565,7 +565,11 @@ fn status(
         Kind::Wine(_) | Kind::Native => None,
     });
     if proxied.is_some() && status.lost {
-        runtime.clean_up_lost_run(std::time::Duration::ZERO, &paths.stats_log(name))?;
+        let lost = runtime.clean_up_lost(std::time::Duration::ZERO, &paths.stats_log(name))?;
+        // Nobody reading status asked for this, so it goes to the run's log.
+        if let Some(warning) = lost.hook.warning() {
+            runtime.log_warning(&warning);
+        }
         status = runtime.status()?;
     }
     if busy == Some(Operation::Hook(crate::hooks::Phase::After))

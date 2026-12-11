@@ -923,8 +923,13 @@ fn the_hint_bar_follows_the_last_pad_and_hides_on_mouse_or_keys() {
 }
 
 /// Each hint's word, in the bar's order.
+/// Leaked, so the tests compare with literals as they did when each word was
+/// one.
 fn words(hints: &[crate::pad::glyph::Hint]) -> Vec<&'static str> {
-    hints.iter().map(|hint| hint.word).collect()
+    hints
+        .iter()
+        .map(|hint| &*Box::leak(hint.word.clone().into_boxed_str()))
+        .collect()
 }
 
 /// What the app asks iced to listen to, which is all a test can know of
@@ -1077,9 +1082,9 @@ fn a_remap_changes_what_a_press_does_and_what_the_hints_say() {
     tap(&mut app, Raw::West);
     assert!(app.panel_open);
     let hints = crate::pad::glyph::hints(&app.input.bindings(), true, false);
-    let hint = |button, word| crate::pad::glyph::Hint {
+    let hint = |button, word: &str| crate::pad::glyph::Hint {
         buttons: vec![button],
-        word,
+        word: word.to_owned(),
     };
     assert_eq!(hints[0], hint(PadButton::X, "Play"));
     assert!(hints.contains(&hint(PadButton::A, "Mark")));
@@ -1466,4 +1471,36 @@ fn the_hint_bar_leaves_out_what_a_gamecube_pad_lacks() {
     assert!(words(&app).contains(&"Random"));
     app.input.buttons.insert(PadAction::Confirm, PadButton::Rs);
     assert!(!words(&app).contains(&"Open"));
+}
+
+/// Under the pseudo-locale the hint bar's words come from catalogs, and
+/// only its buttons keep the words printed on the controller, for each
+/// style of pad and with the panel open or shut.
+#[test]
+fn the_hint_bar_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (_home, mut app) = ready();
+        let mut sweep = Sweep::default();
+        tap(&mut app, Raw::DPadDown);
+        for style in [
+            crate::pad::Style::Xbox,
+            crate::pad::Style::PlayStation,
+            crate::pad::Style::Nintendo,
+            crate::pad::Style::GameCube,
+        ] {
+            app.pad_hint = Some(style);
+            for panel in [false, true] {
+                app.panel_open = panel;
+                let bar = app.pad_hint_view().expect("the bar shows");
+                sweep.look(
+                    &format!("{style:?}, panel {panel}"),
+                    bar,
+                    iced::Size::new(1200.0, 80.0),
+                    &[],
+                );
+            }
+        }
+        sweep.done();
+    });
 }

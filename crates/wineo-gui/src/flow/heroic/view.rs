@@ -1,6 +1,7 @@
 //! The Heroic page's view and the widgets only it draws.
 
-use iced::widget::{checkbox, column, pick_list, row, text, text_input};
+use crate::ui::{pick_list, text_input};
+use iced::widget::{checkbox, column, row, text};
 use iced::{Center, Element, Fill};
 use wineo_core::gamescope::{Filter, GamescopeSetting, Scaler, Window};
 use wineo_core::heroic::{
@@ -11,6 +12,7 @@ use wineo_core::heroic_import::{Entry, Game, Resolution, RunnerSuggestion, SkipR
 use crate::chips::Chips;
 use crate::flow::frame::{PAGE_MAX_WIDTH, page_frame, scroll_body};
 use crate::flow::import_grid::{Tile, import_label};
+use crate::language::tr;
 use crate::runner_label::{self, Choice};
 use crate::theme::Palette;
 use crate::ui::{
@@ -18,8 +20,8 @@ use crate::ui::{
 };
 
 use super::{
-    BODY_ID, Draft, Event, Page, Review, SCOPE_NUMBER_LABELS, SOURCE_LIST, Step, hook_paths,
-    quote_args, review_warnings, source_id,
+    BODY_ID, Draft, Event, Page, Review, SOURCE_LIST, ScopePick, Step, hook_paths, quote_args,
+    review_warnings, scope_number_label, source_id,
 };
 
 impl Page {
@@ -61,13 +63,13 @@ impl Page {
         // Pinned under the scrolling body so it stays reachable in a short dialog.
         let mut actions: Option<Element<'_, Event>> = None;
         let title = match self.step {
-            Step::Sources => "Import from Heroic".to_owned(),
-            Step::Games => "Choose Heroic games".to_owned(),
+            Step::Sources => tr!("flow-heroic-title-sources"),
+            Step::Games => tr!("flow-heroic-title-games"),
             Step::Details if self.draft.batch => import_label(self.draft.games.len()),
-            Step::Details => "Import details".to_owned(),
-            Step::Review => "Review Heroic import".to_owned(),
-            Step::Working => "Importing from Heroic".to_owned(),
-            Step::Finished => "Heroic import finished".to_owned(),
+            Step::Details => tr!("flow-heroic-title-details"),
+            Step::Review => tr!("flow-heroic-title-review"),
+            Step::Working => tr!("flow-heroic-title-working"),
+            Step::Finished => tr!("flow-heroic-title-finished"),
         };
         body = body.push(text(title).size(26).color(palette.foreground));
         if self.waiting() && !self.status_by_action() {
@@ -84,7 +86,7 @@ impl Page {
         match self.step {
             Step::Sources => {
                 if self.sources.is_empty() {
-                    body = body.push(text("No Heroic configuration was found automatically. Choose its config folder.").color(palette.muted));
+                    body = body.push(text(tr!("flow-heroic-no-config")).color(palette.muted));
                 }
                 if !self.sources.is_empty() {
                     body = body.push(list_group(
@@ -93,10 +95,10 @@ impl Page {
                             ListRow::new(
                                 source_id(source),
                                 list_row(
-                                    list_row_text(format!(
-                                        "{}: {}",
-                                        origin_label(source.origin()),
-                                        source.config_dir().display()
+                                    list_row_text(tr!(
+                                        "flow-heroic-source",
+                                        origin = origin_label(source.origin()),
+                                        path = source.config_dir().display().to_string()
                                     )),
                                     palette,
                                 ),
@@ -107,16 +109,18 @@ impl Page {
                     ));
                 }
                 body = body.push(
-                    secondary_button("Browse for Heroic config folder...", palette)
+                    secondary_button(tr!("flow-heroic-browse-config"), palette)
                         .on_press(Event::BrowseSource),
                 );
                 body = body.push(field(
-                    "Config folder path",
+                    tr!("flow-heroic-config-path"),
                     &self.source_path,
                     Event::SourcePath,
                 ));
-                body = body
-                    .push(secondary_button("Open folder", palette).on_press(Event::OpenSourcePath));
+                body = body.push(
+                    secondary_button(tr!("flow-heroic-open-folder"), palette)
+                        .on_press(Event::OpenSourcePath),
+                );
             }
             Step::Games => {
                 if let Some(listing) = &self.listing {
@@ -143,11 +147,13 @@ impl Page {
                     ));
                 }
                 if self.draft.batch {
-                    body = body.push(
-                        text("Windows games use the selected runner. Native games need no runner.")
-                            .color(palette.muted),
-                    );
-                    body = body.push(field("Windows runner", &self.draft.runner, Event::Runner));
+                    body =
+                        body.push(text(tr!("flow-heroic-batch-runner-note")).color(palette.muted));
+                    body = body.push(field(
+                        tr!("flow-heroic-windows-runner"),
+                        &self.draft.runner,
+                        Event::Runner,
+                    ));
                     if let Some(options) = &self.batch_options {
                         body = body.push(
                             pick_list(
@@ -160,64 +166,63 @@ impl Page {
                     }
                     if self.draft.runner.is_empty() {
                         body = body.push(
-                            secondary_button("Download latest GE-Proton", palette)
+                            secondary_button(tr!("flows-download-ge-proton"), palette)
                                 .on_press(Event::DownloadRunner),
                         );
                     }
                     body = body.push(
                         checkbox(self.draft.adopt)
-                            .label("Use Heroic prefixes in place (otherwise copy)")
+                            .label(tr!("flow-heroic-adopt-batch"))
                             .on_toggle(Event::Adopt),
                     );
                     body = body.push(
                         checkbox(self.draft.desktop)
-                            .label("Create desktop entries")
+                            .label(tr!("flow-heroic-desktop-batch"))
                             .on_toggle(Event::Desktop),
                     );
                     if let Some(options) = &self.batch_options {
                         if options.art_fetch_enabled && key_available {
                             body = body.push(
                                 checkbox(self.draft.fetch_batch_art)
-                                    .label("Fetch art using the top SteamGridDB match")
+                                    .label(tr!("flow-artwork-fetch-top-match"))
                                     .on_toggle(Event::FetchBatchArt),
                             );
                         } else if !options.art_fetch_enabled {
-                            body = body.push(
-                                text("Automatic artwork is disabled in Global Settings")
-                                    .color(palette.muted),
-                            );
+                            body = body
+                                .push(text(tr!("flow-import-art-disabled")).color(palette.muted));
                         } else {
                             body = body.push(
-                                text("SteamGridDB needs a configured key. Manual artwork is available in single-game import.")
-                                    .color(palette.muted),
+                                text(tr!("flow-heroic-batch-needs-key")).color(palette.muted),
                             );
                         }
                     }
                 } else {
-                    body = body.push(field("Environment name", &self.draft.name, Event::Name));
+                    body = body.push(field(
+                        tr!("flows-environment-name"),
+                        &self.draft.name,
+                        Event::Name,
+                    ));
                     if self.paths.environment_config(&self.draft.name).exists() {
+                        body =
+                            body.push(text(tr!("flow-heroic-name-exists")).color(palette.warning));
                         body = body.push(
-                            text("An environment with this name already exists.")
-                                .color(palette.warning),
-                        );
-                        body = body.push(
-                            secondary_button("Open its settings", palette)
+                            secondary_button(tr!("flow-heroic-open-its-settings"), palette)
                                 .on_press(Event::OpenExisting(self.draft.name.clone())),
                         );
                     }
                     body = body.push(field(
-                        "Executable",
+                        tr!("flow-heroic-executable"),
                         &self.draft.executable,
                         Event::Executable,
                     ));
                     body = body.push(
-                        secondary_button("Browse executable...", palette)
+                        secondary_button(tr!("flow-heroic-browse-executable"), palette)
                             .on_press(Event::BrowseExecutable),
                     );
-                    body = body.push(text("Arguments").size(13));
+                    body = body.push(text(tr!("flow-heroic-arguments")).size(13));
                     if let Some(raw) = &self.draft.unparsed_arguments {
                         body = body.push(
-                            text(format!("Heroic arguments need correction: {raw}"))
+                            text(tr!("flow-heroic-arguments-unparsed", raw = raw.as_str()))
                                 .color(palette.warning),
                         );
                     }
@@ -225,7 +230,7 @@ impl Page {
                         Chips {
                             items: &self.draft.arguments,
                             input: &self.draft.argument_input,
-                            placeholder: "One argument",
+                            placeholder: tr!("flow-heroic-one-argument").into(),
                             error: None,
                             on_input: Box::new(Event::ArgumentInput),
                             on_add: Event::ArgumentAdd,
@@ -235,20 +240,21 @@ impl Page {
                         .view(palette),
                     );
                     body = body.push(
-                        secondary_button("No arguments", palette).on_press(Event::ArgumentsClear),
+                        secondary_button(tr!("flow-heroic-no-arguments"), palette)
+                            .on_press(Event::ArgumentsClear),
                     );
                     body = body.push(field(
-                        "Working directory",
+                        tr!("flow-heroic-working-directory"),
                         &self.draft.working_directory,
                         Event::WorkingDirectory,
                     ));
                     body = body.push(
-                        secondary_button("Browse working directory...", palette)
+                        secondary_button(tr!("flow-heroic-browse-working-directory"), palette)
                             .on_press(Event::BrowseWorkingDirectory),
                     );
                     if let Some(prepared) = &self.prepared {
-                        for (label, path) in &prepared.hook_paths {
-                            body = body.push(text(format!("{label}: {path}")));
+                        for (hook, path) in &prepared.hook_paths {
+                            body = body.push(text(hook.line(path)));
                         }
                     }
                     let windows = self
@@ -256,7 +262,11 @@ impl Page {
                         .as_ref()
                         .is_some_and(|prepared| prepared.candidate.kind == HeroicGameKind::Windows);
                     if windows {
-                        body = body.push(field("Runner", &self.draft.runner, Event::Runner));
+                        body = body.push(field(
+                            tr!("flow-heroic-runner"),
+                            &self.draft.runner,
+                            Event::Runner,
+                        ));
                         if let Some(prepared) = &self.prepared {
                             body = body.push(
                                 pick_list(
@@ -268,15 +278,15 @@ impl Page {
                             );
                             if let Some(RunnerSuggestion::Copy(copy)) = &prepared.suggested {
                                 body = body.push(
-                                    text(format!(
-                                        "Heroic has runner {} at {}",
-                                        copy.name,
-                                        copy.source.display()
+                                    text(tr!(
+                                        "flows-heroic-has-runner",
+                                        name = copy.name.as_str(),
+                                        path = copy.source.display().to_string()
                                     ))
                                     .color(palette.muted),
                                 );
                                 body = body.push(
-                                    secondary_button("Copy Heroic runner", palette)
+                                    secondary_button(tr!("flows-copy-heroic-runner"), palette)
                                         .on_press(Event::CopyRunner),
                                 );
                             } else if let Some(RunnerSuggestion::Choose {
@@ -285,35 +295,39 @@ impl Page {
                             }) = &prepared.suggested
                             {
                                 body = body.push(
-                                    text(format!(
-                                        "Choose a compatible {} runner",
-                                        if *proton { "Proton" } else { "Wine" }
-                                    ))
+                                    text(if *proton {
+                                        tr!("flows-choose-proton")
+                                    } else {
+                                        tr!("flows-choose-wine")
+                                    })
                                     .color(palette.muted),
                                 );
                                 if let Some(reason) = copy_blocked {
                                     body = body.push(
-                                        text(format!("Heroic runner cannot be copied: {reason}"))
-                                            .color(palette.warning),
+                                        text(tr!(
+                                            "flows-heroic-copy-blocked",
+                                            reason = reason.as_str()
+                                        ))
+                                        .color(palette.warning),
                                     );
                                 }
                             }
                         }
                         if self.draft.runner.is_empty() {
                             body = body.push(
-                                secondary_button("Download latest GE-Proton", palette)
+                                secondary_button(tr!("flows-download-ge-proton"), palette)
                                     .on_press(Event::DownloadRunner),
                             );
                         }
                         body = body.push(
                             checkbox(self.draft.adopt)
-                                .label("Use Heroic prefix in place (otherwise copy)")
+                                .label(tr!("flow-heroic-adopt-single"))
                                 .on_toggle(Event::Adopt),
                         );
                     }
                     body = body.push(
                         checkbox(self.draft.desktop)
-                            .label("Create desktop entry")
+                            .label(tr!("flows-create-desktop-entry"))
                             .on_toggle(Event::Desktop),
                     );
                     body = body.push(launch_settings(&self.draft, windows, palette));
@@ -325,7 +339,7 @@ impl Page {
                     );
                 }
                 let mut next = row![
-                    accent_base("Next: Review", palette.primary)
+                    accent_base(tr!("flow-heroic-next-review"), palette.primary)
                         .on_press_maybe((!self.waiting()).then_some(Event::Plan))
                 ]
                 .spacing(12)
@@ -347,33 +361,30 @@ impl Page {
                             match game.as_ref() {
                                 Game::Windows(plan) => {
                                     body = body.push(runner_line.as_deref().map(text));
-                                    body = body.push(text(format!(
-                                        "Executable: {}",
-                                        plan.resolved().exe.display()
+                                    body = body.push(text(tr!(
+                                        "flow-heroic-review-executable",
+                                        path = plan.resolved().exe.display().to_string()
                                     )));
-                                    body = body.push(text(format!(
-                                        "Arguments: {}",
-                                        plan.resolved().args.join(" ")
+                                    body = body.push(text(tr!(
+                                        "flow-heroic-review-arguments",
+                                        arguments = plan.resolved().args.join(" ")
                                     )));
                                     if let Some(cwd) = &plan.resolved().cwd {
-                                        body = body.push(text(format!(
-                                            "Working directory: {}",
-                                            cwd.display()
+                                        body = body.push(text(tr!(
+                                            "flow-heroic-review-cwd",
+                                            path = cwd.display().to_string()
                                         )));
                                     }
-                                    body = body.push(text(format!(
-                                        "Desktop entry: {}",
-                                        if plan.desktop().enabled { "yes" } else { "no" }
-                                    )));
-                                    body = body.push(text(format!(
-                                        "Prefix: {} -> {}",
-                                        plan.inspection().source_root.display(),
-                                        plan.destination().display()
+                                    body = body.push(text(desktop_line(plan.desktop().enabled)));
+                                    body = body.push(text(tr!(
+                                        "flow-heroic-review-prefix",
+                                        from = plan.inspection().source_root.display().to_string(),
+                                        to = plan.destination().display().to_string()
                                     )));
                                     body = body.push(text(if plan.is_adopt() {
-                                        "Use in place"
+                                        tr!("flow-heroic-review-in-place")
                                     } else {
-                                        "Copy prefix"
+                                        tr!("flow-heroic-review-copy-prefix")
                                     }));
                                     // Only what stops the import; the rest reads like
                                     // debug output here.
@@ -397,24 +408,21 @@ impl Page {
                                     }
                                 }
                                 Game::Native(plan) => {
-                                    body = body.push(text(format!(
-                                        "Native executable: {}",
-                                        plan.resolved().exe.display()
+                                    body = body.push(text(tr!(
+                                        "flow-heroic-review-native-executable",
+                                        path = plan.resolved().exe.display().to_string()
                                     )));
-                                    body = body.push(text(format!(
-                                        "Arguments: {}",
-                                        plan.resolved().args.join(" ")
+                                    body = body.push(text(tr!(
+                                        "flow-heroic-review-arguments",
+                                        arguments = plan.resolved().args.join(" ")
                                     )));
                                     if let Some(cwd) = plan.working_directory() {
-                                        body = body.push(text(format!(
-                                            "Working directory: {}",
-                                            cwd.display()
+                                        body = body.push(text(tr!(
+                                            "flow-heroic-review-cwd",
+                                            path = cwd.display().to_string()
                                         )));
                                     }
-                                    body = body.push(text(format!(
-                                        "Desktop entry: {}",
-                                        if plan.desktop().enabled { "yes" } else { "no" }
-                                    )));
+                                    body = body.push(text(desktop_line(plan.desktop().enabled)));
                                 }
                             }
                             let settings = match game.as_ref() {
@@ -425,31 +433,36 @@ impl Page {
                                 Game::Windows(plan) => &plan.heroic().settings_review,
                                 Game::Native(plan) => &plan.heroic().settings_review,
                             };
-                            for (label, path) in hook_paths(hook_review) {
-                                body = body.push(text(format!("{label}: {path}")));
+                            for (hook, path) in hook_paths(hook_review) {
+                                body = body.push(text(hook.line(&path)));
                             }
-                            body = body.push(text(format!(
-                                "GameMode: {}, MangoHud: {}",
-                                toggle_label(settings.gamemode),
-                                toggle_label(settings.mangohud)
+                            body = body.push(text(tr!(
+                                "flow-heroic-review-toggles",
+                                gamemode = toggle_label(settings.gamemode),
+                                mangohud = toggle_label(settings.mangohud)
                             )));
                             if matches!(game.as_ref(), Game::Windows(_)) {
-                                body = body.push(text(format!(
-                                    "Wine Wayland: {}",
-                                    toggle_label(settings.wayland)
+                                body = body.push(text(tr!(
+                                    "flow-heroic-review-wayland",
+                                    state = toggle_label(settings.wayland)
                                 )));
                             }
-                            body = body.push(text(format!(
-                                "Gamescope: {}",
-                                match &settings.gamescope {
-                                    None => "Use global default".to_owned(),
-                                    Some(GamescopeSetting::Off) => "Off".to_owned(),
-                                    Some(GamescopeSetting::On(scope)) =>
-                                        format!("On {}", quote_args(&scope.args(false))),
+                            body = body.push(text(tr!(
+                                "flow-heroic-review-gamescope",
+                                state = match &settings.gamescope {
+                                    None => tr!("flow-heroic-global-default"),
+                                    Some(GamescopeSetting::Off) => tr!("flow-heroic-off"),
+                                    Some(GamescopeSetting::On(scope)) => tr!(
+                                        "flow-heroic-gamescope-on",
+                                        arguments = quote_args(&scope.args(false))
+                                    ),
                                 }
                             )));
                             for (key, value) in settings.env {
-                                body = body.push(text(format!("Environment: {key}={value}")));
+                                body = body.push(text(tr!(
+                                    "flow-heroic-review-environment",
+                                    entry = format!("{key}={value}")
+                                )));
                             }
                             for warning in review_warnings(&game.warnings()) {
                                 body = body.push(text(warning).size(13).color(palette.warning));
@@ -457,7 +470,7 @@ impl Page {
                             if let Some((component, version)) = missing_build {
                                 body = body.push(
                                     secondary_button(
-                                        format!("Download {} build", component.label()),
+                                        tr!("flows-download-build", name = component.label()),
                                         palette,
                                     )
                                     .on_press(Event::DownloadBuild(*component, version.clone())),
@@ -465,46 +478,42 @@ impl Page {
                             }
                         }
                         Review::Batch(library) => {
-                            body = body.push(text(format!(
-                                "{} ready, {} already imported",
-                                library.ready_count(),
-                                library.already().len()
+                            body = body.push(text(tr!(
+                                "flow-heroic-batch-summary",
+                                ready = library.ready_count(),
+                                already = library.already().len()
                             )));
                             for name in library.already() {
                                 body = body.push(
-                                    text(format!("Already imported: {name}"))
+                                    text(tr!("flow-heroic-batch-already", name = name.as_str()))
                                         .size(13)
                                         .color(palette.muted),
                                 );
                             }
                             for entry in library.entries() {
                                 let line = match entry {
-                                    Entry::Ready(game) => {
-                                        format!(
-                                            "Ready: {} -> {} ({})",
-                                            game.title(),
-                                            game.name(),
-                                            if matches!(game, Game::Native(_)) {
-                                                "native"
-                                            } else if self.draft.adopt {
-                                                "use in place"
-                                            } else {
-                                                "copy"
-                                            }
-                                        )
-                                    }
-                                    Entry::Pending(game) => format!(
-                                        "Waiting: {} - {}",
-                                        game.plan().heroic().title,
-                                        game.reason()
+                                    Entry::Ready(game) => tr!(
+                                        "flow-heroic-batch-ready",
+                                        title = game.title(),
+                                        name = game.name(),
+                                        how = if matches!(game, Game::Native(_)) {
+                                            tr!("flow-heroic-how-native")
+                                        } else if self.draft.adopt {
+                                            tr!("flow-heroic-how-in-place")
+                                        } else {
+                                            tr!("flow-heroic-how-copy")
+                                        }
                                     ),
-                                    Entry::Skipped(game) => {
-                                        format!(
-                                            "Skipped {}: {}",
-                                            game.title,
-                                            skip_reason(&game.reason)
-                                        )
-                                    }
+                                    Entry::Pending(game) => tr!(
+                                        "flow-heroic-batch-waiting",
+                                        title = game.plan().heroic().title.as_str(),
+                                        reason = game.reason()
+                                    ),
+                                    Entry::Skipped(game) => tr!(
+                                        "flow-heroic-batch-skipped",
+                                        title = game.title.as_str(),
+                                        reason = skip_reason(&game.reason)
+                                    ),
                                 };
                                 body = body.push(text(line).size(13));
                                 if let Entry::Ready(game) = entry {
@@ -545,10 +554,10 @@ impl Page {
                                     offer.versions.iter().find_map(|version| version.clone());
                                 body = body.push(
                                     secondary_button(
-                                        format!(
-                                            "Download {} for {} game(s)",
-                                            offer.component.label(),
-                                            offer.games
+                                        tr!(
+                                            "flow-heroic-download-for-games",
+                                            name = offer.component.label(),
+                                            count = offer.games
                                         ),
                                         palette,
                                     )
@@ -563,12 +572,13 @@ impl Page {
                             library.ready_count() > 0 || !library.backfills().is_empty()
                         }
                     };
-                    let mut import =
-                        row![accent_base("Import", palette.primary).on_press_maybe(
+                    let mut import = row![
+                        accent_base(tr!("flow-heroic-import"), palette.primary).on_press_maybe(
                             (can_import && !self.waiting()).then_some(Event::Import)
-                        )]
-                        .spacing(12)
-                        .align_y(Center);
+                        )
+                    ]
+                    .spacing(12)
+                    .align_y(Center);
                     if self.status_by_action() {
                         import = import.push(self.working(palette));
                     }
@@ -578,15 +588,15 @@ impl Page {
             Step::Working => {
                 for (name, result) in &self.results {
                     let line = match result {
-                        Ok(notes) => format!(
-                            "Imported {name}{}",
-                            if notes.is_empty() {
-                                ""
-                            } else {
-                                " (with notes)"
-                            }
+                        Ok(notes) if notes.is_empty() => {
+                            tr!("flow-heroic-imported", name = name.as_str())
+                        }
+                        Ok(_) => tr!("flow-heroic-imported-notes", name = name.as_str()),
+                        Err(error) => tr!(
+                            "flow-import-failed",
+                            what = name.as_str(),
+                            reason = error.as_str()
                         ),
-                        Err(error) => format!("Failed {name}: {error}"),
                     };
                     body = body.push(text(line).size(13));
                 }
@@ -594,10 +604,12 @@ impl Page {
                     actions = Some(
                         row![]
                             .push((!self.art_changed).then(|| {
-                                secondary_button("Retry artwork", palette).on_press(Event::RetryArt)
+                                secondary_button(tr!("flows-retry-artwork"), palette)
+                                    .on_press(Event::RetryArt)
                             }))
                             .push(
-                                secondary_button("Skip artwork", palette).on_press(Event::SkipArt),
+                                secondary_button(tr!("flows-skip-artwork"), palette)
+                                    .on_press(Event::SkipArt),
                             )
                             .spacing(12)
                             .wrap()
@@ -606,9 +618,9 @@ impl Page {
                     );
                 } else if let Some(token) = &self.token {
                     let (label, event) = if token.is_canceled() {
-                        ("Force stop", Event::Force)
+                        (tr!("flows-force-stop"), Event::Force)
                     } else {
-                        ("Cancel", Event::Cancel)
+                        (tr!("flows-cancel"), Event::Cancel)
                     };
                     actions = Some(secondary_button(label, palette).on_press(event).into());
                 }
@@ -617,8 +629,12 @@ impl Page {
                 for (name, result) in &self.results {
                     body = body.push(
                         text(match result {
-                            Ok(_) => format!("Imported {name}"),
-                            Err(error) => format!("Failed {name}: {error}"),
+                            Ok(_) => tr!("flow-heroic-imported", name = name.as_str()),
+                            Err(error) => tr!(
+                                "flow-import-failed",
+                                what = name.as_str(),
+                                reason = error.as_str()
+                            ),
                         })
                         .size(13),
                     );
@@ -632,16 +648,18 @@ impl Page {
                 let mut done = row![].spacing(12).align_y(Center);
                 if self.registered.is_some() {
                     done = done.push(
-                        secondary_button("Open settings", palette).on_press(Event::OpenSettings),
+                        secondary_button(tr!("flows-open-settings"), palette)
+                            .on_press(Event::OpenSettings),
                     );
                 }
                 done = done.push(
-                    secondary_button("Back to library", palette).on_press(Event::BackToLibrary),
+                    secondary_button(tr!("flows-back-to-library"), palette)
+                        .on_press(Event::BackToLibrary),
                 );
                 actions = Some(done.wrap().vertical_spacing(8).into());
             }
         }
-        let back = secondary_button("Back", palette)
+        let back = secondary_button(tr!("flows-back"), palette)
             .on_press_maybe((!self.busy() && self.step != Step::Finished).then_some(Event::Back));
         let scrolling: Element<'_, Event> = match (&self.listing, self.step) {
             // The title and notes scroll with the grid, above fixed controls, so
@@ -665,10 +683,11 @@ impl Page {
         if self.leave_prompt {
             top = top.push(
                 column![
-                    text("Discard this Heroic import draft?"),
+                    text(tr!("flow-heroic-discard-title")),
                     row![
-                        secondary_button("Keep editing", palette).on_press(Event::KeepEditing),
-                        secondary_button("Discard", palette).on_press(Event::Discard)
+                        secondary_button(tr!("flows-keep-editing"), palette)
+                            .on_press(Event::KeepEditing),
+                        secondary_button(tr!("flows-discard"), palette).on_press(Event::Discard)
                     ]
                     .spacing(12),
                 ]
@@ -684,26 +703,26 @@ impl Page {
 }
 
 fn field<'a>(
-    label: &'a str,
+    label: String,
     value: &'a str,
     on_input: impl Fn(String) -> Event + 'a,
 ) -> Element<'a, Event> {
     column![
-        text(label).size(13),
-        text_input(label, value).on_input(on_input).padding(8)
+        text(label.clone()).size(13),
+        text_input(&label, value).on_input(on_input).padding(8)
     ]
     .spacing(4)
     .into()
 }
 
 fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_, Event> {
-    let mut body = column![text("Launch settings").size(19)].spacing(9);
-    body = body.push(text("Environment variables (KEY=VALUE)").size(13));
+    let mut body = column![text(tr!("flow-heroic-launch-settings")).size(19)].spacing(9);
+    body = body.push(text(tr!("flow-heroic-environment-variables")).size(13));
     body = body.push(
         Chips {
             items: &draft.environment,
             input: &draft.environment_input,
-            placeholder: "KEY=VALUE",
+            placeholder: "KEY=VALUE".into(),
             error: None,
             on_input: Box::new(Event::EnvironmentInput),
             on_add: Event::EnvironmentAdd,
@@ -713,81 +732,80 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
         .view(palette),
     );
     body = body.push(
-        secondary_button("Clear environment variables", palette).on_press(Event::EnvironmentClear),
+        secondary_button(tr!("flow-heroic-clear-environment"), palette)
+            .on_press(Event::EnvironmentClear),
     );
     body = body.push(
         checkbox(draft.gamemode)
-            .label("GameMode")
+            .label(tr!("flow-heroic-gamemode"))
             .on_toggle(Event::Gamemode),
     );
     body = body.push(
         checkbox(draft.mangohud)
-            .label("MangoHud")
+            .label(tr!("flow-heroic-mangohud"))
             .on_toggle(Event::Mangohud),
     );
     if windows {
         body = body.push(
             checkbox(draft.wayland)
-                .label("Wine Wayland")
+                .label(tr!("flow-heroic-wine-wayland"))
                 .on_toggle(Event::Wayland),
         );
         body = body.push(
             checkbox(draft.hdr)
-                .label("HDR (requires Wine Wayland)")
+                .label(tr!("flow-heroic-hdr"))
                 .on_toggle(Event::Hdr),
         );
     }
     let scope_on = matches!(draft.gamescope.setting, Some(GamescopeSetting::On(_)));
     body = body.push(
         checkbox(scope_on)
-            .label("Gamescope")
+            .label(tr!("flow-heroic-gamescope"))
             .on_toggle(Event::GamescopeEnabled),
     );
     if scope_on {
         let scope = draft.gamescope.scope();
-        for (index, label) in SCOPE_NUMBER_LABELS.into_iter().enumerate() {
-            body = body.push(field(
-                label,
-                &draft.gamescope.numbers[index],
-                move |value| Event::GamescopeNumber(index, value),
-            ));
+        for (index, number) in draft.gamescope.numbers.iter().enumerate() {
+            body = body.push(field(scope_number_label(index), number, move |value| {
+                Event::GamescopeNumber(index, value)
+            }));
         }
         for (index, (label, selected, choices)) in [
             (
-                "Filter",
+                tr!("flow-heroic-filter"),
                 scope.filter.map(Filter::as_str),
                 Filter::ALL
                     .iter()
-                    .map(|value| value.as_str().to_owned())
+                    .map(|value| value.as_str())
                     .collect::<Vec<_>>(),
             ),
             (
-                "Scaler",
+                tr!("flow-heroic-scaler"),
                 scope.scaler.map(Scaler::as_str),
                 Scaler::ALL
                     .iter()
-                    .map(|value| value.as_str().to_owned())
+                    .map(|value| value.as_str())
                     .collect::<Vec<_>>(),
             ),
             (
-                "Window",
+                tr!("flow-heroic-window"),
                 scope.window.map(Window::as_str),
                 Window::ALL
                     .iter()
-                    .map(|value| value.as_str().to_owned())
+                    .map(|value| value.as_str())
                     .collect::<Vec<_>>(),
             ),
         ]
         .into_iter()
         .enumerate()
         {
-            let mut options = vec!["Default".to_owned()];
-            options.extend(choices);
+            let mut options = vec![ScopePick::Default];
+            options.extend(choices.into_iter().map(ScopePick::Token));
             body = body.push(text(label).size(13));
             body = body.push(
                 pick_list(
                     options,
-                    Some(selected.unwrap_or("Default").to_owned()),
+                    Some(selected.map_or(ScopePick::Default, ScopePick::Token)),
                     move |value| Event::GamescopeChoice(index, value),
                 )
                 .wineo_style(palette),
@@ -795,15 +813,15 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
         }
         body = body.push(
             checkbox(scope.grab_cursor)
-                .label("Grab cursor")
+                .label(tr!("flow-heroic-grab-cursor"))
                 .on_toggle(Event::GamescopeGrab),
         );
-        body = body.push(text("Extra gamescope arguments").size(13));
+        body = body.push(text(tr!("flow-heroic-extra-arguments")).size(13));
         body = body.push(
             Chips {
                 items: &draft.gamescope.args,
                 input: &draft.gamescope.args_input,
-                placeholder: "One argument",
+                placeholder: tr!("flow-heroic-one-argument").into(),
                 error: None,
                 on_input: Box::new(Event::GamescopeArgInput),
                 on_add: Event::GamescopeArgAdd,
@@ -816,21 +834,30 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
     body.into()
 }
 
-fn toggle_label(value: Option<bool>) -> &'static str {
+fn toggle_label(value: Option<bool>) -> String {
     match value {
-        Some(true) => "On",
-        Some(false) => "Off",
-        None => "Use global default",
+        Some(true) => tr!("flow-heroic-on"),
+        Some(false) => tr!("flow-heroic-off"),
+        None => tr!("flow-heroic-global-default"),
+    }
+}
+
+/// The review's desktop entry line, saying whether one will be made.
+fn desktop_line(enabled: bool) -> String {
+    if enabled {
+        tr!("flow-heroic-review-desktop-yes")
+    } else {
+        tr!("flow-heroic-review-desktop-no")
     }
 }
 
 /// Why a batch left a game out, as the end of "Skipped Title: ...".
 pub(super) fn skip_reason(reason: &SkipReason) -> String {
     match reason {
-        SkipReason::LauncherArgs => "Heroic's launch arguments couldn't be parsed".to_owned(),
-        SkipReason::NeedsRunner { proton: true } => "needs a Proton runner".to_owned(),
-        SkipReason::NeedsRunner { proton: false } => "needs a Wine runner".to_owned(),
-        SkipReason::NameTaken(name) => format!("the name {name} is taken"),
+        SkipReason::LauncherArgs => tr!("flow-heroic-skip-arguments"),
+        SkipReason::NeedsRunner { proton: true } => tr!("flow-heroic-skip-proton"),
+        SkipReason::NeedsRunner { proton: false } => tr!("flow-heroic-skip-wine"),
+        SkipReason::NameTaken(name) => tr!("flow-heroic-skip-taken", name = name.as_str()),
         SkipReason::Blocked(message)
         | SkipReason::Unreadable(message)
         | SkipReason::Unavailable(message) => message.clone(),
@@ -844,18 +871,21 @@ pub(super) fn shared_prefix_note(adopt: bool, shared: &[HeroicSharedPrefix]) -> 
         return None;
     }
     let titles: Vec<&str> = shared.iter().map(|game| game.title.as_str()).collect();
-    Some(format!("Shares prefix with: {}", titles.join(", ")))
+    Some(tr!(
+        "flow-heroic-shares-prefix",
+        titles = titles.join(&tr!("pages-separator"))
+    ))
 }
 
 /// How a Heroic config was found, as the Sources page names it.
-fn origin_label(origin: HeroicOrigin) -> &'static str {
+fn origin_label(origin: HeroicOrigin) -> String {
     match origin {
-        HeroicOrigin::Native => "Native",
-        HeroicOrigin::Flatpak => "Flatpak",
-        HeroicOrigin::Explicit => "Folder",
+        HeroicOrigin::Native => tr!("flow-heroic-origin-native"),
+        HeroicOrigin::Flatpak => tr!("flow-heroic-origin-flatpak"),
+        HeroicOrigin::Explicit => tr!("flow-heroic-origin-folder"),
     }
 }
 
-pub(super) fn hook_marker(review: &SettingsReview) -> Option<&'static str> {
-    (!review.hooks().is_empty()).then_some("runs launch scripts")
+pub(super) fn hook_marker(review: &SettingsReview) -> Option<String> {
+    (!review.hooks().is_empty()).then(|| tr!("flow-heroic-runs-scripts"))
 }

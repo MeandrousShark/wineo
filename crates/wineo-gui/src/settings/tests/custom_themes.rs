@@ -9,10 +9,10 @@ use iced::{Color, Rectangle};
 use super::*;
 use crate::layout_probe::lay_out;
 use crate::theme::{PRESETS, Palette, Preset};
-use appearance::{Edit, NAME_TAKEN, READABILITY_ID, Slot};
+use appearance::{Edit, READABILITY_ID, Slot, name_taken_note};
 use theme_colors::{
-    COPY_ID, DELETE_CONFIRM_ID, DELETE_ID, INVALID_COLOR, KEEP_ID, NAME_ID, RENAME_APPLY_ID,
-    RENAME_CANCEL_ID, RENAME_ID, color_id,
+    COPY_ID, DELETE_CONFIRM_ID, DELETE_ID, KEEP_ID, NAME_ID, RENAME_APPLY_ID, RENAME_CANCEL_ID,
+    RENAME_ID, color_id, invalid_color,
 };
 
 const SIZE: iced::Size = iced::Size::new(900.0, 3000.0);
@@ -337,7 +337,7 @@ fn a_bad_hex_is_refused_with_the_message_and_the_swatch_keeps_the_last_good_colo
     edit(&mut app, Edit::Color(copy.clone(), 5, "#ABCDEF".into()));
     let good = Color::from_rgb8(0xab, 0xcd, 0xef);
     assert_eq!(app.palette.primary, good);
-    assert!(!texts(&app, &paths).contains(&INVALID_COLOR.to_owned()));
+    assert!(!texts(&app, &paths).contains(&invalid_color().to_owned()));
     for bad in ["#abcde", "abcdef", "#ggggggg", ""] {
         edit(&mut app, Edit::Color(copy.clone(), 5, bad.into()));
         assert_eq!(app.palette.primary, good, "{bad:?}");
@@ -347,14 +347,17 @@ fn a_bad_hex_is_refused_with_the_message_and_the_swatch_keeps_the_last_good_colo
         assert_eq!(form(&app).color_text(theme, 5), bad, "the field keeps it");
         let shown = texts(&app, &paths);
         assert_eq!(
-            shown.iter().filter(|text| *text == INVALID_COLOR).count(),
+            shown
+                .iter()
+                .filter(|text| **text == invalid_color())
+                .count(),
             1,
             "{bad:?} {shown:?}"
         );
     }
     edit(&mut app, Edit::Color(copy.clone(), 5, "#010203".into()));
     assert!(!form(&app).color_invalid(&copy, 5));
-    assert!(!texts(&app, &paths).contains(&INVALID_COLOR.to_owned()));
+    assert!(!texts(&app, &paths).contains(&invalid_color().to_owned()));
 }
 
 #[test]
@@ -369,12 +372,12 @@ fn rename_refuses_a_name_another_custom_theme_has() {
     edit(&mut app, Edit::RenameText(" dAY ".into()));
     edit(&mut app, Edit::RenameApply);
     assert!(form(&app).renaming.as_ref().unwrap().taken);
-    assert!(texts(&app, &paths).contains(&NAME_TAKEN.to_owned()));
+    assert!(texts(&app, &paths).contains(&name_taken_note().to_owned()));
     assert_eq!(names(&app), ["Day", "Night"]);
     assert!(!page_of(&app).is_dirty());
     // Typing again clears it; its own name in another case is fine.
     edit(&mut app, Edit::RenameText("NIGHT".into()));
-    assert!(!texts(&app, &paths).contains(&NAME_TAKEN.to_owned()));
+    assert!(!texts(&app, &paths).contains(&name_taken_note().to_owned()));
     edit(&mut app, Edit::RenameApply);
     assert!(form(&app).renaming.is_none());
     assert_eq!(names(&app), ["Day", "NIGHT"]);
@@ -1124,4 +1127,36 @@ fn a_theme_a_failed_save_created_merges_with_a_hand_edit() {
     let save = form.edits().unwrap();
     assert!(save.creates.is_empty() && save.updates.is_empty() && save.renames.is_empty());
     assert_eq!(save.appearance.unwrap().dark, "custom:midnight-copy");
+}
+
+/// Under the pseudo-locale the Appearance tab shows only catalog text,
+/// besides theme names and colors, with a custom theme open to edit and
+/// with its delete asked.
+#[test]
+fn the_theme_editor_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (_root, paths) = setup();
+        let mut app = open_global_app(&paths);
+        show_appearance(&mut app);
+        edit(&mut app, Edit::Copy(Slot::Dark));
+        let names = names(&app);
+        let data: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut sweep = Sweep::default();
+        sweep.look(
+            "a copy to edit",
+            page_of(&app).view(&paths, Palette::DARK),
+            SIZE,
+            &data,
+        );
+        let id = draft_id(&app, &names[0]);
+        edit(&mut app, Edit::AskDelete(id));
+        sweep.look(
+            "asking to delete it",
+            page_of(&app).view(&paths, Palette::DARK),
+            SIZE,
+            &data,
+        );
+        sweep.done();
+    });
 }

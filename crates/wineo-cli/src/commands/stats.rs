@@ -9,9 +9,11 @@ use wineo_core::view::{CollectionError, StatsCollectionOutput, StatsOutput, TagB
 
 use super::table::label_line;
 use super::{json, table};
-use wineo_core::time::{LocalZone, Zone, day_label, duration_hm};
+use wineo_core::time::{LocalZone, Zone};
 
-use crate::text;
+use crate::language::tr;
+use crate::text::{self, pad_left};
+use crate::words::{day_label, duration_hm};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -71,7 +73,7 @@ fn overview(
         },
     )?;
     for warning in &overview.warnings {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
     }
     if json_output {
         let errors: Vec<CollectionError> = overview
@@ -103,10 +105,13 @@ fn overview(
         });
     }
     for error in &overview.errors {
-        eprintln!("error: {}", error.message);
+        eprintln!("{}", tr!("error-line", message = error.message.as_str()));
     }
     if overview.rows.is_empty() && !tags.is_empty() {
-        println!("No environments are tagged {}", tags.join(" and "));
+        println!(
+            "{}",
+            tr!("list-none-tagged", tags = tags.join(&tr!("list-and")))
+        );
     } else if by_tag {
         print_by_tag(&overview);
     } else {
@@ -121,6 +126,7 @@ fn overview(
 
 fn print_by_tag(overview: &Overview) {
     let breakdown = stats::by_tag(overview);
+    let untagged = tr!("stats-untagged");
     let totals: Vec<_> = breakdown
         .tags
         .iter()
@@ -129,31 +135,36 @@ fn print_by_tag(overview: &Overview) {
             breakdown
                 .untagged
                 .as_ref()
-                .map(|totals| ("(untagged)", totals)),
+                .map(|totals| (untagged.as_str(), totals)),
         )
         .collect();
     if totals.is_empty() {
         return;
     }
+    let sessions = tr!("stats-sessions");
     let sessions_w = totals
         .iter()
-        .map(|(_, totals)| totals.sessions.to_string().len())
+        .map(|(_, totals)| text::width(&totals.sessions.to_string()))
         .max()
         .unwrap_or(0)
-        .max("sessions".len());
+        .max(text::width(&sessions));
     let mut rows = vec![[
         String::new(),
-        "played".to_owned(),
-        format!("{:>sessions_w$}", "sessions"),
-        "played by".to_owned(),
-        "last played".to_owned(),
+        tr!("stats-played"),
+        pad_left(&sessions, sessions_w),
+        tr!("stats-played-by"),
+        tr!("stats-last-played"),
     ]];
     rows.extend(totals.iter().map(|(tag, totals)| {
         [
             (*tag).to_owned(),
             duration_hm(totals.seconds),
-            format!("{:>sessions_w$}", totals.sessions),
-            format!("{} of {}", totals.played_environments, totals.environments),
+            pad_left(&totals.sessions.to_string(), sessions_w),
+            tr!(
+                "stats-played-by-value",
+                played = totals.played_environments,
+                total = totals.environments
+            ),
             totals
                 .last_played
                 .map(|ts| day_label(overview.now, ts, &overview.tz))
@@ -164,7 +175,7 @@ fn print_by_tag(overview: &Overview) {
         println!("{line}");
     }
     if overview.tags.values().any(|tags| tags.len() > 1) {
-        println!("An environment with several tags counts under each.");
+        println!("{}", tr!("stats-several-tags"));
     }
     print_steam_notes(overview);
 }
@@ -180,23 +191,26 @@ fn print_overview(overview: &Overview, tz: &dyn Zone) {
         .collect();
     if !played.is_empty() {
         let name_w = text::widest(played.iter().map(|(name, _)| name.as_str()));
+        let played_header = tr!("stats-played");
+        let sessions_header = tr!("stats-sessions");
         let played_w = played
             .iter()
-            .map(|(_, s)| duration_hm(s.seconds).len())
+            .map(|(_, s)| text::width(&duration_hm(s.seconds)))
             .max()
             .unwrap_or(0)
-            .max("played".len());
+            .max(text::width(&played_header));
         let sessions_w = played
             .iter()
-            .map(|(_, summary)| overview_sessions(summary).len())
+            .map(|(_, summary)| text::width(&overview_sessions(summary)))
             .max()
             .unwrap_or(0)
-            .max("sessions".len());
+            .max(text::width(&sessions_header));
         println!(
-            "{}  {:played_w$}  {:>sessions_w$}  last played",
+            "{}  {}  {}  {}",
             text::pad("", name_w),
-            "played",
-            "sessions"
+            text::pad(&played_header, played_w),
+            pad_left(&sessions_header, sessions_w),
+            tr!("stats-last-played")
         );
         for (name, summary) in &played {
             let mut last = summary
@@ -204,20 +218,23 @@ fn print_overview(overview: &Overview, tz: &dyn Zone) {
                 .map(|ts| day_label(overview.now, ts, tz))
                 .unwrap_or_default();
             if summary.running {
-                last.push_str(" (running)");
+                last.push_str(&tr!("stats-running-suffix"));
             }
             println!(
-                "{}  {:played_w$}  {:>sessions_w$}  {last}",
+                "{}  {}  {}  {last}",
                 text::pad(name, name_w),
-                duration_hm(summary.seconds),
-                overview_sessions(summary),
+                text::pad(&duration_hm(summary.seconds), played_w),
+                pad_left(&overview_sessions(summary), sessions_w),
             );
         }
     }
     println!(
-        "{} never played. Total {}.",
-        overview.never_played,
-        duration_hm(overview.total_seconds)
+        "{}",
+        tr!(
+            "stats-never-played-total",
+            count = overview.never_played,
+            total = duration_hm(overview.total_seconds)
+        )
     );
     print_steam_notes(overview);
 }
@@ -232,12 +249,11 @@ fn overview_sessions(summary: &Summary) -> String {
 
 fn print_steam_notes(overview: &Overview) {
     if overview.steam_games > 0 {
-        println!("Steam games count Steam's total, without sessions.");
+        println!("{}", tr!("stats-steam-note"));
     }
     match overview.unknown_steam_games {
         0 => {}
-        1 => println!("1 Steam game's playtime is unknown."),
-        count => println!("{count} Steam games' playtime is unknown."),
+        count => println!("{}", tr!("stats-steam-unknown", count = count)),
     }
 }
 
@@ -252,7 +268,7 @@ fn named(
     Environment::ensure_exists(paths, name)?;
     let (summary, log, warnings) = stats::summary_with_log(paths, name, now, tz)?;
     for warning in &warnings {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
     }
     if json_output {
         let sessions_log = include_sessions
@@ -276,65 +292,73 @@ fn render_named(
     if summary.source == stats::Source::Steam {
         if summary.playtime_unknown {
             lines.push(label_line(
-                "played",
-                "unknown (Steam's playtime can't be read)",
+                &tr!("status-played"),
+                &tr!("stats-steam-unreadable"),
             ));
         } else {
-            let mut value = format!("{} on Steam", duration_hm(summary.seconds));
+            let mut value = tr!("status-played-steam", time = duration_hm(summary.seconds));
             if let Some(last) = summary.last_played {
-                value.push_str(&format!(", last {}", day_label(now, last, tz)));
+                value.push_str(&tr!("status-played-last", day = day_label(now, last, tz)));
             }
-            lines.push(label_line("played", &value));
+            lines.push(label_line(&tr!("status-played"), &value));
         }
         return lines.join("\n") + "\n";
     }
     if summary.seconds == 0 {
-        lines.push(label_line("played", "never"));
+        lines.push(label_line(&tr!("status-played"), &tr!("stats-never")));
         return lines.join("\n") + "\n";
     }
-    let sessions_word = text::counted(summary.sessions, "session", "sessions");
-    let mut played = format!("{} over {sessions_word}", duration_hm(summary.seconds));
-    if summary.sessions == 0 {
-        played = format!("{}, all from Heroic", duration_hm(summary.seconds));
+    let time = duration_hm(summary.seconds);
+    let played = if summary.sessions == 0 {
+        tr!("stats-played-heroic", time = time)
     } else if summary.imported_seconds > 0 {
-        played.push_str(&format!(
-            ", {} from Heroic",
-            duration_hm(summary.imported_seconds)
-        ));
-    }
-    lines.push(label_line("played", &played));
+        tr!(
+            "stats-played-sessions-heroic",
+            time = time,
+            count = summary.sessions,
+            heroic = duration_hm(summary.imported_seconds)
+        )
+    } else {
+        tr!(
+            "status-played-sessions",
+            time = time,
+            count = summary.sessions
+        )
+    };
+    lines.push(label_line(&tr!("status-played"), &played));
     if let Some(average) = summary.average_seconds {
-        lines.push(label_line("average", &duration_hm(average)));
+        lines.push(label_line(&tr!("stats-average"), &duration_hm(average)));
     }
     if let Some(longest) = &summary.longest {
         lines.push(label_line(
-            "longest",
-            &format!(
-                "{}, {}",
-                duration_hm(longest.seconds),
-                day_label(now, longest.started_at, tz)
+            &tr!("stats-longest"),
+            &tr!(
+                "stats-time-on-day",
+                time = duration_hm(longest.seconds),
+                day = day_label(now, longest.started_at, tz)
             ),
         ));
     }
     if let Some(first) = summary.first_played {
-        lines.push(label_line("first", &day_label(now, first, tz)));
+        lines.push(label_line(&tr!("stats-first"), &day_label(now, first, tz)));
     }
     if let Some(last) = summary.last_played {
-        let mut value = day_label(now, last, tz);
-        if let Some(seconds) = log.and_then(|log| stats::last_session_seconds(log, summary, now)) {
-            value.push_str(&format!(", {}", duration_hm(seconds)));
-        }
+        let day = day_label(now, last, tz);
+        let mut value = match log.and_then(|log| stats::last_session_seconds(log, summary, now)) {
+            Some(seconds) => tr!("stats-day-for-time", day = day, time = duration_hm(seconds)),
+            None => day,
+        };
         if summary.running {
-            value.push_str(" (running)");
+            value.push_str(&tr!("stats-running-suffix"));
         }
-        lines.push(label_line("last", &value));
+        lines.push(label_line(&tr!("stats-last"), &value));
     }
     lines.push(label_line(
-        "this week",
+        &tr!("stats-this-week"),
         &duration_hm(summary.this_week_seconds),
     ));
     lines.push(label_line(
-        "this month",
+        &tr!("stats-this-month"),
         &duration_hm(summary.this_month_seconds),
     ));
     if summary.targets.len() > 1 {
@@ -342,16 +366,16 @@ fn render_named(
             .targets
             .iter()
             .map(|target| {
-                format!(
-                    "{} {} ({})",
-                    target.target,
-                    duration_hm(target.seconds),
-                    target.sessions
+                tr!(
+                    "stats-target",
+                    target = target.target.as_str(),
+                    time = duration_hm(target.seconds),
+                    sessions = target.sessions
                 )
             })
             .collect::<Vec<_>>()
             .join(", ");
-        lines.push(label_line("targets", &targets));
+        lines.push(label_line(&tr!("stats-targets"), &targets));
     }
     lines.join("\n") + "\n"
 }
@@ -366,27 +390,40 @@ fn import_heroic(paths: &Paths) -> anyhow::Result<ExitCode> {
     for result in stats::import_heroic_all(paths, &sources)? {
         match result {
             HeroicImportResult::EnvironmentError { name, error } => {
-                eprintln!(
-                    "warning: could not read {name}: {:#}",
-                    anyhow::Error::from(error)
+                let message = tr!(
+                    "stats-heroic-unreadable-environment",
+                    name = name.as_str(),
+                    error = format!("{:#}", anyhow::Error::from(error))
                 );
+                eprintln!("{}", tr!("warning-line", message = message));
                 failed = true;
             }
             HeroicImportResult::PlaytimeError { name, error } => {
-                eprintln!(
-                    "warning: could not read Heroic's playtime for {name}: {:#}",
-                    anyhow::Error::from(error)
+                let message = tr!(
+                    "stats-heroic-unreadable-playtime",
+                    name = name.as_str(),
+                    error = format!("{:#}", anyhow::Error::from(error))
                 );
+                eprintln!("{}", tr!("warning-line", message = message));
             }
             HeroicImportResult::ImportError { name, error } => {
-                eprintln!(
-                    "warning: could not import playtime for {name}: {:#}",
-                    anyhow::Error::from(error)
+                let message = tr!(
+                    "stats-heroic-import-failed",
+                    name = name.as_str(),
+                    error = format!("{:#}", anyhow::Error::from(error))
                 );
+                eprintln!("{}", tr!("warning-line", message = message));
                 failed = true;
             }
             HeroicImportResult::Imported { name, seconds } => {
-                println!("{name}: {} from Heroic", duration_hm(seconds));
+                println!(
+                    "{}",
+                    tr!(
+                        "stats-heroic-imported",
+                        name = name.as_str(),
+                        time = duration_hm(seconds)
+                    )
+                );
             }
         }
     }

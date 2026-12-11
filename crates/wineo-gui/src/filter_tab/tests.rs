@@ -308,7 +308,7 @@ fn chips_fold_into_more_before_the_window_edge() {
     assert_eq!(more, Some(tab.hidden()));
     assert!(right <= 1000.0 - MARGIN, "{right}");
     // One more chip in place of +N wouldn't have fit.
-    let next = chip_width(tab.chips[tab.visible].label());
+    let next = chip_width(&tab.chips[tab.visible].label());
     let grown = right - more_width(tab.hidden())
         + next
         + if tab.hidden() > 1 {
@@ -1020,6 +1020,31 @@ fn progress_chips_read_their_label_or_not_and_sit_between_platforms_and_tags() {
             "Not completed",
             "Abandoned",
             "Not abandoned",
+        ]
+    );
+    let pirate: Vec<String> = wineo_l10n::with_language("en-x-pirate", || {
+        crate::panel_progress::choices()
+            .flat_map(|progress| [Chip::Progress(progress), Chip::NotProgress(progress)])
+            .map(|chip| chip.text().into_owned())
+            .collect()
+    });
+    assert_eq!(
+        pirate,
+        [
+            "Uncharted",
+            "Makin' headway",
+            "Underway",
+            "Anythin' but underway",
+            "Becalmed",
+            "Anythin' but becalmed",
+            "On the horizon",
+            "Anythin' but on the horizon",
+            "Vanquished",
+            "Anythin' but vanquished",
+            "Plundered dry",
+            "Anythin' but plundered dry",
+            "Marooned",
+            "Anythin' but marooned",
         ]
     );
     let ids: std::collections::BTreeSet<String> = crate::panel_progress::choices()

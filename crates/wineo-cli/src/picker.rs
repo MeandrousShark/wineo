@@ -13,15 +13,16 @@ use wineo_core::target_path;
 use wineo_core::targets::{self, Batch, Change, Spec};
 use wineo_core::winpath;
 
-use crate::prompt::{Choice, Input, Picked, Prompt, Reply, numbered};
+use crate::language::tr;
+use crate::prompt::{self, Choice, Input, Picked, Prompt, Reply, numbered};
 use crate::text;
 
 /// Why `answer` can't be a name, or None when it can.
 pub fn name_problem(answer: &str) -> Option<String> {
     if answer.is_empty() {
-        return Some("Enter a name.".to_owned());
+        return Some(tr!("picker-enter-name"));
     }
-    name::problem(answer).map(|reason| format!("Invalid input: {reason}."))
+    name::problem(answer).map(|reason| tr!("picker-invalid-name", reason = reason))
 }
 
 pub use target_path::{clean_path, native_exe};
@@ -44,11 +45,11 @@ pub struct Place<'a> {
 }
 
 impl Place<'_> {
-    fn exe_label(&self) -> &'static str {
+    fn exe_label(&self) -> String {
         if self.native_env.is_some() {
-            "Executable, as a path or a name on PATH"
+            tr!("picker-exe-native")
         } else {
-            "Executable, as a Unix path or a Windows one"
+            tr!("picker-exe-wine")
         }
     }
 }
@@ -94,7 +95,11 @@ pub fn pick<I: Input, W: Write>(
     listing.filtered.extend(in_prefix.filtered);
     listing.unreadable.extend(in_prefix.unreadable);
     for (shortcut, reason) in &listing.unreadable {
-        prompt.say(format!("Skipped the shortcut {shortcut}: {reason}"))?;
+        prompt.say(tr!(
+            "picker-skipped-shortcut",
+            shortcut = shortcut.to_string(),
+            reason = reason.to_string()
+        ))?;
     }
     let mut all = false;
     loop {
@@ -104,9 +109,9 @@ pub fn pick<I: Input, W: Write>(
             listing.programs.clone()
         };
         let heading = if shown.is_empty() {
-            format!("Nothing installed was found in {}.", place.name)
+            tr!("picker-nothing-found", name = place.name)
         } else {
-            format!("Programs in {}:", place.name)
+            tr!("picker-programs", name = place.name)
         };
         let mut choices = numbered(
             rows(&shown, batch)
@@ -116,21 +121,18 @@ pub fn pick<I: Input, W: Write>(
         if !all && !listing.filtered.is_empty() {
             choices.push(Choice::letter(
                 'a',
-                format!(
-                    "show {} held back as noise, like uninstallers",
-                    listing.filtered.len()
-                ),
+                tr!("picker-show-all", count = listing.filtered.len()),
                 Pick::All,
             ));
         }
-        choices.push(Choice::letter('p', "enter a path", Pick::Path));
-        choices.push(Choice::letter('s', "skip for now", Pick::Done));
+        choices.push(Choice::letter('p', tr!("picker-enter-path"), Pick::Path));
+        choices.push(Choice::letter('s', tr!("picker-skip"), Pick::Done));
         let label = if shown.is_empty() {
-            "Choice"
+            prompt::choice_label()
         } else {
-            "Add which, like 1 3"
+            tr!("picker-add-which")
         };
-        let picked = match prompt.choose_many(&heading, label, &choices, None, true)? {
+        let picked = match prompt.choose_many(&heading, &label, &choices, None, true)? {
             Reply::Back => return Ok(Reply::Back),
             Reply::Value(Picked::One(Pick::Done)) => return Ok(Reply::Value(())),
             Reply::Value(Picked::One(Pick::All)) => {
@@ -160,22 +162,32 @@ pub fn pick<I: Input, W: Write>(
     }
 }
 
+fn source_label(source: Source) -> String {
+    match source {
+        Source::Shortcut => tr!("picker-source-shortcut"),
+        Source::Executable => tr!("picker-source-exe"),
+    }
+}
+
 /// Program rows lined up in columns, noting what is already a target.
 fn rows(programs: &[Program], batch: &Batch) -> Vec<String> {
     let names = text::widest(programs.iter().map(|p| p.name.as_str()));
+    // Both labels set the width, so the column doesn't shift with the list.
+    let labels = [Source::Shortcut, Source::Executable].map(source_label);
+    let sources = text::widest(labels.iter().map(String::as_str));
     programs
         .iter()
         .map(|program| {
             let used = batch.using(&program.exe);
             let note = match used.as_slice() {
                 [] => String::new(),
-                [one] => format!("  (target {one})"),
-                many => format!("  (targets {})", many.join(", ")),
+                [one] => tr!("picker-row-target", target = one.as_str()),
+                many => tr!("picker-row-targets", targets = many.join(", ")),
             };
             format!(
-                "{}  {:8}  {}{note}",
+                "{}  {}  {}{note}",
                 text::pad(&program.name, names),
-                program.source.as_str(),
+                text::pad(&source_label(program.source), sources),
                 program.exe
             )
         })
@@ -186,7 +198,9 @@ fn ask_path<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
     place: &Place,
 ) -> anyhow::Result<Reply<Program>> {
-    let reply = prompt.text(place.exe_label(), None, |answer| resolve_exe(place, answer))?;
+    let reply = prompt.text(&place.exe_label(), None, |answer| {
+        resolve_exe(place, answer)
+    })?;
     Ok(match reply {
         Reply::Value(exe) => Reply::Value(Program {
             source: Source::Executable,
@@ -208,15 +222,19 @@ pub fn add_program<I: Input, W: Write>(
 ) -> anyhow::Result<bool> {
     let used = batch.using(&program.exe);
     if !used.is_empty() {
-        prompt.say(format!(
-            "{} is already {}",
-            program.exe,
-            match used.as_slice() {
-                [one] => format!("target {one}"),
-                many => format!("targets {}", many.join(", ")),
-            }
-        ))?;
-        if prompt.confirm("Add it again as another target?", false)? != Reply::Value(true) {
+        prompt.say(match used.as_slice() {
+            [one] => tr!(
+                "picker-already-target",
+                exe = program.exe.as_str(),
+                target = one.as_str()
+            ),
+            many => tr!(
+                "picker-already-targets",
+                exe = program.exe.as_str(),
+                targets = many.join(", ")
+            ),
+        })?;
+        if prompt.confirm(&tr!("picker-add-again"), false)? != Reply::Value(true) {
             return Ok(false);
         }
     }
@@ -224,12 +242,14 @@ pub fn add_program<I: Input, W: Write>(
     let target = targets::free_name(&suggested, |taken| batch.contains(taken));
     let mut notes = Vec::new();
     if target != suggested {
-        notes.push(format!(
-            "`{suggested}` is taken, so this one is `{target}`."
+        notes.push(tr!(
+            "picker-name-taken",
+            suggested = suggested.as_str(),
+            target = target.as_str()
         ));
     }
     if program.source == Source::Shortcut {
-        notes.push("Shortcut arguments aren't imported.".to_owned());
+        notes.push(tr!("picker-shortcut-arguments"));
     }
     let spec = Spec {
         exe: program.exe.clone(),
@@ -264,7 +284,7 @@ pub fn edit<I: Input, W: Write>(
     place: &Place,
     batch: &mut Batch,
 ) -> anyhow::Result<Reply<()>> {
-    let Reply::Value(target) = which(prompt, place, batch, "Edit which target?", true)? else {
+    let Reply::Value(target) = which(prompt, place, batch, &tr!("picker-edit-which"), true)? else {
         return Ok(Reply::Back);
     };
     let spec = batch
@@ -294,29 +314,35 @@ pub fn remove<I: Input, W: Write>(
     place: &Place,
     batch: &mut Batch,
 ) -> anyhow::Result<Reply<()>> {
-    let Reply::Value(target) = which(prompt, place, batch, "Remove which target?", false)? else {
+    let Reply::Value(target) = which(prompt, place, batch, &tr!("picker-remove-which"), false)?
+    else {
         return Ok(Reply::Back);
     };
     let spec = batch
         .targets()
         .remove(&target)
         .expect("picked from the batch");
-    let mut heading = format!("Remove {target}?\n  exe      {}\n", spec.exe);
+    let mut rows = vec![(tr!("picker-field-exe"), spec.exe.clone())];
     if spec.desktop {
-        heading.push_str(&format!(
-            "  desktop  its entry \"{}\" goes too\n",
-            desktop_name(&target, &spec)
+        rows.push((
+            tr!("picker-field-desktop"),
+            tr!("picker-remove-desktop", name = desktop_name(&target, &spec)),
         ));
     }
-    heading.push_str("The program's files and the prefix are left alone.");
-    let choices = numbered([("Remove it".to_owned(), ())]);
-    if prompt.choose(&heading, "Choice", &choices, Some("1"), true)? == Reply::Back {
+    let mut heading = tr!("picker-remove-title", target = target.as_str());
+    heading.push('\n');
+    let labels = [tr!("picker-field-exe"), tr!("picker-field-desktop")];
+    heading.push_str(&card_rows(&rows, &labels));
+    heading.push('\n');
+    heading.push_str(&tr!("picker-remove-left-alone"));
+    let choices = numbered([(tr!("picker-remove-it"), ())]);
+    if prompt.choose(&heading, &prompt::choice_label(), &choices, Some("1"), true)? == Reply::Back {
         return Ok(Reply::Back);
     }
     let was_default = batch.default().as_deref() == Some(target.as_str());
     batch.remove(&target);
     if was_default && batch.targets().len() > 1 {
-        let heading = format!("{target} was the default. Pick a new one:");
+        let heading = tr!("picker-pick-new-default", target = target.as_str());
         // Going back here still leaves the removal staged, with no default
         // yet, which finishing asks about again.
         choose_default(prompt, batch, &heading)?;
@@ -338,7 +364,7 @@ pub fn choose_default<I: Input, W: Write>(
             target.clone(),
         )
     }));
-    match prompt.choose(heading, "Default", &choices, None, true)? {
+    match prompt.choose(heading, &tr!("picker-default-label"), &choices, None, true)? {
         Reply::Value(target) => {
             batch.set_default(Some(&target));
             Ok(Reply::Value(()))
@@ -356,7 +382,7 @@ fn which<I: Input, W: Write>(
 ) -> anyhow::Result<Reply<String>> {
     let targets = batch.targets();
     if targets.is_empty() {
-        prompt.say(format!("{} has no targets yet.", place.name))?;
+        prompt.say(tr!("picker-no-targets", name = place.name))?;
         return Ok(Reply::Back);
     }
     let width = text::widest(targets.keys().map(String::as_str));
@@ -367,7 +393,13 @@ fn which<I: Input, W: Write>(
         )
     }));
     let default = (default_single && choices.len() == 1).then_some("1");
-    prompt.choose(heading, "Target", &choices, default, true)
+    prompt.choose(
+        heading,
+        &tr!("picker-target-label"),
+        &choices,
+        default,
+        true,
+    )
 }
 
 /// One target's settings with its suggestions filled in, accepted as they
@@ -403,71 +435,74 @@ impl Card<'_> {
         let others = batch.targets().keys().any(|other| *other != original);
         loop {
             let mut heading = match self.adding {
-                Some(label) => format!("Adding \"{label}\":\n  target       {target}\n"),
-                None => format!("Editing {target}:\n"),
+                Some(label) => tr!("picker-adding", label = label),
+                None => tr!("picker-editing", target = target.as_str()),
             };
-            heading.push_str(&describe(&target, &spec));
-            if others {
-                heading.push_str(&format!(
-                    "\n  default      {}",
-                    if default { "yes" } else { "no" }
-                ));
+            heading.push('\n');
+            let mut rows = Vec::new();
+            if self.adding.is_some() {
+                rows.push((tr!("picker-field-target"), target.clone()));
             }
+            rows.extend(describe(&target, &spec));
+            if others {
+                rows.push((tr!("picker-field-default"), yes_no(default)));
+            }
+            let labels = [
+                tr!("picker-field-target"),
+                tr!("picker-field-exe"),
+                tr!("picker-field-args"),
+                tr!("picker-field-cwd"),
+                tr!("picker-field-desktop"),
+                tr!("picker-field-default"),
+            ];
+            heading.push_str(&card_rows(&rows, &labels));
             for note in &self.notes {
                 heading.push('\n');
                 heading.push_str(note);
             }
             let mut fields = Vec::new();
             if self.adding.is_some() {
-                fields.push(("Change the target name", Field::Name));
+                fields.push((tr!("picker-change-name"), Field::Name));
             } else {
-                fields.push(("Change the executable", Field::Exe));
+                fields.push((tr!("picker-change-exe"), Field::Exe));
             }
-            fields.push(("Change the arguments", Field::Args));
-            fields.push(("Change the working directory", Field::Cwd));
+            fields.push((tr!("picker-change-args"), Field::Args));
+            fields.push((tr!("picker-change-cwd"), Field::Cwd));
             if place.paths.portable_root().is_none() {
-                fields.push(("Change the desktop entry", Field::Desktop));
+                fields.push((tr!("picker-change-desktop"), Field::Desktop));
             }
             if others && !default {
-                fields.push(("Make it the default", Field::Default));
+                fields.push((tr!("picker-make-default"), Field::Default));
             }
-            let choices = numbered(
-                fields
-                    .into_iter()
-                    .map(|(label, field)| (label.to_owned(), field)),
-            );
-            let field = match prompt.review(
-                &heading,
-                None,
-                if self.adding.is_some() {
-                    "add it"
-                } else {
-                    "finish editing"
-                },
-                &choices,
-                true,
-            )? {
+            let choices = numbered(fields);
+            let enter = if self.adding.is_some() {
+                tr!("picker-enter-add")
+            } else {
+                tr!("picker-enter-finish")
+            };
+            let field = match prompt.review(&heading, None, &enter, &choices, true)? {
                 Reply::Value(Some(field)) => field,
                 Reply::Value(None) => return Ok(Reply::Value((target, spec, default))),
                 Reply::Back => return Ok(Reply::Back),
             };
             match field {
                 Field::Name => {
-                    let reply = prompt.text("Target name", Some(&target), |answer| {
-                        if let Some(problem) = name_problem(answer) {
-                            Err(problem)
-                        } else if batch.contains(answer) {
-                            Err(format!("There is already a target called `{answer}`"))
-                        } else {
-                            Ok(answer.to_owned())
-                        }
-                    })?;
+                    let reply =
+                        prompt.text(&tr!("picker-target-name"), Some(&target), |answer| {
+                            if let Some(problem) = name_problem(answer) {
+                                Err(problem)
+                            } else if batch.contains(answer) {
+                                Err(tr!("picker-target-exists", target = answer))
+                            } else {
+                                Ok(answer.to_owned())
+                            }
+                        })?;
                     if let Reply::Value(name) = reply {
                         target = name;
                     }
                 }
                 Field::Exe => {
-                    let reply = prompt.text(place.exe_label(), Some(&spec.exe), |answer| {
+                    let reply = prompt.text(&place.exe_label(), Some(&spec.exe), |answer| {
                         resolve_exe(place, answer)
                     })?;
                     if let Reply::Value(exe) = reply {
@@ -475,35 +510,36 @@ impl Card<'_> {
                     }
                 }
                 Field::Args => {
-                    prompt.say(
-                        "One argument per line, empty line to finish. Replaces the current ones.",
-                    )?;
-                    if let Reply::Value(args) = prompt.list("argument")? {
+                    prompt.say(tr!("picker-args-how"))?;
+                    if let Reply::Value(args) = prompt.list(&tr!("picker-argument"))? {
                         spec.args = args;
                     }
                 }
                 Field::Cwd => {
-                    let reply = prompt.text(
-                        "Working directory, or empty for the executable's folder",
-                        None,
-                        |answer| resolve_cwd(place, answer),
-                    )?;
+                    let reply = prompt.text(&tr!("picker-cwd"), None, |answer| {
+                        resolve_cwd(place, answer)
+                    })?;
                     if let Reply::Value(cwd) = reply {
                         spec.cwd = cwd;
                     }
                 }
                 Field::Desktop => {
-                    if let Reply::Value(wanted) = prompt.confirm("Desktop entry?", spec.desktop)? {
+                    if let Reply::Value(wanted) =
+                        prompt.confirm(&tr!("picker-desktop-question"), spec.desktop)?
+                    {
                         if wanted {
                             let current = desktop_name(&target, &spec);
-                            let reply =
-                                prompt.text("Desktop entry name", Some(&current), |answer| {
+                            let reply = prompt.text(
+                                &tr!("picker-desktop-name"),
+                                Some(&current),
+                                |answer| {
                                     if answer.is_empty() {
-                                        Err("Enter a name".to_owned())
+                                        Err(tr!("picker-enter-desktop-name"))
                                     } else {
                                         Ok(answer.to_owned())
                                     }
-                                })?;
+                                },
+                            )?;
                             if let Reply::Value(name) = reply {
                                 spec.desktop = true;
                                 spec.name = Some(name);
@@ -519,20 +555,42 @@ impl Card<'_> {
     }
 }
 
-/// The lines of a card that describe a target's settings.
-fn describe(target: &str, spec: &Spec) -> String {
-    format!(
-        "  exe          {}\n  arguments    {}\n  working dir  {}\n  desktop      {}",
-        spec.exe,
-        show_args(&spec.args),
-        spec.cwd.as_deref().unwrap_or("the executable's folder"),
-        show_desktop(target, spec),
-    )
+/// The rows of a card that describe a target's settings.
+fn describe(target: &str, spec: &Spec) -> Vec<(String, String)> {
+    vec![
+        (tr!("picker-field-exe"), spec.exe.clone()),
+        (tr!("picker-field-args"), show_args(&spec.args)),
+        (tr!("picker-field-cwd"), show_cwd(&spec.cwd)),
+        (tr!("picker-field-desktop"), show_desktop(target, spec)),
+    ]
+}
+
+/// A card's rows as indented `label  value` lines, the values lined up past
+/// the widest of `labels`, every label the card can have, so a row it leaves
+/// out doesn't move the others.
+pub(crate) fn card_rows(rows: &[(String, String)], labels: &[String]) -> String {
+    let width = text::widest(labels.iter().map(String::as_str));
+    rows.iter()
+        .map(|(label, value)| format!("  {}  {value}", text::pad(label, width)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn yes_no(value: bool) -> String {
+    if value {
+        tr!("picker-yes")
+    } else {
+        tr!("picker-no")
+    }
+}
+
+fn show_cwd(cwd: &Option<String>) -> String {
+    cwd.clone().unwrap_or_else(|| tr!("picker-cwd-default"))
 }
 
 fn show_args(args: &[String]) -> String {
     if args.is_empty() {
-        return "none".to_owned();
+        return tr!("picker-none");
     }
     args.iter()
         .map(|arg| {
@@ -548,9 +606,9 @@ fn show_args(args: &[String]) -> String {
 
 fn show_desktop(target: &str, spec: &Spec) -> String {
     if spec.desktop {
-        format!("yes, named \"{}\"", desktop_name(target, spec))
+        tr!("picker-desktop-named", name = desktop_name(target, spec))
     } else {
-        "no".to_owned()
+        yes_no(false)
     }
 }
 
@@ -580,9 +638,9 @@ pub fn review(batch: &Batch) -> Vec<String> {
                     line.push_str(&format!(" {}", show_args(&spec.args)));
                 }
                 if spec.desktop {
-                    line.push_str(&format!(
-                        ", desktop entry \"{}\"",
-                        desktop_name(&target, &spec)
+                    line.push_str(&tr!(
+                        "picker-review-desktop",
+                        name = desktop_name(&target, &spec)
                     ));
                 }
                 lines.push(line);
@@ -594,21 +652,29 @@ pub fn review(batch: &Batch) -> Vec<String> {
             } => {
                 let mut fields = Vec::new();
                 if before.exe != after.exe {
-                    fields.push(("exe", before.exe.clone(), after.exe.clone()));
+                    fields.push((
+                        tr!("picker-field-exe"),
+                        before.exe.clone(),
+                        after.exe.clone(),
+                    ));
                 }
                 if before.args != after.args {
-                    fields.push(("arguments", show_args(&before.args), show_args(&after.args)));
+                    fields.push((
+                        tr!("picker-field-args"),
+                        show_args(&before.args),
+                        show_args(&after.args),
+                    ));
                 }
                 if before.cwd != after.cwd {
-                    let show = |cwd: &Option<String>| {
-                        cwd.clone()
-                            .unwrap_or_else(|| "the executable's folder".to_owned())
-                    };
-                    fields.push(("working dir", show(&before.cwd), show(&after.cwd)));
+                    fields.push((
+                        tr!("picker-field-cwd"),
+                        show_cwd(&before.cwd),
+                        show_cwd(&after.cwd),
+                    ));
                 }
                 if before.desktop != after.desktop || before.name != after.name {
                     fields.push((
-                        "desktop",
+                        tr!("picker-field-desktop"),
                         show_desktop(&target, &before),
                         show_desktop(&target, &after),
                     ));
@@ -622,9 +688,9 @@ pub fn review(batch: &Batch) -> Vec<String> {
             }
             Change::Removed { target, spec } => {
                 let entry = if spec.desktop {
-                    ", and its desktop entry"
+                    tr!("picker-review-removed-desktop")
                 } else {
-                    ""
+                    String::new()
                 };
                 lines.push(format!(
                     "  - {}  {}{entry}",
@@ -632,11 +698,14 @@ pub fn review(batch: &Batch) -> Vec<String> {
                     spec.exe
                 ));
             }
-            Change::Default { before, after } => lines.push(format!(
-                "  default: {} (was {})",
-                after.as_deref().unwrap_or("none"),
-                before.as_deref().unwrap_or("none")
-            )),
+            Change::Default { before, after } => {
+                let none = || tr!("picker-none");
+                lines.push(tr!(
+                    "picker-review-default",
+                    after = after.unwrap_or_else(none),
+                    before = before.unwrap_or_else(none)
+                ));
+            }
         }
     }
     lines
@@ -657,7 +726,7 @@ fn resolve_cwd(place: &Place, answer: &str) -> Result<Option<String>, String> {
     if answer.is_empty() {
         return Ok(None);
     }
-    let missing = || format!("`{answer}` is not a directory");
+    let missing = || tr!("picker-not-a-directory", path = answer.as_str());
     if winpath::is_windows_path(answer) {
         let wine_prefix = place.wine_prefix.as_deref().ok_or_else(missing)?;
         return match winpath::to_unix(wine_prefix, answer) {

@@ -166,6 +166,7 @@ impl App {
                 mode: self.layout,
                 width: self.slot_width(),
                 font: crate::fonts::generation(),
+                language: crate::language::key(),
             });
         if let Some(key) = &key
             && let Some((cached, places)) = &*self.places.borrow()

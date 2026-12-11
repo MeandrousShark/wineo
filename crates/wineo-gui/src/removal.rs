@@ -8,6 +8,7 @@ use wineo_core::cancel::Token;
 use wineo_core::runtime::State;
 use wineo_core::trash::{Entry, RemoveEvent};
 
+use crate::language::tr;
 use crate::prefix_facts::{Facts, Live};
 use crate::ui::{accent_base, secondary_button};
 use crate::{App, Message, focus_button, remove_work, spinner};
@@ -43,15 +44,53 @@ pub(crate) enum Change {
 }
 
 impl Change {
+    /// Why other changes wait, as one sentence per kind of work.
     pub(crate) fn reason(&self) -> String {
+        use crate::checkup::Scope;
+        use crate::downloads_page::Change as Downloads;
+        use crate::trash_page::Change as Trash;
         match self {
-            Self::Remove { name, .. } => format!("Busy: removing {name}"),
-            Self::Restore { name, .. } => format!("Busy: restoring {name}"),
-            Self::Trash(change) => change.reason(),
-            Self::Downloads(change) => change.reason(),
-            Self::Checkup(change) => format!("Busy: fixing {}", change.scope.label()),
+            Self::Remove { name, .. } => tr!("busy-removing", name = name.as_str()),
+            Self::Restore { name, .. } | Self::Trash(Trash::Restore { name, .. }) => {
+                tr!("busy-restoring", name = name.as_str())
+            }
+            Self::Trash(Trash::Prune { .. }) => tr!("busy-pruning-trash"),
+            Self::Trash(Trash::Recover { name, .. }) => {
+                tr!("busy-recovering", name = name.as_str())
+            }
+            Self::Downloads(Downloads::Delete(build)) => {
+                tr!("busy-deleting", name = build.name.as_str())
+            }
+            Self::Downloads(Downloads::Download { name, .. } | Downloads::Update { name, .. }) => {
+                tr!("busy-downloading", name = name.as_str())
+            }
+            Self::Downloads(Downloads::Check(_)) => tr!("busy-checking-builds"),
+            Self::Checkup(change) => match &change.scope {
+                Scope::Global => tr!("busy-fixing-problems"),
+                Scope::Environment(name) => tr!("busy-fixing", name = name.as_str()),
+            },
         }
     }
+
+    /// What it's doing, in English for the exit watchdog's stderr line.
+    pub(crate) fn work(&self) -> String {
+        match self {
+            Self::Remove { name, .. } => format!("removing {name}"),
+            Self::Restore { name, .. } => format!("restoring {name}"),
+            Self::Trash(change) => change.work(),
+            Self::Downloads(change) => change.work(),
+            Self::Checkup(change) => format!("fixing {}", change.scope.label()),
+        }
+    }
+}
+
+/// One warning core gave, which stays English, in a sentence of the
+/// toast's.
+fn toast_warning(warning: impl std::fmt::Display) -> String {
+    tr!(
+        "toast-warning",
+        warning = wineo_core::error::one_line(warning)
+    )
 }
 
 pub(crate) struct Toast {
@@ -80,33 +119,28 @@ impl Toast {
     }
 
     pub(crate) fn new(entry: Entry) -> Self {
-        let mut text = format!("Removed {} to the trash.", entry.name);
+        // Whole sentences, each its own message, so a language words each
+        // one its own way.
+        let mut sentences = vec![tr!("toast-removed", name = entry.name.as_str())];
         if entry.prefix_left.is_some() && entry.prefix_present == Some(true) {
-            text.push_str(" Prefix kept.");
+            sentences.push(tr!("toast-prefix-kept"));
         }
         if entry.desktop_removed > 0 {
-            text.push_str(&format!(
-                " {} desktop entr{} removed.",
-                entry.desktop_removed,
-                if entry.desktop_removed == 1 {
-                    "y"
-                } else {
-                    "ies"
-                }
+            sentences.push(tr!(
+                "toast-desktop-entries-removed",
+                count = entry.desktop_removed
             ));
         }
         for warning in &entry.warnings {
-            text.push_str(&format!(
-                " Warning: {}",
-                wineo_core::error::one_line(warning)
-            ));
+            sentences.push(toast_warning(warning));
         }
         if let Some(snapshots) = &entry.snapshots_left
             && snapshots.is_dir()
             && std::fs::read_dir(snapshots).is_ok_and(|mut entries| entries.next().is_some())
         {
-            text.push_str(" Snapshots kept.");
+            sentences.push(tr!("toast-snapshots-kept"));
         }
+        let text = sentences.join(" ");
         static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self {
             id: entry.id,
@@ -426,7 +460,7 @@ impl App {
     /// `view` passes the stored facts so a redraw never touches the disk.
     pub(crate) fn remove_reason_with(&self, facts: &dyn Facts, name: &str) -> Option<String> {
         if facts.restore_pending(name) {
-            return Some("Roll back restore first.".into());
+            return Some(tr!("reason-roll-back-restore"));
         }
         self.prefix_change_reason_with(facts, name)
     }
@@ -441,7 +475,7 @@ impl App {
         name: &str,
     ) -> Option<String> {
         if self.filesystem_busy() {
-            return Some("Busy: changing files.".into());
+            return Some(tr!("reason-changing-files"));
         }
         if let Some(reason) = self.tool_reason_with(facts, name) {
             return Some(reason);
@@ -455,9 +489,9 @@ impl App {
                 && (card.lost || card.unresolved || card.active() || card.busy)
         }) {
             return Some(if other.lost || other.unresolved {
-                "Stop it first. Use Clean up in the panel.".into()
+                tr!("reason-stop-first-clean-up")
             } else {
-                "Stop it first".into()
+                tr!("reason-stop-first")
             });
         }
         if self
@@ -465,11 +499,11 @@ impl App {
             .as_ref()
             .is_some_and(|operation| self.same_prefix_with(facts, name, &operation.name))
         {
-            return Some("Stop it first".into());
+            return Some(tr!("reason-stop-first"));
         }
         let card = self.cards.iter().find(|card| card.name == name)?;
         if card.lost || card.unresolved {
-            Some("Stop it first. Use Clean up in the panel.".into())
+            Some(tr!("reason-stop-first-clean-up"))
         } else if card.active()
             || card.busy
             || self
@@ -477,7 +511,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|operation| operation.name == name)
         {
-            Some("Stop it first".into())
+            Some(tr!("reason-stop-first"))
         } else {
             None
         }
@@ -678,25 +712,20 @@ impl App {
                 Ok(notes) if notes.is_empty() => self.toast = None,
                 // Kept up for a moment so what the restore said isn't lost.
                 Ok(notes) => {
-                    toast.text = format!(
-                        "Restored {}. {}",
-                        toast.name,
-                        notes
-                            .iter()
-                            .map(|note| format!("Warning: {}", wineo_core::error::one_line(note)))
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                    );
+                    toast.text = std::iter::once(tr!("toast-restored", name = toast.name.as_str()))
+                        .chain(notes.iter().map(toast_warning))
+                        .collect::<Vec<_>>()
+                        .join(" ");
                     toast.restored = true;
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();
                 }
                 Err(error) => {
                     // A failure can span lines, which the toast can't.
-                    toast.text = format!(
-                        "Couldn't restore {}: {}",
-                        toast.name,
-                        wineo_core::error::one_line(error)
+                    toast.text = tr!(
+                        "toast-restore-failed",
+                        name = toast.name.as_str(),
+                        error = wineo_core::error::one_line(error)
                     );
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();
@@ -733,22 +762,20 @@ impl App {
         let dialog = self.removal.as_ref().unwrap();
         let palette = self.palette;
         let mut content = column![
-            text(format!("Remove {}?", dialog.name)).size(22),
-            text(
-                "Its config, art, and playtime go to the trash.\nYou can restore them from Trash."
-            )
+            text(tr!("remove-title", name = dialog.name.as_str())).size(22),
+            text(tr!("remove-explain"))
         ]
         .spacing(16);
         if let Some(prefix) = &dialog.prefix {
             let size = match &dialog.size {
-                None => "measuring...".into(),
+                None => tr!("remove-measuring"),
                 Some(Ok(bytes)) => crate::size::format_bytes(*bytes),
-                Some(Err(error)) => format!("Size unavailable: {error}"),
+                Some(Err(error)) => tr!("remove-size-unavailable", error = error.as_str()),
             };
             content = content
                 .push(focus_button::control(
                     checkbox(dialog.include_prefix)
-                        .label("Also trash the prefix and snapshots")
+                        .label(tr!("remove-include-prefix"))
                         .on_toggle_maybe(self.change.is_none().then_some(Message::RemovePrefix))
                         .into(),
                     self.change.is_none(),
@@ -783,12 +810,12 @@ impl App {
                         Some(Change::Remove {
                             phase: Some(RemoveEvent::Moving),
                             ..
-                        }) => "Moving to the trash...",
+                        }) => tr!("remove-moving"),
                         Some(Change::Remove {
                             phase: Some(RemoveEvent::Waiting),
                             ..
-                        }) => "Waiting for wine to exit",
-                        _ => "Removing...",
+                        }) => tr!("remove-waiting-for-wine"),
+                        _ => tr!("remove-removing"),
                     })
                 ]
                 .spacing(8)
@@ -802,7 +829,7 @@ impl App {
         let mut controls = row![
             Space::new().width(Fill),
             focus_button::control(
-                secondary_button("Cancel", palette)
+                secondary_button(tr!("flows-cancel"), palette)
                     .on_press_maybe((!moving).then_some(Message::CancelRemove))
                     .into(),
                 !moving,
@@ -813,7 +840,7 @@ impl App {
         .spacing(12);
         if !running {
             controls = controls.push(focus_button::control(
-                accent_base("Remove", palette.danger)
+                accent_base(tr!("remove-confirm"), palette.danger)
                     .on_press_maybe(reason.is_none().then_some(Message::ConfirmRemove))
                     .into(),
                 reason.is_none(),
@@ -850,7 +877,7 @@ impl App {
             .align_y(Center);
         if !toast.restored {
             content = content.push(crate::focus_button::undo(
-                secondary_button("Undo", palette)
+                secondary_button(tr!("toast-undo"), palette)
                     .on_press_maybe(enabled.then_some(Message::Undo))
                     .into(),
                 enabled,

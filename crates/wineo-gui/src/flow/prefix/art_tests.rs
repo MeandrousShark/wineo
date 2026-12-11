@@ -888,7 +888,8 @@ fn a_close_that_waits_still_cancels_the_fetch() {
 #[test]
 fn the_discard_prompt_no_longer_mentions_artwork() {
     use crate::layout_probe::probe;
-    assert!(!DISCARD_BODY.contains("artwork"), "{DISCARD_BODY}");
+    let body = crate::language::tr!("flow-prefix-discard-body");
+    assert!(!body.contains("artwork"), "{body}");
     let root = tempfile::tempdir().unwrap();
     let mut page = Page::new(paths(root.path())).0;
     let _ = page.update_with_key_availability(Event::Name("draft".to_owned()), true);
@@ -1178,4 +1179,77 @@ fn an_import_with_no_identity_keeps_its_first_fetchs_for_retry() {
     let task = page.update_with_key_availability(Event::RetryArt, true);
     drive(&mut page, task, true);
     assert_eq!(*calls.lock().unwrap(), [None, Some(taken)]);
+}
+
+/// Under the pseudo-locale every step of Import prefix shows only catalog
+/// text, besides names, paths, runners, and core's English: Details with
+/// its prompt, the review with its dependencies, the work, art that
+/// failed, and the end.
+#[test]
+fn every_step_of_import_prefix_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let root = tempfile::tempdir().unwrap();
+        let (mut page, _calls) = reviewed(root.path());
+        let shown_root = root.path().display().to_string();
+        let data = [
+            shown_root.as_str(),
+            "imported",
+            "fake-wine",
+            "win64",
+            "Wine",
+            "/games/0",
+            "/prefix/0",
+            "/games/1",
+            "/prefix/1",
+            "No logo artwork found",
+            "SteamGridDB couldn't be reached",
+        ];
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(900.0, 2000.0);
+        let look = |sweep: &mut Sweep, place: &str, page: &Page| {
+            sweep.look(
+                place,
+                page.view_with_key_availability(Palette::DARK, true),
+                size,
+                &data,
+            );
+        };
+        look(&mut sweep, "the review", &page);
+        let dependency = |name: &str| wineo_core::import::ExternalDependency {
+            source: PathBuf::from(format!("/games/{name}")),
+            target: PathBuf::from(format!("/prefix/{name}")),
+        };
+        page.review
+            .as_mut()
+            .unwrap()
+            .inspection
+            .external_dependencies = vec![dependency("0"), dependency("1")];
+        page.show_dependencies = true;
+        look(&mut sweep, "the review with its dependencies", &page);
+        page.step = Step::Details;
+        for game in [true, false] {
+            page.game = game;
+            look(&mut sweep, &format!("details, game {game}"), &page);
+        }
+        page.discard_prompt = true;
+        look(&mut sweep, "the discard prompt", &page);
+        page.discard_prompt = false;
+        page.step = Step::Review;
+        page.review
+            .as_mut()
+            .unwrap()
+            .inspection
+            .external_dependencies
+            .clear();
+        let task = page.update_with_key_availability(Event::Import, true);
+        look(&mut sweep, "importing", &page);
+        drive(&mut page, task, true);
+        assert_eq!(page.step, Step::Finished, "{:?}", page.error);
+        look(&mut sweep, "finished", &page);
+        page.step = Step::ArtFailed;
+        page.error = Some("SteamGridDB couldn't be reached".to_owned());
+        look(&mut sweep, "art that failed", &page);
+        sweep.done();
+    });
 }

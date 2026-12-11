@@ -214,10 +214,12 @@ template. See [Launch options](launch-options.md).
 
 ## Hooks
 
-`[hooks]` with `before` and `after` shell commands, on an environment, a
-target, or a template. A target's table replaces the environment's, and
+`[hooks]` with `before`, `started`, and `after` shell commands, on an
+environment, a target, or a template. A target's table replaces the environment's, and
 `hooks = false` on a target turns them off. An empty command is refused.
-Like the launch options, it needed no schema bump. See [Hooks](hooks.md).
+Like the launch options, it needed no schema bump, and neither did
+`started` (1.13.0): a release before it refuses a config with a `started`
+hook as one from a newer wineo. See [Hooks](hooks.md).
 
 ## Tags
 
@@ -465,6 +467,7 @@ improve_readability = false
 motion = "system"         # system (default), full, or reduced
 interface_size = 125      # percent, 100 (default) to 200
 font = "Inter"            # no key means the built-in Noto Sans
+language = "en-x-pirate"  # no key means follow the system
 
 [desktop]
 tray = true               # show a tray icon (default)
@@ -612,6 +615,20 @@ installed when the app starts falls back to the built-in font without
 rewriting the file; an empty or non-string value does the same, and
 `validate` reports that. Repair keeps any integer `interface_size` and any
 string `font` and drops other types.
+
+`language` (plan 0075) is the language tag wineo speaks in the app and the
+terminal, like `en-US` or `en-x-pirate`. Without the key, wineo follows the
+system's locale. Choosing Follow the system in Settings removes it, and so
+does `wineo set --global --unset language`; `wineo set --global
+language=TAG` writes it, refusing a malformed tag and warning about one this
+version has no catalog for. `WINEO_LANGUAGE` overrides it. A tag this
+version has no catalog for is kept as written and wineo falls back as if it
+were unset, so a newer wineo's choice survives an older one. A string that
+isn't a well-formed tag is kept too, and wineo falls back the same way; the
+app shows it in Settings as "<value> (not a language tag)". An empty value
+or one that isn't a string reads as unset. `validate` reports a malformed
+tag or a non-string, and repair keeps any string and drops other types. See
+[Languages](languages.md).
 
 `[desktop]` (plan 0063) is how the desktop app sits on the desktop. `tray`
 shows a tray icon and defaults to `true`. `close` is what the window's close

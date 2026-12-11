@@ -178,7 +178,15 @@ pub fn stop_run_with(
             super::hooks(&environment, target).is_some_and(|hooks| hooks.after.is_some())
         });
     let grace = if force { 0 } else { stop_timeout };
-    let timeout = Duration::from_secs(u64::from(grace) + 10);
+    // A started hook gets its own grace once the game has ended. Read from
+    // the run, so a config changed or broken since the launch can't shorten it.
+    let hooked = runtime
+        .read_state()
+        .ok()
+        .flatten()
+        .is_some_and(|run| run.started.is_some());
+    let hook_grace = if hooked { grace } else { 0 };
+    let timeout = Duration::from_secs(u64::from(grace) + u64::from(hook_grace) + 10);
     if supervisor::stop_with_after(&runtime, force, timeout, has_after)
         .with_context(|| format!("failed to stop {name}"))?
     {
@@ -200,12 +208,18 @@ pub fn stop_run_with(
     let mut cleaned_proxied_run = false;
     match clean_up_lost_run(paths, name, timeout)? {
         LostRunOutcome::NotLost => {}
-        LostRunOutcome::Unresolved { warning, message } => {
+        LostRunOutcome::Unresolved {
+            warning,
+            message,
+            hook,
+        } => {
+            append_warning(&mut messages, hook);
             append_warning(&mut messages, warning);
             messages.push(message);
             return Ok(StopOutcome::Unresolved { messages });
         }
-        LostRunOutcome::Gone { warning } => {
+        LostRunOutcome::Gone { warning, hook } => {
+            append_warning(&mut messages, hook);
             append_warning(&mut messages, warning);
             if !Environment::load(paths, name)
                 .ok()
@@ -220,7 +234,8 @@ pub fn stop_run_with(
             }
             cleaned_proxied_run = true;
         }
-        LostRunOutcome::Killed { warning } => {
+        LostRunOutcome::Killed { warning, hook } => {
+            append_warning(&mut messages, hook);
             append_warning(&mut messages, warning);
             messages.push(format!(
                 "wineo lost track of {name}'s last run, so it killed anything left behind"
@@ -316,19 +331,23 @@ fn wait_hook(
     Ok(action)
 }
 
-/// Result of cleaning up state left behind by a lost app run.
+/// Result of cleaning up state left behind by a lost app run. `hook` warns
+/// about a started hook that was left alone, apart from the game's warning.
 #[derive(Debug)]
 pub(crate) enum LostRunOutcome {
     NotLost,
     Unresolved {
         warning: Option<String>,
         message: String,
+        hook: Option<String>,
     },
     Gone {
         warning: Option<String>,
+        hook: Option<String>,
     },
     Killed {
         warning: Option<String>,
+        hook: Option<String>,
     },
 }
 
@@ -343,15 +362,17 @@ pub(crate) fn clean_up_lost_run(
     settle_timeout: Duration,
 ) -> Result<LostRunOutcome> {
     let runtime = Runtime::new(paths, name);
-    let cleanup = runtime.clean_up_lost_run(settle_timeout, &paths.stats_log(name))?;
-    Ok(match cleanup {
+    let lost = runtime.clean_up_lost(settle_timeout, &paths.stats_log(name))?;
+    let hook = lost.hook.warning();
+    Ok(match lost.run {
         LostRunCleanup::NotLost => LostRunOutcome::NotLost,
         LostRunCleanup::Unresolved { warning } => LostRunOutcome::Unresolved {
             warning,
             message: runtime.unresolved_run_message(name),
+            hook,
         },
-        LostRunCleanup::Gone { warning } => LostRunOutcome::Gone { warning },
-        LostRunCleanup::Killed { warning } => LostRunOutcome::Killed { warning },
+        LostRunCleanup::Gone { warning } => LostRunOutcome::Gone { warning, hook },
+        LostRunCleanup::Killed { warning } => LostRunOutcome::Killed { warning, hook },
     })
 }
 

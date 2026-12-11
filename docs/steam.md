@@ -360,8 +360,8 @@ bg3: running (started from Steam)
 `start` on it says it's already running and exits 0, and `run` exits 1, as
 for any running environment. No hooks run for it, since wineo didn't launch
 it. If Steam starts the game while a `before` hook is running, say from a
-click in Steam, wineo takes it over instead of asking for a second launch,
-and `after` runs once it exits:
+click in Steam, wineo takes it over instead of asking for a second launch:
+a `started` hook starts right away, and `after` runs once it exits:
 
 ```
 Started bg3 (Steam had already launched it).
@@ -440,7 +440,9 @@ game's hooks also get `WINEO_LAUNCHER=steam` and `WINEO_APP_ID`, and
 `compatdata/<app_id>/pfx` when the game has one, so a save-sync hook can find
 a Proton game's saves. `WINEO_EXIT_CODE` is always empty, and
 `WINEO_SECONDS` covers only the time the game was running, not the wait in
-`starting`.
+`starting`. A `started` hook starts when wineo sees the game appear, not
+when it asks Steam to launch it, or right away when wineo takes over a
+game Steam started while `before` was running.
 
 ## Other commands
 

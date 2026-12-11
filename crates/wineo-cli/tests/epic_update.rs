@@ -515,6 +515,43 @@ fn check_lists_both_stores_with_a_store_on_each_row() {
     assert_eq!(epic.sweep(), Vec::<i32>::new());
 }
 
+/// Logged out of GOG, `--json` says so in English for scripts while stderr
+/// says it in the terminal's language.
+#[test]
+fn a_logged_out_gog_check_is_english_in_the_json_and_translated_on_stderr() {
+    let epic = epic();
+    offline_game(&epic);
+    offer(&epic, "0.25");
+    let api = both_stores(&epic, "1.6.4900 rev600");
+    let pirate = |args: &[&str]| {
+        epic.install_command()
+            .env("WINEO_TEST_GOG_API", &api.base)
+            .env("WINEO_LANGUAGE", "en-x-pirate")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let output = pirate(&["update", "--check", "--json"]);
+    assert_code(&output, 1);
+    let json: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(
+        json["errors"],
+        json!([{
+            "name": "rimworld", "id": RIMWORLD.to_string(),
+            "message": "Log in to GOG first: wineo import gog --login.",
+        }])
+    );
+
+    let output = pirate(&["update", "--check"]);
+    assert_code(&output, 1);
+    assert_eq!(
+        stderr(&output),
+        "rimworld ran aground: Sign aboard GOG first: wineo import gog --login.\n"
+    );
+    assert_eq!(epic.sweep(), Vec::<i32>::new());
+}
+
 #[test]
 fn all_updates_epic_games_beside_gogs_and_reports_a_logged_out_store() {
     let epic = epic();

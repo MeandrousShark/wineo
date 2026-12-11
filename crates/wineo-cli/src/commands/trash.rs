@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use crate::language::tr;
 use clap::Subcommand;
 use wineo_core::paths::Paths;
 use wineo_core::trash::{self, Phase};
@@ -27,41 +28,41 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 .map(|entry| {
                     // A damaged manifest should still list, so show its raw time
                     let removed = match entry.removed_at.parse::<jiff::Timestamp>() {
-                        Ok(at) => wineo_core::time::relative(now, at),
+                        Ok(at) => crate::words::relative(now, at),
                         Err(_) => entry.removed_at.clone(),
                     };
                     let state = match entry.phase {
-                        Phase::Trashed if entry.prefix_present != Some(true) => "",
+                        Phase::Trashed if entry.prefix_present != Some(true) => String::new(),
                         Phase::Trashed => {
                             if entry.include_prefix {
-                                "prefix included"
+                                tr!("trash-prefix-included")
                             } else {
-                                "prefix left in place"
+                                tr!("trash-prefix-left")
                             }
                         }
-                        Phase::Removing => "removal interrupted",
-                        Phase::Restoring => "restoration interrupted",
-                        Phase::Pruning => "prune interrupted - not restorable",
+                        Phase::Removing => tr!("trash-removal-interrupted"),
+                        Phase::Restoring => tr!("trash-restoration-interrupted"),
+                        Phase::Pruning => tr!("trash-prune-interrupted"),
                     };
                     [
                         entry.id,
                         entry.name,
-                        format!("removed {removed}"),
-                        state.to_owned(),
+                        tr!("trash-removed", ago = removed),
+                        state,
                     ]
                 })
                 .collect();
             rows.extend(survey.unreadable.into_iter().map(|entry| {
-                let scope = format!("blocks {}", entry.scope());
+                let scope = tr!("trash-blocks", scope = entry.scope().to_string());
                 [
                     entry.id,
                     scope,
-                    "unreadable".to_owned(),
-                    format!("{}; see `wineo validate`", entry.reason),
+                    tr!("trash-unreadable"),
+                    tr!("trash-unreadable-reason", reason = entry.reason.to_string()),
                 ]
             }));
             if rows.is_empty() {
-                eprintln!("Trash is empty");
+                eprintln!("{}", tr!("trash-empty"));
             }
             for line in super::table::render_columns(&rows) {
                 println!("{line}");

@@ -23,8 +23,9 @@ mod orchestration;
 mod stop;
 pub use exec::{ExecEvent, Settled, Settling, exec, watch_settled};
 pub use orchestration::{
-    AfterHook, LaunchEvent, PreparedLaunch, StartOutcome, ensure_prefix, install_winetricks,
-    precheck, prepare, prepare_target, protect, reconcile, runner, runner_locked, start,
+    AfterHook, LaunchEvent, PreparedLaunch, StartOutcome, StartedHook, ensure_prefix,
+    install_winetricks, precheck, prepare, prepare_target, protect, reconcile, runner,
+    runner_locked, start,
 };
 pub(crate) use stop::{
     LostRunOutcome, busy_with, clean_up_installer, clean_up_lost_run, stop_timeout,

@@ -133,7 +133,10 @@ fn a_hand_edited_duplicate_shows_unbound_and_a_pick_fixes_it() {
     assert_eq!(button(&page, PadAction::Favorite), None);
     let texts = page_texts(&page, &paths);
     assert_eq!(
-        texts.iter().filter(|text| *text == view::UNBOUND).count(),
+        texts
+            .iter()
+            .filter(|text| **text == view::unbound())
+            .count(),
         1,
         "{texts:?}"
     );
@@ -164,7 +167,7 @@ fn unknown_actions_and_buttons_read_as_unset() {
     assert!(
         !page_texts(&page, &paths)
             .iter()
-            .any(|text| text == view::UNBOUND)
+            .any(|text| *text == view::unbound())
     );
     assert!(!page.is_dirty());
 }
@@ -176,7 +179,7 @@ fn the_rows_show_each_action_its_button_and_the_waiting_one() {
     let texts = page_texts(&page, &paths);
     for action in PadAction::ALL {
         assert!(
-            texts.iter().any(|text| text == view::action_label(action)),
+            texts.iter().any(|text| *text == view::action_label(action)),
             "{action:?}"
         );
     }
@@ -184,14 +187,14 @@ fn the_rows_show_each_action_its_button_and_the_waiting_one() {
     for label in ["LB", "RB", "LT", "RT", "View", "Menu", "LS"] {
         assert!(texts.iter().any(|text| text == label), "{label}");
     }
-    assert!(texts.iter().any(|text| text == view::RESET_BUTTONS));
-    assert!(!texts.iter().any(|text| text == view::CAPTURE_PROMPT));
+    assert!(texts.iter().any(|text| *text == view::reset_buttons()));
+    assert!(!texts.iter().any(|text| *text == view::capture_prompt()));
     page.pad_style = crate::pad::Style::PlayStation;
     let texts = page_texts(&page, &paths);
     assert!(texts.iter().any(|text| text == "L1"));
     capture(&mut page, PadAction::PageLeft);
     let texts = page_texts(&page, &paths);
-    assert!(texts.iter().any(|text| text == view::CAPTURE_PROMPT));
+    assert!(texts.iter().any(|text| *text == view::capture_prompt()));
     assert!(!texts.iter().any(|text| text == "L1"));
 }
 
@@ -898,4 +901,23 @@ fn a_locked_rows_glyph_is_dimmed() {
     assert_eq!(shown(&page), [true, true], "full strength while unlocked");
     let _ = page.update(&paths, Event::GlobalController(false));
     assert_eq!(shown(&page), [false, false], "dimmed while locked");
+}
+
+/// Under the pseudo-locale the Controller tab shows only catalog text and
+/// the buttons' own labels, while capturing a button and after a swap.
+#[test]
+fn the_remap_rows_are_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use crate::theme::Palette;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (_root, paths) = setup();
+        let mut page = controller_page(&paths);
+        let size = iced::Size::new(900.0, 2000.0);
+        let mut sweep = Sweep::default();
+        capture(&mut page, PadAction::Favorite);
+        sweep.look("capturing", page.view(&paths, Palette::DARK), size, &[]);
+        assert!(page.take_capture(PadButton::A));
+        sweep.look("after a swap", page.view(&paths, Palette::DARK), size, &[]);
+        sweep.done();
+    });
 }

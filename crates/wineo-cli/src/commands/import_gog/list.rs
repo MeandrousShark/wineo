@@ -13,6 +13,7 @@ use wineo_core::paths::Paths;
 use super::Args;
 use crate::commands::gog_support::{Account, dlc_json, error_json, reason_json, state_label, warn};
 use crate::commands::table::render_columns;
+use crate::language::tr;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -33,12 +34,12 @@ impl State {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::NotInstalled => "not installed",
-            Self::Heroic => "in Heroic",
-            Self::Imported => "imported",
-            Self::Installed => "installed",
+            Self::NotInstalled => tr!("install-not-installed"),
+            Self::Heroic => tr!("gog-list-in-heroic"),
+            Self::Imported => tr!("gog-list-imported"),
+            Self::Installed => tr!("install-installed"),
         }
     }
 }
@@ -56,7 +57,12 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     let account = Account::new();
     let mut session = account.session(paths)?;
     let owned = owned::load(&mut session, args.refresh)?;
-    let mut warnings: Vec<String> = owned.warning.iter().cloned().collect();
+    // Each warning as `--json` says it, in English, and as stderr says it.
+    let mut warnings: Vec<(String, String)> = owned
+        .warning
+        .iter()
+        .map(|warning| (warning.clone(), warning.clone()))
+        .collect();
     // GOG games live in the host library, so a portable folder has none to
     // check.
     let batch = if paths.portable_root().is_none() {
@@ -65,7 +71,12 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         Batch::default()
     };
     for status in &batch.statuses {
-        warnings.extend(status.warnings.iter().cloned());
+        warnings.extend(
+            status
+                .warnings
+                .iter()
+                .map(|warning| (warning.clone(), warning.clone())),
+        );
     }
     let in_heroic = heroic_ids(paths, &mut warnings);
     // Migrated is decided by what the environments record, so a game whose
@@ -113,10 +124,11 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         .collect();
 
     // On stderr in both modes, and in the JSON for scripts.
-    for warning in &warnings {
-        warn(warning);
+    for (_, shown) in &warnings {
+        warn(shown);
     }
     if args.json {
+        let warnings: Vec<&String> = warnings.iter().map(|(json, _)| json).collect();
         crate::commands::json::print(&json!({
             "games": rows.iter().map(game_json).collect::<Vec<_>>(),
             "errors": batch.errors.iter().map(error_json).collect::<Vec<_>>(),
@@ -125,7 +137,14 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     } else {
         print_table(&rows);
         for error in &batch.errors {
-            eprintln!("Failed {}: {}", error.subject(), error.message);
+            eprintln!(
+                "{}",
+                tr!(
+                    "update-failed",
+                    name = error.subject(),
+                    reason = error.message.as_str()
+                )
+            );
         }
     }
     Ok(if batch.errors.is_empty() {
@@ -137,19 +156,29 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
 
 /// The ids of the GOG games Heroic installed. A Heroic that can't be read
 /// only means none are marked.
-fn heroic_ids(paths: &Paths, warnings: &mut Vec<String>) -> BTreeSet<String> {
+fn heroic_ids(paths: &Paths, warnings: &mut Vec<(String, String)>) -> BTreeSet<String> {
     let mut ids = BTreeSet::new();
     let sources = match heroic_import::sources(paths, None) {
         Ok(sources) => sources,
         Err(error) => {
-            warnings.push(format!("Couldn't read Heroic's games: {error:#}"));
+            let error = format!("{error:#}");
+            warnings.push((
+                format!("Couldn't read Heroic's games: {error}"),
+                tr!("gog-list-heroic-unreadable", error = error.as_str()),
+            ));
             return ids;
         }
     };
     for source in sources {
         match source.gog_installed() {
             Ok(listing) => ids.extend(listing.games.into_iter().map(|game| game.id)),
-            Err(error) => warnings.push(format!("Couldn't read Heroic's GOG games: {error:#}")),
+            Err(error) => {
+                let error = format!("{error:#}");
+                warnings.push((
+                    format!("Couldn't read Heroic's GOG games: {error}"),
+                    tr!("gog-list-heroic-gog-unreadable", error = error.as_str()),
+                ));
+            }
         }
     }
     ids
@@ -186,27 +215,24 @@ fn game_json(row: &Row) -> Value {
 
 fn print_table(rows: &[Row]) {
     if rows.is_empty() {
-        println!("You don't own any GOG games.");
+        println!("{}", tr!("gog-list-none"));
         return;
     }
-    let mut table = vec![
-        [
-            "ID",
-            "TITLE",
-            "STATE",
-            "ENVIRONMENT",
-            "TRACK",
-            "VERSION",
-            "UPDATE",
-        ]
-        .map(str::to_owned),
-    ];
+    let mut table = vec![[
+        tr!("gog-list-column-id"),
+        tr!("import-steam-column-title"),
+        tr!("update-column-state"),
+        tr!("gog-list-column-environment"),
+        tr!("gog-list-column-track"),
+        tr!("update-builds-column-version"),
+        tr!("gog-list-column-update"),
+    ]];
     for row in rows {
         let status = row.status;
         table.push([
             row.game.id.to_string(),
             row.game.title.clone(),
-            row.state.label().to_owned(),
+            row.state.label(),
             row.environment.clone().unwrap_or_default(),
             status
                 .map(|status| status.track.as_str().to_owned())
@@ -216,9 +242,7 @@ fn print_table(rows: &[Row]) {
             status
                 .and_then(|status| status.installed_name.clone().or(status.installed.clone()))
                 .unwrap_or_default(),
-            status
-                .map(|status| state_label(status).to_owned())
-                .unwrap_or_default(),
+            status.map(state_label).unwrap_or_default(),
         ]);
     }
     for line in render_columns(&table) {

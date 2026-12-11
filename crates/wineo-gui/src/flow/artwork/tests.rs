@@ -694,7 +694,7 @@ fn local_tiles_are_stored_only_in_the_environment_they_started_with() {
                 path: poster.display().to_string(),
                 prefilled: Some(Prefilled {
                     original: "heroic-game.png".to_owned(),
-                    note: "From Heroic",
+                    note: "From Heroic".to_owned(),
                 }),
                 ..Local::default()
             },
@@ -1388,4 +1388,129 @@ fn a_fingerprint_the_flow_holds_is_written_with_and_never_upgraded() {
     assert_eq!(fetched.identity, Some(held));
     assert!(paths.art_dir("game").join("icon.png").exists());
     assert_eq!(std::fs::read(paths.library_file()).unwrap(), before);
+}
+
+#[test]
+fn the_art_editor_and_its_sentences_read_in_pirate_english() {
+    use crate::layout_probe::texts;
+    let size = iced::Size::new(900.0, 1400.0);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let found = texts(Draft::new().view(Palette::DARK, true), size);
+        for line in [
+            "Click a tile to pick an image. All four be optional.",
+            "The cover o' the box",
+            "Pick an image",
+            "Type a file path instead",
+        ] {
+            assert!(
+                found.iter().any(|text| text == line),
+                "{line:?} in {found:?}"
+            );
+        }
+        let offer = |offer: ArtOffer| {
+            offer
+                .view(Palette::DARK, "Haul in", |_| ())
+                .map(|view| texts(view, size))
+        };
+        assert_eq!(offer(ArtOffer::Unknown), None);
+        assert_eq!(
+            offer(ArtOffer::Off).unwrap(),
+            ["Art to fetch be off in Settin's."]
+        );
+        assert_eq!(
+            offer(ArtOffer::NoKey).unwrap(),
+            ["Add a SteamGridDB key in Settin's to fetch art, or pick it after Haul in."]
+        );
+        assert_eq!(
+            offer(ArtOffer::Fetch(true)).unwrap(),
+            ["Fetch art from the best SteamGridDB match"]
+        );
+        assert!(
+            too_big().starts_with("Artwork be bigger than "),
+            "{}",
+            too_big()
+        );
+        assert_eq!(unsupported(Kind::Grid), "Unsupported image format fer grid");
+        assert_eq!(
+            changed_message("dusk", true, NOT_STORED),
+            "`dusk` got replaced. Artwork wasn't kept."
+        );
+        assert_eq!(
+            changed_message("dusk", false, TARGET_NOT_ADDED),
+            "`dusk` got changed. The target never got added."
+        );
+        assert_eq!(
+            entries_unreadable("dusk"),
+            "library.toml can't be read. The desktop entries fer `dusk` weren't updated."
+        );
+        assert_eq!(crate::flow::import_grid::import_label(1), "Haul in 1 game");
+        assert_eq!(crate::flow::import_grid::import_label(4), "Haul in 4 games");
+    });
+}
+
+/// Under the pseudo-locale the art editor and its offers show only
+/// catalog text, besides titles and SteamGridDB's own words: empty, with
+/// the paths shown, searching, with matches and one picked, an error, and
+/// each offer.
+#[test]
+fn the_art_editor_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let size = iced::Size::new(900.0, 1400.0);
+        let data = [
+            "Hades",
+            "Hades II",
+            "2020",
+            "SteamGridDB couldn't be reached",
+        ];
+        let mut sweep = Sweep::default();
+        let mut draft = Draft::new();
+        sweep.look("empty", draft.view(Palette::DARK, true), size, &data);
+        sweep.look(
+            "without a key",
+            draft.view(Palette::DARK, false),
+            size,
+            &data,
+        );
+        draft.manual_entry = true;
+        sweep.look(
+            "with the paths shown",
+            draft.view(Palette::DARK, true),
+            size,
+            &data,
+        );
+        draft.manual_entry = false;
+        draft.search = "Hades".into();
+        draft.searching = true;
+        sweep.look("searching", draft.view(Palette::DARK, true), size, &data);
+        draft.searching = false;
+        draft.matches = vec![
+            Match(Game {
+                id: 1,
+                name: "Hades".into(),
+                year: Some(2020),
+            }),
+            Match(Game {
+                id: 2,
+                name: "Hades II".into(),
+                year: None,
+            }),
+        ];
+        sweep.look("with matches", draft.view(Palette::DARK, true), size, &data);
+        draft.selected = Some(draft.matches[0].clone());
+        sweep.look(
+            "with one picked",
+            draft.view(Palette::DARK, true),
+            size,
+            &data,
+        );
+        draft.error = Some("SteamGridDB couldn't be reached".into());
+        sweep.look("an error", draft.view(Palette::DARK, true), size, &data);
+        for offer in [ArtOffer::Off, ArtOffer::NoKey, ArtOffer::Fetch(true)] {
+            let after = tr!("new-create");
+            let view = offer.view(Palette::DARK, &after, |_| ()).unwrap();
+            sweep.look(&format!("{offer:?}"), view, size, &data);
+        }
+        sweep.done();
+    });
 }

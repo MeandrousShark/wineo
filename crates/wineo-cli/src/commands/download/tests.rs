@@ -260,6 +260,7 @@ fn assert_successful_flow(mode: &str) {
             "--nocapture",
         ])
         .env("WINEO_DOWNLOAD_TEST_CHILD", mode)
+        .env("WINEO_LANGUAGE", "en-US")
         .env_remove("CI")
         .env_remove("CLICOLOR")
         .env_remove("CLICOLOR_FORCE")

@@ -3,6 +3,7 @@
 //! them all. It sits over the gap between the toolbar and the grid, so it
 //! never moves the grid.
 
+use crate::ui::tooltip;
 use std::borrow::Cow;
 
 use iced::advanced::widget::{Id, Operation, operation::Focusable};
@@ -10,13 +11,15 @@ use iced::advanced::{
     Clipboard, Layout, Renderer as AdvancedRenderer, Shell, Widget, layout, mouse, overlay,
     renderer, widget::tree,
 };
-use iced::widget::{Row, button, container, mouse_area, text, tooltip};
+use iced::widget::{Row, button, container, mouse_area, text};
 use iced::{Center, Color, Element, Fill, Font, Length, Rectangle, Size, Task, Vector, border};
 use wineo_core::library::Progress;
 use wineo_core::source::{Platform, Store};
 
 use crate::filter_control::{Event, FILTER_BUTTON_ID};
+use crate::language::tr;
 use crate::library_menu::icon;
+use crate::slot::SourceKey;
 use crate::theme::Palette;
 use crate::{App, Message, focus_button};
 
@@ -70,14 +73,16 @@ pub(crate) enum Chip {
 }
 
 impl Chip {
-    fn label(&self) -> &str {
+    fn label(&self) -> Cow<'_, str> {
         match self {
-            Self::Store(store) | Self::NotStore(store) => store.label(),
-            Self::Platform(platform) | Self::NotPlatform(platform) => platform.label(),
-            Self::Progress(progress) | Self::NotProgress(progress) => {
-                crate::panel_progress::label(*progress)
+            Self::Store(store) | Self::NotStore(store) => SourceKey::Store(*store).name().into(),
+            Self::Platform(platform) | Self::NotPlatform(platform) => {
+                SourceKey::Platform(*platform).name().into()
             }
-            Self::Tag(tag) | Self::NotTag(tag) => tag,
+            Self::Progress(progress) | Self::NotProgress(progress) => {
+                crate::panel_progress::label(*progress).into()
+            }
+            Self::Tag(tag) | Self::NotTag(tag) => Cow::Borrowed(tag),
         }
     }
 
@@ -91,40 +96,26 @@ impl Chip {
     /// What the chip says: the label, or "Not" and the label.
     fn text(&self) -> Cow<'_, str> {
         match self {
-            Self::Store(_) | Self::Platform(_) | Self::Progress(_) | Self::Tag(_) => {
-                Cow::Borrowed(self.label())
-            }
-            Self::NotProgress(progress) => Cow::Borrowed(not_progress_text(*progress)),
+            Self::Store(_) | Self::Platform(_) | Self::Progress(_) | Self::Tag(_) => self.label(),
+            Self::NotProgress(progress) => Cow::Owned(not_progress_text(*progress)),
             Self::NotStore(_) | Self::NotPlatform(_) | Self::NotTag(_) => {
-                Cow::Owned(format!("Not {}", self.label()))
+                let label = self.label();
+                Cow::Owned(tr!("chip-not", name = label.as_ref()))
             }
         }
     }
 
     fn id(&self) -> String {
         match self {
-            Self::Store(_) => format!("library-filter-tab-store-{}", self.label().to_lowercase()),
-            Self::Platform(_) => {
-                format!(
-                    "library-filter-tab-platform-{}",
-                    self.label().to_lowercase()
-                )
-            }
+            Self::Store(store) => format!("library-filter-tab-store-{}", store.id()),
+            Self::Platform(platform) => format!("library-filter-tab-platform-{}", platform.id()),
             Self::Progress(progress) => {
                 format!("library-filter-tab-progress-{}", progress_key(*progress))
             }
             Self::Tag(tag) => format!("library-filter-tab-tag-{tag}"),
-            Self::NotStore(_) => {
-                format!(
-                    "library-filter-tab-not-store-{}",
-                    self.label().to_lowercase()
-                )
-            }
-            Self::NotPlatform(_) => {
-                format!(
-                    "library-filter-tab-not-platform-{}",
-                    self.label().to_lowercase()
-                )
+            Self::NotStore(store) => format!("library-filter-tab-not-store-{}", store.id()),
+            Self::NotPlatform(platform) => {
+                format!("library-filter-tab-not-platform-{}", platform.id())
             }
             Self::NotProgress(progress) => {
                 format!(
@@ -144,15 +135,15 @@ pub(crate) fn progress_key(progress: Option<Progress>) -> &'static str {
 
 /// An excluded progress chip's words. Excluding "No progress" leaves the
 /// games that have one, so it says that instead of a double negative.
-fn not_progress_text(progress: Option<Progress>) -> &'static str {
+fn not_progress_text(progress: Option<Progress>) -> String {
     match progress {
-        None => "Has progress",
-        Some(Progress::Playing) => "Not playing",
-        Some(Progress::OnHold) => "Not on hold",
-        Some(Progress::PlanToPlay) => "Not planned",
-        Some(Progress::Beaten) => "Not beaten",
-        Some(Progress::Completed) => "Not completed",
-        Some(Progress::Abandoned) => "Not abandoned",
+        None => tr!("chip-has-progress"),
+        Some(Progress::Playing) => tr!("chip-not-playing"),
+        Some(Progress::OnHold) => tr!("chip-not-on-hold"),
+        Some(Progress::PlanToPlay) => tr!("chip-not-planned"),
+        Some(Progress::Beaten) => tr!("chip-not-beaten"),
+        Some(Progress::Completed) => tr!("chip-not-completed"),
+        Some(Progress::Abandoned) => tr!("chip-not-abandoned"),
     }
 }
 
@@ -379,8 +370,9 @@ fn tip<'a>(
     }
     tooltip(
         content,
-        container(text(label).size(13)).padding([4, 8]),
-        tooltip::Position::Bottom,
+        label,
+        |label| container(text(label).size(13)).padding([4, 8]).into(),
+        iced::widget::tooltip::Position::Bottom,
     )
     .style(move |_| {
         container::Style::default()
@@ -441,7 +433,12 @@ fn chip_view(chip: Chip, palette: Palette, live: bool) -> Element<'static, Messa
         .padding(0)
         .on_press_maybe(live.then(|| Message::Filter(Event::Remove(chip.clone()))))
         .style(move |_, status| quiet_style(palette, CHIP_X / 2.0, status));
-    let x = tip(x.into(), format!("Remove filter: {label}"), palette, live);
+    let x = tip(
+        x.into(),
+        tr!("chip-remove", filter = label.as_str()),
+        palette,
+        live,
+    );
     let x = focus_button::keyboard_control(
         x,
         live,
@@ -498,11 +495,7 @@ fn more_view(hidden: usize, palette: Palette, live: bool) -> Element<'static, Me
         }
         style
     });
-    let label = if hidden == 1 {
-        "1 more filter".to_owned()
-    } else {
-        format!("{hidden} more filters")
-    };
+    let label = tr!("chip-more", count = hidden);
     focus_button::keyboard_control(
         tip(more.into(), label, palette, live),
         live,
@@ -520,7 +513,7 @@ fn clear_view(palette: Palette, live: bool) -> Element<'static, Message> {
             .on_press_maybe(live.then_some(Message::Filter(Event::ClearChips)))
             .style(move |_, status| quiet_style(palette, CLEAR_SIZE / 2.0, status));
     focus_button::keyboard_control(
-        tip(clear.into(), "Clear all filters".to_owned(), palette, live),
+        tip(clear.into(), tr!("chip-clear-all"), palette, live),
         live,
         CLEAR_ID,
         Message::Filter(Event::ClearChipsFromKeyboard),

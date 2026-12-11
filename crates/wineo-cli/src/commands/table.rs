@@ -5,9 +5,11 @@ use wineo_core::report::{InstallReport, KindReport, Overview};
 use wineo_core::runtime::{State, Status};
 use wineo_core::view::{CollectionError, CollectionOutput, StatusOutput};
 
-use wineo_core::time::{Zone, clock, relative};
+use wineo_core::time::{Zone, clock};
 
+use crate::language::tr;
 use crate::text;
+use crate::words::{self, relative};
 
 /// One line of `wineo status` or `wineo list`: name, state, target, and time.
 pub struct Row {
@@ -36,14 +38,13 @@ impl Row {
         tz: &dyn Zone,
     ) -> Self {
         let state = match busy {
-            Some(operation @ Operation::Hook(_)) => operation.describe(),
-            Some(operation) => operation.as_str(),
-            None if unresolved => "unresolved",
-            None => status.state.as_str(),
+            Some(operation) => words::operation(operation),
+            None if unresolved => tr!("state-unresolved"),
+            None => words::state(status.state),
         };
         Self {
             name: name.to_owned(),
-            state: state.to_owned(),
+            state,
             target: status
                 .run
                 .as_ref()
@@ -74,7 +75,7 @@ impl Gathered {
 
     pub fn print_errors(&self) {
         for error in &self.errors {
-            eprintln!("error: {}", error.message);
+            eprintln!("{}", tr!("error-line", message = error.message.as_str()));
         }
     }
 
@@ -127,7 +128,7 @@ pub fn format_overview(overview: Overview, now: Timestamp, tz: &dyn Zone) -> Gat
                     .as_ref()
                     .and_then(|kind| unfinished_install(environment.status.state, kind))
             {
-                row.state = install.label();
+                row.state = words::install_progress(install);
             }
             row
         })
@@ -164,15 +165,15 @@ fn time_column(status: &Status, now: Timestamp, tz: &dyn Zone) -> String {
         return String::new();
     };
     match status.state {
-        State::Running | State::Starting => format!(
-            "since {} ({})",
-            clock(now, run.started_at, tz),
-            relative(now, run.started_at)
+        State::Running | State::Starting => tr!(
+            "table-since",
+            at = clock(now, run.started_at, tz),
+            ago = relative(now, run.started_at)
         ),
-        State::Failed if status.lost => format!("started {}", relative(now, run.started_at)),
+        State::Failed if status.lost => tr!("table-started", ago = relative(now, run.started_at)),
         State::Exited | State::Stopped | State::Failed => {
             let ended = run.ended_at.unwrap_or(run.started_at);
-            format!("ended {}", relative(now, ended))
+            tr!("table-ended", ago = relative(now, ended))
         }
         State::Inactive | State::SteamRunning => String::new(),
     }
@@ -226,11 +227,10 @@ pub const LABEL_GAP: usize = 2;
 
 pub fn label_line(label: &str, value: &str) -> String {
     format!(
-        "{}{:width$}{}{value}",
+        "{}{}{}{value}",
         " ".repeat(LABEL_INDENT),
-        label,
+        text::pad(label, LABEL_WIDTH),
         " ".repeat(LABEL_GAP),
-        width = LABEL_WIDTH,
     )
 }
 
@@ -245,7 +245,7 @@ pub fn aligned_rows(rows: Vec<(String, String)>) -> Vec<String> {
 /// The width of a label column whose values follow directly, two spaces past
 /// the longest label.
 pub fn label_column<'a>(labels: impl IntoIterator<Item = &'a str>) -> usize {
-    labels.into_iter().map(str::len).max().unwrap_or(0) + 2
+    text::widest(labels) + 2
 }
 
 #[cfg(test)]
@@ -274,6 +274,16 @@ mod tests {
         );
     }
 
+    #[test]
+    fn label_lines_and_columns_count_display_width_not_bytes() {
+        // Two CJK characters are six bytes, two chars, and four columns.
+        assert_eq!(label_column(["\u{539f}\u{795e}", "ab"]), 4 + 2);
+        assert_eq!(
+            label_line("\u{539f}\u{795e}", "x"),
+            format!("  \u{539f}\u{795e}{}  x", " ".repeat(LABEL_WIDTH - 4))
+        );
+    }
+
     fn run(status: RunStatus, target: &str) -> RunState {
         RunState {
             runner: None,
@@ -298,6 +308,7 @@ mod tests {
             requested_target: None,
             args: Vec::new(),
             env: BTreeMap::new(),
+            started: None,
         }
     }
 

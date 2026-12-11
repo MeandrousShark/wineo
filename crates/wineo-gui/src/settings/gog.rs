@@ -14,6 +14,7 @@ use wineo_core::secret_service::SecretServiceKeyring;
 
 use super::steamgriddb::{Secret, one_line};
 use crate::Message;
+use crate::language::tr;
 use crate::task;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,11 +25,11 @@ pub(crate) enum Busy {
 }
 
 impl Busy {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Self::Opening => "Opening GOG's login page...",
-            Self::LoggingIn => "Logging in...",
-            Self::LoggingOut => "Logging out...",
+            Self::Opening => tr!("settings-gog-opening"),
+            Self::LoggingIn => tr!("settings-logging-in"),
+            Self::LoggingOut => tr!("settings-logging-out"),
         }
     }
 }
@@ -49,7 +50,7 @@ pub(crate) enum Status {
 impl Status {
     pub(crate) fn label(&self) -> String {
         match self {
-            Self::LoggedOut => "Not logged in".to_owned(),
+            Self::LoggedOut => tr!("settings-not-logged-in"),
             Self::LoggedIn {
                 user_id, username, ..
             } => logged_in(*user_id, username.as_deref()),
@@ -74,16 +75,16 @@ impl Status {
 /// The name when GOG gave one, else the account number.
 fn logged_in(user_id: u64, username: Option<&str>) -> String {
     match username {
-        Some(name) => format!("Logged in to GOG as {name}."),
-        None => format!("Logged in to GOG as account {user_id}."),
+        Some(name) => tr!("settings-gog-logged-in", name = name),
+        None => tr!("settings-gog-logged-in-id", id = user_id.to_string()),
     }
 }
 
 /// `import gog --login`'s warning.
 fn plain_text_warning(path: &Path) -> String {
-    format!(
-        "warning: no keyring, so the login is stored in plain text in {}",
-        path.display()
+    tr!(
+        "settings-login-plain-text-warning",
+        path = path.display().to_string()
     )
 }
 
@@ -405,13 +406,11 @@ pub(crate) fn login_with(
 pub(crate) fn logout_with(paths: &Paths, keyring: &dyn Keyring) -> Result<LoggedOut, String> {
     let out = account::logout(paths, keyring).map_err(one_line)?;
     let result = if !(out.removed.keyring || out.removed.file) {
-        "No GOG login was saved.".to_owned()
+        tr!("settings-gog-login-absent")
     } else {
         match out.user_id.filter(|_| out.cache_removed) {
-            Some(user_id) => format!(
-                "Removed the GOG login. Removed the owned-games list for account {user_id}."
-            ),
-            None => "Removed the GOG login.".to_owned(),
+            Some(user_id) => tr!("settings-gog-logout-list", id = user_id.to_string()),
+            None => tr!("settings-gog-logout"),
         }
     };
     Ok(LoggedOut {

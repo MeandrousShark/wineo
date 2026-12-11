@@ -30,11 +30,10 @@ use crate::commands::setup::{self, watched_message};
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
 use crate::commands::{components, desktop};
+use crate::language::tr;
 use crate::picker::{self, Place};
 use crate::prompt::{self, Ask, Reply, terminal};
 use crate::style;
-
-const NEEDS_YES: &str = "Installing without a terminal needs --yes.";
 
 /// An install planned on the Galaxy track or from offline installers, with
 /// what the two share.
@@ -132,7 +131,7 @@ impl Plan {
             Planned::Galaxy(plan) => plan
                 .product_labels()
                 .remove(&id)
-                .unwrap_or_else(|| format!("GOG product {id}")),
+                .unwrap_or_else(|| tr!("gog-product-fallback", id = id.to_string())),
         }
     }
 }
@@ -211,11 +210,11 @@ pub(super) fn one(paths: &Paths, args: &Args, id: &str) -> anyhow::Result<ExitCo
         return Err(MigrateError::Portable.into());
     }
     let Ok(gog_id) = id.parse::<u64>() else {
-        return Ok(usage_error(format!("{id} isn't a GOG game id.")));
+        return Ok(usage_error(tr!("gog-install-bad-id", id = id)));
     };
     // clap lets this through beside --build, which conflicts with --branch.
     if args.password_stdin && args.branch.is_none() {
-        return Ok(usage_error("--password-stdin needs --branch."));
+        return Ok(usage_error(tr!("update-password-needs-branch")));
     }
     // A branch or build is Galaxy's, so asking for one picks the track.
     let (choice, branch_flag) = match (&args.branch, &args.build) {
@@ -224,9 +223,7 @@ pub(super) fn one(paths: &Paths, args: &Args, id: &str) -> anyhow::Result<ExitCo
         _ => (Choice::Keep, None),
     };
     if let (Some(flag), Some(GogTrack::Installer)) = (branch_flag, args.track) {
-        return Ok(usage_error(format!(
-            "{flag} is for Galaxy games, so leave out --track installer."
-        )));
+        return Ok(usage_error(tr!("update-flag-galaxy-only", flag = flag)));
     }
     let track: Option<Track> = match (args.track, branch_flag) {
         (Some(track), _) => Some(track.into()),
@@ -238,19 +235,23 @@ pub(super) fn one(paths: &Paths, args: &Args, id: &str) -> anyhow::Result<ExitCo
     if let Existing::Installed { name, folder } = &existing {
         match folder {
             Some(folder) => println!(
-                "Already installed. {name} owns {}.",
-                style::path(paths, folder)
+                "{}",
+                tr!(
+                    "gog-install-already-owns",
+                    name = name.as_str(),
+                    path = style::path(paths, folder)
+                )
             ),
-            None => println!("Already installed as {name}."),
+            None => println!("{}", tr!("gog-install-already", name = name.as_str())),
         }
         if args.dry_run {
-            println!("Dry run, nothing was installed.");
+            println!("{}", tr!("gog-install-dry-run"));
         }
         return Ok(ExitCode::SUCCESS);
     }
     let asking = !args.yes && !args.dry_run;
     if asking && !prompt::interactive() {
-        anyhow::bail!(NEEDS_YES);
+        anyhow::bail!(tr!("gog-install-needs-yes"));
     }
     let account = Account::new();
     let mut session = account.session(paths)?;
@@ -299,13 +300,14 @@ pub(super) fn one(paths: &Paths, args: &Args, id: &str) -> anyhow::Result<ExitCo
     };
     if plan.platform() == Platform::Linux && (args.runner.is_some() || args.arch.is_some()) {
         let flags = match (args.runner.is_some(), args.arch.is_some()) {
-            (true, true) => "--runner and --arch",
-            (true, false) => "--runner",
-            _ => "--arch",
+            (true, true) => super::listed(&["--runner", "--arch"]),
+            (true, false) => "--runner".to_owned(),
+            _ => "--arch".to_owned(),
         };
-        return Ok(usage_error(format!(
-            "{} installs natively, so leave out {flags}.",
-            plan.title()
+        return Ok(usage_error(tr!(
+            "gog-install-native-flags",
+            title = plan.title(),
+            flags = flags
         )));
     }
     // An unfinished install carries on as it began.
@@ -324,23 +326,23 @@ pub(super) fn one(paths: &Paths, args: &Args, id: &str) -> anyhow::Result<ExitCo
         .filter_map(|(given, flag)| given.then_some(flag))
         .collect();
         if !ignored.is_empty() {
-            return Ok(usage_error(format!(
-                "{}'s install didn't finish, so --game finishes it. Leave out {}.",
-                plan.title(),
-                super::listed(&ignored)
+            return Ok(usage_error(tr!(
+                "gog-install-resume-flags",
+                title = plan.title(),
+                flags = super::listed(&ignored)
             )));
         }
     }
     print_review(paths, &plan);
     if args.dry_run {
-        println!("Dry run, nothing was installed.");
+        println!("{}", tr!("gog-install-dry-run"));
         return Ok(ExitCode::SUCCESS);
     }
     let mut prompt = if asking { Some(terminal()?) } else { None };
     if let Some(prompt) = prompt.as_mut()
         && !confirm(prompt, &plan)?
     {
-        eprintln!("Install canceled.");
+        eprintln!("{}", tr!("gog-install-canceled"));
         return Ok(cancel::exit_code());
     }
     let installed = match apply(paths, &mut session, &plan, &plan) {
@@ -354,7 +356,7 @@ pub(super) fn one(paths: &Paths, args: &Args, id: &str) -> anyhow::Result<ExitCo
                 Ok(true) => {}
                 Ok(false) => return stopped(paths, error, &plan, &plan),
                 Err(asked) if cancel::prompted(&asked) => {
-                    eprintln!("Install canceled.");
+                    eprintln!("{}", tr!("gog-install-canceled"));
                     say_finish(paths, plan.environment(), plan.gog_id());
                     return Ok(cancel::exit_code());
                 }
@@ -419,20 +421,20 @@ fn plan_install(
         // Ctrl+C while planning cancels whatever planning made of it.
         _ if cancellation.token.is_canceled() => {
             if unfinished {
-                eprintln!("Install interrupted.");
+                eprintln!("{}", tr!("update-install-interrupted"));
                 say_finish(paths, &request.name, request.gog_id);
             } else {
-                eprintln!("Install canceled.");
+                eprintln!("{}", tr!("gog-install-canceled"));
             }
             Ok(Err(cancel::exit_code()))
         }
         Ok(planned) => Ok(Ok(Plan(planned))),
         Err(error) if is_cancel(&error) => {
             if unfinished {
-                eprintln!("Install interrupted.");
+                eprintln!("{}", tr!("update-install-interrupted"));
                 say_finish(paths, &request.name, request.gog_id);
             } else {
-                eprintln!("Install canceled.");
+                eprintln!("{}", tr!("gog-install-canceled"));
             }
             Ok(Err(cancel::exit_code()))
         }
@@ -485,8 +487,8 @@ fn pick_target(paths: &Paths, plan: &Plan, prompt: Option<&mut Ask>) -> anyhow::
     }
     let Some(prompt) = prompt else {
         println!(
-            "{} names no program to start. Pick one with: wineo setup {name}",
-            plan.title()
+            "{}",
+            tr!("gog-install-no-program", title = plan.title(), name = name)
         );
         return Ok(ExitCode::SUCCESS);
     };
@@ -515,13 +517,13 @@ fn pick_target(paths: &Paths, plan: &Plan, prompt: Option<&mut Ask>) -> anyhow::
 /// Whether the install goes ahead.
 fn confirm(prompt: &mut Ask, plan: &Plan) -> anyhow::Result<bool> {
     let question = if plan.resumes() {
-        "Finish it?"
+        tr!("gog-install-finish-it")
     } else {
-        "Install it?"
+        tr!("gog-install-it")
     };
     prompt.confirm_hint(false)?;
     Ok(matches!(
-        prompt.confirm(question, true)?,
+        prompt.confirm(&question, true)?,
         Reply::Value(true)
     ))
 }
@@ -538,52 +540,62 @@ fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
         String::new()
     } else {
         match plan.platform() {
-            Platform::Linux => " (new native environment)".to_owned(),
-            Platform::Windows => " (new Windows environment)".to_owned(),
+            Platform::Linux => tr!("gog-install-new-native"),
+            Platform::Windows => tr!("gog-install-new-windows"),
         }
     };
     let mut rows = vec![
         (
-            "environment".to_owned(),
+            tr!("gog-review-environment"),
             format!("{}{kind}", plan.environment()),
         ),
-        ("folder".to_owned(), style::path(paths, plan.folder())),
+        (
+            tr!("update-review-folder"),
+            style::path(paths, plan.folder()),
+        ),
     ];
     // Only a Windows game has a choice of tracks.
     if plan.platform() == Platform::Windows {
         let track = if plan.galaxy().is_some() {
-            "Galaxy"
+            tr!("update-track-galaxy")
         } else {
-            "installer"
+            tr!("update-track-installer")
         };
-        rows.push(("track".to_owned(), track.to_owned()));
+        rows.push((tr!("update-review-track"), track));
     }
     rows.push((
-        "platform".to_owned(),
+        tr!("gog-review-platform"),
         platform_name(plan.platform()).to_owned(),
     ));
-    rows.push(("language".to_owned(), plan.requested_language().to_owned()));
+    rows.push((
+        tr!("gog-review-language"),
+        plan.requested_language().to_owned(),
+    ));
     if let Some(creation) = plan.creation() {
-        rows.push(("runner".to_owned(), creation.runner().name().to_owned()));
-        rows.push(("arch".to_owned(), creation.resolved_arch().to_string()));
+        rows.push((
+            tr!("gog-review-runner"),
+            creation.runner().name().to_owned(),
+        ));
+        rows.push((tr!("gog-review-arch"), creation.resolved_arch().to_string()));
         let downloads = creation.downloads();
         if !downloads.is_empty() {
-            rows.push(("downloads".to_owned(), downloads.join(", ")));
+            rows.push((tr!("gog-review-downloads"), downloads.join(", ")));
         }
         if creation.gamemode_off() {
-            rows.push(("gamemode".to_owned(), "off (not installed)".to_owned()));
+            rows.push((tr!("gog-review-gamemode"), tr!("gog-review-gamemode-off")));
         }
     }
     match &plan.0 {
         Planned::Installer(offline) => installer_rows(offline, &mut rows),
         Planned::Galaxy(galaxy_plan) => galaxy::install_rows(paths, galaxy_plan, &mut rows),
     }
-    let action = if plan.resumes() {
-        "Finish the interrupted install of"
+    let (title, id) = (plan.title(), plan.gog_id().to_string());
+    let heading = if plan.resumes() {
+        tr!("gog-install-finish-heading", title = title, id = id)
     } else {
-        "Install"
+        tr!("gog-install-heading", title = title, id = id)
     };
-    let mut lines = vec![format!("{action} {} ({})", plan.title(), plan.gog_id())];
+    let mut lines = vec![heading];
     lines.extend(table::aligned_rows(rows));
     lines
 }
@@ -594,33 +606,37 @@ fn installer_rows(plan: &wineo_core::gog::update::install::Plan, rows: &mut Vec<
     for product in plan.products() {
         let version = match (product.status, &product.version) {
             (ProductStatus::Installed, Some(version)) => version.clone(),
-            (ProductStatus::Installed, None) => "unknown version".to_owned(),
-            _ => "unavailable".to_owned(),
+            (ProductStatus::Installed, None) => tr!("gog-review-unknown-version"),
+            _ => tr!("dlc-unavailable"),
         };
         if product.id == plan.gog_id() {
-            rows.push(("version".to_owned(), version));
+            rows.push((tr!("update-review-version"), version));
         } else {
             dlc.push(format!("{} {version}", plan.dlc_label(product.id)));
         }
     }
     // One DLC per line; the rest sit under the first one's value.
     for (index, line) in dlc.into_iter().enumerate() {
-        let label = if index == 0 { "dlc" } else { "" };
-        rows.push((label.to_owned(), line));
+        let label = if index == 0 {
+            tr!("update-review-dlc")
+        } else {
+            String::new()
+        };
+        rows.push((label, line));
     }
     if plan.is_offline() {
-        rows.push((
-            "download".to_owned(),
-            "none, uses the packages already downloaded".to_owned(),
-        ));
+        rows.push((tr!("update-review-download"), tr!("gog-review-offline")));
     } else {
-        rows.push(("download".to_owned(), style::size(plan.download_size())));
+        rows.push((
+            tr!("update-review-download"),
+            style::size(plan.download_size()),
+        ));
     }
     rows.push((
-        "installed".to_owned(),
-        format!(
-            "about {} (an estimate)",
-            style::size(plan.installed_estimate())
+        tr!("gog-review-installed"),
+        tr!(
+            "gog-review-estimate",
+            size = style::size(plan.installed_estimate())
         ),
     ));
 }
@@ -711,20 +727,24 @@ fn apply(
 /// Says what creating a Windows game's environment did, like `new`.
 pub(crate) fn created(paths: &Paths, name: &str, event: CreateEvent) {
     match event {
-        CreateEvent::Warning(warning) => eprintln!("warning: {warning}"),
-        CreateEvent::Fetching { build } => eprintln!("Downloading {build}"),
+        CreateEvent::Warning(warning) => {
+            eprintln!("{}", tr!("warning-line", message = warning.as_str()))
+        }
+        CreateEvent::Fetching { build } => eprintln!(
+            "{}",
+            tr!("build-update-downloading", name = build.to_string())
+        ),
         CreateEvent::BuildingPrefix { dir, runner } => {
             let dir = style::path(paths, &dir);
             if runner.is_proton() {
-                eprintln!(
-                    "Creating a Proton prefix in {dir}. The first umu run also downloads the Steam Linux Runtime, which takes a while"
-                );
+                eprintln!("{}", tr!("new-proton-prefix", dir = dir));
             } else {
-                eprintln!("Creating a wine prefix in {dir}, this takes a few seconds");
+                eprintln!("{}", tr!("new-wine-prefix", dir = dir));
             }
         }
         CreateEvent::TemplateComponentsOmitted { runner } => eprintln!(
-            "{runner} bundles its own DXVK and vkd3d-proton, so the template's are left out"
+            "{}",
+            tr!("new-components-omitted", runner = runner.to_string())
         ),
         CreateEvent::Components(changes) => {
             for change in changes {
@@ -752,10 +772,10 @@ fn stopped(
     let finish = || say_finish(paths, name, plan.gog_id());
     if let Some(UpdateError::Canceled { journal }) = error.downcast_ref() {
         if *journal {
-            eprintln!("Install interrupted.");
+            eprintln!("{}", tr!("update-install-interrupted"));
             finish();
         } else {
-            eprintln!("Install canceled.");
+            eprintln!("{}", tr!("gog-install-canceled"));
         }
         return Ok(cancel::exit_code());
     }
@@ -769,8 +789,14 @@ fn stopped(
     {
         eprintln!(
             "{}",
-            style::error_stderr(format!(
-                "error: Setting up {title} stopped: {label} failed ({detail})."
+            style::error_stderr(tr!(
+                "error-line",
+                message = tr!(
+                    "gog-install-setup-stopped",
+                    title = title.as_str(),
+                    label = label.as_str(),
+                    detail = detail.to_string()
+                )
             ))
         );
         finish();
@@ -780,7 +806,7 @@ fn stopped(
         // The game's own installer was canceled before it changed anything,
         // but the install it belongs to is still there to finish.
         Some(SetupError::Canceled { .. }) => {
-            eprintln!("Install canceled.");
+            eprintln!("{}", tr!("gog-install-canceled"));
             finish();
             Ok(cancel::exit_code())
         }
@@ -790,8 +816,13 @@ fn stopped(
             let label = names.product_label(*product);
             eprintln!(
                 "{}",
-                style::error_stderr(format!(
-                    "error: {label}'s installer stopped before installing anything (exit code {code})."
+                style::error_stderr(tr!(
+                    "error-line",
+                    message = tr!(
+                        "gog-install-not-started",
+                        label = label.as_str(),
+                        code = code.to_string()
+                    )
                 ))
             );
             finish();
@@ -800,7 +831,10 @@ fn stopped(
         // Whatever else stopped it, a journal still in the folder is there
         // to finish.
         _ if journal_for(paths, name, Some(plan.gog_id())).is_some() => {
-            eprintln!("{}", style::error_stderr(format!("error: {error:#}")));
+            eprintln!(
+                "{}",
+                style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+            );
             finish();
             Ok(ExitCode::FAILURE)
         }
@@ -814,7 +848,7 @@ fn say_finish(paths: &Paths, name: &str, gog_id: u64) {
         || format!("wineo update {name}"),
         |journal| finish_command(&journal, name),
     );
-    eprintln!("Finish the interrupted install with: {command}");
+    eprintln!("{}", tr!("update-epic-finish-install", command = command));
 }
 
 /// Says what the install did, then imports GOG's playtime and art and
@@ -822,19 +856,26 @@ fn say_finish(paths: &Paths, name: &str, gog_id: u64) {
 fn report(paths: &Paths, plan: &Plan, installed: &Installed) -> anyhow::Result<()> {
     let name = installed.environment.as_str();
     if !installed.saved.is_empty() {
-        println!("Moved your files aside where the game has files:");
+        println!("{}", tr!("gog-install-moved-aside"));
         for saved in &installed.saved {
-            println!("  {} -> {}", saved.path, saved.saved_as);
+            println!(
+                "{}",
+                tr!(
+                    "update-moved-aside-file",
+                    path = saved.path.as_str(),
+                    saved = saved.saved_as.as_str()
+                )
+            );
         }
     }
     if !installed.kept.is_empty() {
-        println!("Kept these files you changed, which the game no longer ships:");
+        println!("{}", tr!("gog-install-kept-changed"));
         for path in &installed.kept {
             println!("  {path}");
         }
     }
     if !installed.overwritten.is_empty() {
-        println!("Overwrote these files that differed from the game's:");
+        println!("{}", tr!("gog-install-overwrote"));
         for path in &installed.overwritten {
             println!("  {path}");
         }
@@ -850,13 +891,16 @@ fn report(paths: &Paths, plan: &Plan, installed: &Installed) -> anyhow::Result<(
     let title = plan.title();
     super::extras::import(paths, &global, name, installed.gog_id, title);
     if let Err(error) = crate::commands::art::apply_desktop(paths, name) {
-        warn(format!("Couldn't update desktop entries: {error:#}"));
+        warn(tr!("update-desktop-failed", error = format!("{error:#}")));
     }
     // A plan carried on after the wizard question is still the same install.
     if plan.resumes() {
-        println!("Finished the interrupted install of {name}.");
+        println!("{}", tr!("gog-install-finished", name = name));
     } else {
-        println!("Installed {title} as {name}.");
+        println!(
+            "{}",
+            tr!("gog-install-installed", title = title, name = name)
+        );
     }
     Ok(())
 }

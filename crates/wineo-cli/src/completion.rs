@@ -1,5 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
 use clap_complete::CompletionCandidate;
@@ -135,7 +136,7 @@ pub fn environments(current: &OsStr) -> Vec<CompletionCandidate> {
         return Vec::new();
     };
     if command == "set" && args.iter().any(|arg| arg == "--global") {
-        return Vec::new();
+        return global_settings(prefix);
     }
     if command == "winetricks" && !first_winetricks_value(args) {
         return Vec::new();
@@ -145,6 +146,29 @@ pub fn environments(current: &OsStr) -> Vec<CompletionCandidate> {
         .into_iter()
         .filter(|name| name.starts_with(prefix))
         .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// Completes `set`'s settings: with `--global`, the shipped languages after
+/// `language=`, the one key that completes so far.
+pub fn settings(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(Completing { prefix, words, .. }) = Completing::new(current) else {
+        return Vec::new();
+    };
+    match command_args(&words) {
+        Some(("set", args)) if args.iter().any(|arg| arg == "--global") => global_settings(prefix),
+        _ => Vec::new(),
+    }
+}
+
+fn global_settings(prefix: &str) -> Vec<CompletionCandidate> {
+    if !prefix.starts_with("language=") {
+        return Vec::new();
+    }
+    wineo_l10n::listed()
+        .map(|language| (format!("language={}", language.tag), language.name))
+        .filter(|(candidate, _)| candidate.starts_with(prefix))
+        .map(|(candidate, name)| CompletionCandidate::new(candidate).help(Some(name.into())))
         .collect()
 }
 
@@ -512,7 +536,9 @@ fn words_before_current() -> Vec<String> {
 
 /// Takes the global `--portable DIR` out of the words, wherever it appears
 /// before a `--`, so completion reads the same folder the command would.
-fn split_portable(words: Vec<String>) -> (Option<PathBuf>, Vec<String>) {
+/// `main` uses it too, to find the folder whose language `--help` speaks
+/// before clap parses.
+pub(crate) fn split_portable<W: AsRef<OsStr>>(words: Vec<W>) -> (Option<PathBuf>, Vec<W>) {
     let mut portable = None;
     let mut kept = Vec::with_capacity(words.len());
     let mut words = words.into_iter();
@@ -523,22 +549,23 @@ fn split_portable(words: Vec<String>) -> (Option<PathBuf>, Vec<String>) {
             kept.push(word);
             continue;
         }
-        if word == "--" {
+        let text = word.as_ref();
+        if text == "--" {
             kept.push(word);
             kept.extend(words);
             break;
         }
-        if word == "--portable" {
+        if text == "--portable" {
             if let Some(dir) = words.next() {
-                portable = Some(PathBuf::from(dir));
+                portable = Some(PathBuf::from(dir.as_ref()));
             }
             continue;
         }
-        if let Some(dir) = word.strip_prefix("--portable=") {
-            portable = Some(PathBuf::from(dir));
+        if let Some(dir) = text.as_bytes().strip_prefix(b"--portable=") {
+            portable = Some(PathBuf::from(OsStr::from_bytes(dir)));
             continue;
         }
-        value_next = matches!(word.as_str(), "--env" | "-e" | "--target" | "-t");
+        value_next = matches!(text.to_str(), Some("--env" | "-e" | "--target" | "-t"));
         kept.push(word);
     }
     (portable, kept)
@@ -679,6 +706,24 @@ mod tests {
                 "x"
             ])
         );
+    }
+
+    #[test]
+    fn portable_keeps_a_folder_name_that_is_not_utf8() {
+        use std::ffi::{OsStr, OsString};
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = OsStr::from_bytes(b"/mnt/\xff");
+        let mut joined = OsString::from("--portable=");
+        joined.push(dir);
+        for words in [
+            vec![OsString::from("--portable"), dir.to_owned()],
+            vec![joined],
+        ] {
+            let (portable, words) = split_portable(words);
+            assert_eq!(portable.as_deref(), Some(std::path::Path::new(dir)));
+            assert!(words.is_empty());
+        }
     }
 
     #[test]

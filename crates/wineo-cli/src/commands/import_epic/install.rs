@@ -21,32 +21,35 @@ use crate::commands::art::KeyCheck;
 use crate::commands::gog_support::{usage_error, warn};
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 use crate::picker;
 use crate::prompt::{self, Reply, terminal};
 use crate::style;
 
-const NEEDS_YES: &str = "Installing without a terminal needs --yes.";
-
 pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitCode> {
     anyhow::ensure!(paths.portable_root().is_none(), HOST_ONLY);
     if wineo_core::config::validate_epic_id(app).is_err() {
-        return Ok(usage_error(format!("{app:?} isn't an Epic game id.")));
+        return Ok(usage_error(tr!("epic-bad-id", id = format!("{app:?}"))));
     }
     // Whether wineo already has it is known without Epic or a question.
     let existing = install::existing(paths, app)?;
     if let Existing::Installed { name, folder } = &existing {
         println!(
-            "Already installed. {name} owns {}.",
-            style::path(paths, folder)
+            "{}",
+            tr!(
+                "gog-install-already-owns",
+                name = name.as_str(),
+                path = style::path(paths, folder)
+            )
         );
         if args.dry_run {
-            println!("Dry run, nothing was installed.");
+            println!("{}", tr!("gog-install-dry-run"));
         }
         return Ok(ExitCode::SUCCESS);
     }
     let asking = !args.yes && !args.dry_run;
     if asking && !prompt::interactive() {
-        anyhow::bail!(NEEDS_YES);
+        anyhow::bail!(tr!("gog-install-needs-yes"));
     }
     let global = GlobalConfig::load(paths)?;
     let Some(legendary) = setup::obtain(paths, &global, args)? else {
@@ -76,10 +79,10 @@ pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitC
         .filter_map(|(given, flag)| given.then_some(flag))
         .collect();
         if !ignored.is_empty() {
-            return Ok(usage_error(format!(
-                "{}'s install didn't finish, so --game finishes it. Leave out {}.",
-                game.title,
-                ignored.join(" and ")
+            return Ok(usage_error(tr!(
+                "gog-install-resume-flags",
+                title = game.title.as_str(),
+                flags = ignored.join(&format!(" {} ", tr!("join-and")))
             )));
         }
     }
@@ -107,11 +110,11 @@ pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitC
     };
     print_review(paths, &plan);
     if args.dry_run {
-        println!("Dry run, nothing was installed.");
+        println!("{}", tr!("gog-install-dry-run"));
         return Ok(ExitCode::SUCCESS);
     }
     if asking && !confirm(&plan)? {
-        eprintln!("Install canceled.");
+        eprintln!("{}", tr!("gog-install-canceled"));
         return Ok(cancel::exit_code());
     }
     match apply(paths, &legendary, &plan) {
@@ -125,7 +128,10 @@ pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitC
             Err(error)
         }
         Err(error) if install::left_unfinished(paths, app) => {
-            eprintln!("{}", style::error_stderr(format!("error: {error:#}")));
+            eprintln!(
+                "{}",
+                style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+            );
             say_finish(app);
             Ok(ExitCode::FAILURE)
         }
@@ -136,88 +142,100 @@ pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitC
 /// Says how a cancel left things, and exits with the cancel's code.
 fn canceled(paths: &Paths, app: &str) -> ExitCode {
     if install::left_unfinished(paths, app) {
-        eprintln!("Install interrupted.");
+        eprintln!("{}", tr!("update-install-interrupted"));
         say_finish(app);
     } else {
-        eprintln!("Install canceled.");
+        eprintln!("{}", tr!("gog-install-canceled"));
     }
     cancel::exit_code()
 }
 
 fn say_finish(app: &str) {
-    eprintln!("Finish the interrupted install with: wineo import epic --game {app}");
+    eprintln!("{}", tr!("epic-finish-install", app = app));
 }
 
 fn confirm(plan: &Plan) -> anyhow::Result<bool> {
     let mut prompt = terminal()?;
     let question = if plan.resumes() {
-        "Finish it?"
+        tr!("epic-install-finish-it")
     } else {
-        "Install it?"
+        tr!("epic-install-it")
     };
     prompt.confirm_hint(false)?;
     Ok(matches!(
-        prompt.confirm(question, true)?,
+        prompt.confirm(&question, true)?,
         Reply::Value(true)
     ))
 }
 
 fn size(bytes: Option<u64>, dlc: usize) -> String {
-    let size = bytes.map_or_else(|| "unknown".to_owned(), style::size);
+    let size = bytes.map_or_else(|| tr!("update-version-unknown"), style::size);
     match dlc {
         0 => size,
-        count => format!("{size} plus {count} DLC"),
+        count => tr!("epic-size-plus-dlc", size = size, count = count),
     }
 }
 
 fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
     let kind = if plan.creation().is_some() {
-        " (new Windows environment)"
+        tr!("gog-install-new-windows")
     } else {
-        ""
+        String::new()
     };
     let mut rows = vec![
         (
-            "environment".to_owned(),
+            tr!("gog-review-environment"),
             format!("{}{kind}", plan.environment()),
         ),
-        ("folder".to_owned(), style::path(paths, plan.folder())),
+        (
+            tr!("update-review-folder"),
+            style::path(paths, plan.folder()),
+        ),
     ];
     if let Some(creation) = plan.creation() {
-        rows.push(("runner".to_owned(), creation.runner().name().to_owned()));
-        rows.push(("arch".to_owned(), creation.resolved_arch().to_string()));
+        rows.push((
+            tr!("gog-review-runner"),
+            creation.runner().name().to_owned(),
+        ));
+        rows.push((tr!("gog-review-arch"), creation.resolved_arch().to_string()));
         let downloads = creation.downloads();
         if !downloads.is_empty() {
-            rows.push(("downloads".to_owned(), downloads.join(", ")));
+            rows.push((tr!("gog-review-downloads"), downloads.join(", ")));
         }
         if creation.gamemode_off() {
-            rows.push(("gamemode".to_owned(), "off (not installed)".to_owned()));
+            rows.push((tr!("gog-review-gamemode"), tr!("gog-review-gamemode-off")));
         }
     }
     rows.push((
-        "version".to_owned(),
-        plan.version().unwrap_or("unknown").to_owned(),
+        tr!("update-review-version"),
+        plan.version()
+            .map_or_else(|| tr!("update-version-unknown"), str::to_owned),
     ));
     // One DLC per line; the rest sit under the first one's value.
     for (index, dlc) in plan.dlc().iter().enumerate() {
-        let label = if index == 0 { "dlc" } else { "" };
-        rows.push((label.to_owned(), dlc.title.clone()));
+        let label = if index == 0 {
+            tr!("update-review-dlc")
+        } else {
+            String::new()
+        };
+        rows.push((label, dlc.title.clone()));
     }
     // Legendary can't say a DLC's size ahead.
     rows.push((
-        "download".to_owned(),
+        tr!("update-review-download"),
         size(plan.download_size(), plan.dlc().len()),
     ));
     rows.push((
-        "installed".to_owned(),
+        tr!("gog-review-installed"),
         size(plan.install_size(), plan.dlc().len()),
     ));
-    let action = if plan.resumes() {
-        "Finish the interrupted install of"
+    let (title, id) = (plan.title(), plan.app_name());
+    let heading = if plan.resumes() {
+        tr!("gog-install-finish-heading", title = title, id = id)
     } else {
-        "Install"
+        tr!("gog-install-heading", title = title, id = id)
     };
-    let mut lines = vec![format!("{action} {} ({})", plan.title(), plan.app_name())];
+    let mut lines = vec![heading];
     lines.extend(table::aligned_rows(rows));
     lines
 }
@@ -273,8 +291,8 @@ fn apply(paths: &Paths, legendary: &Legendary, plan: &Plan) -> anyhow::Result<In
 /// Prints a line as each run starts, then its percentage about once a
 /// second.
 pub(crate) struct Progress {
-    /// What each line starts with: `Downloading`.
-    verb: &'static str,
+    /// Whether each line starts with `Repairing` instead of `Downloading`.
+    repair: bool,
     last: Option<Instant>,
     /// The whole percentage last said, for the run it was said for.
     said: Option<(usize, u64)>,
@@ -282,14 +300,14 @@ pub(crate) struct Progress {
 
 impl Default for Progress {
     fn default() -> Self {
-        Self::new("Downloading")
+        Self::new(false)
     }
 }
 
 impl Progress {
-    pub(crate) fn new(verb: &'static str) -> Self {
+    pub(crate) fn new(repair: bool) -> Self {
         Self {
-            verb,
+            repair,
             last: None,
             said: None,
         }
@@ -297,9 +315,15 @@ impl Progress {
 
     fn label(&self, index: usize, total: usize) -> String {
         if total == 1 {
-            self.verb.to_owned()
+            if self.repair {
+                tr!("epic-repairing")
+            } else {
+                tr!("epic-downloading")
+            }
+        } else if self.repair {
+            tr!("epic-repairing-of", index = index, total = total)
         } else {
-            format!("{} {index} of {total}", self.verb)
+            tr!("epic-downloading-of", index = index, total = total)
         }
     }
 
@@ -329,9 +353,7 @@ impl Progress {
                 self.last = Some(Instant::now());
                 eprintln!("{}: {whole}%", self.label(index, total));
             }
-            Event::Stalled { minutes, .. } => warn(format!(
-                "No download progress for {minutes} minutes. It keeps trying; press Ctrl+C to stop, and run the same command again to resume."
-            )),
+            Event::Stalled { minutes, .. } => warn(tr!("epic-stalled", minutes = minutes)),
             // The run's first line already says it is downloading, and
             // Legendary prints several lines a second that aren't progress.
             Event::Working { .. } | Event::DlcFailed { .. } | Event::Create(_) => {}
@@ -347,12 +369,19 @@ fn report(paths: &Paths, global: &GlobalConfig, plan: &Plan, installed: &Install
     let name = installed.environment.as_str();
     art(paths, global, plan, name);
     if let Err(error) = crate::commands::art::apply_desktop(paths, name) {
-        warn(format!("Couldn't update desktop entries: {error:#}"));
+        warn(tr!("update-desktop-failed", error = format!("{error:#}")));
     }
     if installed.resumed {
-        println!("Finished the interrupted install of {name}.");
+        println!("{}", tr!("gog-install-finished", name = name));
     } else {
-        println!("Installed {} as {name}.", installed.title);
+        println!(
+            "{}",
+            tr!(
+                "gog-install-installed",
+                title = installed.title.as_str(),
+                name = name
+            )
+        );
     }
 }
 
@@ -385,7 +414,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
     let transport = match https.https() {
         Ok(transport) => transport,
         Err(error) => {
-            warn(format!("Skipped Epic art: {error:#}"));
+            warn(tr!("epic-art-skipped", error = format!("{error:#}")));
             return;
         }
     };
@@ -412,7 +441,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
                 warn(note);
             }
         }
-        Err(error) => warn(format!("Skipped Epic art: {error:#}")),
+        Err(error) => warn(tr!("epic-art-skipped", error = format!("{error:#}"))),
     }
 }
 
@@ -422,7 +451,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
 pub(super) fn forget(paths: &Paths, app: &str) -> anyhow::Result<ExitCode> {
     anyhow::ensure!(paths.portable_root().is_none(), HOST_ONLY);
     if wineo_core::config::validate_epic_id(app).is_err() {
-        return Ok(usage_error(format!("{app:?} isn't an Epic game id.")));
+        return Ok(usage_error(tr!("epic-bad-id", id = format!("{app:?}"))));
     }
     let global = GlobalConfig::load(paths)?;
     let legendary = match setup::find(paths, &global)? {
@@ -433,8 +462,12 @@ pub(super) fn forget(paths: &Paths, app: &str) -> anyhow::Result<ExitCode> {
     let forgotten = install::forget(paths, legendary.as_deref(), app, &cancellation.token);
     let forgotten = cancellation.result(forgotten)?;
     println!(
-        "Forgot Epic game {app}. Its files are still in {}.",
-        style::path(paths, &forgotten.folder)
+        "{}",
+        tr!(
+            "epic-forgot",
+            app = app,
+            path = style::path(paths, &forgotten.folder)
+        )
     );
     Ok(ExitCode::SUCCESS)
 }

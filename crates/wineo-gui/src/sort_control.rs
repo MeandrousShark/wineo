@@ -1,8 +1,9 @@
 //! The library's sort control: the Sort menu with its keys and "Favorites
 //! first", the direction button, and saving each change to `library.toml`.
 
+use crate::ui::tooltip;
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{button, column, container, row, scrollable, text, tooltip};
+use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Point, Rectangle, Task, border};
 use wineo_core::library::{self, GroupBy, ListColumn, RandomPool, SortKey, ViewLayout};
 use wineo_core::paths::Paths;
@@ -11,6 +12,7 @@ use crate::grid::{
     ACTION_MENU_DIVIDER, ACTION_MENU_HEADER_HEIGHT, ACTION_MENU_MARGIN, ACTION_MENU_PADDING,
     ACTION_MENU_SPACING, ACTION_MENU_WIDTH, menu_position,
 };
+use crate::language::tr;
 #[cfg(test)]
 use crate::library_menu::bounds_of;
 use crate::library_menu::{CHEVRON, anchor_under, check_box, icon, menu_row};
@@ -197,28 +199,28 @@ impl Writes {
     }
 }
 
-pub(crate) fn label(sort: SortKey) -> &'static str {
+pub(crate) fn label(sort: SortKey) -> String {
     match sort {
-        SortKey::Name => "Name",
-        SortKey::LastPlayed => "Last played",
-        SortKey::Playtime => "Playtime",
-        SortKey::Added => "Date added",
-        SortKey::Source => "Source",
-        SortKey::Tags => "Tags",
+        SortKey::Name => tr!("sort-name"),
+        SortKey::LastPlayed => tr!("sort-last-played"),
+        SortKey::Playtime => tr!("sort-playtime"),
+        SortKey::Added => tr!("sort-added"),
+        SortKey::Source => tr!("sort-source"),
+        SortKey::Tags => tr!("sort-tags"),
     }
 }
 
 /// The order the direction button currently gives, for its tooltip.
-pub(crate) fn direction_label(sort: SortKey, descending: bool) -> &'static str {
+pub(crate) fn direction_label(sort: SortKey, descending: bool) -> String {
     match (sort, descending) {
-        (SortKey::Name | SortKey::Source | SortKey::Tags, false) => "A to Z",
-        (SortKey::Name | SortKey::Source | SortKey::Tags, true) => "Z to A",
-        (SortKey::Playtime, true) => "Most played first",
-        (SortKey::Playtime, false) => "Least played first",
-        (SortKey::LastPlayed, true) => "Most recent first",
-        (SortKey::LastPlayed, false) => "Least recent first",
-        (SortKey::Added, true) => "Newest first",
-        (SortKey::Added, false) => "Oldest first",
+        (SortKey::Name | SortKey::Source | SortKey::Tags, false) => tr!("sort-a-to-z"),
+        (SortKey::Name | SortKey::Source | SortKey::Tags, true) => tr!("sort-z-to-a"),
+        (SortKey::Playtime, true) => tr!("sort-most-played"),
+        (SortKey::Playtime, false) => tr!("sort-least-played"),
+        (SortKey::LastPlayed, true) => tr!("sort-most-recent"),
+        (SortKey::LastPlayed, false) => tr!("sort-least-recent"),
+        (SortKey::Added, true) => tr!("sort-newest"),
+        (SortKey::Added, false) => tr!("sort-oldest"),
     }
 }
 
@@ -483,20 +485,20 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.advanced_settings_saved(result.err());
             } else if let Err(error) = result {
                 // The window keeps the view it chose.
-                let what = match written {
+                let error = error.text;
+                let notice = match written {
                     Field::Zoom(_)
                     | Field::PosterOnly(_)
                     | Field::Random(_)
                     | Field::Layout(_)
                     | Field::Group(_)
                     | Field::Column(..)
-                    | Field::AdvancedSettings(_) => "view",
-                    Field::Sort(..) | Field::Descending(_) | Field::FavoritesFirst(_) => "sort",
+                    | Field::AdvancedSettings(_) => tr!("notice-view-not-saved", error = error),
+                    Field::Sort(..) | Field::Descending(_) | Field::FavoritesFirst(_) => {
+                        tr!("notice-sort-not-saved", error = error)
+                    }
                 };
-                app.feature_notice = Some((
-                    format!("Couldn't save the {what}: {}", error.text),
-                    std::time::Instant::now() + NOTICE_TIME,
-                ));
+                app.feature_notice = Some((notice, std::time::Instant::now() + NOTICE_TIME));
             }
             // A drag saves only where it lets go, so the values it passes
             // through wait for its release. A column's release writes
@@ -570,7 +572,7 @@ pub(crate) fn toolbar(app: &App) -> Element<'_, Message> {
     let palette = app.palette;
     let sort = button(
         row![
-            text(format!("Sort: {}", label(app.query.sort))).size(14),
+            text(tr!("toolbar-sort", key = label(app.query.sort))).size(14),
             icon(CHEVRON, palette.muted, 16.0),
         ]
         .spacing(6)
@@ -594,9 +596,9 @@ pub(crate) fn toolbar(app: &App) -> Element<'_, Message> {
         .style(move |_, status| ui::secondary_style(palette, status));
     let flip = tooltip(
         flip,
-        container(text(direction_label(app.query.sort, app.query.descending)).size(13))
-            .padding([4, 8]),
-        tooltip::Position::Bottom,
+        direction_label(app.query.sort, app.query.descending),
+        |label| container(text(label).size(13)).padding([4, 8]).into(),
+        iced::widget::tooltip::Position::Bottom,
     )
     .style(move |_| {
         container::Style::default()
@@ -642,7 +644,7 @@ impl App {
         let height = menu_height(self.window_size.height);
         let position = menu_position(self.sort_menu_position, self.window_size, height);
         let mut rows = column![
-            text("Sort by")
+            text(tr!("sort-menu-title"))
                 .size(14)
                 .font(crate::fonts::semibold())
                 .color(palette.foreground)
@@ -663,7 +665,7 @@ impl App {
             .push(ui::separator(palette))
             .push(menu_row(
                 row![
-                    text("Group by").size(14).width(Fill),
+                    text(tr!("sort-menu-group")).size(14).width(Fill),
                     text(crate::sections::label(self.group))
                         .size(14)
                         .color(palette.muted),
@@ -680,7 +682,7 @@ impl App {
             .push(menu_row(
                 row![
                     check_box(self.query.favorites_first, palette),
-                    text("Favorites first").size(14),
+                    text(tr!("sort-menu-favorites-first")).size(14),
                 ]
                 .spacing(8)
                 .align_y(Center)

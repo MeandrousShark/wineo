@@ -4,13 +4,15 @@
 //! `[view]` keeps what the controls last saved, and launching still opens
 //! the saved view.
 
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use crate::ui::text_input;
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Center, Element, Fill, Font, Task, border};
 use wineo_core::error::Error;
 use wineo_core::library::{self, GroupBy, Library, Preset, ViewLayout};
 use wineo_core::paths::Paths;
 
 use crate::grid::{ACTION_MENU_PADDING, ACTION_MENU_WIDTH, context_menu_style};
+use crate::language::tr;
 use crate::library_menu::menu_row;
 use crate::order::{Filters, Query};
 use crate::sort_control::Field;
@@ -102,12 +104,16 @@ pub(crate) enum Write {
 }
 
 impl Write {
-    /// The lead-in of a notice when this write fails.
-    fn failed(&self) -> String {
+    /// The notice when this write fails with `error`, from core, in
+    /// English.
+    fn failed(&self, error: impl std::fmt::Display) -> String {
+        let error = error.to_string();
         match self {
-            Self::Create(name, _) | Self::Save(name, _) => format!("Couldn't save \"{name}\""),
-            Self::Rename(old, _) => format!("Couldn't rename \"{old}\""),
-            Self::Delete(name) => format!("Couldn't delete \"{name}\""),
+            Self::Create(name, _) | Self::Save(name, _) => {
+                tr!("preset-save-failed", name = name.as_str(), error = error)
+            }
+            Self::Rename(old, _) => tr!("preset-rename-failed", name = old.as_str(), error = error),
+            Self::Delete(name) => tr!("preset-delete-failed", name = name.as_str(), error = error),
         }
     }
 
@@ -283,11 +289,9 @@ pub(crate) fn write(
     };
     let presets = watch.refresh_library_presets(paths);
     let result = result.map(|_| ()).map_err(|error| Failure {
-        text: format!(
-            "{}: {}",
-            write.failed(),
-            wineo_core::error::one_line(crate::sort_control::error_text(paths, &error))
-        ),
+        text: write.failed(wineo_core::error::one_line(
+            crate::sort_control::error_text(paths, &error),
+        )),
         checkup: repairable(&error),
         taken: matches!(error, Error::PresetNameTaken(_)),
         typed: write.typed(),
@@ -534,11 +538,7 @@ impl App {
             source: problem.message().into(),
         };
         self.presets.failure = Some(Failure {
-            text: format!(
-                "{}: {}",
-                write.failed(),
-                wineo_core::error::one_line(error.to_string())
-            ),
+            text: write.failed(wineo_core::error::one_line(error.to_string())),
             checkup: repairable(&error),
             taken: false,
             typed: write.typed(),
@@ -566,7 +566,7 @@ impl App {
                     Ok((result, presets)) => (result, presets),
                     Err(error) => (
                         Err(Failure {
-                            text: format!("{}: {error}", write.failed()),
+                            text: write.failed(error),
                             checkup: false,
                             taken: false,
                             typed: write.typed(),
@@ -747,9 +747,15 @@ fn fit(name: &str, width: f32) -> String {
 }
 
 /// The label of **Update "X"**, with the name cut to fit the row.
+/// The words around the name are measured from the same text the row shows,
+/// so a wording with a longer frame still fits.
 fn update_label(name: &str) -> String {
-    let frame = crate::tile_title::line_width("Update \"\"", 14.0, Font::DEFAULT);
-    format!("Update \"{}\"", fit(name, ROW_TEXT - frame))
+    let frame = crate::tile_title::line_width(&update_text(""), 14.0, Font::DEFAULT);
+    update_text(&fit(name, ROW_TEXT - frame))
+}
+
+fn update_text(name: &str) -> String {
+    tr!("preset-update", name = name)
 }
 
 fn danger_line(words: String, palette: Palette) -> Element<'static, Message> {
@@ -759,7 +765,7 @@ fn danger_line(words: String, palette: Palette) -> Element<'static, Message> {
 /// A quiet action row under a preset, indented so it reads as that
 /// preset's, in the danger color when it destroys.
 fn action_row(
-    label: &'static str,
+    label: String,
     id: &'static str,
     message: Message,
     danger: bool,
@@ -786,7 +792,7 @@ fn delete_card(name: &str, palette: Palette) -> Element<'static, Message> {
     let actions = row![
         Space::new().width(Fill),
         focus_button::control(
-            ui::secondary_button("Keep it", palette)
+            ui::secondary_button(tr!("preset-keep"), palette)
                 .on_press(keep.clone())
                 .into(),
             true,
@@ -794,7 +800,7 @@ fn delete_card(name: &str, palette: Palette) -> Element<'static, Message> {
             keep,
         ),
         focus_button::control(
-            ui::accent_button("Delete", palette.danger, true, delete.clone()),
+            ui::accent_button(tr!("preset-delete"), palette.danger, true, delete.clone(),),
             true,
             CONFIRM_ID,
             delete,
@@ -804,9 +810,12 @@ fn delete_card(name: &str, palette: Palette) -> Element<'static, Message> {
     .align_y(Center);
     container(
         column![
-            text(format!("Delete \"{}\"?", fit(name, ROW_TEXT - 60.0)))
-                .size(14)
-                .color(palette.foreground),
+            text(tr!(
+                "preset-delete-question",
+                name = fit(name, ROW_TEXT - 60.0)
+            ))
+            .size(14)
+            .color(palette.foreground),
             actions,
         ]
         .spacing(8),
@@ -830,7 +839,7 @@ impl App {
     fn name_field(&self, draft: &str, taken: Option<&str>) -> Vec<Element<'_, Message>> {
         let palette = self.palette;
         let idle = self.presets.writing.is_none();
-        let field = text_input("Preset name", draft)
+        let field = text_input(&tr!("preset-name"), draft)
             .id(iced::widget::Id::new(NAME_ID))
             .on_input_maybe(idle.then_some(|draft| preset_message(Event::Draft(draft))))
             .on_submit_maybe(idle.then(|| preset_message(Event::Submit)))
@@ -844,10 +853,7 @@ impl App {
             items.push(danger_line(problem, palette));
         }
         if let Some(taken) = taken {
-            items.push(danger_line(
-                Error::PresetNameTaken(taken.to_owned()).to_string(),
-                palette,
-            ));
+            items.push(danger_line(tr!("preset-name-taken", name = taken), palette));
         }
         items
     }
@@ -897,14 +903,14 @@ impl App {
             match edit {
                 Some(Edit::Actions(open)) if open == name => {
                     items.push(action_row(
-                        "Rename",
+                        tr!("preset-rename"),
                         RENAME_ID,
                         preset_message(Event::Rename(name.clone())),
                         false,
                         palette,
                     ));
                     items.push(action_row(
-                        "Delete",
+                        tr!("preset-delete"),
                         DELETE_ID,
                         preset_message(Event::AskDelete(name.clone())),
                         true,
@@ -942,7 +948,7 @@ impl App {
                 }
             }
             _ => items.push(menu_row(
-                text("Save as preset").size(14).into(),
+                text(tr!("preset-save-as")).size(14).into(),
                 palette,
                 false,
                 SAVE_ID,
@@ -958,7 +964,7 @@ impl App {
             if failure.checkup {
                 let open = preset_message(Event::OpenCheckup);
                 items.push(focus_button::control(
-                    ui::secondary_button("Open Checkup", palette)
+                    ui::secondary_button(tr!("preset-open-checkup"), palette)
                         .on_press(open.clone())
                         .into(),
                     true,

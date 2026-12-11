@@ -1,4 +1,4 @@
-pub(crate) use wineo_core::units::size as format_bytes;
+pub(crate) use wineo_l10n::shared::size as format_bytes;
 
 #[cfg(test)]
 mod tests {

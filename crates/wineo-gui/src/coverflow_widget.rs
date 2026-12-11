@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::Message;
 use crate::coverflow::{self, Cover, Event as StripEvent, StopId};
+use crate::language::tr;
 use crate::theme::Palette;
 
 /// The strip's container id, which a test finds it on screen by.
@@ -62,12 +63,30 @@ pub(crate) struct Face {
 pub(crate) enum Caption {
     Game {
         title: String,
-        state: &'static str,
+        state: String,
         dot: Color,
         faded: bool,
     },
     /// A collapsed section's name and game count.
     Section { name: String, count: usize },
+}
+
+#[cfg(test)]
+impl Caption {
+    /// Notes its lines for the pseudo sweep, which can't read the text the
+    /// strip draws itself.
+    fn note(&self) {
+        match self {
+            Self::Game { title, state, .. } => {
+                crate::ui::note(title);
+                crate::ui::note(state);
+            }
+            Self::Section { name, count } => {
+                crate::ui::note(name);
+                crate::ui::note(&games(*count));
+            }
+        }
+    }
 }
 
 /// The captions under the middle cover: the one for the middle now, and
@@ -94,6 +113,10 @@ pub(crate) fn strip<'a>(
     captions: Captions,
     palette: Palette,
 ) -> Element<'a, Message> {
+    #[cfg(test)]
+    for caption in [&captions.now, &captions.before].into_iter().flatten() {
+        caption.note();
+    }
     Element::new(Strip {
         faces,
         count,
@@ -253,11 +276,7 @@ fn line(
 
 /// "1 game", "2 games".
 pub(crate) fn games(count: usize) -> String {
-    if count == 1 {
-        "1 game".to_owned()
-    } else {
-        format!("{count} games")
-    }
+    tr!("coverflow-games", count = count)
 }
 
 /// Less turned than this, a cover draws flat in a plain rectangle: an SVG

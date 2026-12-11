@@ -26,6 +26,7 @@ pub use test_script::KillOnDrop;
 pub mod epic;
 pub mod gog_api;
 pub mod gog_world;
+pub mod pseudo;
 pub mod pty;
 pub mod releases_api;
 #[allow(unused_imports)]
@@ -117,6 +118,9 @@ impl Fixture {
             .env("XDG_STATE_HOME", root.join("state"))
             .env("XDG_CACHE_HOME", root.join("cache"))
             .env_remove("WINEO_PORTABLE_DIR")
+            // Assertions read en-US whatever the system locale says; tests of
+            // another language remove the pin.
+            .env("WINEO_LANGUAGE", "en-US")
             .env_remove("WINEO_STEAMGRIDDB_KEY")
             .env_remove("WINEO_STEAM_KEY")
             .env_remove("WINEO_TEST_STEAM_API")

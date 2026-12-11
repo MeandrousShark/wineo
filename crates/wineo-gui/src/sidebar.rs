@@ -4,6 +4,7 @@ use iced::{Center, Element, Fill, Task, border};
 use wineo_core::paths::Paths;
 use wineo_core::trash::{self, Entry, PendingEntry, Phase, Unreadable};
 
+use crate::language::tr;
 use crate::{App, Message};
 
 pub(crate) const WIDTH: f32 = 140.0;
@@ -22,14 +23,14 @@ pub(crate) enum Section {
 }
 
 impl Section {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Self::Library => "Library",
-            Self::Trash => "Trash",
-            Self::Checkup => "Checkup",
-            Self::Downloads => "Downloads",
-            Self::Snapshots => "Snapshots",
-            Self::Settings => "Settings",
+            Self::Library => tr!("sidebar-library"),
+            Self::Trash => tr!("sidebar-trash"),
+            Self::Checkup => tr!("sidebar-checkup"),
+            Self::Downloads => tr!("sidebar-downloads"),
+            Self::Snapshots => tr!("sidebar-snapshots"),
+            Self::Settings => tr!("sidebar-settings"),
         }
     }
 }

@@ -3,6 +3,7 @@
 use wineo_core::library::{self, Library, Progress};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
 use crate::style;
 
 /// For a command that writes progress or notes, or filters by them: a file
@@ -22,7 +23,7 @@ pub fn lenient(paths: &Paths) -> Library {
     if let Some(problem) = &library.problem {
         eprintln!(
             "{}",
-            style::warning_stderr(format!("warning: {}", problem.message()))
+            style::warning_stderr(tr!("warning-line", message = problem.message()))
         );
     }
     library
@@ -40,9 +41,9 @@ pub fn keys() -> String {
 pub fn parse(value: &str) -> anyhow::Result<Progress> {
     Progress::parse(value).ok_or_else(|| {
         if value == NONE {
-            anyhow::anyhow!("`none` isn't a progress value; use `wineo progress clear` instead")
+            anyhow::anyhow!(tr!("progress-none-is-not-a-value"))
         } else {
-            anyhow::anyhow!("unknown progress `{value}`: use {}", keys())
+            anyhow::anyhow!(tr!("progress-unknown", value = value, keys = keys()))
         }
     })
 }
@@ -52,7 +53,79 @@ pub fn parse_filter(value: &str) -> anyhow::Result<Option<Progress>> {
     if value == NONE {
         return Ok(None);
     }
-    Progress::parse(value)
-        .map(Some)
-        .ok_or_else(|| anyhow::anyhow!("unknown progress `{value}`: use {}, or {NONE}", keys()))
+    Progress::parse(value).map(Some).ok_or_else(|| {
+        anyhow::anyhow!(tr!(
+            "progress-unknown-filter",
+            value = value,
+            keys = keys(),
+            none = NONE
+        ))
+    })
+}
+
+/// What was being saved when its environment was replaced.
+#[derive(Debug, Clone, Copy)]
+pub enum Saving {
+    Progress,
+    Notes,
+}
+
+/// The environment was replaced before its progress or notes could be
+/// saved. It reads in English, for `--json`; `shown` says it to a person.
+#[derive(Debug)]
+pub struct Gone {
+    pub name: String,
+    pub saving: Saving,
+}
+
+impl std::fmt::Display for Gone {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let what = match self.saving {
+            Saving::Progress => "progress",
+            Saving::Notes => "notes",
+        };
+        write!(
+            formatter,
+            "environment `{}` changed before its {what} could be saved",
+            self.name
+        )
+    }
+}
+
+impl std::error::Error for Gone {}
+
+/// `error` for a person to read: `Gone` in the terminal's language, and
+/// anything else as it is.
+pub fn shown(error: &anyhow::Error) -> String {
+    match error.downcast_ref::<Gone>() {
+        Some(gone) => {
+            let name = gone.name.as_str();
+            match gone.saving {
+                Saving::Progress => tr!("library-gone-progress", name = name),
+                Saving::Notes => tr!("library-gone-notes", name = name),
+            }
+        }
+        None => format!("{error:#}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The English JSON text and the en-US catalog say the same, so neither
+    /// drifts from the other.
+    #[test]
+    fn gone_reads_the_same_in_json_and_in_en_us() {
+        wineo_l10n::with_language("en-US", || {
+            for saving in [Saving::Progress, Saving::Notes] {
+                let gone = Gone {
+                    name: "hades".to_owned(),
+                    saving,
+                };
+                let json = gone.to_string();
+                assert_eq!(shown(&anyhow::Error::from(gone)), json);
+            }
+        });
+    }
 }

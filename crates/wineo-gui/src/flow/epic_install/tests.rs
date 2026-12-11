@@ -112,8 +112,49 @@ fn the_review_shows_what_the_terminal_prints() {
 }
 
 #[test]
+fn the_review_and_its_progress_read_in_pirate_english() {
+    let epic = world();
+    let game = Game {
+        app: "Dlc Game".to_owned(),
+        title: "Dlc Game".to_owned(),
+        unfinished: false,
+    };
+    let review = review(&epic, &game, &choices());
+    let page = page_with(&epic, game, review);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let shown = texts(&page);
+        for line in [
+            "Look over the Epic install",
+            "dlc-game (a fresh Windows environment)",
+            "Bring aboard",
+        ] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+        }
+        // One minute and several read differently.
+        assert!(stalled_line(1).starts_with("No download progress for 1 minute. "));
+        assert!(stalled_line(5).starts_with("No download progress for 5 minutes. "));
+        assert!(stalled_line(5).contains("Belay that stops it"));
+        let started = |index, total| {
+            Lines::default().line(&InstallEvent::Started {
+                index,
+                total,
+                title: "Dlc Game".to_owned(),
+            })
+        };
+        assert!(matches!(
+            started(1, 1),
+            Some(Said::Line(line)) if line == "Haulin' down: Dlc Game"
+        ));
+        assert!(matches!(
+            started(2, 3),
+            Some(Said::Line(line)) if line == "Haulin' down 2 of 3: Dlc Game"
+        ));
+    });
+}
+
+#[test]
 fn a_build_download_says_which_build() {
-    let said = Lines::new("Downloading").line(&InstallEvent::Create(CreateEvent::Fetching {
+    let said = Lines::new(Verb::Downloading).line(&InstallEvent::Create(CreateEvent::Fetching {
         build: "dxvk-2.7.1".to_owned(),
     }));
     assert!(
@@ -566,4 +607,139 @@ fn a_game_already_on_disk_running_elsewhere_or_not_owned_is_unrecoverable() {
         folder: PathBuf::from("/games/Offline Game"),
     };
     assert!(!unrecoverable(&anyhow::Error::from(fixable)));
+}
+
+#[test]
+fn planning_again_reads_in_pirate_english() {
+    let epic = world();
+    let game = Game {
+        app: "Dlc Game".to_owned(),
+        title: "Dlc Game".to_owned(),
+        unfinished: false,
+    };
+    let review = review(&epic, &game, &choices());
+    let mut page = page_with(&epic, game, review);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let _ = page.update(Event::FolderDone);
+    });
+    assert_eq!(page.status, "Havin' a look at Dlc Game with Epic...");
+    assert!(epic.sweep().is_empty());
+}
+
+/// Under the pseudo-locale every stage of installing an Epic game shows
+/// only catalog text, besides titles, names, paths, and core's English.
+#[test]
+fn every_stage_of_an_epic_install_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let epic = world();
+        let root = epic.file("").display().to_string();
+        let games = epic.games().display().to_string();
+        let review_one = review(&epic, &offline(), &choices());
+        let third_party = Game {
+            app: "AppThirdParty".to_owned(),
+            title: "Third Party Game".to_owned(),
+            unfinished: false,
+        };
+        let fatal = review(&epic, &third_party, &choices());
+        let fatal_error = fatal.plan.as_ref().unwrap_err().clone();
+        let plan = review_one.plan.clone().unwrap();
+        let mut said = Vec::new();
+        let done = install_with(
+            &epic.paths,
+            &plan,
+            install::STALL,
+            &Token::new(),
+            |line| said.push(line),
+            no_extras,
+        )
+        .unwrap();
+        let lines: Vec<String> = said
+            .into_iter()
+            .filter_map(|said| match said {
+                Said::Line(line) => Some(line),
+                _ => None,
+            })
+            .collect();
+        let data = [
+            root.as_str(),
+            games.as_str(),
+            "Offline Game",
+            "offline-game",
+            "Third Party Game",
+            "inno",
+            // The system runner, by the name the Runner picker lists.
+            "wine",
+            "win64",
+            "win32",
+            fatal_error.as_str(),
+            "/usr/bin/legendary",
+            "0.20.34",
+            "0.21.1",
+            // Stands for what a wineo extra adds, which isn't the sweep's.
+            "Added Epic art: poster.",
+            "the download is no longer there",
+        ];
+        let mut sweep = Sweep::default();
+        let look = |sweep: &mut Sweep, place: &str, page: &Install| {
+            let (body, footer) = page.view(iced::widget::Column::new(), Palette::DARK);
+            let mut view = iced::widget::column![body];
+            if let Some(footer) = footer {
+                view = view.push(footer);
+            }
+            sweep.look(place, view.into(), iced::Size::new(900.0, 2000.0), &data);
+        };
+        let (preparing, _) = Install::new(epic.paths.clone(), offline());
+        look(&mut sweep, "preparing", &preparing);
+        let missing = Missing {
+            older_on_path: Some((PathBuf::from("/usr/bin/legendary"), Version::new(0, 20, 34))),
+        };
+        let (mut asking, _) = Install::new(epic.paths.clone(), offline());
+        let generation = asking.generation;
+        let _ = asking.update(Event::Prepared(generation, Ok(Prepared::Offer(missing))));
+        look(&mut sweep, "the Legendary offer", &asking);
+        let _ = asking.update(Event::Offer(OfferEvent::Download));
+        look(&mut sweep, "downloading Legendary", &asking);
+        let _ = asking.update(Event::Offer(OfferEvent::Done(
+            1,
+            Err(Failure::Failed(
+                "the download is no longer there".to_owned(),
+            )),
+        )));
+        look(&mut sweep, "a failed Legendary download", &asking);
+
+        look(
+            &mut sweep,
+            "a fatal review",
+            &page_with(&epic, third_party, fatal),
+        );
+        let mut page = page_with(&epic, offline(), review_one.clone());
+        look(&mut sweep, "the review", &page);
+        let _ = page.update(Event::Install);
+        look(&mut sweep, "installing", &page);
+        let generation = page.generation;
+        for line in &lines {
+            let _ = page.update(Event::Progress(generation, line.clone()));
+            look(&mut sweep, &format!("progress {line}"), &page);
+        }
+        let _ = page.update(Event::Stalled(generation, 5));
+        look(&mut sweep, "stalled", &page);
+        let _ = page.update(Event::Cancel);
+        look(&mut sweep, "canceling", &page);
+        let _ = page.update(Event::Finished(
+            generation,
+            Err(tr!(
+                "store-install-interrupted",
+                hint = finish_hint(&epic.paths, "offline-game")
+            )),
+        ));
+        look(&mut sweep, "interrupted", &page);
+        let mut finished = page_with(&epic, offline(), review_one.clone());
+        finished.stage = Stage::Working;
+        let generation = finished.generation;
+        let _ = finished.update(Event::Finished(generation, Ok(Box::new(done))));
+        look(&mut sweep, "finished", &finished);
+        sweep.done();
+        assert!(epic.sweep().is_empty());
+    });
 }

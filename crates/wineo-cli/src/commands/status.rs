@@ -11,9 +11,10 @@ use wineo_core::view::NamedOutput;
 
 use super::table::{self, LABEL_GAP, LABEL_INDENT, LABEL_WIDTH, label_line};
 use super::{json, library_state};
-use wineo_core::time::{LocalZone, Zone, absolute, day_label, duration_hm, relative};
+use wineo_core::time::{LocalZone, Zone, absolute};
 
-use crate::text;
+use crate::language::tr;
+use crate::words::{self, day_label, duration_hm, relative};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -34,8 +35,11 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 // Every failure here is a fallback to defaults, so it reads
                 // like the other commands' warning.
                 eprintln!(
-                    "warning: {}",
-                    wineo_core::config::default_settings_warning(&err)
+                    "{}",
+                    tr!(
+                        "warning-line",
+                        message = wineo_core::config::default_settings_warning(&err)
+                    )
                 );
                 GlobalConfig::default()
             });
@@ -78,7 +82,7 @@ fn running(paths: &Paths, json_output: bool) -> anyhow::Result<ExitCode> {
     } else {
         gathered.print_errors();
         if gathered.rows.is_empty() {
-            eprintln!("Nothing is running");
+            eprintln!("{}", tr!("status-nothing-running"));
         } else {
             for line in table::render(&gathered.rows) {
                 println!("{line}");
@@ -96,14 +100,11 @@ fn running(paths: &Paths, json_output: bool) -> anyhow::Result<ExitCode> {
 fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     let mut lines = vec![header(report, now, tz)];
     if let Some(operation) = report.busy {
-        lines.push(label_line("busy", operation.describe()));
+        lines.push(label_line(&tr!("status-busy"), &words::busy(operation)));
     } else if report.unresolved {
         lines.push(label_line(
-            "busy",
-            &format!(
-                "an installer did not finish cleanly, clean it up with `wineo stop {}`",
-                report.name
-            ),
+            &tr!("status-busy"),
+            &tr!("status-unresolved", name = report.name.as_str()),
         ));
     }
     if let Some(run) = &report.status.run {
@@ -111,42 +112,45 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
             KindReport::Proxied { title, .. } => title.as_deref(),
             KindReport::Wine | KindReport::Native => report.target_exe.as_deref(),
         };
-        lines.push(label_line("target", &target_value(run, target_detail)));
+        lines.push(label_line(
+            &tr!("status-target"),
+            &target_value(run, target_detail),
+        ));
     }
     match &report.kind {
         KindReport::Wine => {}
-        KindReport::Native => lines.push(label_line("kind", "native")),
+        KindReport::Native => lines.push(label_line(&tr!("status-kind"), "native")),
         KindReport::Proxied {
             launcher,
             app_id,
             title,
             ..
         } => {
-            lines.push(label_line("kind", "proxied"));
-            lines.push(label_line("launcher", launcher.as_str()));
-            lines.push(label_line("app id", app_id));
+            lines.push(label_line(&tr!("status-kind"), "proxied"));
+            lines.push(label_line(&tr!("status-launcher"), launcher.as_str()));
+            lines.push(label_line(&tr!("status-app-id"), app_id));
             if let Some(title) = title {
-                lines.push(label_line("title", title));
+                lines.push(label_line(&tr!("status-title"), title));
             }
         }
     }
     if let Some(runner) = &report.runner {
         lines.push(label_line(
-            "runner",
+            &tr!("status-runner"),
             &runner_value(runner, report.runner_version.as_deref()),
         ));
     }
     if let Some(prefix) = &report.prefix {
-        lines.push(label_line("prefix", prefix));
+        lines.push(label_line(&tr!("status-prefix"), prefix));
     }
     if !report.tags.is_empty() {
-        lines.push(label_line("tags", &report.tags.join(", ")));
+        lines.push(label_line(&tr!("status-tags"), &report.tags.join(", ")));
     }
     if let Some(progress) = report.progress {
-        lines.push(label_line("progress", progress.as_str()));
+        lines.push(label_line(&tr!("status-progress"), progress.as_str()));
     }
     if let Some(notes) = report.notes.as_deref().and_then(notes_value) {
-        lines.push(label_line("notes", &notes));
+        lines.push(label_line(&tr!("status-notes"), &notes));
     }
     if !report.winetricks.is_empty() {
         let verbs = report
@@ -154,7 +158,7 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
             .iter()
             .map(|verb| {
                 if report.winetricks_missing.contains(verb) {
-                    format!("{verb} (missing)")
+                    tr!("status-verb-missing", verb = verb.as_str())
                 } else {
                     verb.clone()
                 }
@@ -164,7 +168,7 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         lines.push(label_line("winetricks", &verbs));
     }
     if report.gamemode {
-        lines.push(label_line("gamemode", "on"));
+        lines.push(label_line("gamemode", &tr!("status-on")));
     }
     for (label, enabled) in [
         ("gamescope", report.gamescope),
@@ -172,23 +176,27 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         ("wayland", report.wayland),
     ] {
         if enabled {
-            lines.push(label_line(label, "on"));
+            lines.push(label_line(label, &tr!("status-on")));
         }
     }
     if let Some(hooks) = &report.hooks {
-        let phases: Vec<_> = [("before", &hooks.before), ("after", &hooks.after)]
-            .into_iter()
-            .filter_map(|(phase, command)| command.as_ref().map(|_| phase))
-            .collect();
+        let phases: Vec<_> = [
+            ("before", &hooks.before),
+            ("started", &hooks.started),
+            ("after", &hooks.after),
+        ]
+        .into_iter()
+        .filter_map(|(phase, command)| command.as_ref().map(|_| phase))
+        .collect();
         if !phases.is_empty() {
-            lines.push(label_line("hooks", &phases.join(", ")));
+            lines.push(label_line(&tr!("status-hooks"), &phases.join(", ")));
         }
     }
     if let Some(gameid) = &report.gameid {
         lines.push(label_line("gameid", gameid));
     }
     if let Some(store) = &report.store {
-        lines.push(label_line("store", store));
+        lines.push(label_line(&tr!("status-store"), store));
     }
     for (label, component) in [("dxvk", &report.dxvk), ("vkd3d", &report.vkd3d)] {
         if let Some(component) = component {
@@ -196,10 +204,16 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         }
     }
     if !report.desktop.is_empty() {
-        lines.push(label_line("desktop", &report.desktop.join(", ")));
+        lines.push(label_line(
+            &tr!("status-desktop"),
+            &report.desktop.join(", "),
+        ));
     }
     if let Some(played) = &report.played {
-        lines.push(label_line("played", &played_value(played, now, tz)));
+        lines.push(label_line(
+            &tr!("status-played"),
+            &played_value(played, now, tz),
+        ));
     }
     if report.status.state == State::Running
         && let Some(run) = &report.status.run
@@ -213,70 +227,103 @@ fn header(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     let name = &report.name;
     let status = &report.status;
     if let Some(install) = table::unfinished_install(status.state, &report.kind) {
+        let state = words::install_progress(install);
         return match &install.problem {
-            Some(reason) => format!("{name}: {} ({reason})", install.label()),
-            None => format!("{name}: {}", install.label()),
+            Some(reason) => tr!(
+                "status-header-install-problem",
+                name = name.as_str(),
+                state = state,
+                reason = reason.as_str()
+            ),
+            None => tr!("status-header", name = name.as_str(), state = state),
         };
     }
     match (status.state, &status.run) {
-        (State::Inactive, _) => format!("{name}: inactive"),
-        (State::SteamRunning, _) => format!("{name}: running (started from Steam)"),
-        (State::Starting, None) => format!("{name}: starting"),
-        (State::Starting, Some(run)) => format!(
-            "{name}: starting since {} ({})",
-            absolute(run.started_at, tz),
-            relative(now, run.started_at)
+        (State::Inactive | State::SteamRunning | State::Starting | State::Running, None)
+        | (State::Inactive | State::SteamRunning, Some(_)) => tr!(
+            "status-header",
+            name = name.as_str(),
+            state = words::state(status.state)
         ),
-        (State::Running, None) => format!("{name}: running"),
+        (State::Starting, Some(run)) => tr!(
+            "status-header-starting",
+            name = name.as_str(),
+            at = absolute(run.started_at, tz),
+            ago = relative(now, run.started_at)
+        ),
         (State::Running, Some(run)) => {
-            let attached = if run.mode == RunMode::Attached {
-                " attached"
+            let at = absolute(run.started_at, tz);
+            let ago = relative(now, run.started_at);
+            if run.mode == RunMode::Attached {
+                tr!(
+                    "status-header-running-attached",
+                    name = name.as_str(),
+                    at = at,
+                    ago = ago
+                )
             } else {
-                ""
-            };
-            format!(
-                "{name}: running{attached} since {} ({})",
-                absolute(run.started_at, tz),
-                relative(now, run.started_at)
-            )
+                tr!(
+                    "status-header-running",
+                    name = name.as_str(),
+                    at = at,
+                    ago = ago
+                )
+            }
         }
-        (State::Failed, Some(run)) if status.lost => format!(
-            "{name}: failed, wineo lost track of the run started at {} ({})",
-            absolute(run.started_at, tz),
-            relative(now, run.started_at)
+        (State::Failed, Some(run)) if status.lost => tr!(
+            "status-header-failed-lost",
+            name = name.as_str(),
+            at = absolute(run.started_at, tz),
+            ago = relative(now, run.started_at)
         ),
         (State::Stopped, Some(run)) if run.lost => {
             let ended = run.ended_at.unwrap_or(run.started_at);
-            format!(
-                "{name}: stopped, wineo lost track of the run at {} ({})",
-                absolute(ended, tz),
-                relative(now, ended)
+            tr!(
+                "status-header-stopped-lost",
+                name = name.as_str(),
+                at = absolute(ended, tz),
+                ago = relative(now, ended)
             )
         }
         (state, Some(run)) => {
             let ended = run.ended_at.unwrap_or(run.started_at);
-            let verb = match state {
-                State::Exited => "exited",
-                State::Failed => "failed",
-                State::Stopped => "stopped",
-                State::Running | State::Starting | State::SteamRunning | State::Inactive => {
-                    unreachable!("handled above")
-                }
-            };
+            let at = absolute(ended, tz);
+            let ago = relative(now, ended);
+            let name = name.as_str();
             // `stopped` never shows a code: it can carry one from a program that
             // happened to exit right as the stop was requested.
-            let code = if state == State::Stopped {
-                String::new()
-            } else {
-                run.exit_code
-                    .map(|code| format!(" with code {code}"))
-                    .unwrap_or_default()
-            };
-            format!(
-                "{name}: {verb}{code} at {} ({})",
-                absolute(ended, tz),
-                relative(now, ended)
-            )
+            match (state, run.exit_code) {
+                (State::Exited, Some(code)) => {
+                    tr!(
+                        "status-header-exited-code",
+                        name = name,
+                        code = code,
+                        at = at,
+                        ago = ago
+                    )
+                }
+                (State::Exited, None) => {
+                    tr!("status-header-exited", name = name, at = at, ago = ago)
+                }
+                (State::Failed, Some(code)) => {
+                    tr!(
+                        "status-header-failed-code",
+                        name = name,
+                        code = code,
+                        at = at,
+                        ago = ago
+                    )
+                }
+                (State::Failed, None) => {
+                    tr!("status-header-failed", name = name, at = at, ago = ago)
+                }
+                (State::Stopped, _) => {
+                    tr!("status-header-stopped", name = name, at = at, ago = ago)
+                }
+                (State::Running | State::Starting | State::SteamRunning | State::Inactive, _) => {
+                    unreachable!("handled above")
+                }
+            }
         }
         (_, None) => unreachable!("running and inactive are the only states without a run"),
     }
@@ -299,10 +346,7 @@ fn notes_value(notes: &str) -> Option<String> {
     };
     let more = lines.count();
     if more > 0 {
-        value.push_str(&format!(
-            " ({})",
-            text::counted(more, "more line", "more lines")
-        ));
+        value.push_str(&tr!("status-notes-more", count = more));
     }
     Some(value)
 }
@@ -317,20 +361,26 @@ fn target_value(run: &RunState, exe: Option<&str>) -> String {
 fn played_value(played: &report::Played, now: Timestamp, tz: &dyn Zone) -> String {
     if played.source == Source::Steam {
         return if played.playtime_unknown {
-            "unknown".to_owned()
+            tr!("status-played-unknown")
         } else {
-            format!("{} on Steam", duration_hm(played.seconds))
+            tr!("status-played-steam", time = duration_hm(played.seconds))
         };
     }
-    let sessions = text::counted(played.sessions, "session", "sessions");
     // With no sessions, all of it came from a Heroic import.
     let mut value = if played.sessions == 0 {
-        format!("{} from Heroic", duration_hm(played.seconds))
+        tr!("status-played-heroic", time = duration_hm(played.seconds))
     } else {
-        format!("{} over {sessions}", duration_hm(played.seconds))
+        tr!(
+            "status-played-sessions",
+            time = duration_hm(played.seconds),
+            count = played.sessions
+        )
     };
     if let Some(last_played) = played.last_played {
-        value.push_str(&format!(", last {}", day_label(now, last_played, tz)));
+        value.push_str(&tr!(
+            "status-played-last",
+            day = day_label(now, last_played, tz)
+        ));
     }
     value
 }
@@ -344,22 +394,25 @@ fn runner_value(name: &str, version: Option<&str>) -> String {
 
 fn pid_lines(name: &str, run: &RunState, now: Timestamp) -> Vec<String> {
     match run.program_exited_at {
-        None => vec![label_line("pid", &run.pid.to_string())],
+        None => vec![label_line(&tr!("status-pid"), &run.pid.to_string())],
         Some(exited_at) => {
-            let code = run
-                .exit_code
-                .map(|code| format!(" with code {code}"))
-                .unwrap_or_default();
-            vec![
-                label_line(
-                    "pid",
-                    &format!("{}, exited {}{code}", run.pid, relative(now, exited_at)),
+            let ago = relative(now, exited_at);
+            let value = match run.exit_code {
+                Some(code) => tr!(
+                    "status-pid-exited-code",
+                    pid = run.pid.to_string(),
+                    ago = ago,
+                    code = code
                 ),
+                None => tr!("status-pid-exited", pid = run.pid.to_string(), ago = ago),
+            };
+            vec![
+                label_line(&tr!("status-pid"), &value),
                 continuation_line(&match run.kind() {
                     RunKind::Native | RunKind::Proxied(_) => {
-                        format!("other processes are keeping {name} running")
+                        tr!("status-kept-running", name = name)
                     }
-                    RunKind::Wine => "other processes are keeping the prefix running".to_owned(),
+                    RunKind::Wine => tr!("status-prefix-kept-running"),
                 }),
             ]
         }

@@ -6,6 +6,7 @@ use wineo_core::paths::Paths;
 use wineo_core::prefix;
 use wineo_core::programs::{self, Listing};
 
+use crate::language::tr;
 use crate::text;
 
 #[derive(clap::Args)]
@@ -54,22 +55,28 @@ pub fn report(name: &str, listing: &Listing, all: bool) {
     }
 
     if rows.is_empty() {
-        eprintln!("Nothing is installed in {name}");
+        eprintln!("{}", tr!("programs-none", name = name));
     }
     // Each of the notes below explains a program someone expected to see and
     // didn't, so they come before the hint rather than after the rows.
     for (shortcut, reason) in &listing.unreadable {
-        eprintln!("Skipped the shortcut {shortcut}: {reason}");
+        eprintln!(
+            "{}",
+            tr!(
+                "programs-shortcut-skipped",
+                shortcut = shortcut.to_string(),
+                reason = reason.to_string()
+            )
+        );
     }
     if !all && !listing.filtered.is_empty() {
         let held = listing.filtered.len();
-        let plural = text::plural(held, "", "s");
-        eprintln!("{held} executable{plural} looked like noise. Pass --all to see them");
+        eprintln!("{}", tr!("programs-noise", count = held));
     }
     if let Some(row) = rows.first() {
         eprintln!(
-            "Add one with: wineo set {name} targets.<target>.exe='{}'",
-            row.exe
+            "{}",
+            tr!("programs-add-hint", name = name, exe = row.exe.to_string())
         );
     }
 }

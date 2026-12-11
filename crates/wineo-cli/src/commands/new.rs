@@ -22,10 +22,9 @@ use super::art::{Access, AutoFetch, KeyCheck, Pick, Picked};
 use super::transfer::Cancellation;
 use super::{components, desktop, external_runners, programs, setup};
 use crate::cancel;
+use crate::language::tr;
 use crate::prompt::{self, Canceled, Prompt, Terminal};
 use crate::wizard::{self, Guided, Prefill};
-
-const NEEDS_NAME: &str = "wineo new needs a terminal without -n. Use: wineo new -n <name> [-t <template>] [--native] [--exe <path> [-d]] [--install-exe <path>]";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -81,7 +80,7 @@ pub struct Args {
 
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     if args.dry_run && args.name.is_none() {
-        bail!(NEEDS_NAME);
+        bail!(tr!("new-needs-name"));
     }
     if args.desktop {
         wineo_core::desktop::supported(paths)?;
@@ -153,7 +152,7 @@ fn new_wine(
         match pick_art(paths, name, access, out, err) {
             Ok(picked) => picked,
             Err(err) if cancel::prompted(&err) => {
-                eprintln!("Canceled. Nothing was created.");
+                eprintln!("{}", tr!("new-canceled"));
                 return Ok(cancel::exit_code());
             }
             Err(err) => return Err(err),
@@ -178,7 +177,7 @@ fn new_wine(
     let mut created = match create::create_and_install(paths, request(), step, &token, &mut hooks) {
         Ok(created) => created,
         Err(err) if cancel::core(&err) => {
-            eprintln!("Canceled. Nothing was created.");
+            eprintln!("{}", tr!("new-canceled"));
             return Ok(cancel::exit_code());
         }
         Err(err) => return Err(err),
@@ -201,11 +200,11 @@ fn new_wine(
             )
             .is_err()
         {
-            eprintln!("Canceled. Kept {name}, continue with `wineo setup {name}`.");
+            eprintln!("{}", tr!("new-canceled-kept", name = name.to_string()));
             return Ok(cancel::exit_code());
         }
         if args.exe.is_none() {
-            println!("Add a target with: wineo set {name} targets.<target>.exe=<path>");
+            println!("{}", tr!("new-add-target", name = name.as_str()));
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -265,7 +264,10 @@ impl Ended<'_> {
             Stepped::Stopped(code) => return code,
             Stepped::None => unreachable!("an installer always has a step"),
             Stepped::NotPrepared(err) => {
-                note(&format!("error: {:#}", anyhow::Error::from(err)));
+                note(&tr!(
+                    "error-line",
+                    message = format!("{:#}", anyhow::Error::from(err))
+                ));
                 note(&setup::recovery_message(paths, name));
                 return Ok(ExitCode::FAILURE);
             }
@@ -276,7 +278,10 @@ impl Ended<'_> {
         let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(err) => {
-                note(&format!("error: {:#}", anyhow::Error::from(err)));
+                note(&tr!(
+                    "error-line",
+                    message = format!("{:#}", anyhow::Error::from(err))
+                ));
                 note(&setup::recovery_message(paths, name));
                 return Ok(ExitCode::FAILURE);
             }
@@ -286,11 +291,11 @@ impl Ended<'_> {
                 let code = exit_code.unwrap_or(1);
                 match exit_code {
                     Some(0) => {}
-                    Some(code) => eprintln!("The installer exited with code {code}."),
-                    None => eprintln!("The installer's exit code could not be collected"),
+                    Some(code) => eprintln!("{}", tr!("new-installer-exited-code", code = code)),
+                    None => eprintln!("{}", tr!("new-installer-code-unknown")),
                 }
                 if next != AfterInstall::Programs {
-                    note("The installer finished, but cleanup is unresolved.");
+                    note(&tr!("new-installer-cleanup-unresolved"));
                     note(&setup::recovery_message(paths, name));
                     return Ok(ExitCode::FAILURE);
                 }
@@ -318,13 +323,13 @@ impl Ended<'_> {
                 match installed(self.prefix) {
                     Some(listing) => programs::report(name, &listing, false),
                     None => {
-                        println!("Add a target with: wineo set {name} targets.<target>.exe=<path>")
+                        println!("{}", tr!("new-add-target", name = name))
                     }
                 }
                 Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
             }
             Outcome::Canceled { .. } => {
-                note("Installer canceled.");
+                note(&tr!("new-installer-canceled"));
                 note(&setup::recovery_message(paths, name));
                 Ok(cancel::exit_code())
             }
@@ -333,13 +338,16 @@ impl Ended<'_> {
             } => {
                 // Both failures are reported, but the one that leaves something
                 // possibly still running decides what to do next.
-                note(&format!(
-                    "error: couldn't confirm the installer's processes stopped: {:#}",
-                    anyhow::Error::from(error)
+                note(&tr!(
+                    "error-line",
+                    message = tr!(
+                        "new-installer-unconfirmed",
+                        error = format!("{:#}", anyhow::Error::from(error))
+                    )
                 ));
                 match exit_code {
-                    Some(0) => note("The installer itself finished"),
-                    Some(code) => note(&format!("The installer exited with code {code}")),
+                    Some(0) => note(&tr!("new-installer-itself-finished")),
+                    Some(code) => note(&tr!("new-installer-exited-with", code = code)),
                     None => {}
                 }
                 note(&setup::recovery_message(paths, name));
@@ -352,7 +360,7 @@ impl Ended<'_> {
 /// Said when the game picked for an installer's environment gets no art,
 /// because the installer didn't finish.
 pub(crate) fn art_not_fetched(name: &str) -> String {
-    format!("Art not fetched. Run `wineo art fetch {name}` to fetch it.")
+    tr!("new-art-not-fetched", name = name)
 }
 
 /// The terminal side of creating a Wine environment, and of its installer.
@@ -374,20 +382,21 @@ impl Hooks for WineHooks<'_> {
     fn event(&mut self, event: CreateEvent) {
         let paths = self.paths;
         match event {
-            CreateEvent::Warning(warning) => eprintln!("warning: {warning}"),
+            CreateEvent::Warning(warning) => {
+                eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+            }
             CreateEvent::TemplateComponentsOmitted { runner } => eprintln!(
-                "{runner} bundles its own DXVK and vkd3d-proton, so the template's are left out"
+                "{}",
+                tr!("new-components-omitted", runner = runner.to_string())
             ),
             CreateEvent::BuildingPrefix { dir, runner } => {
                 let dir = paths
                     .contract(&dir)
                     .unwrap_or_else(|_| dir.display().to_string());
                 if runner.is_proton() {
-                    eprintln!(
-                        "Creating a Proton prefix in {dir}. The first umu run also downloads the Steam Linux Runtime, which takes a while"
-                    );
+                    eprintln!("{}", tr!("new-proton-prefix", dir = dir));
                 } else {
-                    eprintln!("Creating a wine prefix in {dir}, this takes a few seconds");
+                    eprintln!("{}", tr!("new-wine-prefix", dir = dir));
                 }
             }
             CreateEvent::Saved => drop(self.cancellation.take()),
@@ -430,7 +439,8 @@ impl Hooks for WineHooks<'_> {
         if created.target == TargetOutcome::ExeNotFound {
             if let Some(exe) = self.exe {
                 eprintln!(
-                    "Created environment {name}, but {exe} was not found. Add a target with: wineo setup {name}"
+                    "{}",
+                    tr!("new-exe-not-found", name = name.as_str(), exe = exe)
                 );
             }
             return Err(Ok(ExitCode::FAILURE));
@@ -447,13 +457,16 @@ impl Hooks for WineHooks<'_> {
     fn watched(&mut self, watched: Watched) {
         match watched {
             Watched::Notice(Notice::Stopping) => {
-                note("Canceling the installer, press Ctrl+C again to force it");
+                note(&tr!("new-installer-stopping"));
             }
             Watched::Notice(Notice::Killing) => {
-                note("Killing everything the installer left running");
+                note(&tr!("new-installer-killing"));
             }
             Watched::Notice(Notice::Warning(err)) => {
-                note(&format!("warning: {:#}", anyhow::Error::from(err)));
+                note(&tr!(
+                    "warning-line",
+                    message = format!("{:#}", anyhow::Error::from(err))
+                ));
             }
             Watched::Notice(Notice::Heartbeat) => {}
             Watched::Exited(_) => {}
@@ -475,16 +488,23 @@ fn dry_run(
     let global = GlobalConfig::load(paths)?;
     if args.native {
         let plan = Environment::plan_native(paths, &global, name, args.exe.as_deref())?;
-        writeln!(out, "Would create native environment {}", plan.name)?;
+        writeln!(out, "{}", tr!("new-dry-native", name = plan.name.as_str()))?;
         if let Some(exe) = &plan.exe {
             writeln!(
                 out,
-                "  target: {} -> {}",
-                plan.name,
-                paths.contract_text(exe)
+                "{}",
+                tr!(
+                    "new-dry-target",
+                    target = plan.name.as_str(),
+                    exe = paths.contract_text(exe)
+                )
             )?;
             if args.desktop {
-                writeln!(out, "  desktop entry: {}", plan.name)?;
+                writeln!(
+                    out,
+                    "{}",
+                    tr!("new-dry-desktop", target = plan.name.as_str())
+                )?;
             }
         }
     } else {
@@ -502,36 +522,55 @@ fn dry_run(
             },
         )?;
         if plan.exe_check() == Some(ExeCheck::Missing) {
-            bail!("{} was not found.", plan.exe().unwrap());
+            bail!(tr!(
+                "new-exe-missing",
+                exe = plan.exe().unwrap().to_string()
+            ));
         }
         let runner = plan.runner();
         if plan.template_components_omitted() {
             writeln!(
                 err,
-                "{} bundles its own DXVK and vkd3d-proton, so the template's are left out",
-                runner.name()
+                "{}",
+                tr!("new-components-omitted", runner = runner.name())
             )?;
         }
-        writeln!(out, "Would create environment {name}")?;
-        writeln!(
-            out,
-            "  prefix: {} ({})",
-            paths.contract(plan.prefix())?,
-            if plan.adopted() {
-                "existing prefix, adopted"
-            } else {
-                "new"
-            }
-        )?;
+        writeln!(out, "{}", tr!("new-dry", name = name))?;
+        let prefix = paths.contract(plan.prefix())?;
+        if plan.adopted() {
+            writeln!(out, "{}", tr!("new-dry-prefix-adopted", path = prefix))?;
+        } else {
+            writeln!(out, "{}", tr!("new-dry-prefix-new", path = prefix))?;
+        }
         let resolved = external_runners::with_owner(paths, runner, runner.name().to_owned());
         if runner.selection() == runner.name() {
-            writeln!(out, "  runner: {resolved}")?;
+            writeln!(out, "{}", tr!("review-runner", runner = resolved))?;
         } else {
-            writeln!(out, "  runner: {} -> {resolved}", runner.selection())?;
+            writeln!(
+                out,
+                "{}",
+                tr!(
+                    "new-dry-runner-resolved",
+                    selection = runner.selection(),
+                    runner = resolved
+                )
+            )?;
         }
         match plan.template_name() {
-            Some(template) => writeln!(out, "  template: {template}, {}", plan.arch())?,
-            None => writeln!(out, "  arch: {}", plan.arch())?,
+            Some(template) => writeln!(
+                out,
+                "{}",
+                tr!(
+                    "new-dry-template",
+                    template = template,
+                    arch = plan.arch().to_string()
+                )
+            )?,
+            None => writeln!(
+                out,
+                "{}",
+                tr!("new-dry-arch", arch = plan.arch().to_string())
+            )?,
         }
         let components = plan.resolved_components();
         let mut builds = Vec::new();
@@ -542,33 +581,45 @@ fn dry_run(
             builds.push(format!("vkd3d-proton {build}"));
         }
         if !builds.is_empty() {
-            writeln!(out, "  components: {}", builds.join(", "))?;
-        }
-        if let Some(exe) = plan.exe() {
-            let check = if plan.exe_check() == Some(ExeCheck::Unchecked) {
-                " (checked once the prefix exists)"
-            } else {
-                ""
-            };
             writeln!(
                 out,
-                "  target: {name} -> {}{check}",
-                paths.contract_text(exe)
+                "{}",
+                tr!("new-dry-components", components = builds.join(", "))
             )?;
+        }
+        if let Some(exe) = plan.exe() {
+            let exe = paths.contract_text(exe);
+            if plan.exe_check() == Some(ExeCheck::Unchecked) {
+                writeln!(
+                    out,
+                    "{}",
+                    tr!("new-dry-target-unchecked", target = name, exe = exe)
+                )?;
+            } else {
+                writeln!(out, "{}", tr!("new-dry-target", target = name, exe = exe))?;
+            }
         }
         // Clap lets -d through with --install-exe, but the real run only
         // makes an entry for an --exe target.
         if plan.desktop() && plan.exe().is_some() {
-            writeln!(out, "  desktop entry: {}", plan.target_name())?;
+            writeln!(
+                out,
+                "{}",
+                tr!("new-dry-desktop", target = plan.target_name().to_string())
+            )?;
         }
         if let Some(installer) = args.install_exe {
-            writeln!(out, "  installer: {}", paths.contract_text(&installer))?;
+            writeln!(
+                out,
+                "{}",
+                tr!("new-dry-installer", path = paths.contract_text(&installer))
+            )?;
         }
     }
     if args.art {
         access.review(name, global.art.fetch, out, err);
     }
-    writeln!(out, "Dry run, nothing was created.")?;
+    writeln!(out, "{}", tr!("new-dry-done"))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -584,13 +635,13 @@ fn new_native(
     let global = GlobalConfig::load(paths)?;
     let (environment, identity) =
         Environment::create_native(paths, &global, name, exe, desktop, |warning| {
-            eprintln!("warning: {warning}")
+            eprintln!("{}", tr!("warning-line", message = warning.to_string()))
         })?;
     match exe {
-        Some(_) => println!("Created native environment {name} with target {name}"),
+        Some(_) => println!("{}", tr!("new-created-native-target", name = name)),
         None => {
-            println!("Created native environment {name}");
-            println!("Add a target with: wineo setup {name}");
+            println!("{}", tr!("new-created-native", name = name));
+            println!("{}", tr!("new-add-target-setup", name = name));
         }
     }
     desktop::reconcile_native(paths, &global, &environment)?;
@@ -605,7 +656,7 @@ fn new_native(
         )
         .is_err()
     {
-        eprintln!("Canceled. Kept {name}, continue with `wineo setup {name}`.");
+        eprintln!("{}", tr!("new-canceled-kept", name = name.to_string()));
         return Ok(cancel::exit_code());
     }
     Ok(ExitCode::SUCCESS)
@@ -620,25 +671,19 @@ fn created_message(
     paths: &Paths,
     with_target: bool,
 ) -> String {
-    let mut message = format!("Created environment {name}");
-    if with_target {
-        message.push_str(&format!(" with target {name}"));
+    let prefix = (!created_prefix).then(|| paths.shown(stored_prefix));
+    match (with_target, prefix) {
+        (false, None) => tr!("new-created", name = name),
+        (true, None) => tr!("new-created-target", name = name),
+        (false, Some(prefix)) => tr!("new-created-adopted", name = name, path = prefix),
+        (true, Some(prefix)) => tr!("new-created-target-adopted", name = name, path = prefix),
     }
-    if !created_prefix {
-        let prefix = paths.shown(stored_prefix);
-        if with_target {
-            message.push_str(&format!(", using the existing prefix at {prefix}"));
-        } else {
-            message.push_str(&format!(" using the existing prefix at {prefix}"));
-        }
-    }
-    message
 }
 
 /// Asks for everything, starting from whatever flags were given.
 fn guided(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     if !prompt::interactive() {
-        bail!(NEEDS_NAME);
+        bail!(tr!("new-needs-name"));
     }
     let global = GlobalConfig::load(paths)?;
     let prefill = Prefill {
@@ -658,9 +703,9 @@ fn guided(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         Err(err) if cancel::prompted(&err) => {
             match guided.registered {
                 Some(name) => {
-                    eprintln!("Canceled. Kept {name}, continue with `wineo setup {name}`.")
+                    eprintln!("{}", tr!("new-canceled-kept", name = name.to_string()))
                 }
-                None => eprintln!("Canceled. Nothing was created."),
+                None => eprintln!("{}", tr!("new-canceled")),
             }
             Ok(cancel::exit_code())
         }

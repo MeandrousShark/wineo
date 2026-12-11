@@ -82,7 +82,7 @@ fn a_rescan_that_reports_a_change_refreshes_the_facts() {
     assert_eq!(app.remove_reason_with(&app.facts, "notes"), None);
 
     let mut changed = notes;
-    changed.playtime = "1h".into();
+    changed.playtime_text = Some("1h".to_owned());
     let scan = rescan::Scan {
         revisions: app.shown.revisions(),
         library: Some(Ok(vec![changed])),

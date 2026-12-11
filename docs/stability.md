@@ -81,4 +81,9 @@ match the docs.
   adds fields an older one can skip. When wineo can't read one of them,
   cleanup that depends on it keeps everything instead of guessing.
 - **Test-only variables,** like `WINEO_TEST_*`.
+- **`WINEO_LANGUAGE`** and the wording of every language. The variable
+  picks the language for one run, mostly for testing, and its behavior or
+  the tags it takes can change. Translated text is human-readable output,
+  so scripts should use `--json`, which stays English. See
+  [Languages](languages.md).
 - **Anything marked experimental** in its docs.

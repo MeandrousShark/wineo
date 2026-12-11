@@ -790,8 +790,9 @@ fn heroic_all_pending_builds_follow_yes_and_pluralize_offers() {
             let output = dry_run(&f, &args);
             assert_success(&output);
             let text = stdout(&output);
+            let games = if count == 1 { "game" } else { "games" };
             assert!(
-                text.contains(&format!("Checking {count} Heroic games...")),
+                text.contains(&format!("Checking {count} Heroic {games}...")),
                 "{text}"
             );
             assert!(

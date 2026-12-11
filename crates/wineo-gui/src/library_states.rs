@@ -7,6 +7,7 @@ use iced::{Center, Element, Fill, Padding};
 use wineo_core::library::Problem;
 
 use crate::filter_control::Event;
+use crate::language::tr;
 use crate::library_menu::icon;
 use crate::ui;
 use crate::{App, Message, focus_button};
@@ -71,10 +72,10 @@ impl App {
         let content: Element<'_, Message> = match empty {
             Some(Empty::AllHidden { hidden }) => column![
                 icon(EYE_ICON, palette.muted, 32.0),
-                ui::section_heading("Everything here is hidden", palette),
+                ui::section_heading(tr!("empty-all-hidden"), palette),
                 text(all_hidden_note(hidden)).size(14).color(palette.muted),
                 show_hidden(ui::accent_control(
-                    "Show hidden",
+                    tr!("empty-show-hidden"),
                     palette.primary,
                     true,
                     Message::Filter(Event::ShowHidden),
@@ -85,13 +86,13 @@ impl App {
             Some(Empty::NoMatches { hidden_matching }) => {
                 let mut content = column![
                     icon(SEARCH_ICON, palette.muted, 32.0),
-                    ui::section_heading("Nothing matches your filters", palette),
-                    text("Try another search or clear your filters.")
+                    ui::section_heading(tr!("empty-no-matches"), palette),
+                    text(tr!("empty-no-matches-hint"))
                         .size(14)
                         .color(palette.muted),
                     focus_button::control(
                         ui::accent_control(
-                            "Clear filters",
+                            tr!("filters-clear"),
                             palette.primary,
                             self.filters_clearable(),
                             Message::Filter(Event::Clear),
@@ -110,7 +111,7 @@ impl App {
                                 .size(14)
                                 .color(palette.muted),
                             show_hidden(
-                                ui::secondary_button("Show hidden", palette)
+                                ui::secondary_button(tr!("empty-show-hidden"), palette)
                                     .on_press(Message::Filter(Event::ShowHidden))
                             ),
                         ]
@@ -157,11 +158,9 @@ impl App {
         let scopes = &self.trash_badge.unreadable;
         Some(match scopes.as_slice() {
             [] => return None,
-            scopes if scopes.iter().any(Option::is_none) => {
-                "An unreadable trash entry blocks every environment.".into()
-            }
-            [Some(name)] => format!("An unreadable trash entry blocks {name}."),
-            _ => "Unreadable trash entries block some environments.".into(),
+            scopes if scopes.iter().any(Option::is_none) => tr!("banner-trash-blocks-all"),
+            [Some(name)] => tr!("banner-trash-blocks-one", name = name.as_str()),
+            _ => tr!("banner-trash-blocks-some"),
         })
     }
 
@@ -176,7 +175,7 @@ impl App {
         let palette = self.palette;
         let action = checkup.map(|id| {
             focus_button::control(
-                ui::secondary_button("Open Checkup", palette)
+                ui::secondary_button(tr!("banner-open-checkup"), palette)
                     .on_press(Message::Section(crate::sidebar::Section::Checkup))
                     .into(),
                 true,
@@ -250,28 +249,20 @@ pub(crate) fn banner_text(problem: &Problem) -> String {
     // The newer-wineo message is already a sentence.
     let message = message.trim_end_matches('.');
     if problem.newer_version {
-        format!("{message}. Favorites and hiding are off until then.")
+        tr!("banner-library-newer", problem = message)
     } else {
-        format!("{message}. Favorites and hiding are off until it's fixed.")
+        tr!("banner-library-broken", problem = message)
     }
 }
 
 /// The everything-hidden state's count.
 pub(crate) fn all_hidden_note(hidden: usize) -> String {
-    if hidden == 1 {
-        "1 hidden. Show it to unhide it.".to_owned()
-    } else {
-        format!("{hidden} hidden. Show them to unhide any.")
-    }
+    tr!("empty-all-hidden-count", count = hidden)
 }
 
 /// How many hidden cards the search and filters would show.
 pub(crate) fn matching_note(count: usize) -> String {
-    if count == 1 {
-        "1 match is hidden".to_owned()
-    } else {
-        format!("{count} matches are hidden")
-    }
+    tr!("empty-matches-hidden", count = count)
 }
 
 #[cfg(test)]

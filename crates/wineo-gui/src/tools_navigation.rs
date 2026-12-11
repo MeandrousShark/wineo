@@ -1,6 +1,7 @@
 use iced::Task;
 use iced::keyboard::{Key, Modifiers, key::Named};
 
+use crate::language::tr;
 use crate::library::CardKind;
 use crate::prefix_facts::{Facts, Live};
 use crate::{App, Message, portable_page, sidebar::Section, snapshots_page, tools_page};
@@ -53,7 +54,7 @@ impl App {
 
     pub(crate) fn tool_reason_with(&self, facts: &dyn Facts, name: &str) -> Option<String> {
         self.tool_prefix_busy_with(facts, name)
-            .then(|| "Busy: a tool is running in this prefix.".to_owned())
+            .then(|| tr!("reason-tool-running"))
     }
 
     pub(crate) fn tool_blocks_launch(&self, name: &str) -> bool {
@@ -151,10 +152,10 @@ impl App {
         kind: tools_page::Kind,
     ) -> Option<String> {
         if facts.restore_pending(name) {
-            return Some("Roll back restore first.".into());
+            return Some(tr!("reason-roll-back-restore"));
         }
         if self.management_busy() {
-            return Some("Busy: changing files.".into());
+            return Some(tr!("reason-changing-files"));
         }
         if let Some(reason) = self.tool_reason_with(facts, name) {
             return Some(reason);
@@ -165,14 +166,14 @@ impl App {
         if self.cards.iter().any(|card| {
             self.same_prefix_with(facts, name, &card.name) && (card.lost || card.unresolved)
         }) {
-            return Some("Stop it first. Use Clean up in the panel.".into());
+            return Some(tr!("reason-stop-first-clean-up"));
         }
         if self
             .operation
             .as_ref()
             .is_some_and(|operation| self.same_prefix_with(facts, name, &operation.name))
         {
-            return Some("Busy: starting or stopping this prefix.".into());
+            return Some(tr!("reason-starting-or-stopping"));
         }
         None
     }
@@ -184,7 +185,7 @@ impl App {
                 || self.art_busy()
                 || self.flow.as_ref().is_some_and(crate::flow::Page::busy)
             {
-                Some("Busy: changing files.".to_owned())
+                Some(tr!("reason-changing-files"))
             } else if !page.is_global() {
                 self.tool_reason(&page.name)
             } else {

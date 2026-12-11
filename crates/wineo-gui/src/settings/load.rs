@@ -26,6 +26,7 @@ use super::appearance::{ToSave, is_new};
 use super::form::{Edits, Inherited, Values};
 use super::global;
 use crate::Message;
+use crate::language::tr;
 use crate::panel::PanelError;
 use crate::task;
 use crate::theme::{self, Appearance, Custom, PresetKind};
@@ -217,9 +218,9 @@ fn content(paths: &Paths, name: &str) -> anyhow::Result<Loaded> {
         Ok(global) => (global, None),
         Err(_) => (
             GlobalConfig::default(),
-            Some(format!(
-                "{} can't be read, so global settings show their defaults",
-                paths.global_config().display()
+            Some(tr!(
+                "settings-global-unreadable",
+                path = paths.global_config().display().to_string()
             )),
         ),
     };
@@ -335,7 +336,13 @@ pub(crate) fn scan(paths: &Paths, name: &str) -> Scan {
             unreadable: listing
                 .unreadable
                 .iter()
-                .map(|(shortcut, reason)| format!("Skipped the shortcut {shortcut}: {reason}"))
+                .map(|(shortcut, reason)| {
+                    tr!(
+                        "settings-shortcut-skipped",
+                        shortcut = shortcut.to_string(),
+                        reason = reason.to_string()
+                    )
+                })
                 .collect(),
         },
         Err(error) => Scan::Failed(PanelError::from_error(&error.into()).text),
@@ -346,14 +353,14 @@ pub(crate) fn scan(paths: &Paths, name: &str) -> Scan {
 pub(crate) fn resolve_exe(paths: &Paths, name: &str, typed: &str) -> Result<String, String> {
     let typed = target_path::clean_path(typed);
     if typed.is_empty() {
-        return Err("Enter the path to the program.".to_owned());
+        return Err(crate::words::target_path_empty());
     }
     let bare = !typed.contains('/') && !typed.starts_with('~');
     let windows = winpath::is_windows_path(&typed);
     let relative =
         !bare && !windows && !Path::new(&typed).is_absolute() && !typed.starts_with("~/");
     if relative && paths.portable_root().is_none() {
-        return Err("The path must be absolute or start with ~/.".to_owned());
+        return Err(tr!("settings-path-relative"));
     }
     let typed = if relative {
         paths
@@ -376,20 +383,16 @@ pub(crate) fn resolve_exe(paths: &Paths, name: &str, typed: &str) -> Result<Stri
             .config;
         let mut env = global.env;
         env.extend(environment.config.env);
-        return target_path::native_exe(paths, name, &env, &typed).map_err(|error| {
-            if error == "Enter the path to the program" {
-                format!("{error}.")
-            } else {
-                error
-            }
-        });
+        return target_path::native_exe(paths, name, &env, &typed)
+            .map_err(crate::words::target_path_error);
     }
     target_path::resolve_exe(paths, wine_prefix(paths, &environment).as_deref(), &typed).map_err(
         |error| {
+            // Compares core's English.
             if error.ends_with(" does not exist") {
                 format!("{error}.")
             } else {
-                error
+                crate::words::target_path_error(error)
             }
         },
     )
@@ -481,8 +484,9 @@ pub(crate) fn component_refusal(
     )
 }
 
-pub(crate) const KIND_MISMATCH: &str =
-    "Can't switch between Wine and Proton runners. Make a new environment instead.";
+pub(crate) fn kind_mismatch() -> String {
+    tr!("settings-kind-mismatch")
+}
 
 /// What a save did, worded for the bar. `failed` came after `lines` had
 /// already happened.
@@ -500,19 +504,29 @@ pub(crate) struct Report {
 pub(crate) fn desktop_line(change: &wineo_core::desktop::Change) -> String {
     use wineo_core::desktop::Change;
     match change {
-        Change::Wrote { target, icon } => {
-            let icon = if *icon { "" } else { ", with no icon" };
-            format!("Added a desktop entry for {target}{icon}")
+        Change::Wrote { target, icon: true } => {
+            tr!("settings-desktop-added", target = target.as_str())
         }
-        Change::Updated { target } => format!("Updated the desktop entry for {target}"),
-        Change::Removed { target } => format!("Removed the desktop entry for {target}"),
+        Change::Wrote {
+            target,
+            icon: false,
+        } => {
+            tr!("settings-desktop-added-no-icon", target = target.as_str())
+        }
+        Change::Updated { target } => tr!("settings-desktop-updated", target = target.as_str()),
+        Change::Removed { target } => tr!("settings-desktop-removed", target = target.as_str()),
         Change::IconArtUnreadable { target } => {
-            format!("Icon art for {target} could not be read")
+            tr!("settings-desktop-icon-unreadable", target = target.as_str())
         }
-        Change::Skipped { target, reason } => {
-            format!("No desktop entry for {target}: {reason}")
-        }
-        Change::Warning(warning) => format!("Warning: {}", wineo_core::error::one_line(warning)),
+        Change::Skipped { target, reason } => tr!(
+            "settings-desktop-skipped",
+            target = target.as_str(),
+            reason = reason.to_string()
+        ),
+        Change::Warning(warning) => tr!(
+            "settings-warning",
+            warning = wineo_core::error::one_line(warning)
+        ),
     }
 }
 
@@ -520,31 +534,41 @@ pub(crate) fn report(name: &str, applied: Applied) -> Report {
     let mut lines: Vec<String> = applied
         .warnings
         .iter()
-        .map(|warning| format!("Warning: {}", wineo_core::error::one_line(warning)))
+        .map(|warning| {
+            tr!(
+                "settings-warning",
+                warning = wineo_core::error::one_line(warning)
+            )
+        })
         .collect();
     lines.extend(applied.components.iter().map(|change| match change {
-        Change::Installed { component, build } => {
-            format!("Installed {} {build}", component.label())
-        }
+        Change::Installed { component, build } => tr!(
+            "settings-component-installed",
+            component = super::form::component_label(*component),
+            build = build.as_str()
+        ),
         Change::Replaced {
             component,
             from,
             to,
-        } => format!("Replaced {} {from} with {to}", component.label()),
-        Change::Removed { component, build } => {
-            format!("Removed {} {build}", component.label())
-        }
+        } => tr!(
+            "settings-component-replaced",
+            component = super::form::component_label(*component),
+            from = from.as_str(),
+            to = to.as_str()
+        ),
+        Change::Removed { component, build } => tr!(
+            "settings-component-removed",
+            component = super::form::component_label(*component),
+            build = build.as_str()
+        ),
     }));
     lines.extend(applied.desktop.iter().map(desktop_line));
     if let Some(runner) = &applied.changed_runner {
-        lines.push(format!(
-            "The prefix was not migrated. If it was set up by a newer wine than `{runner}`, it may not work"
-        ));
+        lines.push(tr!("settings-runner-changed", runner = runner.as_str()));
     }
     if applied.running {
-        lines.push(format!(
-            "{name} is running, changes apply the next time it starts"
-        ));
+        lines.push(tr!("settings-running", name = name));
     }
     Report {
         lines,
@@ -566,7 +590,7 @@ pub(crate) fn save(paths: &Paths, name: &str, edits: &Edits) -> Result<Report, S
     match settings::apply(paths, ConfigFile::Environment(name), &pairs, &unset) {
         Ok(applied) => Ok(report(name, applied)),
         Err(error) => Err(match error.downcast_ref::<CheckError>() {
-            Some(CheckError::RunnerKindMismatch { .. }) => KIND_MISMATCH.to_owned(),
+            Some(CheckError::RunnerKindMismatch { .. }) => kind_mismatch(),
             None => PanelError::from_error(&error).text,
         }),
     }
@@ -580,7 +604,7 @@ pub(crate) fn save_global(paths: &Paths, edits: &Edits) -> Result<Report, String
         .collect();
     let unset: Vec<&str> = edits.unset.iter().map(String::as_str).collect();
     settings::apply(paths, ConfigFile::Global, &pairs, &unset)
-        .map(|applied| report("global settings", applied))
+        .map(|applied| report(&tr!("settings-global-name"), applied))
         .map_err(|error| PanelError::from_error(&error).text)
 }
 
@@ -662,7 +686,7 @@ pub(crate) fn save_global_page(
             .into_iter()
             .any(|id| is_new(id))
         {
-            report.failed = Some("A new theme wasn't saved.".to_owned());
+            report.failed = Some(tr!("settings-theme-not-saved"));
             return Ok(report);
         }
         if let Err(error) = library::set_appearance(paths, &appearance) {
@@ -853,12 +877,12 @@ pub(crate) fn open_task(path: PathBuf) -> Task<Message> {
             std::process::Command::new("xdg-open")
                 .arg(&path)
                 .status()
-                .map_err(|error| format!("Failed to run xdg-open: {error}"))
+                .map_err(|error| tr!("settings-open-failed", error = error.to_string()))
                 .and_then(|status| {
                     if status.success() {
                         Ok(())
                     } else {
-                        Err(format!("xdg-open failed: {status}"))
+                        Err(tr!("settings-open-status", status = status.to_string()))
                     }
                 })
         },

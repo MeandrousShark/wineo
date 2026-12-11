@@ -1857,6 +1857,7 @@ fn imported_hooks(
     };
     let hooks = Hooks {
         before: path("beforeLaunchScriptPath", "before hook", review),
+        started: None,
         after: path("afterLaunchScriptPath", "after hook", review),
     };
     (hooks.before.is_some() || hooks.after.is_some()).then_some(HooksSetting::On(hooks))

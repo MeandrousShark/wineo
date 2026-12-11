@@ -171,6 +171,38 @@ fn the_listing_loads_and_a_stale_reply_is_dropped() {
 }
 
 #[test]
+fn the_picker_and_the_version_row_read_in_pirate_english() {
+    let world = world();
+    let listing = listed(&world, None);
+    let app = showing(Loaded::Galaxy(Box::new(listing)));
+    let installers = showing(Loaded::Installer { galaxy: true });
+    wineo_l10n::with_language("en-x-pirate", || {
+        let size = iced::Size::new(388.0, 2000.0);
+        let shown = crate::layout_probe::texts(app.version_content(), size);
+        for line in ["Patch up", "Sail to offline installers", "Look it over"] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
+        }
+        assert!(
+            shown.iter().any(|text| text.contains("newest")),
+            "{shown:?}"
+        );
+        let shown = crate::layout_probe::texts(installers.version_content(), size);
+        assert!(shown.contains(&"Sail to Galaxy".to_owned()), "{shown:?}");
+        assert!(
+            shown
+                .iter()
+                .any(|text| text.ends_with("gets its updates from offline installers.")),
+            "{shown:?}"
+        );
+        assert_eq!(described("1.0".to_owned(), None, true), "1.0 (nailed down)");
+        assert_eq!(
+            described("1.0".to_owned(), Some("beta"), false),
+            "1.0 (on branch beta)"
+        );
+    });
+}
+
+#[test]
 fn the_newest_build_follows_its_branch_and_an_older_one_pins() {
     let world = world();
     let listing = listed(&world, None);
@@ -379,7 +411,7 @@ fn logged_out_or_portable_the_view_says_why() {
         GAME,
         None,
     );
-    assert_eq!(logged_out.unwrap_err(), crate::flow::LOGGED_OUT);
+    assert_eq!(logged_out.unwrap_err(), crate::flow::logged_out());
 
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
@@ -404,9 +436,12 @@ fn logged_out_or_portable_the_view_says_why() {
     let _ = app.update(Message::Version(Event::Loaded(
         generation,
         None,
-        Err(crate::flow::LOGGED_OUT.to_owned()),
+        Err(crate::flow::logged_out().to_owned()),
     )));
-    assert_eq!(picker(&app).error.as_deref(), Some(crate::flow::LOGGED_OUT));
+    assert_eq!(
+        picker(&app).error.as_deref(),
+        Some(crate::flow::logged_out().as_str())
+    );
     fits(&app);
 }
 
@@ -877,7 +912,7 @@ fn unchanged_or_first_seen_cards_ask_gog_nothing() {
     assert_eq!(asked, 0);
     // Unchanged, though another field of the card did change.
     let mut same = recorded("1.2.76");
-    same.playtime = "1 hour".to_owned();
+    same.playtime_text = Some("1 hour".to_owned());
     assert!(crate::gog_library::local_changes(&app.cards, &[same.clone()]).is_empty());
     app.merge(vec![same]);
     assert_eq!(app.gog_updates.asked(NAME), asked);
@@ -885,7 +920,7 @@ fn unchanged_or_first_seen_cards_ask_gog_nothing() {
     let mut plain = card("notes", State::Inactive, 0);
     plain.kind = Some(CardKind::Wine);
     app.merge(vec![recorded("1.2.76"), plain.clone()]);
-    plain.playtime = "2 hours".to_owned();
+    plain.playtime_text = Some("2 hours".to_owned());
     assert!(crate::gog_library::local_changes(&app.cards, &[recorded("1.2.76"), plain]).is_empty());
 }
 
@@ -1088,4 +1123,65 @@ fn opening_the_picker_from_its_panel_row_by_keyboard_lands_on_the_first_build() 
     let mut laid = relaid(&app, Some(tree));
     crate::focus_button::run_task(&mut laid, task);
     assert_eq!(laid.focused(), [iced::widget::Id::from(build_id("300"))]);
+}
+
+/// Under the pseudo-locale the version picker shows only catalog text,
+/// besides names, builds, versions, branches, and core's English: loading,
+/// each track's listing, the private branch form, and an unfinished
+/// operation.
+#[test]
+fn the_version_picker_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let world = world();
+        world.private("beta", PASSWORD, "300", "1.3.0-beta");
+        let listing = listed(&world, None);
+        let mut data: Vec<String> = listing
+            .builds
+            .iter()
+            .flat_map(|row| {
+                [
+                    Some(row.build.clone()),
+                    row.version.clone(),
+                    row.published.clone(),
+                ]
+            })
+            .flatten()
+            .collect();
+        data.extend([
+            NAME.to_owned(),
+            GAME.to_string(),
+            "beta".to_owned(),
+            listing.title.clone(),
+            // Core's error for a game with an operation to finish.
+            GalaxyError::Unfinished {
+                name: NAME.to_owned(),
+            }
+            .to_string(),
+        ]);
+        let data: Vec<&str> = data.iter().map(String::as_str).collect();
+        let size = iced::Size::new(388.0, 2000.0);
+        let mut sweep = Sweep::default();
+        sweep.look("loading", opened(false).version_content(), size, &data);
+        sweep.look("unfinished", opened(true).version_content(), size, &data);
+        let mut app = showing(Loaded::Galaxy(Box::new(listing)));
+        sweep.look("the Galaxy builds", app.version_content(), size, &data);
+        let _ = app.update(Message::Version(Event::EnterPrivate));
+        sweep.look(
+            "the private branch form",
+            app.version_content(),
+            size,
+            &data,
+        );
+        for galaxy in [true, false] {
+            let app = showing(Loaded::Installer { galaxy });
+            sweep.look(
+                &format!("the installer track, galaxy {galaxy}"),
+                app.version_content(),
+                size,
+                &data,
+            );
+        }
+        sweep.done();
+    });
 }

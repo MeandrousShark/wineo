@@ -1,6 +1,6 @@
 //! The settings page, which replaces the library while open.
 
-mod appearance;
+pub(crate) mod appearance;
 mod editor;
 pub(crate) mod epic;
 mod form;
@@ -22,9 +22,11 @@ use wineo_core::components::Component;
 use wineo_core::config::{Arch, ArtFetch};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
 use crate::{App, Message, theme};
 pub(crate) use editor::{Editor, NewTarget};
-use form::{Build, Choice, Field, List, Switch, Values};
+pub(crate) use form::component_label;
+use form::{Build, Choice, Field, Hook, List, Switch, Values};
 use key_settings::KeyStatus;
 pub(crate) use load::desktop_line;
 use load::{ProgramChoice, Report, RunnerChoice, Scan, Snapshot, Texts};
@@ -78,6 +80,8 @@ pub(crate) enum Event {
     NewEnvKey(String),
     NewEnvValue(String),
     EnvAdd,
+    /// Typed into a hook's field.
+    Hook(Hook, String),
     Prefix(String),
     GameId(String),
     Store(String),
@@ -340,6 +344,7 @@ impl Event {
                 | Event::NewEnvKey(_)
                 | Event::NewEnvValue(_)
                 | Event::EnvAdd
+                | Event::Hook(..)
                 | Event::Prefix(_)
                 | Event::GameId(_)
                 | Event::Store(_)
@@ -528,9 +533,13 @@ pub(crate) struct Page {
 }
 
 /// Why the switch can't turn off while Advanced holds edits or a problem.
-pub(crate) const HOLD_EDITS: &str = "Save or revert advanced changes first.";
+pub(crate) fn hold_edits() -> String {
+    tr!("settings-hold-edits")
+}
 /// Why it can't while a new variable is typed but not added.
-pub(crate) const HOLD_NEW_ENV: &str = "Add or clear the new variable first.";
+pub(crate) fn hold_new_env() -> String {
+    tr!("settings-hold-new-env")
+}
 
 /// A key row another page opens the global page to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -680,7 +689,8 @@ impl Page {
         }
     }
     fn new_global(generation: u64) -> Self {
-        let mut page = Self::new("Global".to_owned(), generation);
+        // No environment's, and its title is worded in `view`.
+        let mut page = Self::new(String::new(), generation);
         page.global = true;
         page
     }
@@ -903,7 +913,7 @@ impl Page {
     /// Why Show advanced settings can't be turned off now, if it can't:
     /// the Advanced tab holds something unsaved that hiding would put out
     /// of sight.
-    pub(crate) fn advanced_hold(&self) -> Option<&'static str> {
+    pub(crate) fn advanced_hold(&self) -> Option<String> {
         let View::Global(editor) = &self.view else {
             return None;
         };
@@ -911,10 +921,10 @@ impl Page {
         // A duplicate row with the same value edits nothing, so only its
         // problem tells.
         if form.advanced_changes() != 0 || form.draft.env_problems().iter().any(Option::is_some) {
-            Some(HOLD_EDITS)
+            Some(hold_edits())
         } else if !editor.new_env.key.is_empty() || !editor.new_env.value.is_empty() {
             // Save and Revert leave it, so it gets its own way out.
-            Some(HOLD_NEW_ENV)
+            Some(hold_new_env())
         } else {
             None
         }
@@ -966,7 +976,6 @@ impl Page {
                 (!editor.proton())
                     .then(|| editor.form.protonfixes_problem())
                     .flatten()
-                    .map(str::to_owned)
             })
             .or_else(|| editor.form.problem(editor.draft_runner().is_some()))
             .or_else(|| editor.form.targets_problem(editor.info.portable))
@@ -1477,6 +1486,39 @@ impl App {
 
 pub(crate) fn key_presence_task(paths: Paths, sequence: u64) -> Task<Message> {
     steamgriddb::key_presence_task(paths, sequence)
+}
+
+/// Opens the global page and lands its first load the way the worker
+/// would, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn open_global_loaded(app: &mut App) {
+    let _ = app.open_global_settings();
+    let generation = app.settings.as_ref().unwrap().generation;
+    let _ = app.update(Message::Settings(Event::Loaded(
+        generation,
+        load::snapshot_global(&app.paths),
+    )));
+}
+
+/// Opens `name`'s page and lands its first load the way the worker would,
+/// for tests outside this module.
+#[cfg(test)]
+pub(crate) fn open_loaded(app: &mut App, name: &str) {
+    let _ = app.update(Message::ContextSettings(name.to_owned()));
+    let generation = app.settings.as_ref().unwrap().generation;
+    let _ = app.update(Message::Settings(Event::Loaded(
+        generation,
+        load::snapshot(&app.paths, name),
+    )));
+}
+
+/// Shows each tab of the open page in turn, handing `look` its name.
+#[cfg(test)]
+pub(crate) fn each_tab(app: &mut App, mut look: impl FnMut(&App, &str)) {
+    for tab in Tab::ALL {
+        let _ = app.update(Message::Settings(Event::Tab(tab)));
+        look(app, &format!("{tab:?}"));
+    }
 }
 
 #[cfg(test)]

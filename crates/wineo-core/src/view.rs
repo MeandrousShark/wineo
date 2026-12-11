@@ -142,15 +142,19 @@ pub struct NamedOutput<'a> {
 #[derive(Debug, Clone, Serialize)]
 pub struct HooksOutput {
     pub before: bool,
+    pub started: bool,
     pub after: bool,
 }
 
 impl HooksOutput {
     pub fn presence(hooks: Option<&crate::config::Hooks>) -> Option<Self> {
         hooks
-            .filter(|hooks| hooks.before.is_some() || hooks.after.is_some())
+            .filter(|hooks| {
+                hooks.before.is_some() || hooks.started.is_some() || hooks.after.is_some()
+            })
             .map(|hooks| Self {
                 before: hooks.before.is_some(),
+                started: hooks.started.is_some(),
                 after: hooks.after.is_some(),
             })
     }

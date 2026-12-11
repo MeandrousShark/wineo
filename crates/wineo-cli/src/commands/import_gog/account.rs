@@ -6,6 +6,7 @@ use wineo_core::key_store::Saved;
 use wineo_core::paths::Paths;
 
 use crate::commands::gog_support::Account;
+use crate::language::tr;
 use crate::prompt;
 use crate::style;
 
@@ -13,28 +14,33 @@ use crate::style;
 /// browser lands on. The address holds the one-time login code, so it is
 /// read without echo and never printed or kept.
 pub(super) fn login(paths: &Paths) -> anyhow::Result<ExitCode> {
-    anyhow::ensure!(prompt::interactive(), "Logging in to GOG needs a terminal.");
+    anyhow::ensure!(prompt::interactive(), tr!("gog-login-needs-terminal"));
     let client = wineo_core::gog::client_from_env()?;
     let url = client.login_url();
-    println!("Log in to GOG in your browser. If it doesn't open, go to:");
+    println!("{}", tr!("gog-login-browser"));
     println!("{url}");
     open_browser(&client, &url);
-    println!("Then copy the address of the page you land on.");
-    let Some(pasted) = prompt::secret("Address: ")?.filter(|pasted| !pasted.is_empty()) else {
-        anyhow::bail!("No address entered.");
+    println!("{}", tr!("gog-login-copy-address"));
+    let Some(pasted) = prompt::secret(&format!("{}: ", tr!("gog-login-address")))?
+        .filter(|pasted| !pasted.is_empty())
+    else {
+        anyhow::bail!(tr!("gog-login-no-address"));
     };
     let account = Account::new();
     let logged_in = account::login(paths, account.keyring(), client, &pasted)?;
     match &logged_in.username {
-        Some(name) => println!("Logged in to GOG as {name}."),
-        None => println!("Logged in to GOG as account {}.", logged_in.user_id),
+        Some(name) => println!("{}", tr!("gog-logged-in", name = name.as_str())),
+        None => println!(
+            "{}",
+            tr!("gog-logged-in-account", id = logged_in.user_id.to_string())
+        ),
     }
     if let Saved::File(path) = &logged_in.saved {
         eprintln!(
             "{}",
-            style::warning_stderr(format!(
-                "warning: no keyring, so the login is stored in plain text in {}",
-                path.display()
+            style::warning_stderr(tr!(
+                "warning-line",
+                message = tr!("gog-login-plain-text", path = path.display().to_string())
             ))
         );
     }
@@ -59,14 +65,17 @@ pub(super) fn logout(paths: &Paths) -> anyhow::Result<ExitCode> {
     let account = Account::new();
     let out = account::logout(paths, account.keyring())?;
     if !(out.removed.keyring || out.removed.file) {
-        println!("No GOG login was saved.");
+        println!("{}", tr!("gog-logout-none"));
         return Ok(ExitCode::SUCCESS);
     }
-    println!("Removed the GOG login.");
+    println!("{}", tr!("gog-logout-removed"));
     if out.cache_removed
         && let Some(user_id) = out.user_id
     {
-        println!("Removed the owned-games list for account {user_id}.");
+        println!(
+            "{}",
+            tr!("gog-logout-owned-removed", id = user_id.to_string())
+        );
     }
     Ok(ExitCode::SUCCESS)
 }

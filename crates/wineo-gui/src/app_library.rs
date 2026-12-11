@@ -5,6 +5,7 @@ use wineo_core::library::{self as saved, RecordChanges};
 use wineo_core::paths::Paths;
 use wineo_core::steam::Discovery;
 
+use crate::language::tr;
 use crate::library::{Card, Loaded, load_library_and_problem};
 use crate::{App, Message, order, rescan, sidebar, task, trash_page};
 
@@ -124,7 +125,7 @@ impl App {
             Err(error) => {
                 if !self.steam_record.warned {
                     self.steam_record.warned = true;
-                    self.flag_notice(format!("Couldn't update the Steam game record: {error}"));
+                    self.flag_notice(tr!("steam-record-failed", error = error.to_string()));
                 }
                 Task::none()
             }

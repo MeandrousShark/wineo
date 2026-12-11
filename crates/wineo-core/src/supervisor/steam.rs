@@ -1,5 +1,5 @@
 use super::*;
-use crate::launch::SteamRequest;
+use crate::launch::{StartedHook, SteamRequest};
 use crate::steam;
 
 const REQUEST_COMMAND: &str = "__steam_request";
@@ -326,7 +326,35 @@ pub(crate) fn request(launch: &Launch) -> Result<()> {
     }
 }
 
+/// A Steam run's started hook, which starts when the reaper is claimed.
+pub struct SteamHook<'a> {
+    pub hook: &'a StartedHook,
+    pub output: &'a dyn Fn() -> Result<hooks::Output>,
+}
+
+impl SteamHook<'_> {
+    fn start(
+        &self,
+        runtime: &Runtime,
+        state: &mut RunState,
+        notify: &mut impl FnMut(Notice),
+    ) -> Option<hooks::Running> {
+        super::start_hook(runtime, state, Some(self.hook), self.output, notify)
+    }
+}
+
+/// How a Steam run began, for `wait_steam`.
+pub struct SteamBegun {
+    pub state: RunState,
+    /// Steam had already started the game, so it was claimed right away.
+    pub adopted: bool,
+    pub shaders: steam::ShaderWatch,
+    /// The started hook of an adopted game.
+    pub started: Option<hooks::Running>,
+}
+
 impl Supervisor {
+    #[allow(clippy::too_many_arguments)]
     pub fn begin_steam(
         &self,
         runtime: &Runtime,
@@ -334,8 +362,9 @@ impl Supervisor {
         mode: RunMode,
         overrides: &Overrides,
         name: &str,
+        started: Option<&SteamHook<'_>>,
         mut notify: impl FnMut(Notice),
-    ) -> Result<(RunState, bool, steam::ShaderWatch)> {
+    ) -> Result<SteamBegun> {
         let Host::Proxied {
             install,
             app_id,
@@ -367,7 +396,17 @@ impl Supervisor {
             state.phase = Some(crate::runtime::RunPhase::Starting);
         }
         write_state(runtime, &state, &mut notify);
-        Ok((state, adopted, shaders))
+        let started = if adopted {
+            started.and_then(|hook| hook.start(runtime, &mut state, &mut notify))
+        } else {
+            None
+        };
+        Ok(SteamBegun {
+            state,
+            adopted,
+            shaders,
+            started,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -379,16 +418,40 @@ impl Supervisor {
         shaders: steam::ShaderWatch,
         name: &str,
         timeout: Duration,
+        hook: Option<&SteamHook<'_>>,
+        mut started: Option<hooks::Running>,
         mut notify: impl FnMut(Notice),
     ) -> Result<()> {
-        let result = self.watch_steam(runtime, launch, state, shaders, name, timeout, &mut notify);
+        let result = self.watch_steam(
+            runtime,
+            launch,
+            state,
+            shaders,
+            name,
+            timeout,
+            hook,
+            &mut started,
+            &mut notify,
+        );
         match result {
-            Ok(status) => {
-                state.finish(status);
+            Ok(ending) => {
+                let ended_at = jiff::Timestamp::now();
+                if let Some(running) = started {
+                    self.stop_started(
+                        running,
+                        timeout,
+                        ending.forced,
+                        ending.status == RunStatus::Stopped,
+                        &mut notify,
+                    );
+                }
+                state.finish_at(ending.status, ended_at);
                 write_state(runtime, state, &mut notify);
                 Ok(())
             }
             Err(err) => {
+                // Killed before the run is marked finished.
+                drop(started);
                 // The after hook releases the run lock before CLI error reporting.
                 if state.mode == RunMode::Detached {
                     let path = runtime.log_path();
@@ -446,8 +509,16 @@ impl Supervisor {
         mut shaders: steam::ShaderWatch,
         name: &str,
         timeout: Duration,
+        hook: Option<&SteamHook<'_>>,
+        started: &mut Option<hooks::Running>,
         notify: &mut impl FnMut(Notice),
-    ) -> Result<RunStatus> {
+    ) -> Result<SteamEnding> {
+        let ended = |status| {
+            Ok(SteamEnding {
+                status,
+                forced: false,
+            })
+        };
         let Host::Proxied {
             install,
             app_id,
@@ -479,7 +550,7 @@ impl Supervisor {
         while state.phase.is_some() {
             if let Some(force) = self.steam_stop() {
                 notify(stop_notice(force));
-                return Ok(RunStatus::Stopped);
+                return ended(RunStatus::Stopped);
             }
             let now = Instant::now();
             if now < next_scan {
@@ -489,7 +560,7 @@ impl Supervisor {
                     && let Some(force) = self.stop_request(Some(event))
                 {
                     notify(stop_notice(force));
-                    return Ok(RunStatus::Stopped);
+                    return ended(RunStatus::Stopped);
                 }
                 continue;
             }
@@ -502,6 +573,7 @@ impl Supervisor {
             if let Some(reaper) = candidates.first() {
                 claim(state, reaper);
                 write_state(runtime, state, notify);
+                *started = hook.and_then(|hook| hook.start(runtime, state, notify));
                 break;
             }
             if now >= next_manifest {
@@ -526,7 +598,7 @@ impl Supervisor {
         let Some(fd) =
             steam::open_reaper(&reaper).context(|| "failed to watch Steam process".to_owned())?
         else {
-            return Ok(RunStatus::Exited);
+            return ended(RunStatus::Exited);
         };
         // The thread stays blocked in poll if this returns while the reaper is
         // still alive, which costs nothing until it exits or the process ends.
@@ -553,12 +625,17 @@ impl Supervisor {
                     forced
                 })
                 .context(|| "failed to stop Steam's game processes".to_owned())?;
-                return Ok(RunStatus::Stopped);
+                // `announced` is set only by a force of the user's, never
+                // by the timeout inside `stop_tree`.
+                return Ok(SteamEnding {
+                    status: RunStatus::Stopped,
+                    forced: announced,
+                });
             }
             if crate::process::pidfd_exited(&fd)
                 .context(|| "failed to watch Steam process".to_owned())?
             {
-                return Ok(RunStatus::Exited);
+                return ended(RunStatus::Exited);
             }
             heartbeat_state(runtime, state, &mut heartbeat, notify);
             let due = heartbeat + HEARTBEAT_INTERVAL;
@@ -570,6 +647,12 @@ impl Supervisor {
                 .ok();
         }
     }
+}
+
+/// How a claimed Steam game ended, and whether the user forced it.
+struct SteamEnding {
+    status: RunStatus,
+    forced: bool,
 }
 
 fn stop_notice(force: bool) -> Notice {

@@ -36,6 +36,7 @@ fn template_summary_lists_configured_hook_phases() {
     assert_eq!(
         summary(Some(HooksSetting::On(Hooks {
             before: Some("mount /mnt/games".to_owned()),
+            started: None,
             after: None,
         }))),
         "before hook"
@@ -43,6 +44,7 @@ fn template_summary_lists_configured_hook_phases() {
     assert_eq!(
         summary(Some(HooksSetting::On(Hooks {
             before: None,
+            started: None,
             after: Some("sync".to_owned()),
         }))),
         "after hook"
@@ -50,10 +52,26 @@ fn template_summary_lists_configured_hook_phases() {
     assert_eq!(
         summary(Some(HooksSetting::On(Hooks {
             before: Some("mount /mnt/games".to_owned()),
+            started: None,
             after: Some("sync".to_owned()),
         }))),
         "before and after hooks"
     );
+    for (before, started, after, expected) in [
+        (false, true, false, "started hook"),
+        (true, true, false, "before and started hooks"),
+        (false, true, true, "started and after hooks"),
+        (true, true, true, "before, started, and after hooks"),
+    ] {
+        assert_eq!(
+            summary(Some(HooksSetting::On(Hooks {
+                before: before.then(|| "mount /mnt/games".to_owned()),
+                started: started.then(|| "comet".to_owned()),
+                after: after.then(|| "sync".to_owned()),
+            }))),
+            expected
+        );
+    }
     assert_eq!(
         summary(Some(HooksSetting::On(Hooks::default()))),
         "sets nothing"

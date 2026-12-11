@@ -52,12 +52,26 @@ fn card_titles_put_the_persons_title_first() {
 
 #[test]
 fn missing_stats_use_the_kind_specific_fallback() {
+    let shown = |kind| {
+        let played = fallback_played(kind);
+        let mut card = crate::tests::card("game", State::Inactive, 0);
+        card.seconds = played.seconds;
+        card.playtime_unknown = played.playtime_unknown;
+        card.sessions = played.sessions;
+        card.last_played_at = played.last_played_at;
+        card.last_played_unknown = played.last_played_unknown;
+        (
+            card.playtime(),
+            card.sessions_label(),
+            card.last_played_label(),
+        )
+    };
     let never = ("never played".into(), "0".into(), "never".into());
-    assert_eq!(fallback_stats(Some(CardKind::Wine)), never);
-    assert_eq!(fallback_stats(Some(CardKind::Native)), never);
-    assert_eq!(fallback_stats(None), never);
+    assert_eq!(shown(Some(CardKind::Wine)), never);
+    assert_eq!(shown(Some(CardKind::Native)), never);
+    assert_eq!(shown(None), never);
     assert_eq!(
-        fallback_stats(Some(CardKind::Proxied)),
+        shown(Some(CardKind::Proxied)),
         ("unknown".into(), "-".into(), "unknown".into())
     );
 }
@@ -76,12 +90,12 @@ fn launch_button_label_uses_the_exact_game_tag() {
         busy_holder: None,
         unresolved: false,
         error: None,
-        playtime: "never played".into(),
-        sessions: "0".to_owned(),
-        last_played: "never".into(),
         seconds: 0,
         playtime_unknown: false,
         last_played_at: None,
+        sessions: Some(0),
+        last_played_unknown: false,
+        playtime_text: None,
         added: None,
         favorite: false,
         hidden: false,
@@ -651,7 +665,7 @@ fn cards_carry_raw_sort_fields_and_their_source() {
     let notes = card("notes");
     assert_eq!((notes.seconds, notes.last_played_at), (0, None));
     assert!(!notes.playtime_unknown);
-    assert_eq!(notes.playtime, "never played");
+    assert_eq!(notes.playtime(), "never played");
     assert!(notes.hidden && !notes.favorite);
     assert_eq!(notes.added, None);
 
@@ -770,7 +784,10 @@ fn an_unreadable_trash_entry_blocks_only_the_card_it_names() {
 
     let cards = load_library(&paths).unwrap();
     let card = |name: &str| cards.iter().find(|card| card.name == name).unwrap();
-    assert_eq!(card("game").error.as_deref(), Some(TRASH_BLOCKED));
+    assert_eq!(
+        card("game").error.as_deref(),
+        Some(trash_blocked().as_str())
+    );
     assert_eq!(card("other").error, None);
     assert_eq!(card("other").kind, Some(CardKind::Native));
 
@@ -790,7 +807,12 @@ fn an_unparseable_trash_entry_blocks_every_card_and_shows_the_banner() {
     let cards = load_library(&paths).unwrap();
     assert_eq!(cards.len(), 2);
     for card in &cards {
-        assert_eq!(card.error.as_deref(), Some(TRASH_BLOCKED), "{}", card.name);
+        assert_eq!(
+            card.error.as_deref(),
+            Some(trash_blocked().as_str()),
+            "{}",
+            card.name
+        );
     }
     let mut app = crate::App::boot(paths.clone()).0;
     assert_eq!(app.trash_banner_text(), None);
@@ -882,7 +904,7 @@ fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     let good = load_library(&paths).unwrap().remove(0);
     assert_eq!(good.display_title, "Live title");
     assert_eq!(good.steam.as_ref().unwrap().install.state, "installed");
-    assert_eq!(good.playtime, time::duration_hm(3600));
+    assert_eq!(good.playtime(), wineo_l10n::shared::duration_hm(3600));
     assert!(!good.playtime_unknown);
 
     fs::create_dir_all(paths.global_config().parent().unwrap()).unwrap();
@@ -892,15 +914,15 @@ fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     assert_eq!(bad.error, None);
     assert_eq!(bad.kind, Some(CardKind::Proxied));
     assert_eq!(bad.display_title, "Saved");
-    assert_eq!(bad.install_warning(), Some("Steam isn't found"));
+    assert_eq!(bad.install_warning().as_deref(), Some("Steam isn't found"));
     assert_eq!(bad.state_word(), "unknown");
     let details = bad.steam.as_ref().unwrap();
     assert_eq!(details.size, None);
     assert_eq!(details.proton, None);
     assert_eq!(bad.source.platform, None);
-    assert_eq!(bad.playtime, "unknown");
-    assert_eq!(bad.sessions, "-");
-    assert_eq!(bad.last_played, "never");
+    assert_eq!(bad.playtime(), "unknown");
+    assert_eq!(bad.sessions, None);
+    assert_eq!(bad.last_played_label(), "never");
     assert!(bad.playtime_unknown);
 }
 
@@ -930,7 +952,7 @@ fn a_refresh_cleans_up_a_lost_steam_run_and_shows_it_stopped() {
     let run = runtime.read_state().unwrap().unwrap();
     assert_eq!(run.status, RunStatus::Stopped);
     assert!(run.lost);
-    assert_eq!(card.playtime, time::duration_hm(3600));
+    assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
 }
 
 #[test]
@@ -961,8 +983,8 @@ fn a_bad_config_keeps_its_error_and_its_logged_playtime() {
         assert_eq!(card.steam, None);
         assert_eq!(card.tags, Vec::<String>::new());
         assert_eq!(card.state, State::Inactive);
-        assert_eq!(card.playtime, time::duration_hm(3600));
-        assert_eq!(card.sessions, "1");
+        assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
+        assert_eq!(card.sessions, Some(1));
     }
 }
 
@@ -976,12 +998,12 @@ fn a_refused_steam_game_shows_its_error_with_steams_playtime() {
 
     let card = load_library(&paths).unwrap().remove(0);
 
-    assert!(card.error.unwrap().contains("snapshot recover"));
+    assert!(card.error.as_ref().unwrap().contains("snapshot recover"));
     assert_eq!(card.kind, None);
     assert_eq!(card.steam, None);
     assert_eq!(card.display_title, "game");
-    assert_eq!(card.playtime, time::duration_hm(3600));
-    assert_eq!(card.sessions, "-");
+    assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
+    assert_eq!(card.sessions, None);
 }
 
 #[test]
@@ -997,9 +1019,9 @@ fn a_trash_blocked_steam_game_keeps_steams_playtime() {
 
     let card = load_library(&paths).unwrap().remove(0);
 
-    assert_eq!(card.error.as_deref(), Some(TRASH_BLOCKED));
+    assert_eq!(card.error.as_deref(), Some(trash_blocked().as_str()));
     assert_eq!(card.kind, None);
-    assert_eq!(card.playtime, time::duration_hm(3600));
+    assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
 }
 
 /// Reads per file name in one `load_library_with`, with and without caches.
@@ -1331,4 +1353,44 @@ fn appinfo_is_not_read_for_games_that_do_not_need_it() {
     let appinfo = steam::AppInfoCache::new();
 
     assert_eq!(appinfo_reads(&paths, &mut stats, &appinfo), 0);
+}
+
+/// The grid and the list ask for a card's words every frame, which come
+/// from a cache that must still follow the language and the card.
+#[test]
+fn a_cards_cached_words_follow_the_language_and_the_card() {
+    let mut card = crate::tests::card("game", State::Stopped, 3600);
+    let words = |card: &Card| (card.state_word(), card.playtime(), card.last_played_label());
+    let english = words(&card);
+    assert_eq!(english.0, "stopped");
+    assert_eq!(english.2, "never");
+    let pirate = wineo_l10n::with_language("en-x-pirate", || words(&card));
+    assert_eq!(pirate.0, "stopped", "state words are names");
+    assert_eq!(pirate.2, "ne'er");
+    assert_eq!(words(&card), english);
+
+    card.state = State::Running;
+    card.seconds = 7200;
+    card.last_played_at = Some(Timestamp::now());
+    let changed = words(&card);
+    assert_eq!(changed.0, "running");
+    assert_eq!(changed.1, wineo_l10n::shared::duration_hm(7200));
+    assert_eq!(changed.2, "today");
+}
+
+#[test]
+fn a_cards_cached_day_turns_to_yesterday_at_midnight() {
+    let zone = TimeZone::system();
+    let midnight = jiff::civil::date(2026, 3, 11)
+        .to_zoned(zone.clone())
+        .unwrap()
+        .timestamp();
+    let mut card = crate::tests::card("game", State::Stopped, 3600);
+    card.last_played_at = Some(midnight - jiff::SignedDuration::from_hours(2));
+    {
+        let _wall = crate::clock::Wall::at(midnight - jiff::SignedDuration::from_mins(1));
+        assert_eq!(card.last_played_label(), "today");
+    }
+    let _wall = crate::clock::Wall::at(midnight + jiff::SignedDuration::from_mins(1));
+    assert_eq!(card.last_played_label(), "yesterday");
 }

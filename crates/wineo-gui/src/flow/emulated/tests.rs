@@ -88,8 +88,8 @@ fn install_row(page: &Page, emulator: Emulator) -> usize {
 fn settle(page: &mut Page) {
     loop {
         let generation = page.generation;
-        let event = match page.status.as_str() {
-            "Looking for RetroArch cores..." => {
+        let event = match page.asked {
+            Some(Asked::Cores) => {
                 let host = page.host().unwrap().clone();
                 let install = page.chosen.as_ref().unwrap().retroarch().unwrap().clone();
                 let folder = page.listed_folder.clone().unwrap();
@@ -98,12 +98,12 @@ fn settle(page: &mut Page) {
                     work::matching_cores(&page.paths, &host, &install, &folder),
                 )
             }
-            "Looking for games..." => {
+            Some(Asked::Games) => {
                 let scan = page.chosen.as_ref().unwrap().scan(page.core.as_ref());
                 let folder = page.listed_folder.clone().unwrap();
                 Event::Listed(generation, work::listing(&page.paths, &scan, &folder))
             }
-            "Checking games..." => {
+            Some(Asked::Plan) => {
                 let (emulating, entries, system) = page.plan_inputs().unwrap();
                 Event::Planned(
                     generation,
@@ -259,11 +259,14 @@ fn a_portable_root_is_refused_with_no_emulators_listed() {
     let paths = paths(temp.path(), true);
     let host = host(temp.path());
     let page = open(&paths, &host);
-    assert_eq!(page.error.as_deref(), Some(work::PORTABLE_REFUSAL));
+    assert_eq!(
+        page.error.as_deref(),
+        Some(work::portable_refusal().as_str())
+    );
     assert!(page.found.is_none());
     assert!(page.rows().is_none());
     assert_eq!(
-        work::PORTABLE_REFUSAL,
+        work::portable_refusal(),
         "Emulated games can't be imported into a portable folder."
     );
 }
@@ -1616,4 +1619,198 @@ fn each_games_art_is_fetched_with_the_identity_its_import_returned() {
         page.report.as_ref().unwrap().warnings,
         ["`zelda` was replaced. Artwork wasn't stored."]
     );
+}
+
+/// Walks the Dolphin import over `files` in Pirate English and returns
+/// what each page shows, with the status lines while it waits.
+fn pirate_walk(files: &[&str]) -> Vec<(&'static str, Vec<String>)> {
+    wineo_l10n::with_language("en-x-pirate", || {
+        let temp = TempDir::new().unwrap();
+        let paths = paths(temp.path(), false);
+        let host = host(temp.path());
+        let folder = roms(temp.path(), files);
+        let mut shown = Vec::new();
+        let mut show = |page: &Page, what| shown.push((what, texts(page, true)));
+        let (mut page, _) = Page::with_host(paths.clone(), host.clone());
+        show(&page, "looking");
+        let _ = page.update(Event::Found(find(&paths, Some(host.clone()))), false);
+        show(&page, "emulator");
+        let row = install_row(&page, Emulator::Dolphin);
+        let _ = page.update(Event::Install(row), false);
+        show(&page, "folder");
+        let _ = page.update(Event::Folder(folder.display().to_string()), false);
+        let _ = page.update(Event::Next, false);
+        show(&page, "listing");
+        settle(&mut page);
+        let _ = page.update(Event::SelectAll, false);
+        show(&page, "games");
+        let _ = page.update(Event::ImportSelected, true);
+        show(&page, "checking");
+        settle(&mut page);
+        show(&page, "review");
+        let task = page.update(Event::Import, true);
+        show(&page, "working");
+        let mut progress = Vec::new();
+        for event in drive(None, task) {
+            if let Event::Progress(_, message) = &event {
+                progress.push(message.clone());
+            }
+            let _ = page.update(event, true);
+        }
+        show(&page, "finished");
+        shown.push(("progress", progress));
+        shown
+    })
+}
+
+fn page_of<'a>(shown: &'a [(&str, Vec<String>)], what: &str) -> &'a [String] {
+    &shown.iter().find(|(name, _)| *name == what).unwrap().1
+}
+
+#[test]
+fn the_emulated_flow_reads_in_pirate_english_with_one_game_and_two() {
+    let two = pirate_walk(&["Zelda (USA).gcm", "Metroid Prime.wbfs"]);
+    let one = pirate_walk(&["Zelda (USA).gcm"]);
+    assert!(page_of(&two, "looking").contains(&"Lookin' fer emulators...".to_owned()));
+    assert!(page_of(&two, "listing").contains(&"Lookin' fer games...".to_owned()));
+    assert!(page_of(&two, "checking").contains(&"Havin' a look at the games...".to_owned()));
+    assert_eq!(
+        page_of(&two, "progress"),
+        [
+            "(1 o' 2) Haulin' in Metroid Prime...",
+            "(2 o' 2) Haulin' in Zelda...",
+        ]
+    );
+    assert_eq!(page_of(&one, "progress"), ["Haulin' in Zelda..."]);
+    assert!(page_of(&two, "emulator").contains(&"Add yer emulated games".to_owned()));
+    assert!(page_of(&two, "folder").contains(&"Rummage fer a folder...".to_owned()));
+    assert!(page_of(&two, "games").contains(&"Haul in 2 games".to_owned()));
+    assert!(page_of(&one, "games").contains(&"Haul in 1 game".to_owned()));
+    assert!(page_of(&two, "review").contains(&"Look over the haul".to_owned()));
+    assert!(page_of(&two, "working").contains(&"Haulin' in games".to_owned()));
+    assert!(
+        page_of(&two, "working")
+            .iter()
+            .all(|text| !text.contains("Importing"))
+    );
+    assert!(page_of(&two, "finished").contains(&"Hauled in 2 o' 2 games.".to_owned()));
+    assert!(page_of(&one, "finished").contains(&"Hauled in 1 o' 1 game.".to_owned()));
+}
+
+/// Under the pseudo-locale every step of Add emulated games shows only
+/// catalog text, besides titles, file and core names, paths, and core's
+/// English.
+#[test]
+fn every_step_of_emulated_games_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use wineo_core::rom_import::{Already, Failure};
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let temp = TempDir::new().unwrap();
+        let paths = paths(temp.path(), false);
+        let host = host(temp.path());
+        let cores = user_cores(temp.path());
+        core(&cores, "snes9x", "Snes9x", "super_nes", "sfc");
+        core(&cores, "bsnes", "bsnes", "super_nes", "sfc");
+        let files: Vec<String> = (0..4)
+            .map(|index| format!("The Legend of a Game {index} (USA).sfc"))
+            .collect();
+        let files: Vec<&str> = files.iter().map(String::as_str).collect();
+        let folder = roms(temp.path(), &files);
+        let shown_root = temp.path().display().to_string();
+        let titles: Vec<String> = (0..4)
+            .map(|index| format!("The Legend of a Game {index}"))
+            .collect();
+        let mut data: Vec<&str> = files.clone();
+        data.extend(titles.iter().map(String::as_str));
+        let programs: Vec<String> = ["dolphin-emu", "retroarch", "mgba-qt"]
+            .iter()
+            .map(|program| format!("{shown_root}/bin/{program}"))
+            .collect();
+        data.extend(programs.iter().map(String::as_str));
+        data.extend([
+            shown_root.as_str(),
+            // The custom fields' examples, values each field takes.
+            "~/Apps/Emulator.AppImage",
+            "~/Apps/emulator.AppImage",
+            "-f -g {rom}",
+            "nsp, xci",
+            "switch",
+            "~/Games/roms",
+            "dolphin-emu",
+            "retroarch",
+            "mgba-qt",
+            "snes",
+            "Snes9x",
+            "bsnes",
+            "snes9x",
+            "sfc",
+            "super_nes",
+            "Zelda",
+            "zelda",
+            "metroid",
+            "The emulator's arguments have an unclosed quote or a trailing backslash.",
+            "zelda: Artwork: SteamGridDB couldn't be reached",
+        ]);
+        let mut page = open(&paths, &host);
+        to_folder(&mut page, Emulator::RetroArch, &folder);
+        let _ = page.update(Event::Core(0), false);
+        settle(&mut page);
+        let _ = page.update(Event::SelectAll, false);
+        let _ = page.update(Event::ImportSelected, false);
+        settle(&mut page);
+        let mut review = page.review.clone().unwrap();
+        let failure = Failure {
+            rom: folder.join(files[0]),
+            title: "The Legend of a Game 0".to_owned(),
+            name: None,
+            reason: "The emulator's arguments have an unclosed quote or a trailing backslash."
+                .to_owned(),
+        };
+        review.already.push(Already {
+            rom: folder.join(files[1]),
+            title: "Zelda".to_owned(),
+            name: "zelda".to_owned(),
+        });
+        review.failures.push(failure.clone());
+        page.review = Some(review);
+        page.report = Some(BatchReport {
+            done: vec!["zelda".to_owned()],
+            total: 3,
+            already: vec!["metroid".to_owned()],
+            failures: vec![failure],
+            warnings: vec!["zelda: Artwork: SteamGridDB couldn't be reached".to_owned()],
+            canceled: true,
+        });
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(900.0, 1600.0);
+        let no_core = tr!(
+            "flow-emulated-no-matching-core",
+            folder = shown_root.as_str()
+        );
+        for error in [None, Some(no_core)] {
+            page.error = error.clone();
+            for step in [
+                Step::Emulator,
+                Step::Other,
+                Step::Custom,
+                Step::Folder,
+                Step::Core,
+                Step::System,
+                Step::Games,
+                Step::Review,
+                Step::Working,
+                Step::Finished,
+            ] {
+                page.step = step;
+                page.token = (step == Step::Working).then(Token::new);
+                sweep.look(
+                    &format!("{step:?}, error {}", error.is_some()),
+                    page.view(crate::theme::Palette::DARK, 900.0, true),
+                    size,
+                    &data,
+                );
+            }
+        }
+        sweep.done();
+    });
 }

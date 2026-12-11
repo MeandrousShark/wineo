@@ -1,25 +1,10 @@
 use unicode_width::UnicodeWidthStr;
 
-/// Picks the word for `count`, like `plural(n, "entry", "entries")`.
+/// Picks the word for `count`, like `plural(n, "entry", "entries")`. Only
+/// tests use it now: shown counts go through a catalog's plural.
+#[cfg(test)]
 pub fn plural<'a, T: PartialEq + From<u8>>(count: T, one: &'a str, many: &'a str) -> &'a str {
     if count == T::from(1) { one } else { many }
-}
-
-/// Like `1 error` or `2 errors`.
-pub fn counted<T: PartialEq + From<u8> + std::fmt::Display + Copy>(
-    count: T,
-    one: &str,
-    many: &str,
-) -> String {
-    format!("{count} {}", plural(count, one, many))
-}
-
-/// The closing line of a batch over games, like `Imported 2 of 3 games.`
-pub fn games_summary(verb: &str, done: usize, total: usize) -> String {
-    format!(
-        "{verb} {done} of {total} {}.",
-        plural(total, "game", "games")
-    )
 }
 
 /// How many terminal columns `text` takes, which is what a table lines up on.
@@ -37,6 +22,14 @@ pub fn widest<'a>(items: impl IntoIterator<Item = &'a str>) -> usize {
 pub fn pad(text: &str, width: usize) -> String {
     format!(
         "{text}{}",
+        " ".repeat(width.saturating_sub(self::width(text)))
+    )
+}
+
+/// `text` with spaces before it up to `width` columns, never cut short.
+pub fn pad_left(text: &str, width: usize) -> String {
+    format!(
+        "{}{text}",
         " ".repeat(width.saturating_sub(self::width(text)))
     )
 }
@@ -72,5 +65,12 @@ mod tests {
         assert_eq!(pad("e\u{301}", 3), "e\u{301}  ");
         assert_eq!(pad("\u{1f3ae}", 4), "\u{1f3ae}  ");
         assert_eq!(pad("\u{539f}\u{795e}", 2), "\u{539f}\u{795e}");
+    }
+
+    #[test]
+    fn pad_left_fills_before_to_the_display_width_and_never_cuts() {
+        assert_eq!(pad_left("e\u{301}", 3), "  e\u{301}");
+        assert_eq!(pad_left("\u{539f}\u{795e}", 6), "  \u{539f}\u{795e}");
+        assert_eq!(pad_left("\u{539f}\u{795e}", 2), "\u{539f}\u{795e}");
     }
 }

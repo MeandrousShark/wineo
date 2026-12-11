@@ -94,6 +94,7 @@ impl App {
             play,
             stop,
             more: running.len() > tray::STOP_ROWS,
+            language: crate::language::key(),
         }
     }
 
@@ -209,10 +210,10 @@ impl App {
     /// A tray Play or Stop that can't go straight through: the window shows
     /// on that card with its panel open, where the reason or choice is, or
     /// as it is with `notice` when a page or flow is open.
-    pub(crate) fn tray_blocked(&mut self, name: String, notice: &str) -> Task<Message> {
+    pub(crate) fn tray_blocked(&mut self, name: String, notice: String) -> Task<Message> {
         let show = self.show_window();
         if self.page_open() {
-            self.flag_notice(notice.to_owned());
+            self.flag_notice(notice);
             return show;
         }
         let open = if self.selected.as_deref() == Some(&name) && self.panel_open {

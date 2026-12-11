@@ -8,6 +8,7 @@ use wineo_core::epic;
 use wineo_core::paths::Paths;
 
 use crate::cancel;
+use crate::language::tr;
 
 mod account;
 pub(crate) mod install;
@@ -86,7 +87,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     };
     match result {
         Err(error) if canceled(&error) => {
-            eprintln!("Import canceled.");
+            eprintln!("{}", tr!("import-canceled-period"));
             Ok(cancel::exit_code())
         }
         other => other,

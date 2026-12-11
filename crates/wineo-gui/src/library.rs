@@ -5,6 +5,7 @@ use std::time::SystemTime;
 
 use iced::Color;
 use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use wineo_core::art::{self, ArtConfig};
 use wineo_core::config::Kind;
 use wineo_core::launch;
@@ -14,8 +15,9 @@ use wineo_core::report::{self, OverviewFilter};
 use wineo_core::runtime::State;
 use wineo_core::source::{Facts, Source};
 use wineo_core::trash::PendingScan;
-use wineo_core::{stats, steam, time};
+use wineo_core::{stats, steam};
 
+use crate::language::tr;
 use crate::theme::Palette;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -89,14 +91,21 @@ pub(super) struct Card {
     pub(super) busy_holder: Option<wineo_core::operation::Operation>,
     pub(super) unresolved: bool,
     pub(super) error: Option<String>,
-    pub(super) playtime: String,
-    pub(super) sessions: String,
-    pub(super) last_played: String,
-    /// Raw values for sorting. Unlike the labels above they never depend on
-    /// today's date, so a quiet rescan finds no change.
+    /// Raw values, which `view` words in the language showing and against
+    /// today's date, so a quiet rescan finds no change and a switch of
+    /// language words them again.
     pub(super) seconds: i64,
     pub(super) playtime_unknown: bool,
+    /// Sessions logged, or None when Steam's total stands in and counts
+    /// none.
+    pub(super) sessions: Option<usize>,
     pub(super) last_played_at: Option<Timestamp>,
+    /// No stats came back for a Steam game, so when it last played isn't
+    /// known either.
+    pub(super) last_played_unknown: bool,
+    /// Text a test shows in place of the playtime, longer than any real one.
+    #[cfg(test)]
+    pub(super) playtime_text: Option<String>,
     /// From `library.toml`.
     pub(super) added: Option<Timestamp>,
     pub(super) favorite: bool,
@@ -124,8 +133,12 @@ impl Card {
     }
 
     /// "Play" for a game, "Launch" for anything else.
-    pub(super) fn launch_button_label(&self) -> &'static str {
-        if self.is_game() { "Play" } else { "Launch" }
+    pub(super) fn launch_button_label(&self) -> String {
+        if self.is_game() {
+            tr!("panel-play")
+        } else {
+            tr!("panel-launch")
+        }
     }
 
     pub(super) fn active(&self) -> bool {
@@ -190,7 +203,9 @@ impl Card {
         self.gog.as_ref().is_some_and(|gog| gog.unfinished)
     }
 
-    pub(super) fn install_warning(&self) -> Option<&str> {
+    /// Core's problem, which stays English like its errors, else the
+    /// install's word.
+    pub(super) fn install_warning(&self) -> Option<String> {
         self.steam
             .as_ref()
             .filter(|steam| matches!(steam.install.state, "unavailable" | "unknown"))
@@ -198,31 +213,48 @@ impl Card {
                 steam
                     .install
                     .problem
-                    .as_deref()
-                    .unwrap_or(steam.install.display())
+                    .clone()
+                    .unwrap_or_else(|| crate::words::install(&steam.install))
             })
     }
 
-    pub(super) fn state_word(&self) -> &'static str {
+    /// Where the state row's word comes from.
+    fn state_shown(&self) -> StateShown<'_> {
         if self.error.is_some() {
-            "error"
+            StateShown::Error
         } else if self.busy {
-            "busy"
+            StateShown::Busy
         } else if !self.active()
             && let Some(steam) = &self.steam
             && steam.install.state != "installed"
         {
-            steam.install.display()
+            StateShown::Install(&steam.install)
         } else {
-            self.state.as_str()
+            StateShown::Run(self.state)
         }
+    }
+
+    pub(super) fn state_word(&self) -> String {
+        let shown = self.state_shown();
+        let key = match shown {
+            StateShown::Error => Shown::Error,
+            StateShown::Busy => Shown::Busy,
+            StateShown::Install(install) => Shown::Install(install.state),
+            StateShown::Run(state) => Shown::Run(state as u8),
+        };
+        memo(Memo::State(key), || match shown {
+            StateShown::Error => tr!("card-state-error"),
+            StateShown::Busy => tr!("card-state-busy"),
+            StateShown::Install(install) => crate::words::install(install),
+            StateShown::Run(state) => crate::words::state(state),
+        })
     }
 
     /// `state_word` with an install's percent, for the panel.
     pub(super) fn state_label(&self) -> String {
-        match &self.steam {
-            Some(steam) if self.state_word() == steam.install.display() => steam.install.label(),
-            _ => self.state_word().to_owned(),
+        match self.state_shown() {
+            StateShown::Install(install) => crate::words::install_progress(install),
+            _ => self.state_word(),
         }
     }
     pub(super) fn dot(&self, palette: Palette) -> Color {
@@ -256,65 +288,157 @@ impl Card {
             )
         })
     }
-    pub(super) fn playtime(&self) -> &str {
-        &self.playtime
+    pub(super) fn playtime(&self) -> String {
+        #[cfg(test)]
+        if let Some(text) = &self.playtime_text {
+            return text.clone();
+        }
+        if self.playtime_unknown {
+            memo(Memo::PlaytimeUnknown, || tr!("card-playtime-unknown"))
+        } else {
+            memo(Memo::Playtime(self.seconds), || {
+                playtime_label(self.seconds)
+            })
+        }
     }
+    pub(super) fn sessions_label(&self) -> String {
+        self.sessions
+            .map_or_else(|| "-".to_owned(), |sessions| sessions.to_string())
+    }
+    pub(super) fn last_played_label(&self) -> String {
+        match self.last_played_at {
+            Some(when) => {
+                let (zone, today) = zone_and_today();
+                let day = when.to_zoned(zone.clone()).date();
+                memo(Memo::LastPlayed(day, today), || {
+                    wineo_l10n::shared::day_label(crate::clock::timestamp(), when, &zone)
+                })
+            }
+            None if self.last_played_unknown => {
+                memo(Memo::LastPlayedUnknown, || tr!("card-last-played-unknown"))
+            }
+            None => memo(Memo::LastPlayedNever, || tr!("card-last-played-never")),
+        }
+    }
+}
+
+/// A card's words, which the grid and the list ask for each frame for every
+/// card they draw, keyed by what they're made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Memo {
+    State(Shown),
+    Playtime(i64),
+    PlaytimeUnknown,
+    /// The day it last played and the day it is, which "today" and
+    /// "yesterday" depend on.
+    LastPlayed(jiff::civil::Date, jiff::civil::Date),
+    LastPlayedUnknown,
+    LastPlayedNever,
+}
+
+/// `StateShown` as a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Shown {
+    Error,
+    Busy,
+    Install(&'static str),
+    Run(u8),
+}
+
+/// Words made once per language and key on this thread, since formatting
+/// them for every card on every frame showed in the list view's bench.
+fn memo(key: Memo, make: impl FnOnce() -> String) -> String {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    // Plenty for a large library's distinct playtimes and days.
+    const LIMIT: usize = 4096;
+    thread_local! {
+        static WORDS: RefCell<HashMap<(&'static str, Memo), String>> =
+            RefCell::new(HashMap::new());
+    }
+    let key = (crate::language::key(), key);
+    if let Some(words) = WORDS.with_borrow(|words| words.get(&key).cloned()) {
+        return words;
+    }
+    let words = make();
+    WORDS.with_borrow_mut(|cache| {
+        if cache.len() >= LIMIT {
+            cache.clear();
+        }
+        cache.insert(key, words.clone());
+    });
+    words
+}
+
+/// The system's time zone and today in it, worked out once a second, so
+/// each card's last played day doesn't ask for the zone again.
+fn zone_and_today() -> (TimeZone, jiff::civil::Date) {
+    use std::cell::RefCell;
+    thread_local! {
+        static TODAY: RefCell<Option<(i64, TimeZone, jiff::civil::Date)>> =
+            const { RefCell::new(None) };
+    }
+    let now = crate::clock::timestamp();
+    TODAY.with_borrow_mut(|today| match today {
+        Some((second, zone, date)) if *second == now.as_second() => (zone.clone(), *date),
+        _ => {
+            let zone = TimeZone::system();
+            let date = now.to_zoned(zone.clone()).date();
+            *today = Some((now.as_second(), zone.clone(), date));
+            (zone, date)
+        }
+    })
 }
 
 pub(super) fn playtime_label(seconds: i64) -> String {
     if seconds <= 0 {
-        "never played".into()
+        tr!("card-playtime-never")
     } else {
-        time::duration_hm(seconds)
+        wineo_l10n::shared::duration_hm(seconds)
     }
 }
 
-/// A card's playtime fields, as labels and raw values.
+/// What a card's state row names.
+enum StateShown<'a> {
+    Error,
+    Busy,
+    /// Steam's install, when the game isn't running and isn't fully installed.
+    Install(&'a report::InstallReport),
+    Run(State),
+}
+
+/// A card's playtime fields.
 #[derive(Clone)]
 struct Played {
-    playtime: String,
-    sessions: String,
-    last_played: String,
     seconds: i64,
     playtime_unknown: bool,
+    sessions: Option<usize>,
     last_played_at: Option<Timestamp>,
+    last_played_unknown: bool,
 }
 
-/// Playtime, sessions, and last played when no stats summary came back.
-/// Steam's playtime isn't known then, so it never shows as zero.
-fn fallback_stats(kind: Option<CardKind>) -> (String, String, String) {
-    let (playtime, sessions, last_played) = if kind == Some(CardKind::Proxied) {
-        ("unknown", "-", "unknown")
-    } else {
-        ("never played", "0", "never")
-    };
-    (
-        playtime.to_owned(),
-        sessions.to_owned(),
-        last_played.to_owned(),
-    )
-}
-
-/// `fallback_stats` with the raw values: never played, or unknown for Steam.
+/// Playtime, sessions, and last played when no stats summary came back:
+/// never played, or for Steam, whose playtime isn't known then, unknown
+/// rather than zero.
 fn fallback_played(kind: Option<CardKind>) -> Played {
-    let (playtime, sessions, last_played) = fallback_stats(kind);
+    let steam = kind == Some(CardKind::Proxied);
     Played {
-        playtime,
-        sessions,
-        last_played,
         seconds: 0,
-        playtime_unknown: kind == Some(CardKind::Proxied),
+        playtime_unknown: steam,
+        sessions: (!steam).then_some(0),
         last_played_at: None,
+        last_played_unknown: steam,
     }
 }
 
-pub(crate) const TRASH_BLOCKED: &str =
-    "Blocked by an unreadable trash entry; open Checkup to fix it.";
+pub(crate) fn trash_blocked() -> String {
+    tr!("card-trash-blocked")
+}
 
 /// What a card says when `name` can't load.
 fn load_error(paths: &Paths, pending: &PendingScan, name: &str, error: String) -> String {
     match pending.blocking_unreadable(paths, name) {
-        Some(_) => TRASH_BLOCKED.to_owned(),
+        Some(_) => trash_blocked(),
         None => error,
     }
 }
@@ -372,27 +496,13 @@ pub(super) fn load_library_with(
         .rows
         .into_iter()
         .map(|(name, summary)| {
-            let last = summary.last_played.map_or_else(
-                || "never".to_owned(),
-                |when| time::day_label(stats.now, when, &stats.tz),
-            );
-            let playtime = if summary.playtime_unknown {
-                "unknown".to_owned()
-            } else {
-                playtime_label(summary.seconds)
-            };
-            let sessions = if summary.source == wineo_core::stats::Source::Steam {
-                "-".to_owned()
-            } else {
-                summary.sessions.to_string()
-            };
             let played = Played {
-                playtime,
-                sessions,
-                last_played: last,
                 seconds: summary.seconds,
                 playtime_unknown: summary.playtime_unknown,
+                sessions: (summary.source != wineo_core::stats::Source::Steam)
+                    .then_some(summary.sessions),
                 last_played_at: summary.last_played,
+                last_played_unknown: false,
             };
             (name, played)
         })
@@ -491,12 +601,13 @@ pub(super) fn load_library_with(
             .unwrap_or_else(|| fallback_played(kind));
         let entry = saved.environments.get(&item.name);
         cards.push(Card {
-            playtime: played.playtime,
-            sessions: played.sessions,
-            last_played: played.last_played,
             seconds: played.seconds,
             playtime_unknown: played.playtime_unknown,
+            sessions: played.sessions,
             last_played_at: played.last_played_at,
+            last_played_unknown: played.last_played_unknown,
+            #[cfg(test)]
+            playtime_text: None,
             added: entry.and_then(|entry| entry.added),
             favorite: entry.is_some_and(|entry| entry.favorite),
             hidden: entry.is_some_and(|entry| entry.hidden),
@@ -535,12 +646,13 @@ pub(super) fn load_library_with(
         let title = error.name.clone();
         let message = load_error(paths, pending, &error.name, error.message);
         cards.push(Card {
-            playtime: played.playtime,
-            sessions: played.sessions,
-            last_played: played.last_played,
             seconds: played.seconds,
             playtime_unknown: played.playtime_unknown,
+            sessions: played.sessions,
             last_played_at: played.last_played_at,
+            last_played_unknown: played.last_played_unknown,
+            #[cfg(test)]
+            playtime_text: None,
             added: entry.and_then(|entry| entry.added),
             favorite: entry.is_some_and(|entry| entry.favorite),
             hidden: entry.is_some_and(|entry| entry.hidden),

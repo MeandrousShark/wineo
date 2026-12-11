@@ -2,15 +2,17 @@
 //! take focus and steps on the arrows only under the pointer, so the
 //! slider is wineo's own.
 
+use crate::ui::tooltip;
 use iced::advanced::widget::operation::Focusable;
 use iced::advanced::{
     Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, renderer, widget::tree,
 };
 use iced::keyboard::{self, key::Named};
-use iced::widget::{button, container, text, tooltip};
+use iced::widget::{button, container, text};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, border};
 use wineo_core::library::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 
+use crate::language::tr;
 use crate::library_menu::icon;
 use crate::theme::Palette;
 use crate::zoom::Event as ZoomEvent;
@@ -43,7 +45,7 @@ pub(crate) fn slider<'a>(app: &'a App, id: &'static str) -> Element<'a, Message>
             modifiers: app.modifiers,
             palette,
         }),
-        "Zoom",
+        tr!("toolbar-zoom"),
         palette,
     )
 }
@@ -97,32 +99,38 @@ pub(crate) fn selected_tint(status: button::Status) -> f32 {
 }
 
 /// What pressing the toggle does.
-pub(crate) fn toggle_label(poster_only: bool) -> &'static str {
+pub(crate) fn toggle_label(poster_only: bool) -> String {
     if poster_only {
-        "Show titles"
+        tr!("toolbar-show-titles")
     } else {
-        "Hide titles"
+        tr!("toolbar-hide-titles")
     }
 }
 
 pub(crate) fn with_tooltip<'a>(
     content: Element<'a, Message>,
-    label: &'a str,
+    label: impl Into<String>,
     palette: Palette,
 ) -> Element<'a, Message> {
-    with_tooltip_at(content, label, palette, tooltip::Position::Bottom)
+    with_tooltip_at(
+        content,
+        label,
+        palette,
+        iced::widget::tooltip::Position::Bottom,
+    )
 }
 
 /// `with_tooltip` on another side, for a control away from the toolbar.
 pub(crate) fn with_tooltip_at<'a>(
     content: Element<'a, Message>,
-    label: &'a str,
+    label: impl Into<String>,
     palette: Palette,
-    position: tooltip::Position,
+    position: iced::widget::tooltip::Position,
 ) -> Element<'a, Message> {
     tooltip(
         content,
-        container(text(label).size(13)).padding([4, 8]),
+        label.into(),
+        |label| container(text(label).size(13)).padding([4, 8]).into(),
         position,
     )
     .style(move |_| {

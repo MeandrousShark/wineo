@@ -1,6 +1,7 @@
+use crate::ui::text_input;
 use std::path::{Path, PathBuf};
 
-use iced::widget::{column, container, row, scrollable, text, text_input};
+use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::config::{GlobalConfig, Kind};
@@ -11,6 +12,7 @@ use wineo_core::portable::{self, CopyEvent, CopyInspection, NativeCopyInspection
 use wineo_core::runners::Runners;
 
 use crate::chips::input_style;
+use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, accent_base, secondary_button};
@@ -163,7 +165,7 @@ impl Page {
                 self.generation = self.generation.wrapping_add(1);
                 let generation = self.generation;
                 Task::perform(
-                    crate::picker::pick("Choose a portable folder".to_owned(), true),
+                    crate::picker::pick(tr!("portable-choose-folder"), true),
                     move |result| Event::Picked(generation, result),
                 )
             }
@@ -210,7 +212,7 @@ impl Page {
             Event::Publishing(generation) => {
                 if generation == self.generation && self.step == Step::Copying {
                     self.finishing = true;
-                    self.status = "Finishing changes...".into();
+                    self.status = tr!("portable-finishing");
                 }
                 Task::none()
             }
@@ -281,9 +283,9 @@ impl Page {
                 text(self.status.as_str()).color(palette.muted),
                 secondary_button(
                     if self.finishing {
-                        "Finishing changes..."
+                        tr!("portable-finishing")
                     } else {
-                        "Cancel"
+                        tr!("pages-cancel")
                     },
                     palette
                 )
@@ -295,7 +297,7 @@ impl Page {
             Step::Finished => self.finished_view(palette),
         };
         let mut content = column![
-            text("Copy to portable folder")
+            text(tr!("portable-title"))
                 .size(22)
                 .color(palette.foreground),
             body
@@ -329,13 +331,19 @@ impl Page {
         self.finishing
     }
 
+    /// Puts the copy where it publishes, so a test can see what waits on it.
+    #[cfg(test)]
+    pub(crate) fn set_finishing(&mut self) {
+        self.finishing = true;
+    }
+
     pub(crate) fn cancel(&mut self) {
         if self.finishing {
             return;
         }
         if let Some(token) = &self.token {
             token.cancel();
-            self.status = "Canceling...".into();
+            self.status = tr!("portable-canceling");
         }
     }
 
@@ -389,22 +397,26 @@ impl Page {
                 .as_ref()
                 .map(review_folder)
                 .unwrap_or_else(|| self.folder.clone());
-            format!("Copied {} to {}.", self.source, folder)
+            tr!(
+                "portable-copied-to",
+                name = self.source.as_str(),
+                folder = folder
+            )
         })
     }
 
     fn details(&self, palette: Palette, enabled: bool) -> Element<'_, Event> {
         let source_root = self.paths.portable_root().is_some();
         let mut fields = column![
-            text(format!("Source: {}", self.source)).color(palette.muted),
-            text("Portable folder").color(palette.foreground),
+            text(tr!("portable-source", name = self.source.as_str())).color(palette.muted),
+            text(tr!("portable-folder")).color(palette.foreground),
             row![
-                text_input("Choose a folder or enter a path", &self.folder)
+                text_input(&tr!("portable-folder-placeholder"), &self.folder)
                     .on_input_maybe(enabled.then_some(Event::Folder))
                     .width(Fill)
                     .padding(8)
                     .style(move |_, status| input_style(palette, status)),
-                secondary_button("Browse...", palette)
+                secondary_button(tr!("pages-browse"), palette)
                     .on_press_maybe(enabled.then_some(Event::Browse)),
             ]
             .spacing(8),
@@ -412,16 +424,16 @@ impl Page {
         .spacing(8);
         if source_root {
             fields = fields.push(
-                text("Copy from the standard library.")
+                text(tr!("portable-from-standard"))
                     .size(13)
                     .color(palette.warning),
             );
         }
         fields = fields.push(
             row![
-                secondary_button("Back", palette)
+                secondary_button(tr!("pages-back"), palette)
                     .on_press_maybe((!self.busy()).then_some(Event::Back)),
-                accent_base("Review", palette.primary).on_press_maybe(
+                accent_base(tr!("portable-review"), palette.primary).on_press_maybe(
                     (enabled && self.native.is_some() && self.source_error.is_none())
                         .then_some(Event::Review)
                 ),
@@ -433,7 +445,7 @@ impl Page {
 
     fn review_view(&self, palette: Palette, enabled: bool) -> Element<'_, Event> {
         let mut content = column![
-            text(format!("Copy {}", self.source))
+            text(tr!("portable-copy-name", name = self.source.as_str()))
                 .size(18)
                 .color(palette.foreground)
         ]
@@ -441,14 +453,15 @@ impl Page {
         if let Some(review) = &self.review {
             content = push_review(content, review, palette);
         } else {
-            content = content.push(text("Preparing review...").color(palette.muted));
+            content = content.push(text(tr!("portable-preparing")).color(palette.muted));
         }
         content = content.push(
             row![
-                secondary_button("Back", palette).on_press_maybe(enabled.then_some(Event::Back)),
-                secondary_button("Review again", palette)
+                secondary_button(tr!("pages-back"), palette)
+                    .on_press_maybe(enabled.then_some(Event::Back)),
+                secondary_button(tr!("portable-review-again"), palette)
                     .on_press_maybe(enabled.then_some(Event::Review)),
-                accent_base("Copy", palette.primary)
+                accent_base(tr!("portable-copy"), palette.primary)
                     .on_press_maybe((enabled && self.review.is_some()).then_some(Event::Copy)),
             ]
             .spacing(8),
@@ -463,9 +476,9 @@ impl Page {
             .map(review_folder)
             .unwrap_or_else(|| self.folder.clone());
         let mut content = column![
-            text(format!("Copied {} to the portable folder.", self.source)).color(palette.success),
+            text(tr!("portable-copied", name = self.source.as_str())).color(palette.success),
             text(folder).color(palette.foreground),
-            text("The source environment is unchanged.").color(palette.muted),
+            text(tr!("portable-unchanged")).color(palette.muted),
         ]
         .spacing(8);
         if let Some(review) = &self.review {
@@ -473,14 +486,17 @@ impl Page {
         }
         for warning in &self.warnings {
             content = content.push(
-                text(format!("Warning: {}", wineo_core::error::one_line(warning)))
-                    .color(palette.warning),
+                text(tr!(
+                    "portable-warning",
+                    warning = wineo_core::error::one_line(warning)
+                ))
+                .color(palette.warning),
             );
         }
         content = content.push(
             row![
-                secondary_button("Copy to another folder...", palette).on_press(Event::CopyAnother),
-                secondary_button("Back", palette).on_press(Event::Back),
+                secondary_button(tr!("portable-another"), palette).on_press(Event::CopyAnother),
+                secondary_button(tr!("pages-back"), palette).on_press(Event::Back),
             ]
             .spacing(8),
         );
@@ -492,11 +508,11 @@ impl Page {
             return Task::none();
         }
         if self.source_error.is_some() || self.native.is_none() {
-            self.error = Some("The source environment could not be loaded.".into());
+            self.error = Some(tr!("portable-source-failed"));
             return Task::none();
         }
         if self.folder.trim().is_empty() {
-            self.error = Some("Choose a portable folder.".into());
+            self.error = Some(tr!("portable-choose-error"));
             return Task::none();
         }
         self.generation = self.generation.wrapping_add(1);
@@ -507,7 +523,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Inspecting;
-        self.status = "Waiting for the source to become idle...".into();
+        self.status = tr!("portable-waiting");
         self.error = None;
         self.outcome = None;
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
@@ -545,7 +561,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Copying;
-        self.status = "Checking that the review is still current...".into();
+        self.status = tr!("portable-rechecking");
         self.error = None;
         self.finishing = false;
         self.outcome = None;
@@ -656,12 +672,16 @@ fn send_progress(
 ) {
     let status = match progress {
         ImportProgress::Checking { entries } if entries.is_multiple_of(250) => {
-            Some(format!("Checking source files... {entries} checked"))
+            Some(tr!("portable-progress-checking", count = entries))
         }
         ImportProgress::Checking { .. } => None,
-        ImportProgress::Started { entries } => Some(format!("Copying {entries} files...")),
+        ImportProgress::Started { entries } => {
+            Some(tr!("portable-progress-copying", count = entries))
+        }
         ImportProgress::Copied { .. } => None,
-        ImportProgress::Finished { entries } => Some(format!("Checked {entries} files.")),
+        ImportProgress::Finished { entries } => {
+            Some(tr!("portable-progress-checked", count = entries))
+        }
         ImportProgress::Warning(warning) => Some(warning),
     };
     if let Some(status) = status {
@@ -681,14 +701,14 @@ fn send_copy_event(
             if (*copied).is_multiple_of(100) {
                 let _ = sender.unbounded_send(Event::Progress(
                     generation,
-                    format!("Copied {copied} files..."),
+                    tr!("portable-progress-copied-so-far", count = *copied),
                 ));
             }
         }
         CopyEvent::Progress(ImportProgress::Finished { entries }) => {
             let _ = sender.unbounded_send(Event::Progress(
                 generation,
-                format!("Copied {entries} files."),
+                tr!("portable-progress-copied", count = entries),
             ));
         }
         CopyEvent::Progress(progress) => send_progress(sender, generation, progress),
@@ -710,31 +730,44 @@ fn push_review<'a>(
         Review::Wine(review) => {
             content = content
                 .push(label(
-                    format!("Source prefix: {}", review.source_root.display()),
+                    tr!(
+                        "portable-source-prefix",
+                        path = review.source_root.display().to_string()
+                    ),
                     palette,
                 ))
                 .push(label(
-                    format!("Portable folder: {}", review.folder.display()),
+                    tr!(
+                        "portable-folder-line",
+                        path = review.folder.display().to_string()
+                    ),
                     palette,
                 ))
                 .push(label(
-                    format!("Destination prefix: {}", review.destination.display()),
+                    tr!(
+                        "portable-destination-prefix",
+                        path = review.destination.display().to_string()
+                    ),
                     palette,
                 ))
                 .push(label(
-                    format!("Runner: {} | layout: {:?}", review.runner, review.layout),
+                    tr!(
+                        "portable-runner-layout",
+                        runner = review.runner.as_str(),
+                        layout = format!("{:?}", review.layout)
+                    ),
                     palette,
                 ))
                 .push(label(
-                    format!("Targets: {}", list_or_none(&review.targets)),
+                    tr!("portable-targets", list = list_or_none(&review.targets)),
                     palette,
                 ))
                 .push(label(
-                    format!("Snapshots: {}", list_or_none(&review.snapshots)),
+                    tr!("portable-snapshots", list = list_or_none(&review.snapshots)),
                     palette,
                 ))
-                .push(label("Art and playtime are copied.".into(), palette))
-                .push(label("Desktop entries stay disabled.".into(), palette));
+                .push(label(tr!("portable-art-copied"), palette))
+                .push(label(tr!("portable-desktop-disabled"), palette));
             content = push_copy_policy(
                 content,
                 review.first_copy,
@@ -745,43 +778,39 @@ fn push_review<'a>(
             match review.storage {
                 Storage::Reflink => {}
                 Storage::FullCopy => {
-                    content = content.push(
-                        label("This copy takes full space.".into(), palette).color(palette.warning),
-                    )
+                    content = content
+                        .push(label(tr!("portable-full-space"), palette).color(palette.warning))
                 }
                 Storage::Unknown => {
                     content = content.push(
-                        label("Reflink support is unknown.".into(), palette).color(palette.warning),
+                        label(tr!("portable-reflink-unknown"), palette).color(palette.warning),
                     )
                 }
             }
             if !review.snapshots.is_empty() {
-                content = content.push(label(
-                    "Copied snapshots need reflinks for future create or restore.".into(),
-                    palette,
-                ));
+                content = content.push(label(tr!("portable-snapshots-reflinks"), palette));
             }
             content = push_values(
                 content,
-                "Changed settings",
+                tr!("portable-changed-settings"),
                 &review.changed_settings,
                 palette,
             );
             content = push_values(
                 content,
-                "External paths",
+                tr!("portable-external-paths"),
                 &review.external_target_paths,
                 palette,
             );
             content = push_values(
                 content,
-                "Literal source paths",
+                tr!("portable-literal-paths"),
                 &review.literal_source_paths,
                 palette,
             );
             content = push_values(
                 content,
-                "External files and links (they stay at the source)",
+                tr!("portable-external-files"),
                 &review
                     .external_dependencies
                     .iter()
@@ -791,7 +820,7 @@ fn push_review<'a>(
             );
             content = push_values(
                 content,
-                "External links in snapshots",
+                tr!("portable-snapshot-links"),
                 &review
                     .snapshot_links
                     .iter()
@@ -802,21 +831,24 @@ fn push_review<'a>(
         }
         Review::Native(review) => {
             content = content
-                .push(label(format!("Source: {}", review.name), palette))
                 .push(label(
-                    format!("Portable folder: {}", review.folder.display()),
+                    tr!("portable-source", name = review.name.as_str()),
                     palette,
                 ))
                 .push(label(
-                    format!("Targets: {}", list_or_none(&review.targets)),
+                    tr!(
+                        "portable-folder-line",
+                        path = review.folder.display().to_string()
+                    ),
                     palette,
                 ))
-                .push(
-                    label("Program files stay where they are.".into(), palette)
-                        .color(palette.warning),
-                )
-                .push(label("Art and playtime are copied.".into(), palette))
-                .push(label("Desktop entries stay disabled.".into(), palette));
+                .push(label(
+                    tr!("portable-targets", list = list_or_none(&review.targets)),
+                    palette,
+                ))
+                .push(label(tr!("portable-program-files"), palette).color(palette.warning))
+                .push(label(tr!("portable-art-copied"), palette))
+                .push(label(tr!("portable-desktop-disabled"), palette));
             content = push_copy_policy(
                 content,
                 review.first_copy,
@@ -826,13 +858,13 @@ fn push_review<'a>(
             );
             content = push_values(
                 content,
-                "Changed settings",
+                tr!("portable-changed-settings"),
                 &review.changed_settings,
                 palette,
             );
             content = push_values(
                 content,
-                "External paths",
+                tr!("portable-external-paths"),
                 &review.external_target_paths,
                 palette,
             );
@@ -851,19 +883,15 @@ fn push_copy_policy<'a>(
     if first_copy {
         content = content.push(label(
             if copies_global_config {
-                "First copy: the source global config comes along."
+                tr!("portable-first-with-config")
             } else {
-                "First copy: the portable folder has no existing config directory."
-            }
-            .into(),
+                tr!("portable-first-no-config")
+            },
             palette,
         ));
-        content = push_values(content, "Copied templates", templates, palette);
+        content = push_values(content, tr!("portable-templates"), templates, palette);
     } else {
-        content = content.push(label(
-            "The folder keeps its own global config and templates.".into(),
-            palette,
-        ));
+        content = content.push(label(tr!("portable-keeps-config"), palette));
     }
     content
 }
@@ -877,33 +905,25 @@ fn push_warnings<'a>(
         Review::Wine(review) => {
             let mut warnings = Vec::new();
             if review.storage == Storage::FullCopy {
-                warnings.push("This copy took full space.".to_owned());
+                warnings.push(tr!("portable-took-full-space"));
             } else if review.storage == Storage::Unknown {
-                warnings.push("Reflink support was unknown during review.".to_owned());
+                warnings.push(tr!("portable-reflink-was-unknown"));
             }
             if !review.external_dependencies.is_empty()
                 || !review.external_target_paths.is_empty()
                 || !review.literal_source_paths.is_empty()
             {
-                warnings.push(
-                    "Some source paths and external files still point to the original locations."
-                        .to_owned(),
-                );
+                warnings.push(tr!("portable-still-original"));
             }
             if !review.snapshot_links.is_empty() {
-                warnings.push(
-                    "Some copied snapshot links still point outside the portable folder."
-                        .to_owned(),
-                );
+                warnings.push(tr!("portable-still-snapshot-links"));
             }
             warnings
         }
         Review::Native(review) => {
-            let mut warnings = vec!["Program files stay where they are.".to_owned()];
+            let mut warnings = vec![tr!("portable-program-files")];
             if !review.external_target_paths.is_empty() {
-                warnings.push(
-                    "Some target or ROM paths still point outside the portable folder.".to_owned(),
-                );
+                warnings.push(tr!("portable-still-outside"));
             }
             warnings
         }
@@ -923,21 +943,21 @@ fn review_folder(review: &Review) -> String {
 
 fn list_or_none(values: &[String]) -> String {
     if values.is_empty() {
-        "None".into()
+        tr!("pages-none")
     } else {
-        values.join(", ")
+        values.join(&tr!("pages-separator"))
     }
 }
 
 fn push_values<'a>(
     mut content: iced::widget::Column<'a, Event>,
-    title: &str,
+    title: String,
     values: &[String],
     palette: Palette,
 ) -> iced::widget::Column<'a, Event> {
-    content = content.push(label(format!("{title}:"), palette));
+    content = content.push(label(title, palette));
     if values.is_empty() {
-        content = content.push(label("None".into(), palette));
+        content = content.push(label(tr!("pages-none"), palette));
     } else {
         for value in values {
             content = content.push(label(value.clone(), palette));
@@ -953,13 +973,14 @@ fn label<'a>(value: String, palette: Palette) -> iced::widget::Text<'a> {
 fn discard_prompt(palette: Palette) -> Element<'static, Event> {
     container(
         column![
-            text("Discard portable copy details?")
+            text(tr!("portable-discard-title"))
                 .size(18)
                 .color(palette.foreground),
-            text("The folder path will be cleared.").color(palette.muted),
+            text(tr!("portable-discard-note")).color(palette.muted),
             row![
-                secondary_button("Keep editing", palette).on_press(Event::KeepEditing),
-                secondary_button("Discard", palette).on_press(Event::Discard),
+                secondary_button(tr!("portable-keep-editing"), palette)
+                    .on_press(Event::KeepEditing),
+                secondary_button(tr!("pages-discard"), palette).on_press(Event::Discard),
             ]
             .spacing(8),
         ]
@@ -1147,5 +1168,107 @@ mod tests {
         assert_eq!(page.source, "origin");
         assert!(page.folder.is_empty());
         assert_eq!(page.outcome, None);
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    fn status(progress: ImportProgress) -> Option<String> {
+        let (sender, mut receiver) = iced::futures::channel::mpsc::unbounded();
+        send_progress(&sender, 1, progress);
+        match receiver.try_recv() {
+            Ok(Event::Progress(1, status)) => Some(status),
+            Ok(_) => unreachable!(),
+            Err(_) => None,
+        }
+    }
+
+    #[test]
+    fn one_checked_file_is_singular() {
+        let checked = |entries| status(ImportProgress::Finished { entries });
+        assert_eq!(checked(1).as_deref(), Some("Checked 1 file."));
+        assert_eq!(checked(3).as_deref(), Some("Checked 3 files."));
+        let copying = |entries| status(ImportProgress::Started { entries });
+        assert_eq!(copying(1).as_deref(), Some("Copying 1 file..."));
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(copying(2).as_deref(), Some("Copyin' 2 files..."));
+        });
+    }
+
+    /// Under the pseudo-locale the page shows only catalog text, besides
+    /// names, folders, and core's English, at each step but the review,
+    /// whose inspection only core can make.
+    #[test]
+    fn the_portable_page_is_all_from_catalogs() {
+        use crate::language::sweep::Sweep;
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let root = tempfile::tempdir().unwrap();
+            let home = root.path().to_owned();
+            let paths = Paths::from_lookup(move |key| {
+                (key == "HOME").then(|| std::ffi::OsString::from(home.as_os_str()))
+            })
+            .unwrap();
+            let page = |step: Step| Page {
+                paths: paths.clone(),
+                source: "origin".into(),
+                folder: "/tmp/portable".into(),
+                native: Some(false),
+                source_error: None,
+                review: None,
+                step,
+                generation: 1,
+                token: Some(Token::new()),
+                status: String::new(),
+                error: None,
+                dirty: true,
+                discard_prompt: false,
+                finishing: false,
+                action: None,
+                outcome: None,
+                warnings: Vec::new(),
+            };
+            let data = ["origin", "/tmp/portable", "no such folder", "disk full"];
+            let size = iced::Size::new(1000.0, 1400.0);
+            let mut sweep = Sweep::default();
+            let mut details = page(Step::Details);
+            details.error = Some("no such folder".into());
+            details.source_error = Some("disk full".into());
+            sweep.look("details", details.view(Palette::DARK, false), size, &data);
+            let _ = details.update(Event::Back);
+            sweep.look(
+                "discard prompt",
+                details.view(Palette::DARK, false),
+                size,
+                &data,
+            );
+
+            let mut copying = page(Step::Copying);
+            let line = status(ImportProgress::Started { entries: 2 }).unwrap();
+            let _ = copying.update(Event::Progress(1, line));
+            let _ = copying.update(Event::Warning(1, "disk full".into()));
+            sweep.look("copying", copying.view(Palette::DARK, true), size, &data);
+            let _ = copying.update(Event::Publishing(1));
+            sweep.look("finishing", copying.view(Palette::DARK, true), size, &data);
+            let _ = copying.update(Event::CopyFinished(1, Ok(())));
+            sweep.look("finished", copying.view(Palette::DARK, false), size, &data);
+            sweep.look(
+                "inspecting",
+                page(Step::Inspecting).view(Palette::DARK, true),
+                size,
+                &data,
+            );
+            sweep.done();
+        });
+    }
+
+    #[test]
+    fn an_empty_list_reads_as_the_languages_word_for_none() {
+        assert_eq!(list_or_none(&[]), "None");
+        assert_eq!(list_or_none(&["a".into(), "b".into()]), "a, b");
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(list_or_none(&[]), "Nothin'");
+        });
     }
 }

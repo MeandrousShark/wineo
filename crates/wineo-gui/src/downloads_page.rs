@@ -1,13 +1,15 @@
+use crate::ui::pick_list;
 use std::collections::HashMap;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Space, column, container, pick_list, row, scrollable, text};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::build_lock::Kind;
 use wineo_core::cancel::Token;
 use wineo_core::download::{Provider, Release};
 use wineo_core::external_runners::Source;
 
+use crate::language::tr;
 use crate::ui::{
     PickListStyle, ScrollStyle, accent_button, page_title, secondary_button, section,
     section_heading,
@@ -42,7 +44,7 @@ impl Build {
     }
 
     fn id(&self) -> String {
-        format!("{}/{}", heading(self.kind), self.name)
+        format!("{}/{}", build_key(self.kind), self.name)
     }
 
     fn unused(&self) -> bool {
@@ -57,9 +59,9 @@ impl Build {
 
     fn uses_label(&self) -> String {
         if self.users.is_empty() {
-            "unused".into()
+            tr!("downloads-unused")
         } else {
-            format!("used by {}", self.users.join(", "))
+            tr!("downloads-used-by", users = separated(&self.users))
         }
     }
 
@@ -73,27 +75,39 @@ impl Build {
         parts.push(self.uses_label());
         match self.different.as_slice() {
             [] => {}
-            [source] => parts.push(format!("{source} has a different build")),
-            sources => parts.push(format!(
-                "{} have different builds",
-                sources
-                    .iter()
-                    .map(|source| source.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+            [source] => parts.push(tr!("downloads-different-one", source = source.to_string())),
+            sources => parts.push(tr!(
+                "downloads-different-many",
+                sources = separated(
+                    &sources
+                        .iter()
+                        .map(|source| source.as_str().to_owned())
+                        .collect::<Vec<_>>()
+                )
             )),
         }
-        parts.join(", ")
+        separated(&parts)
     }
 }
 
-const EXTERNAL_HEADING: &str = "From Steam, Heroic, and Lutris";
+fn external_heading() -> String {
+    tr!("downloads-external")
+}
 
-fn heading(kind: Kind) -> &'static str {
+/// What a build's id starts with, which no language changes.
+fn build_key(kind: Kind) -> &'static str {
     match kind {
         Kind::Runner => "Runners",
         Kind::Dxvk => "DXVK",
         Kind::Vkd3d => "vkd3d-proton",
+    }
+}
+
+fn heading(kind: Kind) -> String {
+    match kind {
+        Kind::Runner => tr!("downloads-runners"),
+        Kind::Dxvk => tr!("downloads-dxvk"),
+        Kind::Vkd3d => tr!("downloads-vkd3d"),
     }
 }
 
@@ -157,26 +171,39 @@ impl Applied {
     fn notice(&self) -> Option<String> {
         let mut parts = Vec::new();
         if !self.installed.is_empty() {
-            parts.push(format!("Installed {}.", join(&self.installed)));
+            parts.push(tr!("downloads-installed", names = join(&self.installed)));
         }
         if !self.already.is_empty() {
-            parts.push(format!("Already installed: {}.", join(&self.already)));
+            parts.push(tr!("downloads-already", names = join(&self.already)));
         }
         if self.canceled {
-            parts.push("Update canceled.".into());
+            parts.push(tr!("downloads-update-canceled"));
         }
         (!parts.is_empty()).then(|| parts.join(" "))
     }
 }
 
 /// "a", "a and b", or "a, b, and c", as the terminal's summary reads.
-fn join(names: &[String]) -> String {
+pub(crate) fn join(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+        [first, second] => tr!(
+            "pages-list-two",
+            first = first.as_str(),
+            second = second.as_str()
+        ),
+        [rest @ .., last] => tr!(
+            "pages-list-many",
+            rest = separated(rest),
+            last = last.as_str()
+        ),
     }
+}
+
+/// Names one after another, in the language's own separator.
+fn separated(names: &[String]) -> String {
+    names.join(&tr!("pages-separator"))
 }
 
 /// The page's one dialog: deleting a build, or downloading newer ones.
@@ -219,7 +246,12 @@ impl Page {
                 self.snapshot()
                     .is_none_or(|snapshot| !snapshot.builds.iter().any(|build| &build.id() == *id))
             })
-            .map(|(id, error)| (format!("{id}: {error}"), true))
+            .map(|(id, error)| {
+                (
+                    tr!("pages-id-error", id = id.as_str(), error = error.as_str()),
+                    true,
+                )
+            })
             .collect()
     }
 
@@ -244,13 +276,15 @@ pub(crate) enum Change {
 }
 
 impl Change {
-    pub(crate) fn reason(&self) -> String {
+    /// What it's doing, for `removal::Change::work`. English on purpose: the
+    /// only reader is the exit watchdog's stderr line.
+    pub(crate) fn work(&self) -> String {
         match self {
-            Self::Delete(build) => format!("Busy: deleting {}", build.name),
+            Self::Delete(build) => format!("deleting {}", build.name),
             Self::Download { name, .. } | Self::Update { name, .. } => {
-                format!("Busy: downloading {name}")
+                format!("downloading {name}")
             }
-            Self::Check(_) => "Busy: checking for newer builds".into(),
+            Self::Check(_) => "checking for newer builds".into(),
         }
     }
 
@@ -399,7 +433,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     let token = Token::new();
                     app.downloads_page.error = None;
                     app.downloads_page.notice = None;
-                    app.downloads_page.status = Some("Starting download...".into());
+                    app.downloads_page.status = Some(tr!("downloads-starting"));
                     app.begin_downloads_change(Change::Update {
                         name: offers[0].release.installed_name.clone(),
                         token: token.clone(),
@@ -421,10 +455,10 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             match result {
                 Ok(bytes) => {
-                    app.downloads_page.notice = Some(format!(
-                        "Deleted {}. {} freed.",
-                        build.name,
-                        crate::size::format_bytes(bytes)
+                    app.downloads_page.notice = Some(tr!(
+                        "downloads-deleted",
+                        name = build.name.as_str(),
+                        size = crate::size::format_bytes(bytes)
                     ));
                 }
                 Err(error) => {
@@ -477,7 +511,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                         );
                     }
                     if page.releases.is_empty() && !page.has_more {
-                        page.error = Some("No supported stable releases found.".into());
+                        page.error = Some(tr!("downloads-no-releases"));
                     }
                 }
                 Err(error) => page.error = Some(error),
@@ -527,7 +561,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let token = Token::new();
             app.downloads_page.error = None;
             app.downloads_page.notice = None;
-            app.downloads_page.status = Some("Starting download...".into());
+            app.downloads_page.status = Some(tr!("downloads-starting"));
             app.begin_downloads_change(Change::Download {
                 name: release.installed_name.clone(),
                 token: token.clone(),
@@ -549,14 +583,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 && let Some(token) = change.token()
             {
                 token.cancel();
-                app.downloads_page.status = Some(
-                    if matches!(change, Change::Check(_)) {
-                        "Canceling check..."
-                    } else {
-                        "Canceling download..."
-                    }
-                    .into(),
-                );
+                app.downloads_page.status = Some(if matches!(change, Change::Check(_)) {
+                    tr!("downloads-canceling-check")
+                } else {
+                    tr!("downloads-canceling-download")
+                });
             }
             Task::none()
         }
@@ -572,7 +603,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             match result {
                 Ok(notice) => {
                     app.downloads_page.notice =
-                        Some(notice.unwrap_or_else(|| "Download canceled.".into()))
+                        Some(notice.unwrap_or_else(|| tr!("downloads-canceled")))
                 }
                 Err(error) => app.downloads_page.error = Some(error),
             }
@@ -583,7 +614,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let page = &mut app.downloads_page;
             page.error = None;
             page.notice = None;
-            page.status = Some("Checking for newer builds".into());
+            page.status = Some(tr!("downloads-checking"));
             app.begin_downloads_change(Change::Check(token.clone()));
             downloads_work::check(app.change_generation, app.paths.clone(), token)
         }
@@ -608,19 +639,16 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             let page = &mut app.downloads_page;
             if checked.canceled {
-                page.notice = Some("Check canceled.".into());
+                page.notice = Some(tr!("downloads-check-canceled"));
                 return Task::none();
             }
             if checked.offers.is_empty() {
                 if checked.errors.is_empty() {
-                    page.notice = Some(
-                        if checked.families == 0 {
-                            "Nothing to update."
-                        } else {
-                            "Everything is up to date."
-                        }
-                        .into(),
-                    );
+                    page.notice = Some(if checked.families == 0 {
+                        tr!("downloads-nothing-to-update")
+                    } else {
+                        tr!("downloads-up-to-date")
+                    });
                 }
                 return Task::none();
             }
@@ -727,7 +755,7 @@ impl App {
     /// The dialog's Cancel and its main action, at the right.
     fn confirm_buttons(
         &self,
-        label: &'static str,
+        label: String,
         color: iced::Color,
         ready: bool,
     ) -> Element<'static, Message> {
@@ -735,7 +763,7 @@ impl App {
         row![
             Space::new().width(Fill),
             focus_button::control(
-                secondary_button("Cancel", palette)
+                secondary_button(tr!("pages-cancel"), palette)
                     .on_press(message(Event::Dismiss))
                     .into(),
                 true,
@@ -767,34 +795,37 @@ impl App {
                 list = list.push(crate::ui::separator(palette));
             }
             list = list.push(column![
-                text(format!(
-                    "{} ({})",
-                    offer.release.installed_name,
-                    crate::size::format_bytes(offer.release.size)
+                text(tr!(
+                    "downloads-offer-name",
+                    name = offer.release.installed_name.as_str(),
+                    size = crate::size::format_bytes(offer.release.size)
                 )),
-                text(format!(
-                    "{}, replacing {}",
-                    offer.release.provider.label(),
-                    offer.installed
+                text(tr!(
+                    "downloads-offer-replacing",
+                    provider = offer.release.provider.label(),
+                    installed = offer.installed.as_str()
                 ))
                 .size(13)
                 .color(palette.muted),
             ]);
         }
         let content = column![
-            page_title("Update downloads", palette),
-            text(match offers.len() {
-                1 => "Download this newer build?".to_owned(),
-                count => format!("Download these {count} newer builds?"),
-            }),
+            page_title(tr!("downloads-update-title"), palette),
+            text(tr!("downloads-update-ask", count = offers.len())),
             container(
                 scrollable(list)
                     .wineo_style(palette)
                     .height(iced::Length::Shrink)
             )
             .max_height(self.update_list_height()),
-            text("Older builds are kept.").size(13).color(palette.muted),
-            self.confirm_buttons("Download", palette.primary, !self.management_busy()),
+            text(tr!("downloads-older-kept"))
+                .size(13)
+                .color(palette.muted),
+            self.confirm_buttons(
+                tr!("downloads-download"),
+                palette.primary,
+                !self.management_busy()
+            ),
         ]
         .spacing(16);
         container(content)
@@ -806,13 +837,20 @@ impl App {
 
     fn delete_confirm_view<'a>(&self, build: &'a Build, size: Option<u64>) -> Element<'a, Message> {
         let palette = self.palette;
-        let mut content = column![page_title("Delete download", palette)].spacing(16);
-        content = content.push(text(format!("Delete {}?", build.name)));
+        let mut content = column![page_title(tr!("downloads-delete-title"), palette)].spacing(16);
+        content = content.push(text(tr!(
+            "downloads-delete-ask",
+            name = build.name.as_str()
+        )));
         content = content.push(text(match size {
-            Some(bytes) => format!("This frees {}.", crate::size::format_bytes(bytes)),
-            None => "Measuring size...".into(),
+            Some(bytes) => tr!("downloads-frees", size = crate::size::format_bytes(bytes)),
+            None => tr!("downloads-measuring"),
         }));
-        content = content.push(self.confirm_buttons("Delete", palette.danger, size.is_some()));
+        content = content.push(self.confirm_buttons(
+            tr!("downloads-delete"),
+            palette.danger,
+            size.is_some(),
+        ));
         container(content)
             .padding(24)
             .width((self.window_size.width - 40.0).clamp(280.0, 600.0))
@@ -825,14 +863,14 @@ impl App {
         let page = &self.downloads_page;
         let enabled = self.downloads_action_allowed();
         let mut content = column![crate::ends::ends(
-            page_title("Downloads", palette),
+            page_title(tr!("sidebar-downloads"), palette),
             row![
-                secondary_button("Refresh", palette)
+                secondary_button(tr!("downloads-refresh"), palette)
                     .on_press_maybe(enabled.then_some(message(Event::Refresh))),
-                secondary_button("Update all", palette)
+                secondary_button(tr!("downloads-update-all"), palette)
                     .on_press_maybe(enabled.then_some(message(Event::UpdateAll))),
                 accent_button(
-                    "Download...",
+                    tr!("downloads-choose"),
                     palette.primary,
                     enabled,
                     message(Event::Choose)
@@ -848,7 +886,7 @@ impl App {
         .spacing(16);
         let mut feedback = column![].spacing(8);
         if page.loading {
-            feedback = feedback.push(text("Loading builds...").color(palette.muted));
+            feedback = feedback.push(text(tr!("downloads-loading")).color(palette.muted));
         }
         if let Some(error) = &page.error {
             feedback = feedback.push(text(error).color(palette.danger));
@@ -861,7 +899,7 @@ impl App {
                 row![
                     spinner::spinner(palette, 16.0),
                     text(status).width(Fill),
-                    secondary_button("Cancel", palette).on_press(message(Event::Cancel))
+                    secondary_button(tr!("pages-cancel"), palette).on_press(message(Event::Cancel))
                 ]
                 .spacing(12)
                 .align_y(Center),
@@ -878,9 +916,9 @@ impl App {
                 .collect::<Vec<_>>();
             content = content.push(section(
                 column![
-                    section_heading("Choose a download", palette),
+                    section_heading(tr!("downloads-choose-title"), palette),
                     row![
-                        text("Provider"),
+                        text(tr!("downloads-provider")),
                         pick_list(Provider::ALL, page.provider, |provider| message(
                             Event::Provider(provider)
                         ))
@@ -889,7 +927,7 @@ impl App {
                     .spacing(12)
                     .align_y(Center),
                     row![
-                        text("Release"),
+                        text(tr!("downloads-release")),
                         pick_list(tags, page.selected.clone(), |tag| message(Event::Select(
                             tag
                         )))
@@ -898,12 +936,12 @@ impl App {
                     .spacing(12)
                     .align_y(Center),
                     row![
-                        secondary_button("Load more", palette).on_press_maybe(
+                        secondary_button(tr!("downloads-load-more"), palette).on_press_maybe(
                             (enabled && page.has_more && !page.listing)
                                 .then_some(message(Event::More)),
                         ),
                         accent_button(
-                            "Install",
+                            tr!("downloads-install"),
                             palette.primary,
                             enabled && page.selected.is_some() && !page.listing,
                             message(Event::Install),
@@ -911,7 +949,7 @@ impl App {
                     ]
                     .spacing(12)
                     .align_y(Center),
-                    secondary_button("Back", palette)
+                    secondary_button(tr!("pages-back"), palette)
                         .on_press_maybe(enabled.then_some(message(Event::Dismiss))),
                 ]
                 .spacing(12),
@@ -919,7 +957,7 @@ impl App {
             ));
             if page.listing {
                 content = content.push(section(
-                    text("Loading releases...").color(palette.muted),
+                    text(tr!("downloads-loading-releases")).color(palette.muted),
                     palette,
                 ));
             }
@@ -929,7 +967,7 @@ impl App {
                 // The read already sorts and dedups these.
                 if !snapshot.warnings.is_empty() {
                     let notices = snapshot.warnings.iter().fold(
-                        column![section_heading("Warnings", palette)].spacing(8),
+                        column![section_heading(tr!("downloads-warnings"), palette)].spacing(8),
                         |rows, warning| rows.push(text(warning).color(palette.warning)),
                     );
                     content = content.push(section(notices, palette));
@@ -949,7 +987,7 @@ impl App {
                         content.push(build_section(heading(kind), builds, page, enabled, palette));
                     if kind == Kind::Runner && !external.is_empty() {
                         content = content.push(build_section(
-                            EXTERNAL_HEADING,
+                            external_heading(),
                             external.clone(),
                             page,
                             enabled,
@@ -959,7 +997,7 @@ impl App {
                 }
                 if !snapshot.skipped.is_empty() {
                     let skipped = snapshot.skipped.iter().fold(
-                        column![section_heading("Not usable", palette)].spacing(8),
+                        column![section_heading(tr!("downloads-not-usable"), palette)].spacing(8),
                         |rows, item| rows.push(text(item).color(palette.muted)),
                     );
                     content = content.push(section(skipped, palette));
@@ -969,7 +1007,8 @@ impl App {
                 content = content.push(section(
                     column![
                         text(error).color(palette.danger),
-                        secondary_button("Try again", palette).on_press(message(Event::Refresh))
+                        secondary_button(tr!("downloads-try-again"), palette)
+                            .on_press(message(Event::Refresh))
                     ]
                     .spacing(8),
                     palette,
@@ -998,7 +1037,7 @@ impl App {
 }
 
 fn build_section<'a>(
-    title: &'a str,
+    title: String,
     builds: Vec<&'a Build>,
     page: &'a Page,
     enabled: bool,
@@ -1006,7 +1045,7 @@ fn build_section<'a>(
 ) -> Element<'a, Message> {
     let mut rows = column![section_heading(title, palette)].spacing(8);
     if builds.is_empty() {
-        rows = rows.push(text("None installed").color(palette.muted));
+        rows = rows.push(text(tr!("downloads-none-installed")).color(palette.muted));
     }
     for (index, build) in builds.into_iter().enumerate() {
         let mut line = row![
@@ -1019,7 +1058,7 @@ fn build_section<'a>(
         .align_y(Center);
         if build.deletable() {
             line = line.push(
-                secondary_button("Delete", palette)
+                secondary_button(tr!("downloads-delete"), palette)
                     .on_press_maybe(enabled.then(|| message(Event::Review(build.id())))),
             );
         }

@@ -11,6 +11,7 @@ use wineo_core::steamgriddb;
 
 use crate::commands::art::{self, KeyCheck};
 use crate::commands::gog_support::{Account, warn};
+use crate::language::tr;
 
 /// What a run of imports shares: the login session, GOG's artwork client and
 /// the HTTPS client, each built when the first game needs it. A bulk migrate
@@ -62,14 +63,14 @@ impl<'a> Batch<'a> {
         let session = match session {
             Ok(session) => session.as_mut(),
             Err(error) => {
-                warn(format!("Skipped GOG playtime: {error}"));
+                warn(tr!("gog-extras-skipped-playtime", error = error.as_str()));
                 None
             }
         };
         let transport = match self.https.https() {
             Ok(transport) => transport,
             Err(error) => {
-                warn(format!("Skipped GOG playtime and art: {error:#}"));
+                warn(tr!("gog-extras-skipped-both", error = format!("{error:#}")));
                 return false;
             }
         };
@@ -110,7 +111,7 @@ impl<'a> Batch<'a> {
                 report.art.iter().any(|filled| filled.kind == Kind::Icon)
             }
             Err(error) => {
-                warn(format!("Couldn't import GOG playtime and art: {error:#}"));
+                warn(tr!("gog-extras-failed", error = format!("{error:#}")));
                 false
             }
         }

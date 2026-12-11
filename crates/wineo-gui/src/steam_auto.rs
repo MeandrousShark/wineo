@@ -14,6 +14,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steam::{Discovery, PendingGame};
 use wineo_core::steam_import::auto::{self, Report};
 
+use crate::language::tr;
 use crate::{App, Message, rescan, task};
 
 #[derive(Debug, Default)]
@@ -158,7 +159,7 @@ impl App {
         }
         if let Some(error) = &report.stopped {
             if !self.steam_auto.stuck {
-                self.flag_notice(format!("Couldn't import new Steam games: {error}"));
+                self.flag_notice(tr!("steam-import-failed", error = error.to_string()));
             }
             self.steam_auto.stuck = true;
             self.steam_nudge.hold(false);

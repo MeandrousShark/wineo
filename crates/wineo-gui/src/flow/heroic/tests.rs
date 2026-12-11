@@ -8,7 +8,7 @@ use wineo_core::environment::EnvironmentIdentity;
 use tempfile::tempdir;
 
 use super::view::{hook_marker, shared_prefix_note, skip_reason};
-use super::work::{PROGRESS_INTERVAL, grouped, runner_line};
+use super::work::{Hook, PROGRESS_INTERVAL, grouped, runner_line};
 use super::*;
 use crate::flow::import_grid::import_label;
 use std::time::Duration;
@@ -156,6 +156,47 @@ fn gamescope_toggle_preserves_edited_options() {
     assert!(scope.grab_cursor);
 }
 
+/// Each gamescope picker sets its field from the token picked, whatever
+/// language the picker's words are in, and the standard choice clears it.
+#[test]
+fn each_gamescope_pick_sets_its_token_and_the_standard_choice_clears_it() {
+    use wineo_core::gamescope::{Scaler, Window};
+    let root = tempdir().unwrap();
+    let (mut page, _) = Page::new(paths(root.path()));
+    page.draft.gamescope =
+        ScopeDraft::from_setting(Some(GamescopeSetting::On(Gamescope::default())));
+    let picked = |page: &Page| {
+        let scope = page.draft.gamescope.resolved().unwrap().unwrap();
+        let scope = scope.on().unwrap();
+        [
+            scope.filter.map(Filter::as_str),
+            scope.scaler.map(Scaler::as_str),
+            scope.window.map(Window::as_str),
+        ]
+    };
+    let tokens: [Vec<&'static str>; 3] = [
+        Filter::ALL.iter().map(|value| value.as_str()).collect(),
+        Scaler::ALL.iter().map(|value| value.as_str()).collect(),
+        Window::ALL.iter().map(|value| value.as_str()).collect(),
+    ];
+    for (index, tokens) in tokens.iter().enumerate() {
+        for token in tokens {
+            let _ = page.update(Event::GamescopeChoice(index, ScopePick::Token(token)));
+            assert_eq!(picked(&page)[index], Some(*token), "picker {index}");
+            assert!(page.draft.gamescope.dirty);
+        }
+        let _ = page.update(Event::GamescopeChoice(index, ScopePick::Default));
+        assert_eq!(picked(&page)[index], None, "picker {index}");
+    }
+    assert_eq!(picked(&page), [None, None, None]);
+    // A token reads as itself in any language; the standard choice is words.
+    assert_eq!(ScopePick::Default.to_string(), "Default");
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(ScopePick::Default.to_string(), "Standard");
+        assert_eq!(ScopePick::Token("fsr").to_string(), "fsr");
+    });
+}
+
 #[test]
 fn stale_discovery_reply_does_not_replace_selected_source() {
     let root = tempdir().unwrap();
@@ -265,7 +306,7 @@ const STORE: usize = 4;
 
 /// Native games Dusk (a PNG poster), Dawn (a poster with a JPEG signature
 /// but a corrupt body),
-/// Noon (no poster), and Old, then Store, which Heroic's store owns.
+/// Noon (no poster), and Ostrel, then Skarnhold, which Heroic's store owns.
 fn grid_fixture(root: &std::path::Path) -> (Paths, HeroicListing) {
     let heroic = root.join("heroic");
     for dir in ["sideload_apps", "GamesConfig", "store", "images-cache"] {
@@ -277,7 +318,7 @@ fn grid_fixture(root: &std::path::Path) -> (Paths, HeroicListing) {
         ("dusk", "Dusk"),
         ("dawn", "Dawn"),
         ("noon", "Noon"),
-        ("old", "Old"),
+        ("ostrel", "Ostrel"),
     ] {
         let exe = root.join("games").join(id);
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
@@ -298,7 +339,7 @@ fn grid_fixture(root: &std::path::Path) -> (Paths, HeroicListing) {
         ));
     }
     games.push(
-        r#"{"app_name":"store","title":"Store","runner":"legendary","install":{"platform":"Windows","executable":"x.exe"}}"#
+        r#"{"app_name":"skarn","title":"Skarnhold","runner":"legendary","install":{"platform":"Windows","executable":"x.exe"}}"#
             .to_owned(),
     );
     fs::write(
@@ -330,7 +371,8 @@ fn grid_page(root: &std::path::Path) -> Page {
     page.listing = Some(listing);
     // A finished listing reply clears the "Reading Heroic games" status.
     page.status.clear();
-    page.already.insert("old".to_owned(), "old".to_owned());
+    page.already
+        .insert("ostrel".to_owned(), "ostrel".to_owned());
     page
 }
 
@@ -813,7 +855,7 @@ fn toggling_and_select_all_skip_ineligible_games() {
     assert!(
         page.ineligible(OLD)
             .unwrap()
-            .contains("Already imported as old")
+            .contains("Already imported as ostrel")
     );
     assert!(page.ineligible(STORE).is_some());
     let _ = page.update(Event::Toggle(OLD));
@@ -1060,13 +1102,15 @@ fn hook_review_labels_marker_and_display_paths_are_safe() {
         hook_paths(&review),
         [
             (
-                "Before hook",
+                Hook::Before,
                 "/scripts/before\\nreview 'game'.sh".to_owned()
             ),
-            ("After hook", "/scripts/after $game.sh".to_owned()),
+            (Hook::After, "/scripts/after $game.sh".to_owned()),
         ]
     );
-    assert_eq!(hook_marker(&review), Some("runs launch scripts"));
+    assert_eq!(Hook::Before.line("/a"), "Before hook: /a");
+    assert_eq!(Hook::After.line("/b"), "After hook: /b");
+    assert_eq!(hook_marker(&review).as_deref(), Some("runs launch scripts"));
     assert_eq!(
         wineo_core::heroic::display_control_escaped("/scripts/a\r\u{1b} b.sh"),
         "/scripts/a\\r\\u{1b} b.sh"
@@ -2845,4 +2889,191 @@ fn an_unreadable_library_with_other_failures_still_ends_each_sentence() {
         error.ends_with("missing.png. The environment is registered. Retry or skip artwork."),
         "{error}"
     );
+}
+
+#[test]
+fn every_heroic_step_reads_in_pirate_english() {
+    let root = tempdir().unwrap();
+    let pages = staged_pages(root.path());
+    let pirate = |name: &str| {
+        let (_, page) = pages.iter().find(|(step, _)| *step == name).unwrap();
+        wineo_l10n::with_language("en-x-pirate", || shown(page))
+    };
+    let has = |found: &[String], line: &str| {
+        assert!(
+            found.iter().any(|text| text == line),
+            "{line:?} in {found:?}"
+        );
+    };
+    has(&pirate("sources"), "Haul in from Heroic");
+    has(
+        &pirate("sources"),
+        "Rummage fer the Heroic config folder...",
+    );
+    // Two games chosen: the plural button.
+    has(&pirate("games"), "Haul in 2 games");
+    has(&pirate("single details"), "Haul details");
+    has(&pirate("single details"), "Nary an argument");
+    has(&pirate("single review"), "Look over the Heroic haul");
+    has(&pirate("single review"), "Desktop entry: nay");
+    has(
+        &pirate("single review"),
+        "GameMode: Use the fleet-wide default, MangoHud: Use the fleet-wide default",
+    );
+    has(&pirate("batch details"), "Haul in 2 games");
+    has(&pirate("batch review"), "2 ready, 0 already hauled in");
+    has(&pirate("working"), "Haulin' in from Heroic");
+    has(
+        &pirate("working"),
+        "Hauled in grand-theft-auto-iv-the-complete-edition (with notes)",
+    );
+    has(&pirate("finished"), "Heroic haul complete");
+    has(&pirate("finished"), "Back to yer library");
+    // Only the paths and names a page shows may be left as they were.
+    assert!(
+        pirate("working")
+            .iter()
+            .all(|text| !text.starts_with("Imported") && !text.starts_with("Failed"))
+    );
+}
+
+#[test]
+fn heroic_counts_and_progress_read_in_pirate_english() {
+    wineo_l10n::with_language("en-x-pirate", || {
+        let download = |count| {
+            crate::language::tr!(
+                "flow-heroic-download-for-games",
+                name = "DXVK",
+                count = count
+            )
+        };
+        assert_eq!(download(1), "Haul down DXVK fer 1 game");
+        assert_eq!(download(3), "Haul down DXVK fer 3 games");
+        assert_eq!(
+            import_status(
+                "Subverse",
+                Some((2, 5)),
+                Some("copyin' prefix (1,234 o' 2,151 files)")
+            ),
+            "(2 o' 5) Haulin' in Subverse: copyin' prefix (1,234 o' 2,151 files)"
+        );
+        assert_eq!(
+            import_status("Subverse", None, None),
+            "Haulin' in Subverse..."
+        );
+        let start = Instant::now();
+        let mut copy = CopyProgress::default();
+        let checking = |entries| import::ImportProgress::Checking { entries };
+        assert_eq!(
+            copy.record(&checking(1), start).as_deref(),
+            Some("havin' a look at the prefix (1 file)")
+        );
+        assert_eq!(
+            copy.record(&checking(12000), start).as_deref(),
+            Some("havin' a look at the prefix (12,000 files)")
+        );
+        assert_eq!(
+            copy.record(&import::ImportProgress::Started { entries: 1 }, start)
+                .as_deref(),
+            Some("copyin' the prefix across (0 o' 1 file)")
+        );
+        assert_eq!(
+            copy.record(&import::ImportProgress::Started { entries: 2151 }, start)
+                .as_deref(),
+            Some("copyin' the prefix across (0 o' 2,151 files)")
+        );
+        assert_eq!(
+            skip_reason(&SkipReason::NeedsRunner { proton: true }),
+            "wants a Proton runner"
+        );
+    });
+}
+
+#[test]
+fn the_posters_bar_reads_in_pirate_english() {
+    let root = tempdir().unwrap();
+    let mut page = grid_page(root.path());
+    let listing = page.listing.clone().unwrap();
+    let total = listing
+        .candidates
+        .iter()
+        .filter(|candidate| candidate.poster.is_some())
+        .count();
+    let _ = page.load_posters(&listing);
+    let _ = page.update(Event::ProgressDue(page.grid.progress.wakeup_generation()));
+    assert_eq!(page.grid.progress.shown(), Some((0, total)));
+    let found = wineo_l10n::with_language("en-x-pirate", || shown(&page));
+    let line = format!("Preparin' art... 0 o' {total}");
+    assert!(found.contains(&line), "{line:?} in {found:?}");
+}
+
+#[test]
+fn inspecting_a_chosen_game_reads_in_pirate_english() {
+    let root = tempdir().unwrap();
+    let mut page = grid_page(root.path());
+    let _ = page.update(Event::Toggle(DUSK));
+    wineo_l10n::with_language("en-x-pirate", || {
+        let _ = page.update(Event::ImportSelected);
+    });
+    let title = page.listing.as_ref().unwrap().candidates[DUSK]
+        .title
+        .clone();
+    assert_eq!(page.status, format!("Pokin' around {title}..."));
+}
+
+/// Under the pseudo-locale every step of Haul in from Heroic shows only
+/// catalog text, besides titles, names, paths, and core's English.
+#[test]
+fn every_step_of_the_heroic_import_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let root = tempdir().unwrap();
+        let shown = root.path().display().to_string();
+        let data = [
+            "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City",
+            "grand-theft-auto-iv-the-complete-edition-and-episodes-from-liberty-city",
+            "grand-theft-auto-iv-the-complete-edition",
+            "Dusk",
+            "Dawn",
+            "Noon",
+            "Ostrel",
+            "Skarnhold",
+            "dusk",
+            "dawn",
+            "noon",
+            "ostrel",
+            "skarn",
+            shown.as_str(),
+            "Desktop entry: the menu folder couldn't be written",
+            "Heroic no longer lists the install folder for this game, so it can't be imported",
+            // The variables field's example, in the form it takes.
+            "KEY=VALUE",
+            // Core's reason for leaving a store's game out.
+            "only manually added sideloaded games can be imported",
+        ];
+        let mut sweep = Sweep::default();
+        for (label, mut page) in staged_pages(root.path()) {
+            for leave_prompt in [false, true] {
+                page.leave_prompt = leave_prompt;
+                sweep.look(
+                    &format!("{label}, prompt {leave_prompt}"),
+                    page.view_with_key_availability(Palette::DARK, 900.0, true),
+                    iced::Size::new(900.0, 1600.0),
+                    &data,
+                );
+            }
+        }
+        sweep.done();
+    });
+}
+
+#[test]
+fn the_gamescope_scope_labels_are_from_catalogs_under_pseudo() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let scopes = [ScopePick::Default, ScopePick::Token("fsr")].map(|scope| scope.to_string());
+        sweep.labels("gamescope scopes", &scopes, &["fsr"]);
+        sweep.done();
+    });
 }

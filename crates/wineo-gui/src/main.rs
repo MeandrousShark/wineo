@@ -57,6 +57,7 @@ mod hover_fade;
 mod import_toast;
 mod instance;
 mod keys;
+mod language;
 #[cfg(test)]
 mod layout_probe;
 mod layout_switch;
@@ -122,6 +123,7 @@ mod ui;
 mod version_picker;
 mod wake;
 mod wheel;
+mod words;
 mod worker;
 mod zoom;
 mod zoom_control;
@@ -142,8 +144,6 @@ use wineo_core::paths::Paths;
 #[cfg(test)]
 use wineo_core::runtime::State;
 
-#[cfg(test)]
-use crate::library::playtime_label;
 use crate::library::{ArtFile, ArtIdentity, Card};
 use crate::panel::{LOG_ID, LogBuffer, PanelError};
 use crate::theme::{Appearance, Palette};
@@ -151,6 +151,9 @@ use crate::theme::{Appearance, Palette};
 pub(crate) const CARD_WIDTH: f32 = 160.0;
 pub(crate) const GAP: f32 = 16.0;
 pub(crate) const SCROLL_ID: &str = "library";
+/// The size text draws at when it names none, and so what a text input sizes
+/// its line from.
+pub(crate) const DEFAULT_TEXT_SIZE: f32 = 14.0;
 const SEARCH_ID: &str = "library-search";
 // iced moves 60px per wheel line, which felt too fast beside native apps.
 const WHEEL_STEP_SCALE: f32 = 0.7;
@@ -339,6 +342,11 @@ pub(crate) struct App {
     font: &'static str,
     /// Whether `font` can draw its own name, decided when it changes.
     font_draws_name: bool,
+    /// The environment the language resolves through, read at boot.
+    pub(crate) language_env: language::Env,
+    /// The language the Appearance draft or the saved setting resolves to,
+    /// which shows.
+    pub(crate) language: &'static wineo_l10n::Language,
     grid_scroll_after_settle: Option<String>,
     pub(crate) target: Option<String>,
     card_click_target: Option<(String, Option<String>)>,
@@ -874,6 +882,8 @@ impl App {
             font_wanted: None,
             font: fonts::BUILT_IN,
             font_draws_name: true,
+            language_env: language::Env::default(),
+            language: wineo_l10n::EN_US,
             grid_scroll_after_settle: None,
             target: None,
             card_click_target: None,
@@ -1003,6 +1013,11 @@ impl App {
         app.sync_motion();
         app.sync_interface_size();
         app.sync_font();
+        // Once, before the first frame, so nothing shows in a language it
+        // then leaves.
+        language::register();
+        app.language_env = language::Env::read();
+        app.sync_language();
         // The window opens the same size on screen at any interface size,
         // and these hold until its first size arrives.
         let launch = app_window::launch_size(app.interface_size);
@@ -1145,6 +1160,37 @@ impl App {
         {
             form.font_in_use = self.font;
             form.font_in_use_draws_name = self.font_draws_name;
+        }
+    }
+
+    /// Follows the Appearance draft like `sync_font`, so a language previews
+    /// at once and discarding the draft puts the saved one back. The draft
+    /// resolves as the saved setting does at boot, so one this version
+    /// doesn't ship falls through to the system's.
+    pub(crate) fn sync_language(&mut self) {
+        let shown = self
+            .settings
+            .as_ref()
+            .and_then(|page| page.appearance())
+            .map_or(&self.appearance, |form| &form.draft);
+        let env = &self.language_env;
+        let language = boot_language(|name| env.lookup(name), shown);
+        if language != self.language {
+            self.language = language;
+            language::switch(language);
+            // Sources and filter values sort by their shown names.
+            self.reorder();
+            // Cards change height with their words, so the next spring
+            // starts from the new slots rather than jumping from the old.
+            self.snap_grid();
+        }
+        let overridden = self.language_env.overrides();
+        if let Some(form) = self
+            .settings
+            .as_mut()
+            .and_then(|page| page.appearance_mut())
+        {
+            form.language_overridden = overridden;
         }
     }
 
@@ -1363,6 +1409,7 @@ impl App {
         self.sync_motion();
         let rescaled = self.sync_interface_size();
         self.sync_font();
+        self.sync_language();
         self.sync_desktop();
         self.sync_input();
         self.sync_tool_starts();
@@ -2433,12 +2480,20 @@ impl App {
     }
 }
 
+/// The language the app opens in, from `env` and the saved appearance.
+fn boot_language(
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    appearance: &Appearance,
+) -> &'static wineo_l10n::Language {
+    wineo_l10n::resolve(env, appearance.language.as_deref())
+}
+
 // One value, because `Application::settings` replaces everything set before it.
 fn app_settings() -> Settings {
     Settings {
         fonts: vec![fonts::REGULAR.into(), fonts::SEMIBOLD.into()],
         default_font: iced::Font::DEFAULT,
-        default_text_size: 14.into(),
+        default_text_size: DEFAULT_TEXT_SIZE.into(),
         ..Settings::default()
     }
 }

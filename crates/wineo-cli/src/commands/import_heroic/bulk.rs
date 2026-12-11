@@ -23,6 +23,7 @@ use crate::commands::art::{Access, KeyCheck, Pick};
 use crate::commands::components;
 use crate::commands::download;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal};
 use crate::style;
 use crate::text;
@@ -56,7 +57,7 @@ pub(super) fn run_all(
 ) -> anyhow::Result<ExitCode> {
     anyhow::ensure!(
         args.dry_run || args.yes || prompt::interactive(),
-        "bulk Heroic import needs a terminal; pass --yes to skip the confirmation"
+        tr!("import-heroic-bulk-needs-terminal")
     );
     let source = source(paths, args.config_dir.as_deref())?;
     let runners = Runners::new(paths, global)?;
@@ -91,30 +92,20 @@ pub(super) fn run_all(
             None => match runners.newest_proton()? {
                 Some(runner) => Some(runner.selection().to_owned()),
                 None if args.dry_run && !args.yes => {
-                    println!("Would offer to download the latest GE-Proton.");
+                    println!("{}", tr!("import-heroic-would-offer-proton"));
                     let count = listing
                         .candidates
                         .iter()
                         .filter(|candidate| candidate.kind != HeroicGameKind::Native)
                         .count();
-                    let (noun, need, target) = if count == 1 {
-                        ("game", "it needs", "it")
-                    } else {
-                        ("games", "they need", "them")
-                    };
-                    hidden_note = Some(format!(
-                        "{count} Windows {noun} not shown: {need} a Proton runner, which wineo would offer to download. Pass --runner to preview {target}."
-                    ));
+                    hidden_note = Some(tr!("import-heroic-hidden-windows", count = count));
                     listing
                         .candidates
                         .retain(|candidate| candidate.kind == HeroicGameKind::Native);
                     None
                 }
                 None => {
-                    anyhow::ensure!(
-                        !args.yes,
-                        "no Proton runner is installed; pass --runner or download one first"
-                    );
+                    anyhow::ensure!(!args.yes, tr!("import-heroic-no-proton"));
                     let prompt = prompt.as_mut().expect("interactive was checked above");
                     Some(download_latest_ge_proton(paths, global, &runners, prompt)?)
                 }
@@ -122,7 +113,7 @@ pub(super) fn run_all(
         }
     };
 
-    println!("Checking {candidate_count} Heroic games...");
+    println!("{}", checking_line(candidate_count));
     let mut library = plan_library(
         paths,
         global,
@@ -141,12 +132,16 @@ pub(super) fn run_all(
     }
     let runner_name = library.runner().unwrap_or_default();
 
-    let mode_label = if args.adopt { "adopt" } else { "copy" };
+    let mode_label = if args.adopt {
+        tr!("import-heroic-mode-adopt")
+    } else {
+        tr!("import-heroic-mode-copy")
+    };
     println!(
         "{}",
         render_bulk_table(
             runner_name,
-            mode_label,
+            &mode_label,
             &bulk_rows(&library),
             library.already()
         )
@@ -156,7 +151,7 @@ pub(super) fn run_all(
     }
     if args.dry_run {
         let failed = dry_run::library(paths, global, access, &library, args.art, args.yes)?;
-        println!("Dry run, nothing was imported.");
+        println!("{}", tr!("import-dry-run"));
         return Ok(if failed {
             ExitCode::FAILURE
         } else {
@@ -164,7 +159,7 @@ pub(super) fn run_all(
         });
     }
     if library.ready_count() == 0 {
-        println!("No Heroic games are ready to import.");
+        println!("{}", tr!("import-heroic-none-ready"));
         return Ok(ExitCode::SUCCESS);
     }
     let portable = paths.portable_root().is_some();
@@ -172,7 +167,7 @@ pub(super) fn run_all(
         Some(value) => value,
         None => {
             let prompt = prompt.as_mut().expect("interactive was checked above");
-            match prompt.confirm("Create desktop entries for these games?", true)? {
+            match prompt.confirm(&tr!("heroic-bulk-desktop"), true)? {
                 Reply::Value(value) => value,
                 Reply::Back => return Err(Canceled.into()),
             }
@@ -188,7 +183,7 @@ pub(super) fn run_all(
     if !args.yes {
         let prompt = prompt.as_mut().expect("interactive was checked above");
         let count = library.ready_count();
-        match prompt.confirm(&format!("Import {count} games?"), true)? {
+        match prompt.confirm(&import_question(count), true)? {
             Reply::Value(true) => {}
             _ => return Err(Canceled.into()),
         }
@@ -204,6 +199,18 @@ pub(super) fn run_all(
         verbose,
     };
     import_all(&bulk, library.into_ready())
+}
+
+/// The confirmation before `--all` imports `count` games. The count goes in
+/// as a number so the catalog's plural picks the singular.
+pub(super) fn import_question(count: usize) -> String {
+    tr!("heroic-bulk-import", count = count)
+}
+
+/// The line before `--all` plans `count` candidates, with the count as a
+/// number so the plural picks the singular.
+pub(super) fn checking_line(count: usize) -> String {
+    tr!("import-heroic-checking", count = count)
 }
 
 /// The key `--all` fetches art with, or None for no art. `--art` answers yes
@@ -232,7 +239,7 @@ pub(super) fn bulk_art<I: Input, W: Write>(
         return Ok(Some(key));
     }
     let prompt = prompt.expect("interactive was checked above");
-    match prompt.confirm("Fetch art for these games?", true)? {
+    match prompt.confirm(&tr!("heroic-bulk-art"), true)? {
         Reply::Value(wanted) => Ok(wanted.then_some(key)),
         Reply::Back => Err(Canceled.into()),
     }
@@ -244,10 +251,7 @@ fn download_latest_ge_proton<I: Input, W: Write>(
     runners: &Runners,
     prompt: &mut Prompt<I, W>,
 ) -> anyhow::Result<String> {
-    match prompt.confirm(
-        "No Proton runner is installed. Download the latest GE-Proton?",
-        true,
-    )? {
+    match prompt.confirm(&tr!("heroic-bulk-ge-proton"), true)? {
         Reply::Value(true) => {}
         _ => return Err(Canceled.into()),
     }
@@ -290,18 +294,18 @@ pub(super) fn resolve_pending_with<I: Input, W: Write>(
         offered.push(component);
         let pinned: Vec<&str> = unique.iter().filter_map(|v| v.as_deref()).collect();
         let question = if pinned.is_empty() {
-            format!(
-                "No matching {} build is installed for {count} game{}. Download the latest release?",
-                component.label(),
-                text::plural(count, "", "s")
+            tr!(
+                "heroic-bulk-build-latest",
+                component = component.label(),
+                count = count
             )
         } else {
-            format!(
-                "{} is missing for {count} game{} ({}). Download the exact requested version{}?",
-                component.label(),
-                text::plural(count, "", "s"),
-                pinned.join(", "),
-                text::plural(pinned.len(), "", "s")
+            tr!(
+                "heroic-bulk-build-exact",
+                component = component.label(),
+                count = count,
+                versions = pinned.join(", "),
+                pinned = pinned.len()
             )
         };
         if !matches!(prompt.confirm(&question, true)?, Reply::Value(true)) {
@@ -360,10 +364,10 @@ pub(super) fn bulk_rows(library: &LibraryPlan) -> Vec<BulkRow> {
 
 fn skip_text(reason: &SkipReason) -> String {
     match reason {
-        SkipReason::LauncherArgs => "invalid launcher arguments".to_owned(),
-        SkipReason::NeedsRunner { proton: true } => "Proton runner, needs --runner".to_owned(),
-        SkipReason::NeedsRunner { proton: false } => "Wine runner, needs --runner".to_owned(),
-        SkipReason::NameTaken(name) => format!("name `{name}` is already taken"),
+        SkipReason::LauncherArgs => tr!("import-heroic-skip-arguments"),
+        SkipReason::NeedsRunner { proton: true } => tr!("import-heroic-skip-proton"),
+        SkipReason::NeedsRunner { proton: false } => tr!("import-heroic-skip-wine"),
+        SkipReason::NameTaken(name) => tr!("import-heroic-skip-taken", name = name.as_str()),
         SkipReason::Blocked(message)
         | SkipReason::Unreadable(message)
         | SkipReason::Unavailable(message) => message.clone(),
@@ -405,26 +409,33 @@ pub(super) fn render_bulk_table(
     let shared_warning = shared_ready_warning(rows);
     let name_width = text::widest(rows.iter().map(|row| row.name.as_str()));
     let title_width = text::widest(rows.iter().map(|row| row.title.as_str()));
+    let native = tr!("heroic-native");
     let mode_width = rows
         .iter()
         .filter_map(|row| match row.status {
-            RowStatus::ReadyNative { .. } => Some("native".len()),
-            RowStatus::Ready { .. } => Some(mode_label.len()),
+            RowStatus::ReadyNative { .. } => Some(text::width(&native)),
+            RowStatus::Ready { .. } => Some(text::width(mode_label)),
             RowStatus::Skipped(_) => None,
         })
         .max()
         .unwrap_or(0);
-    let noun = text::plural(rows.len(), "game", "games");
     let heading = if runner_name.is_empty() {
-        format!("Import {} Heroic {noun}:", rows.len())
+        tr!("import-heroic-table-heading", count = rows.len())
     } else {
-        format!("Import {} Heroic {noun} with {runner_name}:", rows.len())
+        tr!(
+            "import-heroic-table-heading-runner",
+            count = rows.len(),
+            runner = runner_name
+        )
     };
     let mut out = format!("{}\n", style::title(heading));
     for row in rows {
         let (mode, warn) = match &row.status {
-            RowStatus::Skipped(reason) => (format!("skip: {reason}"), None),
-            RowStatus::ReadyNative { warn } => ("native".to_owned(), warn.as_deref()),
+            RowStatus::Skipped(reason) => (
+                tr!("import-heroic-row-skip", reason = reason.as_str()),
+                None,
+            ),
+            RowStatus::ReadyNative { warn } => (native.clone(), warn.as_deref()),
             RowStatus::Ready { warn } => (
                 mode_label.to_owned(),
                 warn.as_deref().filter(|_| shared_warning.is_none()),
@@ -432,17 +443,18 @@ pub(super) fn render_bulk_table(
         };
         let mut parts = Vec::new();
         if row.launch_scripts && !matches!(row.status, RowStatus::Skipped(_)) {
-            parts.push("runs launch scripts".to_owned());
+            parts.push(tr!("import-heroic-row-scripts"));
         }
         if let Some(warning) = warn {
-            parts.push(style::warning(format!("warn: {warning}")).to_string());
+            parts
+                .push(style::warning(tr!("import-heroic-row-warn", warning = warning)).to_string());
         }
         // Copy and native rows share the table, so the mode is padded for the
         // notes after it to line up.
         let status = if parts.is_empty() {
             mode
         } else {
-            format!("{mode:mode_width$}   {}", parts.join("   "))
+            format!("{}   {}", text::pad(&mode, mode_width), parts.join("   "))
         };
         out.push_str(&format!(
             "  {}  {}  {status}\n",
@@ -451,10 +463,16 @@ pub(super) fn render_bulk_table(
         ));
     }
     if !already.is_empty() {
-        out.push_str(&format!("Already imported: {}\n", already.join(", ")));
+        out.push_str(&format!(
+            "{}\n",
+            tr!("import-heroic-already", names = already.join(", "))
+        ));
     }
     if let Some(warning) = shared_warning {
-        out.push_str(&format!("{}\n", style::warning(format!("warn: {warning}"))));
+        out.push_str(&format!(
+            "{}\n",
+            style::warning(tr!("import-heroic-row-warn", warning = warning))
+        ));
     }
     out.pop();
     out
@@ -520,15 +538,20 @@ fn import_all(bulk: &Bulk, games: Vec<Game>) -> anyhow::Result<ExitCode> {
             Err(_) => failed.push(name),
         }
     }
-    let summary = text::games_summary("Imported", done, total);
+    let summary = tr!("import-imported-summary", done = done, total = total);
     if failed.is_empty() {
         println!("{summary}");
     } else {
-        println!("{summary} {} failed: {}", failed.len(), failed.join(", "));
+        let failures = tr!(
+            "import-failed-summary",
+            count = failed.len(),
+            names = failed.join(", ")
+        );
+        println!("{summary} {failures}");
     }
     if canceled {
         let remaining = total - done - failed.len();
-        println!("{} canceled.", text::counted(remaining, "game", "games"));
+        println!("{}", tr!("import-heroic-canceled-count", count = remaining));
         return Ok(cancel::exit_code());
     }
     Ok(if failed.is_empty() {
@@ -543,13 +566,22 @@ pub(super) fn import_progress<W: Write, T>(
     name: &str,
     operation: impl FnOnce() -> anyhow::Result<T>,
 ) -> anyhow::Result<anyhow::Result<T>> {
-    write!(output, "Importing {name}...")?;
+    write!(output, "{}", tr!("import-heroic-importing", name = name))?;
     output.flush()?;
     let result = operation();
     match &result {
-        Ok(_) => writeln!(output, " done")?,
-        Err(error) if cancel::prompted(error) => writeln!(output, " canceled")?,
-        Err(error) => writeln!(output, " failed: {error:#}")?,
+        Ok(_) => writeln!(output, "{}", tr!("import-heroic-importing-done"))?,
+        Err(error) if cancel::prompted(error) => {
+            writeln!(output, "{}", tr!("import-heroic-importing-canceled"))?
+        }
+        Err(error) => writeln!(
+            output,
+            "{}",
+            tr!(
+                "import-heroic-importing-failed",
+                error = format!("{error:#}")
+            )
+        )?,
     }
     output.flush()?;
     Ok(result)
@@ -578,7 +610,7 @@ pub(super) fn import_one(
     let registered = apply_plan_with_cancellation(paths, global, bulk.source, &plan, cancellation)?;
     report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
     }
     let top = Pick::<NoInput, Vec<u8>>::Top(out);
     // A top match can't be canceled.

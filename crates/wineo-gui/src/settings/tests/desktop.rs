@@ -73,7 +73,10 @@ fn the_close_choice_reads_as_the_plan_says() {
         super::super::view::CloseChoice::ALL.map(|choice| choice.to_string()),
         ["Quit", "Keep running in the tray"]
     );
-    assert_eq!(super::super::view::NEEDS_TRAY, "Needs the tray icon.");
+    assert_eq!(
+        super::super::view::needs_tray_note(),
+        "Needs the tray icon."
+    );
 }
 
 #[test]

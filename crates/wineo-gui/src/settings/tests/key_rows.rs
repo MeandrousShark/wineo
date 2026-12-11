@@ -221,3 +221,80 @@ fn rows_show_checking_then_failed_status_and_busy_labels() {
         assert_eq!(steam[3], label);
     }
 }
+
+/// Under the pseudo-locale both key rows show only catalog text, besides
+/// paths and the variables' names, for each source and each step of
+/// setting or removing a key.
+#[test]
+fn the_key_rows_in_each_state_are_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use crate::settings::key_settings::Busy;
+    use crate::theme::Palette;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (root, paths) = setup();
+        let shown_root = root.path().display().to_string();
+        let data = [
+            shown_root.as_str(),
+            "WINEO_STEAMGRIDDB_KEY",
+            "WINEO_STEAM_KEY",
+            "SteamGridDB",
+            "https://steamcommunity.com/dev/apikey",
+            "Steam rejected the Web API key",
+        ];
+        let size = iced::Size::new(700.0, 600.0);
+        let mut sweep = Sweep::default();
+        let mut page = global_page(&paths);
+        let look = |sweep: &mut Sweep, place: &str, page: &Page| {
+            sweep.look(
+                &format!("SteamGridDB, {place}"),
+                view::key_row(
+                    view::steamgriddb_row(&page.steamgriddb, &paths),
+                    Palette::DARK,
+                ),
+                size,
+                &data,
+            );
+            sweep.look(
+                &format!("Steam, {place}"),
+                view::key_row(view::steam_key_row(&page.steam_key, &paths), Palette::DARK),
+                size,
+                &data,
+            );
+        };
+        for source in SOURCES {
+            let override_note = source == Some(KeySource::Variable);
+            page.steamgriddb.status = Some(steamgriddb::Status {
+                source,
+                override_note,
+            });
+            page.steam_key.status = Some(steam_key::Status {
+                source,
+                override_note,
+            });
+            page.steamgriddb.warning = page.steamgriddb.status.as_ref().unwrap().warning(&paths);
+            page.steam_key.warning = page.steam_key.status.as_ref().unwrap().warning(&paths);
+            look(&mut sweep, &format!("{source:?}"), &page);
+        }
+        for (input_open, busy) in [
+            (true, None),
+            (true, Some(Busy::Saving)),
+            (false, Some(Busy::Removing)),
+        ] {
+            page.steamgriddb.input_open = input_open;
+            page.steam_key.input_open = input_open;
+            page.steamgriddb.busy = busy;
+            page.steam_key.busy = busy;
+            look(&mut sweep, &format!("open {input_open}, {busy:?}"), &page);
+        }
+        let failed = crate::language::tr!(
+            "settings-steam-key-check-failed",
+            error = "Steam rejected the Web API key"
+        );
+        page.steamgriddb.busy = None;
+        page.steam_key.busy = None;
+        page.steamgriddb.error = Some(failed.clone());
+        page.steam_key.error = Some(failed);
+        look(&mut sweep, "a failed check", &page);
+        sweep.done();
+    });
+}

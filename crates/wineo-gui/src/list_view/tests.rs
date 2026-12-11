@@ -174,7 +174,13 @@ fn a_row_shows_what_its_poster_does() {
     let mut titled = card("hades-goty", State::Inactive, 0);
     titled.display_title = "Hades".into();
     titled.tags = vec!["rpg".into(), "co-op".into()];
-    titled.last_played = "yesterday".into();
+    // Held at a fixed noon, so the test can't cross midnight.
+    let now = jiff::civil::date(2026, 3, 1)
+        .at(12, 0, 0, 0)
+        .to_zoned(jiff::tz::TimeZone::system())
+        .unwrap();
+    let _wall = crate::clock::Wall::at(now.timestamp());
+    titled.last_played_at = Some(now.yesterday().unwrap().timestamp());
     titled.source = Source::new(Facts {
         gog_id: Some("1"),
         ..Facts::default()
@@ -234,7 +240,10 @@ fn a_row_shows_what_its_poster_does() {
         (plain.faded, plain.gray, plain.identifier),
         (false, false, None)
     );
-    assert_eq!((plain.state, plain.dot), ("inactive", palette.muted));
+    assert_eq!(
+        (plain.state.as_str(), plain.dot),
+        ("inactive", palette.muted)
+    );
     assert_eq!(plain.playtime, "never played");
     assert_eq!(plain.source, "Windows");
 
@@ -256,9 +265,15 @@ fn a_row_shows_what_its_poster_does() {
     assert!(installing.steam && !installing.faded);
 
     let broken = facts(&app, "broken");
-    assert_eq!((broken.state, broken.dot), ("error", palette.warning));
+    assert_eq!(
+        (broken.state.as_str(), broken.dot),
+        ("error", palette.warning)
+    );
     let running = facts(&app, "running");
-    assert_eq!((running.state, running.dot), ("running", palette.success));
+    assert_eq!(
+        (running.state.as_str(), running.dot),
+        ("running", palette.success)
+    );
 
     let titled = facts(&app, "hades-goty");
     assert_eq!(titled.title, "Hades");
@@ -539,7 +554,7 @@ fn an_emulated_game_shows_and_sorts_by_its_emulator() {
     let _ = app.update(Message::Loaded(Ok(cards)));
     app.layout = ViewLayout::List;
     app.snap_grid();
-    let sources: Vec<&str> = app.filtered().into_iter().map(source_label).collect();
+    let sources: Vec<String> = app.filtered().into_iter().map(source_label).collect();
     assert_eq!(
         sources,
         ["RetroArch", "Dolphin", "Native", "Emulated", "Windows"]
@@ -595,9 +610,9 @@ fn a_third_header_click_goes_back_to_the_default_sort() {
 
 /// Which header cells show a sort arrow at `size`: the button's row holds
 /// the label alone, or the label and the arrow.
-fn arrows(app: &App, size: Size) -> Vec<(&'static str, bool)> {
+fn arrows(app: &App, size: Size) -> Vec<(String, bool)> {
     let node = layout(&mut app.list_header(), size);
-    let mut cells = vec![("Title", 0)];
+    let mut cells = vec![("Title".to_owned(), 0)];
     cells.extend(
         columns(app.slot_width(), &app.list_widths)
             .iter()
@@ -628,7 +643,7 @@ fn the_sorted_source_and_tags_headers_alone_show_the_arrow_and_it_flips() {
     let size = Size::new(1400.0, 100.0);
     let only = |label: &str| {
         ["Title", "Playtime", "Last played", "Source", "Tags"]
-            .map(|name| (name, name == label))
+            .map(|name| (name.to_owned(), name == label))
             .to_vec()
     };
     // Name leads at first, as the library boots.
@@ -904,4 +919,97 @@ fn the_row_hover_and_star_follow_the_posters_fade_and_pop() {
     let popping = facts(&app, "game-001");
     assert_eq!(popping.star, Star::Filled);
     assert!(popping.lift > 0.0, "{}", popping.lift);
+}
+
+#[test]
+fn state_defaults_to_todays_width_unless_a_language_has_longer_words() {
+    crate::language::register();
+    let widest = |tag: &str| {
+        wineo_l10n::with_language(tag, || {
+            assert_eq!(Widths::default().get(ListColumn::State), state_default());
+            state_default()
+        })
+    };
+    assert_eq!(STATE_WIDTH, 128.0);
+    assert_eq!(widest("en-US"), STATE_WIDTH);
+    assert_eq!(widest("en-x-pirate"), STATE_WIDTH);
+    let pseudo = widest("en-x-pseudo");
+    assert!(pseudo > STATE_WIDTH, "{pseudo}");
+    // The cache follows the language back and forth.
+    assert_eq!(widest("en-US"), STATE_WIDTH);
+    assert_eq!(widest("en-x-pseudo"), pseudo);
+    // Never wider than the widest word and its dot need, whole pixels.
+    assert_eq!(pseudo.fract(), 0.0);
+}
+
+#[test]
+fn every_state_word_fits_the_state_column_unclipped_in_every_language() {
+    use crate::tile_title::{fit, line_width};
+    crate::language::register();
+    for tag in ["en-US", "en-x-pirate", "en-x-pseudo"] {
+        wineo_l10n::with_language(tag, || {
+            let room = state_room(state_default());
+            let words = crate::words::state_column_words();
+            assert_eq!(words.len(), 15, "{tag}");
+            for word in words {
+                assert!(
+                    line_width(&word, 13.0, Font::DEFAULT) <= room,
+                    "{tag}: {word}"
+                );
+                assert_eq!(fit(&word, room, 13.0, Font::DEFAULT), word, "{tag}");
+            }
+            // And as a row draws one, from the game's own state.
+            let (_root, mut app) = fixture();
+            let states = [
+                State::Running,
+                State::Starting,
+                State::Exited,
+                State::Failed,
+                State::Stopped,
+                State::Inactive,
+            ];
+            let cards = states
+                .into_iter()
+                .enumerate()
+                .map(|(index, state)| card(&format!("game-{index}"), state, 0))
+                .collect();
+            let _ = app.update(Message::Loaded(Ok(cards)));
+            let widths = Widths::default();
+            for index in 0..states.len() {
+                let facts = facts(&app, &format!("game-{index}"));
+                let shown = row_text(&facts, &[], 700.0, &widths);
+                assert_eq!(shown.state, facts.state, "{tag}");
+            }
+        });
+    }
+}
+
+#[test]
+fn a_saved_state_width_stays_what_it_was_saved_as() {
+    crate::language::register();
+    let wide = ListColumn::State;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let floor = state_default();
+        assert!(floor > 130.0);
+        // Narrower than the new default, and wider.
+        for saved in [90, 130, 300] {
+            let widths = Widths::saved(&[(wide, saved)].into());
+            assert_eq!(widths.get(wide), f32::from(saved));
+            assert_eq!(widths.saved_width(wide), saved);
+            // A wide row draws it as it was, never grown to the default.
+            let drawn = drawn_state(&widths, &[], 2000.0);
+            assert_eq!(drawn, f32::from(saved));
+        }
+        // Never resized: it draws at the default and saves as none.
+        let unset = Widths::saved(&Default::default());
+        assert_eq!(unset.get(wide), floor);
+        assert_eq!(unset.saved_width(wide), STATE_WIDTH as u16);
+        assert_eq!(drawn_state(&unset, &[], 2000.0), floor);
+        // A squeezed one never goes under the default either.
+        assert_eq!(drawn_state(&unset, &[], 300.0), floor);
+    });
+    // English reads the same file as it always did.
+    let widths = Widths::saved(&[(wide, 130)].into());
+    assert_eq!(widths.get(wide), 130.0);
+    assert_eq!(Widths::saved(&Default::default()).get(wide), STATE_WIDTH);
 }

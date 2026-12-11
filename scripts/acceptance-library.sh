@@ -32,6 +32,8 @@
 #   import/legacy-app/              a standalone fake prefix for Import prefix
 #   prefixes/adopt-me               a prefix with no environment, for New to adopt
 #   host/                           a throwaway HOME for Add emulated games (below)
+#   hook-markers.log                not written here: the hook games append to it
+#                                   when launched (see Hooks below)
 # Every path inside a config is relative to DIR, so the folder can move,
 # except one ROM argument under host/ (below).
 #
@@ -244,6 +246,15 @@ bs=\\
 games=0
 library=''
 
+# hook_marker NAME [NOTE]: prints a hook command that appends a line to
+# hook-markers.log in the portable folder, which every hook sees as
+# WINEO_PORTABLE_DIR, so a launch shows which hooks ran and in what order. The /tmp fallback keeps a hook from
+# failing when the folder isn't portable. Written into single-quoted TOML
+# strings, so it has no single quote.
+hook_marker() {
+    printf '%s\n' "echo \"\$(date +%T) $1 \$WINEO_HOOK \${WINEO_END:-}${2:+ $2}\" >>\"\${WINEO_PORTABLE_DIR:-/tmp}/hook-markers.log\""
+}
+
 # iso EPOCH: a UTC timestamp in the form the logs and library.toml use.
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -282,12 +293,20 @@ daily() {
 #                            table; FILE is made empty under roms/
 #   target=TEXT              the default target's desktop entry name, which the
 #                            card shows when there's no title (no quote or backslash)
+#   hooks=KIND               a [hooks] table whose commands each append a line
+#                            to hook-markers.log (see hook_marker):
+#                              markers    before, started, and after
+#                              sleep      the same, and started also sleeps 600 s
+#                              multiline  before over three lines, then started
+#                              own        all three, a default target with its own
+#                                         [hooks] table, and a second target with
+#                                         hooks = false (Wine games only)
 add() {
     local name=$1
     shift
     local kind=wine title='' tags='' gog_id='' heroic_id='' store='' app_id='' added=''
     local sessions='' imported='' art='' prefix=1 favorite=0 hidden=0 run='' target=''
-    local emulator='' system='' rom='' prefix_at='' epic_art='' progress='' notes=''
+    local emulator='' system='' rom='' prefix_at='' epic_art='' progress='' notes='' hooks=''
     local arg tag first
     for arg in "$@"; do
         case $arg in
@@ -310,6 +329,7 @@ add() {
             rom=*) rom=${arg#rom=} ;;
             progress=*) progress=${arg#progress=} ;;
             notes=*) notes=${arg#notes=} ;;
+            hooks=*) hooks=${arg#hooks=} ;;
             noprefix) prefix=0 ;;
             prefix_at=*) prefix_at=${arg#prefix_at=} ;;
             favorite) favorite=1 ;;
@@ -332,6 +352,11 @@ add() {
     [[ $rom != *[\"\\/]* ]] || die "bug: $name's rom must be a plain file name"
     [[ -z $prefix_at || $kind == wine ]] || die "bug: $name has a prefix path, which only a Wine game has"
     [[ -z $prefix_at || $prefix_at =~ ^[A-Za-z0-9_/-]+$ ]] || die "bug: $name's prefix path must be plain"
+    case $hooks in
+        '' | markers | sleep | multiline | own) ;;
+        *) die "bug: $name has an unknown hooks kind $hooks" ;;
+    esac
+    [[ $hooks != own || $kind == wine ]] || die "bug: $name has targets with hooks, which only a Wine game has"
     prefix_at=${prefix_at:-prefixes/$name}
     games=$((games + 1))
 
@@ -372,6 +397,28 @@ add() {
         if [[ -n $store ]]; then
             echo "store = \"$store\""
         fi
+        if [[ -n $hooks ]]; then
+            echo
+            echo '[hooks]'
+            if [[ $hooks == multiline ]]; then
+                # A TOML literal multi-line string; its first newline is dropped.
+                echo "before = '''"
+                hook_marker "$name" 'line 1 of 3'
+                echo 'sleep 1'
+                hook_marker "$name" 'line 3 of 3'
+                echo "'''"
+            else
+                echo "before = '$(hook_marker "$name")'"
+            fi
+            if [[ $hooks == sleep ]]; then
+                echo "started = '$(hook_marker "$name"); sleep 600'"
+            else
+                echo "started = '$(hook_marker "$name")'"
+            fi
+            if [[ $hooks != multiline ]]; then
+                echo "after = '$(hook_marker "$name")'"
+            fi
+        fi
         if [[ -n $emulator ]]; then
             echo
             echo '[emulation]'
@@ -400,6 +447,17 @@ add() {
             echo "name = \"$target\""
             echo 'desktop = true'
         fi
+        if [[ $hooks == own ]]; then
+            # A target's table replaces the environment's whole one, and
+            # hooks = false turns all three off for that target.
+            echo
+            echo '[targets.game.hooks]'
+            echo "after = '$(hook_marker "$name")'"
+            echo
+            echo '[targets.server]'
+            echo "exe = 'C:${bs}Games${bs}${name}${bs}server.exe'"
+            echo 'hooks = false'
+        fi
     } >"$config/environments/$name.toml"
 
     if [[ $kind == wine && $prefix == 1 ]]; then
@@ -411,6 +469,7 @@ add() {
         printf 'WINE REGISTRY Version 2\n' >"$prefix_dir/userdef.reg"
         ln -s ../drive_c "$prefix_dir/dosdevices/c:"
         : >"$prefix_dir/drive_c/Games/$name/game.exe"
+        if [[ $hooks == own ]]; then : >"$prefix_dir/drive_c/Games/$name/server.exe"; fi
     fi
 
     if [[ -n $rom ]]; then
@@ -885,6 +944,29 @@ add progress-abandoned tags=game title="Progress Abandoned" added=2026-11-25T10:
 # source: Windows; tags: one; progress Playing, a second game in the Playing section beside Notes Over Several Lines
 add progress-playing-too tags=game title="Progress Playing Too" added=2026-11-25T10:09:00Z \
     progress=playing
+
+# Hooks (plan 0077). Each game's Settings page has a Hooks section. Every hook
+# command appends a line (time, game, which hook, and WINEO_END for after) to
+# hook-markers.log in this folder, so launching one shows the order, with
+# tail -f DIR/hook-markers.log. The made-up Steam id can't launch, so the Steam
+# game only shows the fields; the others launch and write their markers.
+
+# source: Windows; tags: one; hooks: all three (before, started, after) set, one line each; Play it and the log gets before, started, then after once it exits
+add hooks-wine-all tags=game title="Hooks On A Wine Game" hooks=markers added=2026-11-26T10:00:00Z
+
+# source: Native; tags: one; hooks: all three, and started also runs sleep 600; RUNNING GAME that stays up 10 min, so before Stop two sleeps run (pgrep -fx 'sleep 600') and after Stop none, with after's line in the log
+add hooks-native-sleep kind=native tags=game title="Hooks On A Native Game" hooks=sleep run=sleep \
+    added=2026-11-26T10:01:00Z
+
+# source: Steam; tags: one; hooks: all three on a Steam game's page (it can't launch here, so only the fields show)
+add hooks-steam-all kind=steam app_id=3999990102 tags=game title="Hooks On A Steam Game" hooks=markers \
+    added=2026-11-26T10:02:00Z
+
+# source: Windows; tags: one; hooks: before written over three lines, so its field says "Set in the config (several lines)." and a save leaves it alone, also with the other two cleared; started is set, after is empty
+add hooks-several-lines tags=game title="Hooks Over Several Lines" hooks=multiline added=2026-11-26T10:03:00Z
+
+# source: Windows; tags: one; hooks: all three on the environment, the default target (game) with its own [hooks] table and the server target with hooks = false, so the section names both targets and each target's body says its hooks are set in the config
+add hooks-target-own tags=game title="Hooks Set On Targets" hooks=own added=2026-11-26T10:04:00Z
 
 # Add emulated games (plan 0068 step 6). Imports refuse a portable folder, so
 # these live in DIR/host, a throwaway HOME. The one absolute path, the

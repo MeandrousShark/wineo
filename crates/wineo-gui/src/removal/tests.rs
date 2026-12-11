@@ -6,14 +6,19 @@ use wineo_core::paths::Paths;
 use wineo_core::trash;
 
 fn fixture(wine: bool) -> (tempfile::TempDir, App) {
+    named(wine, "game")
+}
+
+/// The fixture with its one environment called `name`.
+fn named(wine: bool, name: &str) -> (tempfile::TempDir, App) {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
     let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
         .unwrap();
-    let config = paths.environment_config("game");
+    let config = paths.environment_config(name);
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     let content = if wine {
-        let prefix = paths.default_prefix_root().join("game");
+        let prefix = paths.default_prefix_root().join(name);
         std::fs::create_dir_all(&prefix).unwrap();
         format!(
             "prefix = '{}'\nrunner = 'missing-test-runner'\narch = 'win64'\n",
@@ -894,4 +899,127 @@ fn an_undo_that_had_a_warning_says_so_in_the_toast() {
     // Nothing is left to undo.
     let _ = app.update(Message::Undo);
     assert!(app.change.is_none());
+}
+
+/// Every change but a checkup's, which needs a running checkup to exist.
+fn changes() -> Vec<Change> {
+    use crate::downloads_page::{Build, Change as Downloads};
+    use crate::trash_page::Change as Trash;
+    vec![
+        Change::Remove {
+            name: "game".into(),
+            token: Token::new(),
+            phase: None,
+        },
+        Change::Restore {
+            id: "1".into(),
+            name: "game".into(),
+        },
+        Change::Trash(Trash::Restore {
+            id: "1".into(),
+            name: "game".into(),
+        }),
+        Change::Trash(Trash::Prune {
+            ids: vec!["1".into()],
+        }),
+        Change::Trash(Trash::Recover {
+            id: "1".into(),
+            name: "game".into(),
+        }),
+        Change::Downloads(Downloads::Delete(Build::new(
+            wineo_core::build_lock::Kind::Runner,
+            "wine-9",
+        ))),
+        Change::Downloads(Downloads::Download {
+            name: "wine-9".into(),
+            token: Token::new(),
+        }),
+        Change::Downloads(Downloads::Update {
+            name: "wine-9".into(),
+            token: Token::new(),
+        }),
+        Change::Downloads(Downloads::Check(Token::new())),
+    ]
+}
+
+/// Each kind of work is its own sentence, which in English reads as the
+/// work it names after "Busy:".
+#[test]
+fn each_change_says_why_others_wait_in_a_whole_sentence() {
+    for change in changes() {
+        assert_eq!(change.reason(), format!("Busy: {}", change.work()));
+        let pirate = wineo_l10n::with_language("en-x-pirate", || change.reason());
+        assert_ne!(pirate, change.reason());
+        assert!(pirate.starts_with("Busy: "), "{pirate}");
+    }
+}
+
+#[test]
+fn the_remove_dialog_reads_in_pirate_english() {
+    let (_root, mut app) = fixture(true);
+    let _ = app.update(Message::Remove("game".into()));
+    let shown = wineo_l10n::with_language("en-x-pirate", || {
+        crate::layout_probe::texts(app.remove_view(), iced::Size::new(600.0, 600.0))
+    });
+    for expected in [
+        "Cast off game?",
+        "Its config, art, an' playtime go to the trash.\nYe can bring 'em back from Trash.",
+        "Toss the prefix an' snapshots in the trash too",
+        "Belay that",
+        "Cast off",
+    ] {
+        assert!(
+            shown.iter().any(|text| text == expected),
+            "{expected}: {shown:?}"
+        );
+    }
+    let english = crate::layout_probe::texts(app.remove_view(), iced::Size::new(600.0, 600.0));
+    assert!(
+        english.iter().any(|text| text == "Remove game?"),
+        "{english:?}"
+    );
+}
+
+/// Under the pseudo-locale the removal dialog shows only catalog text,
+/// besides the name, the prefix, and core's English, in each of its
+/// states: measuring, measured, with the prefix, removing, and failed.
+#[test]
+fn the_removal_dialog_in_each_state_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let (_root, mut app) = named(true, "vossk");
+        let prefix = app.paths.default_prefix_root().join("vossk");
+        let prefix = prefix.display().to_string();
+        let data = ["vossk", prefix.as_str(), "real failure", "late measurement"];
+        let size = iced::Size::new(600.0, 600.0);
+        let mut sweep = Sweep::default();
+        let _ = app.update(Message::Remove("vossk".into()));
+        assert!(app.removal.is_some());
+        sweep.look("measuring", app.remove_view(), size, &data);
+        let _ = app.update(Message::RemoveSize(app.remove_generation, Ok(42 << 20)));
+        sweep.look("measured", app.remove_view(), size, &data);
+        let _ = app.update(Message::RemovePrefix(true));
+        sweep.look("with the prefix", app.remove_view(), size, &data);
+        let _ = app.update(Message::RemoveSize(
+            app.remove_generation,
+            Err("late measurement".into()),
+        ));
+        sweep.look("a measurement that failed", app.remove_view(), size, &data);
+        let _ = app.update(Message::ConfirmRemove);
+        for phase in [RemoveEvent::Waiting, RemoveEvent::Moving] {
+            let _ = app.update(Message::RemoveProgress(app.change_generation, phase));
+            sweep.look(
+                &format!("removing, {phase:?}"),
+                app.remove_view(),
+                size,
+                &data,
+            );
+        }
+        let _ = app.update(Message::RemoveFinished(
+            app.change_generation,
+            Err("real failure".into()),
+        ));
+        sweep.look("failed", app.remove_view(), size, &data);
+        sweep.done();
+    });
 }

@@ -12,6 +12,7 @@ use super::appearance;
 use super::form::{Edits, EnvRow, Switch, env_problem};
 use super::load::{LibraryEdits, RunnerChoice};
 use super::tabs::Tab;
+use crate::language::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Field {
@@ -48,16 +49,16 @@ impl Field {
             Self::GogLanguage => "gog.language",
         }
     }
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            Self::PrefixRoot => "Prefix root",
-            Self::RunnerRoot => "Runner root",
-            Self::DxvkRoot => "DXVK root",
-            Self::Vkd3dRoot => "vkd3d root",
-            Self::StopTimeout => "Stop timeout (seconds)",
-            Self::LogLimitMb => "Log limit (MB)",
-            Self::GamesRoot => "Games folder",
-            Self::GogLanguage => "GOG language",
+            Self::PrefixRoot => tr!("settings-field-prefix-root"),
+            Self::RunnerRoot => tr!("settings-field-runner-root"),
+            Self::DxvkRoot => tr!("settings-field-dxvk-root"),
+            Self::Vkd3dRoot => tr!("settings-field-vkd3d-root"),
+            Self::StopTimeout => tr!("settings-field-stop-timeout"),
+            Self::LogLimitMb => tr!("settings-field-log-limit"),
+            Self::GamesRoot => tr!("settings-field-games-root"),
+            Self::GogLanguage => tr!("settings-field-gog-language"),
         }
     }
     pub(crate) fn default_root(self, paths: &Paths) -> std::path::PathBuf {
@@ -402,7 +403,7 @@ impl Form {
                 && !Path::new(value).is_absolute()
                 && !value.starts_with("~/")
             {
-                return Some("The prefix must be absolute or start with ~/.".to_owned());
+                return Some(tr!("settings-prefix-relative"));
             }
         }
         self.gog_problem()
@@ -417,7 +418,7 @@ impl Form {
             && !Path::new(value).is_absolute()
             && !value.starts_with("~/")
         {
-            return Some("The path must be absolute or start with ~/.".to_owned());
+            return Some(tr!("settings-path-relative"));
         }
         edited(Field::GogLanguage)
             .and_then(|value| wineo_core::gog::language::validate(value).err())

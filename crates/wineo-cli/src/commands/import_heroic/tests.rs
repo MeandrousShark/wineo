@@ -12,13 +12,13 @@ use wineo_core::import;
 use wineo_core::runner::Runner;
 
 use super::bulk::{
-    Bulk, BulkRow, RowStatus, bulk_art, bulk_desktop_choice, bulk_rows, import_one,
-    import_progress, render_bulk_table, resolve_pending, resolve_pending_with,
+    Bulk, BulkRow, RowStatus, bulk_art, bulk_desktop_choice, bulk_rows, checking_line, import_one,
+    import_progress, import_question, render_bulk_table, resolve_pending, resolve_pending_with,
     shared_ready_warning,
 };
 use super::review::{edit_executable, edit_working_directory};
 use super::runner::ensure_components_available_with;
-use super::summary::{link_lines, warnings_line};
+use super::summary::{Block, link_lines, render_blocks, warnings_line};
 use super::*;
 use crate::commands::art::fake::Fake;
 use crate::prompt::Script;
@@ -951,6 +951,51 @@ fn render_bulk_table_lines_up_accented_and_wide_titles() {
 }
 
 #[test]
+fn render_bulk_table_lines_up_a_wide_mode_and_the_native_label_under_pseudo() {
+    let row = |name: &str, status: RowStatus| BulkRow {
+        name: name.to_owned(),
+        title: "Game".to_owned(),
+        status,
+        launch_scripts: true,
+    };
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let rows = vec![
+            row("one", RowStatus::Ready { warn: None }),
+            row("two", RowStatus::ReadyNative { warn: None }),
+        ];
+        // Two CJK characters are four columns but two chars.
+        let text = render_bulk_table("", "\u{590d}\u{5236}", &rows, &[]);
+        let scripts = crate::language::tr!("import-heroic-row-scripts");
+        let columns: Vec<usize> = text
+            .lines()
+            .skip(1)
+            .map(|line| text::width(line.split_once(&scripts).unwrap().0))
+            .collect();
+        assert_eq!(columns.len(), 2, "{text}");
+        assert_eq!(columns[0], columns[1], "{text}");
+    });
+}
+
+#[test]
+fn rendered_blocks_line_up_by_display_width() {
+    let block = |label: &str| Block {
+        label: label.to_owned(),
+        lines: vec!["value".to_owned()],
+    };
+    // The widest label is nine bytes and six columns.
+    let text = render_blocks(&[
+        block("\u{539f}\u{795e}\u{4e16}"),
+        block("abcd"),
+        block("caf\u{e9}"),
+    ]);
+    let columns: Vec<usize> = text
+        .lines()
+        .map(|line| text::width(line.strip_suffix("value").unwrap()))
+        .collect();
+    assert_eq!(columns, [2 + 6 + 2; 3], "{text}");
+}
+
+#[test]
 fn render_bulk_table_collapses_a_warning_every_ready_row_shares() {
     let rows = vec![
         BulkRow {
@@ -1605,5 +1650,61 @@ fn bulk_art_is_held_to_the_environment_the_import_registered() {
             assert_eq!(err, "");
             assert!(icon);
         }
+    }
+}
+
+#[test]
+fn the_art_log_line_stays_english_in_pirate_english() {
+    wineo_l10n::with_language("en-x-pirate", || {
+        let mut art = ArtChoice::off();
+        assert_eq!(art.log_line(), "  art: none\n");
+        art.enabled = true;
+        art.term = "Game Two".to_owned();
+        assert_eq!(
+            art.log_line(),
+            "  art: fetch from SteamGridDB, searching \"Game Two\"\n"
+        );
+        // The review shows the same choice translated, so the language took.
+        assert_eq!(
+            art.display(),
+            "fetch from SteamGridDB, huntin' fer \"Game Two\""
+        );
+    });
+}
+
+#[test]
+fn the_bulk_import_question_says_game_for_one_in_every_language() {
+    for (tag, one, many) in [
+        ("en-US", "Import 1 game?", "Import 2 games?"),
+        ("en-x-pirate", "Haul in 1 game?", "Haul in 2 games?"),
+    ] {
+        wineo_l10n::with_language(tag, || {
+            assert_eq!(import_question(1), one);
+            assert_eq!(import_question(2), many);
+            assert_eq!(import_question(0), many.replace('2', "0"));
+            assert_eq!(import_question(12), many.replace('2', "12"));
+        });
+    }
+}
+
+#[test]
+fn the_checking_line_says_game_for_one_in_every_language() {
+    for (tag, one, many) in [
+        (
+            "en-US",
+            "Checking 1 Heroic game...",
+            "Checking 2 Heroic games...",
+        ),
+        (
+            "en-x-pirate",
+            "Havin' a look at 1 Heroic game...",
+            "Havin' a look at 2 Heroic games...",
+        ),
+    ] {
+        wineo_l10n::with_language(tag, || {
+            assert_eq!(checking_line(1), one);
+            assert_eq!(checking_line(2), many);
+            assert_eq!(checking_line(0), many.replace('2', "0"));
+        });
     }
 }

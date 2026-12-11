@@ -135,14 +135,14 @@ fn logged_out_or_without_legendary_it_says_why_and_shows_the_saved_list() {
     let epic = Epic::new();
     let listing = listing(&epic);
     assert!(listing.games.is_empty());
-    assert_eq!(listing.notes, [LOGGED_OUT]);
+    assert_eq!(listing.notes, [logged_out()]);
     let missing = || {
         Found::Offer(wineo_core::epic::legendary::Missing {
             older_on_path: None,
         })
     };
     let listing = listing_from(&epic.paths, missing(), &Token::new()).unwrap();
-    assert_eq!(listing.notes, [LOGGED_OUT]);
+    assert_eq!(listing.notes, [logged_out()]);
     // A list saved earlier shows, with why it may be old.
     epic.log_in();
     let _ = load_listing(&epic.paths, &Token::new()).unwrap();
@@ -175,6 +175,39 @@ fn a_portable_session_says_epic_games_live_in_the_host_library() {
         load_listing(&paths, &Token::new()).unwrap_err(),
         "Epic games live in the host library. Run this without --portable."
     );
+}
+
+#[test]
+fn the_games_page_reads_in_pirate_english() {
+    let epic = world();
+    mixed(&epic);
+    let page = page(&epic);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let listing = page.listing().unwrap();
+        let note = |text: &str| Some(text.to_owned());
+        let shown = tiles(listing);
+        assert!(
+            shown.contains(&(
+                "Third Party Game".to_owned(),
+                note("Another launcher looks after it"),
+                None
+            )),
+            "{shown:?}"
+        );
+        assert!(
+            shown.contains(&(
+                "Token Game 2020".to_owned(),
+                note("No Windows build to be had"),
+                None
+            )),
+            "{shown:?}"
+        );
+        let texts = crate::layout_probe::texts(
+            page.view_at(Palette::DARK, 900.0),
+            iced::Size::new(900.0, 700.0),
+        );
+        assert!(texts.contains(&"Pick an Epic game".to_owned()), "{texts:?}");
+    });
 }
 
 fn page(epic: &Epic) -> Page {
@@ -462,4 +495,82 @@ fn every_way_out_of_the_app_stops_the_listing() {
         panic!("still open");
     };
     assert!(page.list_job.all_canceled());
+}
+
+/// Under the pseudo-locale the Epic games page shows only catalog text,
+/// besides titles: reading the list, each game's state, and each reason
+/// the list may be missing or old.
+#[test]
+fn the_epic_games_page_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let titles = [
+            "Dlc Game",
+            "Offline Game",
+            "Prereq Game®",
+            "Third Party Game",
+            "Token Game 2020",
+        ];
+        let mut sweep = Sweep::default();
+        let size = iced::Size::new(900.0, 1400.0);
+        let epic = world();
+        mixed(&epic);
+        let (loading, _) = Page::new(epic.paths.clone());
+        sweep.look(
+            "reading the list",
+            loading.view_at(Palette::DARK, 900.0),
+            size,
+            &titles,
+        );
+        let listed = page(&epic);
+        sweep.look(
+            "the games",
+            listed.view_at(Palette::DARK, 900.0),
+            size,
+            &titles,
+        );
+
+        let logged_out = Epic::new();
+        sweep.look(
+            "logged out",
+            page(&logged_out).view_at(Palette::DARK, 900.0),
+            size,
+            &titles,
+        );
+        logged_out.log_in();
+        let _ = load_listing(&logged_out.paths, &Token::new()).unwrap();
+        let missing = Found::Offer(wineo_core::epic::legendary::Missing {
+            older_on_path: None,
+        });
+        let python = wineo_core::epic::Error::Python.to_string();
+        for (place, found) in [
+            ("without Legendary", missing),
+            ("with an unusable Python", Found::Unusable(python.clone())),
+        ] {
+            let listing = listing_from(&logged_out.paths, found, &Token::new()).unwrap();
+            let (mut page, _) = Page::new(logged_out.paths.clone());
+            let generation = page.generation;
+            let _ = page.update(Event::Listed(generation, Ok(listing)));
+            sweep.look(
+                place,
+                page.view_at(Palette::DARK, 900.0),
+                size,
+                &[&titles[..], &[python.as_str()]].concat(),
+            );
+        }
+        let (mut failed, _) = Page::new(epic.paths.clone());
+        let generation = failed.generation;
+        // Core's refusal for a portable session.
+        let refusal = wineo_core::epic::install::HOST_ONLY;
+        let _ = failed.update(Event::Listed(generation, Err(refusal.to_owned())));
+        sweep.look(
+            "a list that failed",
+            failed.view_at(Palette::DARK, 900.0),
+            size,
+            &[&titles[..], &[refusal]].concat(),
+        );
+        sweep.done();
+        assert!(epic.sweep().is_empty());
+        assert!(logged_out.sweep().is_empty());
+    });
 }

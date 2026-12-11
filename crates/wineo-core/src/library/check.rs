@@ -390,6 +390,11 @@ fn inspect_appearance(
                 Some(name) if !name.trim().is_empty() => continue,
                 _ => "expected a font family name".to_owned(),
             },
+            // Whether a catalog matches is each front end's business.
+            "language" => match value.as_str() {
+                Some(tag) if crate::gog::language::validate(tag).is_ok() => continue,
+                _ => "expected a locale tag like en-US".to_owned(),
+            },
             "dark" | "light" | "theme" => {
                 let wanted = match key {
                     "dark" => Some(ThemeKind::Dark),

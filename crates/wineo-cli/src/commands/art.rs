@@ -18,6 +18,7 @@ use wineo_core::steamgriddb::{self, Api, Game, KEY_VAR, Key, Keyring, Removed, S
 
 use crate::cancel;
 use crate::commands::desktop;
+use crate::language::tr;
 use crate::prompt::{Canceled, Input, Prompt, Reply, Terminal, numbered};
 use crate::text;
 use crate::{prompt, style};
@@ -32,20 +33,25 @@ pub struct Args {
 enum Command {
     /// Copy an image into the store as an environment's or a target's art
     Set {
+        /// Environment, or one of its targets
         #[arg(value_name = "ENV[.TARGET]", add = ArgValueCompleter::new(crate::completion::spots))]
         spot: String,
+        /// Kind of art
         #[arg(value_parser = kind_parser())]
         kind: Kind,
+        /// Image file to copy
         #[arg(value_hint = ValueHint::FilePath)]
         file: PathBuf,
     },
     /// Show an environment's art and its targets' overrides
     List {
+        /// Environment whose art to show
         #[arg(add = ArgValueCompleter::new(crate::completion::environments))]
         env: String,
     },
     /// Fetch art from SteamGridDB for kinds that have none
     Fetch {
+        /// Environment, or one of its targets
         #[arg(value_name = "ENV[.TARGET]", add = ArgValueCompleter::new(crate::completion::spots))]
         spot: String,
         /// Search for TERM instead of the environment's name
@@ -73,8 +79,10 @@ enum Command {
     /// Remove one piece of art
     #[command(visible_alias = "remove")]
     Rm {
+        /// Environment, or one of its targets
         #[arg(value_name = "ENV[.TARGET]", add = ArgValueCompleter::new(crate::completion::spots))]
         spot: String,
+        /// Kind of art
         #[arg(value_parser = kind_parser())]
         kind: Kind,
     },
@@ -98,7 +106,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         Command::Set { spot, kind, file } => {
             let (env, target) = split(&spot);
             let (_, identity) = art::set_manual_acquiring(paths, env, target, kind, &file)?;
-            println!("Set {kind} for {spot}");
+            println!(
+                "{}",
+                tr!("art-set", kind = kind.to_string(), spot = spot.as_str())
+            );
             if kind == Kind::Icon {
                 apply_desktop_for(paths, env, identity, &mut crate::output::stderr())?;
             }
@@ -110,7 +121,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 println!("{line}");
             }
             for warning in warnings {
-                eprintln!("{}", style::warning_stderr(format!("warning: {warning}")));
+                eprintln!(
+                    "{}",
+                    style::warning_stderr(tr!("warning-line", message = warning))
+                );
             }
         }
         Command::Key { remove } => key(paths, &*keyring(), remove)?,
@@ -137,7 +151,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             };
             return match fetch(paths, &request) {
                 Err(err) if cancel::prompted(&err) => {
-                    eprintln!("Canceled.");
+                    eprintln!("{}", tr!("art-canceled"));
                     Ok(cancel::exit_code())
                 }
                 Ok(true) => Ok(ExitCode::SUCCESS),
@@ -148,7 +162,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         Command::Rm { spot, kind } => {
             let (env, target) = split(&spot);
             let (_, identity) = art::remove_acquiring(paths, env, target, kind)?;
-            println!("Removed {kind} from {spot}");
+            println!(
+                "{}",
+                tr!("art-removed", kind = kind.to_string(), spot = spot.as_str())
+            );
             if kind == Kind::Icon {
                 apply_desktop_for(paths, env, identity, &mut crate::output::stderr())?;
             }
@@ -187,16 +204,12 @@ fn keyring() -> Box<dyn Keyring> {
 
 fn key(paths: &Paths, keyring: &dyn Keyring, remove: bool) -> anyhow::Result<()> {
     manage_key(
-        &KeyService {
-            name: "SteamGridDB",
-            ask: "SteamGridDB API key: ",
-            var: KEY_VAR,
-        },
+        &key_service(),
         remove,
         || Ok(steamgriddb::remove_key(paths, keyring)?),
         |key| {
             if !steamgriddb::check_key(&Https::new()?, key)? {
-                bail!("SteamGridDB rejected the key");
+                bail!(tr!("art-key-rejected"));
             }
             Ok(())
         },
@@ -204,13 +217,29 @@ fn key(paths: &Paths, keyring: &dyn Keyring, remove: bool) -> anyhow::Result<()>
     )
 }
 
+fn key_service() -> KeyService<'static> {
+    KeyService {
+        name: "SteamGridDB",
+        ask: tr!("art-key-ask-steamgriddb"),
+        var: KEY_VAR,
+    }
+}
+
 /// A service whose API key `key` commands save and remove.
 pub struct KeyService<'a> {
     /// How messages name it.
     pub name: &'a str,
-    pub ask: &'a str,
+    /// What the prompt calls the key. Its own message, since a service's key
+    /// isn't always named after the service alone.
+    pub ask: String,
     /// The variable that overrides the saved key.
     pub var: &'a str,
+}
+
+impl KeyService<'_> {
+    pub fn prompt(&self) -> String {
+        format!("{}: ", self.ask)
+    }
 }
 
 /// The flow `art key` and `import --steam key` share. The key is never printed.
@@ -223,28 +252,34 @@ pub fn manage_key(
 ) -> anyhow::Result<()> {
     let name = service.name;
     if std::env::var_os(service.var).is_some_and(|value| !value.is_empty()) {
-        eprintln!("note: {} is set and overrides the saved key", service.var);
+        eprintln!(
+            "{}",
+            tr!(
+                "note-line",
+                message = tr!("art-key-overridden", var = service.var)
+            )
+        );
     }
     if remove {
         let removed = remove_saved()?;
         if removed.keyring || removed.file {
-            println!("Removed the {name} key");
+            println!("{}", tr!("art-key-removed", service = name));
         } else {
-            println!("No {name} key was saved");
+            println!("{}", tr!("art-key-none-saved", service = name));
         }
         return Ok(());
     }
-    let Some(key) = prompt::secret(service.ask)?.filter(|key| !key.is_empty()) else {
-        bail!("no key entered");
+    let Some(key) = prompt::secret(&service.prompt())?.filter(|key| !key.is_empty()) else {
+        bail!(tr!("art-key-not-entered"));
     };
     check(&key)?;
     match save(&key)? {
-        Saved::Keyring => println!("Saved the {name} key to the keyring"),
+        Saved::Keyring => println!("{}", tr!("art-key-saved", service = name)),
         Saved::File(path) => eprintln!(
             "{}",
-            style::warning_stderr(format!(
-                "warning: no keyring, so the key is stored in plain text in {}",
-                path.display()
+            style::warning_stderr(tr!(
+                "warning-line",
+                message = tr!("art-key-plain-text", path = path.display().to_string())
             ))
         ),
     }
@@ -322,8 +357,9 @@ fn unchanged(paths: &Paths, env: &str, identity: EnvironmentIdentity, err: &mut 
         Currency::Current => true,
         Currency::Changed => false,
         Currency::LibraryUnreadable => {
-            let line = format!(
-                "warning: library.toml can't be read. The desktop entries for `{env}` weren't updated."
+            let line = tr!(
+                "warning-line",
+                message = tr!("art-desktop-not-updated", name = env)
             );
             let _ = writeln!(err, "{}", style::warning_stderr(line));
             false
@@ -349,10 +385,10 @@ fn fetch_game(
         let app_id = proxied
             .app_id
             .parse()
-            .map_err(|_| anyhow::anyhow!("Invalid app_id: not a number."))?;
+            .map_err(|_| anyhow::anyhow!(tr!("art-app-id-invalid")))?;
         let game = api
             .steam_game(app_id)?
-            .ok_or_else(|| anyhow::anyhow!("SteamGridDB has no game for Steam app {app_id}"))?;
+            .ok_or_else(|| anyhow::anyhow!(tr!("art-no-steam-game", app_id = app_id)))?;
         return Ok(Some(game.id));
     }
     match (request.search, art::saved_game(paths, env)?) {
@@ -405,18 +441,36 @@ fn fetch_kinds(
         match fetched {
             Fetched::Stored { asset, .. } => {
                 *icon |= kind == Kind::Icon;
-                writeln!(out, "{kind}: fetched SteamGridDB {asset}")?;
+                writeln!(
+                    out,
+                    "{}",
+                    tr!(
+                        "art-fetched",
+                        kind = kind.to_string(),
+                        asset = asset.to_string()
+                    )
+                )?;
             }
-            Fetched::Skipped { .. } => writeln!(out, "{kind}: skipped, it already has art")?,
+            Fetched::Skipped { .. } => {
+                writeln!(out, "{}", tr!("art-fetch-skipped", kind = kind.to_string()))?
+            }
             Fetched::NoneFound => {
-                writeln!(out, "{kind}: nothing found")?;
+                writeln!(
+                    out,
+                    "{}",
+                    tr!("art-fetch-none-found", kind = kind.to_string())
+                )?;
                 found = request.only.is_none();
             }
             Fetched::AssetNotFound => {
                 let Mode::Asset(asset) = request.mode else {
                     unreachable!("only an asset fetch looks for one")
                 };
-                bail!("asset {asset} is not among this game's {kind} art");
+                bail!(tr!(
+                    "art-asset-not-found",
+                    asset = asset.to_string(),
+                    kind = kind.to_string()
+                ));
             }
         }
     }
@@ -436,7 +490,9 @@ fn game_name(game: &Game) -> String {
     }
 }
 
-/// Printed by `new` and `import` in place of offering art when no key is saved.
+/// The en-US line `new` and `import` print in place of offering art when no
+/// key is saved, which their tests expect.
+#[cfg(test)]
 pub const NO_KEY_NOTE: &str = "note: run `wineo art key` to fetch art from SteamGridDB";
 
 /// Whether `new` and `import` can offer art.
@@ -452,8 +508,11 @@ impl KeyCheck {
     pub fn skip_line(&self) -> Option<String> {
         match self {
             KeyCheck::Found(_) => None,
-            KeyCheck::Missing => Some(NO_KEY_NOTE.to_owned()),
-            KeyCheck::Failed(err) => Some(format!("warning: {err:#}, skipping art")),
+            KeyCheck::Missing => Some(tr!("note-line", message = tr!("art-no-key"))),
+            KeyCheck::Failed(err) => Some(tr!(
+                "warning-line",
+                message = tr!("art-key-failed", error = format!("{err:#}"))
+            )),
         }
     }
 
@@ -538,22 +597,22 @@ impl<'a> Access<'a> {
             let transport = (self.transport)()?;
             let games = Api::new(&*transport, &key.value).search(term)?;
             if games.is_empty() {
-                bail!("no SteamGridDB games match `{term}`");
+                bail!(tr!("art-no-games", term = term));
             }
-            writeln!(out, "Art from SteamGridDB, searching \"{term}\":")?;
+            writeln!(out, "{}", tr!("art-review-searching", term = term))?;
             for (index, game) in games.iter().take(3).enumerate() {
-                writeln!(
-                    out,
-                    "  {}. {}, game {}{}",
-                    index + 1,
-                    game_name(game),
-                    game.id,
-                    if index == 0 {
-                        " <- would be picked automatically"
-                    } else {
-                        ""
-                    }
-                )?;
+                let (number, name, id) = (index + 1, game_name(game), game.id.to_string());
+                let line = if index == 0 {
+                    tr!(
+                        "art-review-game-picked",
+                        number = number,
+                        name = name,
+                        id = id
+                    )
+                } else {
+                    tr!("art-review-game", number = number, name = name, id = id)
+                };
+                writeln!(out, "{line}")?;
             }
             Ok(())
         })();
@@ -663,7 +722,10 @@ pub(crate) fn environment_changed(error: &anyhow::Error) -> bool {
 }
 
 pub(crate) fn warn_failed(error: &anyhow::Error, err: &mut dyn Write) {
-    let line = format!("warning: art fetch failed: {error:#}");
+    let line = tr!(
+        "warning-line",
+        message = tr!("art-fetch-failed", error = format!("{error:#}"))
+    );
     let _ = writeln!(err, "{}", style::warning_stderr(line));
 }
 
@@ -758,23 +820,24 @@ fn choose_game<'p, I: Input, W: Write>(
         Pick::Top(out) => {
             let games = api.search(request.term)?;
             let Some(top) = games.first() else {
-                bail!("no SteamGridDB games match `{}`", request.term);
+                bail!(tr!("art-no-games", term = request.term));
             };
             writeln!(
                 out,
-                "{env}: art from SteamGridDB game {}, {}",
-                top.id,
-                game_name(top)
+                "{}",
+                tr!(
+                    "art-picked-top",
+                    name = env,
+                    id = top.id.to_string(),
+                    game = game_name(top)
+                )
             )?;
             (top.id, request.term.to_owned(), out)
         }
         Pick::Ask(prompt) => match ask_game(api, request.term, prompt, true)? {
             Some((game, term)) => (game, term, prompt.writer()),
             None => {
-                writeln!(
-                    prompt.writer(),
-                    "Skipped art. Fetch later with: wineo art fetch {env} --search <term>"
-                )?;
+                writeln!(prompt.writer(), "{}", tr!("art-skipped", name = env))?;
                 return Ok(None);
             }
         },
@@ -835,9 +898,9 @@ fn pick_game(api: &Api, term: &str) -> anyhow::Result<Option<u64>> {
     if !prompt::interactive() {
         let games = api.search(term)?;
         if games.is_empty() {
-            bail!("no SteamGridDB games match `{term}`");
+            bail!(tr!("art-no-games", term = term));
         }
-        bail!("picking a game needs a terminal, pass --game instead");
+        bail!(tr!("art-pick-needs-terminal"));
     }
     let mut prompt = Prompt::new(Terminal::open()?, crate::output::stdout());
     Ok(ask_game(api, term, &mut prompt, false)?.map(|(game, _)| game))
@@ -865,17 +928,15 @@ fn ask_game<I: Input, W: Write>(
                 Reply::Back => return Ok(None),
             }
         }
-        let skip_entry = skip.then(|| ("None of these, skip art".to_owned(), GamePick::Skip));
+        let skip_entry = skip.then(|| (tr!("art-pick-skip"), GamePick::Skip));
         let entries = games
             .iter()
             .map(|game| (game_label(game), GamePick::Game(game.id)))
-            .chain([(
-                "Search for something else".to_owned(),
-                GamePick::SearchAgain,
-            )])
+            .chain([(tr!("art-pick-search-again"), GamePick::SearchAgain)])
             .chain(skip_entry);
         let choices = numbered(entries);
-        match prompt.choose("Which game is it?", "Game", &choices, Some("1"), false)? {
+        let (heading, label) = (tr!("art-pick-which"), tr!("heroic-game-label"));
+        match prompt.choose(&heading, &label, &choices, Some("1"), false)? {
             Reply::Value(GamePick::Game(game)) => return Ok(Some((game, term))),
             Reply::Value(GamePick::Skip) => return Ok(None),
             Reply::Value(GamePick::SearchAgain) => match ask_search_term(prompt)? {
@@ -896,15 +957,15 @@ fn ask_after_no_matches<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
     term: &str,
 ) -> anyhow::Result<Reply<String>> {
-    prompt.say(format!("No SteamGridDB games match `{term}`."))?;
+    prompt.say(tr!("art-pick-no-matches", term = term))?;
     ask_search_term(prompt)
 }
 
 /// An empty line editor, re-asked on an empty answer.
 fn ask_search_term<I: Input, W: Write>(prompt: &mut Prompt<I, W>) -> anyhow::Result<Reply<String>> {
-    prompt.text("Search for", None, |answer| {
+    prompt.text(&tr!("wizard-art-search"), None, |answer| {
         if answer.is_empty() {
-            Err("Enter a search term.".to_owned())
+            Err(tr!("wizard-art-enter-term"))
         } else {
             Ok(answer.to_owned())
         }
@@ -943,13 +1004,13 @@ fn render(env: &str, art_dir: &Path, listing: &Listing) -> (Vec<String>, Vec<Str
     };
 
     let mut lines = vec![match listing.game {
-        Some(game) => format!("{env} (SteamGridDB game {game})"),
+        Some(game) => tr!("art-list-game", name = env, game = game.to_string()),
         None => env.to_owned(),
     }];
     for (kind, resolved) in &listing.kinds {
         lines.push(match resolved {
             Some(resolved) => row(*kind, resolved),
-            None => format!("  {kind}  none"),
+            None => tr!("art-list-none", kind = kind.to_string()),
         });
     }
     for (target, overrides) in &listing.targets {
@@ -976,20 +1037,20 @@ fn render(env: &str, art_dir: &Path, listing: &Listing) -> (Vec<String>, Vec<Str
                 recorded,
                 ..
             } => {
-                let reason = if *recorded {
-                    "is recorded"
-                } else {
-                    "takes precedence"
-                };
                 for path in ignored {
-                    warnings.push(format!("{} ignored, {} {reason}", shown(path), shown(used)));
+                    let (path, used) = (shown(path), shown(used));
+                    warnings.push(if *recorded {
+                        tr!("art-ignored-recorded", path = path, used = used)
+                    } else {
+                        tr!("art-ignored-precedence", path = path, used = used)
+                    });
                 }
             }
             Warning::MissingFile { path, .. } => {
-                warnings.push(format!("{} is missing", shown(path)));
+                warnings.push(tr!("art-missing", path = shown(path)));
             }
             Warning::UnknownTarget(target) => {
-                warnings.push(format!("art for unknown target `{target}`"));
+                warnings.push(tr!("art-unknown-target", target = target.to_string()));
             }
         }
     }
@@ -998,11 +1059,15 @@ fn render(env: &str, art_dir: &Path, listing: &Listing) -> (Vec<String>, Vec<Str
 
 fn source(source: Option<&Source>) -> String {
     match source {
-        Some(Source::SteamGridDb(asset)) => format!("SteamGridDB {asset}"),
-        Some(Source::Manual(original)) => format!("manual, from {original}"),
-        Some(Source::Gog(game)) => format!("GOG, game {game}"),
-        Some(Source::Epic(game)) => format!("Epic, game {game}"),
-        None => "unrecorded".to_owned(),
+        Some(Source::SteamGridDb(asset)) => {
+            tr!("art-source-steamgriddb", asset = asset.to_string())
+        }
+        Some(Source::Manual(original)) => {
+            tr!("art-source-manual", original = original.to_string())
+        }
+        Some(Source::Gog(game)) => tr!("art-source-gog", game = game.to_string()),
+        Some(Source::Epic(game)) => tr!("art-source-epic", game = game.to_string()),
+        None => tr!("art-source-unrecorded"),
     }
 }
 

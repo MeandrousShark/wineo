@@ -277,6 +277,10 @@ pub struct Appearance {
     /// The font family the desktop app's text uses. None is the app's
     /// built-in font.
     pub font: Option<String>,
+    /// The tag of the language the front ends speak, as written. None
+    /// follows the system. Each front end matches it against the catalogs it
+    /// ships, so a tag this wineo doesn't know stays and falls through.
+    pub language: Option<String>,
 }
 
 pub const INTERFACE_SIZE_MIN: u16 = 100;
@@ -325,6 +329,7 @@ impl Default for Appearance {
             motion: Motion::default(),
             interface_size: INTERFACE_SIZE_MIN,
             font: None,
+            language: None,
         }
     }
 }
@@ -798,8 +803,20 @@ pub fn set_appearance(paths: &Paths, appearance: &Appearance) -> Result<bool> {
         );
         changed |= set_appearance_motion(document, appearance.motion);
         changed |= set_interface_size(document, appearance.interface_size);
-        changed |= set_appearance_font(document, appearance.font.as_deref());
+        changed |= set_appearance_name(document, "font", appearance.font.as_deref());
+        changed |= set_appearance_name(document, "language", appearance.language.as_deref());
         changed
+    })
+}
+
+/// Sets `[appearance] language` alone; None or a blank tag removes it, to
+/// follow the system, since a blank one would read as unset and be written
+/// again on every call. Checking the tag is the caller's business, since the
+/// catalogs live in the front ends.
+pub fn set_language(paths: &Paths, language: Option<&str>) -> Result<bool> {
+    let language = language.filter(|tag| !tag.trim().is_empty());
+    edit(paths, |document| {
+        set_appearance_name(document, "language", language)
     })
 }
 
@@ -1203,7 +1220,8 @@ fn read_appearance(document: &DocumentMut) -> Appearance {
         improve_readability: flag("improve_readability", default.improve_readability),
         motion: read_motion(table.get("motion")),
         interface_size: read_interface_size(table.get("interface_size")),
-        font: read_font(table.get("font")),
+        font: read_name(table.get("font")),
+        language: read_name(table.get("language")),
     }
 }
 
@@ -1245,8 +1263,9 @@ fn read_interface_size(item: Option<&Item>) -> u16 {
         })
 }
 
-/// Anything but a family name reads as the built-in font.
-fn read_font(item: Option<&Item>) -> Option<String> {
+/// A font family or a language tag. Anything but text that isn't blank reads
+/// as unset: the built-in font, or following the system.
+fn read_name(item: Option<&Item>) -> Option<String> {
     item.and_then(Item::as_str)
         .filter(|name| !name.trim().is_empty())
         .map(str::to_owned)
@@ -1443,17 +1462,18 @@ fn set_interface_size(document: &mut DocumentMut, size: u16) -> bool {
     true
 }
 
-/// The built-in font is the key's absence, so picking it removes a family
-/// name. A value that isn't one reads as the built-in font and stays.
-fn set_appearance_font(document: &mut DocumentMut, font: Option<&str>) -> bool {
-    if read_font(appearance_item(document, "font")).as_deref() == font {
+/// The built-in font and following the system are the key's absence, so
+/// picking them removes a font's or language's name. A value that isn't a
+/// name reads as unset and stays.
+fn set_appearance_name(document: &mut DocumentMut, field: &str, name: Option<&str>) -> bool {
+    if read_name(appearance_item(document, field)).as_deref() == name {
         return false;
     }
     let table = appearance_table_mut(document);
-    match font {
-        Some(font) => store_value(table, "font", Value::from(font)),
+    match name {
+        Some(name) => store_value(table, field, Value::from(name)),
         None => {
-            table.remove("font");
+            table.remove(field);
         }
     }
     true

@@ -70,7 +70,7 @@ fn card_height_follows_the_family() {
     use wineo_core::runtime::State;
     let mut app = crate::tests::app();
     let mut card = crate::tests::card("game", State::Inactive, 60);
-    card.playtime = "1234 hours 56 minutes".to_owned();
+    card.playtime_text = Some("1234 hours 56 minutes".to_owned());
     app.merge(vec![card]);
     let height = |app: &crate::App| {
         let places = app.grid_places();

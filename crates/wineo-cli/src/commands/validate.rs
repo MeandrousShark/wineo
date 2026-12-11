@@ -9,6 +9,7 @@ use wineo_core::validate::{self, Area, Fix, Level, Note, Problem, Report};
 
 use super::{components, json};
 use crate::cancel;
+use crate::language::tr;
 use crate::prompt::{self, Input, Prompt, Reply, Terminal, numbered};
 use crate::style;
 use crate::text;
@@ -93,7 +94,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         let mut prompt = Prompt::new(Terminal::open()?, crate::output::stdout()).with_color(color);
         match review(&mut prompt, &summary(&report), fixes) {
             Err(err) if cancel::prompted(&err) => {
-                eprintln!("Canceled. Nothing was fixed.");
+                eprintln!("{}", tr!("validate-canceled"));
                 return Ok(cancel::exit_code());
             }
             other => other?,
@@ -103,7 +104,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         return Ok(exit(&report, false));
     };
     if chosen.is_empty() {
-        writeln!(out, "Nothing was fixed.")?;
+        writeln!(out, "{}", tr!("validate-nothing-fixed"))?;
         return Ok(exit(&report, false));
     }
 
@@ -116,7 +117,14 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
     for failed in &failed {
         eprintln!(
             "{}",
-            style::error_stderr(format!("error: {} failed: {}", failed.fix, failed.message))
+            style::error_stderr(tr!(
+                "error-line",
+                message = tr!(
+                    "validate-fix-failed",
+                    fix = failed.fix.as_str(),
+                    error = failed.message.as_str()
+                )
+            ))
         );
     }
     for report in &reports {
@@ -210,7 +218,9 @@ fn apply_all(paths: &Paths, fixes: &[Fix]) -> Applied {
                 for note in fix_notes {
                     notes.push(paths.contract_text(&note.to_string()));
                     match note {
-                        Note::Warning(warning) => eprintln!("warning: {warning}"),
+                        Note::Warning(warning) => {
+                            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+                        }
                         note @ Note::LibraryRepaired(_) => {
                             reports.push(paths.contract_text(&note.to_string()));
                         }
@@ -246,13 +256,8 @@ fn review<I: Input, W: Write>(
                 .enumerate()
                 .map(|(index, fix)| (fix.label(), index)),
         );
-        match prompt.review_many(
-            heading,
-            Some("Numbers skip those fixes, like 1 3 4."),
-            "fix them",
-            &choices,
-            false,
-        )? {
+        let (note, enter) = (tr!("validate-review-note"), tr!("validate-review-enter"));
+        match prompt.review_many(heading, Some(&note), &enter, &choices, false)? {
             Reply::Value(None) => return Ok(fixes),
             Reply::Value(Some(skipped)) => {
                 fixes = fixes
@@ -348,12 +353,18 @@ fn print_report(
             .filter(|problem| Group::of(problem) == *group)
             .collect();
         if problems.is_empty() {
-            writeln!(out, "{heading}  ok")?;
+            writeln!(out, "{}", tr!("validate-group-ok", heading = heading))?;
             continue;
         }
         writeln!(out, "{heading}")?;
         for problem in problems {
-            let level = format!("{:<7}", problem.level.as_str());
+            let level = text::pad(
+                &match problem.level {
+                    Level::Error => tr!("validate-level-error"),
+                    Level::Warning => tr!("validate-level-warning"),
+                },
+                7,
+            );
             let level = match problem.level {
                 Level::Error => style::error_with_color(level, color),
                 Level::Warning => style::warning_with_color(level, color),
@@ -370,40 +381,39 @@ fn print_report(
 
 /// Like `1 error, 2 warnings`, leaving out a level with none.
 fn counts(report: &Report) -> String {
-    let mut parts = Vec::new();
-    if report.errors() > 0 {
-        parts.push(text::counted(report.errors(), "error", "errors"));
+    match (report.errors(), report.warnings()) {
+        (0, 0) => String::new(),
+        (errors, 0) => tr!("validate-errors", errors = errors),
+        (0, warnings) => tr!("validate-warnings", warnings = warnings),
+        (errors, warnings) => tr!(
+            "validate-errors-and-warnings",
+            errors = errors,
+            warnings = warnings
+        ),
     }
-    if report.warnings() > 0 {
-        parts.push(text::counted(report.warnings(), "warning", "warnings"));
-    }
-    parts.join(", ")
 }
 
 fn summary(report: &Report) -> String {
-    format!("{}.", counts(report))
+    tr!("validate-summary", counts = counts(report))
 }
 
 fn clean(report: &Report, name: Option<&str>) -> String {
     match name {
-        Some(name) => format!("No problems in {name}."),
-        None => format!(
-            "No problems in {}.",
-            text::counted(report.environments.len(), "environment", "environments")
-        ),
+        Some(name) => tr!("validate-clean-one", name = name),
+        None => tr!("validate-clean", count = report.environments.len()),
     }
 }
 
 fn fixed_line(fixed: usize, after: &Report) -> String {
     let done = if fixed == 0 {
-        "Nothing was fixed.".to_owned()
+        tr!("validate-nothing-fixed")
     } else {
-        format!("Fixed {}.", text::counted(fixed, "problem", "problems"))
+        tr!("validate-fixed", count = fixed)
     };
     if after.problems.is_empty() {
         done
     } else {
-        format!("{done} {} left.", counts(after))
+        tr!("validate-fixed-left", done = done, counts = counts(after))
     }
 }
 

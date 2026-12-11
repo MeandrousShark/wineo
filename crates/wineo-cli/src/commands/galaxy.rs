@@ -11,6 +11,7 @@ use wineo_core::gog::update::{SavedAside, Updated};
 use wineo_core::paths::Paths;
 
 use super::table;
+use crate::language::tr;
 
 /// What `--track` takes.
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -33,18 +34,18 @@ impl From<GogTrack> for Track {
 /// A row's label as the CLI's table words it.
 fn word(label: Label) -> String {
     match label {
-        Label::Folder => "folder".to_owned(),
-        Label::Track => "track".to_owned(),
-        Label::Branch => "branch".to_owned(),
-        Label::Pin => "pin".to_owned(),
-        Label::Owner => "owner".to_owned(),
+        Label::Folder => tr!("update-review-folder"),
+        Label::Track => tr!("update-review-track"),
+        Label::Branch => tr!("update-review-branch"),
+        Label::Pin => tr!("update-review-pin"),
+        Label::Owner => tr!("update-review-owner"),
         Label::Product(label) => label,
-        Label::Version => "version".to_owned(),
-        Label::Dlc => "dlc".to_owned(),
-        Label::Support => "support".to_owned(),
-        Label::Check => "check".to_owned(),
-        Label::Setup => "setup".to_owned(),
-        Label::Download => "download".to_owned(),
+        Label::Version => tr!("update-review-version"),
+        Label::Dlc => tr!("update-review-dlc"),
+        Label::Support => tr!("update-review-support"),
+        Label::Check => tr!("update-review-check"),
+        Label::Setup => tr!("update-review-setup"),
+        Label::Download => tr!("update-review-download"),
     }
 }
 

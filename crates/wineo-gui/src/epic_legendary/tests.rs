@@ -34,6 +34,51 @@ fn the_offer_asks_in_the_terminals_words_and_names_an_older_copy() {
     );
 }
 
+/// The app's en-US words are core's, which the terminal prints.
+#[test]
+fn the_offers_english_is_cores_word_for_word() {
+    assert_eq!(question(), own_copy::question());
+    let missing = missing(true);
+    assert_eq!(Offer::new(&missing).older_line(), missing.older_line());
+}
+
+/// An offer made in one language shows in the next after a switch.
+#[test]
+fn an_offer_on_screen_follows_a_switch_of_language() {
+    let offer = Offer::new(&missing(true));
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            texts(&offer)[0],
+            "The legendary on PATH (/usr/bin/legendary) be 0.20.34, older'n 0.21.1."
+        );
+    });
+}
+
+#[test]
+fn the_offer_and_its_download_speak_the_apps_language() {
+    let epic = Epic::new();
+    wineo_l10n::with_language("en-x-pirate", || {
+        let mut offer = Offer::new(&missing(true));
+        assert_eq!(
+            texts(&offer),
+            [
+                "The legendary on PATH (/usr/bin/legendary) be 0.20.34, older'n 0.21.1.",
+                "Epic be needin' Legendary 0.21.1 (3 MB, from its GitHub releases). Fetch it aboard?",
+                "Nay",
+                "Aye",
+            ]
+        );
+        let _ = offer.update(&epic.paths, Event::Download);
+        let _ = offer.update(&epic.paths, Event::Progress(1, 1_500_000, 3_093_622));
+        assert_eq!(
+            texts(&offer),
+            ["Fetchin' Legendary 0.21.1: 1.4 MiB of 3 MiB", "Belay that"]
+        );
+        let _ = offer.update(&epic.paths, Event::Cancel);
+        assert_eq!(texts(&offer), ["Belayin'...", "Belay that"]);
+    });
+}
+
 #[test]
 fn no_declines_and_yes_downloads_with_progress_and_cancel() {
     let epic = Epic::new();
@@ -119,10 +164,18 @@ fn finding_uses_the_setting_and_says_which_legendary_is_in_use() {
     let Found::Usable(legendary) = found else {
         panic!("{found:?}");
     };
+    // Read in one language and shown in the next, as after a switch.
+    let in_use = in_use(&epic.paths, &legendary);
     assert_eq!(
-        in_use(&epic.paths, &legendary),
+        in_use.label(),
         "Legendary 0.21.1, from [epic] legendary (~/bin/legendary)"
     );
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            in_use.label(),
+            "Legendary 0.21.1, as [epic] legendary charts it (~/bin/legendary)"
+        );
+    });
     assert!(epic.sweep().is_empty());
 }
 

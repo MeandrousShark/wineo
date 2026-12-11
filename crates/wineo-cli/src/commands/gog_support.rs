@@ -19,10 +19,17 @@ use wineo_core::gog::update::{
 use wineo_core::paths::Paths;
 use wineo_core::secret_service::SecretServiceKeyring;
 
+use crate::language::tr;
 use crate::prompt::{self, Canceled, Prompt, Reply};
 use crate::style;
 
+/// What `--json` says for a game that needs a GOG login, which stays English.
 pub const LOGGED_OUT: &str = "Log in to GOG first: wineo import gog --login.";
+
+/// `LOGGED_OUT` for a person to read.
+pub fn logged_out_message() -> String {
+    tr!("gog-logged-out")
+}
 
 /// The journal an install or update left in the folder of `name`'s game,
 /// read from its state alone. A first install that stopped before its
@@ -67,7 +74,7 @@ pub fn with_finish_hint(
     };
     let command = finish_command(&journal, name);
     let message = if let Some(FolderError::UnfinishedInstall { name, .. }) = error.downcast_ref() {
-        format!("{name}'s GOG install didn't finish.")
+        tr!("gog-install-unfinished", name = name.as_str())
     } else {
         format!("{error:#}")
     };
@@ -75,7 +82,11 @@ pub fn with_finish_hint(
         return error;
     }
     let sep = if message.ends_with('.') { "" } else { "." };
-    anyhow::anyhow!("{message}{sep} Finish it with: {command}")
+    anyhow::anyhow!(tr!(
+        "gog-finish-hint",
+        message = format!("{message}{sep}"),
+        command = command
+    ))
 }
 
 /// The keyring item that holds the GOG login. Sessions borrow it, so it has
@@ -106,37 +117,44 @@ impl Account {
     /// to log in.
     pub fn session(&self, paths: &Paths) -> anyhow::Result<Session<'_>> {
         let client = gog::client_from_env()?;
-        Session::open(paths, &self.keyring, client)?.ok_or_else(|| anyhow::anyhow!(LOGGED_OUT))
+        Session::open(paths, &self.keyring, client)?
+            .ok_or_else(|| anyhow::anyhow!(logged_out_message()))
     }
 }
 
 /// Prints `error: MESSAGE` and gives the exit code for a command line that
 /// can't do what it was asked, without having changed anything.
 pub fn usage_error(message: impl std::fmt::Display) -> ExitCode {
-    eprintln!("{}", style::error_stderr(format!("error: {message}")));
+    eprintln!(
+        "{}",
+        style::error_stderr(tr!("error-line", message = message.to_string()))
+    );
     ExitCode::from(2)
 }
 
 pub fn warn(message: impl std::fmt::Display) {
-    eprintln!("{}", style::warning_stderr(format!("warning: {message}")));
+    eprintln!(
+        "{}",
+        style::warning_stderr(tr!("warning-line", message = message.to_string()))
+    );
 }
 
 /// How a game's update state reads in a table: a pinned game with a newer
 /// build waiting says so instead of offering it.
-pub fn state_label(status: &Status) -> &'static str {
+pub fn state_label(status: &Status) -> String {
     match &status.reason {
-        Some(Reason::Pinned { .. }) => "pinned",
+        Some(Reason::Pinned { .. }) => tr!("update-state-pinned"),
         _ => update_label(status.state),
     }
 }
 
 /// How an update state reads in a table.
-pub fn update_label(state: UpdateState) -> &'static str {
+pub fn update_label(state: UpdateState) -> String {
     match state {
-        UpdateState::UpToDate => "up to date",
-        UpdateState::Available => "update available",
-        UpdateState::OnGog => "update on GOG",
-        UpdateState::CantCompare => "can't compare",
+        UpdateState::UpToDate => tr!("update-state-up-to-date"),
+        UpdateState::Available => tr!("update-state-available"),
+        UpdateState::OnGog => tr!("update-state-on-gog"),
+        UpdateState::CantCompare => tr!("update-state-cant-compare"),
     }
 }
 
@@ -154,11 +172,11 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
                     dlc.installed.as_deref().unwrap_or("?"),
                     dlc.available.as_deref().unwrap_or("?")
                 ),
-                DlcState::Unknown => "version unknown".to_owned(),
-                DlcState::CantCompare => "can't compare".to_owned(),
-                DlcState::Failed => "failed".to_owned(),
-                DlcState::Unavailable => "unavailable".to_owned(),
-                DlcState::NotInstalled => "not installed".to_owned(),
+                DlcState::Unknown => tr!("dlc-version-unknown"),
+                DlcState::CantCompare => tr!("update-state-cant-compare"),
+                DlcState::Failed => tr!("dlc-failed"),
+                DlcState::Unavailable => tr!("dlc-unavailable"),
+                DlcState::NotInstalled => tr!("dlc-not-installed"),
                 DlcState::UpToDate => unreachable!("filtered out"),
             };
             // An unnamed DLC's label already starts with "DLC".
@@ -238,10 +256,7 @@ pub fn ask_wizard<I: crate::prompt::Input, W: std::io::Write>(
 ) -> anyhow::Result<bool> {
     // Nothing comes before it to go back to, so Esc cancels.
     prompt.set_first_question(true);
-    match prompt.confirm(
-        &format!("{label}'s installer didn't start. Run its own setup window?"),
-        true,
-    )? {
+    match prompt.confirm(&tr!("gog-run-setup-window", label = label), true)? {
         Reply::Value(answer) => Ok(answer),
         Reply::Back => Err(Canceled.into()),
     }
@@ -292,9 +307,10 @@ pub fn needs_password(error: &anyhow::Error) -> Option<NeedsPassword> {
 /// without echo when it comes from a terminal. Spaces around it are part
 /// of it.
 pub fn password_from_stdin() -> anyhow::Result<Secret> {
-    let Some(password) = prompt::password("Password: ")?.filter(|password| !password.is_empty())
+    let Some(password) = prompt::password(&format!("{}: ", tr!("gog-password")))?
+        .filter(|password| !password.is_empty())
     else {
-        anyhow::bail!("No password was given on standard input.");
+        anyhow::bail!(tr!("gog-password-stdin-empty"));
     };
     Ok(Secret::new(password))
 }
@@ -307,9 +323,13 @@ fn without_terminal(needed: &NeedsPassword, branch_named: bool) -> String {
         branch, command, ..
     } = needed;
     if branch_named {
-        format!("Branch {branch} is private. Give its password with --password-stdin.")
+        tr!("gog-branch-private-flag", branch = branch.as_str())
     } else {
-        format!("Branch {branch} is private. Give its password with: {command} --password-stdin")
+        tr!(
+            "gog-branch-private-command",
+            branch = branch.as_str(),
+            command = command.as_str()
+        )
     }
 }
 
@@ -322,10 +342,15 @@ pub fn ask_password(needed: &NeedsPassword, branch_named: bool) -> anyhow::Resul
         anyhow::bail!("{}", without_terminal(needed, branch_named));
     }
     let Some(password) = prompt::password(&format!(
-        "Branch {branch} of {title} is private. Password: "
+        "{}: ",
+        tr!(
+            "gog-branch-password",
+            branch = branch.as_str(),
+            title = title.as_str()
+        )
     ))?
     .filter(|password| !password.is_empty()) else {
-        anyhow::bail!("No password entered.");
+        anyhow::bail!(tr!("gog-password-empty"));
     };
     Ok(Secret::new(password))
 }

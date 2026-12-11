@@ -11,6 +11,7 @@ use wineo_core::paths::Paths;
 use wineo_core::trash::{self, Entry, RemoveEvent};
 
 use crate::Message;
+use crate::language::tr;
 use crate::task;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,7 +190,7 @@ fn has_new_pending_entry(
 
 fn pending_error(name: &str, pending_created: bool, error: String) -> String {
     if pending_created {
-        format!("Removing {name} didn't finish. Recover it from Trash.\n{error}")
+        tr!("remove-unfinished", name = name, error = error)
     } else {
         error
     }
@@ -303,6 +304,17 @@ mod tests {
         assert_eq!(
             pending_error("game", pending_created, "interrupted".to_owned()),
             "Removing game didn't finish. Recover it from Trash.\ninterrupted"
+        );
+    }
+
+    #[test]
+    fn pending_error_wraps_core_text_in_pirate_english() {
+        let wrapped = wineo_l10n::with_language("en-x-pirate", || {
+            pending_error("game", true, "interrupted".to_owned())
+        });
+        assert_eq!(
+            wrapped,
+            "Castin' off game didn't finish. Fish it back out o' Trash.\ninterrupted"
         );
     }
 

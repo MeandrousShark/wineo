@@ -338,3 +338,56 @@ fn a_busy_or_locked_page_starts_nothing() {
     let _ = row.update(&paths, locked, Event::Logout);
     assert_eq!(row.busy, None);
 }
+
+/// Under the pseudo-locale the GOG account row shows only catalog text,
+/// besides the account, paths, and core's English, in each state.
+#[test]
+fn the_gog_row_in_each_state_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use crate::theme::Palette;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let url = "https://auth.gog.com/auth?client_id=1";
+        let data = [url, "player", "/home/gog.key", "GOG said no"];
+        let size = iced::Size::new(700.0, 900.0);
+        let mut sweep = Sweep::default();
+        let mut row = Settings::default();
+        let look = |sweep: &mut Sweep, place: &str, row: &Settings| {
+            sweep.look(
+                place,
+                super::super::view::gog_row(row, false, Palette::DARK),
+                size,
+                &data,
+            );
+        };
+        look(&mut sweep, "checking", &row);
+        for status in [
+            Status::LoggedOut,
+            Status::LoggedIn {
+                user_id: 9,
+                username: None,
+                plain_text: None,
+            },
+            Status::LoggedIn {
+                user_id: 9,
+                username: Some("player".into()),
+                plain_text: Some("/home/gog.key".into()),
+            },
+        ] {
+            row.status = Some(status.clone());
+            look(&mut sweep, &format!("{status:?}"), &row);
+        }
+        for busy in [Busy::Opening, Busy::LoggingIn, Busy::LoggingOut] {
+            row.busy = Some(busy);
+            look(&mut sweep, &format!("{busy:?}"), &row);
+        }
+        row.busy = None;
+        row.input_open = true;
+        row.login_url = Some(url.into());
+        look(&mut sweep, "the login form", &row);
+        row.input_open = false;
+        row.error = Some("GOG said no".into());
+        row.status_error = Some("GOG said no".into());
+        look(&mut sweep, "a failure", &row);
+        sweep.done();
+    });
+}

@@ -11,6 +11,7 @@ use wineo_core::paths::Paths;
 use super::Args;
 use crate::commands::gog_support::{Account, warn};
 use crate::commands::table::render_columns;
+use crate::language::tr;
 
 pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     if paths.portable_root().is_some() {
@@ -55,14 +56,23 @@ fn listing_json(listing: &Listing) -> serde_json::Value {
 fn print_table(listing: &Listing) {
     if listing.builds.is_empty() {
         println!(
-            "GOG lists no Galaxy builds of {} that wineo can install.",
-            listing.title
+            "{}",
+            tr!("update-builds-none", title = listing.title.as_str())
         );
     } else {
-        let mut table = vec![["BRANCH", "BUILD", "VERSION", "PUBLISHED", ""].map(str::to_owned)];
+        let mut table = vec![[
+            tr!("update-builds-column-branch"),
+            tr!("update-builds-column-build"),
+            tr!("update-builds-column-version"),
+            tr!("update-builds-column-published"),
+            String::new(),
+        ]];
         table.extend(listing.builds.iter().map(|build| {
             [
-                build.branch.clone().unwrap_or_else(|| "default".to_owned()),
+                build
+                    .branch
+                    .clone()
+                    .unwrap_or_else(|| tr!("update-builds-default-branch")),
                 build.build.clone(),
                 build.version.clone().unwrap_or_else(|| "-".to_owned()),
                 build.published_date().unwrap_or("-").to_owned(),
@@ -74,6 +84,6 @@ fn print_table(listing: &Listing) {
         }
     }
     if listing.private_branches {
-        println!("GOG also has private branches. Name one with --branch NAME.");
+        println!("{}", tr!("update-builds-private"));
     }
 }

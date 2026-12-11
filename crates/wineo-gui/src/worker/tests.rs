@@ -6,7 +6,7 @@ fn finished_after_hook_reports_a_panel_note() {
     let messages = after_stop_messages(launch::StopOutcome::NotRunning {
         messages: Vec::new(),
     });
-    assert_eq!(messages, vec![AFTER_HOOK_ENDED_NOTE]);
+    assert_eq!(messages, vec!["The after hook already ended."]);
 }
 
 #[test]
@@ -475,4 +475,24 @@ fn a_start_waits_for_the_let_go_before_it_launches() {
     );
     crate::test_tasks::each_action(task, |_| {});
     assert!(let_go.load(Ordering::SeqCst));
+}
+
+#[test]
+fn launch_notes_wrap_core_warnings_in_pirate_english() {
+    let warning = launch::LaunchEvent::Warning("gamemode missing".to_owned());
+    let (pirate, wayland) = wineo_l10n::with_language("en-x-pirate", || {
+        (
+            launch_note(&warning),
+            launch_note(&launch::LaunchEvent::NoWaylandSession),
+        )
+    });
+    assert_eq!(pirate.as_deref(), Some("Avast: gamemode missing"));
+    assert_eq!(
+        wayland.as_deref(),
+        Some("There be no Wayland session to sail on")
+    );
+    assert_eq!(
+        launch_note(&warning).as_deref(),
+        Some("Warning: gamemode missing")
+    );
 }

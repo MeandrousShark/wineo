@@ -20,7 +20,8 @@ fn wineo(root: &Path) -> Command {
     command
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))
-        .env("XDG_STATE_HOME", root.join("state"));
+        .env("XDG_STATE_HOME", root.join("state"))
+        .env("WINEO_LANGUAGE", "en-US");
     command
 }
 
@@ -3202,6 +3203,75 @@ fn set_hooks_round_trips_and_preserves_comments_for_wine_and_native() {
         .unwrap();
         assert_eq!(config.hooks, None);
         assert_eq!(config.targets["x"].hooks, None);
+    }
+}
+
+#[test]
+fn set_started_hook_round_trips_and_no_op_edits_keep_the_file() {
+    for base in [MINIMAL_ENVIRONMENT, "kind = 'native'\n"] {
+        let root = tempfile::tempdir().unwrap();
+        let text = format!(
+            "# hand written\n{base}[hooks] # commands\nstarted = 'comet' # companion\nafter = 'sync'\n\n[targets.x]\nexe = 'game'\nhooks = false # override\n"
+        );
+        let path = write_environment(root.path(), "game", &text);
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        for args in [
+            vec!["status", "game"],
+            vec!["set", "game", "hooks.started=comet"],
+        ] {
+            let out = output(wineo(root.path()).args(args));
+            assert!(out.status.success(), "{}", stderr(&out));
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+            assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
+        }
+        let out =
+            output(wineo(root.path()).args(["set", "game", "--unset", "targets.x.hooks.started"]));
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+
+        let set = output(wineo(root.path()).args([
+            "set",
+            "game",
+            "hooks.started=comet --other",
+            "targets.x.hooks.started=tray",
+        ]));
+        assert!(set.status.success(), "{}", stderr(&set));
+        let text = fs::read_to_string(&path).unwrap();
+        for kept in [
+            "[hooks] # commands",
+            "started = \"comet --other\" # companion",
+            "after = 'sync'",
+            "[targets.x.hooks] # override",
+        ] {
+            assert!(text.contains(kept), "{kept}: {text}");
+        }
+        let config = wineo_core::config::EnvironmentConfig::parse(&path, &text).unwrap();
+        let own = config.targets["x"].hooks.as_ref().unwrap().on().unwrap();
+        assert_eq!(own.started.as_deref(), Some("tray"));
+        assert_eq!(own.after, None);
+
+        let unset = output(wineo(root.path()).args([
+            "set",
+            "game",
+            "--unset",
+            "hooks.started",
+            "--unset",
+            "targets.x.hooks.started",
+        ]));
+        assert!(unset.status.success(), "{}", stderr(&unset));
+        let text = fs::read_to_string(&path).unwrap();
+        let config = wineo_core::config::EnvironmentConfig::parse(&path, &text).unwrap();
+        assert_eq!(config.hooks.as_ref().unwrap().on().unwrap().started, None);
+        assert_eq!(
+            config.targets["x"].hooks.as_ref().unwrap().on(),
+            Some(&wineo_core::config::Hooks::default())
+        );
+        for assignment in ["hooks.started=", "hooks.started=  "] {
+            let out = output(wineo(root.path()).args(["set", "game", assignment]));
+            assert!(!out.status.success(), "{assignment}");
+            assert!(stderr(&out).contains("empty command"), "{}", stderr(&out));
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
     }
 }
 

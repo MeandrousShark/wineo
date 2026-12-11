@@ -5,6 +5,9 @@
 //! stay with the game.
 
 use iced::advanced::widget::Id;
+use wineo_core::source::{Platform, Source, Store};
+
+use crate::language::tr;
 
 /// The section a slot is drawn in. The flat library is one section; a
 /// grouped one has a section per tag, source, state, or progress value,
@@ -22,8 +25,8 @@ pub(crate) enum SectionKey {
     Tag(String),
     /// Games with no tags, after every tag.
     NoTag,
-    /// A store, else a platform, by its label.
-    Source(&'static str),
+    /// A store, else a platform.
+    Source(SourceKey),
     /// Games with neither, after every source.
     NoSource,
     Running,
@@ -45,18 +48,18 @@ impl SectionKey {
     /// The section's name in its header.
     pub(crate) fn title(&self) -> String {
         match self {
-            Self::All => "All".to_owned(),
-            Self::Recent => "Recently played".to_owned(),
+            Self::All => tr!("section-all"),
+            Self::Recent => tr!("section-recent"),
             Self::Tag(tag) => tag.clone(),
-            Self::NoTag => "No tag".to_owned(),
-            Self::Source(label) => (*label).to_owned(),
-            Self::NoSource => "No source".to_owned(),
-            Self::Running => "Running".to_owned(),
-            Self::OtherState => "Other".to_owned(),
-            Self::NotInstalled => "Not installed".to_owned(),
-            Self::Progress(progress) => crate::panel_progress::label(Some(*progress)).to_owned(),
-            Self::NoProgress => crate::panel_progress::label(None).to_owned(),
-            Self::Hidden => "Hidden".to_owned(),
+            Self::NoTag => tr!("section-no-tag"),
+            Self::Source(source) => source.name(),
+            Self::NoSource => tr!("section-no-source"),
+            Self::Running => tr!("section-running"),
+            Self::OtherState => tr!("section-other"),
+            Self::NotInstalled => tr!("section-not-installed"),
+            Self::Progress(progress) => crate::panel_progress::label(Some(*progress)),
+            Self::NoProgress => crate::panel_progress::label(None),
+            Self::Hidden => tr!("section-hidden"),
             #[cfg(test)]
             Self::Test(section) => (*section).to_owned(),
         }
@@ -75,7 +78,7 @@ impl SectionKey {
             Self::Recent => "recent".to_owned(),
             Self::Tag(tag) => format!("tag:{tag}"),
             Self::NoTag => "no-tag".to_owned(),
-            Self::Source(label) => format!("source:{label}"),
+            Self::Source(source) => format!("source:{}", source.id()),
             Self::NoSource => "no-source".to_owned(),
             Self::Running => "state:running".to_owned(),
             Self::OtherState => "state:other".to_owned(),
@@ -86,6 +89,51 @@ impl SectionKey {
             #[cfg(test)]
             Self::Test(section) => (*section).to_owned(),
         }
+    }
+}
+
+/// What a game came from as the Source grouping and sort see it: its store,
+/// or failing that what it runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum SourceKey {
+    Store(Store),
+    Platform(Platform),
+}
+
+impl SourceKey {
+    /// None when neither is known.
+    pub(crate) fn of(source: &Source) -> Option<Self> {
+        source
+            .store
+            .map(Self::Store)
+            .or_else(|| source.platform.map(Self::Platform))
+    }
+
+    /// Its name as the app shows it, which sorting goes by too.
+    pub(crate) fn name(self) -> String {
+        match self {
+            Self::Store(store) => crate::words::store(store),
+            Self::Platform(platform) => crate::words::platform(platform),
+        }
+    }
+
+    /// Never changes with the wording, so ids built on it don't either.
+    fn id(self) -> &'static str {
+        match self {
+            Self::Store(store) => store.id(),
+            Self::Platform(platform) => platform.id(),
+        }
+    }
+
+    /// The source a test names by what the app shows.
+    #[cfg(test)]
+    pub(crate) fn named(name: &str) -> Self {
+        Store::ALL
+            .into_iter()
+            .map(Self::Store)
+            .chain(Platform::ALL.into_iter().map(Self::Platform))
+            .find(|source| source.name() == name)
+            .unwrap_or_else(|| panic!("no source named {name}"))
     }
 }
 
@@ -196,7 +244,7 @@ mod tests {
             SectionKey::Tag("rpg".to_owned()),
             SectionKey::Tag("no-tag".to_owned()),
             SectionKey::NoTag,
-            SectionKey::Source("Steam"),
+            SectionKey::Source(SourceKey::Store(Store::Steam)),
             SectionKey::NoSource,
             SectionKey::Running,
             SectionKey::OtherState,

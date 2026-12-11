@@ -1,11 +1,12 @@
+use crate::ui::text_input;
 use iced::advanced::text::Paragraph as _;
 use iced::widget::{
     Space, button, column, container, image, mouse_area, row, scrollable, stack, svg, text,
-    text_input,
 };
 use iced::{Center, Color, ContentFit, Element, Fill, FillPortion, Font, Size, border, mouse};
 
 use crate::grid_motion::{CardText, GridLayout};
+use crate::language::tr;
 use crate::library::Card;
 use crate::library_actions::{Event, Flag};
 use crate::slot::SlotId;
@@ -15,7 +16,9 @@ use crate::wheel;
 use crate::{App, Message, SCROLL_ID, SEARCH_ID, WHEEL_STEP_SCALE};
 
 /// The close prompt once a quit has waited out its deadline on a notes save.
-pub(crate) const NOTES_STILL_SAVING: &str = "Still saving notes. Force stop closes without them.";
+pub(crate) fn notes_still_saving() -> String {
+    tr!("close-notes-still-saving")
+}
 
 /// The bottom notes' and action bar's distance from the window's edges.
 pub(crate) const NOTES_MARGIN: f32 = 16.0;
@@ -105,7 +108,7 @@ fn meta_height(card: &Card, layout: GridLayout) -> f32 {
     let mut height = CARD_DOT;
     for label in [card.state_word(), card.playtime()] {
         let size =
-            crate::tile_title::wrapped_size(label, available, CARD_CONTEXT_SIZE, Font::DEFAULT);
+            crate::tile_title::wrapped_size(&label, available, CARD_CONTEXT_SIZE, Font::DEFAULT);
         available -= size.width;
         height = height.max(size.height);
     }
@@ -507,7 +510,7 @@ impl App {
             .map(|badge| {
                 let color = badge.color(palette);
                 let ink = ui::accent_ink(color);
-                if !pill_fits(badge.label(), room) {
+                if !pill_fits(&badge.label(), room) {
                     return Gog::Badge(gog_badge(color, ink, alpha));
                 }
                 Gog::Pill(gog_pill(badge, palette, alpha, true).clip(true).into())
@@ -922,23 +925,26 @@ impl App {
         }
         if self.close_prompt {
             let message = if self.quit_after_notes {
-                NOTES_STILL_SAVING
+                notes_still_saving()
             } else if self.closing {
                 if self.feature_finishing() {
-                    "Finishing changes..."
+                    tr!("close-finishing")
                 } else {
-                    "Canceling and waiting for cleanup..."
+                    tr!("close-canceling")
                 }
             } else {
-                "An operation is still running. Cancel it and close wineo?"
+                tr!("close-question")
             };
             let controls = if self.quit_after_notes {
-                row![secondary_button("Force stop", self.palette).on_press(Message::ForceCloseWork)]
+                row![
+                    secondary_button(tr!("close-force-stop"), self.palette)
+                        .on_press(Message::ForceCloseWork)
+                ]
             } else if self.closing
                 && (self.change.is_some() || self.art_busy() || self.filesystem_busy())
                 && !self.checkup_force_available()
             {
-                row![text("Waiting for the change to finish...")]
+                row![text(tr!("close-waiting-for-change"))]
             } else if self.closing
                 && (self
                     .tool_pages
@@ -947,13 +953,17 @@ impl App {
                     || self.operation.is_some()
                     || self.flow.as_ref().is_some_and(crate::flow::Page::busy))
             {
-                row![secondary_button("Force stop", self.palette).on_press(Message::ForceCloseWork)]
+                row![
+                    secondary_button(tr!("close-force-stop"), self.palette)
+                        .on_press(Message::ForceCloseWork)
+                ]
             } else if self.closing {
-                row![text("Waiting for cleanup...")]
+                row![text(tr!("close-waiting-for-cleanup"))]
             } else {
                 row![
-                    secondary_button("Keep working", self.palette).on_press(Message::KeepWorking),
-                    secondary_button("Cancel and close", self.palette)
+                    secondary_button(tr!("close-keep-working"), self.palette)
+                        .on_press(Message::KeepWorking),
+                    secondary_button(tr!("close-cancel-and-close"), self.palette)
                         .on_press(Message::CancelAndClose),
                 ]
             }
@@ -1047,13 +1057,13 @@ impl App {
                 ),
                 ui::separator(palette),
                 context_menu_button(
-                    "Settings",
+                    tr!("menu-settings"),
                     palette,
                     false,
                     Some(Message::ContextSettings(name.clone())),
                 ),
                 context_menu_button(
-                    "Art...",
+                    tr!("menu-art"),
                     palette,
                     false,
                     Some(Message::ContextArt(name.clone())),
@@ -1067,7 +1077,7 @@ impl App {
                     .find(|card| &card.name == name)
                     .is_some_and(|card| self.gog_update_enabled_with(&self.facts, card));
                 scroll_items = scroll_items.push(context_menu_button(
-                    "Update",
+                    tr!("menu-update"),
                     palette,
                     false,
                     enabled.then(|| Message::GogUpdate(name.clone())),
@@ -1080,7 +1090,7 @@ impl App {
                     .find(|card| &card.name == name)
                     .is_some_and(|card| self.gog_update_enabled_with(&self.facts, card));
                 scroll_items = scroll_items.push(context_menu_button(
-                    "Update",
+                    tr!("menu-update"),
                     palette,
                     false,
                     enabled.then(|| Message::EpicUpdate(name.clone())),
@@ -1088,7 +1098,7 @@ impl App {
             }
             if version_action {
                 scroll_items = scroll_items.push(context_menu_button(
-                    "Version...",
+                    tr!("menu-version"),
                     palette,
                     false,
                     Some(Message::Version(crate::version_picker::Event::Open(
@@ -1099,7 +1109,7 @@ impl App {
             if uninstall_action {
                 // Steam's own dialog asks before anything is removed.
                 scroll_items = scroll_items.push(context_menu_button(
-                    "Uninstall",
+                    tr!("menu-uninstall"),
                     palette,
                     false,
                     self.steam_request
@@ -1109,7 +1119,7 @@ impl App {
             }
             if wine_actions {
                 scroll_items = scroll_items.push(context_menu_button(
-                    "Snapshots...",
+                    tr!("menu-snapshots"),
                     palette,
                     false,
                     Some(Message::SnapshotsEnvironment(name.clone())),
@@ -1117,7 +1127,7 @@ impl App {
             }
             if transfer_actions {
                 scroll_items = scroll_items.push(context_menu_button(
-                    "Copy to portable folder...",
+                    tr!("menu-copy-portable"),
                     palette,
                     false,
                     Some(Message::CopyPortable(name.clone())),
@@ -1127,7 +1137,7 @@ impl App {
                 scroll_items = scroll_items
                     .push(ui::separator(palette))
                     .push(context_menu_button(
-                        "Run program...",
+                        tr!("menu-run-program"),
                         palette,
                         false,
                         Some(Message::OpenTool(
@@ -1136,7 +1146,7 @@ impl App {
                         )),
                     ))
                     .push(context_menu_button(
-                        "Winetricks...",
+                        tr!("menu-winetricks"),
                         palette,
                         false,
                         Some(Message::OpenTool(
@@ -1147,7 +1157,7 @@ impl App {
             }
             scroll_items = scroll_items
                 .push(context_menu_button(
-                    "Check for problems",
+                    tr!("menu-check"),
                     palette,
                     false,
                     Some(Message::Checkup(crate::checkup::Event::Open(
@@ -1157,7 +1167,7 @@ impl App {
                 .push(ui::separator(palette));
             if transfer_actions {
                 scroll_items = scroll_items.push(context_menu_button(
-                    "Clone",
+                    tr!("menu-clone"),
                     palette,
                     false,
                     (!self.management_busy() && removal_reason.is_none())
@@ -1165,7 +1175,7 @@ impl App {
                 ));
             }
             scroll_items = scroll_items.push(context_menu_button(
-                "Remove...",
+                tr!("menu-remove"),
                 palette,
                 true,
                 removal_reason
@@ -1192,7 +1202,7 @@ impl App {
                 scrollable(scroll_items)
                     .wineo_style(palette)
                     .height(action_menu_scroll_height(menu_height)),
-                context_menu_button("Close menu", palette, false, Some(Message::CloseMenu)),
+                context_menu_button(tr!("menu-close"), palette, false, Some(Message::CloseMenu),),
             ]
             .spacing(ACTION_MENU_SPACING)
             .height(Fill);
@@ -1347,8 +1357,10 @@ impl App {
         }
         if let Some(error) = &self.error {
             strips = strips.push(
-                container(text(format!("Failed to load library: {error}")).color(palette.danger))
-                    .padding(16),
+                container(
+                    text(tr!("library-load-failed", error = error.as_str())).color(palette.danger),
+                )
+                .padding(16),
             );
         }
         // Not `refreshing`, which flips every background refresh and made the
@@ -1357,9 +1369,9 @@ impl App {
             strips = strips.push(
                 container(
                     column![
-                        text("Your library is empty").size(22),
+                        text(tr!("library-empty")).size(22),
                         crate::ui::accent_control(
-                            "Add something",
+                            tr!("library-add-something"),
                             palette.primary,
                             !self.management_busy() && self.operation.is_none(),
                             Message::Add,
@@ -1483,15 +1495,16 @@ impl App {
             .width(Fill)
             .into();
         }
-        let input = text_input("Search library...", &self.search)
+        let placeholder = tr!("toolbar-search-placeholder");
+        let input = text_input(&placeholder, &self.search)
             .id(iced::widget::Id::new(SEARCH_ID))
             .on_input(Message::SearchChanged)
             .width(Fill)
             .padding(iced::Padding::from([6, 10]).right(30))
-            .style(move |_, status| text_input::Style {
+            .style(move |_, status| iced::widget::text_input::Style {
                 background: palette.surface.into(),
                 border: border::rounded(crate::ui::CONTROL_RADIUS).width(1).color(
-                    if matches!(status, text_input::Status::Focused { .. }) {
+                    if matches!(status, iced::widget::text_input::Status::Focused { .. }) {
                         palette.primary
                     } else {
                         palette.border
@@ -1505,9 +1518,9 @@ impl App {
         let input: Element<'_, Message> = if self.flow.is_some() {
             container(
                 text(if self.search.is_empty() {
-                    "Search library..."
+                    placeholder
                 } else {
-                    &self.search
+                    self.search.clone()
                 })
                 .color(palette.muted),
             )
@@ -1608,8 +1621,13 @@ impl App {
                 {
                     let enabled = !self.management_busy() && self.operation.is_none();
                     crate::focus_button::control(
-                        crate::ui::accent_control("Add", palette.primary, enabled, Message::Add)
-                            .into(),
+                        crate::ui::accent_control(
+                            tr!("toolbar-add"),
+                            palette.primary,
+                            enabled,
+                            Message::Add,
+                        )
+                        .into(),
                         enabled,
                         ADD_ID,
                         Message::Add,
@@ -1884,7 +1902,7 @@ fn text_height(content: &str, width: f32) -> f32 {
 }
 
 fn context_menu_button(
-    label: &'static str,
+    label: String,
     palette: Palette,
     danger: bool,
     message: Option<Message>,
@@ -2023,9 +2041,9 @@ mod tests {
         let mut steam = crate::tests::card("game", State::SteamRunning, 60);
         steam.display_title = "Game".to_owned();
         let mut long_playtime = crate::tests::card("game", State::Stopped, 60);
-        long_playtime.playtime = "1234 hours 56 minutes across many sessions".to_owned();
+        long_playtime.playtime_text = Some("1234 hours 56 minutes across many sessions".to_owned());
         let mut both = crate::tests::card("game", State::SteamRunning, 60);
-        both.playtime = long_playtime.playtime.clone();
+        both.playtime_text = long_playtime.playtime_text.clone();
         for card in [&plain, &steam, &long_playtime, &both] {
             let mut view = app.card(card);
             let built = layout(&mut view, Size::new(400.0, 900.0)).bounds().height;
@@ -2144,7 +2162,7 @@ mod tests {
         let mut titled =
             crate::tests::card("a-very-long-identifier-for-a-game", State::SteamRunning, 60);
         titled.display_title = "Halo: The Master Chief Collection".to_owned();
-        titled.playtime = "1234 hours 56 minutes across many sessions".to_owned();
+        titled.playtime_text = Some("1234 hours 56 minutes across many sessions".to_owned());
         let plain = crate::tests::card("game", State::Inactive, 60);
         for zoom in [60, 73, 100, 137, 150, 200] {
             app.zoom = zoom;

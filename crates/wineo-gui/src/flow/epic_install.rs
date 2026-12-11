@@ -5,11 +5,13 @@
 //! the desktop entries. With no Legendary to run, it first asks to download
 //! one, in the terminal's words.
 
+use crate::ui::NotedPlaceholder;
+use crate::ui::{pick_list, text_input};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, pick_list, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
@@ -27,13 +29,16 @@ use wineo_core::steamgriddb;
 
 use super::heroic;
 use crate::epic_legendary::{self as legendary, Found, Jobs, Offer, Outcome};
+use crate::language::tr;
 use crate::runner_label::Choice;
 use crate::size::format_bytes;
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{PickListStyle, accent_base, secondary_button};
 
-const CANCELED: &str = "Install canceled.";
+fn canceled() -> String {
+    tr!("store-install-canceled")
+}
 
 const LABEL_WIDTH: f32 = 120.0;
 
@@ -213,10 +218,10 @@ impl Install {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = "Force stop requested...".to_owned();
+                self.status = tr!("flows-force-stop-requested");
             } else {
                 token.cancel();
-                self.status = "Canceling...".to_owned();
+                self.status = tr!("status-canceling");
             }
         }
     }
@@ -295,7 +300,7 @@ impl Install {
         } else {
             Stage::Preparing
         };
-        self.status = format!("Checking {} with Epic...", self.game.title);
+        self.status = tr!("epic-checking", title = self.game.title.as_str());
         self.error = None;
         let generation = self.next_generation();
         let token = self.job.start(generation);
@@ -321,9 +326,9 @@ impl Install {
         self.error = None;
         self.stalled = None;
         self.status = if plan.resumes() {
-            format!("Finishing the install of {}...", plan.title())
+            tr!("epic-install-finishing", title = plan.title())
         } else {
-            format!("Installing {}...", plan.title())
+            tr!("epic-install-installing", title = plan.title())
         };
         let generation = self.next_generation();
         let paths = self.paths.clone();
@@ -391,7 +396,7 @@ impl Install {
                     Outcome::Pending => task.map(Event::Offer),
                     Outcome::Declined => {
                         self.offer = None;
-                        self.error = Some(CANCELED.to_owned());
+                        self.error = Some(canceled());
                         self.stage = Stage::Finished;
                         Task::none()
                     }
@@ -424,7 +429,7 @@ impl Install {
                 let previous = self.choices.dir.clone();
                 let generation = self.generation;
                 Task::perform(
-                    crate::picker::pick("Select install folder".to_owned(), true),
+                    crate::picker::pick(tr!("store-pick-folder"), true),
                     move |result| Event::Picked(generation, previous.clone(), result),
                 )
             }
@@ -488,11 +493,11 @@ impl Install {
         }
     }
 
-    fn title(&self) -> &'static str {
+    fn title(&self) -> String {
         match self.stage {
-            Stage::Preparing | Stage::Asking | Stage::Review => "Review Epic install",
-            Stage::Working => "Installing from Epic",
-            Stage::Finished => "Epic install finished",
+            Stage::Preparing | Stage::Asking | Stage::Review => tr!("epic-title-review"),
+            Stage::Working => tr!("epic-title-working"),
+            Stage::Finished => tr!("epic-title-finished"),
         }
     }
 
@@ -541,9 +546,9 @@ impl Install {
         let footer: Option<Element<'a, Event>> = match self.stage {
             Stage::Review => {
                 let label = if self.plan().is_some_and(Plan::resumes) {
-                    "Finish install"
+                    tr!("epic-install-finish")
                 } else {
-                    "Install"
+                    tr!("epic-install")
                 };
                 Some(
                     accent_base(label, palette.primary)
@@ -553,14 +558,14 @@ impl Install {
             }
             Stage::Working => self.token.as_ref().map(|token| {
                 let (label, event) = if token.is_canceled() {
-                    ("Force stop", Event::Force)
+                    (tr!("flows-force-stop"), Event::Force)
                 } else {
-                    ("Cancel", Event::Cancel)
+                    (tr!("flows-cancel"), Event::Cancel)
                 };
                 secondary_button(label, palette).on_press(event).into()
             }),
             Stage::Finished => Some(
-                secondary_button("Back to library", palette)
+                secondary_button(tr!("flows-back-to-library"), palette)
                     .on_press(Event::BackToLibrary)
                     .into(),
             ),
@@ -580,7 +585,7 @@ impl Install {
         let plan = review.plan.as_deref().ok();
         let editable = self.editable();
         let idle = editable && !self.waiting();
-        let shown_row = |label: &'a str, value: String| -> Element<'a, Event> {
+        let shown_row = |label: String, value: String| -> Element<'a, Event> {
             row![
                 text(label).color(palette.muted).width(LABEL_WIDTH),
                 text(value).width(Fill)
@@ -588,7 +593,7 @@ impl Install {
             .spacing(12)
             .into()
         };
-        let control_row = |label: &'a str, control: Element<'a, Event>| -> Element<'a, Event> {
+        let control_row = |label: String, control: Element<'a, Event>| -> Element<'a, Event> {
             row![text(label).color(palette.muted).width(LABEL_WIDTH), control]
                 .spacing(12)
                 .align_y(Center)
@@ -597,15 +602,12 @@ impl Install {
         let title = plan.map_or(self.game.title.as_str(), Plan::title);
         let mut summary = column![crate::ui::section_heading(title, palette)].spacing(8);
         if let Some(plan) = plan {
-            let kind = if plan.creation().is_some() {
-                " (new Windows environment)"
+            let environment = if plan.creation().is_some() {
+                tr!("store-env-new-windows", name = plan.environment())
             } else {
-                ""
+                plan.environment().to_owned()
             };
-            summary = summary.push(shown_row(
-                "Environment",
-                format!("{}{kind}", plan.environment()),
-            ));
+            summary = summary.push(shown_row(tr!("store-row-environment"), environment));
         }
         if editable {
             let input = text_input(
@@ -617,21 +619,27 @@ impl Install {
             .padding([6, 10])
             .width(Fill)
             .style(move |_, status| crate::chips::input_style(palette, status));
-            summary = summary.push(control_row("Folder", input.into()));
+            summary = summary.push(control_row(tr!("store-row-folder"), input.into()));
             // Its own line, so a narrow window doesn't squeeze the field away.
             summary = summary.push(control_row(
-                "",
-                secondary_button("Browse...", palette)
+                String::new(),
+                secondary_button(tr!("flows-browse"), palette)
                     .on_press_maybe(idle.then_some(Event::Browse))
                     .into(),
             ));
             if let Some(plan) = plan
                 && !self.choices.dir.trim().is_empty()
             {
-                summary = summary.push(shown_row("", plan.folder().display().to_string()));
+                summary = summary.push(shown_row(
+                    String::new(),
+                    plan.folder().display().to_string(),
+                ));
             }
         } else if let Some(plan) = plan {
-            summary = summary.push(shown_row("Folder", plan.folder().display().to_string()));
+            summary = summary.push(shown_row(
+                tr!("store-row-folder"),
+                plan.folder().display().to_string(),
+            ));
         }
         let creation = plan.and_then(Plan::creation);
         if editable && (creation.is_some() || plan.is_none()) {
@@ -639,18 +647,18 @@ impl Install {
                 .map(|creation| creation.runner().selection().to_owned())
                 .or_else(|| self.choices.runner.clone());
             summary = summary.push(control_row(
-                "Runner",
+                tr!("store-row-runner"),
                 pick_list(
                     review.runners.clone(),
                     runner.map(|name| Choice::find(&review.runners, &name)),
                     |choice| Event::Runner(choice.name),
                 )
-                .placeholder("Choose a runner")
+                .noted_placeholder(tr!("store-choose-runner"))
                 .wineo_style(palette)
                 .into(),
             ));
             summary = summary.push(control_row(
-                "Arch",
+                tr!("store-row-arch"),
                 pick_list(
                     [Arch::Win64, Arch::Win32],
                     creation
@@ -658,13 +666,19 @@ impl Install {
                         .or(self.choices.arch),
                     Event::Arch,
                 )
-                .placeholder("Choose an arch")
+                .noted_placeholder(tr!("store-choose-arch"))
                 .wineo_style(palette)
                 .into(),
             ));
         } else if let Some(creation) = creation {
-            summary = summary.push(shown_row("Runner", creation.runner().name().to_owned()));
-            summary = summary.push(shown_row("Arch", creation.resolved_arch().to_string()));
+            summary = summary.push(shown_row(
+                tr!("store-row-runner"),
+                creation.runner().name().to_owned(),
+            ));
+            summary = summary.push(shown_row(
+                tr!("store-row-arch"),
+                creation.resolved_arch().to_string(),
+            ));
         }
         if let Some(creation) = creation {
             for (label, value) in
@@ -685,7 +699,7 @@ impl Install {
         }));
         if editable && !self.current() && !self.waiting() {
             body = body.push(
-                text("Press Enter to check the new folder.")
+                text(tr!("epic-press-enter-folder"))
                     .size(13)
                     .color(palette.muted),
             );
@@ -702,31 +716,38 @@ impl Install {
 }
 
 /// The version, DLC, and size rows, like `import epic --game` prints them.
-pub(crate) fn plan_rows(plan: &Plan) -> Vec<(&'static str, String)> {
-    let mut rows = vec![("Version", plan.version().unwrap_or("unknown").to_owned())];
+pub(crate) fn plan_rows(plan: &Plan) -> Vec<(String, String)> {
+    let mut rows = vec![(
+        tr!("store-row-version"),
+        plan.version()
+            .map_or_else(|| tr!("epic-unknown"), str::to_owned),
+    )];
     // One DLC per row; the rest have no label, so they sit under the first.
     for (index, dlc) in plan.dlc().iter().enumerate() {
-        rows.push((if index == 0 { "DLC" } else { "" }, dlc.title.clone()));
+        let label = if index == 0 {
+            tr!("store-row-dlc")
+        } else {
+            String::new()
+        };
+        rows.push((label, dlc.title.clone()));
     }
     // Legendary can't say a DLC's size ahead.
     let size = |bytes: Option<u64>| {
-        let size = bytes.map_or_else(|| "unknown".to_owned(), format_bytes);
+        let size = bytes.map_or_else(|| tr!("epic-unknown"), format_bytes);
         match plan.dlc().len() {
             0 => size,
-            count => format!("{size} plus {count} DLC"),
+            count => tr!("epic-size-plus-dlc", size = size, count = count),
         }
     };
-    rows.push(("Download", size(plan.download_size())));
-    rows.push(("Installed", size(plan.install_size())));
+    rows.push((tr!("store-row-download"), size(plan.download_size())));
+    rows.push((tr!("store-row-installed"), size(plan.install_size())));
     rows
 }
 
 /// What a download with no progress says. The terminal's own line names
 /// Ctrl+C; here it is Cancel.
 pub(crate) fn stalled_line(minutes: u64) -> String {
-    format!(
-        "No download progress for {minutes} minutes. It keeps trying; Cancel stops it, and installing again resumes."
-    )
+    tr!("epic-stalled", minutes = minutes)
 }
 
 /// The line an install's event shows, like the terminal's.
@@ -748,31 +769,30 @@ impl Said {
 /// Turns the install's events into lines, a run's start and then its whole
 /// percentage as it changes.
 pub(crate) struct Lines {
-    /// What each line starts with: `Downloading`, or `Repairing`.
-    verb: &'static str,
+    verb: Verb,
     said: Option<(usize, u64)>,
+}
+
+/// What each line starts with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Verb {
+    Downloading,
+    Repairing,
 }
 
 impl Default for Lines {
     fn default() -> Self {
-        Self::new("Downloading")
+        Self::new(Verb::Downloading)
     }
 }
 
 impl Lines {
-    pub(crate) fn new(verb: &'static str) -> Self {
+    pub(crate) fn new(verb: Verb) -> Self {
         Self { verb, said: None }
     }
 
     pub(crate) fn line(&mut self, event: &InstallEvent) -> Option<Said> {
         let verb = self.verb;
-        let label = |index: usize, total: usize| {
-            if total == 1 {
-                verb.to_owned()
-            } else {
-                format!("{verb} {index} of {total}")
-            }
-        };
         match *event {
             InstallEvent::Started {
                 index,
@@ -780,7 +800,20 @@ impl Lines {
                 ref title,
             } => {
                 self.said = None;
-                Some(Said::Line(format!("{}: {title}", label(index, total))))
+                Some(Said::Line(match verb {
+                    Verb::Downloading => tr!(
+                        "epic-downloading-started",
+                        index = index,
+                        total = total,
+                        title = title.as_str()
+                    ),
+                    Verb::Repairing => tr!(
+                        "epic-repairing-started",
+                        index = index,
+                        total = total,
+                        title = title.as_str()
+                    ),
+                }))
             }
             InstallEvent::Progress {
                 index,
@@ -792,15 +825,29 @@ impl Lines {
                     return None;
                 }
                 self.said = Some((index, whole));
-                Some(Said::Line(format!("{}: {whole}%", label(index, total))))
+                Some(Said::Line(match verb {
+                    Verb::Downloading => tr!(
+                        "epic-downloading-percent",
+                        index = index,
+                        total = total,
+                        percent = whole
+                    ),
+                    Verb::Repairing => tr!(
+                        "epic-repairing-percent",
+                        index = index,
+                        total = total,
+                        percent = whole
+                    ),
+                }))
             }
             InstallEvent::Stalled { minutes, .. } => Some(Said::Stalled(minutes)),
-            InstallEvent::Create(CreateEvent::BuildingPrefix { ref dir, .. }) => {
-                Some(Said::Line(format!("Building prefix in {}", dir.display())))
-            }
-            InstallEvent::Create(CreateEvent::Fetching { ref build }) => {
-                Some(Said::Line(format!("Downloading {build}")))
-            }
+            InstallEvent::Create(CreateEvent::BuildingPrefix { ref dir, .. }) => Some(Said::Line(
+                tr!("flows-building-prefix", path = dir.display().to_string()),
+            )),
+            InstallEvent::Create(CreateEvent::Fetching { ref build }) => Some(Said::Line(tr!(
+                "store-downloading-build",
+                build = build.as_str()
+            ))),
             // A line Legendary printed that says nothing keeps the last one,
             // and the spinner says work goes on.
             _ => None,
@@ -836,9 +883,10 @@ fn prepare_found(
     let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
     let existing = install::existing(paths, &game.app).map_err(|error| format!("{error:#}"))?;
     if let Existing::Installed { name, folder } = &existing {
-        return Err(format!(
-            "Already installed. {name} owns {}.",
-            paths.contract_text(&folder.display().to_string())
+        return Err(tr!(
+            "epic-already-installed",
+            name = name.as_str(),
+            folder = paths.contract_text(&folder.display().to_string())
         ));
     }
     let owned = owned::load(legendary, false, token).map_err(|error| error.to_string())?;
@@ -883,7 +931,7 @@ fn prepare_found(
             })
     })();
     if token.is_canceled() {
-        return Err(CANCELED.to_owned());
+        return Err(canceled());
     }
     Ok(Review {
         plan,
@@ -914,9 +962,9 @@ fn unrecoverable(error: &anyhow::Error) -> bool {
 /// environment exists, else by installing it again, as GOG's says.
 fn finish_hint(paths: &Paths, name: &str) -> String {
     if !name.is_empty() && paths.environment_config(name).exists() {
-        format!("Use Finish install on {name} in the library.")
+        tr!("store-finish-install-library", name = name)
     } else {
-        "Install it again here to finish it.".to_owned()
+        tr!("store-finish-install-again")
     }
 }
 
@@ -932,7 +980,7 @@ pub(crate) fn install_with(
     // A cancel while Legendary is looked for stops before anything starts.
     let found = legendary::find(paths, token).map_err(|error| {
         if token.is_canceled() {
-            CANCELED.to_owned()
+            canceled()
         } else {
             error
         }
@@ -940,7 +988,7 @@ pub(crate) fn install_with(
     let legendary = match found {
         Found::Usable(legendary) => legendary,
         Found::Offer(_) => {
-            return Err("Legendary is gone. Install the game again to get it.".to_owned());
+            return Err(tr!("epic-legendary-gone-install"));
         }
         Found::Unusable(why) => return Err(why),
     };
@@ -959,12 +1007,12 @@ pub(crate) fn install_with(
         Ok(installed) => installed,
         Err(error) if install::is_cancel(&error) || token.is_canceled() => {
             return Err(if install::left_unfinished(paths, app) {
-                format!(
-                    "Install interrupted. {}",
-                    finish_hint(paths, plan.environment())
+                tr!(
+                    "store-install-interrupted",
+                    hint = finish_hint(paths, plan.environment())
                 )
             } else {
-                CANCELED.to_owned()
+                canceled()
             });
         }
         // The mark there is the other install's, which is still going.
@@ -983,19 +1031,23 @@ pub(crate) fn install_with(
     let mut done = Done {
         environment: name.clone(),
         lines: vec![if installed.resumed {
-            format!("Finished the interrupted install of {name}.")
+            tr!("store-install-finished-interrupted", name = name.as_str())
         } else {
-            format!("Installed {} as {name}.", installed.title)
+            tr!(
+                "store-install-installed",
+                title = installed.title.as_str(),
+                name = name.as_str()
+            )
         }],
         warnings: installed.warnings.clone(),
     };
     done.warnings.extend(created);
     if token.is_canceled() {
-        done.warnings.push("Skipped Epic art: canceled.".to_owned());
+        done.warnings.push(tr!("epic-skipped-art-canceled"));
     } else {
-        say(Said::Line(format!(
-            "Adding Epic art for {}...",
-            installed.title
+        say(Said::Line(tr!(
+            "epic-adding-art",
+            title = installed.title.as_str()
         )));
         let (lines, warnings) = extras(paths, plan, &name, token);
         done.lines.extend(lines);
@@ -1025,7 +1077,7 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
                 ) {
                     Ok(key) => key.map(|key| key.value),
                     Err(error) => {
-                        warnings.push(format!("Skipped SteamGridDB art: {error}"));
+                        warnings.push(tr!("store-skipped-steamgriddb", error = error.to_string()));
                         None
                     }
                 }
@@ -1050,10 +1102,14 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
                                 lines.extend(report.lines());
                                 warnings.extend(report.notes);
                             }
-                            Err(error) => warnings.push(format!("Skipped Epic art: {error:#}")),
+                            Err(error) => {
+                                warnings.push(tr!("epic-skipped-art", error = format!("{error:#}")))
+                            }
                         }
                     }
-                    Err(error) => warnings.push(format!("Skipped Epic art: {error:#}")),
+                    Err(error) => {
+                        warnings.push(tr!("epic-skipped-art", error = format!("{error:#}")))
+                    }
                 }
             }
         }
@@ -1063,7 +1119,10 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
     if desktop::supported(paths).is_ok()
         && let Err(error) = desktop::apply(paths, name, false)
     {
-        warnings.push(format!("Couldn't update desktop entries: {error:#}"));
+        warnings.push(tr!(
+            "store-desktop-entries-failed",
+            error = format!("{error:#}")
+        ));
     }
     (lines, warnings)
 }

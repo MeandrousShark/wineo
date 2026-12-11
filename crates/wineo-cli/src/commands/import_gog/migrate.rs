@@ -26,14 +26,11 @@ use crate::commands::import_heroic::{
     ChosenRunner, ensure_components_available, finish_registered, pick_runner, report_playtime,
 };
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 use crate::picker;
 use crate::prompt::{self, Ask, Canceled, Prompt, Reply, Terminal, numbered, terminal};
 use crate::style;
 use crate::text;
-
-const NEEDS_YES: &str = "Migrating without a terminal needs --yes.";
-const HEROIC_NOTE: &str =
-    "Remove it from Heroic's library, without deleting its files, so both don't update it.";
 
 fn host_only(paths: &Paths) -> anyhow::Result<()> {
     if paths.portable_root().is_some() {
@@ -43,7 +40,7 @@ fn host_only(paths: &Paths) -> anyhow::Result<()> {
 }
 
 fn not_installed(id: &str) -> String {
-    format!("Heroic doesn't have GOG game {id}.")
+    tr!("gog-migrate-not-in-heroic", id = id)
 }
 
 /// Refuses the install options for a game Heroic has, since `--game`
@@ -66,8 +63,10 @@ fn refuse_install_options(args: &Args, title: &str) -> Option<ExitCode> {
         return None;
     }
     let flags = super::listed(&given);
-    Some(usage_error(format!(
-        "Heroic has {title} installed, so --game migrates it. Leave out {flags}."
+    Some(usage_error(tr!(
+        "gog-migrate-install-flags",
+        title = title,
+        flags = flags
     )))
 }
 
@@ -90,7 +89,11 @@ impl Heroic {
             HeroicGogLookup::NotInstalled => Ok(None),
             HeroicGogLookup::Found(entry) => Ok(Some(entry)),
             HeroicGogLookup::Conflict(conflict) => {
-                anyhow::bail!("GOG game {id} is {}.", conflict_text(paths, &conflict))
+                anyhow::bail!(tr!(
+                    "gog-migrate-conflict",
+                    id = id,
+                    conflict = conflict_text(paths, &conflict)
+                ))
             }
         }
     }
@@ -102,14 +105,15 @@ impl Heroic {
             .problems
             .into_iter()
             .map(|problem| Unreadable {
-                subject: problem
-                    .id
-                    .map_or_else(|| "Heroic".to_owned(), |id| format!("GOG game {id}")),
+                subject: problem.id.map_or_else(
+                    || "Heroic".to_owned(),
+                    |id| tr!("gog-game", id = id.as_str()),
+                ),
                 message: problem.message,
             })
             .collect();
         unreadable.extend(listing.conflicts.iter().map(|conflict| Unreadable {
-            subject: format!("GOG game {}", conflict.id),
+            subject: tr!("gog-game", id = conflict.id.as_str()),
             message: conflict_text(paths, conflict),
         }));
         (listing.games, unreadable)
@@ -117,13 +121,10 @@ impl Heroic {
 }
 
 fn conflict_text(paths: &Paths, conflict: &HeroicGogConflict) -> String {
-    let count = match conflict.places.len() {
-        2 => "two".to_owned(),
-        count => count.to_string(),
-    };
-    format!(
-        "installed in {count} places: {}",
-        conflict.places_text(|folder| style::path(paths, folder))
+    tr!(
+        "gog-migrate-places",
+        count = conflict.places.len(),
+        places = conflict.places_text(|folder| style::path(paths, folder))
     )
 }
 
@@ -157,8 +158,12 @@ fn plan_one(paths: &Paths, source: &HeroicSource, id: &str) -> anyhow::Result<Pl
 
 fn say_already(paths: &Paths, environment: &str, folder: &Path) {
     println!(
-        "Already migrated. {environment} owns {}.",
-        style::path(paths, folder)
+        "{}",
+        tr!(
+            "gog-migrate-already",
+            name = environment,
+            path = style::path(paths, folder)
+        )
     );
 }
 
@@ -222,44 +227,62 @@ fn automatic_runner(
     if imported.runner.kind == HeroicRunnerKind::Proton {
         return match Runners::new(paths, global)?.newest_proton()? {
             Some(runner) => Ok(ChosenRunner::named(runner.selection().to_owned())),
-            None => anyhow::bail!(
-                "{title} needs a Proton runner. Get one with: wineo runners download ge-proton"
-            ),
+            None => anyhow::bail!(tr!("gog-migrate-needs-proton", title = title)),
         };
     }
-    anyhow::bail!(
-        "{title} needs a Wine runner, and Heroic's {} isn't installed in wineo.",
-        imported.runner.name
-    )
+    anyhow::bail!(tr!(
+        "gog-migrate-needs-wine",
+        title = title,
+        runner = imported.runner.name.as_str()
+    ))
+}
+
+const REVIEW_LABEL_WIDTH: usize = 13;
+
+/// Review rows with their values lined up: at least the width English has
+/// always used, wider when a translated label needs it, and never with the
+/// label touching its value.
+fn padded_review_rows(rows: Vec<(String, String)>) -> Vec<String> {
+    let width = text::widest(rows.iter().map(|(label, _)| label.as_str()))
+        .saturating_add(1)
+        .max(REVIEW_LABEL_WIDTH);
+    rows.into_iter()
+        .map(|(label, value)| format!("  {}{value}", text::pad(&label, width)))
+        .collect()
 }
 
 fn review_lines(paths: &Paths, migration: &Migration, entry: &HeroicGogEntry) -> Vec<String> {
     let show = |path: &Path| style::path(paths, path);
     let game = migration.game();
-    let mut lines = vec![format!("Migrate {} ({})", game.title, game.id)];
-    lines.extend(
+    let mut lines = vec![tr!(
+        "gog-migrate-heading",
+        title = game.title.as_str(),
+        id = game.id.as_str()
+    )];
+    lines.extend(padded_review_rows(
         migration
             .review_rows(migrate::heroic_note(entry, show), show)
             .into_iter()
-            .map(|(label, value)| format!("  {:<13}{value}", review_label(label))),
-    );
+            .map(|(label, value)| (review_label(label), value))
+            .collect(),
+    ));
     lines
 }
 
-fn review_label(label: ReviewLabel) -> &'static str {
+fn review_label(label: ReviewLabel) -> String {
     match label {
-        ReviewLabel::Environment => "environment",
-        ReviewLabel::Folder => "folder",
-        ReviewLabel::Heroic => "heroic",
-        ReviewLabel::Track => "track",
-        ReviewLabel::Version => "version",
-        ReviewLabel::Language => "language",
-        ReviewLabel::Dlc => "dlc",
+        ReviewLabel::Environment => tr!("gog-review-environment"),
+        ReviewLabel::Folder => tr!("update-review-folder"),
+        ReviewLabel::Heroic => tr!("gog-review-heroic"),
+        ReviewLabel::Track => tr!("update-review-track"),
+        ReviewLabel::Version => tr!("update-review-version"),
+        ReviewLabel::Language => tr!("gog-review-language"),
+        ReviewLabel::Dlc => tr!("update-review-dlc"),
         // One DLC per line; the rest sit under the first one's value.
-        ReviewLabel::MoreDlc => "",
-        ReviewLabel::Runner => "runner",
-        ReviewLabel::Prefix => "prefix",
-        ReviewLabel::FolderState => "folder state",
+        ReviewLabel::MoreDlc => String::new(),
+        ReviewLabel::Runner => tr!("gog-review-runner"),
+        ReviewLabel::Prefix => tr!("gog-review-prefix"),
+        ReviewLabel::FolderState => tr!("gog-review-folder-state"),
     }
 }
 
@@ -321,21 +344,24 @@ fn report(
                     if let Err(error) =
                         crate::commands::art::apply_desktop(paths, &migrated.environment)
                     {
-                        warn(format!("Couldn't update desktop entries: {error:#}"));
+                        warn(tr!("update-desktop-failed", error = format!("{error:#}")));
                     }
                 }
                 None => {}
             }
             println!(
-                "Migrated {} as {}.",
-                migration.game().title,
-                migrated.environment
+                "{}",
+                tr!(
+                    "gog-migrate-migrated",
+                    title = migration.game().title.as_str(),
+                    name = migrated.environment.as_str()
+                )
             );
             if matches!(migrated.state, StateChange::Reclaim { journal: true }) {
                 let journal = journal_for(paths, &migrated.environment, None);
                 println!("{}", finish_hint(journal.as_ref(), &migrated.environment));
             }
-            println!("{HEROIC_NOTE}");
+            println!("{}", tr!("gog-migrate-heroic-note"));
             Ok(true)
         }
     }
@@ -345,11 +371,11 @@ fn report(
 /// by its journal: a Galaxy first install only by installing again.
 fn finish_hint(journal: Option<&Journal>, name: &str) -> String {
     match journal {
-        Some(journal) if journal.galaxy_install().is_some() => format!(
-            "Finish the interrupted install with: {}",
-            finish_command(journal, name)
+        Some(journal) if journal.galaxy_install().is_some() => tr!(
+            "update-epic-finish-install",
+            command = finish_command(journal, name)
         ),
-        _ => format!("Finish the interrupted update with: wineo update {name}"),
+        _ => tr!("update-finish-update", name = name),
     }
 }
 
@@ -357,7 +383,7 @@ fn finish_hint(journal: Option<&Journal>, name: &str) -> String {
 /// earlier question to go back to.
 fn confirm(prompt: &mut Ask) -> anyhow::Result<()> {
     prompt.confirm_hint(false)?;
-    match prompt.confirm("Migrate it?", true)? {
+    match prompt.confirm(&tr!("gog-migrate-it"), true)? {
         Reply::Value(true) => Ok(()),
         _ => Err(Canceled.into()),
     }
@@ -381,7 +407,7 @@ pub(super) fn one(paths: &Paths, args: &Args, id: &str, verbose: bool) -> anyhow
         } => {
             say_already(paths, &environment, &folder);
             if args.dry_run {
-                println!("Dry run, nothing was migrated.");
+                println!("{}", tr!("gog-migrate-dry-run"));
             }
             return Ok(ExitCode::SUCCESS);
         }
@@ -389,13 +415,13 @@ pub(super) fn one(paths: &Paths, args: &Args, id: &str, verbose: bool) -> anyhow
     };
     let asking = !args.yes && !args.dry_run;
     if asking && !prompt::interactive() {
-        anyhow::bail!(NEEDS_YES);
+        anyhow::bail!(tr!("gog-migrate-needs-yes"));
     }
     let mut prompt = if asking { Some(terminal()?) } else { None };
     prepare(paths, &global, &mut migration, prompt.as_mut(), verbose)?;
     print_review(paths, &migration, &entry);
     if args.dry_run {
-        println!("Dry run, nothing was migrated.");
+        println!("{}", tr!("gog-migrate-dry-run"));
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(prompt) = prompt.as_mut() {
@@ -417,7 +443,7 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
     host_only(paths)?;
     let asking = !args.yes && !args.dry_run;
     if asking && !prompt::interactive() {
-        anyhow::bail!(NEEDS_YES);
+        anyhow::bail!(tr!("gog-migrate-needs-yes"));
     }
     let global = GlobalConfig::load(paths)?;
     let heroic = Heroic::load(paths)?;
@@ -428,7 +454,7 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
         .map(|entry| (entry.subject, entry.message))
         .collect();
     if games.is_empty() && failures.is_empty() {
-        println!("Heroic has no GOG games.");
+        println!("{}", tr!("gog-migrate-no-games"));
         return Ok(ExitCode::SUCCESS);
     }
     let mut prompt = if asking { Some(terminal()?) } else { None };
@@ -470,9 +496,16 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
     let mut done = 0;
     if args.dry_run {
         for (title, reason) in &failures {
-            eprintln!("{title}: would fail: {reason}");
+            eprintln!(
+                "{}",
+                tr!(
+                    "update-would-fail",
+                    name = title.as_str(),
+                    reason = reason.as_str()
+                )
+            );
         }
-        println!("Dry run, nothing was migrated.");
+        println!("{}", tr!("gog-migrate-dry-run"));
         return Ok(if failures.is_empty() {
             ExitCode::SUCCESS
         } else {
@@ -481,8 +514,7 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
     }
     if !ready.is_empty() {
         if let Some(prompt) = prompt.as_mut() {
-            let noun = text::plural(total, "game", "games");
-            match prompt.confirm(&format!("Migrate {total} {noun}?"), true)? {
+            match prompt.confirm(&tr!("gog-migrate-many", count = total), true)? {
                 Reply::Value(true) => {}
                 _ => return Err(Canceled.into()),
             }
@@ -504,19 +536,40 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
         }
     }
     for (title, reason) in &failures {
-        eprintln!("Failed {title}: {reason}");
+        eprintln!(
+            "{}",
+            tr!(
+                "update-failed",
+                name = title.as_str(),
+                reason = reason.as_str()
+            )
+        );
     }
     if total > 0 {
-        println!("{}", text::games_summary("Migrated", done, total));
+        println!("{}", tr!("gog-migrate-summary", done = done, total = total));
     } else if failures.is_empty() && already.is_empty() {
-        println!("Nothing to migrate.");
+        println!("{}", tr!("gog-migrate-nothing"));
     }
     if !already.is_empty() {
-        println!("{} already migrated: {}", already.len(), already.join(", "));
+        println!(
+            "{}",
+            tr!(
+                "gog-migrate-already-summary",
+                count = already.len(),
+                names = already.join(", ")
+            )
+        );
     }
     if !failures.is_empty() {
         let titles: Vec<_> = failures.iter().map(|(title, _)| title.as_str()).collect();
-        println!("{} failed: {}", failures.len(), titles.join(", "));
+        println!(
+            "{}",
+            tr!(
+                "update-failed-summary",
+                count = failures.len(),
+                names = titles.join(", ")
+            )
+        );
     }
     Ok(if failures.is_empty() {
         ExitCode::SUCCESS
@@ -537,29 +590,31 @@ pub(super) fn guided(
     first_question: bool,
     verbose: bool,
 ) -> anyhow::Result<ExitCode> {
-    anyhow::ensure!(
-        prompt::interactive(),
-        "guided GOG migration needs a terminal; pass --game <id>, or --all --yes"
-    );
+    anyhow::ensure!(prompt::interactive(), tr!("gog-migrate-needs-terminal"));
     host_only(paths)?;
     let global = GlobalConfig::load(paths)?;
     let heroic = Heroic::load(paths)?;
     let (games, unreadable) = heroic.games(paths);
     for entry in unreadable {
-        warn(format!("{}: {}", entry.subject, entry.message));
+        warn(tr!(
+            "update-game-warning",
+            name = entry.subject.as_str(),
+            warning = entry.message.as_str()
+        ));
     }
     let mut candidates: Vec<(HeroicGogEntry, Migration)> = Vec::new();
     for entry in games {
         match plan_one(paths, entry.source, &entry.game.id) {
             Ok(Planned::Ready(migration)) => candidates.push((entry, *migration)),
             Ok(Planned::Already { .. }) => {}
-            Err(error) => warn(format!("{}: {error:#}", entry.game.title)),
+            Err(error) => warn(tr!(
+                "update-game-warning",
+                name = entry.game.title.as_str(),
+                warning = format!("{error:#}")
+            )),
         }
     }
-    anyhow::ensure!(
-        !candidates.is_empty(),
-        "Heroic has no GOG games to migrate."
-    );
+    anyhow::ensure!(!candidates.is_empty(), tr!("gog-migrate-none"));
     candidates.sort_by_cached_key(|(_, migration)| migration.game().title.to_lowercase());
 
     let mut prompt = Prompt::new(Terminal::open()?, crate::output::stdout());
@@ -581,7 +636,13 @@ pub(super) fn guided(
     loop {
         prompt.set_first_question(step == Step::Game && first_question);
         match step {
-            Step::Game => match prompt.choose("Which GOG game?", "Game", &choices, None, true)? {
+            Step::Game => match prompt.choose(
+                &tr!("gog-which-game"),
+                &tr!("heroic-game-label"),
+                &choices,
+                None,
+                true,
+            )? {
                 Reply::Value(index) => {
                     picked = index;
                     step = Step::Confirm;
@@ -605,7 +666,7 @@ pub(super) fn guided(
                     if super::canceled(&error) {
                         return Err(error);
                     }
-                    prompt.say(format!("Can't migrate: {error:#}"))?;
+                    prompt.say(tr!("gog-migrate-cant", error = format!("{error:#}")))?;
                     step = Step::Game;
                     continue;
                 }
@@ -613,14 +674,14 @@ pub(super) fn guided(
                     prompt.say(line)?;
                 }
                 if args.dry_run {
-                    prompt.say("Dry run, nothing was migrated.")?;
+                    prompt.say(tr!("gog-migrate-dry-run"))?;
                     return Ok(ExitCode::SUCCESS);
                 }
                 let answer = if args.yes {
                     Reply::Value(true)
                 } else {
                     prompt.confirm_hint(true)?;
-                    prompt.confirm("Migrate it?", true)?
+                    prompt.confirm(&tr!("gog-migrate-it"), true)?
                 };
                 match answer {
                     Reply::Back => step = Step::Game,
@@ -654,9 +715,9 @@ pub(super) fn forget(paths: &Paths, path: &str) -> anyhow::Result<ExitCode> {
     }))?;
     let shown = style::path(paths, &folder);
     if removed {
-        println!("Forgot the GOG state of {shown}.");
+        println!("{}", tr!("gog-forgot", path = shown));
     } else {
-        println!("No GOG state is saved for {shown}.");
+        println!("{}", tr!("gog-forget-none", path = shown));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -680,6 +741,31 @@ mod tests {
             packages: Vec::new(),
             attempted: Vec::new(),
         }
+    }
+
+    fn row(label: &str, value: &str) -> (String, String) {
+        (label.to_owned(), value.to_owned())
+    }
+
+    #[test]
+    fn review_rows_keep_english_width_and_grow_for_a_longer_label() {
+        assert_eq!(
+            padded_review_rows(vec![row("folder state", "new"), row("track", "gog")]),
+            ["  folder state new", "  track        gog"]
+        );
+        // 17 columns, so the old fixed 13 would run into the value.
+        let long = "[\u{e9}\u{f1}\u{1e7d}\u{ee}\u{155}\u{f6}\u{f1}~~~~~~~~]";
+        assert_eq!(text::width(long), 17);
+        let lines = padded_review_rows(vec![row(long, "a"), row("track", "b")]);
+        assert_eq!(lines[0], format!("  {long} a"));
+        assert_eq!(lines[1], format!("  track{}b", " ".repeat(13)));
+    }
+
+    #[test]
+    fn review_rows_line_up_by_display_width() {
+        let lines = padded_review_rows(vec![row("\u{539f}\u{795e}", "a"), row("track", "b")]);
+        let before_value = |line: &String| text::width(line.trim_end_matches(['a', 'b']));
+        assert_eq!(before_value(&lines[0]), before_value(&lines[1]));
     }
 
     #[test]

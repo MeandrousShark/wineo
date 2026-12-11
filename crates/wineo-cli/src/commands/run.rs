@@ -9,11 +9,12 @@ use wineo_core::launch::{self, Overrides, Wayland, parse_launch_env_assignment};
 use wineo_core::paths::Paths;
 use wineo_core::process;
 use wineo_core::runtime::{RunMode, RunState, RunStatus, Runtime};
-use wineo_core::supervisor::{Notice, Supervisor};
+use wineo_core::supervisor::{self, Notice, SteamHook, Supervisor};
 
 use crate::cancel;
 use crate::commands::build;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -53,6 +54,11 @@ impl LaunchArgs {
             args: self.args,
         }
     }
+}
+
+/// The started hook writes to the terminal, like `before` and `after`.
+fn inherit() -> wineo_core::error::Result<wineo_core::hooks::Output> {
+    Ok(wineo_core::hooks::Output::Inherit)
 }
 
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
@@ -101,7 +107,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         lock = runtime.try_lock()?;
         if lock.is_none() {
             already_running = true;
-            bail!("{} is already running", environment.name);
+            bail!(tr!(
+                "start-already-running",
+                name = environment.name.as_str()
+            ));
         }
         launch::install_winetricks(
             global,
@@ -114,27 +123,29 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         )?;
 
         if launch.wayland == Wayland::NoSession {
-            note(&format!(
-                "Not a Wayland session, starting {} on X11.",
-                environment.name
-            ));
+            note(&tr!("run-no-wayland", name = environment.name.as_str()));
         }
 
         let supervisor = Supervisor::with_token(&cancellation.token);
         if matches!(launch.host, launch::Host::Proxied { .. }) {
-            let (state, _, shaders) = supervisor.begin_steam(
+            let hook = prepared.started.as_ref().map(|hook| SteamHook {
+                hook,
+                output: &inherit,
+            });
+            let begun = supervisor.begin_steam(
                 &runtime,
                 launch,
                 RunMode::Attached,
                 &overrides,
                 &environment.name,
+                hook.as_ref(),
                 |notice| {
                     if let Notice::Warning(err) = notice {
                         warn(err.into());
                     }
                 },
             )?;
-            return Ok((runtime, supervisor, None, Some((state, shaders))));
+            return Ok((runtime, supervisor, None, Some(begun)));
         }
         // A separate process group keeps the terminal's Ctrl+C away from wine, so
         // wineo can ask the app to close instead of it being cut off. It is also
@@ -144,7 +155,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             .stdin(Stdio::null())
             .process_group(0)
             .spawn()
-            .with_context(|| format!("failed to start {}", launch.host.launcher()));
+            .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()));
         let child = spawned?;
         Ok::<_, anyhow::Error>((runtime, supervisor, Some(child), None))
     })();
@@ -168,9 +179,11 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     let launch = &prepared.launch;
     let proxied = steam_state.is_some();
     let mut shaders = None;
-    let mut state = if let Some((state, watch)) = steam_state {
-        shaders = Some(watch);
-        state
+    let mut started = None;
+    let mut state = if let Some(begun) = steam_state {
+        shaders = Some(begun.shaders);
+        started = begun.started;
+        begun.state
     } else {
         let child = child.as_ref().expect("ordinary run child");
         let mut state = RunState::running(
@@ -189,6 +202,19 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     if let Err(err) = runtime.write_state(&state) {
         warn(err.into());
     }
+    if !proxied {
+        started = supervisor::start_hook(
+            &runtime,
+            &mut state,
+            prepared.started.as_ref(),
+            inherit,
+            &mut |notice| {
+                if let Notice::Warning(err) = notice {
+                    warn(err.into());
+                }
+            },
+        );
+    }
 
     let name = &environment.name;
     let mut forced = false;
@@ -196,13 +222,13 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     let mut notify = |notice| match notice {
         Notice::Stopping => {
             stopping = true;
-            note(&format!("Stopping {name}, press Ctrl+C again to force it"))
+            note(&tr!("run-stopping", name = name.as_str()))
         }
         Notice::Killing => {
             // Both interrupts can arrive before the Steam watcher polls the token.
             if proxied && !stopping {
                 stopping = true;
-                note(&format!("Stopping {name}, press Ctrl+C again to force it"));
+                note(&tr!("run-stopping", name = name.as_str()));
             }
             forced = true;
         }
@@ -211,6 +237,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     };
     let timeout = Duration::from_secs(global.stop_timeout.into());
     let result = if proxied {
+        let hook = prepared.started.as_ref().map(|hook| SteamHook {
+            hook,
+            output: &inherit,
+        });
         supervisor.wait_steam(
             &runtime,
             launch,
@@ -218,6 +248,8 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             shaders.take().expect("Steam run's shader watch"),
             name,
             timeout,
+            hook.as_ref(),
+            started,
             &mut notify,
         )
     } else {
@@ -228,6 +260,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             &mut state,
             timeout,
             &paths.stats_log(name),
+            started,
             &mut notify,
         )
     };
@@ -297,5 +330,5 @@ fn note(message: &str) {
 }
 
 fn warn(err: anyhow::Error) {
-    note(&format!("warning: {err:#}"));
+    note(&tr!("warning-line", message = format!("{err:#}")));
 }

@@ -946,3 +946,258 @@ fn a_view_warning_is_under_library_toml_and_an_entry_warning_under_its_environme
             .all(|(_, codes)| !codes.contains(&Code::LibraryFieldInvalid))
     );
 }
+
+#[test]
+fn every_fix_reads_as_core_says_it_in_english_and_follows_the_language() {
+    use wineo_core::art::Kind as ArtKind;
+    use wineo_core::deprecated::Config;
+    let entry = |target: &str| wineo_core::desktop::Entry {
+        environment: "game".into(),
+        target: target.into(),
+        name: "Game".into(),
+        path: "/tmp/game.desktop".into(),
+    };
+    let environment = || "game".to_owned();
+    let fixes = [
+        Fix::Download {
+            component: Component::Dxvk,
+            version: Some("2.5".into()),
+        },
+        Fix::Download {
+            component: Component::Vkd3d,
+            version: None,
+        },
+        Fix::InstallWinetricks {
+            environment: environment(),
+        },
+        Fix::CleanUpLostRun {
+            environment: environment(),
+        },
+        Fix::CleanUpInstaller {
+            environment: environment(),
+        },
+        Fix::RemoveStateDir {
+            environment: environment(),
+        },
+        Fix::RemoveDesktopEntry(entry("game")),
+        Fix::RemoveDesktopEntry(entry("tool")),
+        Fix::RewriteDesktop {
+            environment: environment(),
+        },
+        Fix::DropArtRecord {
+            environment: environment(),
+            target: Some("tool".into()),
+            kind: ArtKind::Hero,
+        },
+        Fix::DropArtRecord {
+            environment: environment(),
+            target: None,
+            kind: ArtKind::Logo,
+        },
+        Fix::DropArtTarget {
+            environment: environment(),
+            target: "tool".into(),
+        },
+        Fix::RemoveStatsLog {
+            environment: environment(),
+        },
+        Fix::RecoverTrash { id: "id".into() },
+        Fix::DeleteTrashEntry { id: "id".into() },
+        Fix::RecoverSnapshot {
+            environment: environment(),
+        },
+        Fix::ForgetGogFolder {
+            folder: "/tmp/gog".into(),
+        },
+        Fix::ReleaseGogFolder {
+            folder: "/tmp/gog".into(),
+            owner: "game".into(),
+        },
+        Fix::RenameDeprecatedKeys(Config::Global),
+        Fix::RenameDeprecatedKeys(Config::Environment("game".into())),
+        Fix::RenameDeprecatedKeys(Config::Template("base".into())),
+        Fix::RenameDeprecatedKeys(Config::Art("game".into())),
+        Fix::RepairLibrary,
+        Fix::RemoveStrayLibraryEntries,
+    ];
+    for fix in &fixes {
+        assert_eq!(fix_label(fix), fix.label());
+    }
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(
+            fix_label(&Fix::RemoveDesktopEntry(entry("tool"))),
+            "Cast off game's desktop entry fer tool"
+        );
+        assert_eq!(
+            fix_label(&Fix::DeleteTrashEntry { id: "id".into() }),
+            "Scuttle unreadable trash entry id"
+        );
+        // The core label the JSON carries doesn't change with the language.
+        assert_eq!(
+            Fix::DeleteTrashEntry { id: "id".into() }.label(),
+            "Delete unreadable trash entry id"
+        );
+    });
+}
+
+#[test]
+fn counts_take_their_singular_and_the_pirate_forms() {
+    let outcome = |skipped| Outcome {
+        canceled: true,
+        skipped,
+        ..Outcome::default()
+    };
+    assert_eq!(outcome(1).lines(1)[0].0, "Fixed 1 problem.");
+    assert_eq!(outcome(1).lines(2)[0].0, "Fixed 2 problems.");
+    assert_eq!(outcome(1).lines(0)[0].0, "Nothing was fixed.");
+    assert_eq!(
+        outcome(1).lines(0).last().unwrap().0,
+        "Canceled. 1 fix skipped."
+    );
+    assert_eq!(
+        outcome(2).lines(0).last().unwrap().0,
+        "Canceled. 2 fixes skipped."
+    );
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(outcome(0).lines(0)[0].0, "Nothin' got mended.");
+        assert_eq!(outcome(0).lines(0).last().unwrap().0, "Belayed.");
+        assert_eq!(
+            outcome(2).lines(0).last().unwrap().0,
+            "Belayed. 2 fixes skipped."
+        );
+    });
+}
+
+/// Under the pseudo-locale Checkup shows only catalog text, besides names,
+/// paths, and core's English, on the page and in the panel: checking,
+/// problems with their fixes, a fix running and done, a recovery to
+/// confirm, a failed check, and nothing wrong.
+#[test]
+fn checkup_is_all_from_catalogs() {
+    use crate::language::sweep::Sweep;
+    use std::time::{Duration, Instant};
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = Sweep::default();
+        let look = |sweep: &mut Sweep, place: &str, app: &mut App, data: &[&str]| {
+            let generation = app.panel_motion.generation();
+            let _ = app.update(Message::PanelTick(
+                generation,
+                Instant::now() + Duration::from_secs(1),
+            ));
+            sweep.look(place, app.view(), app.window_size, data);
+        };
+        // The environment keeps the fixture's name; the rest are words no
+        // catalog holds.
+        let stray_fix = Fix::RemoveStateDir {
+            environment: "ostrel".into(),
+        };
+        let fetch = Fix::Download {
+            component: Component::Dxvk,
+            version: Some("v9.9".into()),
+        };
+        let data = [
+            "game",
+            "ostrel",
+            "minnar",
+            "v9.9",
+            "the CLI's problem message",
+            "travar",
+            "left something behind",
+            "storage is unavailable",
+            "~/.config/wineo/config.toml",
+            "~/.config/wineo/templates/minnar.toml",
+        ];
+        let (_root, mut app) = fixture();
+        let _ = app.update(Message::Section(crate::sidebar::Section::Checkup));
+        look(&mut sweep, "the page, checking", &mut app, &data);
+        let mut global = problem(Code::GlobalConfigInvalid, None);
+        global.environment = None;
+        let mut template = problem(Code::TemplateInvalid, None);
+        template.environment = None;
+        template.template = Some("minnar".into());
+        let mut leftover = problem(Code::StateDirStray, Some(stray_fix.clone()));
+        leftover.environment = None;
+        leftover.stray = Some("ostrel".into());
+        let report = Report {
+            environments: vec!["game".into()],
+            templates: vec!["minnar".into()],
+            problems: vec![
+                global,
+                template,
+                problem(Code::BuildMissing, Some(fetch.clone())),
+                leftover,
+            ],
+        };
+        let generation = app.checkups[&Scope::Global].generation;
+        send(
+            &mut app,
+            Event::Checked(Scope::Global, generation, Ok(report)),
+        );
+        look(&mut sweep, "the page with problems", &mut app, &data);
+        send(&mut app, Event::Fix(Scope::Global));
+        look(&mut sweep, "the page fixing", &mut app, &data);
+        let generation = app.change_generation;
+        let outcome = Outcome {
+            applied: vec![fetch.clone()],
+            failed: vec![(stray_fix.clone(), "travar".into())],
+            notes: Vec::new(),
+            warnings: vec!["left something behind".into()],
+            canceled: true,
+            skipped: 1,
+        };
+        send(&mut app, Event::Finished(generation, Ok(outcome)));
+        look(
+            &mut sweep,
+            "the page rechecking after fixes",
+            &mut app,
+            &data,
+        );
+        let generation = app.checkups[&Scope::Global].generation;
+        send(
+            &mut app,
+            Event::Checked(Scope::Global, generation, Ok(Report::default())),
+        );
+        look(&mut sweep, "the page with nothing wrong", &mut app, &data);
+        let generation = app.checkups[&Scope::Global].generation;
+        send(&mut app, Event::Check(Scope::Global));
+        let generation = generation.max(app.checkups[&Scope::Global].generation);
+        send(
+            &mut app,
+            Event::Checked(
+                Scope::Global,
+                generation,
+                Err("storage is unavailable".into()),
+            ),
+        );
+        look(&mut sweep, "the page after a failed check", &mut app, &data);
+
+        let (_root, mut app) = fixture();
+        let _ = app.update(Message::OpenCard("game".into()));
+        open(&mut app);
+        look(&mut sweep, "the panel, checking", &mut app, &data);
+        let fix = Fix::RecoverSnapshot {
+            environment: "game".into(),
+        };
+        loaded(
+            &mut app,
+            Report {
+                problems: vec![
+                    problem(Code::SnapshotRestoreInterrupted, Some(fix.clone())),
+                    problem(Code::BuildMissing, Some(fetch.clone())),
+                ],
+                ..Report::default()
+            },
+        );
+        look(&mut sweep, "the panel with problems", &mut app, &data);
+        send(&mut app, Event::ReviewRecovery(scope(), fix));
+        look(
+            &mut sweep,
+            "the panel confirming a recovery",
+            &mut app,
+            &data,
+        );
+        send(&mut app, Event::ConfirmRecovery(scope()));
+        look(&mut sweep, "the panel recovering", &mut app, &data);
+        sweep.done();
+    });
+}

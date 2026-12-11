@@ -5,11 +5,14 @@
 use iced::widget::{button, container};
 use iced::{Element, Fill, Task};
 
+use crate::language::tr;
 use crate::library_menu::icon;
 use crate::{App, Message, SEARCH_ID, focus_button, ui, zoom_control};
 
 pub(crate) const ICON_ID: &str = "library-search-icon";
-pub(crate) const LABEL: &str = "Search";
+pub(crate) fn label() -> String {
+    tr!("toolbar-search")
+}
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -77,11 +80,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
 }
 
 /// The icon's tooltip: the search text, or "Search" with none.
-pub(crate) fn tooltip_label(app: &App) -> &str {
+pub(crate) fn tooltip_label(app: &App) -> String {
     if app.search.is_empty() {
-        LABEL
+        label()
     } else {
-        &app.search
+        app.search.clone()
     }
 }
 

@@ -10,6 +10,7 @@ use wineo_core::portable::{self, CopyEvent, CopyInspection, Storage};
 
 use super::transfer::{self, Cancellation};
 use crate::cancel;
+use crate::language::tr;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -63,19 +64,22 @@ fn copy(
         &reviewed,
         &cancellation.token,
         transfer::copy_progress(),
-        |warning| eprintln!("warning: {warning}"),
+        |warning| eprintln!("{}", tr!("warning-line", message = warning.to_string())),
     );
     match result {
         Ok(environment) => {
             println!(
-                "Copied {} to {}",
-                environment.name,
-                reviewed.folder.display()
+                "{}",
+                tr!(
+                    "portable-copied",
+                    name = environment.name.as_str(),
+                    folder = reviewed.folder.display().to_string()
+                )
             );
             Ok(ExitCode::SUCCESS)
         }
         Err(error) if error.is::<portable::Canceled>() => {
-            eprintln!("Copy canceled");
+            eprintln!("{}", tr!("portable-canceled"));
             Ok(cancel::exit_code())
         }
         Err(error) => Err(error),
@@ -86,53 +90,69 @@ fn copy(
 /// snapshots to copy.
 fn copy_native(paths: &Paths, folder: &Paths, name: &str) -> anyhow::Result<ExitCode> {
     let reviewed = portable::inspect_native(paths, folder, name)?;
-    println!(
-        "Copy {} to {}\n  kind: native\n  targets: {}",
-        reviewed.name,
-        reviewed.folder.display(),
-        if reviewed.targets.is_empty() {
-            "(none)".to_owned()
-        } else {
-            reviewed.targets.join(", ")
-        }
-    );
+    for line in [
+        tr!(
+            "portable-review",
+            name = reviewed.name.as_str(),
+            folder = reviewed.folder.display().to_string()
+        ),
+        tr!("clone-review-kind-native"),
+        super::clone::targets_line(&reviewed.targets),
+    ] {
+        println!("{line}");
+    }
     for setting in &reviewed.changed_settings {
-        println!("  change: {setting}");
+        println!(
+            "{}",
+            tr!("clone-review-change", setting = setting.to_string())
+        );
     }
     if reviewed.first_copy {
         if reviewed.copies_global_config {
-            println!("  global config: copied, prefix_root follows the folder");
+            println!("{}", tr!("portable-review-global-config"));
         }
         if !reviewed.copied_templates.is_empty() {
-            println!("  templates: {}", reviewed.copied_templates.join(", "));
+            println!(
+                "{}",
+                tr!(
+                    "portable-review-templates",
+                    templates = reviewed.copied_templates.join(", ")
+                )
+            );
         }
     } else {
-        println!("  global config and templates: the folder's own are kept");
+        println!("{}", tr!("portable-review-folder-keeps-own"));
     }
     if reviewed.art {
-        println!("  art: copied");
+        println!("{}", tr!("clone-review-art"));
     }
     for path in &reviewed.external_target_paths {
-        println!("  external path: {path} (kept in place)");
+        println!(
+            "{}",
+            tr!("clone-review-external-path", path = path.to_string())
+        );
     }
-    println!("The source stays as it is. External game files stay where they are.");
+    println!("{}", tr!("portable-native-source-stays"));
 
     let cancellation = Cancellation::new()?;
     match portable::execute_native_with(paths, folder, &reviewed, &cancellation.token, |event| {
         if let CopyEvent::Warning(warning) = event {
-            eprintln!("warning: {warning}");
+            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
         }
     }) {
         Ok(environment) => {
             println!(
-                "Copied {} to {}",
-                environment.name,
-                reviewed.folder.display()
+                "{}",
+                tr!(
+                    "portable-copied",
+                    name = environment.name.as_str(),
+                    folder = reviewed.folder.display().to_string()
+                )
             );
             Ok(ExitCode::SUCCESS)
         }
         Err(error) if error.is::<portable::Canceled>() => {
-            eprintln!("Copy canceled");
+            eprintln!("{}", tr!("portable-canceled"));
             Ok(cancel::exit_code())
         }
         Err(error) => Err(error),
@@ -140,69 +160,94 @@ fn copy_native(paths: &Paths, folder: &Paths, name: &str) -> anyhow::Result<Exit
 }
 
 fn print_review(reviewed: &CopyInspection, verbose: bool) {
-    let list = |items: &[String]| {
-        if items.is_empty() {
-            "(none)".to_owned()
-        } else {
-            items.join(", ")
-        }
-    };
-    println!(
-        "Copy {} to {}\n  source: {}\n  copy to: {}\n  runner: {}\n  layout: {:?}\n  targets: {}\n  snapshots: {}",
-        reviewed.name,
-        reviewed.folder.display(),
-        reviewed.source_root.display(),
-        reviewed.destination.display(),
-        reviewed.runner,
-        reviewed.layout,
-        list(&reviewed.targets),
-        list(&reviewed.snapshots),
-    );
+    for line in [
+        tr!(
+            "portable-review",
+            name = reviewed.name.as_str(),
+            folder = reviewed.folder.display().to_string()
+        ),
+        tr!(
+            "review-source",
+            path = reviewed.source_root.display().to_string()
+        ),
+        tr!(
+            "review-copy-to",
+            path = reviewed.destination.display().to_string()
+        ),
+        tr!("review-runner", runner = reviewed.runner.to_string()),
+        tr!("review-layout", layout = format!("{:?}", reviewed.layout)),
+        super::clone::targets_line(&reviewed.targets),
+        snapshots_line(&reviewed.snapshots),
+    ] {
+        println!("{line}");
+    }
     for setting in &reviewed.changed_settings {
-        println!("  change: {setting}");
+        println!(
+            "{}",
+            tr!("clone-review-change", setting = setting.to_string())
+        );
     }
     if reviewed.first_copy {
         if reviewed.copies_global_config {
-            println!("  global config: copied, prefix_root follows the folder");
+            println!("{}", tr!("portable-review-global-config"));
         }
         if !reviewed.copied_templates.is_empty() {
-            println!("  templates: {}", reviewed.copied_templates.join(", "));
+            println!(
+                "{}",
+                tr!(
+                    "portable-review-templates",
+                    templates = reviewed.copied_templates.join(", ")
+                )
+            );
         }
     } else {
-        println!("  global config and templates: the folder's own are kept");
+        println!("{}", tr!("portable-review-folder-keeps-own"));
     }
     if reviewed.art {
-        println!("  art: copied");
+        println!("{}", tr!("clone-review-art"));
     }
     for path in &reviewed.literal_source_paths {
-        println!("  source path in settings: {path} (check after copying)");
+        println!(
+            "{}",
+            tr!("portable-review-source-path", path = path.to_string())
+        );
     }
     for path in &reviewed.external_target_paths {
-        println!("  external path: {path} (kept in place)");
+        println!(
+            "{}",
+            tr!("clone-review-external-path", path = path.to_string())
+        );
     }
     transfer::print_external_links(
-        "external",
+        &tr!("links-external"),
         &reviewed.external_dependencies,
         verbose,
-        "kept in place",
+        &tr!("links-kept-in-place"),
     );
     transfer::print_external_links(
-        "snapshot external",
+        &tr!("links-snapshot-external"),
         &reviewed.snapshot_links,
         verbose,
-        "kept in place",
+        &tr!("links-kept-in-place"),
     );
     match reviewed.storage {
-        Storage::Reflink => println!("  storage: reflinked, shares space with the source"),
+        Storage::Reflink => println!("{}", tr!("portable-storage-reflink")),
         Storage::FullCopy => {
-            println!("  storage: no reflink here, so the copy takes full space");
+            println!("{}", tr!("portable-storage-full-copy"));
             if !reviewed.snapshots.is_empty() {
-                println!("  snapshots: creating or restoring them here needs a reflink filesystem");
+                println!("{}", tr!("portable-snapshots-need-reflink"));
             }
         }
-        Storage::Unknown => println!("  storage: reflink support could not be checked"),
+        Storage::Unknown => println!("{}", tr!("portable-storage-unknown")),
     }
-    println!(
-        "The source stays as it is and must be idle. Runners and external game files stay where they are."
-    );
+    println!("{}", tr!("portable-source-stays"));
+}
+
+/// The review's snapshots line, `(none)` without any.
+fn snapshots_line(snapshots: &[String]) -> String {
+    if snapshots.is_empty() {
+        tr!("review-snapshots-none")
+    } else {
+        tr!("review-snapshots", snapshots = snapshots.join(", "))
+    }
 }

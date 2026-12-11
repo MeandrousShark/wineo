@@ -17,13 +17,14 @@ mod prefix;
 mod steam;
 
 pub(crate) use gog_install::Offer;
-pub(crate) use gog_update::LOGGED_OUT;
+pub(crate) use gog_update::logged_out;
 
 use iced::widget::{column, container, scrollable, text};
 use iced::{Element, Fill, Task, keyboard};
 use wineo_core::paths::Paths;
 
 use crate::focus_button::ListRows;
+use crate::language::tr;
 use crate::theme::Palette;
 use crate::ui::{ListRow, ScrollStyle, list_group, list_row, list_row_text, secondary_button};
 
@@ -31,13 +32,13 @@ const CHOICE_LIST: &str = "add";
 
 /// The rows a store install's review adds for its new environment: the
 /// builds it downloads first, and gamemode when it is left off.
-fn store_rows(downloads: Vec<&str>, gamemode_off: bool) -> Vec<(&'static str, String)> {
+fn store_rows(downloads: Vec<&str>, gamemode_off: bool) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     if !downloads.is_empty() {
-        rows.push(("Downloads", downloads.join(", ")));
+        rows.push((tr!("store-row-downloads"), downloads.join(", ")));
     }
     if gamemode_off {
-        rows.push(("Gamemode", "Off (not installed)".to_owned()));
+        rows.push((tr!("store-row-gamemode"), tr!("store-gamemode-off")));
     }
     rows
 }
@@ -56,8 +57,8 @@ const CHOICE_IDS: [&str; 7] = [
 /// One Add choice: its name, with what it does underneath.
 fn choice<'a>(
     id: &'static str,
-    title: &'static str,
-    detail: &'static str,
+    title: String,
+    detail: String,
     event: Event,
     palette: Palette,
 ) -> ListRow<'a, Event> {
@@ -391,57 +392,57 @@ impl Page {
             Self::EpicUpdate(page) => page.view(palette).map(Event::from),
             Self::Choose(_) => container(
                 column![
-                    secondary_button("Back", palette).on_press(Event::Back),
-                    text("Add to your library").size(28),
+                    secondary_button(tr!("flows-back"), palette).on_press(Event::Back),
+                    text(tr!("flows-add-title")).size(28),
                     scrollable(list_group(
                         CHOICE_LIST,
                         [
                             choice(
                                 CHOICE_IDS[0],
-                                "1 - New environment",
-                                "An installer, an existing executable, or an empty environment",
+                                tr!("flows-add-new"),
+                                tr!("flows-add-new-detail"),
                                 Event::New,
                                 palette,
                             ),
                             choice(
                                 CHOICE_IDS[1],
-                                "2 - Import prefix",
-                                "Copy or register an existing Wine prefix or Proton compatdata",
+                                tr!("flows-add-prefix"),
+                                tr!("flows-add-prefix-detail"),
                                 Event::Prefix,
                                 palette,
                             ),
                             choice(
                                 CHOICE_IDS[2],
-                                "3 - Import from Heroic",
-                                "Manually added Windows and native Linux games",
+                                tr!("flows-add-heroic"),
+                                tr!("flows-add-heroic-detail"),
                                 Event::Heroic,
                                 palette,
                             ),
                             choice(
                                 CHOICE_IDS[3],
-                                "4 - Import from Steam",
-                                "Installed and owned Steam games",
+                                tr!("flows-add-steam"),
+                                tr!("flows-add-steam-detail"),
                                 Event::Steam,
                                 palette,
                             ),
                             choice(
                                 CHOICE_IDS[4],
-                                "5 - Import from GOG",
-                                "Install the games you own, or move Heroic's",
+                                tr!("flows-add-gog"),
+                                tr!("flows-add-gog-detail"),
                                 Event::Gog,
                                 palette,
                             ),
                             choice(
                                 CHOICE_IDS[5],
-                                "6 - Import from Epic",
-                                "Install the Epic games you own",
+                                tr!("flows-add-epic"),
+                                tr!("flows-add-epic-detail"),
                                 Event::Epic,
                                 palette,
                             ),
                             choice(
                                 CHOICE_IDS[6],
-                                "7 - Add emulated games",
-                                "A folder of games for Dolphin, RetroArch, or another emulator",
+                                tr!("flows-add-emulated"),
+                                tr!("flows-add-emulated-detail"),
                                 Event::Emulated,
                                 palette,
                             ),
@@ -568,8 +569,11 @@ mod tests {
         assert_eq!(
             store_rows(vec!["dxvk-2.7.1", "vkd3d-proton-2.14.1"], true),
             [
-                ("Downloads", "dxvk-2.7.1, vkd3d-proton-2.14.1".to_owned()),
-                ("Gamemode", "Off (not installed)".to_owned()),
+                (
+                    "Downloads".to_owned(),
+                    "dxvk-2.7.1, vkd3d-proton-2.14.1".to_owned()
+                ),
+                ("Gamemode".to_owned(), "Off (not installed)".to_owned()),
             ]
         );
     }
@@ -593,6 +597,32 @@ mod tests {
             assert_eq!(probe.scrollables.len(), 1, "one scrolling region");
             let spilled = probe.outside(inset);
             assert!(spilled.is_empty(), "{width}x{height}: {spilled:?}");
+        }
+    }
+
+    #[test]
+    fn the_add_choices_read_in_pirate_english() {
+        use crate::layout_probe::texts;
+        let root = tempfile::tempdir().unwrap();
+        let paths =
+            Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(root.path()))).unwrap();
+        let page = Page::choose(paths);
+        let shown = wineo_l10n::with_language("en-x-pirate", || {
+            texts(
+                page.view(Palette::DARK, 680.0, false),
+                iced::Size::new(680.0, 560.0),
+            )
+        });
+        for expected in [
+            "Back out",
+            "Add to yer library",
+            "1 - New environment",
+            "Steam games ye've installed an' own",
+        ] {
+            assert!(
+                shown.iter().any(|text| text == expected),
+                "{expected}: {shown:?}"
+            );
         }
     }
 

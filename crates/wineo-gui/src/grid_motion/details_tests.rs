@@ -453,7 +453,7 @@ fn a_saved_zoom_below_90_shows_no_crossing_at_launch() {
 #[test]
 fn a_wrapping_state_row_stays_one_line_only_while_the_details_fade() {
     let mut steam = card("game-00", State::SteamRunning, 60);
-    steam.playtime = "587 h 17 m".into();
+    steam.playtime_text = Some("587 h 17 m".to_owned());
     let (_root, mut app) = fixture_with(90, vec![steam.clone()]);
     let line = crate::grid::context_line();
     // (details height, card height, and the card's height from `card_height`)

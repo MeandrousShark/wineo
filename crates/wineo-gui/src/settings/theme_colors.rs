@@ -1,15 +1,17 @@
 //! The Appearance tab's Colors section: the nine roles of the theme showing,
 //! read-only for a built-in, a field each for a custom theme.
 
+use crate::ui::text_input;
 use iced::theme::Mode;
-use iced::widget::{Space, column, container, row, text, text_input};
+use iced::widget::{Space, column, container, row, text};
 use iced::{Center, Element, Fill, border};
 use wineo_core::themes::ROLES;
 
-use super::appearance::{Edit, Form, NAME_TAKEN, send, swatch_palette};
+use super::appearance::{Edit, Form, name_taken_note, send, swatch_palette};
 use crate::Message;
 use crate::chips::input_style;
 use crate::focus_button;
+use crate::language::tr;
 use crate::panel::action_button;
 use crate::theme::{Custom, Palette, Shown};
 use crate::ui::{secondary_button, section as grouped, section_heading};
@@ -22,19 +24,24 @@ pub(crate) const RENAME_APPLY_ID: &str = "appearance-rename-apply";
 pub(crate) const RENAME_CANCEL_ID: &str = "appearance-rename-cancel";
 pub(crate) const KEEP_ID: &str = "appearance-keep-theme";
 pub(crate) const DELETE_CONFIRM_ID: &str = "appearance-delete-confirm";
-pub(crate) const INVALID_COLOR: &str = "Invalid color: use #rrggbb.";
+pub(crate) fn invalid_color() -> String {
+    tr!("settings-color-invalid")
+}
 
-const LABELS: [&str; 9] = [
-    "Background",
-    "Surface",
-    "Border",
-    "Foreground",
-    "Muted",
-    "Primary",
-    "Success",
-    "Warning",
-    "Danger",
-];
+/// A color role's name, by its index in `ROLES`.
+fn role_name(role: usize) -> String {
+    match role {
+        0 => tr!("settings-role-background"),
+        1 => tr!("settings-role-surface"),
+        2 => tr!("settings-role-border"),
+        3 => tr!("settings-role-foreground"),
+        4 => tr!("settings-role-muted"),
+        5 => tr!("settings-role-primary"),
+        6 => tr!("settings-role-success"),
+        7 => tr!("settings-role-warning"),
+        _ => tr!("settings-role-danger"),
+    }
+}
 const LABEL_WIDTH: f32 = 120.0;
 const FIELD_WIDTH: f32 = 120.0;
 
@@ -57,7 +64,7 @@ pub(super) fn section(
     };
     let enabled = !locked;
     let mut actions = row![control(
-        "Copy to a custom theme",
+        tr!("settings-theme-copy-button"),
         COPY_ID,
         enabled,
         Edit::Copy(slot),
@@ -68,14 +75,14 @@ pub(super) fn section(
     if let Some(custom) = custom {
         actions = actions
             .push(control(
-                "Rename",
+                tr!("settings-theme-rename"),
                 RENAME_ID,
                 enabled,
                 Edit::RenameOpen(custom.id.clone()),
                 palette,
             ))
             .push(control(
-                "Delete",
+                tr!("settings-theme-delete"),
                 DELETE_ID,
                 enabled,
                 Edit::AskDelete(custom.id.clone()),
@@ -94,13 +101,10 @@ pub(super) fn section(
     let mut body = column![head].spacing(12);
     match shown {
         Shown::Preset(_) => {
-            body = body.push(note("Built-in themes are read-only.", palette));
+            body = body.push(note(tr!("settings-theme-built-in-readonly"), palette));
         }
         Shown::Custom(custom) if custom.read_only => {
-            body = body.push(note(
-                "A newer wineo made this theme, so it's read-only.",
-                palette,
-            ));
+            body = body.push(note(tr!("settings-theme-newer-readonly"), palette));
         }
         Shown::Custom(_) => {}
     }
@@ -127,7 +131,7 @@ pub(super) fn section(
         });
     }
     column![
-        section_heading("Colors", palette),
+        section_heading(tr!("settings-colors"), palette),
         grouped(body.push(roles), palette),
     ]
     .spacing(8)
@@ -135,7 +139,7 @@ pub(super) fn section(
 }
 
 fn control(
-    label: &'static str,
+    label: String,
     id: &'static str,
     enabled: bool,
     edit: Edit,
@@ -152,12 +156,12 @@ fn control(
     )
 }
 
-fn note(line: &'static str, palette: Palette) -> Element<'static, Message> {
+fn note(line: String, palette: Palette) -> Element<'static, Message> {
     text(line).size(13).color(palette.muted).into()
 }
 
 fn role_label(role: usize, palette: Palette) -> Element<'static, Message> {
-    text(LABELS[role])
+    text(role_name(role))
         .color(palette.foreground)
         .width(LABEL_WIDTH)
         .into()
@@ -203,12 +207,15 @@ fn color_field(
     palette: Palette,
 ) -> Element<'static, Message> {
     let id = custom.id.clone();
-    let input = text_input("#rrggbb", &form.color_text(custom, role))
-        .id(iced::widget::Id::from(color_id(role)))
-        .on_input_maybe(enabled.then_some(move |value| send(Edit::Color(id.clone(), role, value))))
-        .width(FIELD_WIDTH)
-        .padding([6, 10])
-        .style(move |_, status| input_style(palette, status));
+    let input = text_input(
+        &tr!("settings-color-placeholder"),
+        &form.color_text(custom, role),
+    )
+    .id(iced::widget::Id::from(color_id(role)))
+    .on_input_maybe(enabled.then_some(move |value| send(Edit::Color(id.clone(), role, value))))
+    .width(FIELD_WIDTH)
+    .padding([6, 10])
+    .style(move |_, status| input_style(palette, status));
     let mut line = row![
         role_label(role, palette),
         chip(swatches.role(role), palette),
@@ -217,7 +224,7 @@ fn color_field(
     .spacing(12)
     .align_y(Center);
     if form.color_invalid(&custom.id, role) {
-        line = line.push(text(INVALID_COLOR).size(13).color(palette.danger));
+        line = line.push(text(invalid_color()).size(13).color(palette.danger));
     }
     line.into()
 }
@@ -229,7 +236,7 @@ fn rename_row(
     palette: Palette,
 ) -> Element<'static, Message> {
     let filled = !name.trim().is_empty();
-    let mut input = text_input("Name", name)
+    let mut input = text_input(&tr!("settings-name"), name)
         .id(iced::widget::Id::new(NAME_ID))
         .on_input_maybe(enabled.then_some(|value| send(Edit::RenameText(value))))
         .width(Fill)
@@ -242,13 +249,18 @@ fn rename_row(
     let line = row![
         input,
         focus_button::control(
-            action_button("Rename", palette.primary, enabled && filled, apply.clone()),
+            action_button(
+                tr!("settings-theme-rename"),
+                palette.primary,
+                enabled && filled,
+                apply.clone()
+            ),
             enabled && filled,
             RENAME_APPLY_ID,
             apply,
         ),
         control(
-            "Cancel",
+            tr!("pages-cancel"),
             RENAME_CANCEL_ID,
             enabled,
             Edit::RenameCancel,
@@ -259,7 +271,7 @@ fn rename_row(
     .align_y(Center);
     let mut rows = column![line].spacing(4);
     if taken {
-        rows = rows.push(text(NAME_TAKEN).size(13).color(palette.danger));
+        rows = rows.push(text(name_taken_note()).size(13).color(palette.danger));
     }
     rows.into()
 }
@@ -268,9 +280,20 @@ fn delete_card(custom: &Custom, enabled: bool, palette: Palette) -> Element<'sta
     let delete = send(Edit::Delete(custom.id.clone()));
     let actions = row![
         Space::new().width(Fill),
-        control("Keep it", KEEP_ID, enabled, Edit::KeepTheme, palette),
+        control(
+            tr!("settings-keep-target"),
+            KEEP_ID,
+            enabled,
+            Edit::KeepTheme,
+            palette
+        ),
         focus_button::control(
-            action_button("Delete", palette.danger, enabled, delete.clone()),
+            action_button(
+                tr!("settings-theme-delete"),
+                palette.danger,
+                enabled,
+                delete.clone()
+            ),
             enabled,
             DELETE_CONFIRM_ID,
             delete,
@@ -280,7 +303,11 @@ fn delete_card(custom: &Custom, enabled: bool, palette: Palette) -> Element<'sta
     .align_y(Center);
     container(
         column![
-            text(format!("Delete {}?", custom.name)).color(palette.foreground),
+            text(tr!(
+                "settings-theme-delete-ask",
+                name = custom.name.as_str()
+            ))
+            .color(palette.foreground),
             actions
         ]
         .spacing(8),
