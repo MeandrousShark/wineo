@@ -5,14 +5,24 @@ use wineo_l10n::with_language;
 use super::*;
 use crate::language::CATALOGS;
 
+/// The id a catalog line starts a message with, as Fluent reads one: at
+/// the start of the line, with or without spaces before the `=`.
+fn message_id(line: &str) -> Option<&str> {
+    let (id, _) = line.split_once('=')?;
+    let id = id.trim_end_matches([' ', '\t']);
+    let mut chars = id.chars();
+    (chars.next()?.is_ascii_alphabetic()
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+    .then_some(id)
+}
+
 /// The `help-*` ids a catalog file for `tag` defines.
 fn catalog_ids(tag: &str) -> Vec<String> {
     CATALOGS
         .iter()
         .filter(|catalog| catalog.tag == tag)
         .flat_map(|catalog| catalog.source.lines())
-        .filter_map(|line| line.split_once(" ="))
-        .map(|(id, _)| id)
+        .filter_map(message_id)
         .filter(|id| *id == ROOT || id.starts_with("help-"))
         .map(str::to_owned)
         .collect()
