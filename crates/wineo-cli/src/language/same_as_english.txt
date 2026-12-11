@@ -7,3 +7,54 @@
 # trailing ", arr", "matey", or "!" alone still counts as the same, so a
 # string nobody translated stands out.
 
+# words.ftl: state words from core, and tool names.
+state-running
+state-starting
+state-steam-running
+state-exited
+state-failed
+state-stopped
+state-inactive
+state-unresolved
+install-installed
+install-updating
+install-not-installed
+install-installing
+install-installing-percent
+install-queued
+install-uninstalling
+install-unavailable
+install-unknown
+operation-snapshot
+operation-trash
+operation-winetricks
+
+# status.ftl: field and column labels, and a joiner between values.
+status-busy
+status-target
+status-kind
+status-launcher
+status-app-id
+status-title
+status-runner
+status-prefix
+status-tags
+status-progress
+status-notes
+status-hooks
+status-store
+status-desktop
+status-played
+status-pid
+stats-played
+stats-sessions
+stats-played-by
+stats-last-played
+stats-average
+stats-longest
+stats-first
+stats-last
+stats-this-week
+stats-this-month
+stats-targets
+list-or

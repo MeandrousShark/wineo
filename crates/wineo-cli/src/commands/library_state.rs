@@ -3,6 +3,7 @@
 use wineo_core::library::{self, Library, Progress};
 use wineo_core::paths::Paths;
 
+use crate::language::tr;
 use crate::style;
 
 /// For a command that writes progress or notes, or filters by them: a file
@@ -22,7 +23,7 @@ pub fn lenient(paths: &Paths) -> Library {
     if let Some(problem) = &library.problem {
         eprintln!(
             "{}",
-            style::warning_stderr(format!("warning: {}", problem.message()))
+            style::warning_stderr(tr!("warning-line", message = problem.message()))
         );
     }
     library
@@ -40,9 +41,9 @@ pub fn keys() -> String {
 pub fn parse(value: &str) -> anyhow::Result<Progress> {
     Progress::parse(value).ok_or_else(|| {
         if value == NONE {
-            anyhow::anyhow!("`none` isn't a progress value; use `wineo progress clear` instead")
+            anyhow::anyhow!(tr!("progress-none-is-not-a-value"))
         } else {
-            anyhow::anyhow!("unknown progress `{value}`: use {}", keys())
+            anyhow::anyhow!(tr!("progress-unknown", value = value, keys = keys()))
         }
     })
 }
@@ -52,7 +53,12 @@ pub fn parse_filter(value: &str) -> anyhow::Result<Option<Progress>> {
     if value == NONE {
         return Ok(None);
     }
-    Progress::parse(value)
-        .map(Some)
-        .ok_or_else(|| anyhow::anyhow!("unknown progress `{value}`: use {}, or {NONE}", keys()))
+    Progress::parse(value).map(Some).ok_or_else(|| {
+        anyhow::anyhow!(tr!(
+            "progress-unknown-filter",
+            value = value,
+            keys = keys(),
+            none = NONE
+        ))
+    })
 }

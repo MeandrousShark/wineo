@@ -11,3 +11,7 @@ warning-line = warning: { $message }
 
 renamed-flag = --{ $old } is deprecated; use --{ $new }
 renamed-command = { $parent } { $old } is deprecated; use { $new }
+
+## Wrappers around a system error that any command can give.
+
+signal-setup-failed = failed to set up signal handling

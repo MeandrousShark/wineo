@@ -9,6 +9,7 @@ use wineo_core::time::LocalZone;
 
 use super::table;
 use super::{json, library_state};
+use crate::language::tr;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -85,23 +86,30 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             println!("{line}");
         }
         if gathered.rows.is_empty() && !progress.is_empty() {
-            let tags = (!args.tags.is_empty()).then(|| args.tags.join(" and "));
+            let tags = (!args.tags.is_empty()).then(|| args.tags.join(&tr!("list-and")));
             let typed = (!search.is_empty()).then_some(typed);
             println!("{}", no_progress_match(tags.as_deref(), &progress, typed));
         } else if gathered.rows.is_empty() && !search.is_empty() {
             if args.tags.is_empty() {
-                println!("No environments match \"{typed}\".");
+                println!("{}", tr!("list-no-match", typed = typed));
             } else {
                 println!(
-                    "No environments tagged {} match \"{typed}\".",
-                    args.tags.join(" and ")
+                    "{}",
+                    tr!(
+                        "list-no-tagged-match",
+                        tags = args.tags.join(&tr!("list-and")),
+                        typed = typed
+                    )
                 );
             }
         } else if gathered.rows.is_empty() && !args.tags.is_empty() {
-            println!("No environments are tagged {}", args.tags.join(" and "));
+            println!(
+                "{}",
+                tr!("list-none-tagged", tags = args.tags.join(&tr!("list-and")))
+            );
         } else if gathered.rows.is_empty() && !gathered.failed() {
             // On stderr like `status`, so piped output stays empty.
-            eprintln!("No environments. Create one with: wineo new");
+            eprintln!("{}", tr!("list-empty"));
         }
     }
     Ok(if gathered.failed() {
@@ -124,40 +132,42 @@ fn no_progress_match(
             keys.push(key);
         }
     }
-    let keys = keys.join(" or ");
+    let keys = keys.join(&tr!("list-or"));
     let none = progress.contains(&None);
     match (tags, keys.is_empty(), none, typed) {
-        (None, false, false, None) => format!("No environments with progress {keys}."),
-        (None, true, _, None) => "No environments without progress.".to_owned(),
-        (None, false, true, None) => {
-            format!("No environments with progress {keys}, or without progress.")
-        }
-        (Some(tags), false, false, None) => {
-            format!("No environments tagged {tags} with progress {keys}.")
-        }
-        (Some(tags), true, _, None) => {
-            format!("No environments tagged {tags} without progress.")
-        }
+        (None, false, false, None) => tr!("list-progress", keys = keys),
+        (None, true, _, None) => tr!("list-without-progress"),
+        (None, false, true, None) => tr!("list-progress-or-without", keys = keys),
+        (Some(tags), false, false, None) => tr!("list-tagged-progress", tags = tags, keys = keys),
+        (Some(tags), true, _, None) => tr!("list-tagged-without-progress", tags = tags),
         (Some(tags), false, true, None) => {
-            format!("No environments tagged {tags} with progress {keys}, or without progress.")
+            tr!("list-tagged-progress-or-without", tags = tags, keys = keys)
         }
         (None, false, false, Some(typed)) => {
-            format!("No environments with progress {keys} match \"{typed}\".")
+            tr!("list-progress-match", keys = keys, typed = typed)
         }
-        (None, true, _, Some(typed)) => {
-            format!("No environments without progress match \"{typed}\".")
-        }
+        (None, true, _, Some(typed)) => tr!("list-without-progress-match", typed = typed),
         (None, false, true, Some(typed)) => {
-            format!("No environments with progress {keys}, or without progress, match \"{typed}\".")
+            tr!("list-progress-or-without-match", keys = keys, typed = typed)
         }
-        (Some(tags), false, false, Some(typed)) => {
-            format!("No environments tagged {tags} with progress {keys} match \"{typed}\".")
-        }
+        (Some(tags), false, false, Some(typed)) => tr!(
+            "list-tagged-progress-match",
+            tags = tags,
+            keys = keys,
+            typed = typed
+        ),
         (Some(tags), true, _, Some(typed)) => {
-            format!("No environments tagged {tags} without progress match \"{typed}\".")
+            tr!(
+                "list-tagged-without-progress-match",
+                tags = tags,
+                typed = typed
+            )
         }
-        (Some(tags), false, true, Some(typed)) => format!(
-            "No environments tagged {tags} with progress {keys}, or without progress, match \"{typed}\"."
+        (Some(tags), false, true, Some(typed)) => tr!(
+            "list-tagged-progress-or-without-match",
+            tags = tags,
+            keys = keys,
+            typed = typed
         ),
     }
 }

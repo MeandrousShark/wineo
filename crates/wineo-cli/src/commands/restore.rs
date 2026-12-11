@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use crate::language::tr;
 use anyhow::bail;
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
@@ -15,19 +16,23 @@ pub struct Args {
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     let entry = trash::inspect(paths, &args.id)?;
     if entry.phase != Phase::Trashed {
-        bail!(
-            "entry {} has interrupted work; run `wineo validate --fix`",
-            args.id
-        );
+        bail!(tr!("restore-interrupted", id = args.id.as_str()));
     }
     for warning in trash::restore(paths, &args.id)? {
-        eprintln!("warning: {warning}");
+        eprintln!("{}", tr!("warning-line", message = warning.to_string()));
     }
-    println!("Restored environment {} from trash {}", entry.name, args.id);
+    println!(
+        "{}",
+        tr!(
+            "restore-restored",
+            name = entry.name.as_str(),
+            id = args.id.as_str()
+        )
+    );
     if Environment::load(paths, &entry.name).is_err() {
         eprintln!(
-            "Warning: {}'s raw config is still invalid; fix it before desktop entries can be recreated",
-            entry.name
+            "{}",
+            tr!("restore-config-invalid", name = entry.name.as_str())
         );
     }
     Ok(ExitCode::SUCCESS)

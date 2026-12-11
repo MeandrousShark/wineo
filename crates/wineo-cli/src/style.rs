@@ -108,7 +108,7 @@ pub fn path_with_color(paths: &Paths, path: &Path, enabled: bool) -> String {
     dim_with_color(text, enabled)
 }
 
-pub use wineo_core::units::size;
+pub use crate::words::size;
 
 #[cfg(test)]
 mod tests {

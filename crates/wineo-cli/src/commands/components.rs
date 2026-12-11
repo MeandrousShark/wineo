@@ -11,6 +11,7 @@ use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 
 use super::download;
+use crate::language::tr;
 use crate::prompt::{Input, Prompt, Reply};
 
 /// Brings a prefix in line with what its config asks for, and says what it
@@ -116,15 +117,31 @@ pub(crate) fn describe(change: &Change, name: &str) -> String {
     let label = |component: &Component| component.label();
     match change {
         Change::Installed { component, build } => {
-            format!("Installed {} {build} into {name}", label(component))
+            tr!(
+                "component-installed",
+                component = label(component),
+                build = build.to_string(),
+                name = name
+            )
         }
         Change::Replaced {
             component,
             from,
             to,
-        } => format!("Replaced {} {from} with {to} in {name}", label(component)),
+        } => tr!(
+            "component-replaced",
+            component = label(component),
+            from = from.to_string(),
+            to = to.to_string(),
+            name = name
+        ),
         Change::Removed { component, build } => {
-            format!("Removed {} {build} from {name}", label(component))
+            tr!(
+                "component-removed",
+                component = label(component),
+                build = build.to_string(),
+                name = name
+            )
         }
     }
 }

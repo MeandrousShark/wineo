@@ -9,6 +9,7 @@ use crate::cancel;
 use crate::commands::run::LaunchArgs;
 use crate::commands::start;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -81,7 +82,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 token.cancel();
             }
         },
-        launch::StopEvent::WaitingAfter => eprintln!("Waiting for the after hook."),
+        launch::StopEvent::WaitingAfter => eprintln!("{}", tr!("stop-waiting-after")),
     });
     drop(cancellation);
     if let Some(err) = signal_error {
@@ -105,8 +106,11 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     );
     match start::start(paths, name, overrides) {
         Ok(true) => {
-            let verb = if was_running { "Restarted" } else { "Started" };
-            println!("{verb} {name}");
+            if was_running {
+                println!("{}", tr!("restart-restarted", name = name));
+            } else {
+                println!("{}", tr!("start-started", name = name));
+            }
         }
         Ok(false) => {}
         Err(err) if cancel::core(&err) => {

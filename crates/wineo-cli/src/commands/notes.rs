@@ -16,6 +16,7 @@ use wineo_core::paths::Paths;
 use wineo_core::view::{CollectionError, NotesClearOutput, NotesOutput, NotesSavedOutput};
 
 use super::{json, library_state};
+use crate::language::tr;
 use crate::style;
 
 #[derive(clap::Args)]
@@ -143,7 +144,7 @@ fn set(paths: &Paths, args: &Set) -> anyhow::Result<ExitCode> {
         let mut text = String::new();
         io::stdin()
             .read_to_string(&mut text)
-            .context("failed to read the notes from standard input")?;
+            .with_context(|| tr!("notes-stdin-unreadable"))?;
         text
     } else {
         args.text.clone()
@@ -177,10 +178,13 @@ fn clear(paths: &Paths, args: &Clear) -> anyhow::Result<ExitCode> {
         let result = clear_one(paths, &library, name);
         if !args.json {
             match &result {
-                Ok(true) => println!("Cleared notes for {name}"),
-                Ok(false) => eprintln!("{name} has no notes"),
+                Ok(true) => println!("{}", tr!("notes-cleared", name = name.as_str())),
+                Ok(false) => eprintln!("{}", tr!("notes-none", name = name.as_str())),
                 Err(error) => {
-                    eprintln!("{}", style::error_stderr(format!("error: {error:#}")));
+                    eprintln!(
+                        "{}",
+                        style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+                    );
                 }
             }
         }
@@ -215,6 +219,7 @@ fn clear_one(paths: &Paths, library: &Library, name: &str) -> anyhow::Result<boo
     }
 }
 
+/// Also the JSON's message for `clear`, so it stays English.
 fn gone(name: &str) -> anyhow::Error {
     anyhow::anyhow!("environment `{name}` changed before its notes could be saved")
 }
@@ -222,27 +227,23 @@ fn gone(name: &str) -> anyhow::Error {
 /// What `set` and `edit` say once the notes are stored as `stored`.
 fn say_saved(name: &str, stored: Option<&str>, changed: bool) {
     match (changed, stored) {
-        (true, Some(_)) => println!("Saved notes for {name}"),
-        (true, None) => println!("Cleared notes for {name}"),
-        (false, Some(_)) => eprintln!("The notes for {name} are unchanged"),
-        (false, None) => eprintln!("{name} has no notes"),
+        (true, Some(_)) => println!("{}", tr!("notes-saved", name = name)),
+        (true, None) => println!("{}", tr!("notes-cleared", name = name)),
+        (false, Some(_)) => eprintln!("{}", tr!("notes-unchanged", name = name)),
+        (false, None) => eprintln!("{}", tr!("notes-none", name = name)),
     }
 }
 
 fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        anyhow::bail!(
-            "`wineo notes edit` needs a terminal. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to read standard input."
-        );
+        anyhow::bail!(tr!("notes-edit-needs-terminal"));
     }
     let Some(editor) = ["VISUAL", "EDITOR"]
         .into_iter()
         .filter_map(std::env::var_os)
         .find(|value| !value.is_empty())
     else {
-        anyhow::bail!(
-            "Neither VISUAL nor EDITOR is set, so there's no editor to open. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to read standard input."
-        );
+        anyhow::bail!(tr!("notes-no-editor"));
     };
     let name = args.name.as_str();
     let library = library_state::strict(paths)?;
@@ -257,7 +258,8 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         Ok(written) => written,
         Err(error) => {
             let _ = fs::remove_file(&path);
-            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+            return Err(error)
+                .with_context(|| tr!("notes-file-unreadable", path = path.display().to_string()));
         }
     };
     let mut script = editor.clone();
@@ -275,7 +277,7 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         Err(error) => {
             return kept(
                 &path,
-                &format!("failed to start the editor: {error}"),
+                &tr!("notes-editor-did-not-start", error = error.to_string()),
                 Some(&written),
             );
         }
@@ -287,14 +289,12 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         Ok(bytes) => bytes,
         // The editor removed it, so there's nothing to keep or save.
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+            return Err(error)
+                .with_context(|| tr!("notes-file-unreadable", path = path.display().to_string()));
         }
         Err(error) => {
-            return kept(
-                &path,
-                &format!("failed to read {}: {error}", path.display()),
-                None,
-            );
+            let message = tr!("notes-file-unreadable", path = path.display().to_string());
+            return kept(&path, &format!("{message}: {error}"), None);
         }
     };
     if bytes == written {
@@ -310,7 +310,7 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let Ok(text) = String::from_utf8(bytes) else {
-        return kept(&path, "the notes aren't UTF-8 text", None);
+        return kept(&path, &tr!("notes-not-utf8"), None);
     };
     let reason = match library::set_notes_for(paths, name, added, from, &text) {
         Ok(NotesSaved::Set(changed)) => {
@@ -322,9 +322,7 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
         Ok(NotesSaved::Gone) => format!("{:#}", gone(name)),
-        Ok(NotesSaved::Changed(_)) => format!(
-            "the notes for {name} were changed while the editor was open, so nothing was saved"
-        ),
+        Ok(NotesSaved::Changed(_)) => tr!("notes-changed-meanwhile", name = name),
         Err(error) => format!("{:#}", anyhow::Error::from(error)),
     };
     kept(&path, &reason, None)
@@ -342,7 +340,7 @@ impl IgnoredCtrlC {
     fn new() -> anyhow::Result<Self> {
         let restore = Arc::new(AtomicBool::new(false));
         signal_hook::flag::register_conditional_default(SIGINT, restore.clone())
-            .context("failed to set up signal handling")?;
+            .with_context(|| tr!("signal-setup-failed"))?;
         Ok(Self { restore })
     }
 }
@@ -355,11 +353,9 @@ impl Drop for IgnoredCtrlC {
 
 fn editor_failed(status: ExitStatus) -> String {
     match (status.code(), status.signal()) {
-        (Some(code), _) => format!("the editor exited with code {code}, so nothing was saved"),
-        (None, Some(signal)) => {
-            format!("the editor was stopped by signal {signal}, so nothing was saved")
-        }
-        (None, None) => "the editor failed, so nothing was saved".to_owned(),
+        (Some(code), _) => tr!("notes-editor-exited", code = code),
+        (None, Some(signal)) => tr!("notes-editor-signaled", signal = signal),
+        (None, None) => tr!("notes-editor-failed"),
     }
 }
 
@@ -373,8 +369,14 @@ fn kept(path: &Path, reason: &str, written: Option<&[u8]>) -> anyhow::Result<Exi
         remove(path);
         anyhow::bail!("{reason}");
     }
-    eprintln!("{}", style::error_stderr(format!("error: {reason}")));
-    eprintln!("The text is kept in {}", path.display());
+    eprintln!(
+        "{}",
+        style::error_stderr(tr!("error-line", message = reason))
+    );
+    eprintln!(
+        "{}",
+        tr!("notes-text-kept", path = path.display().to_string())
+    );
     Ok(ExitCode::FAILURE)
 }
 
@@ -384,9 +386,13 @@ fn remove(path: &Path) {
     if let Err(error) = fs::remove_file(path) {
         eprintln!(
             "{}",
-            style::warning_stderr(format!(
-                "warning: failed to remove {}: {error}",
-                path.display()
+            style::warning_stderr(tr!(
+                "warning-line",
+                message = tr!(
+                    "notes-file-not-removed",
+                    path = path.display().to_string(),
+                    error = error.to_string()
+                )
             ))
         );
     }

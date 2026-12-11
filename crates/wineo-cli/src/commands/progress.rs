@@ -8,6 +8,7 @@ use wineo_core::paths::Paths;
 use wineo_core::view::{CollectionError, ProgressOutput};
 
 use super::{json, library_state};
+use crate::language::tr;
 use crate::style;
 
 #[derive(clap::Args)]
@@ -98,6 +99,7 @@ fn set(
     let added = library.environments.get(name).and_then(|entry| entry.added);
     match library::set_progress_for(paths, name, added, progress)? {
         Guarded::Set(changed) => Ok(changed),
+        // Also the JSON's message, so it stays English.
         Guarded::Gone => Err(anyhow::anyhow!(
             "environment `{name}` changed before its progress could be saved"
         )),
@@ -108,13 +110,26 @@ fn set(
 fn report(result: &anyhow::Result<bool>, progress: Option<Progress>, name: &str) {
     match (result, progress) {
         (Ok(true), Some(progress)) => {
-            println!("Set progress for {name} to {}", progress.as_str());
+            println!(
+                "{}",
+                tr!("progress-set", name = name, progress = progress.as_str())
+            );
         }
-        (Ok(true), None) => println!("Cleared progress for {name}"),
+        (Ok(true), None) => println!("{}", tr!("progress-cleared", name = name)),
         (Ok(false), Some(progress)) => {
-            eprintln!("{name} is already {}", progress.as_str());
+            eprintln!(
+                "{}",
+                tr!(
+                    "progress-already",
+                    name = name,
+                    progress = progress.as_str()
+                )
+            );
         }
-        (Ok(false), None) => eprintln!("{name} has no progress"),
-        (Err(error), _) => eprintln!("{}", style::error_stderr(format!("error: {error:#}"))),
+        (Ok(false), None) => eprintln!("{}", tr!("progress-none", name = name)),
+        (Err(error), _) => eprintln!(
+            "{}",
+            style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+        ),
     }
 }

@@ -8,6 +8,7 @@ use wineo_core::environment::{self, Environment};
 use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 
+use crate::language::tr;
 use crate::text;
 
 #[derive(clap::Args)]
@@ -19,7 +20,11 @@ fn line(entry: &desktop::Entry, stray: bool, environments: usize, targets: usize
         text::pad(&entry.environment, environments),
         text::pad(&entry.target, targets),
         entry.name,
-        if stray { "stray" } else { "" }
+        if stray {
+            tr!("desktop-stray")
+        } else {
+            String::new()
+        }
     )
     .trim_end()
     .to_owned()
@@ -46,16 +51,10 @@ pub fn run(paths: &Paths, _args: Args) -> anyhow::Result<ExitCode> {
     }
 
     if entries.is_empty() {
-        eprintln!(
-            "No desktop entries. Add one with: wineo set <name> targets.<target>.desktop=true"
-        );
+        eprintln!("{}", tr!("desktop-none"));
     }
     if !strays.is_empty() {
-        eprintln!(
-            "{} entr{} belong to an environment that no longer exists. Remove with `wineo validate`:",
-            strays.len(),
-            text::plural(strays.len(), "y", "ies")
-        );
+        eprintln!("{}", tr!("desktop-strays", count = strays.len()));
         for entry in strays {
             eprintln!("  {}", entry.path.display());
         }
@@ -102,18 +101,33 @@ pub fn reconcile_native(
 pub(crate) fn describe(change: &Change, name: &str) -> String {
     match change {
         Change::Wrote { target, icon } => {
-            let icon = if *icon { "" } else { ", with no icon" };
-            format!("Added a desktop entry for {target} in {name}{icon}")
+            let target = target.as_str();
+            if *icon {
+                tr!("desktop-added", target = target, name = name)
+            } else {
+                tr!("desktop-added-no-icon", target = target, name = name)
+            }
         }
-        Change::Updated { target } => format!("Updated the desktop entry for {target} in {name}"),
-        Change::Removed { target } => format!("Removed the desktop entry for {target} in {name}"),
+        Change::Updated { target } => {
+            tr!("desktop-updated", target = target.as_str(), name = name)
+        }
+        Change::Removed { target } => {
+            tr!("desktop-removed", target = target.as_str(), name = name)
+        }
         Change::IconArtUnreadable { target } => {
-            format!("Icon art for {target} in {name} could not be read")
+            tr!(
+                "desktop-icon-unreadable",
+                target = target.as_str(),
+                name = name
+            )
         }
-        Change::Skipped { target, reason } => {
-            format!("No desktop entry for {target} in {name}: {reason}")
-        }
-        Change::Warning(warning) => format!("warning: {warning}"),
+        Change::Skipped { target, reason } => tr!(
+            "desktop-skipped",
+            target = target.as_str(),
+            name = name,
+            reason = reason.to_string()
+        ),
+        Change::Warning(warning) => tr!("warning-line", message = warning.to_string()),
     }
 }
 

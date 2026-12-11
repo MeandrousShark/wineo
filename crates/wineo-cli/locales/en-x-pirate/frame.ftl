@@ -11,3 +11,7 @@ warning-line = avast: { $message }
 
 renamed-flag = --{ $old } be an old spellin'; use --{ $new }
 renamed-command = { $parent } { $old } be an old spellin'; use { $new }
+
+## Wrappers around a system error that any command can give.
+
+signal-setup-failed = couldn't rig the signal handlin'

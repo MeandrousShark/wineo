@@ -9,6 +9,7 @@ use crate::cancel;
 use crate::commands::build;
 use crate::commands::run::LaunchArgs;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -22,7 +23,7 @@ pub struct Args {
 
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     match start(paths, &args.name, args.launch.into_overrides()) {
-        Ok(true) => println!("Started {}", args.name),
+        Ok(true) => println!("{}", tr!("start-started", name = args.name.as_str())),
         Ok(false) => {}
         Err(err) if cancel::core(&err) => {
             return Ok(cancel::exit_code());
@@ -33,7 +34,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
 }
 
 pub fn start(paths: &Paths, name: &str, overrides: Overrides) -> anyhow::Result<bool> {
-    let exe = std::env::current_exe().context("failed to find the wineo binary")?;
+    let exe = std::env::current_exe().with_context(|| tr!("start-binary-not-found"))?;
     let mut cancellation = Some(Cancellation::new()?);
     let token = cancellation.as_ref().unwrap().token.clone();
     let mut signal_error = None;
@@ -68,10 +69,12 @@ pub fn start(paths: &Paths, name: &str, overrides: Overrides) -> anyhow::Result<
     let result = result?;
     match result {
         StartOutcome::SteamAlreadyRunning => {
-            eprintln!("{name} is already running (started from Steam).")
+            eprintln!("{}", tr!("start-steam-already-running", name = name));
         }
-        StartOutcome::SteamRequested => println!("Asked Steam to start {name}."),
-        StartOutcome::SteamAdopted => println!("Started {name} (Steam had already launched it)."),
+        StartOutcome::SteamRequested => {
+            println!("{}", tr!("start-steam-requested", name = name));
+        }
+        StartOutcome::SteamAdopted => println!("{}", tr!("start-steam-adopted", name = name)),
         _ => {}
     }
     if result == StartOutcome::AlreadyRunning {
@@ -82,10 +85,8 @@ pub fn start(paths: &Paths, name: &str, overrides: Overrides) -> anyhow::Result<
 
 fn already_running(name: &str, overrides: &Overrides) {
     if overrides.env.is_empty() && overrides.args.is_empty() {
-        eprintln!("{name} is already running");
+        eprintln!("{}", tr!("start-already-running", name = name));
     } else {
-        eprintln!(
-            "{name} is already running, so the options weren't applied. Pass them to `wineo restart` instead"
-        );
+        eprintln!("{}", tr!("start-already-running-options", name = name));
     }
 }

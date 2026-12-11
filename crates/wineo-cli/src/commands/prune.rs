@@ -5,6 +5,7 @@ use wineo_core::paths::Paths;
 use wineo_core::trash::{self, Selector};
 
 use crate::cancel;
+use crate::language::tr;
 use crate::prompt;
 
 #[derive(clap::Args)]
@@ -29,14 +30,14 @@ pub struct Args {
 
 fn parse_age(text: &str) -> anyhow::Result<u32> {
     let Some(days) = text.strip_suffix('d') else {
-        bail!("age must be positive whole days, such as 30d");
+        bail!(tr!("prune-age-form"));
     };
     if days.starts_with('0') || days.is_empty() || !days.bytes().all(|b| b.is_ascii_digit()) {
-        bail!("age must be positive whole days, such as 30d");
+        bail!(tr!("prune-age-form"));
     }
     let days: u32 = days.parse()?;
     if days == 0 {
-        bail!("age must be positive whole days");
+        bail!(tr!("prune-age-positive"));
     }
     Ok(days)
 }
@@ -46,63 +47,84 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         (Some(id), None, false) => Selector::Id(id),
         (None, Some(age), false) => Selector::OlderThan(parse_age(age)?),
         (None, None, true) => Selector::All,
-        _ => bail!("select a trash entry, --older-than, or --all"),
+        _ => bail!(tr!("prune-select")),
     };
     let review = trash::review_prune(paths, selection)?;
     for (id, error) in &review.errors {
-        eprintln!("Could not review trash entry {id}: {error}");
+        eprintln!(
+            "{}",
+            tr!(
+                "prune-review-failed",
+                id = id.as_str(),
+                error = error.to_string()
+            )
+        );
     }
     if review.entries.is_empty() && review.unreadable.is_empty() {
-        println!("No trash entries selected.");
+        println!("{}", tr!("prune-none-selected"));
         return Ok(if review.errors.is_empty() {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
         });
     }
-    println!("Permanently delete these trash entries:");
+    println!("{}", tr!("prune-heading"));
     for entry in &review.entries {
-        println!(
-            "  {}  {}  {}  prefix: {}",
-            entry.id,
-            entry.name,
-            entry.removed_at,
-            if entry.include_prefix {
-                "included"
-            } else {
-                "not included"
-            }
-        );
+        let id = entry.id.as_str();
+        let name = entry.name.as_str();
+        let removed = entry.removed_at.as_str();
+        if entry.include_prefix {
+            println!(
+                "{}",
+                tr!(
+                    "prune-entry-with-prefix",
+                    id = id,
+                    name = name,
+                    removed = removed
+                )
+            );
+        } else {
+            println!(
+                "{}",
+                tr!("prune-entry", id = id, name = name, removed = removed)
+            );
+        }
     }
     for entry in &review.unreadable {
         println!(
-            "  {}  {}  unreadable: {}",
-            entry.id,
-            entry.scope(),
-            entry.reason
+            "{}",
+            tr!(
+                "prune-entry-unreadable",
+                id = entry.id.as_str(),
+                scope = entry.scope().to_string(),
+                reason = entry.reason.to_string()
+            )
         );
     }
     if !args.yes {
         if !prompt::interactive() {
-            bail!("prune requires a terminal or --yes; nothing was deleted");
+            bail!(tr!("prune-needs-terminal"));
         }
         if !prompt::confirm_once("Delete permanently?", false)? {
-            println!("Canceled. Nothing was deleted.");
+            println!("{}", tr!("prune-canceled"));
             return Ok(cancel::exit_code());
         }
     }
     let mut failed = review.errors.len();
     for (id, result) in trash::prune_reviewed(paths, &review) {
         match result {
-            Ok(()) => println!("Pruned {id}"),
+            Ok(()) => println!("{}", tr!("prune-pruned", id = id.as_str())),
             Err(err) => {
                 failed += 1;
-                eprintln!("Failed to prune {id}: {err:#}");
+                eprintln!(
+                    "{}",
+                    tr!("prune-failed", id = id.as_str(), error = format!("{err:#}"))
+                );
             }
         }
     }
     if failed > 0 {
-        eprintln!("{failed} trash entries still need attention; run `wineo validate --fix`");
+        eprintln!("{}", tr!("prune-need-attention", count = failed));
     }
     Ok(if failed == 0 {
         ExitCode::SUCCESS

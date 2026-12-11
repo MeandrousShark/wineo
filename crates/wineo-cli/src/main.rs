@@ -39,6 +39,7 @@ mod renamed;
 mod style;
 mod text;
 mod wizard;
+mod words;
 
 // Shared with the integration tests, which include the same file.
 #[cfg(test)]
