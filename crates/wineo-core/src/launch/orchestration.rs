@@ -248,10 +248,13 @@ pub fn prepare(
     // Before anything else, so no hook runs for a launch that can't happen.
     let steam_baseline = if let Kind::Proxied(proxied) = &environment.config.kind {
         super::check_steam_overrides(&environment, overrides)?;
-        Runtime::new(paths, name).clean_up_lost_run(
+        let lost = Runtime::new(paths, name).clean_up_lost(
             Duration::from_secs(global.stop_timeout.into()),
             &paths.stats_log(name),
         )?;
+        if let Some(warning) = lost.hook.warning() {
+            events(LaunchEvent::Warning(warning));
+        }
         if Runtime::new(paths, name).is_running()? {
             return Err(Error::AlreadyRunning(name.to_owned()).into());
         }
