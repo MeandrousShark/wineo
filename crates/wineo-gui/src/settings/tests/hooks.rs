@@ -53,6 +53,9 @@ fn each_page_sets_and_clears_all_three_hooks() {
         let texts = page_texts(&page, &paths);
         let heading = position(&texts, "Hooks");
         assert!(position(&texts, after) < heading, "{texts:?}");
+        if original != STEAM_GAME {
+            assert!(heading < position(&texts, "Targets"), "{texts:?}");
+        }
         assert_eq!(texts[heading + 1], "Shell commands, run with sh -c.");
         assert_eq!(
             [Hook::Before, Hook::Started, Hook::After].map(|hook| position(&texts, &hook.label())),
@@ -139,10 +142,16 @@ fn only_spaces_is_no_hook() {
 
 #[test]
 fn clearing_every_hook_removes_the_whole_table() {
+    for base in [GAME, NATIVE_GAME, STEAM_GAME] {
+        clear_every_hook(base);
+    }
+}
+
+fn clear_every_hook(base: &str) {
     let (_root, paths) = setup();
     write(
         &paths,
-        &format!("{GAME}\n# mine\n[hooks]\nbefore = 'a'\nafter = 'b' # sync\n"),
+        &format!("{base}\n# mine\n[hooks]\nbefore = 'a'\nafter = 'b' # sync\n"),
     );
     let mut page = page(&paths);
     hook(&mut page, &paths, Hook::Before, "");
@@ -154,21 +163,28 @@ fn clearing_every_hook_removes_the_whole_table() {
     save_and_reload(&mut page, &paths);
     let written = text(&paths);
     assert!(!written.contains("hooks"), "{written}");
-    assert!(written.starts_with(GAME), "{written}");
+    assert!(written.starts_with(base), "{written}");
     assert_eq!(saved_hooks(&paths), None);
 }
 
 #[test]
 fn hooks_false_shows_empty_fields_and_typing_makes_a_table() {
+    for base in [NATIVE_GAME, STEAM_GAME] {
+        hooks_false(base);
+    }
+}
+
+fn hooks_false(base: &str) {
     let (_root, paths) = setup();
-    let original = format!("{NATIVE_GAME}hooks = false # none here\n");
+    let original = format!("{base}hooks = false # none here\n");
     write(&paths, &original);
     let mut page = page(&paths);
     for each in Hook::ALL {
         assert_eq!(shown(&page, each), &HookText::default());
     }
     // A save of something else leaves the `false` alone.
-    let _ = page.update(&paths, Event::Title("Dusk".into()));
+    let _ = page.update(&paths, Event::ListInput(List::Tags, "rpg".into()));
+    let _ = page.update(&paths, Event::ListAdd(List::Tags));
     hook(&mut page, &paths, Hook::After, "x");
     hook(&mut page, &paths, Hook::After, "");
     assert_eq!(page.changes(), 1);
@@ -195,8 +211,14 @@ const SEVERAL_LINES: &str = "\n[hooks]\nbefore = '''\nmount /mnt/games\nnotify-s
 
 #[test]
 fn a_several_line_hook_is_shown_as_set_and_never_written() {
+    for base in [NATIVE_GAME, STEAM_GAME] {
+        several_lines(base);
+    }
+}
+
+fn several_lines(base: &str) {
     let (_root, paths) = setup();
-    let original = format!("{NATIVE_GAME}{SEVERAL_LINES}");
+    let original = format!("{base}{SEVERAL_LINES}");
     write(&paths, &original);
     let mut page = page(&paths);
     assert_eq!(shown(&page, Hook::Before), &HookText::SeveralLines);
@@ -236,6 +258,23 @@ fn a_several_line_hook_is_shown_as_set_and_never_written() {
         Some("mount /mnt/games\nnotify-send ready\n")
     );
     assert_eq!((hooks.started, hooks.after), (None, None));
+    assert_eq!(shown(&page, Hook::Before), &HookText::SeveralLines);
+}
+
+#[test]
+fn a_hook_rewritten_over_several_lines_under_an_edit_asks_for_reload() {
+    let (_root, paths) = setup();
+    write(&paths, &format!("{NATIVE_GAME}\n[hooks]\nbefore = 'a'\n"));
+    let mut page = page(&paths);
+    hook(&mut page, &paths, Hook::Before, "typed");
+    assert!(page.can_save());
+    write(&paths, &format!("{NATIVE_GAME}{SEVERAL_LINES}"));
+    check(&mut page, &paths);
+    assert!(page.changed_on_disk);
+    assert!(!page.can_save());
+    let _ = page.update(&paths, Event::Reload);
+    land(&mut page, &paths);
+    assert!(!page.is_dirty());
     assert_eq!(shown(&page, Hook::Before), &HookText::SeveralLines);
 }
 
