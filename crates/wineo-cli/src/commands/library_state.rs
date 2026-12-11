@@ -108,3 +108,24 @@ pub fn shown(error: &anyhow::Error) -> String {
         None => format!("{error:#}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The English JSON text and the en-US catalog say the same, so neither
+    /// drifts from the other.
+    #[test]
+    fn gone_reads_the_same_in_json_and_in_en_us() {
+        wineo_l10n::with_language("en-US", || {
+            for saving in [Saving::Progress, Saving::Notes] {
+                let gone = Gone {
+                    name: "hades".to_owned(),
+                    saving,
+                };
+                let json = gone.to_string();
+                assert_eq!(shown(&anyhow::Error::from(gone)), json);
+            }
+        });
+    }
+}
