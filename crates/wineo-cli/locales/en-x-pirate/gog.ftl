@@ -15,7 +15,7 @@ gog-logout-owned-removed = Threw the list o' owned games for account { $id } ove
 # $error is core's English.
 gog-extras-skipped-playtime = Passed over GOG playtime: { $error }
 gog-extras-skipped-both = Passed over GOG playtime an' art: { $error }
-gog-extras-failed = Couldn't bring GOG playtime an' art aboard: { $error }
+gog-extras-failed = Couldn't haul in GOG playtime an' art: { $error }
 
 ## Installing.
 
@@ -32,14 +32,14 @@ gog-install-no-program = { $title } don't say which program to fire up. Pick one
 gog-install-new-native = { " " }(new native-born environment)
 gog-install-new-windows = { " " }(new Windows environment, fresh built)
 gog-install-heading = Bring { $title } aboard ({ $id })
-gog-install-finish-heading = Finish bringin' { $title } aboard ({ $id })
+gog-install-finish-heading = Finish loadin' { $title } ({ $id })
 # $label is a product, $detail core's English, and $code a number.
 gog-install-setup-stopped = Riggin' { $title } stopped: { $label } ran aground ({ $detail }).
 gog-install-not-started = { $label }'s installer stopped before bringin' anythin' aboard (exit code { $code }).
 gog-install-moved-aside = Moved yer files aside where the game has files o' its own:
 gog-install-kept-changed = Kept these files ye changed, which the game no longer carries:
 gog-install-overwrote = Wrote over these files that differed from the game's:
-gog-install-finished = Finished bringin' { $name } aboard.
+gog-install-finished = Finished loadin' { $name }.
 gog-install-installed = Brought { $title } aboard as { $name }.
 
 ## Review rows.
@@ -64,7 +64,7 @@ gog-review-folder-state = folder state
 ## Listing.
 
 gog-list-in-heroic = in Heroic's hold
-gog-list-imported = brought aboard
+gog-list-imported = hauled in
 gog-list-heroic-unreadable = Couldn't make out Heroic's games: { $error }
 gog-list-heroic-gog-unreadable = Couldn't make out Heroic's GOG games: { $error }
 gog-list-none = Ye don't own any GOG games, matey.

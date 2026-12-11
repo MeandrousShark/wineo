@@ -34,7 +34,7 @@ download-verifying = Checkin' the haul
 download-extracting = Unpackin' the build
 download-installed = Stowed in { $path }
 download-already-installed = Already stowed in { $path }
-download-latest-picks-up = Environments set to `latest` take this aboard at their next reckonin'.
+download-latest-picks-up = Environments set to `latest` pick this up at their next reckonin'.
 download-unpinned-can-select = New environments, and ones not nailed down, can pick this release.
 download-asset = { "  " }asset: { $asset } ({ $size })
 # $verification is core's English.

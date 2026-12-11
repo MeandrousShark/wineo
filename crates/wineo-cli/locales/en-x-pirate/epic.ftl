@@ -26,7 +26,7 @@ epic-forgot = Forgot Epic game { $app }. Its files still lie in { $path }.
 ## Listing.
 
 epic-list-failed = Ran aground: { $error }
-epic-dry-run-not-fetched = A dry run, so the owned Epic games weren't hauled in.
+epic-dry-run-not-fetched = A dry run, so the owned Epic games weren't fished up.
 epic-dry-run-not-refreshed = A dry run, so the list weren't freshened.
 epic-saved-list-no-legendary = Legendary ain't aboard, so this be the saved list.
 # $error is core's English, a sentence.
