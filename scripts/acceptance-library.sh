@@ -959,7 +959,7 @@ add hooks-native-sleep kind=native tags=game title="Hooks On A Native Game" hook
     added=2026-11-26T10:01:00Z
 
 # source: Steam; tags: one; hooks: all three on a Steam game's page (it can't launch here, so only the fields show)
-add hooks-steam-all kind=steam app_id=3999990101 tags=game title="Hooks On A Steam Game" hooks=markers \
+add hooks-steam-all kind=steam app_id=3999990102 tags=game title="Hooks On A Steam Game" hooks=markers \
     added=2026-11-26T10:02:00Z
 
 # source: Windows; tags: one; hooks: before written over three lines, so its field says "Set in the config (several lines)." and a save leaves it alone, also with the other two cleared; started is set, after is empty
