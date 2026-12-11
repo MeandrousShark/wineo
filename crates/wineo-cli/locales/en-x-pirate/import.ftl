@@ -271,3 +271,4 @@ roms-art-top-match = SteamGridDB, the best match
 roms-batch-emulator = Emulator: { $emulator }
 roms-batch-art = Art: SteamGridDB, the best match
 roms-no-new-games = No new games to bring aboard.
+import-heroic-not-importable = Heroic game { $game } can't come aboard

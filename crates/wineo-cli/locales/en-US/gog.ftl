@@ -106,3 +106,11 @@ gog-migrate-none = Heroic has no GOG games to migrate.
 # $path is a game's folder.
 gog-forgot = Forgot the GOG state of { $path }.
 gog-forget-none = No GOG state is saved for { $path }.
+
+## Private branches. $branch is a branch's name.
+
+gog-password-stdin-empty = No password was given on standard input.
+gog-password-empty = No password entered.
+gog-branch-private-flag = Branch { $branch } is private. Give its password with --password-stdin.
+# $command is the command that was run.
+gog-branch-private-command = Branch { $branch } is private. Give its password with: { $command } --password-stdin

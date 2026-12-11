@@ -509,7 +509,9 @@ fn guided<I: Input, W: Write>(
             .iter()
             .find(|candidate| candidate.id == game)
             .cloned()
-            .ok_or_else(|| anyhow::anyhow!("Heroic game {game} is not importable"))?
+            .ok_or_else(|| {
+                anyhow::anyhow!(tr!("import-heroic-not-importable", game = game.as_str()))
+            })?
     } else {
         let choices = numbered(candidates.iter().map(|candidate| {
             (

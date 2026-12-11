@@ -71,3 +71,5 @@ build-update-unused =
         [one] Nothing uses { $names } now. Remove it with { $commands }.
        *[other] Nothing uses { $names } now. Remove them with { $commands }.
     }
+download-needs-terminal = guided download needs a terminal; use { $commands }
+download-unguided-all = `wineo runners download <provider>`, `wineo dxvk download`, or `wineo vkd3d download`

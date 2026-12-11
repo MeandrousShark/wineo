@@ -91,7 +91,7 @@ struct Request<'a> {
     /// What the guided picker offers when no provider is named.
     offered: &'a [Provider],
     /// How to name a provider's download when the picker has no terminal.
-    unguided: &'a str,
+    unguided: String,
 }
 
 /// The command that downloads `provider`, as typed after `wineo`.
@@ -141,7 +141,7 @@ pub fn run_deprecated(paths: &Paths, args: Args, verbose: bool) -> anyhow::Resul
             page: args.page,
             version: args.version.as_deref(),
             offered: &PROVIDERS,
-            unguided: "`wineo runners download <provider>`, `wineo dxvk download`, or `wineo vkd3d download`",
+            unguided: tr!("download-unguided-all"),
         },
         verbose,
     )
@@ -163,7 +163,7 @@ pub fn run_runners(paths: &Paths, args: RunnerArgs, verbose: bool) -> anyhow::Re
             page: args.page,
             version: args.version.as_deref(),
             offered: &RUNNERS,
-            unguided: "`wineo runners download <provider> [--version <tag>]`",
+            unguided: "`wineo runners download <provider> [--version <tag>]`".to_owned(),
         },
         verbose,
     )
@@ -183,7 +183,7 @@ pub fn run_component(
             page: args.page,
             version: args.version.as_deref(),
             offered: &[],
-            unguided: "",
+            unguided: String::new(),
         },
         verbose,
     )
@@ -227,8 +227,10 @@ fn run_inner(paths: &Paths, request: Request<'_>, verbose: bool) -> anyhow::Resu
         None => {
             anyhow::ensure!(
                 prompt::interactive(),
-                "guided download needs a terminal; use {}",
-                request.unguided
+                tr!(
+                    "download-needs-terminal",
+                    commands = request.unguided.as_str()
+                )
             );
             let mut prompt = Prompt::new(Terminal::open()?, crate::output::stdout())
                 .with_color(style::stdout_enabled());

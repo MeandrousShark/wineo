@@ -312,7 +312,7 @@ pub fn needs_password(error: &anyhow::Error) -> Option<NeedsPassword> {
 pub fn password_from_stdin() -> anyhow::Result<Secret> {
     let Some(password) = prompt::password("Password: ")?.filter(|password| !password.is_empty())
     else {
-        anyhow::bail!("No password was given on standard input.");
+        anyhow::bail!(tr!("gog-password-stdin-empty"));
     };
     Ok(Secret::new(password))
 }
@@ -325,9 +325,13 @@ fn without_terminal(needed: &NeedsPassword, branch_named: bool) -> String {
         branch, command, ..
     } = needed;
     if branch_named {
-        format!("Branch {branch} is private. Give its password with --password-stdin.")
+        tr!("gog-branch-private-flag", branch = branch.as_str())
     } else {
-        format!("Branch {branch} is private. Give its password with: {command} --password-stdin")
+        tr!(
+            "gog-branch-private-command",
+            branch = branch.as_str(),
+            command = command.as_str()
+        )
     }
 }
 
@@ -343,7 +347,7 @@ pub fn ask_password(needed: &NeedsPassword, branch_named: bool) -> anyhow::Resul
         "Branch {branch} of {title} is private. Password: "
     ))?
     .filter(|password| !password.is_empty()) else {
-        anyhow::bail!("No password entered.");
+        anyhow::bail!(tr!("gog-password-empty"));
     };
     Ok(Secret::new(password))
 }

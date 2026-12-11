@@ -71,3 +71,5 @@ build-update-unused =
         [one] Nobody sails with { $names } now. Cast it off with { $commands }.
        *[other] Nobody sails with { $names } now. Cast 'em off with { $commands }.
     }
+download-needs-terminal = a guided haul needs a terminal at the helm; use { $commands }
+download-unguided-all = `wineo runners download <provider>`, `wineo dxvk download`, or else `wineo vkd3d download`

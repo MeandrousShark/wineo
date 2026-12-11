@@ -271,3 +271,4 @@ roms-art-top-match = SteamGridDB, top match
 roms-batch-emulator = Emulator: { $emulator }
 roms-batch-art = Art: SteamGridDB, top match
 roms-no-new-games = No new games to import.
+import-heroic-not-importable = Heroic game { $game } is not importable
