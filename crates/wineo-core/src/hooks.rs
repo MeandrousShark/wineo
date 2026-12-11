@@ -127,6 +127,30 @@ pub enum Output {
     File(File),
 }
 
+impl Output {
+    pub fn try_clone(&self) -> std::io::Result<Self> {
+        Ok(match self {
+            Self::Inherit => Self::Inherit,
+            Self::File(file) => Self::File(file.try_clone()?),
+        })
+    }
+
+    fn apply(self, command: &mut Command) -> Result<()> {
+        match self {
+            Output::Inherit => {
+                command.stdout(Stdio::inherit()).stderr(Stdio::inherit());
+            }
+            Output::File(file) => {
+                let stderr = file
+                    .try_clone()
+                    .context(|| "failed to clone hook output".to_owned())?;
+                command.stdout(file).stderr(stderr);
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 pub enum Outcome {
     Finished(ExitStatus),
@@ -141,6 +165,34 @@ fn command(paths: &Paths, context: &Context<'_>, text: &str) -> Command {
 }
 
 fn configure(command: &mut Command, paths: &Paths, context: &Context<'_>, text: &str) {
+    let ending = match context.hook {
+        Hook::Before => None,
+        Hook::After(ending) => Some(ending),
+    };
+    let variables = Variables {
+        environment: context.environment,
+        target: context.target,
+        exe: context.exe,
+        wine: context.wine,
+        steam: context.steam,
+        hook: context.hook.phase().as_str(),
+        ending,
+    };
+    configure_variables(command, paths, &variables, text);
+}
+
+/// Everything a hook's shell is told, whichever hook it is.
+struct Variables<'a> {
+    environment: &'a str,
+    target: &'a str,
+    exe: &'a str,
+    wine: Option<(&'a Runner, &'a Path)>,
+    steam: Option<&'a Steam>,
+    hook: &'static str,
+    ending: Option<Ending>,
+}
+
+fn configure_variables(command: &mut Command, paths: &Paths, context: &Variables<'_>, text: &str) {
     command
         .args(["-c", text])
         .current_dir(paths.home())
@@ -153,7 +205,7 @@ fn configure(command: &mut Command, paths: &Paths, context: &Context<'_>, text: 
     command
         .env("WINEO_ENVIRONMENT", context.environment)
         .env("WINEO_TARGET", context.target)
-        .env("WINEO_HOOK", context.hook.phase().as_str());
+        .env("WINEO_HOOK", context.hook);
     if let Some(steam) = context.steam {
         command
             .env("WINEO_LAUNCHER", "steam")
@@ -172,7 +224,7 @@ fn configure(command: &mut Command, paths: &Paths, context: &Context<'_>, text: 
     if let Some(root) = paths.portable_root() {
         command.env(PORTABLE_VAR, root);
     }
-    if let Hook::After(ending) = context.hook {
+    if let Some(ending) = context.ending {
         command
             .env("WINEO_END", ending.end.as_str())
             .env(
@@ -201,17 +253,7 @@ pub fn run(
     }
     guard.record_hook(context.hook.phase(), None)?;
     let mut command = command(paths, context, text);
-    match output {
-        Output::Inherit => {
-            command.stdout(Stdio::inherit()).stderr(Stdio::inherit());
-        }
-        Output::File(file) => {
-            let stderr = file
-                .try_clone()
-                .context(|| "failed to clone hook output".to_owned())?;
-            command.stdout(file).stderr(stderr);
-        }
-    }
+    output.apply(&mut command)?;
     let child = command
         .spawn()
         .context(|| "failed to start hook".to_owned())?;
@@ -307,6 +349,159 @@ impl Drop for Spawned {
             // This child is never reaped before cleanup, so its group number
             // cannot have been reused even if saving its identity failed.
             // Bounded, so a leader stuck in uninterruptible sleep can't hang.
+            process::kill_and_reap(&mut self.child);
+        }
+    }
+}
+
+/// What the started hook is told about its run: what `before` is told,
+/// with `WINEO_HOOK=started`.
+#[derive(Debug)]
+pub struct StartedContext<'a> {
+    pub environment: &'a str,
+    pub target: &'a str,
+    pub exe: &'a str,
+    pub wine: Option<(&'a Runner, &'a Path)>,
+    pub steam: Option<&'a Steam>,
+}
+
+/// Starts the started hook without waiting for it. It takes no lock: the
+/// run it belongs to is what keeps others out.
+pub fn spawn_started(
+    text: &str,
+    paths: &Paths,
+    context: &StartedContext<'_>,
+    output: Output,
+) -> Result<Running> {
+    let mut command = Command::new("sh");
+    let variables = Variables {
+        environment: context.environment,
+        target: context.target,
+        exe: context.exe,
+        wine: context.wine,
+        steam: context.steam,
+        hook: "started",
+        ending: None,
+    };
+    configure_variables(&mut command, paths, &variables, text);
+    output.apply(&mut command)?;
+    let child = command
+        .spawn()
+        .context(|| "failed to start the started hook".to_owned())?;
+    process::quiet_core_dumps(&child);
+    let mut running = Running {
+        child,
+        identity: None,
+        finished: false,
+    };
+    // Read while the shell is unreaped, so the identity can't be a stranger's.
+    running.identity = Identity::of(running.child.id());
+    if running.identity.is_none() {
+        return Err(Error::Unsettled(
+            "could not read the started hook's process identity, so it was stopped".to_owned(),
+        ));
+    }
+    Ok(running)
+}
+
+/// A started hook wineo holds for its whole run. Its shell is never reaped
+/// before the end, so its group number can't be reused meanwhile, and the
+/// whole group ends with the run, even what the shell left in the
+/// background. Dropping it kills the group.
+#[derive(Debug)]
+pub struct Running {
+    child: Child,
+    identity: Option<Identity>,
+    finished: bool,
+}
+
+impl Running {
+    pub fn identity(&self) -> &Identity {
+        self.identity
+            .as_ref()
+            .expect("a running hook has its identity")
+    }
+
+    /// Ends the hook's whole group: TERM, then KILL once `stop_timeout` has
+    /// passed or `force` says so. `forced` kills at once. Returns once
+    /// nothing in the group is left. Err is a warning: a shell that had
+    /// already exited non-zero by itself, or a group that couldn't be
+    /// confirmed stopped. A hook that wineo itself stopped gets none.
+    pub fn stop(
+        mut self,
+        stop_timeout: Duration,
+        forced: bool,
+        mut force: impl FnMut() -> bool,
+    ) -> Result<()> {
+        let exited_first = process::leader_exited(&self.child).unwrap_or(false);
+        // The hook's own token: the run's requests are read through `force`.
+        let token = Token::new();
+        token.cancel();
+        if forced {
+            token.force();
+        }
+        let mut escalation = process::Escalation::new(stop_timeout, None);
+        let mut killed_at = None;
+        let ended = process::stop_group_probed(
+            &self.child,
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            Some(REQUEST_POLL),
+            |step| {
+                match step {
+                    Some(process::Step::Kill | process::Step::Rekill) => {
+                        killed_at.get_or_insert_with(std::time::Instant::now);
+                    }
+                    Some(process::Step::Ask) => {}
+                    None => {
+                        // A process stuck in uninterruptible sleep can
+                        // outlast SIGKILL, and the run mustn't wait on it
+                        // for good.
+                        if killed_at.is_some_and(|at: std::time::Instant| {
+                            at.elapsed() >= process::CLEANUP_BOUND
+                        }) {
+                            return Err(Error::Unsettled(STARTED_UNCONFIRMED.to_owned()));
+                        }
+                        if !token.is_forced() && force() {
+                            token.force();
+                        }
+                    }
+                }
+                Ok(())
+            },
+            process::group_has_live_members,
+        )
+        .context(|| "failed to stop the started hook's process group".to_owned())?;
+        let ended = match ended {
+            Ok(ended) => ended,
+            // The drop kills the group again and reaps what it can.
+            Err((err, _)) => return Err(err),
+        };
+        let status = self
+            .child
+            .wait()
+            .context(|| "failed to wait for the started hook".to_owned())?;
+        self.finished = true;
+        if ended == process::Ended::Unconfirmed {
+            return Err(Error::Unsettled(STARTED_UNCONFIRMED.to_owned()));
+        }
+        if exited_first && !status.success() {
+            return Err(Error::StartFailed(format!(
+                "the started hook exited with code {}.",
+                crate::runtime::exit_code(status)
+            )));
+        }
+        Ok(())
+    }
+}
+
+const STARTED_UNCONFIRMED: &str = "the started hook's processes could not be confirmed stopped";
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if !self.finished {
+            // Still unreaped, so the group number is still the hook's.
             process::kill_and_reap(&mut self.child);
         }
     }

@@ -475,3 +475,185 @@ fn hooks_already_canceled_token_starts_nothing() {
     ));
     assert!(!root.path().join("started").exists());
 }
+
+fn started_context() -> StartedContext<'static> {
+    StartedContext {
+        environment: "hades",
+        target: "editor",
+        exe: "C:\\Games\\Hades.exe",
+        wine: None,
+        steam: None,
+    }
+}
+
+/// Waits for `path` to hold a pid, for up to 10 s.
+fn wait_for_pid(path: &Path) -> u32 {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(pid) = fs::read_to_string(path)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+        {
+            return pid;
+        }
+        assert!(Instant::now() < deadline, "no pid in {}", path.display());
+        thread::sleep(POLL);
+    }
+}
+
+fn gone(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        stat.rsplit_once(") ")
+            .is_some_and(|(_, fields)| fields.starts_with('Z'))
+    })
+}
+
+fn wait_gone(pid: u32) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !gone(pid) {
+        assert!(Instant::now() < deadline, "{pid} survived");
+        thread::sleep(POLL);
+    }
+}
+
+/// Records its own pid and a background child's, notes TERM and runs on,
+/// for 20 s at most.
+fn stubborn_started(dir: &Path) -> String {
+    format!(
+        "trap 'touch {dir}/termed' TERM; sleep 600 & echo $! > {dir}/child; echo $$ > {dir}/pid; i=0; while [ \"$i\" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done",
+        dir = dir.display()
+    )
+}
+
+#[test]
+fn the_started_hook_is_told_it_is_started_and_has_no_end_variables() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path(), false);
+    let out = root.path().join("out");
+    let running = spawn_started(
+        &format!(
+            "printf '%s|%s|%s\\n' \"$WINEO_HOOK\" \"$WINEO_EXE\" \"${{WINEO_END-unset}}\" > {}",
+            out.display()
+        ),
+        &paths,
+        &started_context(),
+        Output::Inherit,
+    )
+    .unwrap();
+    assert_eq!(running.identity().group, running.child.id());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while fs::read_to_string(&out).map_or(true, |text| !text.ends_with('\n')) {
+        assert!(Instant::now() < deadline, "the hook never wrote");
+        thread::sleep(POLL);
+    }
+    running
+        .stop(Duration::from_secs(5), false, || false)
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(out).unwrap(),
+        "started|C:\\Games\\Hades.exe|unset\n"
+    );
+}
+
+#[test]
+fn stopping_the_started_hook_gives_it_term_then_kills_the_whole_group() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path(), false);
+    let running = spawn_started(
+        &stubborn_started(root.path()),
+        &paths,
+        &started_context(),
+        Output::Inherit,
+    )
+    .unwrap();
+    let pid = wait_for_pid(&root.path().join("pid"));
+    let child = wait_for_pid(&root.path().join("child"));
+    let begun = Instant::now();
+    running
+        .stop(Duration::from_millis(500), false, || false)
+        .unwrap();
+    assert!(begun.elapsed() >= Duration::from_millis(400));
+    assert!(root.path().join("termed").exists());
+    assert!(gone(pid));
+    wait_gone(child);
+}
+
+#[test]
+fn a_force_kills_the_started_hook_at_once_and_a_late_one_cuts_its_grace() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path(), false);
+    let running = spawn_started(
+        &stubborn_started(root.path()),
+        &paths,
+        &started_context(),
+        Output::Inherit,
+    )
+    .unwrap();
+    let child = wait_for_pid(&root.path().join("child"));
+    let begun = Instant::now();
+    running
+        .stop(Duration::from_secs(30), true, || false)
+        .unwrap();
+    assert!(begun.elapsed() < Duration::from_secs(5));
+    assert!(!root.path().join("termed").exists(), "a force asked first");
+    wait_gone(child);
+
+    let root = tempfile::tempdir().unwrap();
+    let running = spawn_started(
+        &stubborn_started(root.path()),
+        &paths,
+        &started_context(),
+        Output::Inherit,
+    )
+    .unwrap();
+    let child = wait_for_pid(&root.path().join("child"));
+    let termed = root.path().join("termed");
+    let begun = Instant::now();
+    running
+        .stop(Duration::from_secs(30), false, || termed.exists())
+        .unwrap();
+    assert!(begun.elapsed() < Duration::from_secs(5));
+    wait_gone(child);
+}
+
+#[test]
+fn a_started_hook_that_failed_by_itself_is_a_warning_and_one_wineo_stopped_isnt() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path(), false);
+    let running = spawn_started("exit 4", &paths, &started_context(), Output::Inherit).unwrap();
+    thread::sleep(Duration::from_millis(200));
+    let err = running
+        .stop(Duration::from_secs(5), false, || false)
+        .unwrap_err();
+    assert_eq!(err.to_string(), "the started hook exited with code 4.");
+
+    let running = spawn_started(
+        "sleep 600; exit 4",
+        &paths,
+        &started_context(),
+        Output::Inherit,
+    )
+    .unwrap();
+    running
+        .stop(Duration::from_secs(5), false, || false)
+        .unwrap();
+}
+
+#[test]
+fn dropping_the_started_hook_kills_its_group() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path(), false);
+    let running = spawn_started(
+        &stubborn_started(root.path()),
+        &paths,
+        &started_context(),
+        Output::Inherit,
+    )
+    .unwrap();
+    let pid = wait_for_pid(&root.path().join("pid"));
+    let child = wait_for_pid(&root.path().join("child"));
+    drop(running);
+    assert!(gone(pid));
+    wait_gone(child);
+    assert!(!root.path().join("termed").exists());
+}
