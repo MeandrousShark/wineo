@@ -25,6 +25,41 @@ pub(crate) fn state(state: State) -> String {
     }
 }
 
+/// Every word the list's State column can show on its own: the run states
+/// but the Steam one, which is a composed line that elides by design, then
+/// error, busy, and the installs a row shows (an installed game shows its
+/// run state instead).
+pub(crate) fn state_column_words() -> Vec<String> {
+    use wineo_core::steam::AppState;
+    let installs = [
+        AppState::Updating,
+        AppState::NotInstalled,
+        AppState::Installing(None),
+        AppState::InstallQueued,
+        AppState::Uninstalling,
+        AppState::Unavailable(std::path::PathBuf::new()),
+        AppState::Unknown(String::new()),
+    ];
+    let mut words = vec![tr!("card-state-error"), tr!("card-state-busy")];
+    words.extend(
+        [
+            State::Running,
+            State::Starting,
+            State::Exited,
+            State::Failed,
+            State::Stopped,
+            State::Inactive,
+        ]
+        .map(state),
+    );
+    words.extend(
+        installs
+            .into_iter()
+            .map(|app| install(&InstallReport::from(app))),
+    );
+    words
+}
+
 /// A Steam game's install, like `not installed`.
 pub(crate) fn install(install: &InstallReport) -> String {
     match install.state {

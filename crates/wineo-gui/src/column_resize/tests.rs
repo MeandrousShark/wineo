@@ -1672,3 +1672,37 @@ fn losing_focus_ends_a_drag_and_saves_it_once() {
     assert!(app.view_writes.columns.is_empty());
     assert_eq!(std::fs::read(app.paths.library_file()).ok(), before);
 }
+
+#[test]
+fn a_longer_languages_state_default_is_drawn_reset_to_and_never_saved() {
+    crate::language::register();
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let floor = crate::list_view::state_default();
+        assert!(floor > 128.0);
+        // Never resized: drawn at the language's default, nothing in the file.
+        let (_root, mut app) = listed(1400.0);
+        assert_eq!(drawn_state_of(&app), floor);
+        // A press that moves nothing keeps State unset and writes nothing.
+        let before = app.list_widths;
+        let _ = send(&mut app, Event::Press(ListColumn::State, 500.0));
+        let _ = send(&mut app, Event::Move(500.0));
+        let _ = send(&mut app, Event::Move(520.0));
+        let _ = send(&mut app, Event::Move(500.0));
+        let _ = send(&mut app, Event::Release);
+        assert_eq!(app.list_widths, before);
+        assert!(app.view_writes.columns.is_empty());
+        // Saved wider, it's drawn so, and a reset goes back to the default
+        // without saving it as a width.
+        let (_root, mut app) = state_saved(300, 1400.0);
+        assert_eq!(drawn_state_of(&app), 300.0);
+        let _ = send(&mut app, Event::Reset(ListColumn::State));
+        assert_eq!(app.list_widths.get(ListColumn::State), floor);
+        assert_eq!(app.view_writes.columns, [(ListColumn::State, 128)].into());
+        finish_write(&mut app, ListColumn::State);
+        assert_eq!(saved(&app).get(&ListColumn::State), None);
+        assert_eq!(drawn_state_of(&app), floor);
+        // Saved narrower than the default, it stays as saved.
+        let (_root, app) = state_saved(100, 1400.0);
+        assert_eq!(drawn_state_of(&app), 100.0);
+    });
+}
