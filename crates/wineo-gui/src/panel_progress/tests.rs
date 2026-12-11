@@ -145,7 +145,8 @@ fn the_labels_and_their_order() {
 
 #[test]
 fn pirate_english_names_every_value_in_its_own_words() {
-    let labels: Vec<_> = wineo_l10n::with_language("en-x-pirate", || choices().map(label).collect());
+    let labels: Vec<_> =
+        wineo_l10n::with_language("en-x-pirate", || choices().map(label).collect());
     assert_eq!(
         labels,
         [

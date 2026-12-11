@@ -1624,10 +1624,7 @@ mod tests {
             holder_label: "running its after hook",
         });
         let pirate = wineo_l10n::with_language("en-x-pirate", || PanelError::from_error(&hook));
-        assert_eq!(
-            pirate.text,
-            "The environment be busy firin' its after hook"
-        );
+        assert_eq!(pirate.text, "The environment be busy firin' its after hook");
     }
 
     #[test]
