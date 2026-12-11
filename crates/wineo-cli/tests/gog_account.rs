@@ -639,6 +639,36 @@ fn json_error_paths_print_no_secret() {
     assert_no_secrets("stderr", &stderr(&out));
 }
 
+/// `--json` keeps a listing's warning in English for scripts, while stderr
+/// says it in the terminal's language.
+#[test]
+fn a_listing_warning_is_english_in_the_json_and_translated_on_stderr() {
+    let f = Fixture::new();
+    let api = library();
+    logged_in(&f, &api);
+    f.heroic_gog();
+    fs::write(f.heroic().join("gog_store/installed.json"), "{}").unwrap();
+    let out = gog_api::checked(
+        f.gog_command(&api)
+            .env("WINEO_LANGUAGE", "en-x-pirate")
+            .args(["import", "gog", "--list", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_success(&out);
+    let json: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    let warnings = json["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let warning = warnings[0].as_str().unwrap();
+    let error = warning
+        .strip_prefix("Couldn't read Heroic's GOG games: ")
+        .unwrap_or_else(|| panic!("{warning}"));
+    assert_eq!(
+        stderr(&out),
+        format!("avast: Couldn't make out Heroic's GOG games: {error}\n")
+    );
+}
+
 #[test]
 fn a_list_in_pages_is_whole_or_not_used() {
     let f = Fixture::new();
