@@ -35,7 +35,7 @@ use crate::commands::transfer::Cancellation;
 use crate::commands::{components, desktop, external_runners};
 use crate::language::tr;
 use crate::picker::{self, Place};
-use crate::prompt::{Canceled, Input, Prompt, Reply, numbered};
+use crate::prompt::{self, Canceled, Input, Prompt, Reply, numbered};
 
 /// The tag that makes a template a game's, which is what the one-time runner
 /// question goes with.
@@ -347,7 +347,7 @@ fn ask_art<I: Input, W: Write>(
     name: &str,
     answers: &Answers,
 ) -> anyhow::Result<Reply<Option<String>>> {
-    let choices = numbered([("Yes".to_owned(), true), ("No".to_owned(), false)]);
+    let choices = numbered([(tr!("wizard-art-yes"), true), (tr!("wizard-art-no"), false)]);
     loop {
         let default = if answers.art_asked && answers.art.is_none() {
             "2"
@@ -355,8 +355,8 @@ fn ask_art<I: Input, W: Write>(
             "1"
         };
         match prompt.choose(
-            "Fetch art from SteamGridDB?",
-            "Art",
+            &tr!("wizard-art-question"),
+            &tr!("wizard-art-label"),
             &choices,
             Some(default),
             true,
@@ -366,9 +366,9 @@ fn ask_art<I: Input, W: Write>(
             Reply::Value(true) => {}
         }
         let current = answers.art.as_deref().unwrap_or(name);
-        let reply = prompt.text("Search for", Some(current), |answer| {
+        let reply = prompt.text(&tr!("wizard-art-search"), Some(current), |answer| {
             if answer.is_empty() {
-                Err("Enter a search term.".to_owned())
+                Err(tr!("wizard-art-enter-term"))
             } else {
                 Ok(answer.to_owned())
             }
@@ -391,7 +391,7 @@ fn ask_template<I: Input, W: Write>(
     current: Option<&str>,
     back: bool,
 ) -> anyhow::Result<Reply<Option<(String, Template)>>> {
-    let mut entries = vec![("None, choose each setting".to_owned(), None)];
+    let mut entries = vec![(tr!("wizard-template-none"), None)];
     let mut broken = Vec::new();
     for listed in templates.list()? {
         match templates.resolve(&listed.name) {
@@ -410,13 +410,14 @@ fn ask_template<I: Input, W: Write>(
         })
         .map_or(1, |index| index + 1)
         .to_string();
-    let mut heading = "Start from a template?".to_owned();
+    let mut heading = tr!("wizard-template-question");
     for note in broken {
-        heading.push_str(&format!("\nCan't use {note}"));
+        heading.push('\n');
+        heading.push_str(&tr!("wizard-template-broken", note = note));
     }
     prompt.choose(
         &heading,
-        "Template",
+        &tr!("wizard-template-label"),
         &numbered(entries),
         Some(&default),
         back,
@@ -426,7 +427,7 @@ fn ask_template<I: Input, W: Write>(
 /// A template line for a card, with what was left out for the runner.
 fn shown_template(template: Option<&(String, Template)>, runner: Option<&Runner>) -> String {
     let Some((name, template)) = template else {
-        return "none".to_owned();
+        return tr!("wizard-none");
     };
     // The runner has its own line on a card.
     let template = &Template {
@@ -434,9 +435,10 @@ fn shown_template(template: Option<&(String, Template)>, runner: Option<&Runner>
         ..template.clone()
     };
     match runner.map(|runner| template.for_runner(runner)) {
-        Some((fitted, true)) => format!(
-            "{name} ({}; no DXVK or vkd3d-proton, Proton has its own)",
-            describe_template(&fitted)
+        Some((fitted, true)) => tr!(
+            "wizard-template-row-proton",
+            name = name.as_str(),
+            sets = describe_template(&fitted)
         ),
         _ => format!("{name} ({})", describe_template(template)),
     }
@@ -446,8 +448,8 @@ fn shown_template(template: Option<&(String, Template)>, runner: Option<&Runner>
 fn describe_template(template: &Template) -> String {
     let mut parts = Vec::new();
     match template.runner.as_deref() {
-        Some(NEWEST_PROTON) => parts.push("Proton when installed".to_owned()),
-        Some(runner) => parts.push(format!("runner {runner}")),
+        Some(NEWEST_PROTON) => parts.push(tr!("wizard-sets-newest-proton")),
+        Some(runner) => parts.push(tr!("wizard-sets-runner", runner = runner)),
         None => {}
     }
     if let Some(arch) = template.arch {
@@ -459,56 +461,41 @@ fn describe_template(template: &Template) -> String {
     if let Some(vkd3d) = &template.vkd3d {
         parts.push(format!("vkd3d-proton {vkd3d}"));
     }
-    match template.gamemode {
-        Some(true) => parts.push("gamemode on".to_owned()),
-        Some(false) => parts.push("gamemode off".to_owned()),
-        None => {}
-    }
-    for (label, setting) in [
+    let gamescope = template
+        .gamescope
+        .as_ref()
+        .map(|gamescope| gamescope.on().is_some());
+    for (tool, setting) in [
+        ("gamemode", template.gamemode),
         ("mangohud", template.mangohud),
         ("wayland", template.wayland),
+        ("gamescope", gamescope),
     ] {
         match setting {
-            Some(true) => parts.push(format!("{label} on")),
-            Some(false) => parts.push(format!("{label} off")),
+            Some(true) => parts.push(tr!("wizard-sets-on", tool = tool)),
+            Some(false) => parts.push(tr!("wizard-sets-off", tool = tool)),
             None => {}
         }
     }
-    if let Some(gamescope) = &template.gamescope {
-        parts.push(format!(
-            "gamescope {}",
-            if gamescope.on().is_some() {
-                "on"
-            } else {
-                "off"
-            }
-        ));
-    }
     if let Some(hooks) = template.hooks.as_ref().and_then(|hooks| hooks.on()) {
-        let phases: Vec<_> = [("before", &hooks.before), ("after", &hooks.after)]
-            .into_iter()
-            .filter_map(|(phase, command)| command.as_ref().map(|_| phase))
-            .collect();
-        // Joined with "and", since commas already separate the summary's items.
-        match phases.as_slice() {
-            [] => {}
-            [phase] => parts.push(format!("{phase} hook")),
-            _ => parts.push(format!("{} hooks", phases.join(" and "))),
+        match (hooks.before.is_some(), hooks.after.is_some()) {
+            (false, false) => {}
+            (true, false) => parts.push(tr!("wizard-sets-before-hook")),
+            (false, true) => parts.push(tr!("wizard-sets-after-hook")),
+            (true, true) => parts.push(tr!("wizard-sets-both-hooks")),
         }
     }
     if let Some(gameid) = &template.gameid {
-        parts.push(format!("gameid {gameid}"));
+        parts.push(tr!("wizard-sets-gameid", gameid = gameid.as_str()));
     }
     if let Some(store) = &template.store {
-        parts.push(format!("store {store}"));
+        parts.push(tr!("wizard-sets-store", store = store.to_string()));
     }
-    match template.env.len() {
-        0 => {}
-        1 => parts.push("1 environment variable".to_owned()),
-        n => parts.push(format!("{n} environment variables")),
+    if !template.env.is_empty() {
+        parts.push(tr!("wizard-sets-env", count = template.env.len()));
     }
     if parts.is_empty() {
-        "sets nothing".to_owned()
+        tr!("wizard-sets-nothing")
     } else {
         parts.join(", ")
     }
@@ -517,10 +504,11 @@ fn describe_template(template: &Template) -> String {
 /// Wine or native. Asked first, since it decides every question after it.
 fn ask_kind<I: Input, W: Write>(prompt: &mut Prompt<I, W>) -> anyhow::Result<bool> {
     let choices = numbered([
-        ("Windows program (Wine or Proton)".to_owned(), false),
-        ("Native Linux program".to_owned(), true),
+        (tr!("wizard-kind-wine"), false),
+        (tr!("wizard-kind-native"), true),
     ]);
-    match prompt.review("What kind of environment?", None, "pick 1", &choices, false)? {
+    let (heading, enter) = (tr!("wizard-kind-question"), tr!("wizard-kind-enter"));
+    match prompt.review(&heading, None, &enter, &choices, false)? {
         Reply::Value(native) => Ok(native.unwrap_or(false)),
         Reply::Back => unreachable!("the first question has nowhere to go back to"),
     }
@@ -534,11 +522,9 @@ fn ask_exe<I: Input, W: Write>(
     name: &str,
     current: Option<&str>,
 ) -> anyhow::Result<Reply<String>> {
-    prompt.text(
-        "Executable, as a path or a name on PATH",
-        current,
-        |answer| picker::native_exe(paths, name, &global.env, answer),
-    )
+    prompt.text(&tr!("picker-exe-native"), current, |answer| {
+        picker::native_exe(paths, name, &global.env, answer)
+    })
 }
 
 fn ask_name<I: Input, W: Write>(
@@ -548,31 +534,33 @@ fn ask_name<I: Input, W: Write>(
     native: bool,
 ) -> anyhow::Result<Reply<Name>> {
     prompt.say(if native {
-        "Used in commands like `wineo start <name>`."
+        tr!("wizard-name-native")
     } else {
-        "Used in commands like `wineo start <name>` and as the prefix folder name."
+        tr!("wizard-name-wine")
     })?;
     loop {
-        let reply = prompt.text(
-            "Install name",
-            default,
-            |answer| match picker::name_problem(answer) {
-                Some(problem) => Err(problem),
-                None => Ok(answer.to_owned()),
-            },
-        )?;
+        let reply =
+            prompt.text(
+                &tr!("wizard-name-label"),
+                default,
+                |answer| match picker::name_problem(answer) {
+                    Some(problem) => Err(problem),
+                    None => Ok(answer.to_owned()),
+                },
+            )?;
         let Reply::Value(name) = reply else {
             return Ok(Reply::Back);
         };
         if !paths.environment_config(&name).exists() {
             return Ok(Reply::Value(Name::New(name)));
         }
-        let heading = format!("{name} already exists.");
+        let heading = tr!("wizard-name-exists", name = name.as_str());
         let choices = numbered([
-            (format!("Set up {name} instead"), true),
-            ("Pick another name".to_owned(), false),
+            (tr!("wizard-name-set-up", name = name.as_str()), true),
+            (tr!("wizard-name-another"), false),
         ]);
-        if prompt.choose(&heading, "Choice", &choices, Some("1"), true)? == Reply::Value(true) {
+        let label = prompt::choice_label();
+        if prompt.choose(&heading, &label, &choices, Some("1"), true)? == Reply::Value(true) {
             return Ok(Reply::Value(Name::Existing(name)));
         }
     }
@@ -594,24 +582,26 @@ fn ask_location<I: Input, W: Write>(
                 .unwrap_or_else(|_| dir.display().to_string())
         }
     };
-    let reply = prompt.text("Prefix location", Some(&suggested), |answer| {
+    let reply = prompt.text(&tr!("wizard-location-label"), Some(&suggested), |answer| {
         let answer = &picker::clean_path(answer);
         let dir = paths.absolute(answer).map_err(|err| err.to_string())?;
         paths.check_prefix(&dir).map_err(|err| err.to_string())?;
         match fs::read_dir(&dir).map(|mut entries| entries.next().is_some()) {
-            Ok(true) if !prefix::holds_prefix(&dir) => {
-                Err("Not empty, and not a wine prefix.".to_owned())
-            }
+            Ok(true) if !prefix::holds_prefix(&dir) => Err(tr!("wizard-location-not-empty")),
             Ok(_) => Ok(answer.to_owned()),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(answer.to_owned()),
-            Err(err) => Err(format!("{answer} can't be used: {err}")),
+            Err(err) => Err(tr!(
+                "wizard-location-unusable",
+                path = answer.as_str(),
+                error = err.to_string()
+            )),
         }
     })?;
     if let Reply::Value(dir) = &reply
         && let Ok(absolute) = paths.absolute(dir)
         && prefix::holds_prefix(&absolute)
     {
-        prompt.say("Using the existing prefix there.")?;
+        prompt.say(tr!("wizard-location-existing"))?;
     }
     Ok(reply)
 }
@@ -663,14 +653,12 @@ fn settings<I: Input, W: Write>(
             offered_download.push(component);
             let version = components::missing_build_version(&error);
             let question = match version {
-                Some(name) => format!(
-                    "{} build `{name}` is not installed. Download that exact version?",
-                    component.label()
+                Some(name) => tr!(
+                    "wizard-download-exact",
+                    component = component.label(),
+                    build = name
                 ),
-                None => format!(
-                    "No matching {} build is installed. Download the latest release?",
-                    component.label()
-                ),
+                None => tr!("wizard-download-latest", component = component.label()),
             };
             if components::offer_download(prompt, paths, global, component, version, &question)? {
                 continue;
@@ -678,32 +666,31 @@ fn settings<I: Input, W: Write>(
         }
 
         let problem = match &runner {
-            Err(err) => Some(format!("That runner can't be used: {err}")),
+            Err(err) => Some(tr!("wizard-runner-unusable", error = err.to_string())),
             Ok(runner) => combination_problem(paths, global, &name, &dir, runner, arch, answers),
         };
 
-        let mut heading = format!("Settings for {name}:\n");
-        heading.push_str(&format!(
-            "  runner    {}\n",
-            match &runner {
-                Ok(runner) => runner_row(paths, runner),
-                Err(_) => format!("{runner_name}, not usable"),
-            }
-        ));
+        let mut heading = tr!("wizard-settings-title", name = name.as_str());
+        let shown_runner = match &runner {
+            Ok(runner) => runner_row(paths, runner),
+            Err(_) => tr!("wizard-runner-not-usable", runner = runner_name.as_str()),
+        };
         let adopted = runner
             .as_ref()
             .ok()
             .and_then(|runner| adopted_arch(runner, &dir));
         let shown_arch = match (&runner, adopted) {
-            (Ok(runner), _) if runner.is_proton() => "win64, as every Proton prefix is".to_owned(),
-            (_, Some(adopted)) => format!("{adopted}, as the existing prefix is"),
+            (Ok(runner), _) if runner.is_proton() => tr!("wizard-arch-proton"),
+            (_, Some(adopted)) => tr!("wizard-arch-adopted", arch = adopted.to_string()),
             _ => arch.to_string(),
         };
-        heading.push_str(&format!("  arch      {shown_arch}\n"));
-        heading.push_str(&format!(
-            "  template  {}",
-            shown_template(answers.template.as_ref(), runner.as_ref().ok())
-        ));
+        let shown_template = shown_template(answers.template.as_ref(), runner.as_ref().ok());
+        heading.push('\n');
+        heading.push_str(&card_rows(&[
+            (tr!("wizard-field-runner"), shown_runner),
+            (tr!("wizard-field-arch"), shown_arch),
+            (tr!("wizard-field-template"), shown_template),
+        ]));
         if let Some(problem) = &problem {
             heading.push('\n');
             heading.push_str(problem);
@@ -718,17 +705,15 @@ fn settings<I: Input, W: Write>(
         }
         let mut entries = Vec::new();
         if problem.is_none() {
-            entries.push(("Use these".to_owned(), Change::Accept));
+            entries.push((tr!("wizard-settings-accept"), Change::Accept));
         }
-        entries.push(("Change the runner".to_owned(), Change::Runner));
+        entries.push((tr!("wizard-settings-runner"), Change::Runner));
         if adopted.is_none() {
-            entries.push(("Change the arch".to_owned(), Change::Arch));
+            entries.push((tr!("wizard-settings-arch"), Change::Arch));
         }
-        entries.push((
-            "Download a runner or graphics tool".to_owned(),
-            Change::Download,
-        ));
-        match prompt.choose(&heading, "Choice", &numbered(entries), Some("1"), true)? {
+        entries.push((tr!("wizard-settings-download"), Change::Download));
+        let label = prompt::choice_label();
+        match prompt.choose(&heading, &label, &numbered(entries), Some("1"), true)? {
             Reply::Back => return Ok(Reply::Back),
             Reply::Value(Change::Accept) => {
                 answers.runner = Some(runner_name);
@@ -755,8 +740,9 @@ fn settings<I: Input, W: Write>(
                     ("win32".to_owned(), Arch::Win32),
                 ]);
                 let default = if arch == Arch::Win32 { "2" } else { "1" };
+                let (heading, label) = (tr!("wizard-arch-question"), tr!("wizard-arch-label"));
                 if let Reply::Value(chosen) =
-                    prompt.choose("Which architecture?", "Arch", &choices, Some(default), true)?
+                    prompt.choose(&heading, &label, &choices, Some(default), true)?
                 {
                     answers.arch = Some(chosen);
                     answers.arch_asked = true;
@@ -782,30 +768,35 @@ fn combination_problem(
             Err(Error::ProtonWin32(_))
         )
     {
-        return Some("Proton prefixes are always win64.".to_owned());
+        return Some(tr!("wizard-proton-win64"));
     }
     // The layout decides which kind of runner an existing prefix is for.
     let wine_prefix = runner.wine_prefix(dir);
     let occupied = fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some());
+    let runner_is_proton = runner.is_proton();
     if occupied && !prefix::is_prefix(&wine_prefix) {
-        return Some(format!(
-            "{} holds a {} prefix, which {} can't use.",
-            dir.display(),
-            if runner.is_proton() { "wine" } else { "Proton" },
-            runner.name()
-        ));
+        let (dir, runner) = (dir.display().to_string(), runner.name());
+        return Some(if runner_is_proton {
+            tr!("wizard-holds-wine-prefix", dir = dir, runner = runner)
+        } else {
+            tr!("wizard-holds-proton-prefix", dir = dir, runner = runner)
+        });
     }
     if answers.arch_asked
         && let Some(adopted) = adopted_arch(runner, dir)
         && adopted != arch
         && !runner.is_proton()
     {
-        return Some(format!("The existing prefix is {adopted}."));
+        return Some(tr!("wizard-prefix-is", arch = adopted.to_string()));
     }
     if let Some((template_name, template)) = &answers.template {
         let wanted = template_wanted(runner, template);
         if let Err(err) = install::check_available(paths, global, name, runner, &wanted) {
-            return Some(format!("Can't use the {template_name} template: {err}."));
+            return Some(tr!(
+                "wizard-template-unusable",
+                template = template_name.as_str(),
+                error = err.to_string()
+            ));
         }
     }
     None
@@ -877,7 +868,7 @@ fn pick_runner<I: Input, W: Write>(
     for candidate in runners.candidates(&listing) {
         match (candidate.kind, candidate.runner) {
             (CandidateKind::System, Ok(runner)) => entries.push((
-                format!("{}, the system wine", describe_runner(&runner)),
+                tr!("wizard-runner-system", runner = describe_runner(&runner)),
                 candidate.name,
             )),
             (CandidateKind::System, Err(err)) => {
@@ -890,9 +881,13 @@ fn pick_runner<I: Input, W: Write>(
     for (name, reason) in &listing.skipped {
         unusable.push(format!("{name}: {}", reason.as_str()));
     }
-    let mut heading = "Which runner?".to_owned();
+    let mut heading = tr!("wizard-runner-question");
     if !unusable.is_empty() {
-        heading.push_str(&format!("\nNot usable, in {}:", runners.root().display()));
+        heading.push('\n');
+        heading.push_str(&tr!(
+            "wizard-runner-unusable-in",
+            dir = runners.root().display().to_string()
+        ));
         for note in unusable {
             heading.push_str(&format!("\n  {note}"));
         }
@@ -903,7 +898,7 @@ fn pick_runner<I: Input, W: Write>(
         .map(|index| (index + 1).to_string());
     prompt.choose(
         &heading,
-        "Runner",
+        &tr!("wizard-runner-label"),
         &numbered(entries),
         default.as_deref(),
         true,
@@ -927,23 +922,18 @@ fn ask_how<I: Input, W: Write>(
             Nothing,
         }
         let choices = numbered([
-            (
-                "Run an installer, a local .exe or .msi".to_owned(),
-                Way::Installer,
-            ),
-            (
-                "Use a program that is already there, installed or extracted".to_owned(),
-                Way::Existing,
-            ),
-            ("Nothing for now".to_owned(), Way::Nothing),
+            (tr!("wizard-how-installer"), Way::Installer),
+            (tr!("wizard-how-existing"), Way::Existing),
+            (tr!("wizard-how-nothing"), Way::Nothing),
         ]);
         let default = match &answers.how {
             Some(How::Existing(_)) => "2",
             Some(How::Nothing) => "3",
             _ => "1",
         };
-        let heading = format!("How does {name} get its program?");
-        let way = match prompt.choose(&heading, "Choice", &choices, Some(default), true)? {
+        let heading = tr!("wizard-how-question", name = name);
+        let label = prompt::choice_label();
+        let way = match prompt.choose(&heading, &label, &choices, Some(default), true)? {
             Reply::Value(way) => way,
             Reply::Back => return Ok(Reply::Back),
         };
@@ -955,7 +945,7 @@ fn ask_how<I: Input, W: Write>(
                     _ => None,
                 };
                 prompt
-                    .text("Installer", current, |answer| {
+                    .text(&tr!("wizard-how-installer-label"), current, |answer| {
                         let answer = picker::clean_path(answer);
                         local_file(paths, wine_prefix.as_deref(), &answer).map(|_| answer)
                     })?
@@ -967,7 +957,7 @@ fn ask_how<I: Input, W: Write>(
                     _ => None,
                 };
                 prompt
-                    .text("Executable", current, |answer| {
+                    .text(&tr!("wizard-how-exe-label"), current, |answer| {
                         let answer = picker::clean_path(answer);
                         let unix = local_file(paths, wine_prefix.as_deref(), &answer)?;
                         Ok(if winpath::is_windows_path(&answer) {
@@ -993,7 +983,7 @@ fn ask_how<I: Input, W: Write>(
 /// Windows path inside a prefix that is already there.
 fn local_file(paths: &Paths, wine_prefix: Option<&Path>, answer: &str) -> Result<PathBuf, String> {
     if answer.is_empty() {
-        return Err("Enter a path".to_owned());
+        return Err(tr!("wizard-enter-path"));
     }
     let found = if winpath::is_windows_path(answer) {
         wine_prefix.and_then(|wine_prefix| winpath::to_unix(wine_prefix, answer))
@@ -1003,9 +993,9 @@ fn local_file(paths: &Paths, wine_prefix: Option<&Path>, answer: &str) -> Result
     match found {
         Some(path) if path.is_file() => Ok(path),
         _ if winpath::is_windows_path(answer) && wine_prefix.is_none() => {
-            Err("Use a Unix path, the prefix doesn't exist yet.".to_owned())
+            Err(tr!("wizard-unix-path-only"))
         }
-        _ => Err(format!("`{answer}` does not exist")),
+        _ => Err(tr!("wizard-path-missing", path = answer)),
     }
 }
 
@@ -1041,46 +1031,40 @@ fn review<I: Input, W: Write>(
     };
     let existing = prefix::is_prefix(&runner.wine_prefix(&dir));
 
-    let mut heading = format!("Ready to create {name}:\n");
-    heading.push_str(&format!(
-        "  location  {shown_dir}{}\n",
-        if existing {
-            ", using the prefix already there"
-        } else {
-            ", made new"
-        }
-    ));
-    heading.push_str(&format!("  runner    {}\n", runner_row(paths, &runner)));
-    heading.push_str(&format!("  arch      {arch}\n"));
-    heading.push_str(&format!(
-        "  template  {}\n",
-        shown_template(answers.template.as_ref(), Some(&runner))
-    ));
-    heading.push_str(&format!(
-        "  program   {}",
-        match answers.how.as_ref().expect("chosen before the review") {
-            How::Installer(path) => format!("run the installer {path}"),
-            How::Existing(exe) => format!("use {exe}"),
-            How::Nothing => "none for now".to_owned(),
-        }
-    ));
-    heading.push_str(&format!(
-        "\n  art       {}",
-        match &answers.art {
-            Some(term) => format!("fetch from SteamGridDB, searching \"{term}\""),
-            None => "none".to_owned(),
-        }
-    ));
+    let location = if existing {
+        tr!("wizard-review-location-existing", dir = shown_dir)
+    } else {
+        tr!("wizard-review-location-new", dir = shown_dir)
+    };
+    let program = match answers.how.as_ref().expect("chosen before the review") {
+        How::Installer(path) => tr!("wizard-review-installer", path = path.as_str()),
+        How::Existing(exe) => tr!("wizard-review-existing", exe = exe.as_str()),
+        How::Nothing => tr!("wizard-review-nothing"),
+    };
+    let mut heading = tr!("wizard-review-title", name = name);
+    heading.push('\n');
+    heading.push_str(&card_rows(&[
+        (tr!("wizard-field-location"), location),
+        (tr!("wizard-field-runner"), runner_row(paths, &runner)),
+        (tr!("wizard-field-arch"), arch.to_string()),
+        (
+            tr!("wizard-field-template"),
+            shown_template(answers.template.as_ref(), Some(&runner)),
+        ),
+        (tr!("wizard-field-program"), program),
+        (tr!("wizard-field-art"), shown_art(answers)),
+    ]));
     if runner.is_proton() {
-        heading.push_str(
-            "\nThe first umu run downloads the Steam Linux Runtime, which takes a while.",
-        );
+        heading.push('\n');
+        heading.push_str(&tr!("wizard-review-umu"));
     }
-    Ok(match prompt.confirm_review(&heading, "Create it?", true)? {
-        Reply::Value(true) => Reply::Value((runner, arch, dir)),
-        Reply::Value(false) => return Err(Canceled.into()),
-        Reply::Back => Reply::Back,
-    })
+    Ok(
+        match prompt.confirm_review(&heading, &tr!("wizard-create-it"), true)? {
+            Reply::Value(true) => Reply::Value((runner, arch, dir)),
+            Reply::Value(false) => return Err(Canceled.into()),
+            Reply::Back => Reply::Back,
+        },
+    )
 }
 
 fn review_native<I: Input, W: Write>(
@@ -1089,21 +1073,57 @@ fn review_native<I: Input, W: Write>(
 ) -> anyhow::Result<Reply<()>> {
     let name = answers.name.as_deref().expect("named before the review");
     let exe = answers.exe.as_deref().expect("chosen before the review");
-    let mut heading = format!("Ready to create {name}:\n");
-    heading.push_str("  kind      native\n");
-    heading.push_str(&format!("  program   use {exe}"));
-    heading.push_str(&format!(
-        "\n  art       {}",
-        match &answers.art {
-            Some(term) => format!("fetch from SteamGridDB, searching \"{term}\""),
-            None => "none".to_owned(),
-        }
-    ));
-    Ok(match prompt.confirm_review(&heading, "Create it?", true)? {
-        Reply::Value(true) => Reply::Value(()),
-        Reply::Value(false) => return Err(Canceled.into()),
-        Reply::Back => Reply::Back,
-    })
+    let mut heading = tr!("wizard-review-title", name = name);
+    heading.push('\n');
+    heading.push_str(&card_rows(&[
+        (tr!("wizard-field-kind"), tr!("wizard-review-native")),
+        (
+            tr!("wizard-field-program"),
+            tr!("wizard-review-existing", exe = exe),
+        ),
+        (tr!("wizard-field-art"), shown_art(answers)),
+    ]));
+    Ok(
+        match prompt.confirm_review(&heading, &tr!("wizard-create-it"), true)? {
+            Reply::Value(true) => Reply::Value(()),
+            Reply::Value(false) => return Err(Canceled.into()),
+            Reply::Back => Reply::Back,
+        },
+    )
+}
+
+/// The art row of a review.
+fn shown_art(answers: &Answers) -> String {
+    match &answers.art {
+        Some(term) => tr!("wizard-review-art", term = term.as_str()),
+        None => tr!("wizard-none"),
+    }
+}
+
+/// A card's rows, lined up past the widest label any of the guided new's
+/// cards has, so every card lines up the same.
+fn card_rows(rows: &[(String, String)]) -> String {
+    let labels = [
+        tr!("wizard-field-location"),
+        tr!("wizard-field-runner"),
+        tr!("wizard-field-arch"),
+        tr!("wizard-field-template"),
+        tr!("wizard-field-program"),
+        tr!("wizard-field-art"),
+        tr!("wizard-field-kind"),
+    ];
+    picker::card_rows(rows, &labels)
+}
+
+/// Says creating failed before anything was kept, so `wineo new` can start
+/// over.
+fn not_created<I: Input, W: Write>(
+    prompt: &mut Prompt<I, W>,
+    name: &str,
+    error: &anyhow::Error,
+) -> io::Result<()> {
+    prompt.say(tr!("error-line", message = format!("{error:#}")))?;
+    prompt.say(tr!("wizard-not-created", name = name))
 }
 
 /// Registers a native environment, then adds its target the way an
@@ -1125,15 +1145,12 @@ fn create_native<I: Input, W: Write>(
         }) {
             Ok(created) => created,
             Err(err) => {
-                prompt.say(format!("error: {:#}", anyhow::Error::from(err)))?;
-                prompt.say(format!(
-                    "{name} wasn't created. Fix that, then run `wineo new` again."
-                ))?;
+                not_created(prompt, name, &anyhow::Error::from(err))?;
                 return Ok(ExitCode::FAILURE);
             }
         };
     guided.registered = Some(name.to_owned());
-    prompt.say(format!("Created {name}."))?;
+    prompt.say(tr!("wizard-created", name = name))?;
     if let Some((key, term)) = &art {
         fetch_art(paths, global, prompt, access, (name, identity), key, term)?;
     }
@@ -1247,10 +1264,7 @@ fn create<I: Input, W: Write>(
             if guided.registered.is_some() {
                 return Err(err);
             }
-            prompt.say(format!("error: {err:#}"))?;
-            prompt.say(format!(
-                "{name} wasn't created. Fix that, then run `wineo new` again."
-            ))?;
+            not_created(prompt, &name, &err)?;
             return Ok(ExitCode::FAILURE);
         }
     };
@@ -1454,9 +1468,9 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
             }
             CreateEvent::BuildingPrefix { runner, .. } => {
                 let _ = self.prompt.say(if runner.is_proton() {
-                    format!("Creating a Proton prefix in {shown}, which takes a while")
+                    tr!("wizard-building-proton", dir = shown)
                 } else {
-                    format!("Creating a wine prefix in {shown}, which takes a few seconds")
+                    tr!("wizard-building-wine", dir = shown)
                 });
             }
             CreateEvent::Saved => {
@@ -1465,9 +1479,9 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
             }
             CreateEvent::Registered { created_prefix, .. } => {
                 let _ = self.prompt.say(if created_prefix {
-                    format!("Created {name}.")
+                    tr!("wizard-created", name = name)
                 } else {
-                    format!("Created {name}, using the prefix already at {shown}.")
+                    tr!("wizard-created-adopted", name = name, dir = shown)
                 });
             }
             CreateEvent::Components(changes) => {

@@ -205,3 +205,12 @@ picker-field-exe
 picker-field-args
 picker-field-cwd
 picker-field-desktop
+
+# wizard.ftl: the guided new's review field labels.
+wizard-field-location
+wizard-field-runner
+wizard-field-arch
+wizard-field-template
+wizard-field-program
+wizard-field-art
+wizard-field-kind

@@ -558,7 +558,7 @@ fn describe(target: &str, spec: &Spec) -> Vec<(String, String)> {
 /// A card's rows as indented `label  value` lines, the values lined up past
 /// the widest of `labels`, every label the card can have, so a row it leaves
 /// out doesn't move the others.
-fn card_rows(rows: &[(String, String)], labels: &[String]) -> String {
+pub(crate) fn card_rows(rows: &[(String, String)], labels: &[String]) -> String {
     let width = text::widest(labels.iter().map(String::as_str));
     rows.iter()
         .map(|(label, value)| format!("  {}  {value}", text::pad(label, width)))

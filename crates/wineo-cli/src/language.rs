@@ -26,6 +26,7 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "status.ftl"),
     catalog!("en-US", "update.ftl"),
     catalog!("en-US", "validate.ftl"),
+    catalog!("en-US", "wizard.ftl"),
     catalog!("en-x-pirate", "frame.ftl"),
     catalog!("en-x-pirate", "words.ftl"),
     catalog!("en-x-pirate", "art.ftl"),
@@ -44,6 +45,7 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-x-pirate", "status.ftl"),
     catalog!("en-x-pirate", "update.ftl"),
     catalog!("en-x-pirate", "validate.ftl"),
+    catalog!("en-x-pirate", "wizard.ftl"),
 ];
 
 static REGISTERED: Once = Once::new();
