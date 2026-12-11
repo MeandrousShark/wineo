@@ -6,6 +6,7 @@ mod common;
 use std::fs;
 use std::process::{Command, Output};
 
+use common::pty::Pty;
 use common::{Fixture, assert_success, stderr, stdout};
 
 /// `wineo` without the harness's en-US pin, on a system whose locale is `C`,
@@ -447,4 +448,135 @@ fn a_summary_table_speaks_pirate_english_and_keeps_its_labels() {
         text.ends_with("1 never set sail. All told 2 h.\n"),
         "{text}"
     );
+}
+
+/// `wineo runners remove wine-tkg` in Pirate English at a terminal, answered
+/// with `answer`.
+fn remove_runner(answer: &str) -> (Fixture, std::process::ExitStatus, String) {
+    let f = Fixture::new();
+    f.install_runner("wine-tkg");
+    let mut command = pirate(&f);
+    command.args(["runners", "remove", "wine-tkg"]);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Esc or Ctrl+C to abandon ship.");
+    pty.expect("Cast off runner wine-tkg (");
+    // The question shows Pirate English's own letters, no as the default.
+    pty.expect(")? [a/N]: ");
+    pty.send(answer);
+    let (status, output) = pty.finish();
+    (f, status, output.to_string())
+}
+
+fn runner_kept(f: &Fixture) -> bool {
+    f.root.path().join("data/wineo/runners/wine-tkg").exists()
+}
+
+#[test]
+fn aye_answers_yes_in_pirate_english() {
+    let (f, status, output) = remove_runner("aye");
+    assert!(status.success(), "{output}");
+    assert!(output.contains("Cast off runner wine-tkg ("), "{output}");
+    assert!(!output.contains("[y/N]"), "{output}");
+    assert!(!runner_kept(&f));
+}
+
+#[test]
+fn englishs_y_still_answers_yes_in_pirate_english() {
+    let (f, status, output) = remove_runner("y");
+    assert!(status.success(), "{output}");
+    assert!(!runner_kept(&f));
+}
+
+#[test]
+fn nay_answers_no_in_pirate_english() {
+    let (f, status, output) = remove_runner("nay");
+    assert_eq!(status.code(), Some(130), "{output}");
+    assert!(
+        output.contains("Belayed. Nothin' was cast off."),
+        "{output}"
+    );
+    assert!(runner_kept(&f));
+}
+
+/// Walks guided `new` in Pirate English to its review, with no template,
+/// the suggested location and settings, and nothing to run.
+fn new_to_review(f: &Fixture) -> Pty {
+    let mut command = pirate(f);
+    command.arg("new");
+    let mut pty = Pty::spawn(command);
+    pty.expect("What manner o' environment?");
+    pty.expect("  1) Windows program, through Wine or Proton");
+    pty.expect("  2) Native Linux program, no Wine needed");
+    pty.expect("Hit Enter to take 1, or pick a number. Esc or Ctrl+C to abandon ship.");
+    pty.expect("Yer pick: ");
+    pty.send("");
+    pty.expect("Start from a template, or not?");
+    pty.expect("  1) None, I'll pick each settin' meself");
+    pty.expect("Esc to turn back, Ctrl+C to abandon ship.");
+    pty.expect("Which template [1]: ");
+    pty.send("1");
+    pty.expect(
+        "Ye'll use it in commands like `wineo start <name>`, and it names the prefix folder.",
+    );
+    pty.expect("Name it: ");
+    pty.send("game");
+    pty.expect("Where the prefix goes [");
+    pty.send("");
+    pty.expect("Settin's for game:");
+    pty.expect("  template  nary a one");
+    pty.expect("  1) Sail with these");
+    pty.expect("Esc to turn back, Ctrl+C to abandon ship.");
+    pty.expect("Yer pick [1]: ");
+    pty.send("1");
+    pty.expect("How does game come by its program?");
+    pty.expect("  3) Nothin' for now");
+    pty.expect("Yer pick [1]: ");
+    pty.send("3");
+    pty.expect("mark ye: run `wineo art key` so ye can fetch art from SteamGridDB");
+    pty.expect("Ready to build game:");
+    pty.expect("  template  nary a one");
+    pty.expect("  program   nary a one for now");
+    pty.expect("  art       nary a one");
+    pty.expect("Esc to turn back, Ctrl+C to abandon ship.");
+    pty.expect("Build it? [A/n]: ");
+    pty
+}
+
+fn registered(f: &Fixture, name: &str) -> bool {
+    f.config_dir()
+        .join(format!("environments/{name}.toml"))
+        .exists()
+}
+
+#[test]
+fn guided_new_asks_its_questions_in_pirate_english_and_takes_aye() {
+    let f = Fixture::new();
+    let mut pty = new_to_review(&f);
+    pty.send("aye");
+    pty.expect("Built game.");
+    pty.expect("Add a target later thus: wineo setup game");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    assert!(registered(&f, "game"));
+    // Nothing a person reads in the flow was left in English.
+    for english in [
+        "Esc to go back",
+        "Ctrl+C to cancel",
+        "Choice",
+        "Create it?",
+        "[Y/n]",
+    ] {
+        assert!(!output.contains(english), "{english} in {output}");
+    }
+}
+
+#[test]
+fn nay_declines_the_guided_new_review_in_pirate_english() {
+    let f = Fixture::new();
+    let mut pty = new_to_review(&f);
+    pty.send("nay");
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    assert!(output.contains("Belayed. Nothin' was built."), "{output}");
+    assert!(!registered(&f, "game"));
 }
