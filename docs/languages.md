@@ -73,8 +73,8 @@ isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
   "[default: ]", "[possible values: ]", "[alias: ]"), value names like
   `<DIR>`, and the help for each possible value; each command's, option's,
   and argument's description is translated. clap's own errors, like
-  `unexpected argument`, stay English too. Shell completion scripts and man pages stay English in any
-  language.
+  `unexpected argument`, stay English too. Shell completion scripts and man
+  pages stay English in any language.
 - In questions, the menu letters, numbers, `q`, `b`, and `<`. A yes-or-no
   question shows the language's own letters (English (Pirate) asks
   `[A/n]` and takes "aye" and "nay"), and English `y`, `yes`, `n`, and `no`
