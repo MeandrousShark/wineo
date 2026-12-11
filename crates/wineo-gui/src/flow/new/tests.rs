@@ -4717,7 +4717,7 @@ fn the_flow_reads_in_pirate_english_from_the_choice_page_to_finished() {
         let finished = shown(&finished);
         for expected in [
             "hades be in yer library.",
-            "Head to Settings",
+            "Head to Settin's",
             "Back to yer library",
         ] {
             assert!(

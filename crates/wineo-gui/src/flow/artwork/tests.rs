@@ -1415,7 +1415,7 @@ fn the_art_editor_and_its_sentences_read_in_pirate_english() {
         assert_eq!(offer(ArtOffer::Unknown), None);
         assert_eq!(
             offer(ArtOffer::Off).unwrap(),
-            ["Art to fetch be off in Settings."]
+            ["Art to fetch be off in Settin's."]
         );
         assert_eq!(
             offer(ArtOffer::NoKey).unwrap(),

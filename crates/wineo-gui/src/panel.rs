@@ -1765,8 +1765,9 @@ mod tests {
             assert!(english.contains(&word.to_owned()), "{word}: {english:?}");
         }
         let pirate = wineo_l10n::with_language("en-x-pirate", || shown(&app));
-        // State words and section names are names, so they stay.
-        for word in ["State", "stopped", "Settings", "Last sailed", "Set sail"] {
+        // State words are names, so they stay. Settings is the one page
+        // named in pirate.
+        for word in ["State", "stopped", "Settin's", "Last sailed", "Set sail"] {
             assert!(pirate.contains(&word.to_owned()), "{word}: {pirate:?}");
         }
         for word in ["Last played", "Play"] {
