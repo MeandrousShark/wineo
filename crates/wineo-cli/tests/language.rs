@@ -758,3 +758,61 @@ fn a_portable_flag_handed_to_a_program_leaves_the_hosts_language() {
     let text = stderr(&result);
     assert!(text.starts_with("blunder: "), "{text}");
 }
+
+/// A Pirate host library, with no `WINEO_LANGUAGE` to override it.
+fn pirate_host(f: &Fixture) -> Command {
+    write_language(&f.config_dir(), "en-x-pirate");
+    unpinned(f)
+}
+
+#[test]
+fn completion_scripts_and_man_pages_stay_english_under_a_pirate_setting() {
+    let f = Fixture::new();
+    // bash, zsh, and fish scripts only hook up dynamic completion; the
+    // static ones carry each command's help.
+    for shell in ["elvish", "powershell"] {
+        let result = run(pirate_host(&f), &["completions", shell]);
+        assert_success(&result);
+        let text = stdout(&result);
+        assert!(text.contains("Remove an environment"), "{shell}: {text}");
+        assert!(!text.contains("Cast off an environment"), "{shell}: {text}");
+    }
+
+    let mut command = pirate_host(&f);
+    command.env("COMPLETE", "fish").args(["--", "wineo", "rm"]);
+    let result = command.output().unwrap();
+    assert_success(&result);
+    assert_eq!(stdout(&result), "rm\tRemove an environment\n");
+
+    let dir = f.root.path().join("man");
+    let result = run(pirate_host(&f), &["manpages", dir.to_str().unwrap()]);
+    assert_success(&result);
+    let page = fs::read_to_string(dir.join("wineo-rm.1")).unwrap();
+    assert!(page.contains("Remove an environment"), "{page}");
+    assert!(!page.contains("Cast off"), "{page}");
+}
+
+#[test]
+fn the_help_command_and_a_missing_subcommands_help_speak_pirate_english() {
+    let f = Fixture::new();
+    let result = run(pirate_host(&f), &["help", "rm"]);
+    assert_success(&result);
+    assert_pirate_rm_help(&stdout(&result));
+
+    let result = run(pirate_host(&f), &["snapshot"]);
+    assert_eq!(result.status.code(), Some(2));
+    assert_eq!(stdout(&result), "");
+    let text = stderr(&result);
+    assert!(
+        text.starts_with("Tuck away a local snapshot of an environment, or bring one back\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Usage: wineo snapshot [OPTIONS] <COMMAND>"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  remove   Cast off a snapshot by name [alias: rm]"),
+        "{text}"
+    );
+}
