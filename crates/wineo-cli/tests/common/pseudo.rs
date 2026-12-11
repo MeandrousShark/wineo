@@ -107,35 +107,43 @@ const CLAP: &[&str] = &[
 #[derive(Default)]
 pub struct Sweep {
     misses: Vec<String>,
-    /// Core-composed values, which core words in English this plan. Each
-    /// passes only as a whole cell, ending its line, never inside other
-    /// text, so one can't excuse a label beside it.
-    core: Vec<String>,
 }
 
-impl Sweep {
-    /// Allows `values`, which core composed, as whole cells. Take them from
-    /// the core call that makes them, never write them out. A value that
-    /// reads as one of the terminal's own en-US messages is refused, so a
-    /// leaked label can't pass as core's.
-    #[track_caller]
-    pub fn core_composed(&mut self, values: impl IntoIterator<Item = String>) {
-        let messages = plain_messages();
-        for value in values {
+/// Core-composed values, which core words in English this plan, for the
+/// one `look_with_core` call whose output they appear in. Each passes only
+/// as a whole cell, ending its line, never inside other text, so one can't
+/// excuse a label beside it. Take them from the core call that makes them,
+/// never write them out. A value that reads as one of the terminal's own
+/// en-US messages is refused, so a leaked label can't pass as core's.
+#[track_caller]
+pub fn core_composed(values: impl IntoIterator<Item = String>) -> Vec<String> {
+    let messages = plain_messages();
+    values
+        .into_iter()
+        .map(|value| {
             assert!(
                 !messages.iter().any(|message| message == value.trim()),
                 "{value:?} is the terminal's own en-US message, not a core-composed value"
             );
-            self.core.push(value.trim().to_owned());
-        }
-    }
+            value.trim().to_owned()
+        })
+        .collect()
+}
 
+impl Sweep {
     /// Notes each line of `output` that shows words outside brackets,
     /// besides `data`: what the fixture supplied, like environment names,
     /// targets, and paths, which show as typed in every language.
     pub fn look(&mut self, place: &str, output: &str, data: &[&str]) {
+        self.look_with_core(place, output, data, &[]);
+    }
+
+    /// `look` that also lets `core` through, the values `core_composed`
+    /// took from the core call that makes what this output shows. They
+    /// excuse nothing in any other call.
+    pub fn look_with_core(&mut self, place: &str, output: &str, data: &[&str], core: &[String]) {
         let mut lines = unwrapped(output, &wrappers());
-        for value in &self.core {
+        for value in core {
             without_core(&mut lines, value);
         }
         for line in lines {
@@ -163,9 +171,9 @@ impl Sweep {
                     .filter(|word| !word.chars().all(|c| c.is_ascii_lowercase()))
                     .collect();
                 format!("Usage: {}", rest.join(" "))
-            } else if in_commands && line.starts_with("  ") {
+            } else if in_commands && line.starts_with("  ") && !line.starts_with("   ") {
                 // The name, then at least two spaces before its help; a
-                // wrapped row's further lines are all help.
+                // wrapped row's further lines, indented deeper, are all help.
                 row.split_once("  ")
                     .map_or(line, |(_, help)| help)
                     .to_owned()
@@ -290,7 +298,7 @@ fn without_value_names(text: &str) -> String {
                 if !name.is_empty()
                     && name
                         .chars()
-                        .all(|c| c.is_ascii_uppercase() || "0123456789_.-[]".contains(c)) =>
+                        .all(|c| c.is_ascii_uppercase() || "0123456789_.-[]=".contains(c)) =>
             {
                 kept.push_str(&rest[..open]);
                 kept.push(' ');
@@ -306,14 +314,11 @@ fn without_value_names(text: &str) -> String {
     kept
 }
 
-/// Flags like `--include-prefix` or `-v,`, value names like `<NAME>`, and
-/// paths, which read the same in every language.
+/// Flags like `--include-prefix` or `-v,` and paths, which read the same in
+/// every language. Clap's uppercase value names are taken out before this.
 fn excused(word: &str) -> bool {
     let word = word.trim_end_matches([',', '.', ':', ';']);
-    word.starts_with('-')
-        || word.starts_with('/')
-        || word.starts_with("~/")
-        || (word.starts_with('<') && word.ends_with('>'))
+    word.starts_with('-') || word.starts_with('/') || word.starts_with("~/")
 }
 
 /// The terminal's en-US messages that are plain text, with no placeable,

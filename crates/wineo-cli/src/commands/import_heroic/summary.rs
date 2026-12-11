@@ -21,6 +21,7 @@ use crate::commands::table;
 use crate::language::tr;
 use crate::prompt::{Input, Prompt};
 use crate::style;
+use crate::text;
 
 /// One labeled row of a rendered block, and any continuation lines under it.
 pub(super) struct Block {
@@ -34,7 +35,7 @@ pub(super) fn render_blocks(blocks: &[Block]) -> String {
     for block in blocks {
         for (index, line) in block.lines.iter().enumerate() {
             let label = if index == 0 { block.label.as_str() } else { "" };
-            out.push_str(&format!("  {label:width$}{line}\n"));
+            out.push_str(&format!("  {}{line}\n", text::pad(label, width)));
         }
     }
     out.pop();

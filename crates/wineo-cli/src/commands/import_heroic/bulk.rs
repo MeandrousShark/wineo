@@ -454,7 +454,7 @@ pub(super) fn render_bulk_table(
         let status = if parts.is_empty() {
             mode
         } else {
-            format!("{mode:mode_width$}   {}", parts.join("   "))
+            format!("{}   {}", text::pad(&mode, mode_width), parts.join("   "))
         };
         out.push_str(&format!(
             "  {}  {}  {status}\n",

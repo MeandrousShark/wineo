@@ -107,7 +107,7 @@ update-builds-column-branch = BRANCH
 update-builds-column-build = BUILD
 update-builds-column-version = VERSION
 update-builds-column-published = PUBLISHED
-update-builds-default-branch = the usual
+update-builds-default-branch = standard
 update-builds-private = GOG has secret branches too. Name one with --branch NAME.
 
 ## GOG logins and unfinished installs.
@@ -115,7 +115,7 @@ update-builds-private = GOG has secret branches too. Name one with --branch NAME
 gog-logged-out = Sign aboard GOG first: wineo import gog --login.
 gog-install-unfinished = { $name }'s GOG install never finished.
 # $message is the failure, ending in a period, and $command what finishes it.
-gog-finish-hint = { $message } Finish loadin' it with: { $command }
+gog-finish-hint = { $message } Wrap it up with: { $command }
 
 ## The update questions.
 

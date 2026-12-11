@@ -830,28 +830,35 @@ impl Answers {
         }
     }
 
-    /// The letters shown after a question, the default's in capitals, like
-    /// `Y/n`.
+    /// The letters shown after a question, the default's in capitals and the
+    /// other's in lowercase, like `Y/n`.
     fn shown(&self, default: bool) -> String {
         let (yes, no) = (&self.yes[0], &self.no[0]);
         if default {
-            format!("{}/{no}", yes.to_uppercase())
+            format!("{}/{}", yes.to_uppercase(), no.to_lowercase())
         } else {
-            format!("{yes}/{}", no.to_uppercase())
+            format!("{}/{}", yes.to_lowercase(), no.to_uppercase())
         }
     }
 
-    /// The answer `typed` gives, in any case. The language's own words come
-    /// first, so a letter it uses for the other answer still means its own.
+    /// The answer `typed` gives, in any case, including each key exactly as
+    /// `shown` prints it. Some letters change length in capitals (`ß` is
+    /// `SS`), so a word matches by either its lowercase or its uppercase
+    /// form. The language's own words come first, so a letter it uses for
+    /// the other answer still means its own.
     fn read(&self, typed: &str) -> Option<bool> {
-        let typed = typed.to_lowercase();
-        let own = |words: &[String; 2]| words.iter().any(|word| word.to_lowercase() == typed);
+        let (lower, upper) = (typed.to_lowercase(), typed.to_uppercase());
+        let own = |words: &[String; 2]| {
+            words
+                .iter()
+                .any(|word| word.to_lowercase() == lower || word.to_uppercase() == upper)
+        };
         if own(&self.yes) {
             Some(true)
         } else if own(&self.no) {
             Some(false)
         } else {
-            match typed.as_str() {
+            match lower.as_str() {
                 "y" | "yes" => Some(true),
                 "n" | "no" => Some(false),
                 _ => None,

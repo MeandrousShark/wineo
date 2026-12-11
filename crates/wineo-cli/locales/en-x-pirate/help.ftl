@@ -162,7 +162,7 @@ help-download--version = The upstream release tag, to the letter
 
 ## wineo import
 help-import = Copy or take on a prefix, with Heroic's launch settin's if ye like
-help-import-prefix = Copy or take on a Wine or Proton prefix that's already afloat
+help-import-prefix = Copy or take on a Wine or Proton prefix ye already have
 help-import-prefix--source = Prefix directory, or the compatdata directory Proton keeps
 help-import-prefix--name = What to call the new environment
 help-import-prefix--runner = A runner aboard, or a runner-family alias
@@ -245,7 +245,7 @@ help-import-roms--list = List the games without haulin' 'em in
 help-import-roms--game = Haul in one game, by its title, file name, or path
 help-import-roms--all = Haul in every game not hauled in yet
 help-import-roms--yes = Skip the askin'
-help-import-roms--no-fullscreen = Don't start the games in full screen
+help-import-roms--no-fullscreen = Don't be launchin' the games in full screen
 help-import-roms--art = Fetch art from SteamGridDB, takin' the best match for each title
 help-import-roms--dry-run = Look over the haul without changin' a thing
 help-import-roms--emulators = List the emulators wineo spotted, an' RetroArch's cores

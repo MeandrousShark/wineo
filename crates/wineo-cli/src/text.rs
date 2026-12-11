@@ -26,6 +26,14 @@ pub fn pad(text: &str, width: usize) -> String {
     )
 }
 
+/// `text` with spaces before it up to `width` columns, never cut short.
+pub fn pad_left(text: &str, width: usize) -> String {
+    format!(
+        "{}{text}",
+        " ".repeat(width.saturating_sub(self::width(text)))
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,5 +65,12 @@ mod tests {
         assert_eq!(pad("e\u{301}", 3), "e\u{301}  ");
         assert_eq!(pad("\u{1f3ae}", 4), "\u{1f3ae}  ");
         assert_eq!(pad("\u{539f}\u{795e}", 2), "\u{539f}\u{795e}");
+    }
+
+    #[test]
+    fn pad_left_fills_before_to_the_display_width_and_never_cuts() {
+        assert_eq!(pad_left("e\u{301}", 3), "  e\u{301}");
+        assert_eq!(pad_left("\u{539f}\u{795e}", 6), "  \u{539f}\u{795e}");
+        assert_eq!(pad_left("\u{539f}\u{795e}", 2), "\u{539f}\u{795e}");
     }
 }

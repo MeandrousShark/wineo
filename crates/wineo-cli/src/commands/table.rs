@@ -227,11 +227,10 @@ pub const LABEL_GAP: usize = 2;
 
 pub fn label_line(label: &str, value: &str) -> String {
     format!(
-        "{}{:width$}{}{value}",
+        "{}{}{}{value}",
         " ".repeat(LABEL_INDENT),
-        label,
+        text::pad(label, LABEL_WIDTH),
         " ".repeat(LABEL_GAP),
-        width = LABEL_WIDTH,
     )
 }
 
@@ -246,7 +245,7 @@ pub fn aligned_rows(rows: Vec<(String, String)>) -> Vec<String> {
 /// The width of a label column whose values follow directly, two spaces past
 /// the longest label.
 pub fn label_column<'a>(labels: impl IntoIterator<Item = &'a str>) -> usize {
-    labels.into_iter().map(str::len).max().unwrap_or(0) + 2
+    text::widest(labels) + 2
 }
 
 #[cfg(test)]
@@ -272,6 +271,16 @@ mod tests {
         assert_eq!(
             render_columns(&rows),
             ["Caf\u{e9}   a", "\u{539f}\u{795e}   b", "Plain  c"]
+        );
+    }
+
+    #[test]
+    fn label_lines_and_columns_count_display_width_not_bytes() {
+        // Two CJK characters are six bytes, two chars, and four columns.
+        assert_eq!(label_column(["\u{539f}\u{795e}", "ab"]), 4 + 2);
+        assert_eq!(
+            label_line("\u{539f}\u{795e}", "x"),
+            format!("  \u{539f}\u{795e}{}  x", " ".repeat(LABEL_WIDTH - 4))
         );
     }
 

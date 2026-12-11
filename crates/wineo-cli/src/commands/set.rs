@@ -133,25 +133,28 @@ enum Language<'a> {
     Unset,
 }
 
-/// Takes `language` out of the settings and keys to unset, checking its tag.
-/// The last `language=` given wins, as with other keys.
+/// Takes `language` out of the settings and keys to unset, checking every
+/// tag given. The last `language=` given wins, as with other keys, but a
+/// malformed one anywhere is refused, as any malformed pair is.
 fn take_language<'a>(
     pairs: &mut Vec<(&'a str, &'a str)>,
     unset: &mut Vec<&str>,
 ) -> anyhow::Result<Option<Language<'a>>> {
-    let set = pairs
+    let tags: Vec<&str> = pairs
         .iter()
-        .rev()
-        .find(|(key, _)| *key == LANGUAGE)
-        .map(|(_, tag)| *tag);
+        .filter(|(key, _)| *key == LANGUAGE)
+        .map(|(_, tag)| *tag)
+        .collect();
     pairs.retain(|(key, _)| *key != LANGUAGE);
     let unsets = unset.contains(&LANGUAGE);
     unset.retain(|key| *key != LANGUAGE);
-    match (set, unsets) {
+    match (tags.last().copied(), unsets) {
         (Some(_), true) => bail!(tr!("set-language-set-and-unset")),
         (Some(tag), false) => {
-            if wineo_core::gog::language::validate(tag).is_err() {
-                bail!(tr!("set-language-malformed", tag = tag));
+            for tag in &tags {
+                if wineo_core::gog::language::validate(tag).is_err() {
+                    bail!(tr!("set-language-malformed", tag = *tag));
+                }
             }
             Ok(Some(Language::Set(tag)))
         }

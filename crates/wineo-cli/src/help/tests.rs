@@ -16,14 +16,15 @@ fn message_id(line: &str) -> Option<&str> {
     .then_some(id)
 }
 
-/// The `help-*` ids a catalog file for `tag` defines.
+/// Every id `help.ftl` defines for `tag`, whatever it is named, so a stray
+/// one that isn't a help id shows up as left over here: the usage guard test
+/// skips this file because the code names these ids at runtime.
 fn catalog_ids(tag: &str) -> Vec<String> {
     CATALOGS
         .iter()
-        .filter(|catalog| catalog.tag == tag)
+        .filter(|catalog| catalog.tag == tag && catalog.file.ends_with("/help.ftl"))
         .flat_map(|catalog| catalog.source.lines())
         .filter_map(message_id)
-        .filter(|id| *id == ROOT || id.starts_with("help-"))
         .map(str::to_owned)
         .collect()
 }
@@ -139,6 +140,8 @@ fn pirate_help_comes_from_the_catalog_and_the_command_still_checks_out() {
 
 #[test]
 fn a_message_the_catalogs_lack_keeps_the_derived_english() {
+    // `translate` and `message_named` don't register the catalogs themselves.
+    crate::language::register();
     let command = Command::new("rm")
         .about("Demo about")
         .arg(Arg::new("no_such_flag").long("flag").help("Demo flag"));

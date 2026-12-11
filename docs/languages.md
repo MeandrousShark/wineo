@@ -20,7 +20,8 @@ and the terminal always agree. It goes to `library.toml`, not
 `config.toml`, so a broken or newer `config.toml` can't block it. Set with
 other keys in one call, the `config.toml` change happens first and the
 language is written only if that worked. A tag that isn't well formed, or an
-empty one, is refused and nothing is written; a well-formed tag wineo has no
+empty one, is refused and nothing is written, even when a later
+`language=` in the same call is fine; a well-formed tag wineo has no
 catalog for is written with a warning, since a newer wineo may have it.
 With `--portable` or `WINEO_PORTABLE_DIR`, the portable folder keeps its
 own setting.

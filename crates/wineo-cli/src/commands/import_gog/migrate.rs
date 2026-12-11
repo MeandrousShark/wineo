@@ -237,6 +237,20 @@ fn automatic_runner(
     ))
 }
 
+const REVIEW_LABEL_WIDTH: usize = 13;
+
+/// Review rows with their values lined up: at least the width English has
+/// always used, wider when a translated label needs it, and never with the
+/// label touching its value.
+fn padded_review_rows(rows: Vec<(String, String)>) -> Vec<String> {
+    let width = text::widest(rows.iter().map(|(label, _)| label.as_str()))
+        .saturating_add(1)
+        .max(REVIEW_LABEL_WIDTH);
+    rows.into_iter()
+        .map(|(label, value)| format!("  {}{value}", text::pad(&label, width)))
+        .collect()
+}
+
 fn review_lines(paths: &Paths, migration: &Migration, entry: &HeroicGogEntry) -> Vec<String> {
     let show = |path: &Path| style::path(paths, path);
     let game = migration.game();
@@ -245,12 +259,13 @@ fn review_lines(paths: &Paths, migration: &Migration, entry: &HeroicGogEntry) ->
         title = game.title.as_str(),
         id = game.id.as_str()
     )];
-    lines.extend(
+    lines.extend(padded_review_rows(
         migration
             .review_rows(migrate::heroic_note(entry, show), show)
             .into_iter()
-            .map(|(label, value)| format!("  {}{value}", text::pad(&review_label(label), 13))),
-    );
+            .map(|(label, value)| (review_label(label), value))
+            .collect(),
+    ));
     lines
 }
 
@@ -726,6 +741,31 @@ mod tests {
             packages: Vec::new(),
             attempted: Vec::new(),
         }
+    }
+
+    fn row(label: &str, value: &str) -> (String, String) {
+        (label.to_owned(), value.to_owned())
+    }
+
+    #[test]
+    fn review_rows_keep_english_width_and_grow_for_a_longer_label() {
+        assert_eq!(
+            padded_review_rows(vec![row("folder state", "new"), row("track", "gog")]),
+            ["  folder state new", "  track        gog"]
+        );
+        // 17 columns, so the old fixed 13 would run into the value.
+        let long = "[\u{e9}\u{f1}\u{1e7d}\u{ee}\u{155}\u{f6}\u{f1}~~~~~~~~]";
+        assert_eq!(text::width(long), 17);
+        let lines = padded_review_rows(vec![row(long, "a"), row("track", "b")]);
+        assert_eq!(lines[0], format!("  {long} a"));
+        assert_eq!(lines[1], format!("  track{}b", " ".repeat(13)));
+    }
+
+    #[test]
+    fn review_rows_line_up_by_display_width() {
+        let lines = padded_review_rows(vec![row("\u{539f}\u{795e}", "a"), row("track", "b")]);
+        let before_value = |line: &String| text::width(line.trim_end_matches(['a', 'b']));
+        assert_eq!(before_value(&lines[0]), before_value(&lines[1]));
     }
 
     #[test]
