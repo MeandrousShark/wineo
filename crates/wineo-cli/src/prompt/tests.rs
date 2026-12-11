@@ -439,6 +439,24 @@ fn every_language_keeps_its_yes_and_no_apart_and_off_the_menu_keys() {
                     language.tag
                 );
             }
+            // English answers are always taken too, so a language's own words
+            // must never flip them.
+            for yes in &answers.yes {
+                let yes = yes.to_lowercase();
+                assert!(
+                    !["n", "no"].contains(&yes.as_str()),
+                    "{}: {yes}",
+                    language.tag
+                );
+            }
+            for no in &answers.no {
+                let no = no.to_lowercase();
+                assert!(
+                    !["y", "yes"].contains(&no.as_str()),
+                    "{}: {no}",
+                    language.tag
+                );
+            }
         });
     }
 }
