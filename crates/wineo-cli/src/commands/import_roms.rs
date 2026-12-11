@@ -1195,7 +1195,7 @@ fn core_label(core: &Core, shared: bool) -> String {
         format!("{} ({})", core.name(), core.id())
     };
     if shared {
-        format!("{label} in {}", core_folder(core))
+        tr!("roms-core-in", core = label, folder = core_folder(core))
     } else {
         label
     }

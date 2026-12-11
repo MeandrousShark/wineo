@@ -438,6 +438,9 @@ steam-bulk-import =
 ## The emulated games import's questions.
 
 roms-which-core = Which core, then?
+# A core in the "Which core?" list, when the same core sits in several
+# folders.
+roms-core-in = { $core } stowed in { $folder }
 roms-core-label = Which core
 # $systems are the ids a game could be, joined with join-or.
 roms-which-system = Some games could be { $systems }. Which be they?
