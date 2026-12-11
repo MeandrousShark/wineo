@@ -158,3 +158,21 @@ heroic-label-warning
 heroic-label-wayland
 heroic-label-working-dir
 heroic-esync-fsync
+
+# gog.ftl: labels, columns, and names.
+gog-game
+gog-review-environment
+gog-review-platform
+gog-review-language
+gog-review-runner
+gog-review-arch
+gog-review-downloads
+gog-review-gamemode
+gog-review-installed
+gog-review-heroic
+gog-review-prefix
+gog-review-folder-state
+gog-list-column-id
+gog-list-column-environment
+gog-list-column-track
+gog-list-column-update
