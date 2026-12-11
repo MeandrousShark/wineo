@@ -1,6 +1,7 @@
 //! The terminal's catalogs and which language it prints in. `main` resolves
 //! the language before clap parses, from the folder a scan for `--portable`
-//! finds, so the supervisor and completion stay English.
+//! finds, so `--help` speaks it and the supervisor and completion stay
+//! English, and again after parsing when clap read a different folder.
 
 use std::sync::Once;
 
