@@ -10,6 +10,7 @@ use wineo_l10n::{Catalog, catalog};
 pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "frame.ftl"),
     catalog!("en-US", "words.ftl"),
+    catalog!("en-US", "art.ftl"),
     catalog!("en-US", "builds.ftl"),
     catalog!("en-US", "config.ftl"),
     catalog!("en-US", "copies.ftl"),
@@ -21,6 +22,7 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "validate.ftl"),
     catalog!("en-x-pirate", "frame.ftl"),
     catalog!("en-x-pirate", "words.ftl"),
+    catalog!("en-x-pirate", "art.ftl"),
     catalog!("en-x-pirate", "builds.ftl"),
     catalog!("en-x-pirate", "config.ftl"),
     catalog!("en-x-pirate", "copies.ftl"),

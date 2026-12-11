@@ -42,3 +42,21 @@ winetricks-killing = Finishin' off everythin' left in the prefix
 
 build-proton-prefix = Buildin' a Proton prefix for { $name } in { $dir }, this takes a good while
 build-wine-prefix = Buildin' a wine prefix for { $name } in { $dir }, this takes a few seconds
+
+## install and uninstall, through Steam. $title is a game's title.
+
+install-asked = Asked Steam to bring { $name } aboard.
+uninstall-asked = Asked Steam to put { $name } ashore.
+install-done = Brought aboard.
+uninstall-done = Put ashore.
+install-steam-canceled = Steam belayed the install.
+uninstall-steam-canceled = Steam belayed the uninstall.
+install-waiting-dialog = Waitin' on Steam's install dialog...
+install-queued-for = { $title } be queued to come aboard...
+# $done and $total are sizes, like 3.2 GiB.
+install-progress-size = Bringin' { $title } aboard... { $percent }% ({ $done } o' { $total })
+install-progress-percent = Bringin' { $title } aboard... { $percent }%
+install-progress = Bringin' { $title } aboard...
+uninstall-progress = Puttin' { $title } ashore...
+# $reason is core's English.
+install-unreadable = Can't make out Steam's files: { $reason }

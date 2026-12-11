@@ -49,3 +49,12 @@ new-dry-arch = { "  " }arch: { $arch }
 new-dry-components = { "  " }components: { $components }
 new-dry-installer = { "  " }installer: { $path }
 new-dry-done = Dry run, nothing was created.
+
+## setup, outside its questions.
+
+setup-needs-terminal = wineo setup needs a terminal. Without one, use `wineo programs { $name }` and `wineo set { $name } targets.<target>.exe=<path>`
+setup-canceled = Canceled. Unsaved changes were dropped.
+setup-kept-clean-up = Kept { $name }. Clean up first with `wineo stop { $name }`.
+setup-kept-stop = Kept { $name }. Stop it first with `wineo stop { $name }`.
+setup-kept-continue = Kept { $name }. Continue with `wineo setup { $name }`.
+setup-installer-exited = The installer exited. Waiting for anything it started to finish

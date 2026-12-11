@@ -15,3 +15,4 @@ renamed-command = { $parent } { $old } is deprecated; use { $new }
 ## Wrappers around a system error that any command can give.
 
 signal-setup-failed = failed to set up signal handling
+note-line = note: { $message }

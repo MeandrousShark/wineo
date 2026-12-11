@@ -15,3 +15,4 @@ renamed-command = { $parent } { $old } be an old spellin'; use { $new }
 ## Wrappers around a system error that any command can give.
 
 signal-setup-failed = couldn't rig the signal handlin'
+note-line = mark ye: { $message }

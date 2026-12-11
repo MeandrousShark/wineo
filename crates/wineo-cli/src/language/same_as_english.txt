@@ -79,3 +79,10 @@ new-dry-template
 new-dry-arch
 new-dry-components
 new-dry-installer
+
+# art.ftl: names and labels with values.
+art-review-game
+art-list-game
+art-source-steamgriddb
+art-source-gog
+art-source-epic
