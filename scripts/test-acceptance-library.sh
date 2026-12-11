@@ -329,7 +329,7 @@ else
     fail "two runs wrote different libraries"
 fi
 named=$(grep -rlF "$(realpath -- "$tmp/one")" "$tmp/one" || true)
-if [[ $named == "$tmp/one/$tekken" ]] && placeheld "$tmp/one" | grep -qF '"DIR/host/roms/'; then
+if [[ $named == "$tmp/one/$tekken" ]] && grep -qF '"DIR/host/roms/' < <(placeheld "$tmp/one"); then
     pass
 else
     fail "files other than $tekken name the folder: $named"
