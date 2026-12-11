@@ -1,6 +1,7 @@
 //! The terminal's catalogs and which language it prints in. `main` resolves
-//! the language once `Paths` is known, so the supervisor and anything
-//! printed before that stay English.
+//! the language before clap parses, from the folder a scan for `--portable`
+//! finds, so `--help` speaks it and the supervisor and completion stay
+//! English, and again after parsing when clap read a different folder.
 
 use std::sync::Once;
 
@@ -17,6 +18,7 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "environments.ftl"),
     catalog!("en-US", "epic.ftl"),
     catalog!("en-US", "gog.ftl"),
+    catalog!("en-US", "help.ftl"),
     catalog!("en-US", "import.ftl"),
     catalog!("en-US", "library.ftl"),
     catalog!("en-US", "new.ftl"),
@@ -37,6 +39,7 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-x-pirate", "environments.ftl"),
     catalog!("en-x-pirate", "epic.ftl"),
     catalog!("en-x-pirate", "gog.ftl"),
+    catalog!("en-x-pirate", "help.ftl"),
     catalog!("en-x-pirate", "import.ftl"),
     catalog!("en-x-pirate", "library.ftl"),
     catalog!("en-x-pirate", "new.ftl"),

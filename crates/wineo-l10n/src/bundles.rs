@@ -59,6 +59,17 @@ impl Bundles {
         id: &str,
         args: Option<&FluentArgs>,
     ) -> String {
+        self.find(language, id, args)
+            .unwrap_or_else(|| id.to_owned())
+    }
+
+    /// The message in `language`, else in `en-US`, else None.
+    pub(crate) fn find(
+        &self,
+        language: &Language,
+        id: &str,
+        args: Option<&FluentArgs>,
+    ) -> Option<String> {
         let pseudo = language.is_pseudo() && !id.starts_with(PSEUDO_KEEPS);
         let language = if language.is_pseudo() && !pseudo {
             EN_US
@@ -66,14 +77,12 @@ impl Bundles {
             language
         };
         if let Some(text) = self.try_format(language, id, args) {
-            return if pseudo { stretch(&text) } else { text };
+            return Some(if pseudo { stretch(&text) } else { text });
         }
-        if language != EN_US
-            && let Some(text) = self.try_format(EN_US, id, args)
-        {
-            return text;
+        if language != EN_US {
+            return self.try_format(EN_US, id, args);
         }
-        id.to_owned()
+        None
     }
 
     fn try_format(

@@ -580,3 +580,239 @@ fn nay_declines_the_guided_new_review_in_pirate_english() {
     assert!(output.contains("Belayed. Nothin' was built."), "{output}");
     assert!(!registered(&f, "game"));
 }
+
+fn write_language(dir: &std::path::Path, tag: &str) {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(
+        dir.join("library.toml"),
+        format!("[appearance]\nlanguage = \"{tag}\"\n"),
+    )
+    .unwrap();
+}
+
+/// `wineo rm --help`'s own words in Pirate English, and what stays English:
+/// clap's words, flag and value names.
+fn assert_pirate_rm_help(text: &str) {
+    for pirate in [
+        "Cast off an environment",
+        "Toss the Wine prefix an' snapshots in the trash too",
+        "Keep config an' prefixes in DIR 'stead of the standard ports",
+    ] {
+        assert!(text.contains(pirate), "{pirate} in {text}");
+    }
+    for english in [
+        "Usage: wineo rm [OPTIONS] <NAME>",
+        "Options:",
+        "--include-prefix",
+        "--portable <DIR>",
+        "Print help",
+    ] {
+        assert!(text.contains(english), "{english} in {text}");
+    }
+    assert!(!text.contains("Remove an environment"), "{text}");
+}
+
+#[test]
+fn help_speaks_the_settings_language_and_keeps_clap_words_english() {
+    let f = Fixture::new();
+    write_language(&f.config_dir(), "en-x-pirate");
+    for flag in ["--help", "-h"] {
+        let result = run(unpinned(&f), &["rm", flag]);
+        assert_success(&result);
+        assert_pirate_rm_help(&stdout(&result));
+    }
+
+    let result = run(unpinned(&f), &["--help"]);
+    assert_success(&result);
+    let text = stdout(&result);
+    assert!(
+        text.starts_with("Keep yer Wine environments shipshape\n"),
+        "{text}"
+    );
+    assert!(text.contains("Commands:"), "{text}");
+    assert!(
+        text.contains("Cast off an environment [alias: remove]"),
+        "{text}"
+    );
+
+    // clap's errors stay English, help or not.
+    let result = run(unpinned(&f), &["rm", "--no-such-flag"]);
+    assert_eq!(result.status.code(), Some(2));
+    let text = stderr(&result);
+    assert!(
+        text.starts_with("error: unexpected argument '--no-such-flag' found"),
+        "{text}"
+    );
+    assert!(
+        text.contains("For more information, try '--help'."),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_nested_commands_flag_speaks_pirate_english_and_its_values_stay_english() {
+    let f = Fixture::new();
+    let result = run(pirate(&f), &["snapshot", "restore", "--help"]);
+    assert_success(&result);
+    let text = stdout(&result);
+    assert!(
+        text.starts_with("Bring back the tucked-away prefix an' config\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Take the restore ye looked over without a terminal at the helm askin'"),
+        "{text}"
+    );
+
+    let result = run(pirate(&f), &["import", "gog", "--help"]);
+    assert_success(&result);
+    let text = stdout(&result);
+    assert!(
+        text.contains(
+            "With --game, galaxy or installer; Galaxy's builds when GOG has 'em for a Windows game"
+        ),
+        "{text}"
+    );
+    // A value's help is clap's PossibleValue, which stays English.
+    assert!(
+        text.contains("- galaxy:    Galaxy's builds, file by file"),
+        "{text}"
+    );
+    assert!(text.contains("[possible values: linux, windows]"), "{text}");
+}
+
+#[test]
+fn help_speaks_the_portable_folders_language_however_it_is_named() {
+    let f = Fixture::new();
+    let dir = f.root.path().join("usb");
+    write_language(&dir.join("config"), "en-x-pirate");
+    let dir_text = dir.to_str().unwrap();
+    let flag_value = format!("--portable={dir_text}");
+    for args in [
+        vec!["--portable", dir_text, "rm", "--help"],
+        vec!["rm", "--portable", dir_text, "--help"],
+        vec!["rm", flag_value.as_str(), "-h"],
+    ] {
+        let result = run(unpinned(&f), &args);
+        assert_success(&result);
+        assert_pirate_rm_help(&stdout(&result));
+    }
+    let mut command = unpinned(&f);
+    command.env("WINEO_PORTABLE_DIR", &dir);
+    let result = run(command, &["rm", "--help"]);
+    assert_success(&result);
+    assert_pirate_rm_help(&stdout(&result));
+
+    // The host has no setting, so its help is English.
+    let result = run(unpinned(&f), &["rm", "--help"]);
+    assert_success(&result);
+    assert!(
+        stdout(&result).starts_with("Remove an environment\n"),
+        "{}",
+        stdout(&result)
+    );
+}
+
+#[test]
+fn a_portable_folder_without_a_setting_keeps_help_off_the_hosts_language() {
+    let f = Fixture::new();
+    write_language(&f.config_dir(), "en-x-pirate");
+    let dir = f.root.path().join("usb");
+    fs::create_dir_all(&dir).unwrap();
+    let mut command = unpinned(&f);
+    command.arg("--portable").arg(&dir);
+    let result = run(command, &["rm", "--help"]);
+    assert_success(&result);
+    assert!(
+        stdout(&result).starts_with("Remove an environment\n"),
+        "{}",
+        stdout(&result)
+    );
+    // `--portable` after `--` belongs to the program, so the host's setting
+    // still applies.
+    let result = run(
+        unpinned(&f),
+        &["exec", "--help", "--", "--portable", dir.to_str().unwrap()],
+    );
+    assert_success(&result);
+    assert!(
+        stdout(&result).starts_with("Run some other program inside an environment\n"),
+        "{}",
+        stdout(&result)
+    );
+}
+
+#[test]
+fn a_portable_flag_handed_to_a_program_leaves_the_hosts_language() {
+    let f = Fixture::new();
+    write_language(&f.config_dir(), "en-x-pirate");
+    let dir = f.root.path().join("usb");
+    fs::create_dir_all(&dir).unwrap();
+    // The scan takes `--portable` for wineo's, but clap hands it to
+    // winetricks, so the run goes back to the host's language once parsed.
+    let result = run(
+        unpinned(&f),
+        &["winetricks", "missing", "--portable", dir.to_str().unwrap()],
+    );
+    assert!(!result.status.success());
+    let text = stderr(&result);
+    assert!(text.starts_with("blunder: "), "{text}");
+}
+
+/// A Pirate host library, with no `WINEO_LANGUAGE` to override it.
+fn pirate_host(f: &Fixture) -> Command {
+    write_language(&f.config_dir(), "en-x-pirate");
+    unpinned(f)
+}
+
+#[test]
+fn completion_scripts_and_man_pages_stay_english_under_a_pirate_setting() {
+    let f = Fixture::new();
+    // bash, zsh, and fish scripts only hook up dynamic completion; the
+    // static ones carry each command's help.
+    for shell in ["elvish", "powershell"] {
+        let result = run(pirate_host(&f), &["completions", shell]);
+        assert_success(&result);
+        let text = stdout(&result);
+        assert!(text.contains("Remove an environment"), "{shell}: {text}");
+        assert!(!text.contains("Cast off an environment"), "{shell}: {text}");
+    }
+
+    let mut command = pirate_host(&f);
+    command.env("COMPLETE", "fish").args(["--", "wineo", "rm"]);
+    let result = command.output().unwrap();
+    assert_success(&result);
+    assert_eq!(stdout(&result), "rm\tRemove an environment\n");
+
+    let dir = f.root.path().join("man");
+    let result = run(pirate_host(&f), &["manpages", dir.to_str().unwrap()]);
+    assert_success(&result);
+    let page = fs::read_to_string(dir.join("wineo-rm.1")).unwrap();
+    assert!(page.contains("Remove an environment"), "{page}");
+    assert!(!page.contains("Cast off"), "{page}");
+}
+
+#[test]
+fn the_help_command_and_a_missing_subcommands_help_speak_pirate_english() {
+    let f = Fixture::new();
+    let result = run(pirate_host(&f), &["help", "rm"]);
+    assert_success(&result);
+    assert_pirate_rm_help(&stdout(&result));
+
+    let result = run(pirate_host(&f), &["snapshot"]);
+    assert_eq!(result.status.code(), Some(2));
+    assert_eq!(stdout(&result), "");
+    let text = stderr(&result);
+    assert!(
+        text.starts_with("Tuck away a local snapshot of an environment, or bring one back\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Usage: wineo snapshot [OPTIONS] <COMMAND>"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  remove   Cast off a snapshot by name [alias: rm]"),
+        "{text}"
+    );
+}

@@ -158,6 +158,15 @@ pub fn with_language<T>(tag: &str, f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// The message `id` in the active language, else in `en-US`, or None when
+/// neither has it. Only for ids a front end builds from a fixed tree at
+/// runtime, like the terminal's `help-*` ones, which a guard test checks
+/// against that tree; everything else names its message with `tr!`.
+pub fn message_named(id: &str) -> Option<String> {
+    let registry = REGISTRY.read().unwrap_or_else(PoisonError::into_inner);
+    registry.bundles.find(active(), id, None)
+}
+
 #[doc(hidden)]
 pub fn __message(id: &str, args: Option<&FluentArgs>) -> String {
     let registry = REGISTRY.read().unwrap_or_else(PoisonError::into_inner);
