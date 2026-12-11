@@ -86,3 +86,8 @@ prune-pruned = Scuttled { $id }
 prune-failed = Couldn't scuttle { $id }: { $error }
 # Always more than one in English, which wineo has always said as "entries".
 prune-need-attention = { $count } trash entries still be needin' a look; run `wineo validate --fix`
+
+## An environment replaced while it was being saved.
+
+library-gone-progress = environment `{ $name }` changed hands before its progress could be logged
+library-gone-notes = environment `{ $name }` changed hands before its notes could be logged

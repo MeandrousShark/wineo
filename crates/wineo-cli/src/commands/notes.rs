@@ -151,7 +151,7 @@ fn set(paths: &Paths, args: &Set) -> anyhow::Result<ExitCode> {
     };
     let changed = match library::replace_notes_for(paths, &args.name, added, &text)? {
         Guarded::Set(changed) => changed,
-        Guarded::Gone => return Err(gone(&args.name)),
+        Guarded::Gone => return Err(anyhow::anyhow!(library_state::shown(&gone(&args.name)))),
     };
     let stored = library::clean_notes(&text);
     if args.json {
@@ -183,7 +183,10 @@ fn clear(paths: &Paths, args: &Clear) -> anyhow::Result<ExitCode> {
                 Err(error) => {
                     eprintln!(
                         "{}",
-                        style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+                        style::error_stderr(tr!(
+                            "error-line",
+                            message = library_state::shown(error)
+                        ))
                     );
                 }
             }
@@ -219,9 +222,12 @@ fn clear_one(paths: &Paths, library: &Library, name: &str) -> anyhow::Result<boo
     }
 }
 
-/// Also the JSON's message for `clear`, so it stays English.
 fn gone(name: &str) -> anyhow::Error {
-    anyhow::anyhow!("environment `{name}` changed before its notes could be saved")
+    library_state::Gone {
+        name: name.to_owned(),
+        saving: library_state::Saving::Notes,
+    }
+    .into()
 }
 
 /// What `set` and `edit` say once the notes are stored as `stored`.
@@ -321,7 +327,7 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
             say_saved(name, stored.as_deref(), changed);
             return Ok(ExitCode::SUCCESS);
         }
-        Ok(NotesSaved::Gone) => format!("{:#}", gone(name)),
+        Ok(NotesSaved::Gone) => library_state::shown(&gone(name)),
         Ok(NotesSaved::Changed(_)) => tr!("notes-changed-meanwhile", name = name),
         Err(error) => format!("{:#}", anyhow::Error::from(error)),
     };

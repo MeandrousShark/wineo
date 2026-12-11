@@ -99,10 +99,11 @@ fn set(
     let added = library.environments.get(name).and_then(|entry| entry.added);
     match library::set_progress_for(paths, name, added, progress)? {
         Guarded::Set(changed) => Ok(changed),
-        // Also the JSON's message, so it stays English.
-        Guarded::Gone => Err(anyhow::anyhow!(
-            "environment `{name}` changed before its progress could be saved"
-        )),
+        Guarded::Gone => Err(library_state::Gone {
+            name: name.to_owned(),
+            saving: library_state::Saving::Progress,
+        }
+        .into()),
     }
 }
 
@@ -129,7 +130,7 @@ fn report(result: &anyhow::Result<bool>, progress: Option<Progress>, name: &str)
         (Ok(false), None) => eprintln!("{}", tr!("progress-none", name = name)),
         (Err(error), _) => eprintln!(
             "{}",
-            style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+            style::error_stderr(tr!("error-line", message = library_state::shown(error)))
         ),
     }
 }

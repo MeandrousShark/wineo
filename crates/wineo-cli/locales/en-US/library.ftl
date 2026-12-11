@@ -86,3 +86,8 @@ prune-pruned = Pruned { $id }
 prune-failed = Failed to prune { $id }: { $error }
 # Always more than one in English, which wineo has always said as "entries".
 prune-need-attention = { $count } trash entries still need attention; run `wineo validate --fix`
+
+## An environment replaced while it was being saved.
+
+library-gone-progress = environment `{ $name }` changed before its progress could be saved
+library-gone-notes = environment `{ $name }` changed before its notes could be saved

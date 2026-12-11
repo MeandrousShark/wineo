@@ -62,3 +62,49 @@ pub fn parse_filter(value: &str) -> anyhow::Result<Option<Progress>> {
         ))
     })
 }
+
+/// What was being saved when its environment was replaced.
+#[derive(Debug, Clone, Copy)]
+pub enum Saving {
+    Progress,
+    Notes,
+}
+
+/// The environment was replaced before its progress or notes could be
+/// saved. It reads in English, for `--json`; `shown` says it to a person.
+#[derive(Debug)]
+pub struct Gone {
+    pub name: String,
+    pub saving: Saving,
+}
+
+impl std::fmt::Display for Gone {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let what = match self.saving {
+            Saving::Progress => "progress",
+            Saving::Notes => "notes",
+        };
+        write!(
+            formatter,
+            "environment `{}` changed before its {what} could be saved",
+            self.name
+        )
+    }
+}
+
+impl std::error::Error for Gone {}
+
+/// `error` for a person to read: `Gone` in the terminal's language, and
+/// anything else as it is.
+pub fn shown(error: &anyhow::Error) -> String {
+    match error.downcast_ref::<Gone>() {
+        Some(gone) => {
+            let name = gone.name.as_str();
+            match gone.saving {
+                Saving::Progress => tr!("library-gone-progress", name = name),
+                Saving::Notes => tr!("library-gone-notes", name = name),
+            }
+        }
+        None => format!("{error:#}"),
+    }
+}
