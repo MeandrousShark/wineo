@@ -386,7 +386,11 @@ heroic-runner-name-taken = runner `{ $runner }` is already installed
 ## vkd3d-proton.
 
 heroic-bulk-desktop = Create desktop entries for these games?
-heroic-bulk-import = Import { $count } games?
+heroic-bulk-import =
+    { $count ->
+        [one] Import { $count } game?
+       *[other] Import { $count } games?
+    }
 heroic-bulk-art = Fetch art for these games?
 heroic-bulk-ge-proton = No Proton runner is installed. Download the latest GE-Proton?
 heroic-bulk-build-latest =

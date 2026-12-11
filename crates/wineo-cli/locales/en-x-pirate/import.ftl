@@ -386,7 +386,11 @@ heroic-runner-name-taken = runner `{ $runner }` be aboard already
 ## vkd3d-proton.
 
 heroic-bulk-desktop = Build desktop entries for these games?
-heroic-bulk-import = Haul in { $count } games?
+heroic-bulk-import =
+    { $count ->
+        [one] Haul in { $count } game?
+       *[other] Haul in { $count } games?
+    }
 heroic-bulk-art = Fetch art for these games, then?
 heroic-bulk-ge-proton = No Proton runner be aboard. Haul down the latest GE-Proton?
 heroic-bulk-build-latest =
