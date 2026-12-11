@@ -334,6 +334,63 @@ fn the_hook_is_recorded_while_it_runs_and_tells_its_variables() {
     sweep(f.root.path());
 }
 
+/// `start` returns once the hook is in the run state, so a `stop` right
+/// after it always knows to wait for the hook. One that can't be started
+/// still lets `start` return.
+#[test]
+fn start_returns_once_the_hook_is_recorded_or_failed_to_start() {
+    let f = Fixture::new();
+    let hook = Hook::new(&f, "hook");
+    native(&f, "app", GAME, &started(&hook.command(Term::End)));
+    // Missing folders ahead of the real ones slow the hook's start, which
+    // would leave `start` time to return before the record if it could.
+    let mut path = std::ffi::OsString::new();
+    // Short entries, since one environment string holds at most 128 KiB.
+    for i in 0..15_000 {
+        path.push(format!("/x{i}:"));
+    }
+    path.push(&f.path_var);
+    let start = f
+        .wineo()
+        .env("PATH", path)
+        .args(["start", "app"])
+        .output()
+        .unwrap();
+    assert_success(&start);
+    let state = f.state("app");
+    assert!(state.contains("[started]"), "{state}");
+    assert_success(&f.run(&["stop", "app"]));
+    f.wait_for_run_end("app", "stopped");
+    hook.wait_gone();
+    sweep(f.root.path());
+
+    let f = Fixture::new();
+    let sleep = find_on_path("sleep").unwrap();
+    native(
+        &f,
+        "app",
+        &format!("#!/bin/sh\n{} 1\n", sleep.display()),
+        &started("true"),
+    );
+    let empty = f.root.path().join("empty-path");
+    fs::create_dir_all(&empty).unwrap();
+    let start = f
+        .wineo()
+        .env("PATH", &empty)
+        .args(["start", "app"])
+        .output()
+        .unwrap();
+    assert_success(&start);
+    f.wait_for_run_end("app", "exited");
+    assert!(
+        f.log("app")
+            .contains("wineo: warning: failed to start the started hook"),
+        "{}",
+        f.log("app")
+    );
+    assert_no_record(&f, "app");
+}
+
 #[test]
 fn a_hook_that_ends_or_fails_or_never_starts_leaves_the_game_running() {
     // Exits early and cleanly: nothing to say.

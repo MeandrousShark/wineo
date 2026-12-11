@@ -936,7 +936,6 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
     if let Err(err) = runtime.write_state(&state) {
         log_notice(&log, native, Notice::Warning(err));
     }
-    reporter.send(Report::Started(child.id()));
     let started = start_hook(
         &runtime,
         &mut state,
@@ -944,6 +943,9 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
         hook_output,
         &mut |notice| log_notice(&log, native, notice),
     );
+    // After the hook is recorded, so a `stop` as soon as `start` returns
+    // knows to wait for it too.
+    reporter.send(Report::Started(child.id()));
 
     // Started once wine is up, so an oversized log is cleared throughout the
     // run, including while background processes keep writing after the program
