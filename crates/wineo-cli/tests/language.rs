@@ -157,6 +157,83 @@ fn an_unreadable_library_file_reads_as_unset_without_a_word() {
 }
 
 #[test]
+fn the_system_locale_is_read_when_nothing_else_picks() {
+    let f = Fixture::new();
+    let mut command = unpinned(&f);
+    command
+        .env("LC_ALL", "en_US.UTF-8")
+        .env("LANGUAGE", "en-x-pirate");
+    let result = run(command, FAILING);
+    assert!(
+        stderr(&result).starts_with("blunder: "),
+        "{}",
+        stderr(&result)
+    );
+}
+
+#[test]
+fn a_malformed_tag_in_the_library_file_is_ignored_without_a_word() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.config_dir()).unwrap();
+    fs::write(
+        f.config_dir().join("library.toml"),
+        "[appearance]\nlanguage = \"not a tag!\"\n",
+    )
+    .unwrap();
+    let result = run(unpinned(&f), FAILING);
+    assert_eq!(stderr(&result), stderr(&run(f.wineo(), FAILING)));
+
+    // Ignored, so the system locale still applies.
+    let mut command = unpinned(&f);
+    command
+        .env("LC_ALL", "en_US.UTF-8")
+        .env("LANGUAGE", "en-x-pirate");
+    let result = run(command, FAILING);
+    let text = stderr(&result);
+    assert!(text.starts_with("blunder: "), "{text}");
+    assert_eq!(text.lines().count(), 1, "{text}");
+}
+
+#[test]
+fn a_portable_folder_keeps_its_own_language() {
+    for by_flag in [true, false] {
+        let f = Fixture::new();
+        let dir = f.root.path().join("usb");
+        fs::create_dir_all(&dir).unwrap();
+        let portable = || {
+            let mut command = unpinned(&f);
+            if by_flag {
+                command.arg("--portable").arg(&dir);
+            } else {
+                command.env("WINEO_PORTABLE_DIR", &dir);
+            }
+            command
+        };
+
+        assert_success(&run(
+            portable(),
+            &["set", "--global", "language=en-x-pirate"],
+        ));
+        let written = fs::read_to_string(dir.join("config/library.toml")).unwrap();
+        assert!(written.contains("language = \"en-x-pirate\""), "{written}");
+        assert_eq!(language_line(&f), None, "by flag: {by_flag}");
+
+        let result = run(portable(), FAILING);
+        assert!(
+            stderr(&result).starts_with("blunder: "),
+            "by flag: {by_flag}: {}",
+            stderr(&result)
+        );
+        let host = run(unpinned(&f), FAILING);
+        assert!(
+            stderr(&host).starts_with("error: "),
+            "by flag: {by_flag}: {}",
+            stderr(&host)
+        );
+    }
+}
+
+#[test]
 fn a_config_this_version_refuses_does_not_block_the_language() {
     let f = Fixture::new();
     let newer = "from_a_newer_wineo = true\n";
