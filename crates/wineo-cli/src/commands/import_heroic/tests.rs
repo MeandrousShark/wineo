@@ -1607,3 +1607,22 @@ fn bulk_art_is_held_to_the_environment_the_import_registered() {
         }
     }
 }
+
+#[test]
+fn the_art_log_line_stays_english_in_pirate_english() {
+    wineo_l10n::with_language("en-x-pirate", || {
+        let mut art = ArtChoice::off();
+        assert_eq!(art.log_line(), "  art: none\n");
+        art.enabled = true;
+        art.term = "Game Two".to_owned();
+        assert_eq!(
+            art.log_line(),
+            "  art: fetch from SteamGridDB, searching \"Game Two\"\n"
+        );
+        // The review shows the same choice translated, so the language took.
+        assert_eq!(
+            art.display(),
+            "fetch it from SteamGridDB, searchin' \"Game Two\""
+        );
+    });
+}
