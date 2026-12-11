@@ -15,7 +15,14 @@ fn every_catalog_parses_and_pirate_english_has_every_message() {
 
 #[test]
 fn every_message_the_terminal_names_exists_and_every_one_is_used() {
-    assert_eq!(check::usage(&[source()], CATALOGS), Vec::<String>::new());
+    // Help messages are named at runtime from the command tree, which
+    // help's own tests check them against instead.
+    let named: Vec<_> = CATALOGS
+        .iter()
+        .filter(|catalog| !catalog.file.ends_with("/help.ftl"))
+        .copied()
+        .collect();
+    assert_eq!(check::usage(&[source()], &named), Vec::<String>::new());
 }
 
 #[test]
