@@ -227,3 +227,6 @@ wizard-field-template
 wizard-field-program
 wizard-field-art
 wizard-field-kind
+
+# setup.ftl: the glossary's Run wording, "Run it", which en-US also uses.
+setup-run-it

@@ -64,7 +64,7 @@ setup-installer-label = Installer or updater, as a Unix path or a Windows one, e
 setup-enter-installer = Give the path to the installer
 # $program is the installer's file name.
 setup-run-question = Run { $program } in { $name }? What it says goes to { $log }
-setup-run-it = Let 'er run
+setup-run-it = Run it
 setup-running = Runnin' it now. Ctrl+C asks it to close up.
 setup-installer-finished = The installer be done and the prefix lies quiet.
 setup-installer-canceled = The installer were belayed.
@@ -79,5 +79,5 @@ setup-add-later = Add a target later thus: wineo setup { $name }
 setup-next-start = Set sail:
 setup-next-start-one = Set sail on one:
 setup-next-start-another = Set sail on another:
-setup-next-change = Change the setup:
+setup-next-change = Swap the setup:
 setup-next-output = See what it said:

@@ -130,4 +130,4 @@ update-finish-it = Finish refittin' it?
 update-repair-it = Patch it up?
 update-reinstall-it = Bring it aboard afresh?
 # For a game that follows another build branch now.
-update-change-it = Change it over?
+update-change-it = Swap it over?

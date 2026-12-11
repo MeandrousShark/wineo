@@ -63,11 +63,11 @@ picker-none = nary a one
 picker-cwd-default = the executable's own folder
 # $name is the desktop entry's.
 picker-desktop-named = aye, named "{ $name }"
-picker-change-name = Change the target's name
-picker-change-exe = Change the executable it runs
-picker-change-args = Change its arguments
-picker-change-cwd = Change its working directory
-picker-change-desktop = Change its desktop entry
+picker-change-name = Swap the target's name
+picker-change-exe = Swap the executable it runs
+picker-change-args = Swap its arguments
+picker-change-cwd = Swap its working directory
+picker-change-desktop = Swap its desktop entry
 picker-make-default = Make it the standard one
 # What Enter does on the card, after "Press Enter to".
 picker-enter-add = add it aboard

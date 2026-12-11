@@ -301,11 +301,11 @@ import-arch-question = The prefix carries no architecture marker. Which architec
 import-arch-label = Which architecture
 import-ready = Ready to haul it in?
 import-review-import = Haul in
-import-review-source = Change where it's from
-import-review-name = Change the name
-import-review-as = Change whether it be a game or software
-import-review-mode = Change where it goes, or how
-import-review-runner = Change the runner
+import-review-source = Swap where it's from
+import-review-name = Swap the name
+import-review-as = Swap whether it be a game or software
+import-review-mode = Swap where it goes, or how
+import-review-runner = Swap the runner
 import-failed-error = The haul came to grief: { $error }
 import-download-proton = Haul down a Proton runner
 # The review, guided or not. $kind is import-as-game or import-as-software,
