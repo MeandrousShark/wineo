@@ -39,9 +39,9 @@ itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
 
 After 1.13.0, every major or minor release adds one language (maintainer,
-2026-12-11): Engwish and Shakespearean English first (which release each
-gets is still open, since Engwish needs core structured errors), then
-English (UK), then German, then the real languages in the "More real
+2026-12-11): Shakespearean English rides with macOS in 1.14.0; Engwish
+gets its own plan after macOS, in 1.15.0, together with core structured
+errors; then English (UK), then German, then the real languages in the "More real
 languages" row. The one-a-release run ends once the popular languages of
 Europe and South America are in. The maintainer checks Engwish, English
 (UK), and, roughly, German; the agents write the rest, and real users
