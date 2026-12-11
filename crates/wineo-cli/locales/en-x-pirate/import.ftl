@@ -168,7 +168,7 @@ heroic-variables =
 heroic-esync-fsync = esync { $esync }, fsync { $fsync }
 heroic-wayland-requested = asked for
 heroic-wayland-not-imported = not hauled in
-heroic-native = native-born
+heroic-native = native
 heroic-native-title = Haul in { $title } as { $name }
 # $flag is a flag, like --runner.
 heroic-native-flag = { $title } be a native game, so { $flag } be no use

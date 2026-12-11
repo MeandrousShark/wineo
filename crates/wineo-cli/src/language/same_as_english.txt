@@ -122,6 +122,7 @@ update-review-support
 update-review-setup
 
 # import.ftl: Heroic labels, tool names, and modes typed as flags.
+heroic-native
 import-heroic-label-source
 import-heroic-label-issue
 import-heroic-label-unresolved

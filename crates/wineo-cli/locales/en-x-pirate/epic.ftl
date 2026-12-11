@@ -8,7 +8,7 @@ epic-login-paste = Then paste what the page shows, or just its authorizationCode
 epic-login-no-code = Nary a code entered.
 epic-logged-in = Signed aboard Epic as { $name }.
 epic-logout-removed = Threw the Epic login overboard.
-epic-logout-none = No Epic login was stowed.
+epic-logout-none = No Epic login was tucked away.
 # $id is the id as typed, in quotes.
 epic-bad-id = { $id } ain't an Epic game id.
 # $error is core's English.

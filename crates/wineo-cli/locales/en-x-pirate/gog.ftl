@@ -8,8 +8,8 @@ gog-login-copy-address = Then copy the address o' the page ye land on.
 gog-login-no-address = Nary an address entered.
 gog-logged-in = Signed aboard GOG as { $name }.
 gog-logged-in-account = Signed aboard GOG as account { $id }.
-gog-login-plain-text = no keyring aboard, so the login be stowed in plain text in { $path }
-gog-logout-none = No GOG login was stowed.
+gog-login-plain-text = no keyring aboard, so the login be tucked away in plain text in { $path }
+gog-logout-none = No GOG login was tucked away.
 gog-logout-removed = Threw the GOG login overboard.
 gog-logout-owned-removed = Threw the list o' owned games for account { $id } overboard.
 # $error is core's English.
@@ -26,10 +26,10 @@ gog-install-bad-id = { $id } ain't a GOG game id.
 gog-install-already-owns = Already aboard. { $name } lays claim to { $path }.
 gog-install-already = Already aboard as { $name }.
 # $flags are flags, joined.
-gog-install-native-flags = { $title } comes aboard native-born, so leave off { $flags }.
+gog-install-native-flags = { $title } comes aboard native, so leave off { $flags }.
 gog-install-resume-flags = { $title }'s install never finished, so --game finishes it. Leave off { $flags }.
 gog-install-no-program = { $title } don't say which program to fire up. Pick one with: wineo setup { $name }
-gog-install-new-native = { " " }(new native-born environment)
+gog-install-new-native = { " " }(fresh native environment)
 gog-install-new-windows = { " " }(new Windows environment, fresh built)
 gog-install-heading = Bring { $title } aboard ({ $id })
 gog-install-finish-heading = Finish loadin' { $title } ({ $id })
@@ -82,8 +82,8 @@ gog-migrate-install-flags = Heroic has { $title } aboard, so --game moves it ove
 # $places are folders, joined.
 gog-migrate-places =
     { $count ->
-        [2] stowed in two places: { $places }
-       *[other] stowed in { $count } places: { $places }
+        [2] aboard in two places: { $places }
+       *[other] aboard in { $count } places: { $places }
     }
 # $conflict is gog-migrate-places.
 gog-migrate-conflict = GOG game { $id } be { $conflict }.

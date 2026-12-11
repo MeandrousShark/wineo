@@ -12,10 +12,10 @@ art-canceled = Belayed.
 art-key-rejected = SteamGridDB turned the key away
 art-key-overridden = { $var } be set and beats the saved key
 art-key-removed = Threw the { $service } key overboard
-art-key-none-saved = No { $service } key was stowed
+art-key-none-saved = No { $service } key was tucked away
 art-key-not-entered = nary a key entered
-art-key-saved = Stowed the { $service } key in the keyring
-art-key-plain-text = no keyring aboard, so the key be stowed in plain text in { $path }
+art-key-saved = Tucked away the { $service } key in the keyring
+art-key-plain-text = no keyring aboard, so the key be tucked away in plain text in { $path }
 art-no-key = run `wineo art key` to fish up art from SteamGridDB
 # $error is core's English.
 art-key-failed = { $error }, passin' over the art

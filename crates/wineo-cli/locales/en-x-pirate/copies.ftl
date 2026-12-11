@@ -5,7 +5,7 @@
 ## $layout is a prefix layout, like Wine or Proton.
 
 review-prefix = { "  " }prefix: { $path }
-review-save-to = { "  " }stow it in: { $path }
+review-save-to = { "  " }tuck it away in: { $path }
 review-source = { "  " }source: { $path }
 review-copy-to = { "  " }copy it to: { $path }
 review-runner = { "  " }runner: { $runner }
@@ -26,18 +26,18 @@ snapshot-restored = Brought { $name } back from snapshot { $label }
 snapshot-gog-id-back = Put gog_id { $id } back in { $name }'s config, where it belongs.
 snapshot-epic-id-back = Put epic_id { $id } back in { $name }'s config, where it belongs.
 snapshot-old-subvolume = The old Btrfs subvolume still lies at { $path }. Cast it off by hand when ye no longer need it.
-snapshot-review = Snapshot { $name } as { $label }, ready to stow
+snapshot-review = Snapshot { $name } as { $label }, ready to tuck away
 snapshot-must-be-idle = The prefix and any outside launcher must be at anchor.
 snapshot-restore-review = Bring { $name } back from { $label }
 snapshot-review-snapshot = { "  " }snapshot: { $path }
 snapshot-review-replace-prefix = { "  " }prefix to swap out: { $path }
 snapshot-review-restore-config = { "  " }config to bring back: { $path }
 snapshot-review-current-runner = { "  " }runner now: { $runner }
-snapshot-review-saved-runner = { "  " }runner stowed: { $runner }
+snapshot-review-saved-runner = { "  " }runner tucked away: { $runner }
 # $config is snapshot-review-config-unchanged or -restored.
 snapshot-review-config = { "  " }config: { $config }
 snapshot-review-config-unchanged = as it was
-snapshot-review-config-restored = bring back the stowed settin's and targets
+snapshot-review-config-restored = bring back the tucked-away settin's and targets
 snapshot-restore-replaces = What's in the prefix and config now gets swapped out. Outside files stay put.
 
 ## clone. $source is the environment cloned and $setting a setting changed
