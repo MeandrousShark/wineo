@@ -70,8 +70,10 @@ after    once the run ends and started is gone, after playtime is recorded
 ```
 
 `before` runs before the exe and its folder are checked, so a hook that
-mounts the drive a game lives on works. For a [Steam game](steam.md) wineo
-works out which game to launch first, then runs `before`. Both hooks run in your home
+mounts the drive a game lives on works. A [Steam game](steam.md) is
+different: wineo first checks that Steam is there and the game is
+installed, with its library folder available, so a `before` hook can't
+mount the drive a Steam library is on. Every hook runs in your home
 folder, since the game's folder may not exist yet; `cd` somewhere else if a
 hook needs to.
 
@@ -117,13 +119,20 @@ the hook is gone.
 - `wineo stop` and `restart` wait for the hook's grace too. A second
   `wineo stop`, `wineo stop --force`, or a second Ctrl+C in `wineo run`
   kills it at once.
-- A hook that leaves its process group, say with `setsid`, isn't ended
-  with the game.
-- If wineo itself dies, the hook is dealt with when the run is next looked
-  at, by `wineo stop`, `wineo validate --fix`, `wineo status`, or a new
-  launch of a Steam game. wineo kills it only once it's sure the process
-  is the hook it started. One from before a reboot counts as gone, and one
-  it can't be sure about is left alone with a warning.
+- Anything the hook starts in the background ends with it, even after the
+  hook's own shell has exited. A hook that leaves its process group, say
+  with `setsid`, isn't ended with the game.
+- A Wine run lasts until the game's prefix is empty, so a `started` hook
+  that runs a Windows program in that prefix keeps the run going after the
+  game closes, until that program exits. With Proton and native games,
+  only the game's own processes count.
+- If wineo itself dies, the hook is dealt with when the lost run is
+  cleaned up, by `wineo stop` or `wineo validate --fix`. For a Steam game,
+  `wineo status`, the desktop app, and a new launch clean it up too, and
+  `status` and the app put any warning in the run log. wineo kills the hook
+  only once it's sure the process is the hook it started. One from before
+  a reboot counts as gone, and one it can't be sure about is left alone
+  with a warning.
 - An environment with only a `started` hook takes no locks for it, and the
   hook still gets `WINEO_PREFIX`.
 
@@ -153,8 +162,8 @@ change.
 - In `wineo run`, the first Ctrl+C during `after` says it's waiting, and a
   second one kills the hook. If Ctrl+C already stopped the program, it says
   it's waiting as soon as `after` starts, so the next one kills it.
-- A hook that exits normally leaves alone anything it started in the
-  background.
+- A `before` or `after` hook that exits normally leaves alone anything it
+  started in the background.
 
 ## Output
 

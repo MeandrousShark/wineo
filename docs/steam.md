@@ -360,8 +360,8 @@ bg3: running (started from Steam)
 `start` on it says it's already running and exits 0, and `run` exits 1, as
 for any running environment. No hooks run for it, since wineo didn't launch
 it. If Steam starts the game while a `before` hook is running, say from a
-click in Steam, wineo takes it over instead of asking for a second launch,
-and `after` runs once it exits:
+click in Steam, wineo takes it over instead of asking for a second launch:
+a `started` hook starts right away, and `after` runs once it exits:
 
 ```
 Started bg3 (Steam had already launched it).
