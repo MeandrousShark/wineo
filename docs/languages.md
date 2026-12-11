@@ -98,8 +98,9 @@ the pirate. Page, tab, section, and field names stay recognizable
 (**Library**, **Trash**, **Playtime**, and **Settin's**), and so do state
 words and product names. The flavor goes into verbs, sentences, buttons,
 and progress values: **Belay that** cancels, **Bring aboard** installs,
-**Haul down** downloads, and an abandoned game is **Marooned**. Each control has one pirate label everywhere, and a message that
-points at a control uses that label.
+**Haul down** downloads, and an abandoned game is **Marooned**. Each
+control has one pirate label everywhere, and a message that points at a
+control uses that label.
 
 ## Adding a language
 
