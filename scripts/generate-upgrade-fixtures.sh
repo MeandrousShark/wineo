@@ -333,7 +333,13 @@ mangohud = true
         tpl+='
 [hooks]
 before = "true"
-after = "true"
+'
+        # started arrives in v1.13.0; an older release refuses the template.
+        if ge "$tag" v1.13.0; then
+            tpl+='started = "true"
+'
+        fi
+        tpl+='after = "true"
 '
     fi
     tpl+='
@@ -376,6 +382,10 @@ vkd3d = "latest"
     if ge "$tag" v0.28.0; then
         w set lazy 'hooks.before=true' 'hooks.after=true' \
             targets.main.hooks=false
+    fi
+    if ge "$tag" v1.13.0; then
+        # Every later release is tested against a file that has a started hook.
+        w set lazy 'hooks.started=true'
     fi
 
     if ge "$tag" v0.7.0; then
