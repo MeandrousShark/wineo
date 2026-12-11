@@ -23,19 +23,24 @@ pub struct Args {
 enum Command {
     /// Save the prefix and config under a new label
     Create {
+        /// Environment to snapshot
         #[arg(add = ArgValueCompleter::new(crate::completion::environments))]
         env: String,
+        /// Name for the new snapshot
         label: String,
     },
     /// List an environment's snapshots
     List {
+        /// Environment whose snapshots to list
         #[arg(add = ArgValueCompleter::new(crate::completion::environments))]
         env: String,
     },
     /// Restore the saved prefix and config
     Restore {
+        /// Environment to restore
         #[arg(add = ArgValueCompleter::new(crate::completion::environments))]
         env: String,
+        /// Snapshot to restore
         #[arg(add = ArgValueCompleter::new(crate::completion::snapshots))]
         label: String,
         /// Accept the reviewed restore without a terminal prompt
@@ -45,13 +50,16 @@ enum Command {
     /// Remove a named snapshot
     #[command(visible_alias = "rm", alias = "delete")]
     Remove {
+        /// Environment the snapshot belongs to
         #[arg(add = ArgValueCompleter::new(crate::completion::environments))]
         env: String,
+        /// Snapshot to remove
         #[arg(add = ArgValueCompleter::new(crate::completion::snapshots))]
         label: String,
     },
     /// Roll back an interrupted restore
     Recover {
+        /// Environment to roll back
         #[arg(add = ArgValueCompleter::new(crate::completion::environments))]
         env: String,
     },

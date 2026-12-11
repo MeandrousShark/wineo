@@ -52,6 +52,28 @@ fn every_help_text_has_a_message_and_no_message_is_left_over() {
     }
 }
 
+/// Each shown argument in `command`'s tree that has no help, by its id.
+fn without_help(command: &Command, id: &str, found: &mut Vec<String>) {
+    for arg in command.get_arguments().filter(|arg| !arg.is_hide_set()) {
+        if arg
+            .get_help()
+            .is_none_or(|text| text.to_string().trim().is_empty())
+        {
+            found.push(arg_id(id, arg));
+        }
+    }
+    for sub in command.get_subcommands() {
+        without_help(sub, &command_id(id, sub.get_name()), found);
+    }
+}
+
+#[test]
+fn every_argument_says_what_it_is() {
+    let mut found = Vec::new();
+    without_help(&Cli::command(), ROOT, &mut found);
+    assert!(found.is_empty(), "these arguments have no help: {found:?}");
+}
+
 #[test]
 fn en_us_help_reads_exactly_as_clap_derives_it() {
     crate::language::register();

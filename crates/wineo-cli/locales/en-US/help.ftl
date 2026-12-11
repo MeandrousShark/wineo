@@ -38,11 +38,19 @@ help-portable-copy--to = Portable folder to copy into
 ## wineo snapshot
 help-snapshot = Save or restore a local environment snapshot
 help-snapshot-create = Save the prefix and config under a new label
+help-snapshot-create--env = Environment to snapshot
+help-snapshot-create--label = Name for the new snapshot
 help-snapshot-list = List an environment's snapshots
+help-snapshot-list--env = Environment whose snapshots to list
 help-snapshot-restore = Restore the saved prefix and config
+help-snapshot-restore--env = Environment to restore
+help-snapshot-restore--label = Snapshot to restore
 help-snapshot-restore--yes = Accept the reviewed restore without a terminal prompt
 help-snapshot-remove = Remove a named snapshot
+help-snapshot-remove--env = Environment the snapshot belongs to
+help-snapshot-remove--label = Snapshot to remove
 help-snapshot-recover = Roll back an interrupted restore
+help-snapshot-recover--env = Environment to roll back
 
 ## wineo set
 help-set = Change settings of an environment, or the global config
@@ -54,9 +62,11 @@ help-set--global = Change the global config instead of an environment
 ## wineo tag
 help-tag = Add a tag to environments or remove one
 help-tag-add = Add a tag to environments
+help-tag-add--tag = Tag to add or remove
 help-tag-add--names = Environments to change
 help-tag-add--json = Print machine-readable JSON
 help-tag-remove = Remove a tag from environments
+help-tag-remove--tag = Tag to add or remove
 help-tag-remove--names = Environments to change
 help-tag-remove--json = Print machine-readable JSON
 
@@ -127,6 +137,7 @@ help-restart--args = Extra arguments passed to the target
 help-runners = List installed wine runners
 help-runners--all = Also list directories that aren't usable as runners, and why
 help-runners-remove = Remove an installed runner
+help-runners-remove--name = Runner to remove
 help-runners-remove--yes = Confirm removal without a terminal
 help-runners-download = Download a runner: GE-Proton or Proton-CachyOS
 help-runners-download--provider = ge-proton or proton-cachyos; omit for guided selection
@@ -263,6 +274,7 @@ help-update--json = With --check or --builds, print JSON
 help-dxvk = List installed DXVK builds
 help-dxvk--all = Also list directories that aren't usable builds, and why
 help-dxvk-remove = Remove an installed build
+help-dxvk-remove--name = Build to remove
 help-dxvk-remove--yes = Confirm removal without a terminal
 help-dxvk-download = Download a build
 help-dxvk-download--list = List available stable releases without downloading
@@ -276,6 +288,7 @@ help-dxvk-update--json = With --check, print JSON
 help-vkd3d = List installed vkd3d-proton builds
 help-vkd3d--all = Also list directories that aren't usable builds, and why
 help-vkd3d-remove = Remove an installed build
+help-vkd3d-remove--name = Build to remove
 help-vkd3d-remove--yes = Confirm removal without a terminal
 help-vkd3d-download = Download a build
 help-vkd3d-download--list = List available stable releases without downloading
@@ -299,8 +312,13 @@ help-desktop = List the desktop entries wineo has written
 ## wineo art
 help-art = Set or remove an environment's artwork
 help-art-set = Copy an image into the store as an environment's or a target's art
+help-art-set--spot = Environment, or one of its targets
+help-art-set--kind = Kind of art
+help-art-set--file = Image file to copy
 help-art-list = Show an environment's art and its targets' overrides
+help-art-list--env = Environment whose art to show
 help-art-fetch = Fetch art from SteamGridDB for kinds that have none
+help-art-fetch--spot = Environment, or one of its targets
 help-art-fetch--search = Search for TERM instead of the environment's name
 help-art-fetch--game = Use this SteamGridDB game ID instead of searching
 help-art-fetch--only = Fetch only this kind
@@ -309,6 +327,8 @@ help-art-fetch--asset = Fetch this SteamGridDB asset ID for the --only kind, rep
 help-art-key = Save a SteamGridDB API key, or remove it
 help-art-key--remove = Delete the saved key from the keyring and the key file
 help-art-rm = Remove one piece of art
+help-art-rm--spot = Environment, or one of its targets
+help-art-rm--kind = Kind of art
 
 ## wineo rm
 help-rm = Remove an environment

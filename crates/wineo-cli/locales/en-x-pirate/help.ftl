@@ -38,11 +38,19 @@ help-portable-copy--to = Portable folder to copy it into
 ## wineo snapshot
 help-snapshot = Tuck away a local snapshot of an environment, or bring one back
 help-snapshot-create = Tuck away the prefix an' config under a fresh label
+help-snapshot-create--env = Environment to take a snapshot o'
+help-snapshot-create--label = Name fer the fresh snapshot
 help-snapshot-list = List the snapshots an environment has tucked away
+help-snapshot-list--env = Environment whose snapshots ye want listed
 help-snapshot-restore = Bring back the tucked-away prefix an' config
+help-snapshot-restore--env = Environment to bring back
+help-snapshot-restore--label = Snapshot to bring back
 help-snapshot-restore--yes = Take the restore ye looked over without a terminal at the helm askin'
 help-snapshot-remove = Cast off a snapshot by name
+help-snapshot-remove--env = Environment that snapshot sails with
+help-snapshot-remove--label = Snapshot to cast off
 help-snapshot-recover = Haul back from a restore that was cut short
+help-snapshot-recover--env = Environment to haul back
 
 ## wineo set
 help-set = Swap the settin's of an environment, or the global config
@@ -54,9 +62,11 @@ help-set--global = Swap the global config 'stead of an environment
 ## wineo tag
 help-tag = Nail a tag onto environments, or pry one off
 help-tag-add = Nail a tag onto environments
+help-tag-add--tag = Tag to nail on or cast off
 help-tag-add--names = Environments to lay hands on
 help-tag-add--json = Print JSON for the machines
 help-tag-remove = Pry a tag off environments
+help-tag-remove--tag = Tag to nail on or cast off
 help-tag-remove--names = Environments to lay hands on
 help-tag-remove--json = Print JSON for the machines
 
@@ -127,6 +137,7 @@ help-restart--args = Extra arguments handed to the target
 help-runners = List the wine runners aboard
 help-runners--all = List the directories that won't serve as runners too, an' why
 help-runners-remove = Cast off a runner that's aboard
+help-runners-remove--name = Runner to cast off
 help-runners-remove--yes = Cast it off without a terminal at the helm askin'
 help-runners-download = Haul down a runner: GE-Proton or Proton-CachyOS
 help-runners-download--provider = ge-proton or proton-cachyos; leave it off an' wineo guides ye
@@ -263,6 +274,7 @@ help-update--json = With --check or --builds, print it all as JSON
 help-dxvk = List the DXVK builds aboard
 help-dxvk--all = List the directories that won't serve as builds too, an' why
 help-dxvk-remove = Cast off a build that's aboard
+help-dxvk-remove--name = Build to cast off
 help-dxvk-remove--yes = Cast it off without a terminal at the helm askin'
 help-dxvk-download = Haul down a build
 help-dxvk-download--list = List the stable releases to be had without haulin' anythin' down
@@ -276,6 +288,7 @@ help-dxvk-update--json = With --check, print it all as JSON
 help-vkd3d = List the vkd3d-proton builds aboard
 help-vkd3d--all = List the directories that won't serve as builds too, an' why
 help-vkd3d-remove = Cast off a build that's aboard
+help-vkd3d-remove--name = Build to cast off
 help-vkd3d-remove--yes = Cast it off without a terminal at the helm askin'
 help-vkd3d-download = Haul down a build
 help-vkd3d-download--list = List the stable releases to be had without haulin' anythin' down
@@ -299,8 +312,13 @@ help-desktop = List the desktop entries wineo has rigged
 ## wineo art
 help-art = Set or cast off an environment's artwork
 help-art-set = Copy a picture into the store as an environment's or a target's art
+help-art-set--spot = Environment, or one o' its targets
+help-art-set--kind = Which manner o' art
+help-art-set--file = Picture to copy over
 help-art-list = Show an environment's art an' its targets' overrides
+help-art-list--env = Environment whose art ye want shown
 help-art-fetch = Fetch art from SteamGridDB for kinds that have nary a piece
+help-art-fetch--spot = Environment, or one o' its targets
 help-art-fetch--search = Search for TERM 'stead of the environment's name
 help-art-fetch--game = Use this SteamGridDB game ID 'stead of searchin'
 help-art-fetch--only = Fetch this kind an' no other
@@ -309,6 +327,8 @@ help-art-fetch--asset = Fetch this SteamGridDB asset ID for the --only kind, swa
 help-art-key = Tuck away a SteamGridDB API key, or cast it off
 help-art-key--remove = Scuttle the key tucked away in the keyring an' the key file
 help-art-rm = Cast off one piece of art
+help-art-rm--spot = Environment, or one o' its targets
+help-art-rm--kind = Which manner o' art
 
 ## wineo rm
 help-rm = Cast off an environment
