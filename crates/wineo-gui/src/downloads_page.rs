@@ -184,7 +184,7 @@ impl Applied {
 }
 
 /// "a", "a and b", or "a, b, and c", as the terminal's summary reads.
-fn join(names: &[String]) -> String {
+pub(crate) fn join(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),

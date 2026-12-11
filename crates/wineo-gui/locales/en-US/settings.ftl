@@ -101,6 +101,7 @@ settings-section-components = Components
 settings-section-winetricks = Winetricks
 settings-section-tags = Tags
 settings-section-env = Environment variables
+settings-section-hooks = Hooks
 settings-section-targets = Targets
 settings-section-advanced = Advanced
 settings-section-game = Game
@@ -126,6 +127,16 @@ settings-prefix = Prefix
 settings-game-id = Game id
 settings-store = Store
 settings-heroic-id = Heroic id
+
+## The Hooks section. $targets is a list of targets' names.
+
+settings-hooks-note = Shell commands, run with sh -c.
+settings-hooks-targets = These don't apply to { $targets }, whose hooks are set in the config.
+settings-hook-before = Before launch
+settings-hook-started = Once started
+settings-hook-after = After exit
+settings-hook-several-lines = Set in the config (several lines).
+settings-target-own-hooks = Hooks are set for this target in the config.
 
 ## Placeholders in empty fields.
 

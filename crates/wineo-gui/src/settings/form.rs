@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use wineo_core::components::{Component, LATEST};
-use wineo_core::config::{self, EnvironmentConfig, Kind, Target};
+use wineo_core::config::{self, EnvironmentConfig, HooksSetting, Kind, Target};
 use wineo_core::gamescope::{self, GamescopeSetting};
 use wineo_core::{name, targets, winpath};
 
@@ -299,6 +299,69 @@ pub(crate) fn env_problem(key: &str, value: &str, wine: bool, others: &[&str]) -
         .then(|| tr!("settings-env-duplicate", key = format!("{key:?}")))
 }
 
+/// One of the environment's hooks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hook {
+    Before,
+    Started,
+    After,
+}
+
+impl Hook {
+    pub(crate) const ALL: [Hook; 3] = [Hook::Before, Hook::Started, Hook::After];
+
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Hook::Before => "before",
+            Hook::Started => "started",
+            Hook::After => "after",
+        }
+    }
+    pub(crate) fn label(self) -> String {
+        match self {
+            Hook::Before => tr!("settings-hook-before"),
+            Hook::Started => tr!("settings-hook-started"),
+            Hook::After => tr!("settings-hook-after"),
+        }
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A hook as its field shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum HookText {
+    /// Empty or only spaces is no hook.
+    Line(String),
+    /// Written in the config over several lines, which a one-line field
+    /// can't hold, so the page never edits or writes it.
+    SeveralLines,
+}
+
+impl Default for HookText {
+    fn default() -> Self {
+        HookText::Line(String::new())
+    }
+}
+
+impl HookText {
+    fn from_config(command: Option<&String>) -> Self {
+        match command {
+            Some(command) if command.contains(['\n', '\r']) => HookText::SeveralLines,
+            Some(command) => HookText::Line(command.clone()),
+            None => HookText::default(),
+        }
+    }
+    /// The command a one-line field saves, as typed.
+    fn command(&self) -> Option<&str> {
+        match self {
+            HookText::Line(line) if !line.trim().is_empty() => Some(line),
+            _ => None,
+        }
+    }
+}
+
 /// A component's name, which no language changes but a page still draws
 /// through its catalog.
 pub(crate) fn component_label(component: Component) -> String {
@@ -371,6 +434,8 @@ pub(crate) struct Values {
     pub(crate) tags: Vec<String>,
     /// In the order the rows show, which renames keep.
     pub(crate) env: Vec<EnvRow>,
+    /// In `Hook::ALL`'s order. `hooks = false` reads as three empty fields.
+    pub(crate) hooks: [HookText; 3],
     pub(crate) targets: BTreeMap<String, TargetValues>,
     /// The target marked `default`. Core allows only one.
     pub(crate) default_target: Option<String>,
@@ -400,6 +465,10 @@ impl Values {
             Kind::Wine(_) | Kind::Native => None,
         };
         let text = |value: Option<&String>| value.cloned().unwrap_or_default();
+        let hooks = config.hooks.as_ref().and_then(HooksSetting::on);
+        let hook = |pick: fn(&config::Hooks) -> Option<&String>| {
+            HookText::from_config(hooks.and_then(pick))
+        };
         Self {
             runner: wine.map(|wine| wine.runner.clone()),
             gamemode: config.gamemode,
@@ -422,6 +491,11 @@ impl Values {
                     value: value.clone(),
                 })
                 .collect(),
+            hooks: [
+                hook(|hooks| hooks.before.as_ref()),
+                hook(|hooks| hooks.started.as_ref()),
+                hook(|hooks| hooks.after.as_ref()),
+            ],
             targets: config
                 .targets
                 .iter()
@@ -500,6 +574,29 @@ impl Values {
             Switch::Wayland => &mut self.wayland,
         }
     }
+    pub(crate) fn hook(&self, hook: Hook) -> &HookText {
+        &self.hooks[hook.index()]
+    }
+    /// Takes typed text for a one-line hook. A several-line one isn't
+    /// edited here, so nothing changes.
+    pub(crate) fn set_hook(&mut self, hook: Hook, value: String) -> bool {
+        match &mut self.hooks[hook.index()] {
+            HookText::Line(line) if *line != value => {
+                *line = value;
+                true
+            }
+            _ => false,
+        }
+    }
+    /// The targets with a hooks table or `hooks = false` of their own, which
+    /// the environment's hooks don't reach.
+    pub(crate) fn targets_with_own_hooks(&self) -> Vec<String> {
+        self.targets
+            .iter()
+            .filter(|(_, target)| target.own_hooks)
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
 }
 
 /// The global values environments fall back to. Unset globally means off.
@@ -557,6 +654,9 @@ pub(crate) struct TargetValues {
     pub(crate) gamescope: TargetGamescope,
     /// Kept while gamescope isn't on here, like the environment's.
     pub(crate) fields: GamescopeFields,
+    /// Whether the config gives it a hooks table or `hooks = false`. The
+    /// page never edits a target's hooks.
+    pub(crate) own_hooks: bool,
 }
 
 impl TargetValues {
@@ -579,6 +679,7 @@ impl TargetValues {
             wayland: target.wayland,
             gamescope,
             fields,
+            own_hooks: target.hooks.is_some(),
         }
     }
     pub(crate) fn switch(&self, switch: Switch) -> Option<bool> {
@@ -801,7 +902,47 @@ impl Form {
             .into_iter()
             .filter(|key| before.get(*key) != after.get(*key))
             .count();
+        count += Hook::ALL
+            .into_iter()
+            .filter(|hook| self.hook_changed(*hook))
+            .count();
         count + self.target_changes()
+    }
+    /// Whether a one-line hook saves something new. Only spaces is no hook,
+    /// and a several-line one on either side is never written.
+    fn hook_changed(&self, hook: Hook) -> bool {
+        match (self.loaded.hook(hook), self.draft.hook(hook)) {
+            (HookText::Line(_), HookText::Line(_)) => {
+                self.loaded.hook(hook).command() != self.draft.hook(hook).command()
+            }
+            _ => false,
+        }
+    }
+    /// Writes and unsets the hooks that changed. When none is left the whole
+    /// key goes, so no empty `[hooks]` table stays behind, and a several-line
+    /// hook counts as left.
+    fn hook_edits(&self, edits: &mut Edits) {
+        let changed: Vec<Hook> = Hook::ALL
+            .into_iter()
+            .filter(|hook| self.hook_changed(*hook))
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        let left = Hook::ALL.into_iter().any(|hook| {
+            [self.loaded.hook(hook), self.draft.hook(hook)].contains(&&HookText::SeveralLines)
+                || self.draft.hook(hook).command().is_some()
+        });
+        if !left {
+            edits.unset.push("hooks".to_owned());
+            return;
+        }
+        for hook in changed {
+            edits.write(
+                format!("hooks.{}", hook.key()),
+                self.draft.hook(hook).command().map(str::to_owned),
+            );
+        }
     }
     /// How many target controls differ from the file. An added or removed
     /// target is one change.
@@ -1207,6 +1348,7 @@ impl Form {
                     .push((format!("env.{key}"), (*value).to_owned()));
             }
         }
+        self.hook_edits(&mut edits);
         self.target_edits(&mut edits);
         edits
     }

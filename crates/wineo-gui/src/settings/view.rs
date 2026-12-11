@@ -10,7 +10,9 @@ use wineo_core::config::{self, Arch};
 use wineo_core::key_store::KeySource;
 use wineo_core::library::{CloseWindow, Desktop, OnStart, OnStop, PadAction};
 
-use super::form::{self, Build, Choice, Field, GamescopeFields, List, Source, Switch};
+use super::form::{
+    self, Build, Choice, Field, GamescopeFields, Hook, HookText, List, Source, Switch,
+};
 use super::global;
 use super::key_settings::KeyStatus;
 use super::load::Scan;
@@ -396,6 +398,11 @@ fn editor_view<'a>(
         palette,
     ));
     sections = sections.push(section(
+        tr!("settings-section-hooks"),
+        hooks(editor, locked, palette),
+        palette,
+    ));
+    sections = sections.push(section(
         tr!("settings-section-targets"),
         targets(name, editor, locked, resolving, palette),
         palette,
@@ -481,6 +488,11 @@ fn proxied_editor_view<'a>(
         section(
             tr!("settings-section-tags"),
             list_chips(editor, List::Tags, locked, palette),
+            palette
+        ),
+        section(
+            tr!("settings-section-hooks"),
+            hooks(editor, locked, palette),
             palette
         ),
     ]
@@ -2122,6 +2134,13 @@ fn target_body<'a>(
             rows = rows.push(indented(inherited_fields(fields, target, locked, palette)));
         }
     }
+    if values.own_hooks {
+        rows = rows.push(
+            text(tr!("settings-target-own-hooks"))
+                .size(13)
+                .color(palette.muted),
+        );
+    }
     rows = rows.push(remove_target(name, editor, target, locked, palette));
     rows.into()
 }
@@ -2552,6 +2571,46 @@ fn env_rows<'a>(
     // A value typed before its name isn't an error yet.
     if let Some(problem) = problem.filter(|_| !new.key.is_empty()) {
         rows = rows.push(text(problem).size(12).color(palette.danger));
+    }
+    rows.into()
+}
+
+/// The environment's three hooks. A target's own hooks aren't edited here,
+/// so the section names the targets these don't reach.
+fn hooks(editor: &Editor, locked: bool, palette: Palette) -> Element<'_, Message> {
+    let draft = &editor.form.draft;
+    let mut rows = column![
+        text(tr!("settings-hooks-note"))
+            .size(13)
+            .color(palette.muted)
+    ]
+    .spacing(12);
+    let own = draft.targets_with_own_hooks();
+    if !own.is_empty() {
+        rows = rows.push(
+            text(tr!(
+                "settings-hooks-targets",
+                targets = crate::downloads_page::join(&own)
+            ))
+            .size(13)
+            .color(palette.muted),
+        );
+    }
+    for hook in Hook::ALL {
+        let control = match draft.hook(hook) {
+            HookText::Line(line) => text_field(
+                "",
+                line,
+                locked,
+                move |value| send(Event::Hook(hook, value)),
+                palette,
+            ),
+            HookText::SeveralLines => text(tr!("settings-hook-several-lines"))
+                .size(13)
+                .color(palette.muted)
+                .into(),
+        };
+        rows = rows.push(setting_row(hook.label(), control, None, palette));
     }
     rows.into()
 }

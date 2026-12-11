@@ -126,6 +126,14 @@ impl Page {
             Event::NewEnvKey(key) => self.new_env_key(key),
             Event::NewEnvValue(value) => self.new_env_value(value),
             Event::EnvAdd => self.env_add(),
+            Event::Hook(hook, value) => {
+                if let Some(draft) = self.draft()
+                    && draft.set_hook(hook, value)
+                {
+                    self.edited();
+                }
+                Step::none()
+            }
             Event::GlobalSwitch(key, on) => {
                 self.edited();
                 if let View::Global(editor) = &mut self.view {
