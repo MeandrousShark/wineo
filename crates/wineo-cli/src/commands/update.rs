@@ -15,13 +15,11 @@ use super::gog_support::{
     warn,
 };
 use super::table::render_columns;
+use crate::language::tr;
 
 mod apply;
 mod builds;
 mod epic;
-
-/// What every form of `update` says in a portable root.
-const HOST_ONLY: &str = "GOG and Epic games live in the host library. Run this without --portable.";
 
 #[derive(clap::Args)]
 #[command(group = clap::ArgGroup::new("listing").args(["check", "builds"]))]
@@ -117,23 +115,21 @@ impl Args {
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     // clap lets this through beside the flags that conflict with --branch.
     if args.password_stdin && args.branch.is_none() {
-        return Ok(usage_error("--password-stdin needs --branch."));
+        return Ok(usage_error(tr!("update-password-needs-branch")));
     }
     // A branch is Galaxy's; clap can't tell this value from --track galaxy.
     if let (Some(GogTrack::Installer), (_, Some(flag))) = (args.track, args.choice()) {
-        return Ok(usage_error(format!(
-            "{flag} is for Galaxy games, so leave out --track installer."
-        )));
+        return Ok(usage_error(tr!("update-flag-galaxy-only", flag = flag)));
     }
     // Before any store is asked, so neither login is needed to be told.
     if paths.portable_root().is_some() {
-        anyhow::bail!(HOST_ONLY);
+        anyhow::bail!(tr!("update-host-only"));
     }
     if let Some(name) = &args.name
         && epic::is_epic(paths, name)
     {
         if let Some(flag) = epic::gog_flag(&args) {
-            anyhow::bail!("{flag} is for GOG games.");
+            anyhow::bail!(tr!("update-flag-gog-only", flag = flag));
         }
         return if args.check {
             epic::check_one(paths, &args, name)
@@ -182,10 +178,17 @@ fn check(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     } else {
         print_table(&batch.statuses.iter().map(Row::Gog).collect::<Vec<_>>());
         for error in &batch.errors {
-            eprintln!("Failed {}: {}", error.subject(), error.message);
+            eprintln!(
+                "{}",
+                tr!(
+                    "update-failed",
+                    name = error.subject(),
+                    reason = error.message.as_str()
+                )
+            );
         }
         if batch.statuses.is_empty() && batch.errors.is_empty() {
-            println!("No GOG games to check.");
+            println!("{}", tr!("update-no-gog-games"));
         }
     }
     Ok(if batch.errors.is_empty() {
@@ -246,8 +249,12 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         print_table(&rows);
         for (_, json, subject) in &errors {
             eprintln!(
-                "Failed {subject}: {}",
-                json["message"].as_str().unwrap_or_default()
+                "{}",
+                tr!(
+                    "update-failed",
+                    name = subject.as_str(),
+                    reason = json["message"].as_str().unwrap_or_default()
+                )
             );
         }
     }
@@ -324,13 +331,18 @@ fn print_table(rows: &[Row]) {
             .or_else(|| id.clone())
             .unwrap_or_else(|| "-".to_owned())
     };
-    let mut table = vec![["NAME", "INSTALLED", "AVAILABLE", "STATE"].map(str::to_owned)];
+    let mut table = vec![[
+        tr!("update-column-name"),
+        tr!("update-column-installed"),
+        tr!("update-column-available"),
+        tr!("update-column-state"),
+    ]];
     table.extend(rows.iter().map(|row| match row {
         Row::Gog(status) => [
             status.environment.clone(),
             shown(&status.installed_name, &status.installed),
             shown(&status.available_name, &status.available),
-            state_label(status).to_owned(),
+            state_label(status),
         ],
         Row::Epic(status) => epic::table_row(status),
     }));
@@ -355,13 +367,16 @@ fn print_table(rows: &[Row]) {
         }
         if status.galaxy_install {
             println!(
-                "  Finish the interrupted install with: wineo import gog --game {}",
-                status.gog_id
+                "{}",
+                tr!("update-row-finish-install", id = status.gog_id.to_string())
             );
         } else if status.unfinished {
             println!(
-                "  Finish the interrupted update with: wineo update {}",
-                status.environment
+                "{}",
+                tr!(
+                    "update-row-finish-update",
+                    name = status.environment.as_str()
+                )
             );
         }
         for note in dlc_notes(status) {

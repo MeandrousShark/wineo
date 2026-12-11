@@ -19,6 +19,7 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "new.ftl"),
     catalog!("en-US", "run.ftl"),
     catalog!("en-US", "status.ftl"),
+    catalog!("en-US", "update.ftl"),
     catalog!("en-US", "validate.ftl"),
     catalog!("en-x-pirate", "frame.ftl"),
     catalog!("en-x-pirate", "words.ftl"),
@@ -31,6 +32,7 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-x-pirate", "new.ftl"),
     catalog!("en-x-pirate", "run.ftl"),
     catalog!("en-x-pirate", "status.ftl"),
+    catalog!("en-x-pirate", "update.ftl"),
     catalog!("en-x-pirate", "validate.ftl"),
 ];
 

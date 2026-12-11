@@ -88,3 +88,23 @@ art-source-gog
 art-source-epic
 download-asset
 join-or
+
+# update.ftl: column and row labels, tool names, and values.
+update-column-name
+update-column-installed
+update-column-available
+update-column-state
+update-review-folder
+update-review-owner
+update-review-download
+update-review-unpacked
+update-review-track
+update-track-galaxy
+update-track-installer
+update-review-record
+update-review-check
+update-builds-column-branch
+update-builds-column-build
+update-builds-column-version
+update-builds-column-published
+gog-finish-hint
