@@ -853,7 +853,7 @@ impl Form {
         // A several-line hook can't sit in a one-line field, so a field that
         // is one on either side follows the file.
         for (loaded, draft) in self.loaded.hooks.iter().zip(&mut self.draft.hooks) {
-            if [&*loaded, &*draft].contains(&&HookText::SeveralLines) {
+            if [loaded, &*draft].contains(&&HookText::SeveralLines) {
                 *draft = loaded.clone();
             }
         }
