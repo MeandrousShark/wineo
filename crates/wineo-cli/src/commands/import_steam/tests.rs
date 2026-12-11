@@ -201,3 +201,8 @@ fn an_import_that_returned_no_identity_acquires_one_for_its_art() {
         "warning: SteamGridDB art couldn't be fetched: environment `hades` does not exist.\n"
     );
 }
+
+#[test]
+fn the_key_prompt_names_the_steam_web_api_key() {
+    assert_eq!(key_service().prompt(), "Steam Web API key: ");
+}

@@ -197,10 +197,7 @@ fn keyring() -> Box<dyn Keyring> {
 
 fn key(paths: &Paths, keyring: &dyn Keyring, remove: bool) -> anyhow::Result<()> {
     manage_key(
-        &KeyService {
-            name: "SteamGridDB",
-            var: KEY_VAR,
-        },
+        &key_service(),
         remove,
         || Ok(steamgriddb::remove_key(paths, keyring)?),
         |key| {
@@ -213,12 +210,29 @@ fn key(paths: &Paths, keyring: &dyn Keyring, remove: bool) -> anyhow::Result<()>
     )
 }
 
+fn key_service() -> KeyService<'static> {
+    KeyService {
+        name: "SteamGridDB",
+        ask: tr!("art-key-ask-steamgriddb"),
+        var: KEY_VAR,
+    }
+}
+
 /// A service whose API key `key` commands save and remove.
 pub struct KeyService<'a> {
     /// How messages name it.
     pub name: &'a str,
+    /// What the prompt calls the key. Its own message, since a service's key
+    /// isn't always named after the service alone.
+    pub ask: String,
     /// The variable that overrides the saved key.
     pub var: &'a str,
+}
+
+impl KeyService<'_> {
+    pub fn prompt(&self) -> String {
+        format!("{}: ", self.ask)
+    }
 }
 
 /// The flow `art key` and `import --steam key` share. The key is never printed.
@@ -248,8 +262,7 @@ pub fn manage_key(
         }
         return Ok(());
     }
-    let ask = format!("{}: ", tr!("art-key-ask", service = service.name));
-    let Some(key) = prompt::secret(&ask)?.filter(|key| !key.is_empty()) else {
+    let Some(key) = prompt::secret(&service.prompt())?.filter(|key| !key.is_empty()) else {
         bail!(tr!("art-key-not-entered"));
     };
     check(&key)?;

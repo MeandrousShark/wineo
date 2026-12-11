@@ -236,14 +236,19 @@ fn keyring() -> Box<dyn Keyring> {
     Box::new(SecretServiceKeyring::steam())
 }
 
+fn key_service() -> art::KeyService<'static> {
+    art::KeyService {
+        name: "Steam Web API",
+        ask: tr!("art-key-ask-steam"),
+        var: steam::key::KEY_VAR,
+    }
+}
+
 /// Saves or removes the Steam Web API key, like `art key` does for
 /// SteamGridDB's. The key is never printed.
 fn key(paths: &Paths, global: &GlobalConfig, remove: bool) -> anyhow::Result<ExitCode> {
     art::manage_key(
-        &art::KeyService {
-            name: "Steam Web API",
-            var: steam::key::KEY_VAR,
-        },
+        &key_service(),
         remove,
         || Ok(steam::key::remove_key(paths, &*keyring())?),
         |key| {

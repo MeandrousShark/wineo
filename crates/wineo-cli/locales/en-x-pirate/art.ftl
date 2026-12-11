@@ -59,5 +59,6 @@ art-pick-which = Which game be it?
 art-pick-search-again = Search for somethin' else
 art-pick-skip = None o' these, pass over the art
 art-pick-no-matches = No SteamGridDB games answer to `{ $term }`.
-# The label a key is typed after. $service is SteamGridDB or Steam Web API.
-art-key-ask = { $service } key to the chest
+# The label each service's key is typed after.
+art-key-ask-steamgriddb = SteamGridDB API key to the chest
+art-key-ask-steam = Steam Web API key to the chest
