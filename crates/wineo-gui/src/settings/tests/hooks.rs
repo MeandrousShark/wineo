@@ -466,3 +466,61 @@ fn the_hooks_section_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+/// The height of the row labelled `label`, in the page laid out 1000 px wide.
+fn row_height(page: &Page, paths: &Paths, label: &str) -> f32 {
+    use iced::advanced::Layout;
+    use iced::advanced::widget::{Id, Operation};
+    use std::sync::{Arc, Mutex};
+
+    struct Labels(Arc<Mutex<Vec<(iced::Rectangle, String)>>>);
+    impl Operation for Labels {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+        fn text(&mut self, _id: Option<&Id>, bounds: iced::Rectangle, text: &str) {
+            self.0.lock().unwrap().push((bounds, text.to_owned()));
+        }
+    }
+    fn find(layout: Layout<'_>, label: iced::Rectangle, found: &mut Vec<f32>) {
+        let children: Vec<_> = layout.children().collect();
+        if children.len() >= 2 && children[0].bounds() == label {
+            found.push(layout.bounds().height);
+        }
+        for child in children {
+            find(child, label, found);
+        }
+    }
+    let texts = Arc::new(Mutex::new(Vec::new()));
+    let mut laid = crate::layout_probe::lay_out(
+        page.view(paths, crate::theme::Palette::DARK),
+        iced::Size::new(1000.0, 4000.0),
+    );
+    laid.run(Box::new(Labels(texts.clone())));
+    let mut found = Vec::new();
+    for (bounds, text) in texts.lock().unwrap().iter() {
+        if text == label {
+            find(Layout::new(&laid.node), *bounds, &mut found);
+        }
+    }
+    assert_eq!(found.len(), 1, "{label}: {found:?}");
+    found[0]
+}
+
+#[test]
+fn the_several_lines_row_is_as_tall_as_a_field_row() {
+    let (_root, paths) = setup();
+    write(&paths, &format!("{NATIVE_GAME}{SEVERAL_LINES}"));
+    let page = page(&paths);
+    assert_eq!(shown(&page, Hook::Before), &HookText::SeveralLines);
+    assert_eq!(shown(&page, Hook::Started), &HookText::Line("comet".into()));
+    let field = row_height(&page, &paths, &Hook::Started.label());
+    for hook in [Hook::After, Hook::Before] {
+        let height = row_height(&page, &paths, &hook.label());
+        // Lines are summed in f32, so equal rows can differ in the last bit.
+        assert!(
+            (height - field).abs() < 0.01,
+            "{hook:?}: {height} vs {field}"
+        );
+    }
+}

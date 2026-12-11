@@ -29,6 +29,8 @@ use crate::{Message, WHEEL_STEP_SCALE, wheel};
 use wineo_core::paths::Paths;
 
 const LABEL_WIDTH: f32 = 180.0;
+/// A text field's padding, above and below, then left and right.
+const FIELD_PADDING: [u16; 2] = [6, 10];
 pub(super) const CONTROL_WIDTH: f32 = 260.0;
 const PAGE_WIDTH: f32 = 760.0;
 pub(super) const SCROLL_ID: &str = "settings-scroll";
@@ -1918,9 +1920,18 @@ fn text_field<'a>(
     text_input(placeholder, value)
         .on_input_maybe((!locked).then_some(on_input))
         .width(Fill)
-        .padding([6, 10])
+        .padding(FIELD_PADDING)
         .style(move |_, status| input_style(palette, status))
         .into()
+}
+
+/// The height `text_field` lays out to: its line at the app's default text
+/// size, which is what a text input sizes from, plus its padding.
+fn field_height() -> f32 {
+    let line = iced::widget::text::LineHeight::default()
+        .to_absolute(crate::DEFAULT_TEXT_SIZE.into())
+        .0;
+    line + f32::from(FIELD_PADDING[0]) * 2.0
 }
 
 fn target_card<'a>(
@@ -2605,10 +2616,15 @@ fn hooks(editor: &Editor, locked: bool, palette: Palette) -> Element<'_, Message
                 move |value| send(Event::Hook(hook, value)),
                 palette,
             ),
-            HookText::SeveralLines => text(tr!("settings-hook-several-lines"))
-                .size(13)
-                .color(palette.muted)
-                .into(),
+            // As tall as a field, so the three rows keep an even pitch.
+            HookText::SeveralLines => container(
+                text(tr!("settings-hook-several-lines"))
+                    .size(13)
+                    .color(palette.muted),
+            )
+            .height(field_height())
+            .align_y(Center)
+            .into(),
         };
         rows = rows.push(setting_row(hook.label(), control, None, palette));
     }

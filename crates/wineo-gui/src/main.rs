@@ -151,6 +151,9 @@ use crate::theme::{Appearance, Palette};
 pub(crate) const CARD_WIDTH: f32 = 160.0;
 pub(crate) const GAP: f32 = 16.0;
 pub(crate) const SCROLL_ID: &str = "library";
+/// The size text draws at when it names none, and so what a text input sizes
+/// its line from.
+pub(crate) const DEFAULT_TEXT_SIZE: f32 = 14.0;
 const SEARCH_ID: &str = "library-search";
 // iced moves 60px per wheel line, which felt too fast beside native apps.
 const WHEEL_STEP_SCALE: f32 = 0.7;
@@ -2490,7 +2493,7 @@ fn app_settings() -> Settings {
     Settings {
         fonts: vec![fonts::REGULAR.into(), fonts::SEMIBOLD.into()],
         default_font: iced::Font::DEFAULT,
-        default_text_size: 14.into(),
+        default_text_size: DEFAULT_TEXT_SIZE.into(),
         ..Settings::default()
     }
 }
