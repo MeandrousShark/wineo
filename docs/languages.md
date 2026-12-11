@@ -70,9 +70,10 @@ isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
   the JSON.
 - Validate codes, exit codes, commands, flags, and config keys.
 - In `--help`, clap's own words ("Usage:", "Options:", "Print help",
-  "[default: ]", "[possible values: ]"), value names like `<DIR>`, and the
-  help for each possible value; each command's and option's description is
-  translated. Shell completion scripts and man pages stay English in any
+  "[default: ]", "[possible values: ]", "[alias: ]"), value names like
+  `<DIR>`, and the help for each possible value; each command's, option's,
+  and argument's description is translated. clap's own errors, like
+  `unexpected argument`, stay English too. Shell completion scripts and man pages stay English in any
   language.
 - In questions, the menu letters, numbers, `q`, `b`, and `<`. A yes-or-no
   question shows the language's own letters (English (Pirate) asks
@@ -111,13 +112,17 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    (`en-x-...`), which only ever matches exactly, and borrows a real base.
 2. Copy each `locales/en-US/` folder to `locales/<tag>/` and translate the
    messages: the shared words (sizes, times, yes and no) in
-   `crates/wineo-l10n/locales/`, and the desktop app's catalogs in
-   `crates/wineo-gui/locales/`. Keep every message id and every
+   `crates/wineo-l10n/locales/`, the desktop app's catalogs in
+   `crates/wineo-gui/locales/`, and the terminal's in
+   `crates/wineo-cli/locales/`. The terminal's `help.ftl` names each
+   message after its command path (`help-rm`, `help-rm--force`, and
+   `-long` for a long description). Keep every message id and every
    `{ $argument }` name; reorder arguments freely, and write plurals and
    other forms with Fluent's selectors rather than splitting sentences.
 3. Register the files: the shared one in `SHARED` in
    `crates/wineo-l10n/src/lib.rs`, the app's in `CATALOGS` in
-   `crates/wineo-gui/src/language.rs`.
+   `crates/wineo-gui/src/language.rs`, and the terminal's in `CATALOGS`
+   in `crates/wineo-cli/src/language.rs`.
 4. Run `cargo test`. The guard tests check that:
    - every catalog parses, has every `en-US` message with the same argument
      names and no others, and every `en-US` message is used by the code;
@@ -133,13 +138,26 @@ Catalogs ship inside wineo; there's no folder to drop one into.
      the GOG import's inspection, the Steam client's update phases, and
      Legendary's live output. The tray menu has a Pirate English test of
      its own;
+   - the terminal's output, in a slice of commands that shows each kind of
+     it (tables, summaries and plurals, warnings, errors with core's text,
+     a dry run, `set --global language`, a guided flow and its review, and
+     `--help`), has no text that skipped the catalogs under `en-x-pseudo`,
+     and its `--json` output is the same as in English
+     (`crates/wineo-cli/tests/pseudo.rs`). It can't see the GOG, Epic,
+     Steam, and Heroic flows that need the network, progress lines, or
+     other programs' output;
+   - the terminal's `--help` has a message for every command and argument
+     and none left over, and the `en-US` messages read exactly as the
+     derived help does;
    - no code decides anything by comparing display text. Comparisons the
      scan allows (core's English, file names, ids, config keys) are listed
-     with a reason in `crates/wineo-gui/src/language/compared_text.txt`.
+     with a reason in `compared_text.txt`, in
+     `crates/wineo-gui/src/language/` for the app and
+     `crates/wineo-cli/src/language/` for the terminal.
 
    English (Pirate) has one more check: a message that reads the same as
-   English must be a bare name listed in
-   `crates/wineo-gui/src/language/same_as_english.txt`, a change that only
+   English must be a bare name listed in `same_as_english.txt`, beside
+   the app's or the terminal's `compared_text.txt`, a change that only
    adds ", arr" or "matey" counts as the same, and the list stays under a
    quarter of the messages. Messages made only of `{ $arguments }` and
    punctuation don't count.
