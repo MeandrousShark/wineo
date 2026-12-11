@@ -87,8 +87,8 @@ started). `busy` is `null`, or the operation holding the environment:
 `cleanup`, `snapshot`, `copy`, `trash`, `migrate`, `update`, `hook-before`,
 or `hook-after`.
 
-`hooks` is `{"before": true, "after": false}`, saying which
-[launch hooks](hooks.md) are set, or `null` when neither is. The commands
+`hooks` is `{"before": true, "started": false, "after": false}`, saying
+which [launch hooks](hooks.md) are set, or `null` when none is. The commands
 themselves are never included.
 
 Named status also includes `kind`, `wine`, `native`, or `proxied`; `runner` with

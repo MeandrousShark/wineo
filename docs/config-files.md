@@ -214,10 +214,12 @@ template. See [Launch options](launch-options.md).
 
 ## Hooks
 
-`[hooks]` with `before` and `after` shell commands, on an environment, a
-target, or a template. A target's table replaces the environment's, and
+`[hooks]` with `before`, `started`, and `after` shell commands, on an
+environment, a target, or a template. A target's table replaces the environment's, and
 `hooks = false` on a target turns them off. An empty command is refused.
-Like the launch options, it needed no schema bump. See [Hooks](hooks.md).
+Like the launch options, it needed no schema bump, and neither did
+`started` (1.13.0): a release before it refuses a config with a `started`
+hook as one from a newer wineo. See [Hooks](hooks.md).
 
 ## Tags
 

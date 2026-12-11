@@ -102,7 +102,8 @@ that run.
 `started` runs alongside the game, for helpers that only make sense while
 it's up, like comet for a GOG game's achievements. It starts once the
 game has been spawned. For a Steam game it starts when wineo sees the
-game appear, or right away if the game was already running.
+game appear, or right away when wineo takes over a game Steam started
+while `before` was running.
 
 It ends with the game. When the game ends, the hook and everything it
 started get SIGTERM, then SIGKILL after `stop_timeout`. Until it's gone,

@@ -440,7 +440,9 @@ game's hooks also get `WINEO_LAUNCHER=steam` and `WINEO_APP_ID`, and
 `compatdata/<app_id>/pfx` when the game has one, so a save-sync hook can find
 a Proton game's saves. `WINEO_EXIT_CODE` is always empty, and
 `WINEO_SECONDS` covers only the time the game was running, not the wait in
-`starting`.
+`starting`. A `started` hook starts when wineo sees the game appear, not
+when it asks Steam to launch it, or right away when wineo takes over a
+game Steam started while `before` was running.
 
 ## Other commands
 
