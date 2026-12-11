@@ -162,9 +162,19 @@ pub fn pick<I: Input, W: Write>(
     }
 }
 
+fn source_label(source: Source) -> String {
+    match source {
+        Source::Shortcut => tr!("picker-source-shortcut"),
+        Source::Executable => tr!("picker-source-exe"),
+    }
+}
+
 /// Program rows lined up in columns, noting what is already a target.
 fn rows(programs: &[Program], batch: &Batch) -> Vec<String> {
     let names = text::widest(programs.iter().map(|p| p.name.as_str()));
+    // Both labels set the width, so the column doesn't shift with the list.
+    let labels = [Source::Shortcut, Source::Executable].map(source_label);
+    let sources = text::widest(labels.iter().map(String::as_str));
     programs
         .iter()
         .map(|program| {
@@ -175,9 +185,9 @@ fn rows(programs: &[Program], batch: &Batch) -> Vec<String> {
                 many => tr!("picker-row-targets", targets = many.join(", ")),
             };
             format!(
-                "{}  {:8}  {}{note}",
+                "{}  {}  {}{note}",
                 text::pad(&program.name, names),
-                program.source.as_str(),
+                text::pad(&source_label(program.source), sources),
                 program.exe
             )
         })

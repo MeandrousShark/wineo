@@ -21,6 +21,10 @@ picker-skip = skip for now
 picker-add-which = Add which, like 1 3
 picker-row-target = { "  " }(target { $target })
 picker-row-targets = { "  " }(targets { $targets })
+# Where a program in the list was found: a Start Menu shortcut, or an exe
+# found by looking.
+picker-source-shortcut = shortcut
+picker-source-exe = exe
 picker-already-target = { $exe } is already target { $target }
 picker-already-targets = { $exe } is already targets { $targets }
 picker-add-again = Add it again as another target?
