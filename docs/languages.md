@@ -55,6 +55,10 @@ matches. The tags are:
 didn't come from a catalog, or that clips when it grows, stands out. It
 isn't in the Language list; set it with `WINEO_LANGUAGE=en-x-pseudo`.
 
+The list view's State column is as wide as the language's longest state
+word, and never narrower than in English, so a longer language doesn't cut
+it off. A width you've dragged it to stays as you set it.
+
 ## What stays English
 
 - Core's errors and warnings, and `wineo validate`'s messages. They appear
