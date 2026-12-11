@@ -71,13 +71,13 @@ update-pinned = Nailed down
 
 ## A game's progress, in the panel, the bar, filters, and sections.
 
-progress-none = No progress
-progress-playing = Playing
-progress-on-hold = On hold
-progress-plan-to-play = Plan to play
-progress-beaten = Beaten
-progress-completed = Completed
-progress-abandoned = Abandoned
+progress-none = Uncharted
+progress-playing = Underway
+progress-on-hold = Becalmed
+progress-plan-to-play = On the horizon
+progress-beaten = Vanquished
+progress-completed = Plundered dry
+progress-abandoned = Marooned
 
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.
@@ -159,12 +159,12 @@ filters-exclude-hint = Right-click or press X to keep it out.
 
 chip-not = Anythin' but { $name }
 chip-has-progress = Makin' headway
-chip-not-playing = Anythin' but Playing
-chip-not-on-hold = Anythin' but On hold
-chip-not-planned = Anythin' but Plan to play
-chip-not-beaten = Anythin' but Beaten
-chip-not-completed = Anythin' but Completed
-chip-not-abandoned = Anythin' but Abandoned
+chip-not-playing = Anythin' but underway
+chip-not-on-hold = Anythin' but becalmed
+chip-not-planned = Anythin' but on the horizon
+chip-not-beaten = Anythin' but vanquished
+chip-not-completed = Anythin' but plundered dry
+chip-not-abandoned = Anythin' but marooned
 chip-remove = Cast off the filter: { $filter }
 chip-more =
     { $count ->

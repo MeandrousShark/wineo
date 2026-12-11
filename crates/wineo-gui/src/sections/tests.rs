@@ -2848,6 +2848,28 @@ fn progress_sections_follow_the_values_order_then_no_progress() {
 }
 
 #[test]
+fn pirate_english_titles_the_progress_sections_with_its_values() {
+    let titles: Vec<String> = wineo_l10n::with_language("en-x-pirate", || {
+        crate::panel_progress::choices()
+            .map(|progress| progress.map_or(SectionKey::NoProgress, SectionKey::Progress))
+            .map(|key| key.title())
+            .collect()
+    });
+    assert_eq!(
+        titles,
+        [
+            "Uncharted",
+            "Underway",
+            "Becalmed",
+            "On the horizon",
+            "Vanquished",
+            "Plundered dry",
+            "Marooned"
+        ]
+    );
+}
+
+#[test]
 fn a_progress_change_rebuilds_the_order_under_every_grouping() {
     // A change made in the terminal arrives with a rescan and has to
     // re-filter and re-group the grid.
