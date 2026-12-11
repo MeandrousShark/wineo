@@ -11,8 +11,8 @@ use wineo_core::paths::Paths;
 
 use super::galaxy::GogTrack;
 use super::gog_support::{
-    Account, LOGGED_OUT, dlc_json, dlc_notes, error_json, reason_json, state_label, usage_error,
-    warn,
+    Account, LOGGED_OUT, dlc_json, dlc_notes, error_json, logged_out_message, reason_json,
+    state_label, usage_error, warn,
 };
 use super::table::render_columns;
 use crate::language::tr;
@@ -202,9 +202,9 @@ fn check(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
 /// its games are errors and the other's are checked.
 fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     let account = Account::new();
-    let gog = match account.open(paths)? {
-        Some(mut session) => update::check_all(&mut session, args.refresh)?,
-        None => logged_out_of_gog(paths)?,
+    let (gog, gog_logged_out) = match account.open(paths)? {
+        Some(mut session) => (update::check_all(&mut session, args.refresh)?, false),
+        None => (logged_out_of_gog(paths)?, true),
     };
     let (offered, epic_warnings) = epic::offered(paths, args.refresh)?;
     let epic = epic::check_all(paths, &offered)?;
@@ -223,40 +223,46 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     let mut rows: Vec<Row> = gog.statuses.iter().map(Row::Gog).collect();
     rows.extend(epic.statuses.iter().map(Row::Epic));
     rows.sort_by(|a, b| a.name().cmp(b.name()));
-    let mut errors: Vec<(Option<&str>, serde_json::Value, String)> = gog
+    // Each error's JSON, which stays English, beside its reason as stderr says it.
+    let mut errors: Vec<(Option<&str>, serde_json::Value, String, String)> = gog
         .errors
         .iter()
         .map(|error| {
-            (
-                error.environment.as_deref(),
-                error_json(error),
-                error.subject(),
-            )
+            let json = error_json(error);
+            let shown = if gog_logged_out {
+                logged_out_message()
+            } else {
+                error.message.clone()
+            };
+            (error.environment.as_deref(), json, error.subject(), shown)
         })
         .collect();
     errors.extend(epic.errors.iter().map(|error| {
+        let json = epic::error_json(error);
+        let shown = json["message"].as_str().unwrap_or_default().to_owned();
         (
             Some(error.environment.as_str()),
-            epic::error_json(error),
+            json,
             error.environment.clone(),
+            shown,
         )
     }));
     errors.sort_by(|a, b| a.0.cmp(&b.0));
     if args.json {
         super::json::print(&json!({
             "environments": rows.iter().map(Row::json).collect::<Vec<_>>(),
-            "errors": errors.iter().map(|(_, json, _)| json).collect::<Vec<_>>(),
+            "errors": errors.iter().map(|(_, json, _, _)| json).collect::<Vec<_>>(),
             "warnings": warnings,
         }))?;
     } else {
         print_table(&rows);
-        for (_, json, subject) in &errors {
+        for (_, _, subject, shown) in &errors {
             eprintln!(
                 "{}",
                 tr!(
                     "update-failed",
                     name = subject.as_str(),
-                    reason = json["message"].as_str().unwrap_or_default()
+                    reason = shown.as_str()
                 )
             );
         }
