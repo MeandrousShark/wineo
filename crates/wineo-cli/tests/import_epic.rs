@@ -769,6 +769,33 @@ fn listing_without_legendary_shows_the_saved_list_with_a_warning() {
     assert_eq!(epic.sweep(), Vec::<i32>::new());
 }
 
+/// `--json` keeps the warning in English for scripts, while stderr says it
+/// in the terminal's language.
+#[test]
+fn a_listing_warning_is_english_in_the_json_and_translated_on_stderr() {
+    let epic = Epic::new();
+    let games = saved_list(&epic);
+    epic.python("3.14.0");
+    let output = with_stand_in(&epic, &["import", "epic", "--list", "--json"])
+        .env("WINEO_LANGUAGE", "en-x-pirate")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        json_out(&output),
+        json!({
+            "games": games,
+            "errors": [],
+            "warnings": ["Legendary isn't installed, so this is the saved list."],
+        })
+    );
+    assert_eq!(
+        stderr(&output),
+        "avast: Legendary ain't aboard, so this be the saved list.\n"
+    );
+    assert_eq!(epic.sweep(), Vec::<i32>::new());
+}
+
 #[test]
 fn listing_with_wineos_copy_but_no_python_says_python_is_needed() {
     let epic = Epic::new();
