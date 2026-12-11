@@ -763,3 +763,23 @@ fn the_change_count_takes_its_plural_forms() {
         assert_eq!(tr!("settings-changes", count = 2), "2 changes aboard");
     });
 }
+
+#[test]
+fn a_rebase_puts_a_several_line_hook_back_on_either_side() {
+    let one_line = format!("{WINE}[hooks]\nbefore = 'a'\nafter = 'b'\n");
+    let several = format!("{WINE}[hooks]\nbefore = '''\na\nb\n'''\nafter = 'b'\n");
+    let mut form = Form::new(values(&one_line));
+    assert!(form.draft.set_hook(Hook::Before, "typed".into()));
+    assert!(form.draft.set_hook(Hook::After, "kept".into()));
+    form.rebase(values(&several));
+    assert_eq!(form.draft.hook(Hook::Before), &HookText::SeveralLines);
+    assert_eq!(form.draft.hook(Hook::After), &HookText::Line("kept".into()));
+    assert_eq!(form.changes(), 1);
+
+    let mut form = Form::new(values(&several));
+    assert!(form.draft.set_hook(Hook::After, "kept".into()));
+    form.rebase(values(&one_line));
+    assert_eq!(form.draft.hook(Hook::Before), &HookText::Line("a".into()));
+    assert!(form.draft.set_hook(Hook::Before, "typed".into()));
+    assert_eq!(form.changes(), 2);
+}

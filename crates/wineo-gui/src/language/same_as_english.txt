@@ -164,6 +164,10 @@ settings-section-components
 settings-section-winetricks
 settings-section-tags
 settings-section-env
+settings-section-hooks
+settings-hook-before
+settings-hook-started
+settings-hook-after
 settings-section-targets
 settings-section-advanced
 settings-section-game

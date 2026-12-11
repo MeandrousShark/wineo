@@ -26,7 +26,7 @@ use crate::language::tr;
 use crate::{App, Message, theme};
 pub(crate) use editor::{Editor, NewTarget};
 pub(crate) use form::component_label;
-use form::{Build, Choice, Field, List, Switch, Values};
+use form::{Build, Choice, Field, Hook, List, Switch, Values};
 use key_settings::KeyStatus;
 pub(crate) use load::desktop_line;
 use load::{ProgramChoice, Report, RunnerChoice, Scan, Snapshot, Texts};
@@ -80,6 +80,8 @@ pub(crate) enum Event {
     NewEnvKey(String),
     NewEnvValue(String),
     EnvAdd,
+    /// Typed into a hook's field.
+    Hook(Hook, String),
     Prefix(String),
     GameId(String),
     Store(String),
@@ -342,6 +344,7 @@ impl Event {
                 | Event::NewEnvKey(_)
                 | Event::NewEnvValue(_)
                 | Event::EnvAdd
+                | Event::Hook(..)
                 | Event::Prefix(_)
                 | Event::GameId(_)
                 | Event::Store(_)
