@@ -207,3 +207,67 @@ heroic-links-into =
        *[other] { $count } prefix files point into { $place }
     }
 heroic-tool = Heroic's { $name }
+
+## Emulated games. $folder is a folder or file of games, $query what was
+## typed, and $emulator an emulator's name.
+
+roms-not-portable = Emulated games can't be imported into a portable folder.
+# $known are emulator ids, joined with commas.
+roms-unknown-emulator = Unknown emulator `{ $id }`. Known: { $known }.
+roms-no-emulators = wineo found no emulators.
+roms-column-found = FOUND
+roms-column-core = CORE
+roms-column-system = SYSTEM
+roms-column-folder = FOLDER
+roms-column-file = FILE
+roms-cores-for = Cores for { $emulator }:
+roms-cores-none = { "  " }none found
+# $what is one of the roms-what messages.
+roms-flag-needs = { $flag } needs { $what }
+roms-needs-terminal = guided ROM import needs a terminal; pass { $what }
+roms-what-core = --core with one of: { $cores }
+# $systems are system ids, joined with " or --system ".
+roms-what-system = --system { $systems }, since some games could be either
+roms-what-emulator = --emulator ID or --custom EXE
+roms-what-folder = a folder or file of games
+roms-what-game-dry-run = --game NAME or --all
+roms-what-game = --game NAME, --all, or --list
+roms-what-yes = --yes to skip the confirmation
+roms-core-retroarch-only = --core is only for RetroArch.
+roms-core-ambiguous = `{ $query }` matches more than one RetroArch core: { $cores }. Pass --core with its path.
+roms-no-cores = No RetroArch cores were found.
+roms-no-matching-core = No installed RetroArch core plays the files in { $folder }.
+roms-all-needs-folder = --all needs a folder of games, not one game.
+roms-game-no-match = --game `{ $query }` doesn't match { $folder }.
+roms-emulator-not-found = { $emulator } wasn't found. Install it, or pass --exe PATH.
+roms-core-no-retroarch = --core is only for RetroArch, and wineo found no RetroArch.
+roms-no-emulators-pass = wineo found no emulators; pass --emulator ID --exe PATH or --custom EXE
+roms-no-games = No games found in { $folder }.
+roms-part-imported = { $count } already imported
+roms-part-unusable = { $count } can't be imported
+# $parts are roms-part messages, joined with commas.
+roms-nothing-to-import = No games to import in { $folder }: { $parts }.
+# $reason is core's English.
+roms-cant-import = can't import: { $reason }
+roms-cant-import-title = Can't import { $title }: { $reason }
+roms-bulk-needs-terminal = bulk ROM import needs a terminal; pass --yes to skip the confirmation
+# $installed are cores, joined with commas.
+roms-no-core-named = No RetroArch core named `{ $query }`. Installed: { $installed }.
+roms-no-game-matches = No game in { $folder } matches `{ $query }`.
+roms-game-ambiguous = `{ $query }` matches more than one game: { $files }. Pass one of those paths.
+roms-unreadable-dir = couldn't read { $path }, skipped
+# $core is a RetroArch core's name.
+roms-emulator-core = { $emulator }, core { $core }
+roms-custom = custom
+roms-ready = Ready to import { $name }:
+roms-review-game = game
+roms-review-rom = rom
+roms-review-emulator = emulator
+roms-review-command = command
+roms-review-tags = tags
+roms-review-desktop = desktop
+roms-review-art = art
+roms-art-top-match = SteamGridDB, top match
+roms-batch-emulator = Emulator: { $emulator }
+roms-batch-art = Art: SteamGridDB, top match
+roms-no-new-games = No new games to import.

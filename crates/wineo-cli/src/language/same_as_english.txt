@@ -176,3 +176,23 @@ gog-list-column-id
 gog-list-column-environment
 gog-list-column-track
 gog-list-column-update
+
+# import.ftl: emulated games labels and columns.
+roms-column-found
+roms-column-core
+roms-column-system
+roms-column-folder
+roms-column-file
+roms-review-game
+roms-review-rom
+roms-review-emulator
+roms-review-command
+roms-review-tags
+roms-review-desktop
+roms-review-art
+roms-emulator-core
+roms-core-ambiguous
+roms-batch-emulator
+roms-what-emulator
+roms-what-game
+roms-what-game-dry-run
