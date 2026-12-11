@@ -56,11 +56,12 @@ pub(super) fn has_games(paths: &Paths) -> anyhow::Result<bool> {
 
 /// The owned list to check against, never asking to download Legendary:
 /// Legendary's, else the saved one with a warning, else why there is none.
-/// The warnings are the second part.
+/// The warnings are the second part, each as `--json` says it in English
+/// and as stderr says it.
 pub(super) fn offered(
     paths: &Paths,
     refresh: bool,
-) -> anyhow::Result<(Result<Owned, String>, Vec<String>)> {
+) -> anyhow::Result<(Result<Owned, String>, Vec<(String, String)>)> {
     let global = GlobalConfig::load(paths)?;
     let mut warnings = Vec::new();
     let found = match setup::find(paths, &global) {
@@ -83,7 +84,12 @@ pub(super) fn offered(
         },
     };
     if let Ok(owned) = &owned {
-        warnings.extend(owned.warning.iter().cloned());
+        warnings.extend(
+            owned
+                .warning
+                .iter()
+                .map(|warning| (warning.clone(), warning.clone())),
+        );
     }
     Ok((owned, warnings))
 }
@@ -97,10 +103,11 @@ pub(super) fn check_all(paths: &Paths, offered: &Result<Owned, String>) -> anyho
 pub(super) fn check_one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<ExitCode> {
     let (offered, warnings) = offered(paths, args.refresh)?;
     let status = core_update::check(paths, name, offered.as_ref().map_err(String::as_str))?;
-    for warning in &warnings {
-        warn(warning);
+    for (_, shown) in &warnings {
+        warn(shown);
     }
     if args.json {
+        let warnings: Vec<&String> = warnings.iter().map(|(json, _)| json).collect();
         crate::commands::json::print(&json!({
             "environments": [status_json(&status)],
             "errors": [],
@@ -278,8 +285,8 @@ fn dry_run_owned(paths: &Paths, args: &Args) -> anyhow::Result<Option<Owned>> {
     }
     let mut warnings = Vec::new();
     let owned = list::dry_run(paths, &global, &import_args(args), &mut warnings)?;
-    for warning in &warnings {
-        warn(warning);
+    for (_, shown) in &warnings {
+        warn(shown);
     }
     Ok(owned)
 }
@@ -524,7 +531,7 @@ pub(super) fn print_review(paths: &Paths, plan: &Plan) {
 fn apply(paths: &Paths, legendary: &Legendary, plan: &Plan) -> anyhow::Result<Updated> {
     let cancellation = Cancellation::new()?;
     let repair = plan.work() == Work::Repair;
-    let mut progress = Progress::new(if repair { "Repairing" } else { "Downloading" });
+    let mut progress = Progress::new(repair);
     let applied = core_update::apply(legendary, plan, stall(), &cancellation.token, |event| {
         progress.show(&event)
     });

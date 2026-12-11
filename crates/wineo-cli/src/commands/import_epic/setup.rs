@@ -9,9 +9,8 @@ use wineo_core::paths::Paths;
 
 use super::Args;
 use crate::commands::transfer::Cancellation;
+use crate::language::tr;
 use crate::prompt::{self, Canceled, Prompt, Reply, Terminal};
-
-const NEEDS_YES: &str = "Downloading Legendary needs a terminal, or --yes to agree to it.";
 
 pub(crate) enum Found {
     Usable(Box<Legendary>),
@@ -59,7 +58,7 @@ pub(crate) fn obtain(
                 Found::Usable(legendary) => Ok(Some(legendary)),
                 Found::Unusable { missing: None } => Err(epic::Error::Python.into()),
                 Found::Unusable { missing: Some(_) } => {
-                    anyhow::bail!("Couldn't find the Legendary wineo just downloaded.")
+                    anyhow::bail!(tr!("epic-legendary-not-found"))
                 }
             }
         }
@@ -70,7 +69,7 @@ pub(crate) fn obtain(
 pub(crate) fn say_dry_run(missing: &Missing) {
     say_older(missing);
     eprintln!("{}", own_copy::question());
-    eprintln!("Dry run, so wineo didn't ask or download anything.");
+    eprintln!("{}", tr!("epic-dry-run-not-asked"));
 }
 
 fn say_older(missing: &Missing) {
@@ -100,7 +99,7 @@ fn download(paths: &Paths, missing: &Missing, args: &Args) -> anyhow::Result<boo
         return Ok(false);
     }
     if !args.yes {
-        anyhow::ensure!(prompt::interactive(), NEEDS_YES);
+        anyhow::ensure!(prompt::interactive(), tr!("epic-legendary-needs-yes"));
         say_older(missing);
         // On stderr, so `--list --json` keeps stdout for its JSON.
         let mut prompt =
@@ -117,12 +116,12 @@ fn download(paths: &Paths, missing: &Missing, args: &Args) -> anyhow::Result<boo
     let mut started = false;
     let fetched = own_copy::get(paths, &cancellation.token, |_, _| {
         if !std::mem::replace(&mut started, true) {
-            eprintln!("Downloading Legendary {version}...");
+            eprintln!("{}", tr!("epic-legendary-downloading", version = version));
         }
     });
     let fetched = cancellation.result(fetched.map_err(anyhow::Error::from))?;
     if matches!(fetched, own_copy::Fetched::Downloaded(_)) {
-        eprintln!("Downloaded Legendary {version}.");
+        eprintln!("{}", tr!("epic-legendary-downloaded", version = version));
     }
     Ok(true)
 }

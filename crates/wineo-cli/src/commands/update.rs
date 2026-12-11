@@ -208,15 +208,18 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     };
     let (offered, epic_warnings) = epic::offered(paths, args.refresh)?;
     let epic = epic::check_all(paths, &offered)?;
-    let mut warnings: Vec<&String> = gog
+    // Each warning as `--json` says it, in English, and as stderr says it.
+    let mut warnings: Vec<(&String, &String)> = gog
         .statuses
         .iter()
         .flat_map(|status| &status.warnings)
+        .map(|warning| (warning, warning))
         .collect();
-    warnings.extend(&epic_warnings);
-    for warning in &warnings {
-        warn(warning);
+    warnings.extend(epic_warnings.iter().map(|(json, shown)| (json, shown)));
+    for (_, shown) in &warnings {
+        warn(shown);
     }
+    let warnings: Vec<&String> = warnings.into_iter().map(|(json, _)| json).collect();
     let mut rows: Vec<Row> = gog.statuses.iter().map(Row::Gog).collect();
     rows.extend(epic.statuses.iter().map(Row::Epic));
     rows.sort_by(|a, b| a.name().cmp(b.name()));
