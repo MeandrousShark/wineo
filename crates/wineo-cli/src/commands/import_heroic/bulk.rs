@@ -113,7 +113,7 @@ pub(super) fn run_all(
         }
     };
 
-    println!("{}", tr!("import-heroic-checking", count = candidate_count));
+    println!("{}", checking_line(candidate_count));
     let mut library = plan_library(
         paths,
         global,
@@ -183,7 +183,7 @@ pub(super) fn run_all(
     if !args.yes {
         let prompt = prompt.as_mut().expect("interactive was checked above");
         let count = library.ready_count();
-        match prompt.confirm(&tr!("heroic-bulk-import", count = count), true)? {
+        match prompt.confirm(&import_question(count), true)? {
             Reply::Value(true) => {}
             _ => return Err(Canceled.into()),
         }
@@ -199,6 +199,18 @@ pub(super) fn run_all(
         verbose,
     };
     import_all(&bulk, library.into_ready())
+}
+
+/// The confirmation before `--all` imports `count` games. The count goes in
+/// as a number so the catalog's plural picks the singular.
+pub(super) fn import_question(count: usize) -> String {
+    tr!("heroic-bulk-import", count = count)
+}
+
+/// The line before `--all` plans `count` candidates, with the count as a
+/// number so the plural picks the singular.
+pub(super) fn checking_line(count: usize) -> String {
+    tr!("import-heroic-checking", count = count)
 }
 
 /// The key `--all` fetches art with, or None for no art. `--art` answers yes

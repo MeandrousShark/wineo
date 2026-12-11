@@ -85,8 +85,11 @@ prune-canceled = Belayed. Nothin' was scuttled.
 prune-question = Scuttle forever?
 prune-pruned = Scuttled { $id }
 prune-failed = Couldn't scuttle { $id }: { $error }
-# Always more than one in English, which wineo has always said as "entries".
-prune-need-attention = { $count } trash entries still be needin' a look; run `wineo validate --fix`
+prune-need-attention =
+    { $count ->
+        [one] { $count } trash entry still be needin' a look; run `wineo validate --fix`
+       *[other] { $count } trash entries still be needin' a look; run `wineo validate --fix`
+    }
 
 ## An environment replaced while it was being saved.
 

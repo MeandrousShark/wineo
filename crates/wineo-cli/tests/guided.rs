@@ -341,6 +341,44 @@ fn heroic_bulk_asks_once_for_desktop_entries_and_confirmation() {
 }
 
 #[test]
+fn heroic_bulk_asks_about_one_game_in_the_singular() {
+    let f = Fixture::new();
+    let prefix = f.root.path().join("heroic prefix");
+    fs::create_dir_all(prefix.join("drive_c/Games")).unwrap();
+    fs::write(
+        prefix.join("system.reg"),
+        "WINE REGISTRY Version 2\n#arch=win64\n",
+    )
+    .unwrap();
+    let heroic = heroic_library(&f, &prefix);
+    // Leave Alpha alone in the library.
+    let library = heroic.join("sideload_apps/library.json");
+    let both = fs::read_to_string(&library).unwrap();
+    let alpha = both.find(r#"{"app_name":"b""#).unwrap();
+    let one = format!("{}]}}", both[..alpha].trim_end_matches(','));
+    fs::write(&library, one).unwrap();
+    let mut command = f.wineo();
+    command.args([
+        "import",
+        "heroic",
+        "--config-dir",
+        heroic.to_str().unwrap(),
+        "--all",
+        "--runner",
+        "wine",
+        "--adopt",
+    ]);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Create desktop entries for these games? [Y/n]: ");
+    pty.send("");
+    pty.expect("Import 1 game? [Y/n]: ");
+    pty.send("n");
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    assert!(!output.contains("1 games"), "{output}");
+}
+
+#[test]
 fn heroic_runner_copy_preserves_dependencies_and_survives_later_cancellation() {
     for cancel in [false, true] {
         let f = Fixture::new();

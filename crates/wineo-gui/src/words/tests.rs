@@ -117,3 +117,18 @@ fn only_cores_empty_path_refusal_gets_the_apps_words() {
         assert_ne!(target_path_empty(), "Enter the path to the program.");
     });
 }
+
+/// The column's words are the ones the lists mark as shown, so flipping a
+/// mark or dropping a state shows here (and a variant added to an enum
+/// without a line fails to compile in `column_states!`).
+#[test]
+fn the_state_columns_words_come_from_every_state_and_install_state() {
+    assert_eq!(run_states().len(), STATES.len());
+    assert!(run_states().iter().all(|state| STATES.contains(state)));
+    assert_eq!(install_states().len(), installs().len());
+    assert_eq!(state_column_words().len(), 15);
+    let words = state_column_words();
+    assert!(!words.contains(&"running (started from Steam)".to_owned()));
+    assert!(!words.contains(&"installed".to_owned()));
+    assert!(!words.contains(&"installing 0%".to_owned()));
+}

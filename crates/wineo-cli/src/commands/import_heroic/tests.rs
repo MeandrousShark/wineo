@@ -12,8 +12,8 @@ use wineo_core::import;
 use wineo_core::runner::Runner;
 
 use super::bulk::{
-    Bulk, BulkRow, RowStatus, bulk_art, bulk_desktop_choice, bulk_rows, import_one,
-    import_progress, render_bulk_table, resolve_pending, resolve_pending_with,
+    Bulk, BulkRow, RowStatus, bulk_art, bulk_desktop_choice, bulk_rows, checking_line, import_one,
+    import_progress, import_question, render_bulk_table, resolve_pending, resolve_pending_with,
     shared_ready_warning,
 };
 use super::review::{edit_executable, edit_working_directory};
@@ -1625,4 +1625,41 @@ fn the_art_log_line_stays_english_in_pirate_english() {
             "fetch from SteamGridDB, huntin' fer \"Game Two\""
         );
     });
+}
+
+#[test]
+fn the_bulk_import_question_says_game_for_one_in_every_language() {
+    for (tag, one, many) in [
+        ("en-US", "Import 1 game?", "Import 2 games?"),
+        ("en-x-pirate", "Haul in 1 game?", "Haul in 2 games?"),
+    ] {
+        wineo_l10n::with_language(tag, || {
+            assert_eq!(import_question(1), one);
+            assert_eq!(import_question(2), many);
+            assert_eq!(import_question(0), many.replace('2', "0"));
+            assert_eq!(import_question(12), many.replace('2', "12"));
+        });
+    }
+}
+
+#[test]
+fn the_checking_line_says_game_for_one_in_every_language() {
+    for (tag, one, many) in [
+        (
+            "en-US",
+            "Checking 1 Heroic game...",
+            "Checking 2 Heroic games...",
+        ),
+        (
+            "en-x-pirate",
+            "Havin' a look at 1 Heroic game...",
+            "Havin' a look at 2 Heroic games...",
+        ),
+    ] {
+        wineo_l10n::with_language(tag, || {
+            assert_eq!(checking_line(1), one);
+            assert_eq!(checking_line(2), many);
+            assert_eq!(checking_line(0), many.replace('2', "0"));
+        });
+    }
 }
