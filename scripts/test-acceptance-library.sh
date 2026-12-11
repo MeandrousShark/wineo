@@ -104,6 +104,70 @@ else
     fail "Quill Yonder Pavilion isn't hidden"
 fi
 
+# The hook games (plan 0077). hook_text FILE KEY prints a hook's command from
+# the file, whether it is on one line or over several.
+hook_text() {
+    awk -v key="$2" '
+        $0 ~ "^" key " = \x27\x27\x27$" { open = 1; next }
+        open && $0 == "\x27\x27\x27" { exit }
+        open { print; next }
+        index($0, key " = \x27") == 1 { line = substr($0, length(key) + 5); sub(/\x27$/, "", line); print line; exit }
+    ' "$1"
+}
+envs_dir=$tmp/one/config/environments
+for name in hooks-wine-all hooks-native-sleep hooks-steam-all hooks-several-lines hooks-target-own; do
+    for key in before started; do
+        if [[ -n $(hook_text "$envs_dir/$name.toml" "$key") ]] &&
+            sh -n -c "$(hook_text "$envs_dir/$name.toml" "$key")" 2>/dev/null; then
+            pass
+        else
+            fail "$name has no usable $key hook"
+        fi
+    done
+done
+for name in hooks-wine-all hooks-native-sleep hooks-steam-all hooks-target-own; do
+    if [[ -n $(hook_text "$envs_dir/$name.toml" after) ]]; then pass; else fail "$name has no after hook"; fi
+    # A table, ahead of any target, so the keys belong to the environment.
+    if awk '/^\[hooks\]$/ { t = 1 } /^\[targets/ { exit } END { exit !t }' "$envs_dir/$name.toml"; then
+        pass
+    else
+        fail "$name's [hooks] isn't an environment table"
+    fi
+done
+# A native game with a started hook that sleeps, and a stub that stays up too.
+if [[ $(hook_text "$envs_dir/hooks-native-sleep.toml" started) == *'; sleep 600' ]] &&
+    grep -qx 'exec sleep 600' "$tmp/one/games/hooks-native-sleep.sh"; then
+    pass
+else
+    fail "hooks-native-sleep doesn't have a sleeping started hook and a running game"
+fi
+if grep -qxF 'kind = "proxied"' "$envs_dir/hooks-steam-all.toml"; then pass; else fail "hooks-steam-all isn't a Steam game"; fi
+# The several-line hook is over three lines, and the others stay on one.
+if [[ $(hook_text "$envs_dir/hooks-several-lines.toml" before | wc -l) -eq 3 &&
+    $(hook_text "$envs_dir/hooks-wine-all.toml" before | wc -l) -eq 1 ]]; then
+    pass
+else
+    fail "hooks-several-lines' before isn't over three lines, or hooks-wine-all's is"
+fi
+# A target with its own table, and one with hooks = false.
+if grep -qxF '[targets.game.hooks]' "$envs_dir/hooks-target-own.toml" &&
+    awk '/^\[targets\.server\]$/ { t = 1; next } /^\[/ { t = 0 } t && /^hooks = false$/ { found = 1 } END { exit !found }' \
+        "$envs_dir/hooks-target-own.toml"; then
+    pass
+else
+    fail "hooks-target-own has no target with its own hooks table and one with hooks = false"
+fi
+# The hooks run, and each leaves its line in the log the game's launch would.
+mkdir "$tmp/hookrun"
+for key in before started; do
+    WINEO_HOOK=$key WINEO_PORTABLE_DIR=$tmp/hookrun sh -c "$(hook_text "$envs_dir/hooks-several-lines.toml" "$key")" || true
+done
+if [[ $(grep -c ' hooks-several-lines ' "$tmp/hookrun/hook-markers.log") -eq 3 ]]; then
+    pass
+else
+    fail "the several-line hooks didn't leave three marker lines"
+fi
+
 # no_leftovers LABEL PARENT: a refusal must not leave its work folder behind.
 no_leftovers() {
     if [[ -z $(find "$2" -maxdepth 1 -name '.acceptance-library.*') ]]; then
