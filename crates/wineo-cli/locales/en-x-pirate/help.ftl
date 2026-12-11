@@ -33,7 +33,7 @@ help-clone--dir = Where the copy goes, the configured prefix root unless ye say 
 help-portable = Carry a copy of an environment into a portable folder
 help-portable-copy = Copy an environment an' its snapshots into a portable folder
 help-portable-copy--name = Environment to copy from the standard ports
-help-portable-copy--to = Portable folder to copy it into
+help-portable-copy--to = Portable folder to copy it across to
 
 ## wineo snapshot
 help-snapshot = Tuck away a local snapshot of an environment, or bring one back
@@ -55,7 +55,7 @@ help-snapshot-recover--env = Environment to haul back
 ## wineo set
 help-set = Swap the settin's of an environment, or the global config
 help-set--name = Environment to change, left off with --global
-help-set--settings = Settin's to change, like runner=wine or targets.app.exe='C:\app.exe'
+help-set--settings = Settin's ye want changed, like runner=wine or targets.app.exe='C:\app.exe'
 help-set--unset = Strike a settin' off
 help-set--global = Swap the global config 'stead of an environment
 
@@ -194,7 +194,7 @@ help-import-steam--name = What to call the new environment
 help-import-steam--all = Haul in every Steam game aboard
 help-import-steam--owned = Haul in the games ye own but haven't brought aboard too
 help-import-steam--yes = Skip askin' before the big haul
-help-import-steam--art = Fetch missin' art from SteamGridDB by Steam app id
+help-import-steam--art = Fetch the art that's gone missin' from SteamGridDB by Steam app id
 help-import-steam--refresh = Fetch the owned games again 'stead of the list tucked away
 help-import-steam--dry-run = Look over the haul without changin' a thing
 help-import-steam--key = Tuck away a Steam Web API key, to see the games ye haven't brought aboard
@@ -256,7 +256,7 @@ help-update = Ask GOG an' Epic for refits to the games wineo keeps
 help-update--name = Environment to check or refit
 help-update--all = Every GOG an' Epic game, which --check takes unless ye say otherwise
 help-update--check = List the refits GOG an' Epic offer an' change nothin'
-help-update--reinstall = Rebuild a game from GOG's current files even when nothin' changed
+help-update--reinstall = Rebuild a game from GOG's current files even when naught changed
 help-update--track = With --reinstall, the track to set the game on
 help-update--repair = Check every file of a Galaxy or Epic game an' patch what be missin' or damaged
 help-update--branch = Follow this Galaxy branch from now on, an' refit from it

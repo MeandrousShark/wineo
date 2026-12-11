@@ -7,7 +7,7 @@
 review-prefix = { "  " }prefix: { $path }
 review-save-to = { "  " }tuck it away in: { $path }
 review-source = { "  " }source: { $path }
-review-copy-to = { "  " }copy it to: { $path }
+review-copy-to = { "  " }copy it across to: { $path }
 review-runner = { "  " }runner: { $runner }
 review-layout = { "  " }layout: { $layout }
 review-targets = { "  " }targets: { $targets }

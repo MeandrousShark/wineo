@@ -2918,7 +2918,7 @@ fn every_heroic_step_reads_in_pirate_english() {
     has(&pirate("single review"), "Desktop entry: nay");
     has(
         &pirate("single review"),
-        "GameMode: Use the global default, MangoHud: Use the global default",
+        "GameMode: Use the fleet-wide default, MangoHud: Use the fleet-wide default",
     );
     has(&pirate("batch details"), "Haul in 2 games");
     has(&pirate("batch review"), "2 ready, 0 already hauled in");
@@ -2966,21 +2966,21 @@ fn heroic_counts_and_progress_read_in_pirate_english() {
         let checking = |entries| import::ImportProgress::Checking { entries };
         assert_eq!(
             copy.record(&checking(1), start).as_deref(),
-            Some("checkin' prefix (1 file)")
+            Some("havin' a look at the prefix (1 file)")
         );
         assert_eq!(
             copy.record(&checking(12000), start).as_deref(),
-            Some("checkin' prefix (12,000 files)")
+            Some("havin' a look at the prefix (12,000 files)")
         );
         assert_eq!(
             copy.record(&import::ImportProgress::Started { entries: 1 }, start)
                 .as_deref(),
-            Some("copyin' prefix (0 o' 1 file)")
+            Some("ferryin' the prefix across (0 o' 1 file)")
         );
         assert_eq!(
             copy.record(&import::ImportProgress::Started { entries: 2151 }, start)
                 .as_deref(),
-            Some("copyin' prefix (0 o' 2,151 files)")
+            Some("ferryin' the prefix across (0 o' 2,151 files)")
         );
         assert_eq!(
             skip_reason(&SkipReason::NeedsRunner { proton: true }),
@@ -3018,7 +3018,7 @@ fn inspecting_a_chosen_game_reads_in_pirate_english() {
     let title = page.listing.as_ref().unwrap().candidates[DUSK]
         .title
         .clone();
-    assert_eq!(page.status, format!("Inspectin' {title}..."));
+    assert_eq!(page.status, format!("Pokin' around {title}..."));
 }
 
 /// Under the pseudo-locale every step of Haul in from Heroic shows only

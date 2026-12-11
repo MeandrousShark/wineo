@@ -1023,7 +1023,7 @@ fn every_steam_step_reads_in_pirate_english_with_one_game_and_several() {
     let games = shown(&mut page, Step::Games);
     has(&games, "Pick Steam games");
     has(&games, "Install be queued");
-    has(&games, "Updatin' in Steam");
+    has(&games, "Refittin' in Steam");
     has(&games, "Haul in 3 games");
     page.grid.chosen = ["0"].map(str::to_owned).into();
     has(&shown(&mut page, Step::Games), "Haul in 1 game");

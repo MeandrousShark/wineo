@@ -3,7 +3,7 @@
 
 ## Cloning an environment. $source and $name are environments, $path a folder, $runner a runner's name, $layout how its prefix is laid out, $targets a list of programs, $change a change core made, and $target and $path files.
 
-flow-clone-title = Clone the environment
+flow-clone-title = Make a twin o' the environment
 flow-clone-review = Look it over
 flow-clone-clone = Clone it
 flow-clone-discard-title = Toss this clone?
@@ -15,7 +15,7 @@ flow-clone-name-placeholder = Name
 flow-clone-destination-label = Prefix destination (if ye like)
 flow-clone-name-needed = Pick a name fer the clone.
 flow-clone-waiting = Waitin' fer the source to settle down...
-flow-clone-cloning = Clonin' the environment...
+flow-clone-cloning = Makin' a twin o' the environment...
 flow-clone-canceled-waiting = clone belayed while waitin' fer the source to settle down
 flow-clone-cloned = Made a clone o' { $source } called { $name }.
 flow-clone-review-heading = Clonin' { $source } as { $name }
@@ -70,24 +70,24 @@ flow-artwork-show-paths = Type a file path instead
 flow-artwork-hide-paths = Stow below the file paths
 flow-artwork-path-placeholder = Path to the image file
 flow-artwork-absolute-path = Give me an absolute file path
-flow-artwork-fetch-missing = Fetch missin' artwork from SteamGridDB
-flow-artwork-fetch-top-match = Fetch art usin' the top SteamGridDB match
+flow-artwork-fetch-missing = Fetch the artwork that's gone missin' from SteamGridDB
+flow-artwork-fetch-top-match = Fetch art from the best SteamGridDB match
 flow-artwork-fetch-off = Art to fetch be off in Settin's.
 flow-artwork-no-key = Add a SteamGridDB key in Settin's to fetch art, or pick it after { $button }.
 flow-artwork-needs-key = SteamGridDB fetchin' needs a configured key. Local artwork be always available.
 flow-artwork-game-title = Title o' the game
 flow-artwork-search = Search it
-flow-artwork-searching = Searchin'...
+flow-artwork-searching = Huntin'...
 flow-artwork-no-matches = Nary a match found
 flow-artwork-choose-match = Search SteamGridDB an' choose a match, or turn fetchin' off
-flow-artwork-checking = Checkin' { $kind ->
+flow-artwork-checking = Havin' a look at { $kind ->
         [icon] icon
         [grid] grid
         [hero] hero
        *[logo] logo
     } artwork...
-flow-artwork-checking-image = Checkin' the image...
-flow-artwork-fetching-kind = Fetchin'...
+flow-artwork-checking-image = Havin' a look at the image...
+flow-artwork-fetching-kind = Reelin' it in...
 flow-artwork-from-steamgriddb = Plundered from SteamGridDB
 flow-artwork-none-found = Nary a { $kind ->
         [icon] icon
@@ -126,8 +126,8 @@ flow-artwork-could-not-fetch = Couldn't fetch { $kind ->
         [hero] hero
        *[logo] logo
     }: { $error }
-flow-artwork-fetch-failed = Art fetchin' failed: { $error }
-flow-artwork-warning = Warnin': { $warning }
+flow-artwork-fetch-failed = The art fetch ran aground: { $error }
+flow-artwork-warning = Storm warnin': { $warning }
 flow-artwork-too-big = Artwork be bigger than { $size }
 flow-artwork-unsupported = Unsupported image format fer { $kind ->
         [icon] icon
@@ -156,7 +156,7 @@ flow-prefix-import = Haul in
 flow-prefix-use-retained = Use the kept copy in place
 flow-prefix-set-up-targets = Set up yer targets
 flow-prefix-source-label = Source folder
-flow-prefix-source-placeholder = Path to the Wine prefix or Proton compatdata
+flow-prefix-source-placeholder = Path to yer Wine prefix or Proton compatdata
 flow-prefix-picker-source = Pick a prefix folder
 flow-prefix-picker-destination = Choose where the copy be goin'
 flow-prefix-kind-label = Game or software
@@ -185,13 +185,13 @@ flow-prefix-no-arch = The prefix has no architecture marker. Choose win64 or win
 flow-prefix-retained-note = A complete copy was kept. Look it over with Use where it sits to log that folder in place.
 flow-prefix-fields-needed = Pick a source, name, an' runner before reviewin'.
 flow-prefix-arch-needed = Pick the prefix architecture before haulin' in.
-flow-prefix-inspecting = Inspectin' the prefix...
+flow-prefix-inspecting = Pokin' around the prefix...
 flow-prefix-importing = Haulin' in the prefix...
-flow-prefix-refreshing = Refreshin' desktop entries...
+flow-prefix-refreshing = Freshenin' up the desktop entries...
 flow-prefix-imported = Hauled in { $name }.
 flow-prefix-imported-unnamed = Hauled in the environment.
 flow-prefix-targets-note = Scan installed programs an' choose game targets now, or add 'em later in Settin's.
-flow-prefix-unnamed = The environment
+flow-prefix-unnamed = Yer environment
 flow-prefix-fetch-failed = { $name } was hauled in, but fetchin' its artwork failed.
 flow-prefix-entry-failed = { $name } was hauled in, but its desktop entry could not be refreshed.
 flow-prefix-discard-title = Toss this import?
@@ -214,7 +214,7 @@ flow-emulated-import = Haul in
 flow-emulated-looking-emulators = Lookin' fer emulators...
 flow-emulated-looking-cores = Lookin' fer RetroArch cores...
 flow-emulated-looking-games = Lookin' fer games...
-flow-emulated-checking = Checkin' games...
+flow-emulated-checking = Havin' a look at the games...
 flow-emulated-importing = Haulin' in games...
 flow-emulated-none-found = wineo found nary an emulator on this computer.
 flow-emulated-other = Other...
@@ -258,7 +258,7 @@ flow-emulated-emulator = Emulator: { $emulator }
 flow-emulated-fullscreen-on = Fullscreen: aye
 flow-emulated-fullscreen-off = Fullscreen: nay
 flow-import-desktop-off = Desktop: nay
-flow-emulated-art-top-match = Art: SteamGridDB, the top match
+flow-emulated-art-top-match = Art: SteamGridDB, the best match
 flow-emulated-art-none = Art: nary a one
 flow-import-already-imported = Already hauled in as { $name }.
 flow-import-failed = Couldn't haul in { $what }: { $reason }
@@ -297,8 +297,8 @@ flow-steam-title-finished = Steam haul complete
 flow-steam-review = Look it over
 flow-steam-import = Haul in
 flow-steam-refresh = Refresh it
-flow-steam-reading = Readin' Steam games...
-flow-steam-checking = Checkin' Steam games...
+flow-steam-reading = Chartin' yer Steam games...
+flow-steam-checking = Havin' a look at yer Steam games...
 flow-steam-importing = Haulin' in from Steam...
 flow-steam-getting-owned = Fetchin' the games ye own...
 flow-steam-no-key = Add a Steam Web API key to see games not installed.
@@ -311,10 +311,10 @@ flow-steam-art-cache = Art: Steam cache
 flow-steam-import-name = Steam haul
 flow-steam-portable-refusal = Steam games can't be hauled into a portable folder.
 flow-steam-unreadable = Steam app { $id }: { $reason }
-flow-steam-note-updating = Updatin' in Steam
-flow-steam-note-installing = Installin' in Steam
+flow-steam-note-updating = Refittin' in Steam
+flow-steam-note-installing = Bringin' aboard in Steam
 flow-steam-note-queued = Install be queued
-flow-steam-note-uninstalling = Uninstallin'
+flow-steam-note-uninstalling = Puttin' ashore
 
 ## Importing from Heroic. $title is a game, $name an environment, $path a file or folder, $origin how a Heroic config was found, $raw Heroic's launch arguments as written, $arguments launch arguments, $reason why something can't be done, $error what went wrong, $count and $ready and $already game counts, $copied, $total, and $shown file counts, and $state, $gamemode, and $mangohud the words On, Off, or Use global default.
 
@@ -331,7 +331,7 @@ flow-heroic-origin-folder = Folder
 flow-heroic-source = { $origin }: { $path }
 flow-heroic-browse-config = Rummage fer the Heroic config folder...
 flow-heroic-config-path = Config folder path
-flow-heroic-open-folder = Open the folder
+flow-heroic-open-folder = Crack open the folder
 flow-heroic-config-needed = Give me a Heroic config folder
 flow-heroic-picker-config = Pick the Heroic configuration folder
 flow-heroic-picker-executable = Pick the game executable
@@ -373,7 +373,7 @@ flow-heroic-review-desktop-yes = Desktop entry: aye
 flow-heroic-review-desktop-no = Desktop entry: nay
 flow-heroic-review-prefix = Prefix: { $from } -> { $to }
 flow-heroic-review-in-place = Use where it sits
-flow-heroic-review-copy-prefix = Copy the prefix
+flow-heroic-review-copy-prefix = Copy the prefix across
 flow-heroic-review-toggles = GameMode: { $gamemode }, MangoHud: { $mangohud }
 flow-heroic-review-wayland = Wine Wayland: { $state }
 flow-heroic-review-gamescope = Gamescope: { $state }
@@ -381,7 +381,7 @@ flow-heroic-gamescope-on = Aye, { $arguments }
 flow-heroic-review-environment = Environment: { $entry }
 flow-heroic-on = aye
 flow-heroic-off = nay
-flow-heroic-global-default = Use the global default
+flow-heroic-global-default = Use the fleet-wide default
 flow-heroic-hook-before = Before hook: { $path }
 flow-heroic-hook-after = After hook: { $path }
 flow-heroic-runs-scripts = runs scripts on launch
@@ -393,7 +393,7 @@ flow-heroic-batch-ready = Ready to haul: { $title } -> { $name } ({ $how })
 flow-heroic-how-native = native
 flow-heroic-how-in-place = use where it sits
 flow-heroic-how-copy = copy it
-flow-heroic-batch-waiting = Waitin': { $title } - { $reason }
+flow-heroic-batch-waiting = Bidin': { $title } - { $reason }
 flow-heroic-batch-skipped = Passed over { $title }: { $reason }
 flow-heroic-skip-arguments = Couldn't parse Heroic's launch arguments
 flow-heroic-skip-proton = wants a Proton runner
@@ -436,13 +436,13 @@ flow-heroic-typed-argument = Add the typed argument before inspectin'
 flow-heroic-typed-environment = Add the typed environment variable before inspectin'
 flow-heroic-typed-gamescope = Add the typed gamescope argument before inspectin'
 flow-heroic-arguments-unparsed-error = Heroic's launcher arguments couldn't be made sense of. Confirm the fixed argument chips or pick Nary an argument.
-flow-heroic-finding = Findin' Heroic configuration...
-flow-heroic-reading = Readin' Heroic games...
-flow-heroic-inspecting = Inspectin' { $title }...
-flow-heroic-checking-runners = Checkin' installed runners...
-flow-heroic-checking-choices = Checkin' import choices...
+flow-heroic-finding = Huntin' down the Heroic configuration...
+flow-heroic-reading = Chartin' yer Heroic games...
+flow-heroic-inspecting = Pokin' around { $title }...
+flow-heroic-checking-runners = Havin' a look at the installed runners...
+flow-heroic-checking-choices = Havin' a look at the haul-in choices...
 flow-heroic-importing = Haulin' in...
-flow-heroic-finalizing = Finalizin' desktop entries...
+flow-heroic-finalizing = Wrappin' up the desktop entries...
 flow-heroic-finished = Haul complete
 flow-heroic-art-issue = Hauled in with an artwork issue
 flow-heroic-adding-art = Hauled in { $title }. Addin' artwork...
@@ -460,15 +460,15 @@ flow-heroic-imported = Hauled in { $name }
 flow-heroic-imported-notes = Hauled in { $name } (with notes)
 flow-heroic-importing-phase = Haulin' in { $title }: { $phase }
 flow-heroic-importing-phase-of = ({ $position } o' { $count }) Haulin' in { $title }: { $phase }
-flow-heroic-phase-art = addin' artwork
-flow-heroic-phase-entries = finalizin' desktop entries
-flow-heroic-phase-copying = copyin' prefix ({ $counts })
+flow-heroic-phase-art = lashin' on artwork
+flow-heroic-phase-entries = wrappin' up the desktop entries
+flow-heroic-phase-copying = ferryin' the prefix across ({ $counts })
 flow-heroic-phase-checking =
     { $count ->
-        [one] checkin' prefix ({ $shown } file)
-       *[other] checkin' prefix ({ $shown } files)
+        [one] havin' a look at the prefix ({ $shown } file)
+       *[other] havin' a look at the prefix ({ $shown } files)
     }
-flow-heroic-phase-finishing = finishin'
+flow-heroic-phase-finishing = wrappin' up
 flow-heroic-files-of =
     { $total ->
         [one] { $copied } o' { $shown } file
@@ -476,12 +476,12 @@ flow-heroic-files-of =
     }
 flow-heroic-playtime-unreadable = Couldn't read the Heroic playtime: { $reason }
 flow-heroic-playtime-not-recorded = Couldn't record the Heroic playtime: { $reason }
-flow-heroic-copying-runner = Copyin' Heroic runner { $name }...
-flow-heroic-downloading = Downloadin' { $provider }...
-flow-heroic-runner-copying = Copyin' { $name } ({ $counts })
+flow-heroic-copying-runner = Ferryin' Heroic runner { $name } across...
+flow-heroic-downloading = Haulin' down { $provider }...
+flow-heroic-runner-copying = Ferryin' { $name } across ({ $counts })
 flow-heroic-runner-checking =
     { $count ->
-        [one] Checkin' { $name } ({ $shown } file)
-       *[other] Checkin' { $name } ({ $shown } files)
+        [one] Havin' a look at { $name } ({ $shown } file)
+       *[other] Havin' a look at { $name } ({ $shown } files)
     }
 flow-heroic-runner-finishing = Finishin' the copy o' { $name }

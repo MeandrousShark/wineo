@@ -84,7 +84,7 @@ import-heroic-hidden-windows =
        *[other] { $count } Windows games not shown: they need a Proton runner, which wineo would offer to haul down. Pass --runner to have a look at 'em.
     }
 import-heroic-no-proton = no Proton runner be aboard; pass --runner or haul one down first
-import-heroic-checking = Checkin' { $count } Heroic games...
+import-heroic-checking = Havin' a look at { $count } Heroic games...
 import-heroic-mode-adopt = adopt
 import-heroic-mode-copy = copy
 import-heroic-none-ready = No Heroic games be ready to haul in.
@@ -195,7 +195,7 @@ heroic-hidden =
     }
 heroic-prefix-adopted = { $path } (adopted, launches change it)
 heroic-prefix-left = { $path } (left where she lies)
-heroic-setting = settin'
+heroic-setting = nameless settin'
 heroic-stays-in-place = { $path } (stays where she lies)
 heroic-global-gamemode = gamemode { $state }
 heroic-gamemode = gamemode
@@ -289,7 +289,7 @@ import-prefix-not-a-directory = Pick a prefix directory that's already there
 import-name-taken = `{ $name }` be spoken for already
 import-as-question = Be it a game or software?
 import-as-label = Game or software, then
-import-as-game = A game
+import-as-game = A game fer playin'
 import-as-software = Some software
 import-mode-question = Copy the prefix, or use its own files where they lie?
 import-mode-label = Which way

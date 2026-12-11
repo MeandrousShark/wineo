@@ -34,7 +34,7 @@ settings-gamescope-filter = Filter
 settings-gamescope-scaler = Scaler
 settings-gamescope-window = Window
 settings-gamescope-fps-limit = FPS limit
-settings-gamescope-fps-limit-unfocused = FPS limit, unfocused
+settings-gamescope-fps-limit-unfocused = FPS limit when unfocused
 settings-gamescope-grab-cursor = Snatch cursor
 settings-gamescope-args = Extra args
 
@@ -73,7 +73,7 @@ settings-hold-new-env = Add yer new variable or clear it first.
 ## The environment page and the save bar. $name is the environment's name, $count how many changes are unsaved.
 
 settings-environment-title = { $name }'s settin's
-settings-open-config = Open the config file
+settings-open-config = Crack open the config file
 settings-changes =
     { $count ->
         [0] Nothin' changed
@@ -84,7 +84,7 @@ settings-changed-config = The config file be changed on disk
 settings-changed-library = library.toml be changed on disk
 settings-changed-theme = A theme file be changed on disk
 settings-leave-title = Toss yer unsaved changes?
-settings-keep-editing = Keep editin'
+settings-keep-editing = Keep tinkerin'
 
 ## An environment's sections and rows.
 
@@ -111,7 +111,7 @@ settings-needs-dxvk = be needin' DXVK
 settings-name = Name
 settings-exe = Exe
 settings-args = Args
-settings-cwd = Workin' dir
+settings-cwd = Dir fer the work
 settings-default = Standard
 settings-entry-name = Entry's name
 settings-add = Add
@@ -136,7 +136,7 @@ settings-gamescope-args-placeholder = a single flag or value
 settings-winetricks-placeholder = a package, such as corefonts or dotnet48
 settings-tags-placeholder = a tag fer the crew
 settings-env-name-placeholder = NAME
-settings-env-value-placeholder = a value
+settings-env-value-placeholder = yer value
 settings-add-name-placeholder = guessed from the exe
 settings-add-path-hint = a Unix path, or a Windows one'll do
 settings-add-path-hint-native = a path, or a name ye'd find on PATH
@@ -152,12 +152,12 @@ settings-remove-target-entry = Its desktop entry "{ $entry }" goes overboard too
 settings-remove-target-art = Its art in { $art } goes overboard too.
 settings-remove-target-kept = The program's files and the prefix be left alone.
 settings-keep-target = Keep 'er
-settings-add-target = + Add a target
-settings-add-target-title = Add a target
+settings-add-target = + Add a fresh target
+settings-add-target-title = Add a fresh target
 settings-add-native = A native environment has no prefix, so give a path or a name on PATH.
 settings-add-scanning = Scoutin' fer installed programs...
 settings-add-no-prefix = The prefix don't exist yet, so enter a path.
-settings-add-nothing-found = Nothin' installed was found, so enter a path.
+settings-add-nothing-found = Not a thing installed turned up, so enter a path.
 settings-hide-held-back = Stow below the ones held back
 settings-show-held-back = Show { $count } held back as flotsam, like uninstallers
 settings-add-exe-used = Target `{ $name }` already be usin' it.
@@ -195,31 +195,31 @@ settings-steam-not-found = Couldn't spot Steam.
 settings-auto-import = Haul in new Steam games automatically
 settings-auto-import-note = New installs, and any games the library be offerin' now, be imported with the same defaults as importin' them all. Games ye already have aren't touched, and nothin' is launched or downloaded.
 settings-gog-language-hint = A locale tag like fr-FR. Games lackin' it install in English.
-settings-advanced-switch = Show the advanced settings
+settings-advanced-switch = Reveal the advanced settings
 settings-advanced-note = Defaults fer new environments, run limits, and environment variables.
 
 ## The Desktop section.
 
 settings-tray-icon = Fly a tray icon
-settings-closing-window = Closin' the window
-settings-when-starts = When somethin' starts
-settings-when-stops = When everythin' stops
+settings-closing-window = Shuttin' the window
+settings-when-starts = When anythin' fires up
+settings-when-stops = When everythin' winds down
 settings-needs-tray = Can't do without the tray icon.
 settings-close-quit = Abandon ship
-settings-close-tray = Keep runnin' in the tray
+settings-close-tray = Keep lurkin' in the tray
 settings-on-start-keep = Leave the window open
 settings-on-start-hide = Stow below in the tray
 settings-on-stop-restore = Haul a hidden window back up
 settings-on-stop-show = Show the window every time
 settings-coverflow-fullscreen = Throw coverflow open in full screen
-settings-coverflow-note = Leavin' coverflow leaves full screen too. F11 toggles it in any layout.
+settings-coverflow-note = Backin' out o' coverflow leaves full screen too. F11 toggles it in any layout.
 settings-retroarch-quit = Quit RetroArch when its game be done
-settings-retroarch-quit-note = While it's on, settin's changed from RetroArch's menu durin' these games aren't saved when it quits. Save Current Configuration in its menu also saves wineo's quit settin's into RetroArch's own config.
+settings-retroarch-quit-note = While it's on, settin's changed from RetroArch's menu in the midst o' these games aren't saved when it quits. Save Current Configuration in its menu also saves wineo's quit settin's into RetroArch's own config.
 
 ## The Controller tab. Each action's name is the row where a button is bound to it.
 
 settings-controller-switch = Steer the Library with a controller
-settings-hint-bar-switch = Show the button hints
+settings-hint-bar-switch = Reveal the button hints
 settings-gamecube-adapter-switch = Plug in a GameCube adapter
 settings-no-controller = Nary a controller found.
 settings-adapter-free = GameCube adapter, ready fer use
@@ -251,7 +251,7 @@ settings-steamgriddb-key-placeholder = yer SteamGridDB API key
 settings-steam-key = Key
 settings-steam-key-hint = Fetch a key at { $url }.
 settings-steam-key-placeholder = yer Steam Web API key
-settings-key-saving = Checkin' and savin'...
+settings-key-saving = Havin' a look an' lockin' it in...
 settings-key-removing = Castin' off...
 settings-set-key = Stash key...
 settings-remove-key = Cast off key
@@ -260,7 +260,7 @@ settings-gog-login-address = Then copy the address of the page ye land on.
 settings-gog-address-placeholder = Address o' the page
 settings-epic-login-intro = Log in to Epic in yer browser. If it don't open, go to:
 settings-epic-login-code = Then paste what the page shows ye, or just its authorizationCode.
-settings-epic-code-placeholder = The code
+settings-epic-code-placeholder = Yer code
 
 ## The Appearance tab. A theme's name stays as it is, and $base is the theme a copy started from.
 
@@ -279,7 +279,7 @@ settings-theme-dracula = Dracula's own palette.
 settings-theme-catppuccin-macchiato = Catppuccin's Macchiato blend.
 settings-theme-catppuccin-latte = Catppuccin's Latte blend.
 settings-theme-custom-description = Custom, built on { $base }.
-settings-theme-copy-button = Copy it to a custom theme
+settings-theme-copy-button = Copy it to a custom theme o' yer own
 settings-theme-rename = Rechristen
 settings-theme-delete = Scuttle
 settings-theme-delete-ask = Scuttle { $name }?
@@ -296,7 +296,7 @@ settings-role-foreground = Ink
 settings-role-muted = Hushed
 settings-role-primary = Main
 settings-role-success = Triumph
-settings-role-warning = Warnin'
+settings-role-warning = Storm warnin'
 settings-role-danger = Peril
 settings-readability = Sharpen the lettering
 settings-readability-note = Raises contrast in themes that be needin' it.
@@ -335,16 +335,16 @@ settings-steamgriddb-key-saved = Locked the SteamGridDB key in the keyring
 settings-steamgriddb-key-removed = Cast off the SteamGridDB key
 settings-steamgriddb-key-absent = No SteamGridDB key was kept
 settings-not-logged-in = Not signed aboard
-settings-logging-in = Loggin' in...
-settings-logging-out = Loggin' out...
-settings-gog-opening = Openin' GOG's login page...
+settings-logging-in = Signin' aboard...
+settings-logging-out = Signin' off...
+settings-gog-opening = Crackin' open GOG's sign-aboard page...
 settings-gog-logged-in = Signed aboard GOG as { $name }.
 settings-gog-logged-in-id = Signed aboard GOG as account { $id }.
 settings-gog-login-absent = No GOG login was kept.
 settings-gog-logout = Cast off the GOG login.
 settings-gog-logout-list = Cast off the GOG login. Cast off the owned-games list fer account { $id }.
-settings-epic-opening = Openin' Epic's login page...
-settings-epic-downloading = Downloadin' Legendary { $version }...
+settings-epic-opening = Crackin' open Epic's sign-aboard page...
+settings-epic-downloading = Haulin' down Legendary { $version }...
 settings-epic-logged-in = Signed aboard Epic as { $name }.
 settings-epic-unread = A login be saved, but no Legendary can read it.
 settings-epic-missing = Ain't installed. Sign aboard offers to fetch it.
@@ -354,8 +354,8 @@ settings-epic-login-absent = No Epic login was kept.
 
 ## The save report under an environment's or the global page. $target is a program's name and $component a build's.
 
-settings-global-name = global settin's
-settings-global-unreadable = { $path } can't be read, so global settin's show their defaults
+settings-global-name = fleet settin's
+settings-global-unreadable = { $path } can't be read, so the fleet settin's fall back to their defaults
 settings-shortcut-skipped = Passed over the shortcut { $shortcut }: { $reason }
 settings-kind-mismatch = Ye can't swap between Wine and Proton runners. Make a new environment instead.
 settings-desktop-added = Added a desktop entry fer { $target }
@@ -364,7 +364,7 @@ settings-desktop-updated = Updated the desktop entry fer { $target }
 settings-desktop-removed = Cast off the desktop entry fer { $target }
 settings-desktop-icon-unreadable = Icon art fer { $target } could not be read
 settings-desktop-skipped = No desktop entry fer { $target }: { $reason }
-settings-warning = Warnin': { $warning }
+settings-warning = Storm warnin': { $warning }
 settings-component-installed = Got { $component } { $build } installed
 settings-component-replaced = Swapped { $component } { $from } fer { $to }
 settings-component-removed = Cast off { $component } { $build }
@@ -373,6 +373,6 @@ settings-running = { $name } be runnin', changes apply the next time it starts
 settings-theme-not-saved = A new theme weren't saved.
 settings-open-failed = Couldn't get xdg-open runnin': { $error }
 settings-open-status = xdg-open went awry: { $status }
-settings-pick-cwd = Select workin' directory
+settings-pick-cwd = Pick the dir fer the work
 settings-pick-exe = Choose the executable
 settings-pick-games = Choose the games folder

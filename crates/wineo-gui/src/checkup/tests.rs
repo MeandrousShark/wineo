@@ -1059,7 +1059,7 @@ fn counts_take_their_singular_and_the_pirate_forms() {
         "Canceled. 2 fixes skipped."
     );
     wineo_l10n::with_language("en-x-pirate", || {
-        assert_eq!(outcome(0).lines(0)[0].0, "Nothin' was fixed.");
+        assert_eq!(outcome(0).lines(0)[0].0, "Nothin' got mended.");
         assert_eq!(outcome(0).lines(0).last().unwrap().0, "Belayed.");
         assert_eq!(
             outcome(2).lines(0).last().unwrap().0,

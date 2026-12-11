@@ -8,8 +8,8 @@ status-nothing-running = Nothin' be runnin'
 
 status-header = { $name }: { $state }
 status-header-install-problem = { $name }: { $state } ({ $reason })
-status-header-starting = { $name }: startin' since { $at } ({ $ago })
-status-header-running = { $name }: runnin' since { $at } ({ $ago })
+status-header-starting = { $name }: gettin' goin' since { $at } ({ $ago })
+status-header-running = { $name }: on the go since { $at } ({ $ago })
 status-header-running-attached = { $name }: runnin' lashed to the terminal since { $at } ({ $ago })
 status-header-failed-lost = { $name }: failed, wineo lost sight o' the run started at { $at } ({ $ago })
 status-header-stopped-lost = { $name }: stopped, wineo lost sight o' the run at { $at } ({ $ago })

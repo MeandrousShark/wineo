@@ -38,8 +38,8 @@ operation-copy = copyin'
 operation-trash = trash
 operation-migrate = movin' over
 operation-update = refittin'
-operation-hook-before = runnin' its before hook
-operation-hook-after = runnin' its after hook
+operation-hook-before = firin' its before hook
+operation-hook-after = firin' its after hook
 
 ## Why an environment is busy, after a label.
 
