@@ -310,6 +310,21 @@ fn a_message_missing_everywhere_falls_back_to_its_id() {
 }
 
 #[test]
+fn a_named_message_falls_back_to_english_then_to_none() {
+    let bundles = test_bundles();
+    assert_eq!(
+        bundles.find(pirate(), "bare", None).as_deref(),
+        Some("Plain words, matey")
+    );
+    assert_eq!(
+        bundles.find(pirate(), "only-english", None).as_deref(),
+        Some("Only in English")
+    );
+    assert_eq!(bundles.find(pirate(), "nowhere", None), None);
+    assert_eq!(bundles.find(EN_US, "nowhere", None), None);
+}
+
+#[test]
 fn a_missing_argument_falls_back_to_english_then_the_id() {
     let pirate_only = Catalog {
         tag: "en-x-pirate",
