@@ -664,7 +664,10 @@ impl Flow<'_> {
                         step = Step::Game;
                         continue;
                     }
-                    let what = tr!("roms-what-system", systems = systems.join(" or --system "));
+                    let what = tr!(
+                        "roms-what-system",
+                        systems = systems.join(&format!(" {} --system ", tr!("join-or")))
+                    );
                     let heading = format!(
                         "Some games could be {}. Which are they?",
                         systems.join(" or ")
