@@ -102,7 +102,7 @@ impl Hook {
             Term::Ignore => format!("trap 'touch {}' TERM; ", quoted(&self.termed())),
         };
         format!(
-            "exec >/dev/null 2>&1; {trap}sleep 600 & echo $! > {child}; echo $$ > {pid}; i=0; while [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done",
+            "exec >/dev/null 2>&1; {trap}sleep 60 & echo $! > {child}; echo $$ > {pid}; i=0; while [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done",
             child = quoted(&self.child_file()),
             pid = quoted(&self.pid_file()),
         )
@@ -466,7 +466,7 @@ fn a_hook_and_what_it_left_in_the_background_end_with_the_game() {
         "app",
         QUICK,
         &started(&format!(
-            "sleep 600 >/dev/null 2>&1 & echo $! > {}; exit 0",
+            "sleep 60 >/dev/null 2>&1 & echo $! > {}; exit 0",
             quoted(&child)
         )),
     );
@@ -771,13 +771,14 @@ fn a_steam_hook_the_run_state_cant_record_is_killed_with_a_warning() {
     s.set_mode("none");
     let marker = s.f.root.path().join("hook-ran");
     s.config(&started(&format!("sleep 0.5; touch {}", quoted(&marker))));
-    let child = s
-        .wineo()
-        .args(["run", "civ"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let child = KillOnDrop::new(
+        s.wineo()
+            .args(["run", "civ"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     wait_for("starting state", || {
         s.f.state("civ").contains("phase = \"starting\"")
     });
@@ -827,7 +828,7 @@ fn a_failed_settle_takes_the_hook_with_it() {
 /// A hook whose shell exits at once, leaving a child in its group.
 fn only_child(hook: &Hook) -> String {
     format!(
-        "sleep 600 >/dev/null 2>&1 & echo $! > {}; echo $$ > {}; exit 0",
+        "sleep 60 >/dev/null 2>&1 & echo $! > {}; echo $$ > {}; exit 0",
         quoted(&hook.child_file()),
         quoted(&hook.pid_file())
     )

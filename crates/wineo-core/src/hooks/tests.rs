@@ -516,11 +516,48 @@ fn wait_gone(pid: u32) {
     }
 }
 
+/// Live processes of a started hook run from `home`: they alone carry
+/// `WINEO_HOOK=started` with it as their working folder.
+fn leftovers(home: &Path) -> Vec<u32> {
+    let home = fs::canonicalize(home).unwrap();
+    fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
+        .filter(|&pid| {
+            let environ = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+            !gone(pid)
+                && environ
+                    .split(|byte| *byte == 0)
+                    .any(|entry| entry == b"WINEO_HOOK=started")
+                && fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|cwd| cwd == home)
+        })
+        .collect()
+}
+
+/// Every test that starts a long-lived hook ends here: nothing of the hook's
+/// may be left, and anything that is gets killed before the test fails.
+fn sweep(home: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut left = leftovers(home);
+    while !left.is_empty() && Instant::now() < deadline {
+        thread::sleep(POLL);
+        left = leftovers(home);
+    }
+    for &pid in &left {
+        if let Some(pid) = Pid::from_raw(pid as i32) {
+            let _ = rustix::process::kill_process(pid, Signal::KILL);
+        }
+    }
+    assert!(left.is_empty(), "the started hook left {left:?} running");
+}
+
 /// Records its own pid and a background child's, notes TERM and runs on,
 /// for 20 s at most.
 fn stubborn_started(dir: &Path) -> String {
     format!(
-        "trap 'touch {dir}/termed' TERM; sleep 600 & echo $! > {dir}/child; echo $$ > {dir}/pid; i=0; while [ \"$i\" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done",
+        "trap 'touch {dir}/termed' TERM; sleep 60 & echo $! > {dir}/child; echo $$ > {dir}/pid; i=0; while [ \"$i\" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done",
         dir = dir.display()
     )
 }
@@ -553,6 +590,7 @@ fn the_started_hook_is_told_it_is_started_and_has_no_end_variables() {
         fs::read_to_string(out).unwrap(),
         "started|C:\\Games\\Hades.exe|unset\n"
     );
+    sweep(root.path());
 }
 
 #[test]
@@ -576,6 +614,7 @@ fn stopping_the_started_hook_gives_it_term_then_kills_the_whole_group() {
     assert!(root.path().join("termed").exists());
     assert!(gone(pid));
     wait_gone(child);
+    sweep(root.path());
 }
 
 #[test]
@@ -614,6 +653,7 @@ fn a_force_kills_the_started_hook_at_once_and_a_late_one_cuts_its_grace() {
         .unwrap();
     assert!(begun.elapsed() < Duration::from_secs(5));
     wait_gone(child);
+    sweep(paths.home());
 }
 
 #[test]
@@ -628,7 +668,7 @@ fn a_started_hook_that_failed_by_itself_is_a_warning_and_one_wineo_stopped_isnt(
     assert_eq!(err.to_string(), "the started hook exited with code 4.");
 
     let running = spawn_started(
-        "sleep 600; exit 4",
+        "sleep 60; exit 4",
         &paths,
         &started_context(),
         Output::Inherit,
@@ -637,6 +677,7 @@ fn a_started_hook_that_failed_by_itself_is_a_warning_and_one_wineo_stopped_isnt(
     running
         .stop(Duration::from_secs(5), false, || false)
         .unwrap();
+    sweep(root.path());
 }
 
 #[test]
@@ -656,4 +697,5 @@ fn dropping_the_started_hook_kills_its_group() {
     assert!(gone(pid));
     wait_gone(child);
     assert!(!root.path().join("termed").exists());
+    sweep(root.path());
 }
