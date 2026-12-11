@@ -9,6 +9,7 @@ use wineo_core::operation::Operation;
 use wineo_core::report::InstallReport;
 use wineo_core::runtime::State;
 use wineo_core::source::{Platform, Store};
+use wineo_core::steam::AppState;
 
 use crate::language::tr;
 
@@ -25,36 +26,58 @@ pub(crate) fn state(state: State) -> String {
     }
 }
 
+/// Lists every variant of an enum once, with whether the State column shows
+/// its word on its own, and makes the list and an exhaustive `match` from
+/// that one place. A variant added to the enum fails to compile here until it
+/// is listed, so `state_column_words` can't miss one.
+macro_rules! column_states {
+    ($list:ident, $shown:ident, $type:ty { $($pattern:pat => $value:expr, $in_column:expr;)+ }) => {
+        fn $list() -> Vec<$type> {
+            vec![$($value),+]
+        }
+
+        fn $shown(state: &$type) -> bool {
+            match state {
+                $($pattern => $in_column,)+
+            }
+        }
+    };
+}
+
+// The Steam one is a composed line that elides by design.
+column_states!(run_states, run_shown, State {
+    State::Running => State::Running, true;
+    State::Starting => State::Starting, true;
+    State::SteamRunning => State::SteamRunning, false;
+    State::Exited => State::Exited, true;
+    State::Failed => State::Failed, true;
+    State::Stopped => State::Stopped, true;
+    State::Inactive => State::Inactive, true;
+});
+
+// A game Steam has installed shows its run state, and a percent is a
+// composed line.
+column_states!(install_states, install_shown, AppState {
+    AppState::Installed => AppState::Installed, false;
+    AppState::Updating => AppState::Updating, true;
+    AppState::NotInstalled => AppState::NotInstalled, true;
+    AppState::Installing(None) => AppState::Installing(None), true;
+    AppState::Installing(Some(_)) => AppState::Installing(Some(0)), false;
+    AppState::InstallQueued => AppState::InstallQueued, true;
+    AppState::Uninstalling => AppState::Uninstalling, true;
+    AppState::Unavailable(_) => AppState::Unavailable(std::path::PathBuf::new()), true;
+    AppState::Unknown(_) => AppState::Unknown(String::new()), true;
+});
+
 /// Every word the list's State column can show on its own: the run states
-/// but the Steam one, which is a composed line that elides by design, then
-/// error, busy, and the installs a row shows (an installed game shows its
-/// run state instead).
+/// but the Steam one, error, busy, and the installs a row shows.
 pub(crate) fn state_column_words() -> Vec<String> {
-    use wineo_core::steam::AppState;
-    let installs = [
-        AppState::Updating,
-        AppState::NotInstalled,
-        AppState::Installing(None),
-        AppState::InstallQueued,
-        AppState::Uninstalling,
-        AppState::Unavailable(std::path::PathBuf::new()),
-        AppState::Unknown(String::new()),
-    ];
     let mut words = vec![tr!("card-state-error"), tr!("card-state-busy")];
+    words.extend(run_states().into_iter().filter(run_shown).map(state));
     words.extend(
-        [
-            State::Running,
-            State::Starting,
-            State::Exited,
-            State::Failed,
-            State::Stopped,
-            State::Inactive,
-        ]
-        .map(state),
-    );
-    words.extend(
-        installs
+        install_states()
             .into_iter()
+            .filter(install_shown)
             .map(|app| install(&InstallReport::from(app))),
     );
     words
