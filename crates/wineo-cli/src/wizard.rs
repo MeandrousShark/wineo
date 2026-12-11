@@ -1364,7 +1364,10 @@ fn ended_early<I: Input, W: Write>(
             ControlFlow::Break(Err(err))
         }
         Stepped::NotPrepared(err) => {
-            prompt.say(format!("error: {:#}", anyhow::Error::from(err)))?;
+            prompt.say(tr!(
+                "error-line",
+                message = format!("{:#}", anyhow::Error::from(err))
+            ))?;
             setup::report_recovery(paths, name, prompt)?;
             art_not_fetched(prompt, name, picked)?;
             ControlFlow::Break(Ok(ExitCode::FAILURE))

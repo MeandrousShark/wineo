@@ -180,14 +180,12 @@ pub(super) fn ensure_components_available_with<I: Input, W: Write>(
             ..
         } = missing;
         let question = match version.as_deref() {
-            Some(name) => format!(
-                "{} build `{name}` is not installed. Download that exact version?",
-                component.label()
+            Some(name) => tr!(
+                "wizard-download-exact",
+                component = component.label(),
+                build = name
             ),
-            None => format!(
-                "No matching {} build is installed. Download the latest release?",
-                component.label()
-            ),
+            None => tr!("wizard-download-latest", component = component.label()),
         };
         if !components::offer_download_with(
             prompt,
