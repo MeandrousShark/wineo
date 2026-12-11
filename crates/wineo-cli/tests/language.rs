@@ -328,3 +328,46 @@ fn a_deprecation_warning_speaks_pirate_english() {
         "{text}"
     );
 }
+
+fn pirate(f: &Fixture) -> Command {
+    let mut command = unpinned(f);
+    command.env("WINEO_LANGUAGE", "en-x-pirate");
+    command
+}
+
+#[test]
+fn a_plural_speaks_pirate_english_for_one_and_for_several() {
+    let f = Fixture::new();
+    f.environment("game", "");
+    let one = run(pirate(&f), &["validate"]);
+    assert_success(&one);
+    assert_eq!(stdout(&one), "Not a problem aboard 1 environment.\n");
+    f.environment("other", "");
+    let several = run(pirate(&f), &["validate"]);
+    assert_success(&several);
+    assert_eq!(stdout(&several), "Not a problem aboard 2 environments.\n");
+}
+
+#[test]
+fn a_summary_table_speaks_pirate_english_and_keeps_its_labels() {
+    let f = Fixture::new();
+    f.environment("game", "");
+    f.environment("never-played", "");
+    f.write_stats_log(
+        "game",
+        "{\"target\":\"game\",\"started_at\":\"2026-09-04T18:00:00Z\",\"ended_at\":\"2026-09-04T20:00:00Z\",\"seconds\":7200,\"end\":\"exited\"}\n",
+    );
+    let output = run(pirate(&f), &["stats"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    let header = text.lines().next().unwrap_or_default();
+    // Column labels stay recognizable, per the glossary.
+    for label in ["played", "sessions", "last played"] {
+        assert!(header.contains(label), "{text}");
+    }
+    assert!(text.lines().any(|line| line.starts_with("game ")), "{text}");
+    assert!(
+        text.ends_with("1 never set sail. All told 2 h.\n"),
+        "{text}"
+    );
+}
