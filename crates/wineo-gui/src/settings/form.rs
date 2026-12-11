@@ -850,6 +850,13 @@ impl Form {
             self.loaded.fields = fields;
         }
         keep_target_fields(&mut self.loaded, &self.draft);
+        // A several-line hook can't sit in a one-line field, so a field that
+        // is one on either side follows the file.
+        for (loaded, draft) in self.loaded.hooks.iter().zip(&mut self.draft.hooks) {
+            if [&*loaded, &*draft].contains(&&HookText::SeveralLines) {
+                *draft = loaded.clone();
+            }
+        }
     }
     pub(crate) fn revert(&mut self) {
         let previous = self.draft.clone();
