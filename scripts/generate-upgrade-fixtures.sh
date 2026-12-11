@@ -486,7 +486,36 @@ sleep 1
         printf '\n[input]\ngamecube_adapter = true\n' >>"$root/config/library.toml"
         made "appended [input] with gamecube_adapter = true to root/config/library.toml, as the desktop app's Settings switch writes it"
     fi
+    refuses_started
     publish "${left_out[@]}"
+}
+
+# refuses_started: a release before 1.13.0 must refuse a config with a started
+# hook the way plan 0053 made it refuse any key it doesn't know, with the
+# hint that a newer wineo may have written the file. Releases before 0.35.0
+# have no hint, so they aren't asked. The check uses its own root and reads
+# through the release's own `status`, so nothing it makes lands in the
+# fixtures.
+refuses_started() {
+    ge "$tag" v0.35.0 || return 0
+    ge "$tag" v1.13.0 && return 0
+    local refuse=$set_dir/refuse said
+    mkdir -p "$refuse/config/environments"
+    printf '%s\n' 'schema_version = 1' 'runner = "wine"' 'arch = "win64"' '' \
+        '[hooks]' 'started = "true"' '' '[targets.main]' \
+        "exe = 'C:\\Game\\Game.exe'" 'default = true' \
+        >"$refuse/config/environments/started.toml"
+    if isolated "$bin" --portable "$refuse" status started >"$set_dir/refuse.log" 2>&1; then
+        echo "$tag: a config with a started hook was accepted" >&2
+        return 1
+    fi
+    said=$(<"$set_dir/refuse.log")
+    if [[ $said != *'unknown field `started`'* ||
+        $said != *'A newer version of wineo may have written it; update wineo or remove the key.'* ]]; then
+        echo "$tag: the started hook was refused without the 0053 hint: $said" >&2
+        return 1
+    fi
+    echo "$tag refuses hooks.started: ${said//$'\n'/ | }" >&2
 }
 
 # The environments that can't live in a portable folder: desktop entries, the
