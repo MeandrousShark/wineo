@@ -115,4 +115,4 @@ update-builds-private = GOG has secret branches too. Name one with --branch NAME
 gog-logged-out = Sign aboard GOG first: wineo import gog --login.
 gog-install-unfinished = { $name }'s GOG install never finished.
 # $message is the failure, ending in a period, and $command what finishes it.
-gog-finish-hint = { $message } Finish it with: { $command }
+gog-finish-hint = { $message } Finish loadin' it with: { $command }

@@ -107,7 +107,6 @@ update-builds-column-branch
 update-builds-column-build
 update-builds-column-version
 update-builds-column-published
-gog-finish-hint
 
 # import.ftl: column labels.
 import-steam-column-app-id
@@ -191,7 +190,6 @@ roms-review-tags
 roms-review-desktop
 roms-review-art
 roms-emulator-core
-roms-core-ambiguous
 roms-batch-emulator
 roms-what-emulator
 roms-what-game
