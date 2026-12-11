@@ -128,13 +128,6 @@ pub enum Output {
 }
 
 impl Output {
-    pub fn try_clone(&self) -> std::io::Result<Self> {
-        Ok(match self {
-            Self::Inherit => Self::Inherit,
-            Self::File(file) => Self::File(file.try_clone()?),
-        })
-    }
-
     fn apply(self, command: &mut Command) -> Result<()> {
         match self {
             Output::Inherit => {
