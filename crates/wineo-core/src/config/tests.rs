@@ -1215,6 +1215,51 @@ fn hooks_parse_and_resolve_for_wine_and_native() {
 }
 
 #[test]
+fn started_hook_follows_the_table_rules_of_before_and_after() {
+    for base in [ENV, "kind = 'native'\n"] {
+        let env = |name: &str, text: &str| crate::environment::Environment {
+            name: name.to_owned(),
+            path: format!("/x/{name}.toml").into(),
+            config: environment(&format!("{base}{text}")).unwrap(),
+        };
+        let game = env(
+            "game",
+            "[hooks]\nbefore = 'mount'\nstarted = 'comet'\nafter = 'sync'\n\
+             [targets.inherit]\nexe = 'game'\n\
+             [targets.own]\nexe = 'editor'\n[targets.own.hooks]\nafter = 'notify'\n\
+             [targets.own_started]\nexe = 'tool'\n[targets.own_started.hooks]\nstarted = 'tray'\n\
+             [targets.off]\nexe = 'tool'\nhooks = false\n",
+        );
+        let resolve = |name| crate::launch::hooks(&game, game.config.targets.get(name));
+        let inherited = resolve("inherit").unwrap();
+        assert_eq!(inherited.started.as_deref(), Some("comet"));
+        assert_eq!(crate::launch::hooks(&game, None), Some(inherited));
+        // A target's table replaces the whole one, started included.
+        let own = resolve("own").unwrap();
+        assert_eq!(
+            (own.before.as_deref(), own.started.as_deref()),
+            (None, None)
+        );
+        let own_started = resolve("own_started").unwrap();
+        assert_eq!(own_started.started.as_deref(), Some("tray"));
+        assert_eq!(own_started.after, None);
+        assert_eq!(resolve("off"), None);
+
+        let only = env("only", "[hooks]\nstarted = 'comet'\n");
+        let hooks = crate::launch::hooks(&only, None).unwrap();
+        assert_eq!(hooks.started.as_deref(), Some("comet"));
+        assert_eq!((hooks.before.as_ref(), hooks.after.as_ref()), (None, None));
+        let shown = crate::view::HooksOutput::presence(Some(hooks)).unwrap();
+        assert_eq!(
+            serde_json::to_value(shown).unwrap(),
+            serde_json::json!({"before": false, "started": true, "after": false})
+        );
+        let none = env("none", "[hooks]\n");
+        assert!(crate::view::HooksOutput::presence(crate::launch::hooks(&none, None)).is_none());
+    }
+}
+
+#[test]
 fn hooks_reject_true_empty_commands_and_invalid_fields_at_load() {
     for base in [ENV, "kind = 'native'\n"] {
         for prefix in ["", "[targets.game]\nexe = 'g'\n"] {
@@ -1228,7 +1273,7 @@ fn hooks_reject_true_empty_commands_and_invalid_fields_at_load() {
             } else {
                 "targets.game.hooks"
             };
-            for field in ["before", "after"] {
+            for field in ["before", "started", "after"] {
                 let err =
                     environment(&format!("{base}{prefix}[{table}]\n{field} = ''\n")).unwrap_err();
                 assert!(

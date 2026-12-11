@@ -749,7 +749,11 @@ impl HooksSetting {
             Self::Off => value(false),
             Self::On(hooks) => {
                 let mut table = Table::new();
-                for (key, command) in [("before", &hooks.before), ("after", &hooks.after)] {
+                for (key, command) in [
+                    ("before", &hooks.before),
+                    ("started", &hooks.started),
+                    ("after", &hooks.after),
+                ] {
                     if let Some(command) = command {
                         table[key] = value(command.as_str());
                     }
@@ -794,6 +798,8 @@ impl<'de> Deserialize<'de> for HooksSetting {
 #[serde(try_from = "RawHooks")]
 pub struct Hooks {
     pub before: Option<String>,
+    /// Runs beside the game and ends with it, so a companion like comet fits.
+    pub started: Option<String>,
     pub after: Option<String>,
 }
 
@@ -801,6 +807,7 @@ pub struct Hooks {
 #[serde(deny_unknown_fields)]
 struct RawHooks {
     before: Option<String>,
+    started: Option<String>,
     after: Option<String>,
 }
 
@@ -808,7 +815,11 @@ impl TryFrom<RawHooks> for Hooks {
     type Error = String;
 
     fn try_from(raw: RawHooks) -> Result<Self, Self::Error> {
-        for (key, command) in [("before", &raw.before), ("after", &raw.after)] {
+        for (key, command) in [
+            ("before", &raw.before),
+            ("started", &raw.started),
+            ("after", &raw.after),
+        ] {
             if command
                 .as_ref()
                 .is_some_and(|command| command.trim().is_empty())
@@ -818,6 +829,7 @@ impl TryFrom<RawHooks> for Hooks {
         }
         Ok(Self {
             before: raw.before,
+            started: raw.started,
             after: raw.after,
         })
     }

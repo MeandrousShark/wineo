@@ -1050,7 +1050,7 @@ fn a_second_launch_is_busy_during_before_and_status_reports_it() {
     assert_eq!(json["busy"], "hook-before");
     assert_eq!(
         json["hooks"],
-        serde_json::json!({"before": true, "after": false})
+        serde_json::json!({"before": true, "started": false, "after": false})
     );
     assert!(
         !json.to_string().contains(&hook),
@@ -1108,7 +1108,7 @@ fn status_and_launches_during_after_show_ended_but_busy() {
     assert_eq!(json["busy"], "hook-after");
     assert_eq!(
         json["hooks"],
-        serde_json::json!({"before": true, "after": true})
+        serde_json::json!({"before": true, "started": false, "after": true})
     );
     assert!(
         !json.to_string().contains(&before_command) && !json.to_string().contains(&after),
@@ -1914,7 +1914,7 @@ fn exec_winetricks_and_installers_do_not_run_hooks() {
     let json: serde_json::Value = serde_json::from_slice(&no_hooks.stdout).unwrap();
     assert_eq!(
         json["hooks"],
-        serde_json::json!({"before": true, "after": true})
+        serde_json::json!({"before": true, "started": false, "after": true})
     );
 
     f.environment("plain", "[targets.plain]\nexe = 'exit-0'\n");
@@ -1922,4 +1922,64 @@ fn exec_winetricks_and_installers_do_not_run_hooks() {
     assert_success(&no_hooks);
     let json: serde_json::Value = serde_json::from_slice(&no_hooks.stdout).unwrap();
     assert_eq!(json["hooks"], serde_json::Value::Null);
+}
+
+#[test]
+fn a_started_only_environment_reads_as_having_hooks() {
+    let f = Fixture::new();
+    f.environment(
+        "app",
+        "[hooks]\nstarted = 'comet --from-heroic'\n\n[targets.app]\nexe = 'exit-0'\n",
+    );
+    // A target's own table replaces the environment's whole one.
+    f.environment(
+        "own",
+        "[hooks]\nstarted = 'comet --from-heroic'\n\n[targets.own]\nexe = 'exit-0'\n\
+         [targets.own.hooks]\nafter = 'true'\n",
+    );
+    f.environment("off", "hooks = false\n\n[targets.off]\nexe = 'exit-0'\n");
+    f.environment(
+        "all",
+        "[hooks]\nbefore = 'true'\nstarted = 'true'\nafter = 'true'\n\n[targets.all]\nexe = 'exit-0'\n",
+    );
+    let json = |name: &str| {
+        let out = f.run(&["status", name, "--json"]);
+        assert_success(&out);
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(
+            !json.to_string().contains("comet"),
+            "hook commands must not be included in status JSON: {json}"
+        );
+        json
+    };
+    let app = json("app");
+    assert_eq!(
+        app["hooks"],
+        serde_json::json!({"before": false, "started": true, "after": false})
+    );
+    assert_eq!(app["busy"], serde_json::Value::Null);
+    // With a run on record, status reads the run's target.
+    assert_success(&f.run(&["run", "own"]));
+    assert_eq!(
+        json("own")["hooks"],
+        serde_json::json!({"before": false, "started": false, "after": true})
+    );
+    assert_eq!(json("off")["hooks"], serde_json::Value::Null);
+
+    let hooks_line = |name: &str| {
+        let out = f.run(&["status", name]);
+        assert_success(&out);
+        stdout(&out)
+            .lines()
+            .find(|line| line.trim_start().starts_with("hooks"))
+            .map(|line| {
+                line.split_whitespace()
+                    .skip(1)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+    };
+    assert_eq!(hooks_line("app").as_deref(), Some("started"));
+    assert_eq!(hooks_line("all").as_deref(), Some("before, started, after"));
+    assert_eq!(hooks_line("off"), None);
 }

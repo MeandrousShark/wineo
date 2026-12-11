@@ -316,6 +316,8 @@ fn hooks_carry_into_new_environment_documents() {
     let root = tempfile::tempdir().unwrap();
     for hooks in [
         "[hooks]\nbefore = 'mount /mnt/games'\nafter = 'sync'\n",
+        "[hooks]\nstarted = 'comet'\n",
+        "[hooks]\nbefore = 'mount /mnt/games'\nstarted = 'comet'\nafter = 'sync'\n",
         "[hooks]\n",
         "hooks = false\n",
     ] {
@@ -346,6 +348,8 @@ fn templates_reject_invalid_hooks() {
         "hooks = true\n",
         "[hooks]\nbefore = ''\n",
         "[hooks]\nafter = ''\n",
+        "[hooks]\nstarted = ''\n",
+        "[hooks]\nstarted = 1\n",
         "[hooks]\nbefore = 1\n",
         "[hooks]\nunknown = 'sync'\n",
     ] {

@@ -180,10 +180,14 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         }
     }
     if let Some(hooks) = &report.hooks {
-        let phases: Vec<_> = [("before", &hooks.before), ("after", &hooks.after)]
-            .into_iter()
-            .filter_map(|(phase, command)| command.as_ref().map(|_| phase))
-            .collect();
+        let phases: Vec<_> = [
+            ("before", &hooks.before),
+            ("started", &hooks.started),
+            ("after", &hooks.after),
+        ]
+        .into_iter()
+        .filter_map(|(phase, command)| command.as_ref().map(|_| phase))
+        .collect();
         if !phases.is_empty() {
             lines.push(label_line(&tr!("status-hooks"), &phases.join(", ")));
         }

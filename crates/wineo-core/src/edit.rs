@@ -444,7 +444,7 @@ fn store_hooks_field(table: &mut Table, field: &str, value: Value) {
 }
 
 fn known_hooks_field(field: &str) -> bool {
-    matches!(field, "before" | "after")
+    matches!(field, "before" | "started" | "after")
 }
 
 fn parse_hooks_field(key: &str, field: &str, raw: &str) -> Result<Value, EditError> {
