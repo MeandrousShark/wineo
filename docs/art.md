@@ -182,6 +182,11 @@ game needs a terminal; without one, a fetch that would search fails with
 `picking a game needs a terminal, pass --game instead`. `--game`, a saved
 game, and `--asset` all work without a terminal.
 
+Each stored kind is checked against the environment under the art lock, but
+not against the saved game. If another fetch or the desktop app saves a
+different game while one is downloading, the running one can still store
+art from the game it started with.
+
 By default fetch fills gaps: a kind that already has art is skipped. Prints
 one line per kind:
 

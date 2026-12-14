@@ -685,7 +685,10 @@ Each card's right-click menu starts with **Add to favorites** (or
 **Remove from favorites**) and **Hide** (or **Unhide**). The detail actions
 menu and the right-click menu also offer
 **Settings**, **Art...**, **Clone**, **Check for problems**, and
-**Remove...**. Cloning
+**Remove...**. While the menu is open, keys that would act on the library
+behind it do nothing, and Esc closes it; app-wide shortcuts like Ctrl+N
+still work. Closing a menu opened from the panel's **Actions** button puts
+keyboard focus back on it. Cloning
 has a review page; Wine clones copy the prefix and art, while native clones
 share the game files. Both keep external game paths, disable desktop
 entries, clear the Heroic id, and reset playtime. Steam games don't offer
