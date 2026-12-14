@@ -115,8 +115,14 @@ fn environment_entries_match_whole_even_with_spaces() {
             "{other}"
         );
     }
-    let cut = format!("WINEO_PROBE_STATE={}", root.path().join("with").display());
-    assert!(!processes_with_environment(&[&cut, &tag]).contains(&pid));
+    // macOS `ps -E` separates entries with spaces, so a value cut at one of
+    // its spaces can't be told apart there. That over-matches, which fails
+    // safe: a leftover check reports more, never less.
+    #[cfg(target_os = "linux")]
+    {
+        let cut = format!("WINEO_PROBE_STATE={}", root.path().join("with").display());
+        assert!(!processes_with_environment(&[&cut, &tag]).contains(&pid));
+    }
 
     signal(pid, Signal::KILL);
     wait_for("the child to be a zombie", || {
