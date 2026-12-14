@@ -25,9 +25,12 @@ fn reflink_supported(dir: &Path) -> bool {
     supported
 }
 
-fn fixture() -> Option<Fixture> {
+/// A fixture, and whether its filesystem has the reflinks snapshots need.
+/// Without them a test checks all but its snapshots.
+fn fixture() -> (Fixture, bool) {
     let f = Fixture::new_in(Path::new(env!("CARGO_MANIFEST_DIR")));
-    reflink_supported(f.root.path()).then_some(f)
+    let snapshots = reflink_supported(f.root.path());
+    (f, snapshots)
 }
 
 /// A wine prefix whose `pfx` is an absolute link to its own root, the way
@@ -67,8 +70,9 @@ fn portable(f: &Fixture, dir: &Path, args: &[&str]) -> std::process::Output {
 }
 
 /// Checks a prefix after its folder moved: the links are relative, resolve at
-/// the new location, and wineo can still snapshot and restore it there.
-fn check_moved(f: &Fixture, dir: &Path, name: &str) {
+/// the new location, and with `snapshots` wineo can still snapshot and
+/// restore it there.
+fn check_moved(f: &Fixture, dir: &Path, name: &str, snapshots: bool) {
     let prefix = dir.join("prefixes").join(name);
     assert_eq!(fs::read_link(prefix.join("pfx")).unwrap(), Path::new("."));
     let link = fs::read_link(prefix.join("drive_c/link.exe")).unwrap();
@@ -81,6 +85,9 @@ fn check_moved(f: &Fixture, dir: &Path, name: &str) {
         fs::read_to_string(prefix.join("pfx/drive_c/link.exe")).unwrap(),
         "game"
     );
+    if !snapshots {
+        return;
+    }
 
     assert_success(&portable(f, dir, &["snapshot", "create", name, "moved"]));
     fs::write(prefix.join("drive_c/Games/game.exe"), "changed").unwrap();
@@ -103,7 +110,7 @@ fn moved(f: &Fixture, dir: &Path) -> PathBuf {
 
 #[test]
 fn a_portable_copy_writes_relative_links_in_the_prefix_and_its_snapshots() {
-    let Some(f) = fixture() else { return };
+    let (f, snapshots) = fixture();
     let source = f.root.path().join("prefixes/game");
     linked_prefix(&source);
     register(
@@ -111,7 +118,9 @@ fn a_portable_copy_writes_relative_links_in_the_prefix_and_its_snapshots() {
         "game",
         source.to_str().unwrap(),
     );
-    assert_success(&f.run(&["snapshot", "create", "game", "one"]));
+    if snapshots {
+        assert_success(&f.run(&["snapshot", "create", "game", "one"]));
+    }
     let dir = f.root.path().join("usb");
     assert_success(
         &f.wineo()
@@ -124,27 +133,31 @@ fn a_portable_copy_writes_relative_links_in_the_prefix_and_its_snapshots() {
 
     let dir = moved(&f, &dir);
     let saved = dir.join("prefixes/.wineo-snapshots/game/one/prefix");
-    assert_eq!(fs::read_link(saved.join("pfx")).unwrap(), Path::new("."));
-    assert!(
-        fs::read_link(saved.join("drive_c/link.exe"))
-            .unwrap()
-            .is_relative()
-    );
-    check_moved(&f, &dir, "game");
-    assert_success(&portable(
-        &f,
-        &dir,
-        &["snapshot", "restore", "game", "one", "--yes"],
-    ));
-    assert_eq!(
-        fs::read_to_string(dir.join("prefixes/game/pfx/drive_c/link.exe")).unwrap(),
-        "game"
-    );
+    if snapshots {
+        assert_eq!(fs::read_link(saved.join("pfx")).unwrap(), Path::new("."));
+        assert!(
+            fs::read_link(saved.join("drive_c/link.exe"))
+                .unwrap()
+                .is_relative()
+        );
+    }
+    check_moved(&f, &dir, "game", snapshots);
+    if snapshots {
+        assert_success(&portable(
+            &f,
+            &dir,
+            &["snapshot", "restore", "game", "one", "--yes"],
+        ));
+        assert_eq!(
+            fs::read_to_string(dir.join("prefixes/game/pfx/drive_c/link.exe")).unwrap(),
+            "game"
+        );
+    }
 }
 
 #[test]
 fn a_portable_import_writes_relative_links() {
-    let Some(f) = fixture() else { return };
+    let (f, snapshots) = fixture();
     let source = f.root.path().join("heroic/game");
     linked_prefix(&source);
     let dir = f.root.path().join("usb");
@@ -164,12 +177,12 @@ fn a_portable_import_writes_relative_links() {
     assert_success(&imported);
     assert_eq!(fs::read_link(source.join("pfx")).unwrap(), source);
     let dir = moved(&f, &dir);
-    check_moved(&f, &dir, "game");
+    check_moved(&f, &dir, "game", snapshots);
 }
 
 #[test]
 fn a_portable_clone_writes_relative_links() {
-    let Some(f) = fixture() else { return };
+    let (f, snapshots) = fixture();
     let dir = f.root.path().join("usb");
     let source = dir.join("prefixes/game");
     linked_prefix(&source);
@@ -177,12 +190,12 @@ fn a_portable_clone_writes_relative_links() {
     assert_success(&portable(&f, &dir, &["clone", "game", "copy"]));
     assert_eq!(fs::read_link(source.join("pfx")).unwrap(), source);
     let dir = moved(&f, &dir);
-    check_moved(&f, &dir, "copy");
+    check_moved(&f, &dir, "copy", snapshots);
 }
 
 #[test]
 fn a_standard_clone_keeps_absolute_links() {
-    let Some(f) = fixture() else { return };
+    let (f, _) = fixture();
     let source = f.root.path().join("prefixes/game");
     linked_prefix(&source);
     register(
@@ -222,7 +235,10 @@ fn hand_linked(f: &Fixture) -> PathBuf {
 
 #[test]
 fn a_portable_snapshot_round_trip_makes_hand_links_relative() {
-    let Some(f) = fixture() else { return };
+    let (f, snapshots) = fixture();
+    if !snapshots {
+        return;
+    }
     let dir = hand_linked(&f);
     assert_success(&portable(&f, &dir, &["snapshot", "create", "game", "one"]));
     let saved = dir.join("prefixes/.wineo-snapshots/game/one/prefix/drive_c/hand.exe");
@@ -244,7 +260,10 @@ fn a_portable_snapshot_round_trip_makes_hand_links_relative() {
 
 #[test]
 fn a_portable_snapshot_restores_after_the_folder_moves() {
-    let Some(f) = fixture() else { return };
+    let (f, snapshots) = fixture();
+    if !snapshots {
+        return;
+    }
     let dir = hand_linked(&f);
     assert_success(&portable(&f, &dir, &["snapshot", "create", "game", "one"]));
     let dir = moved(&f, &dir);
