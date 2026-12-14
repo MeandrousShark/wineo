@@ -102,15 +102,19 @@ pub(crate) fn mount_and_birth(
     _fd: impl AsFd,
     stat: &rustix::fs::Stat,
 ) -> io::Result<(Option<u64>, Option<Birth>)> {
-    Ok((Some(device(stat)), Some(birth_of(stat))))
+    Ok((Some(device(stat)), birth_of(stat)))
 }
 
 pub(crate) fn birth(_fd: impl AsFd, stat: &rustix::fs::Stat) -> io::Result<Option<Birth>> {
-    Ok(Some(birth_of(stat)))
+    Ok(birth_of(stat))
 }
 
-fn birth_of(stat: &rustix::fs::Stat) -> Birth {
-    (stat.st_birthtime, stat.st_birthtime_nsec as u32)
+/// Filesystems without creation times (FAT, NFS, SMB) report zero, which
+/// would match any other file's zero, so it counts as no birth time, as a
+/// missing btime does on Linux.
+fn birth_of(stat: &rustix::fs::Stat) -> Option<Birth> {
+    let birth = (stat.st_birthtime, stat.st_birthtime_nsec as u32);
+    (birth != (0, 0)).then_some(birth)
 }
 
 /// Reflinks (`clonefile`) aren't used yet. `OPNOTSUPP` is what callers take
