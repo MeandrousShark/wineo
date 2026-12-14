@@ -361,3 +361,13 @@ pub(crate) fn reflink(output: impl AsFd, input: impl AsFd) -> rustix::io::Result
 pub(crate) fn sync_filesystem(fd: impl AsFd) -> io::Result<()> {
     Ok(rustix::fs::syncfs(fd)?)
 }
+
+/// The type in a `stat`'s mode, whose width differs between systems.
+pub(crate) fn file_type(stat: &rustix::fs::Stat) -> rustix::fs::FileType {
+    rustix::fs::FileType::from_raw_mode(stat.st_mode)
+}
+
+/// A `stat`'s device number, whose type differs between systems.
+pub(crate) fn device(stat: &rustix::fs::Stat) -> u64 {
+    stat.st_dev
+}

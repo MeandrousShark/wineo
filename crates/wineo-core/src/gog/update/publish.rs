@@ -885,7 +885,7 @@ impl<'a> Publisher<'a> {
             Err(error) => return Err(error).with_context(|| format!("failed to open {path}")),
         };
         let stat = rustix::fs::fstat(&fd).with_context(|| format!("failed to check {path}"))?;
-        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+        if crate::os::file_type(&stat) != FileType::RegularFile {
             return Ok(None);
         }
         let mut file = File::from(fd);
@@ -1113,7 +1113,7 @@ pub(super) fn current(dir: &OwnedFd, leaf: &str, path: &str) -> Result<Option<Cu
         Err(Errno::NOENT) => return Ok(None),
         Err(error) => return Err(error).with_context(|| format!("failed to inspect {path}")),
     };
-    Ok(Some(match FileType::from_raw_mode(stat.st_mode) {
+    Ok(Some(match crate::os::file_type(&stat) {
         FileType::RegularFile => Current::File,
         FileType::Directory => Current::Directory,
         FileType::Symlink => {

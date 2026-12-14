@@ -34,7 +34,7 @@ pub(crate) fn observe(path: &Path) -> io::Result<Option<Observed>> {
         Err(err) => return Err(err.into()),
     };
     let stat = rustix::fs::fstat(&fd)?;
-    let kind = FileType::from_raw_mode(stat.st_mode);
+    let kind = crate::os::file_type(&stat);
     let (mount, birth) = crate::os::mount_and_birth(&fd, &stat)?;
     let fsid = if kind == FileType::Symlink {
         None
@@ -43,7 +43,7 @@ pub(crate) fn observe(path: &Path) -> io::Result<Option<Observed>> {
     };
     Ok(Some(Observed {
         kind,
-        device: stat.st_dev as u64,
+        device: crate::os::device(&stat),
         inode: stat.st_ino as u64,
         mount,
         birth,
@@ -68,7 +68,7 @@ pub(crate) fn stamp(fd: impl std::os::fd::AsFd) -> io::Result<FileStamp> {
     let stat = rustix::fs::fstat(&fd)?;
     let birth = crate::os::birth(&fd, &stat)?;
     Ok(FileStamp {
-        device: stat.st_dev as u64,
+        device: crate::os::device(&stat),
         inode: stat.st_ino as u64,
         birth,
     })

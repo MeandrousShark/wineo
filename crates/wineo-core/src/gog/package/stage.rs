@@ -240,7 +240,7 @@ pub fn stage(
             .with_context(|| format!("failed to sync {} in staging", entry.path))?;
         let stat = rustix::fs::fstat(&file)
             .with_context(|| format!("failed to check {} in staging", entry.path))?;
-        written.insert(entry.path.as_str(), (stat.st_dev, stat.st_ino));
+        written.insert(entry.path.as_str(), (crate::os::device(&stat), stat.st_ino));
         staged.push(WinningEntry {
             size: Some(size),
             md5: Some(md5),
@@ -390,9 +390,9 @@ fn open_piece(root: &OwnedFd, piece: &str, declared: u64, identity: (u64, u64)) 
     };
     let stat =
         rustix::fs::fstat(&fd).with_context(|| format!("failed to check {piece} in staging"))?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
+    if crate::os::file_type(&stat) != FileType::RegularFile
         || u64::try_from(stat.st_size).ok() != Some(declared)
-        || (stat.st_dev, stat.st_ino) != identity
+        || (crate::os::device(&stat), stat.st_ino) != identity
     {
         return Err(changed().into());
     }
@@ -458,7 +458,7 @@ pub(crate) fn remove_at(dir: &OwnedFd, name: &CStr) -> Result<()> {
         Err(Errno::NOENT) => return Ok(()),
         Err(error) => return Err(error.into()),
     };
-    if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+    if crate::os::file_type(&stat) != FileType::Directory {
         rustix::fs::unlinkat(dir, name, AtFlags::empty())?;
         return Ok(());
     }
