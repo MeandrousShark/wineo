@@ -551,6 +551,9 @@ add steam-tidal-signal kind=steam app_id=3999990004 tags=RPG favorite hidden \
 # source: Steam; tags: one; no added date; no art
 add steam-glass-orchard kind=steam app_id=3999990005 tags=indie
 
+# source: Steam; tags: one; a poster and no other art, like most Steam games; art page: Fetch missing asks for a game first (search Hades), then fills the hero, logo, and icon and keeps the poster
+add steam-poster-only kind=steam app_id=3999990006 title="Hades" tags=game added=2026-12-13T09:00:00Z art=6
+
 # GOG games. Source detection reads gog_id; in a portable folder the app shows
 # no GOG folder state or update badge (see the header).
 
@@ -1075,6 +1078,8 @@ TEKKEN
 # is installed ahead: the card states come from using the app.
 #   - Update available: install Harbor Lights, change its line in
 #     host/epic/versions to AppHarbor=1.1, and start the app again.
+#     The game panel's Update row then says "Update available" as a button
+#     that opens the update, like Update in the Actions menu.
 #   - Finish update: Cancel that update partway.
 #   - Install didn't finish (Finish install): Cancel an install partway.
 #   - Downloaded, but no environment owns it: remove an installed game's
