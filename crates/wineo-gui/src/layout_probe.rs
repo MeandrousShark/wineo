@@ -580,27 +580,33 @@ pub(crate) fn text_and_box<M>(
     use std::sync::{Arc, Mutex};
     struct Boxes {
         label: String,
-        boxes: Vec<Rectangle>,
+        // The box a widget announces just before it traverses its children.
+        pending: Option<Rectangle>,
+        // The boxes around the current place in the traversal, outermost
+        // first. A box leaves the path when its children are done, so a
+        // finished sibling can't stand in for an ancestor.
+        path: Vec<Option<Rectangle>>,
         found: Arc<Mutex<Option<(Rectangle, Rectangle)>>>,
     }
     impl Operation for Boxes {
         fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            self.path.push(self.pending.take());
             operate(self);
+            self.path.pop();
         }
 
         fn container(&mut self, _id: Option<&Id>, bounds: Rectangle) {
-            self.boxes.push(bounds);
+            self.pending = Some(bounds);
         }
 
         fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
             let mut found = self.found.lock().unwrap();
             if text == self.label && found.is_none() {
-                // Containers come outermost first, so the last one around the
-                // text is its innermost box.
                 let around = self
-                    .boxes
+                    .path
                     .iter()
                     .rev()
+                    .flatten()
                     .find(|outer| within(bounds, **outer));
                 *found = around.map(|outer| (bounds, *outer));
             }
@@ -610,7 +616,8 @@ pub(crate) fn text_and_box<M>(
     let mut laid = lay_out(element, size);
     laid.run(Box::new(Boxes {
         label: label.to_owned(),
-        boxes: Vec::new(),
+        pending: None,
+        path: Vec::new(),
         found: found.clone(),
     }));
     *found.lock().unwrap()
@@ -692,7 +699,7 @@ pub(crate) fn assert_back_on_top_and_forward_pinned(probe: &Probe, inset: Rectan
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced::widget::{Space, column, container, row, scrollable};
+    use iced::widget::{Space, column, container, row, scrollable, stack, text};
 
     fn frame() -> Rectangle {
         Rectangle::with_size(Size::new(200.0, 200.0))
@@ -743,5 +750,21 @@ mod tests {
                 .iter()
                 .any(|(_, bounds)| bounds.height < 1.0)
         );
+    }
+
+    #[test]
+    fn a_finished_sibling_box_is_not_around_the_text() {
+        // The sibling box covers the text but holds none of it, so the
+        // text's innermost box is the stack's or the outer one, never it.
+        let view: Element<'_, ()> = container(stack![
+            Space::new().width(100).height(40),
+            container(Space::new().width(60).height(30)),
+            text("Target"),
+        ])
+        .width(200)
+        .height(100)
+        .into();
+        let (_, boxed) = text_and_box(view, Size::new(200.0, 100.0), "Target").expect("the target");
+        assert!(boxed.width > 60.0, "{boxed:?}");
     }
 }
