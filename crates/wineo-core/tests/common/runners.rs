@@ -219,21 +219,48 @@ rm -f "$pids"
 /// Treats the fake wine program as the only process in the prefix.
 pub const FAKE_WINESERVER: &str = r#"#!/bin/sh
 pids="$WINEPREFIX/fake-pids"
+# Prints a process's state letter, or fails with 1 once it's gone. Without
+# /proc it asks ps, which exits 1 printing nothing for no such process;
+# anything else fails with 2, since this can't tell.
+state_of() {
+    if [ -e /proc/self/stat ]; then
+        read -r _ _ s _ 2>/dev/null <"/proc/$1/stat" || return 1
+    else
+        s=$(ps -o stat= -p "$1")
+        found=$?
+        s=$(printf '%s' "$s" | tr -d ' ')
+        case $found/$s in
+        1/) return 1 ;;
+        0/?*) ;;
+        *) return 2 ;;
+        esac
+    fi
+    printf '%s\n' "$s"
+}
 case "$1" in
 -w)
     # Gives up after a minute, so a recorded pid that never goes away can't hold
     # it forever.
     i=0
-    while [ "$i" -lt 600 ] && read -r program sleeper 2>/dev/null <"$pids" &&
-        read -r _ _ state _ 2>/dev/null <"/proc/$program/stat"; do
+    while [ "$i" -lt 600 ] && read -r program sleeper 2>/dev/null <"$pids"; do
+        state=$(state_of "$program")
+        case $? in
+        0) ;;
+        1) break ;;
+        *)
+            echo "fake wineserver: can't tell whether $program runs" >&2
+            exit 2
+            ;;
+        esac
         # wineo reaps the program only once this returns, so a zombie is as
         # gone as it gets, the way the real wineserver sees it disconnect. The
         # pids go too: returning ends a run, and `-k` may not have got to them.
-        if [ "$state" = Z ]; then
+        case $state in Z*)
             kill -9 "$sleeper" 2>/dev/null
             rm -f "$pids"
             break
-        fi
+            ;;
+        esac
         sleep 0.1
         i=$((i + 1))
     done

@@ -20,9 +20,12 @@ mod runners;
 mod test_script;
 pub use runners::{FAKE_CMD, FAKE_GAMEMODERUN, FAKE_UMU, FAKE_WINE, FAKE_WINESERVER};
 pub use test_script::{kill_fake_programs, write_script};
-// Only some test files guard a spawned process.
+// Only some test files guard a spawned process or look at one.
 #[allow(unused_imports)]
-pub use test_script::KillOnDrop;
+pub use test_script::{
+    KillOnDrop, process_arguments, process_exists, process_running, process_state,
+    processes_with_environment,
+};
 #[cfg(target_os = "linux")]
 pub mod epic;
 pub mod gog_api;
@@ -584,7 +587,7 @@ impl Fixture {
             .lines()
             .find_map(|line| line.strip_prefix("group = "))
             .and_then(|value| value.trim().parse::<u32>().ok())
-            .is_some_and(|group| PathBuf::from(format!("/proc/{group}")).exists())
+            .is_some_and(process_exists)
     }
 }
 
