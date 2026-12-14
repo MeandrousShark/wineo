@@ -368,7 +368,12 @@ fn open_written(destination: &Path) -> io::Result<File> {
                 destination,
                 fs::Permissions::from_mode(metadata.mode() | lent),
             )?;
-            File::open(destination)
+            File::open(destination).inspect_err(|_| {
+                // No error leaves the lent access behind, even through a
+                // hardlink. A failed restore still reports the open's error.
+                let _ =
+                    fs::set_permissions(destination, fs::Permissions::from_mode(metadata.mode()));
+            })
         }
         opened => opened,
     }
