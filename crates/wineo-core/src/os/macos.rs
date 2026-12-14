@@ -1,0 +1,143 @@
+//! macOS: file identities from `fstat`, and placeholder process calls that
+//! report every process as unknown, so nothing is signalled by a group it
+//! can't prove it owns. The real process layer replaces them.
+
+use std::convert::Infallible;
+use std::io;
+use std::path::Path;
+use std::process::Child;
+use std::time::Duration;
+
+use rustix::fd::{AsFd, OwnedFd};
+use rustix::fs::{Mode, OFlags};
+use rustix::io::Errno;
+
+use super::{Birth, ProcRead};
+use crate::cancel::Token;
+
+fn unsupported() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "process details aren't read on macOS yet",
+    )
+}
+
+/// Without a boot id no identity can be recorded, so every recorded group
+/// reads as `Unknown`.
+pub(crate) fn boot_id() -> io::Result<String> {
+    Err(unsupported())
+}
+
+pub(crate) fn read_stat(_pid: u32) -> ProcRead {
+    ProcRead::Unknown
+}
+
+/// macOS doesn't write core files by default, and lowering a child's limit
+/// would need `prlimit`, which it lacks.
+pub(crate) fn quiet_core_dumps(_pid: u32) -> io::Result<()> {
+    Ok(())
+}
+
+pub(crate) fn group_exists(_group: u32) -> Option<bool> {
+    None
+}
+
+pub(crate) fn group_has_live_members(_group: u32) -> Option<bool> {
+    None
+}
+
+pub(crate) fn pids_maybe_in(_group: u32) -> Option<Vec<u32>> {
+    None
+}
+
+/// A group member that could be signalled safely. None can be opened yet, so
+/// a group's members are always unknown.
+pub(crate) struct Member(Infallible);
+
+impl Member {
+    pub(crate) fn open(_pid: u32, _start_time: u64, _group: u32) -> io::Result<Option<Self>> {
+        Err(unsupported())
+    }
+
+    pub(crate) fn exited(&self) -> io::Result<bool> {
+        match self.0 {}
+    }
+
+    pub(crate) fn signal(&self, _signal: rustix::process::Signal) -> io::Result<bool> {
+        match self.0 {}
+    }
+}
+
+/// No wake source opens, so a stop polls instead.
+pub(crate) struct Wake(Infallible);
+
+impl Wake {
+    pub(crate) fn open(_leader: &Child, _token: &Token) -> io::Result<Self> {
+        Err(unsupported())
+    }
+
+    pub(crate) fn wait(&self, _watch_exit: bool, _timeout: Option<Duration>) -> io::Result<()> {
+        match self.0 {}
+    }
+}
+
+/// `O_EVTONLY`, which rustix doesn't name: an open for watching only, which
+/// needs no read permission and doesn't keep the volume from unmounting.
+const EVTONLY: OFlags = OFlags::from_bits_retain(0x8000);
+
+/// Opens `path` only to read what it is, which needs no read permission and
+/// can't block on a FIFO. With `follow` false, a final symlink is opened
+/// itself.
+pub(crate) fn open_identity(path: &Path, follow: bool) -> rustix::io::Result<OwnedFd> {
+    let mut flags = EVTONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    if !follow {
+        flags |= OFlags::SYMLINK;
+    }
+    rustix::fs::open(path, flags, Mode::empty())
+}
+
+/// macOS has no bind mounts, so each mount has its own device, which stands
+/// in for the mount ID.
+pub(crate) fn mount_and_birth(
+    _fd: impl AsFd,
+    stat: &rustix::fs::Stat,
+) -> io::Result<(Option<u64>, Option<Birth>)> {
+    Ok((Some(device(stat)), Some(birth_of(stat))))
+}
+
+pub(crate) fn birth(_fd: impl AsFd, stat: &rustix::fs::Stat) -> io::Result<Option<Birth>> {
+    Ok(Some(birth_of(stat)))
+}
+
+fn birth_of(stat: &rustix::fs::Stat) -> Birth {
+    (stat.st_birthtime, stat.st_birthtime_nsec as u32)
+}
+
+/// Reflinks (`clonefile`) aren't used yet. `OPNOTSUPP` is what callers take
+/// as "copy instead".
+pub(crate) fn reflink(_output: impl AsFd, _input: impl AsFd) -> rustix::io::Result<()> {
+    Err(Errno::OPNOTSUPP)
+}
+
+/// macOS has no `syncfs`. `F_FULLFSYNC` flushes the drive's cache, but only
+/// covers what was written through `fd` itself.
+pub(crate) fn sync_filesystem(fd: impl AsFd) -> rustix::io::Result<()> {
+    rustix::fs::fcntl_fullfsync(fd)
+}
+
+/// The type in a `stat`'s mode, whose width differs between systems.
+pub(crate) fn file_type(stat: &rustix::fs::Stat) -> rustix::fs::FileType {
+    rustix::fs::FileType::from_raw_mode(stat.st_mode)
+}
+
+/// A `stat`'s device number, which is signed on macOS. Read as unsigned so
+/// it never sign-extends.
+pub(crate) fn device(stat: &rustix::fs::Stat) -> u64 {
+    u64::from(stat.st_dev as u32)
+}
+
+/// Permission bits as a `Mode`. The raw mode is 16 bits on macOS, which
+/// holds every permission bit.
+pub(crate) fn mode(bits: u32) -> rustix::fs::Mode {
+    rustix::fs::Mode::from_raw_mode(bits as rustix::fs::RawMode)
+}
