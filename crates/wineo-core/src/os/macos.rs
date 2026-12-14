@@ -134,10 +134,10 @@ pub(crate) fn file_type(stat: &rustix::fs::Stat) -> rustix::fs::FileType {
     rustix::fs::FileType::from_raw_mode(stat.st_mode)
 }
 
-/// A `stat`'s device number, which is signed on macOS. Read as unsigned so
-/// it never sign-extends.
+/// A `stat`'s device number, which is signed on macOS. Sign-extended as
+/// std's `MetadataExt::dev()` does, since callers compare the two.
 pub(crate) fn device(stat: &rustix::fs::Stat) -> u64 {
-    u64::from(stat.st_dev as u32)
+    stat.st_dev as u64
 }
 
 /// Permission bits as a `Mode`. The raw mode is 16 bits on macOS, which
