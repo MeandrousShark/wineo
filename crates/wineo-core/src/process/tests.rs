@@ -65,6 +65,15 @@ impl FakeProc {
 #[cfg(target_os = "linux")]
 #[test]
 fn group_scans_skip_vanished_entries_and_others_groups() {
+    bounded(
+        Duration::from_secs(5),
+        None,
+        group_scans_skip_vanished_entries,
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn group_scans_skip_vanished_entries() {
     let fake = FakeProc::new(
         vec![
             (10, Err(Errno::ACCESS)),
@@ -166,6 +175,36 @@ fn process_group(command: &mut Command) -> &mut Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+}
+
+/// Longer than `CLEANUP_BOUND`, so a stop that gives up in time fails on its
+/// own assertions first.
+const TEST_BOUND: Duration = Duration::from_secs(20);
+
+/// Runs a test's `body` on another thread and fails if it outlasts `limit`,
+/// killing `group` first so nothing it started outlives the test. Taking an
+/// unreaped zombie for live once made these tests wait forever; a regression
+/// like that now fails instead of hanging the suite.
+fn bounded(limit: Duration, group: Option<u32>, body: impl FnOnce() + Send + 'static) {
+    let (sender, finished) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        body();
+        let _ = sender.send(());
+    });
+    match finished.recv_timeout(limit) {
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            if let Some(group) = group.and_then(|group| Pid::from_raw(group as i32)) {
+                let _ = rustix::process::kill_process_group(group, Signal::KILL);
+            }
+            panic!("the test didn't finish within {limit:?}");
+        }
+        // Disconnected means the body panicked; join hands its panic on.
+        Ok(()) | Err(_) => {
+            if let Err(panic) = worker.join() {
+                std::panic::resume_unwind(panic);
+            }
+        }
+    }
 }
 
 fn kill_group(child: &mut Child, group: u32, boot: &str, start: u64) {
@@ -339,25 +378,29 @@ fn a_leaderless_group_settles_once_only_zombies_are_left() {
         .process_group(group as i32)
         .spawn()
         .unwrap();
-    assert_eq!(leaderless_group_settled(group), None);
+    bounded(TEST_BOUND, Some(group), move || {
+        assert_eq!(leaderless_group_settled(group), None);
 
-    leader.kill().unwrap();
-    leader.wait().unwrap();
-    assert_eq!(leaderless_group_settled(group), Some(false));
+        leader.kill().unwrap();
+        leader.wait().unwrap();
+        assert_eq!(leaderless_group_settled(group), Some(false));
 
-    // Killed but not yet reaped, the member is a zombie still in the group.
-    let member_pid = Pid::from_raw(member.id() as i32).unwrap();
-    rustix::process::kill_process(member_pid, Signal::KILL).unwrap();
-    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while waitid(WaitId::Pid(member_pid), options).unwrap().is_none() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(group_exists(group), Some(true));
-    assert_eq!(leaderless_group_settled(group), Some(true));
+        // Killed but not yet reaped, the member is a zombie still in the group.
+        let member_pid = Pid::from_raw(member.id() as i32).unwrap();
+        rustix::process::kill_process(member_pid, Signal::KILL).unwrap();
+        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while waitid(WaitId::Pid(member_pid), options).unwrap().is_none()
+            && Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(group_exists(group), Some(true));
+        assert_eq!(leaderless_group_settled(group), Some(true));
 
-    member.wait().unwrap();
-    assert_eq!(leaderless_group_settled(group), Some(true));
+        member.wait().unwrap();
+        assert_eq!(leaderless_group_settled(group), Some(true));
+    });
 }
 
 /// Kills a test process's group even when an assertion panics first.
@@ -413,34 +456,36 @@ fn a_live_owner_keeps_its_zombie_leader_as_a_witness_until_children_stop() {
         .spawn()
         .unwrap();
     let group = child.id();
-    let boot = boot_id().unwrap();
-    let leader_start = start_time(group).unwrap();
-    let pid = Pid::from_raw(group as i32).unwrap();
-    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-    let deadline = Instant::now() + Duration::from_secs(2);
-    let mut exited = false;
-    while Instant::now() < deadline {
-        if waitid(WaitId::Pid(pid), options).unwrap().is_some() {
-            exited = true;
-            break;
+    bounded(TEST_BOUND, Some(group), move || {
+        let boot = boot_id().unwrap();
+        let leader_start = start_time(group).unwrap();
+        let pid = Pid::from_raw(group as i32).unwrap();
+        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut exited = false;
+        while Instant::now() < deadline {
+            if waitid(WaitId::Pid(pid), options).unwrap().is_some() {
+                exited = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
         }
-        thread::sleep(Duration::from_millis(10));
-    }
-    let ownership_with_zombie_leader = id(group, &boot, leader_start).ownership();
-    let has_live_child = group_has_live_members(group);
-    let signaled = id(group, &boot, leader_start).signal_if_live(Signal::KILL);
-    let _ = rustix::process::kill_process_group(pid, Signal::KILL);
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while group_has_live_members(group) != Some(false) && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(10));
-    }
-    let settled_members = group_has_live_members(group);
-    child.wait().unwrap();
-    assert!(exited, "leader should exit while remaining unreaped");
-    assert_eq!(ownership_with_zombie_leader, GroupOwnership::Owned);
-    assert_eq!(has_live_child, Some(true));
-    assert_eq!(signaled.unwrap(), GroupOwnership::Owned);
-    assert_eq!(settled_members, Some(false));
+        let ownership_with_zombie_leader = id(group, &boot, leader_start).ownership();
+        let has_live_child = group_has_live_members(group);
+        let signaled = id(group, &boot, leader_start).signal_if_live(Signal::KILL);
+        let _ = rustix::process::kill_process_group(pid, Signal::KILL);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while group_has_live_members(group) != Some(false) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let settled_members = group_has_live_members(group);
+        child.wait().unwrap();
+        assert!(exited, "leader should exit while remaining unreaped");
+        assert_eq!(ownership_with_zombie_leader, GroupOwnership::Owned);
+        assert_eq!(has_live_child, Some(true));
+        assert_eq!(signaled.unwrap(), GroupOwnership::Owned);
+        assert_eq!(settled_members, Some(false));
+    });
 }
 
 /// Starts `script` leading its own group and waits for it to print a line.
@@ -655,26 +700,29 @@ fn a_failing_output_read_after_the_leader_exits_still_kills_its_group() {
     // The leader hands off to a descendant and exits, and then reading
     // its output fails, with no stop requested.
     let mut child = ready_group("sleep 30 & echo ready; exit 0");
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while !leader_exited(&child).unwrap() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(10));
-    }
-    let token = Token::new();
-    let mut escalation = Escalation::new(Duration::from_secs(30), None);
-    let answer = stop_group(
-        &child,
-        Signal::TERM,
-        &mut escalation,
-        &token,
-        None,
-        |step| step.map_or(Err("output read failed"), |_| Ok(())),
-    );
-    // Checked before reaping, while the group number is still pinned.
-    let live = group_has_live_members(child.id());
-    let _ = signal_led_group(&child, Signal::KILL);
-    child.wait().unwrap();
-    assert_eq!(answer.unwrap(), Err(("output read failed", Ended::Stopped)));
-    assert_eq!(live, Some(false));
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !leader_exited(&child).unwrap() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let token = Token::new();
+        let mut escalation = Escalation::new(Duration::from_secs(30), None);
+        let answer = stop_group(
+            &child,
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |step| step.map_or(Err("output read failed"), |_| Ok(())),
+        );
+        // Checked before reaping, while the group number is still pinned.
+        let live = group_has_live_members(child.id());
+        let _ = signal_led_group(&child, Signal::KILL);
+        child.wait().unwrap();
+        assert_eq!(answer.unwrap(), Err(("output read failed", Ended::Stopped)));
+        assert_eq!(live, Some(false));
+    });
 }
 
 /// Runs `cleanup` on another thread and fails rather than hangs if it
@@ -734,29 +782,32 @@ fn reaping_a_leader_that_never_becomes_waitable_gives_up() {
 #[test]
 fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
     let mut child = ready_group("trap '' TERM; echo ready; sleep 30");
-    let token = Token::new();
-    token.force();
-    let mut escalation = Escalation::new(Duration::from_secs(30), None);
-    let answer = stop_group(
-        &child,
-        Signal::TERM,
-        &mut escalation,
-        &token,
-        None,
-        |step| step.map_or(Ok(()), |_| Err("cleanup failed")),
-    );
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(10));
-    }
-    let status = child.try_wait().unwrap();
-    if status.is_none() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    assert_eq!(answer.unwrap(), Err(("cleanup failed", Ended::Stopped)));
-    use std::os::unix::process::ExitStatusExt;
-    assert_eq!(status.and_then(|status| status.signal()), Some(9));
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        token.force();
+        let mut escalation = Escalation::new(Duration::from_secs(30), None);
+        let answer = stop_group(
+            &child,
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |step| step.map_or(Ok(()), |_| Err("cleanup failed")),
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let status = child.try_wait().unwrap();
+        if status.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert_eq!(answer.unwrap(), Err(("cleanup failed", Ended::Stopped)));
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(status.and_then(|status| status.signal()), Some(9));
+    });
 }
 
 #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
