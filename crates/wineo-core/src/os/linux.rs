@@ -372,3 +372,8 @@ pub(crate) fn file_type(stat: &rustix::fs::Stat) -> rustix::fs::FileType {
 pub(crate) fn device(stat: &rustix::fs::Stat) -> u64 {
     stat.st_dev
 }
+
+/// Permission bits as a `Mode`, whose raw width differs between systems.
+pub(crate) fn mode(bits: u32) -> rustix::fs::Mode {
+    rustix::fs::Mode::from_raw_mode(bits)
+}

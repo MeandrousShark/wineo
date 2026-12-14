@@ -88,10 +88,10 @@ fn create_file(dir: &OwnedFd, name: &str, mode: u32) -> rustix::io::Result<File>
         dir,
         name,
         OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::from_raw_mode(mode),
+        crate::os::mode(mode),
     )?;
     // The umask may have narrowed the mode, and the mode is what's recorded.
-    rustix::fs::fchmod(&fd, Mode::from_raw_mode(mode))?;
+    rustix::fs::fchmod(&fd, crate::os::mode(mode))?;
     Ok(File::from(fd))
 }
 
@@ -201,11 +201,11 @@ pub fn stage(
     for entry in entries.iter().filter(|e| e.kind == EntryType::Directory) {
         copier.check_cancel()?;
         let (parent, leaf) = open_parent(&root, &entry.path)?;
-        rustix::fs::mkdirat(&parent, leaf, Mode::from_raw_mode(entry.mode))
+        rustix::fs::mkdirat(&parent, leaf, crate::os::mode(entry.mode))
             .with_context(|| format!("failed to create {} in staging", entry.path))?;
         let dir = open_dir_at(&parent, leaf)
             .with_context(|| format!("failed to open {} in staging", entry.path))?;
-        rustix::fs::fchmod(&dir, Mode::from_raw_mode(entry.mode))
+        rustix::fs::fchmod(&dir, crate::os::mode(entry.mode))
             .with_context(|| format!("failed to set {}'s mode", entry.path))?;
         staged.push(winning(
             &entry.path,

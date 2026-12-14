@@ -678,11 +678,11 @@ impl<'a> Publisher<'a> {
             EntryType::Directory => match current(&dir, leaf, path)? {
                 None => {
                     failpoint("update.publish.before")?;
-                    rustix::fs::mkdirat(&dir, leaf, Mode::from_raw_mode(entry.mode))
+                    rustix::fs::mkdirat(&dir, leaf, crate::os::mode(entry.mode))
                         .with_context(|| format!("failed to create {path}"))?;
                     let made = open_dir_at(&dir, leaf)
                         .with_context(|| format!("failed to open {path}"))?;
-                    rustix::fs::fchmod(&made, Mode::from_raw_mode(entry.mode))
+                    rustix::fs::fchmod(&made, crate::os::mode(entry.mode))
                         .with_context(|| format!("failed to set {path}'s mode"))?;
                     self.changed.insert(parent_of(path).to_owned());
                     failpoint("update.publish.after")?;
