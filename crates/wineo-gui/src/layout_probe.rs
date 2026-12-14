@@ -535,6 +535,126 @@ pub(crate) fn click_at<M: std::fmt::Debug>(
 ) -> Vec<String> {
     let mut laid = lay_out(element, size);
     let bounds = bounds_at(&laid.node, path);
+    press_centre(&mut laid, bounds)
+}
+
+/// What a press at the centre of the first text reading `label` publishes,
+/// as `click_at` reports it. A button's label is part of the button, so this
+/// presses the button that says `label`.
+pub(crate) fn click_text<M: std::fmt::Debug>(
+    element: Element<'_, M>,
+    size: Size,
+    label: &str,
+) -> Vec<String> {
+    use std::sync::{Arc, Mutex};
+    struct Find(String, Arc<Mutex<Option<Rectangle>>>);
+    impl Operation for Find {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+
+        fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+            if text == self.0 {
+                self.1.lock().unwrap().get_or_insert(bounds);
+            }
+        }
+    }
+    let found = Arc::new(Mutex::new(None));
+    let mut laid = lay_out(element, size);
+    laid.run(Box::new(Find(label.to_owned(), found.clone())));
+    let found = *found.lock().unwrap();
+    let Some(bounds) = found else {
+        panic!("no text reads {label:?}");
+    };
+    press_centre(&mut laid, bounds)
+}
+
+/// The bounds of the first text reading `label`, and of the innermost box
+/// around it. A button's label sits in the button's own box, disabled or not,
+/// while plain text sits in its row.
+pub(crate) fn text_and_box<M>(
+    element: Element<'_, M>,
+    size: Size,
+    label: &str,
+) -> Option<(Rectangle, Rectangle)> {
+    use std::sync::{Arc, Mutex};
+    struct Boxes {
+        label: String,
+        // The box a widget announces just before it traverses its children.
+        pending: Option<Rectangle>,
+        // The boxes around the current place in the traversal, outermost
+        // first. A box leaves the path when its children are done, so a
+        // finished sibling can't stand in for an ancestor.
+        path: Vec<Option<Rectangle>>,
+        found: Arc<Mutex<Option<(Rectangle, Rectangle)>>>,
+    }
+    impl Operation for Boxes {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            self.path.push(self.pending.take());
+            operate(self);
+            self.path.pop();
+        }
+
+        fn container(&mut self, _id: Option<&Id>, bounds: Rectangle) {
+            self.pending = Some(bounds);
+        }
+
+        fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+            let mut found = self.found.lock().unwrap();
+            if text == self.label && found.is_none() {
+                let around = self
+                    .path
+                    .iter()
+                    .rev()
+                    .flatten()
+                    .find(|outer| within(bounds, **outer));
+                *found = around.map(|outer| (bounds, *outer));
+            }
+        }
+    }
+    let found = Arc::new(Mutex::new(None));
+    let mut laid = lay_out(element, size);
+    laid.run(Box::new(Boxes {
+        label: label.to_owned(),
+        pending: None,
+        path: Vec::new(),
+        found: found.clone(),
+    }));
+    *found.lock().unwrap()
+}
+
+/// The box of the first text reading `label`, when that text is a button's
+/// label: a box as tall as a button, with the label inset the way a secondary
+/// button insets it. Plain text, like a detail row's value, fails both.
+pub(crate) fn button_box<M>(element: Element<'_, M>, size: Size, label: &str) -> Option<Rectangle> {
+    let (text, boxed) = text_and_box(element, size, label)?;
+    let inset = crate::ui::SECONDARY_PADDING_X;
+    let right = boxed.x + boxed.width;
+    let is_button = boxed.height == crate::ui::BUTTON_HEIGHT
+        && (text.x - boxed.x - inset).abs() < 0.5
+        && (right - text.x - text.width - inset).abs() < 0.5;
+    is_button.then_some(boxed)
+}
+
+/// What Enter publishes once `id` takes keyboard focus in `element`, or None
+/// when `id` can't take focus, as a disabled button can't.
+pub(crate) fn enter_on<M: Clone>(
+    element: Element<'_, M>,
+    size: Size,
+    id: &'static str,
+) -> Option<Vec<M>> {
+    use iced::keyboard::{Modifiers, key::Named};
+    let mut laid = lay_out(element, size);
+    laid.run(Box::new(
+        iced::advanced::widget::operation::focusable::focus::<()>(Id::new(id)),
+    ));
+    if laid.focused().is_empty() {
+        return None;
+    }
+    Some(crate::focus_button::press(&mut laid, Named::Enter, Modifiers::empty()).0)
+}
+
+fn press_centre<M: std::fmt::Debug>(laid: &mut Laid<'_, M>, bounds: Rectangle) -> Vec<String> {
     let at = iced::Point::new(
         bounds.x + bounds.width / 2.0,
         bounds.y + bounds.height / 2.0,
@@ -592,7 +712,7 @@ pub(crate) fn assert_back_on_top_and_forward_pinned(probe: &Probe, inset: Rectan
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced::widget::{Space, column, container, row, scrollable};
+    use iced::widget::{Space, column, container, row, scrollable, stack, text};
 
     fn frame() -> Rectangle {
         Rectangle::with_size(Size::new(200.0, 200.0))
@@ -643,5 +763,21 @@ mod tests {
                 .iter()
                 .any(|(_, bounds)| bounds.height < 1.0)
         );
+    }
+
+    #[test]
+    fn a_finished_sibling_box_is_not_around_the_text() {
+        // The sibling box covers the text but holds none of it, so the
+        // text's innermost box is the stack's or the outer one, never it.
+        let view: Element<'_, ()> = container(stack![
+            Space::new().width(100).height(40),
+            container(Space::new().width(60).height(30)),
+            text("Target"),
+        ])
+        .width(200)
+        .height(100)
+        .into();
+        let (_, boxed) = text_and_box(view, Size::new(200.0, 100.0), "Target").expect("the target");
+        assert!(boxed.width > 60.0, "{boxed:?}");
     }
 }

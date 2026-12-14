@@ -888,6 +888,279 @@ pub(crate) mod tests {
         assert!(matches!(app.flow, Some(crate::flow::Page::GogUpdate(_))));
     }
 
+    /// The panel's Update row is the menu's Update as a button: it says the
+    /// status, sends the menu item's message, and is disabled when that item
+    /// is. A pinned game keeps its plain status.
+    #[test]
+    fn the_panel_update_row_is_the_menus_update_button() {
+        use crate::layout_probe::{button_box, click_text, enter_on, text_and_box, texts};
+        let size = iced::Size::new(420.0, 900.0);
+        let label = "Update available";
+        let is_button = |app: &crate::App, index: usize| {
+            button_box(app.panel(&app.cards[index]), size, label).is_some()
+        };
+        let mut app = app();
+        let mut rimworld = card("rimworld", State::Inactive, 0);
+        rimworld.gog = gog_card(false, None);
+        let mut papers = card("papers", State::Inactive, 0);
+        papers.gog = gog_card(false, None);
+        app.cards = vec![rimworld, papers];
+        app.gog_updates.insert(
+            "rimworld".to_owned(),
+            status("rimworld", UpdateState::Available, true),
+        );
+        app.gog_updates
+            .insert("papers".to_owned(), pinned_status("papers"));
+
+        let shown = texts(app.panel(&app.cards[0]), size);
+        assert!(shown.contains(&label.to_owned()), "{shown:?}");
+        assert!(is_button(&app, 0), "offered, so a button");
+        assert_eq!(
+            click_text(app.panel(&app.cards[0]), size, label),
+            ["GogUpdate(\"rimworld\")"]
+        );
+        assert!(matches!(
+            enter_on(app.panel(&app.cards[0]), size, crate::panel::PANEL_UPDATE_ID).as_deref(),
+            Some([Message::GogUpdate(name)]) if name == "rimworld"
+        ));
+
+        // Busy, or running, the menu's item is disabled, and so is the button:
+        // still a button, with nothing to press.
+        app.cards[0].busy = true;
+        assert!(is_button(&app, 0), "busy keeps the button");
+        assert!(click_text(app.panel(&app.cards[0]), size, label).is_empty());
+        assert!(
+            enter_on(
+                app.panel(&app.cards[0]),
+                size,
+                crate::panel::PANEL_UPDATE_ID
+            )
+            .is_none()
+        );
+        app.cards[0].busy = false;
+        app.cards[0].state = State::Running;
+        assert!(is_button(&app, 0), "running keeps the button");
+        assert!(click_text(app.panel(&app.cards[0]), size, label).is_empty());
+        assert!(
+            enter_on(
+                app.panel(&app.cards[0]),
+                size,
+                crate::panel::PANEL_UPDATE_ID
+            )
+            .is_none()
+        );
+        app.cards[0].state = State::Inactive;
+
+        // Pinned: the pin is the status, in a row, and nothing is offered to press.
+        let shown = texts(app.panel(&app.cards[1]), size);
+        assert!(shown.contains(&"Pinned".to_owned()), "{shown:?}");
+        assert!(!shown.contains(&label.to_owned()), "{shown:?}");
+        assert!(button_box(app.panel(&app.cards[1]), size, "Pinned").is_none());
+        let pin = text_and_box(app.panel(&app.cards[1]), size, "Pinned");
+        assert!(
+            matches!(pin, Some((_, boxed)) if boxed.height != crate::ui::BUTTON_HEIGHT),
+            "{pin:?}"
+        );
+        assert!(
+            enter_on(
+                app.panel(&app.cards[1]),
+                size,
+                crate::panel::PANEL_UPDATE_ID
+            )
+            .is_none()
+        );
+    }
+
+    /// Opening the Actions menu drops the panel's keyboard focus, so Enter
+    /// behind the menu can't press a panel button for the game it shows.
+    #[test]
+    fn opening_the_actions_menu_drops_panel_focus() {
+        use crate::layout_probe::{lay_out, relay_out};
+        use iced::keyboard::{Modifiers, key::Named};
+        let size = iced::Size::new(1200.0, 900.0);
+        for id in [
+            "panel-update",
+            "panel-actions",
+            "panel-settings",
+            "panel-play",
+        ] {
+            let mut app = app();
+            let mut rimworld = card("rimworld", State::Inactive, 0);
+            rimworld.gog = gog_card(false, None);
+            let mut other = card("other", State::Inactive, 0);
+            other.gog = gog_card(false, None);
+            app.cards = vec![rimworld, other];
+            app.gog_updates.insert(
+                "rimworld".to_owned(),
+                status("rimworld", UpdateState::Available, true),
+            );
+            app.selected = Some("rimworld".to_owned());
+            app.panel_open = true;
+            app.panel_motion.snap(true);
+            let mut laid = lay_out(app.view(), size);
+            laid.run(Box::new(
+                iced::advanced::widget::operation::focusable::focus::<()>(iced::widget::Id::new(
+                    id,
+                )),
+            ));
+            assert_eq!(laid.focused(), [iced::widget::Id::new(id)], "{id}");
+            let tree = laid.into_tree();
+            let task = app.update(Message::Context("other".to_owned()));
+            assert_eq!(app.action_menu.as_deref(), Some("other"));
+            let mut laid = relay_out(app.view(), tree, size);
+            crate::focus_button::run_task(&mut laid, task);
+            assert!(laid.focused().is_empty(), "{id} kept focus behind the menu");
+            let (messages, _) =
+                crate::focus_button::press(&mut laid, Named::Enter, Modifiers::empty());
+            assert!(messages.is_empty(), "{id} published {messages:?}");
+        }
+    }
+
+    /// The panel open on rimworld, with `other` selected behind it.
+    fn panel_app() -> crate::App {
+        let mut app = app();
+        let mut rimworld = card("rimworld", State::Inactive, 0);
+        rimworld.gog = gog_card(false, None);
+        let mut other = card("other", State::Inactive, 0);
+        other.gog = gog_card(false, None);
+        app.cards = vec![rimworld, other];
+        app.gog_updates.insert(
+            "rimworld".to_owned(),
+            status("rimworld", UpdateState::Available, true),
+        );
+        app.selected = Some("rimworld".to_owned());
+        app.panel_open = true;
+        app.panel_motion.snap(true);
+        app
+    }
+
+    fn key_message(
+        named: iced::keyboard::key::Named,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Message {
+        Message::KeyWithFocus(
+            iced::keyboard::Key::Named(named),
+            modifiers,
+            iced::event::Status::Ignored,
+            false,
+        )
+    }
+
+    #[test]
+    fn tab_and_shift_tab_do_nothing_while_the_actions_menu_is_open() {
+        use crate::layout_probe::{lay_out, relay_out};
+        use iced::keyboard::{Modifiers, key::Named};
+        let size = iced::Size::new(1200.0, 900.0);
+        for modifiers in [Modifiers::empty(), Modifiers::SHIFT] {
+            let mut app = panel_app();
+            let _ = app.update(Message::Context("other".to_owned()));
+            let tree = lay_out(app.view(), size).into_tree();
+            let task = app.update(key_message(Named::Tab, modifiers));
+            let mut laid = relay_out(app.view(), tree, size);
+            crate::focus_button::run_task(&mut laid, task);
+            assert!(
+                laid.focused().is_empty(),
+                "{modifiers:?} moved focus behind the menu"
+            );
+            let (messages, _) =
+                crate::focus_button::press(&mut laid, Named::Enter, Modifiers::empty());
+            assert!(
+                messages.is_empty(),
+                "{modifiers:?} then Enter published {messages:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn enter_with_the_actions_menu_open_does_not_play_the_selected_game() {
+        use iced::keyboard::{Modifiers, key::Named};
+        let mut closed = panel_app();
+        let _ = closed.update(key_message(Named::Enter, Modifiers::empty()));
+        assert!(
+            closed.operation.is_some(),
+            "Enter should start rimworld with no menu open"
+        );
+        let mut open = panel_app();
+        let _ = open.update(Message::Context("other".to_owned()));
+        let _ = open.update(key_message(Named::Enter, Modifiers::empty()));
+        assert!(
+            open.operation.is_none(),
+            "Enter started a game behind the menu"
+        );
+    }
+
+    #[test]
+    fn escape_closes_the_actions_menu_and_not_the_panel() {
+        use iced::keyboard::{Modifiers, key::Named};
+        let mut app = panel_app();
+        let _ = app.update(Message::Context("other".to_owned()));
+        let _ = app.update(key_message(Named::Escape, Modifiers::empty()));
+        assert_eq!(app.action_menu, None);
+        assert!(app.panel_open, "Escape closed the panel with the menu open");
+    }
+
+    #[test]
+    fn closing_a_menu_from_the_panel_returns_focus_to_its_actions_button() {
+        use crate::layout_probe::{lay_out, relay_out};
+        use crate::panel::PANEL_ACTIONS_ID;
+        use iced::keyboard::{Modifiers, key::Named};
+        let size = iced::Size::new(1200.0, 900.0);
+        for (from_button, by_escape) in [(true, true), (true, false), (false, true), (false, false)]
+        {
+            let mut app = panel_app();
+            let mut laid = lay_out(app.view(), size);
+            let pressed = from_button.then(|| {
+                laid.run(Box::new(
+                    iced::advanced::widget::operation::focusable::focus::<()>(
+                        iced::widget::Id::new(PANEL_ACTIONS_ID),
+                    ),
+                ));
+                crate::focus_button::press(&mut laid, Named::Enter, Modifiers::empty()).0
+            });
+            let tree = laid.into_tree();
+            let opening: Vec<_> = match pressed {
+                Some(messages) => {
+                    assert!(
+                        matches!(messages.as_slice(), [Message::PanelContext(name)] if name == "rimworld"),
+                        "{messages:?}"
+                    );
+                    messages
+                        .into_iter()
+                        .map(|message| app.update(message))
+                        .collect()
+                }
+                None => vec![app.update(Message::Context("rimworld".to_owned()))],
+            };
+            assert_eq!(app.action_menu.as_deref(), Some("rimworld"));
+            let mut laid = relay_out(app.view(), tree, size);
+            for task in opening {
+                crate::focus_button::run_task(&mut laid, task);
+            }
+            let tree = laid.into_tree();
+            let closing = if by_escape {
+                app.update(key_message(Named::Escape, Modifiers::empty()))
+            } else {
+                app.update(Message::CloseMenu)
+            };
+            assert_eq!(
+                app.action_menu, None,
+                "from_button {from_button}, escape {by_escape}"
+            );
+            let mut laid = relay_out(app.view(), tree, size);
+            crate::focus_button::run_task(&mut laid, closing);
+            let expected = if from_button {
+                vec![iced::widget::Id::new(PANEL_ACTIONS_ID)]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(
+                laid.focused(),
+                expected,
+                "from_button {from_button}, escape {by_escape}"
+            );
+        }
+    }
+
     /// Under the pseudo-locale a GOG game's panel and menu read from
     /// catalogs in each update state, besides names, versions, and the
     /// notes core words: an update, a Windows game's status, a pin with

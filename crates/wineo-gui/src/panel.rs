@@ -40,8 +40,9 @@ const PANEL_STOP_ID: &str = "panel-stop";
 const PANEL_LOG_ID: &str = "panel-log";
 const PANEL_SETTINGS_ID: &str = "panel-settings";
 const PANEL_ART_ID: &str = "panel-art";
-const PANEL_ACTIONS_ID: &str = "panel-actions";
+pub(crate) const PANEL_ACTIONS_ID: &str = "panel-actions";
 pub(crate) const PANEL_VERSION_ID: &str = "panel-version";
+pub(crate) const PANEL_UPDATE_ID: &str = "panel-update";
 const PANEL_CANCEL_ID: &str = "panel-cancel";
 const PANEL_FORCE_STOP_ID: &str = "panel-force-stop";
 const HOOK_CANCEL_ID: &str = "hook-stop-cancel";
@@ -1078,9 +1079,14 @@ impl App {
             if !card.epic_unfinished()
                 && let Some(status) = self.epic_updates.status(&card.name)
             {
-                inner = inner.push(detail_row(
-                    &tr!("panel-update"),
+                // The menu's Update goes to GOG when GOG has one, so Epic's row only
+                // offers it when GOG doesn't.
+                let offered =
+                    self.epic_update_action(&card.name) && !self.gog_update_action(&card.name);
+                inner = inner.push(update_row(
                     &crate::epic_library::status_label(status),
+                    offered.then(|| Message::EpicUpdate(card.name.clone())),
+                    self.gog_update_enabled_with(&self.facts, card),
                     palette,
                 ));
                 if let Some(reason) = &status.reason {
@@ -1097,9 +1103,11 @@ impl App {
             if !card.finish_update()
                 && let Some(status) = self.gog_updates.status(&card.name)
             {
-                inner = inner.push(detail_row(
-                    &tr!("panel-update"),
+                inner = inner.push(update_row(
                     &crate::gog_library::status_label(status),
+                    self.gog_update_action(&card.name)
+                        .then(|| Message::GogUpdate(card.name.clone())),
+                    self.gog_update_enabled_with(&self.facts, card),
                     palette,
                 ));
                 if let Some(reason) = &status.reason {
@@ -1171,7 +1179,7 @@ impl App {
                 tr!("panel-actions"),
                 palette,
                 PANEL_ACTIONS_ID,
-                Message::Context(card.name.clone()),
+                Message::PanelContext(card.name.clone()),
             ));
             inner = inner.push(extra);
         } else if version_visible && card.finish_update() {
@@ -1371,6 +1379,30 @@ fn version_row(value: String, change: Message, palette: Palette) -> Element<'sta
             PANEL_VERSION_ID,
             change,
         ),
+        8.0,
+        160.0,
+    )
+}
+
+/// The Update row. When the Actions menu offers Update, its value is a button
+/// that sends the menu item's message, disabled exactly when that item is.
+fn update_row(
+    value: &str,
+    offered: Option<Message>,
+    enabled: bool,
+    palette: Palette,
+) -> Element<'static, Message> {
+    let Some(message) = offered else {
+        return detail_row(&tr!("panel-update"), value, palette);
+    };
+    let content = ui::secondary_button(value.to_owned(), palette)
+        .on_press_maybe(enabled.then(|| message.clone()))
+        .into();
+    // The label keeps its own width, so `ends` stacks the button only when
+    // the two can't share a line.
+    crate::ends::ends(
+        text(tr!("panel-update")).color(palette.muted),
+        focus_button::control(content, enabled, PANEL_UPDATE_ID, message),
         8.0,
         160.0,
     )
@@ -1781,5 +1813,50 @@ mod tests {
         let _ = buffer.push(&"\u{3042}".repeat(PENDING_CAP / 3 + 7));
         assert!(buffer.display().len() <= PENDING_CAP);
         assert_eq!(buffer.view().content().text(), buffer.display());
+    }
+
+    /// The label shares its button's line exactly when both fit side by
+    /// side, in English and in the pseudo-locale's longer words, at the
+    /// panel's 388 px content width too.
+    #[test]
+    fn the_update_label_shares_its_buttons_line_exactly_when_both_fit() {
+        use crate::layout_probe::text_and_box;
+        for language in ["en-US", "en-x-pseudo"] {
+            wineo_l10n::with_language(language, || {
+                let value = tr!("update-available");
+                let place = |room: f32| {
+                    let size = iced::Size::new(room, 100.0);
+                    let offered = || Some(Message::GogUpdate("rimworld".to_owned()));
+                    let row = || update_row(&value, offered(), true, Palette::DARK);
+                    let (label, _) =
+                        text_and_box(row(), size, &tr!("panel-update")).expect("the label");
+                    let (_, button) = text_and_box(row(), size, &value).expect("the button");
+                    (label, button)
+                };
+                let (label, button) = place(1000.0);
+                let both = label.width + 8.0 + button.width;
+                for room in [both, 388.0] {
+                    let (label, button) = place(room);
+                    assert!(
+                        button.y < label.y + label.height,
+                        "{language} at {room}: {label:?} and {button:?} share a line"
+                    );
+                    assert!(
+                        label.x + label.width + 8.0 <= button.x + 0.5,
+                        "{language} at {room}: {label:?} and {button:?} need 8 px between"
+                    );
+                    assert!(
+                        (button.x + button.width - room).abs() < 0.5,
+                        "{language} at {room}: {button:?} isn't at the row's right edge"
+                    );
+                }
+                let (label, button) = place(both - 2.0);
+                assert!(
+                    button.y >= label.y + label.height,
+                    "{language} at {}: {label:?} and {button:?} stack",
+                    both - 2.0
+                );
+            });
+        }
     }
 }
