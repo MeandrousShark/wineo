@@ -243,11 +243,17 @@ mod tests {
             None
         };
 
-        let output = command.output().unwrap();
+        let child = command.spawn().unwrap();
+        // Closes this side's slaves, so a read ends once the child exits.
         drop(command);
+        // Read while the child runs: macOS drops what a PTY still holds once
+        // its last slave closes.
+        let stdout_reader = stdout_pty.map(|master| std::thread::spawn(|| read_terminal(master)));
+        let stderr_reader = stderr_pty.map(|master| std::thread::spawn(|| read_terminal(master)));
+        let output = child.wait_with_output().unwrap();
         assert!(output.status.success(), "child test failed: {output:?}");
-        let stdout = stdout_pty.map_or(output.stdout, read_terminal);
-        let stderr = stderr_pty.map_or(output.stderr, read_terminal);
+        let stdout = stdout_reader.map_or(output.stdout, |reader| reader.join().unwrap());
+        let stderr = stderr_reader.map_or(output.stderr, |reader| reader.join().unwrap());
         (stdout, stderr)
     }
 
