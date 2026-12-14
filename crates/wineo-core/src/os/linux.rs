@@ -357,9 +357,10 @@ pub(crate) fn reflink(output: impl AsFd, input: impl AsFd) -> rustix::io::Result
     rustix::fs::ioctl_ficlone(output, input)
 }
 
-/// Flushes the whole filesystem holding `fd` to disk.
-pub(crate) fn sync_filesystem(fd: impl AsFd) -> io::Result<()> {
-    Ok(rustix::fs::syncfs(fd)?)
+/// Flushes every file on the filesystem holding `fd` to disk, through
+/// `syncfs`.
+pub(crate) fn sync_filesystem(fd: impl AsFd) -> rustix::io::Result<()> {
+    rustix::fs::syncfs(fd)
 }
 
 /// The type in a `stat`'s mode, whose width differs between systems.
