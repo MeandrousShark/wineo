@@ -1398,13 +1398,10 @@ fn update_row(
     let content = ui::secondary_button(value.to_owned(), palette)
         .on_press_maybe(enabled.then(|| message.clone()))
         .into();
+    // The label keeps its own width, so `ends` stacks the button only when
+    // the two can't share a line.
     crate::ends::ends(
-        row![
-            text(tr!("panel-update")).color(palette.muted),
-            Space::new().width(Fill),
-        ]
-        .align_y(Center)
-        .width(Fill),
+        text(tr!("panel-update")).color(palette.muted),
         focus_button::control(content, enabled, PANEL_UPDATE_ID, message),
         8.0,
         160.0,
@@ -1816,5 +1813,42 @@ mod tests {
         let _ = buffer.push(&"\u{3042}".repeat(PENDING_CAP / 3 + 7));
         assert!(buffer.display().len() <= PENDING_CAP);
         assert_eq!(buffer.view().content().text(), buffer.display());
+    }
+
+    /// The label shares its button's line exactly when both fit side by
+    /// side, in English and in the pseudo-locale's longer words, at the
+    /// panel's 388 px content width too.
+    #[test]
+    fn the_update_label_shares_its_buttons_line_exactly_when_both_fit() {
+        use crate::layout_probe::text_and_box;
+        for language in ["en-US", "en-x-pseudo"] {
+            wineo_l10n::with_language(language, || {
+                let value = tr!("update-available");
+                let place = |room: f32| {
+                    let size = iced::Size::new(room, 100.0);
+                    let offered = || Some(Message::GogUpdate("rimworld".to_owned()));
+                    let row = || update_row(&value, offered(), true, Palette::DARK);
+                    let (label, _) =
+                        text_and_box(row(), size, &tr!("panel-update")).expect("the label");
+                    let (_, button) = text_and_box(row(), size, &value).expect("the button");
+                    (label, button)
+                };
+                let (label, button) = place(1000.0);
+                let both = label.width + 8.0 + button.width;
+                for room in [both, 388.0] {
+                    let (label, button) = place(room);
+                    assert!(
+                        button.y < label.y + label.height,
+                        "{language} at {room}: {label:?} and {button:?} share a line"
+                    );
+                }
+                let (label, button) = place(both - 2.0);
+                assert!(
+                    button.y >= label.y + label.height,
+                    "{language} at {}: {label:?} and {button:?} stack",
+                    both - 2.0
+                );
+            });
+        }
     }
 }
