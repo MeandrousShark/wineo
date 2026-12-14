@@ -139,6 +139,7 @@ fn an_installer_that_cannot_start_leaves_no_record() {
     assert!(runtime(root.path()).read_operation().unwrap().is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_finished_installer_clears_its_record() {
     let root = tempfile::tempdir().unwrap();

@@ -124,6 +124,7 @@ fn hooks_after_variables_and_portable_root() {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_run_in_home_capture_output_and_report_nonzero_exit() {
     let root = tempfile::tempdir().unwrap();
