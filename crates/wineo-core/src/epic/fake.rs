@@ -26,6 +26,16 @@ pub(crate) fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// Stops a test whose fake Legendary has to hear an interrupt. Inherited
+/// SIGINT ignored, the shell and Python in the fake never heed it, so the
+/// test would fail later and less clearly.
+pub(crate) fn require_sigint_not_ignored() {
+    assert!(
+        !crate::process::sigint_ignored(),
+        "SIGINT is ignored in this environment; run the tests from a shell with default SIGINT (not a background job without job control)"
+    );
+}
+
 /// The first `name` on the test process's own `PATH`, as given, so a
 /// multi-call binary still sees its own name.
 fn tool(name: &str) -> String {

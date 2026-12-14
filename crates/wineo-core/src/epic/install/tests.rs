@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::epic::fake::{Fake, Setup};
+use crate::epic::fake::{Fake, Setup, require_sigint_not_ignored};
 use crate::epic::owned::Game;
 use crate::test_script::write_script;
 
@@ -324,6 +324,7 @@ fn a_game_run_that_doesnt_install_keeps_the_mark() {
 
 #[test]
 fn a_cancel_interrupts_the_group_keeps_the_mark_and_the_same_install_resumes() {
+    require_sigint_not_ignored();
     let (setup, legendary) = host();
     let app = "AppOffline";
     set_mode(&setup, app, "hang");
@@ -387,6 +388,7 @@ fn the_fake_heeds_an_interrupt_its_sleep_never_got() {
 
     use crate::test_script::KillOnDrop;
 
+    require_sigint_not_ignored();
     let (setup, _legendary) = host();
     let app = "AppOffline";
     set_mode(&setup, app, "hang");
@@ -813,6 +815,7 @@ fn forget_drops_both_records_and_leaves_the_files() {
 
 #[test]
 fn forget_drops_an_unfinished_install_without_legendary() {
+    require_sigint_not_ignored();
     let (setup, legendary) = host();
     let app = "AppOffline";
     set_mode(&setup, app, "hang");
