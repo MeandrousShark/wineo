@@ -26,7 +26,11 @@ impl Fixture {
         let directory = self.paths.default_runner_root().join(name);
         fs::create_dir_all(directory.join("bin")).unwrap();
         for program in ["wine", "wineserver"] {
-            symlink("/bin/true", directory.join("bin").join(program)).unwrap();
+            symlink(
+                crate::test_script::true_program(),
+                directory.join("bin").join(program),
+            )
+            .unwrap();
         }
         directory
     }
@@ -35,9 +39,13 @@ impl Fixture {
         let directory = self.paths.default_runner_root().join(name);
         fs::create_dir_all(directory.join("files/bin")).unwrap();
         for program in ["wine", "wineserver"] {
-            symlink("/bin/true", directory.join("files/bin").join(program)).unwrap();
+            symlink(
+                crate::test_script::true_program(),
+                directory.join("files/bin").join(program),
+            )
+            .unwrap();
         }
-        symlink("/bin/true", directory.join("proton")).unwrap();
+        symlink(crate::test_script::true_program(), directory.join("proton")).unwrap();
         directory
     }
 
@@ -553,7 +561,11 @@ fn configured_roots_are_used_and_reading_references_does_not_rewrite_configs() {
     let custom = f.root.path().join("custom-runners");
     fs::create_dir_all(custom.join("build/bin")).unwrap();
     for program in ["wine", "wineserver"] {
-        symlink("/bin/true", custom.join("build/bin").join(program)).unwrap();
+        symlink(
+            crate::test_script::true_program(),
+            custom.join("build/bin").join(program),
+        )
+        .unwrap();
     }
     f.global(&format!(
         "[defaults]\nrunner_root = '{}'\n",
