@@ -4,15 +4,13 @@
 pub mod content;
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+use std::net::{Ipv4Addr, TcpListener};
 use std::ops::Deref;
-use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::Url;
-use rustix::net;
 
 use crate::client::{Client, Endpoints};
 
@@ -307,11 +305,8 @@ fn read_request(stream: &mut std::net::TcpStream) -> Option<Request> {
     })
 }
 
-/// A base URL nothing listens on, held for as long as it lives.
+/// A base URL nothing listens on.
 pub struct Refused {
-    // Bound but never listening, so connecting is refused, and no other
-    // test's server can be given the same port meanwhile.
-    _socket: OwnedFd,
     url: String,
 }
 
@@ -329,14 +324,16 @@ impl Deref for Refused {
     }
 }
 
+/// A port that was just free: connecting to a closed port is refused on
+/// Linux and macOS alike, where a socket bound without listening is refused
+/// on Linux but ignored on macOS until the client times out.
 pub fn refused() -> Refused {
-    let socket = net::socket(net::AddressFamily::INET, net::SocketType::STREAM, None).unwrap();
-    net::bind(&socket, &SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let port = SocketAddrV4::try_from(net::getsockname(&socket).unwrap())
+    let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
         .unwrap()
         .port();
     Refused {
-        _socket: socket,
         url: format!("http://127.0.0.1:{port}"),
     }
 }
