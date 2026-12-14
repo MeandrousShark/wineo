@@ -33,8 +33,17 @@ mod shm {
     pub(crate) fn remove(_names: &BTreeSet<OsString>) {}
 }
 
-#[cfg(test)]
+// The fake Legendary reads /proc and kills by pidfd, so it only runs on Linux.
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) mod fake;
+
+/// A recorded Legendary output, for tests on every system.
+#[cfg(test)]
+pub(crate) fn fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/epic-fixtures/legendary-0.21.1")
+        .join(name)
+}
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;

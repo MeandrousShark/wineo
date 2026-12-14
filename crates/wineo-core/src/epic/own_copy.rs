@@ -312,5 +312,6 @@ pub(crate) fn remove_older(paths: &Paths, keep: &str) -> Result<Vec<PathBuf>, Er
     Ok(removed)
 }
 
-#[cfg(test)]
+// The tests run the fake Legendary, which only works on Linux.
+#[cfg(all(test, target_os = "linux"))]
 mod tests;

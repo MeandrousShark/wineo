@@ -4,15 +4,24 @@
 
 #![allow(dead_code)]
 
+#[cfg(target_os = "linux")]
 use std::fs;
 use std::io::{self, Write};
+#[cfg(target_os = "linux")]
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
+#[cfg(target_os = "linux")]
 use std::thread;
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
-use rustix::process::{Pid, PidfdFlags, Signal, kill_process_group, pidfd_open, pidfd_send_signal};
+use rustix::process::{Pid, Signal, kill_process_group};
+// Pidfds are Linux-only.
+#[cfg(target_os = "linux")]
+use rustix::process::{PidfdFlags, pidfd_open, pidfd_send_signal};
 
 /// Writes an executable script with mode 0o755; see [`write_executable`].
 pub fn write_script(path: impl AsRef<Path>, body: impl AsRef<[u8]>) {
@@ -140,6 +149,12 @@ impl Drop for KillOnDrop {
     }
 }
 
+// plan 0078 step 4: process lifecycle. The pidfd and /proc version below is
+// Linux-only, so a fixture on macOS cleans up nothing until the Darwin
+// process layer gives this a version of its own.
+#[cfg(not(target_os = "linux"))]
+pub fn kill_fake_programs(_root: &Path) {}
+
 /// Kills the fake programs the fake wine and umu scripts left running under
 /// `root`, found through the `fake-pids` files they write into their prefix.
 ///
@@ -147,6 +162,7 @@ impl Drop for KillOnDrop {
 /// name can no longer reach. A process is only killed when it still has that
 /// prefix as its `WINEPREFIX`, which the fakes and their `sleep` inherit, so a
 /// pid the system has handed to something else is left alone.
+#[cfg(target_os = "linux")]
 pub fn kill_fake_programs(root: &Path) {
     let mut folders = vec![root.to_owned()];
     while let Some(folder) = folders.pop() {
@@ -171,6 +187,7 @@ pub fn kill_fake_programs(root: &Path) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn kill_recorded(prefix: &Path, pids: &Path) {
     let Ok(text) = fs::read_to_string(pids) else {
         return;
@@ -196,6 +213,7 @@ fn kill_recorded(prefix: &Path, pids: &Path) {
 /// one a fake has only just started often is. Taking that for a stranger would
 /// leave it running, so this waits it out. The caller's pidfd pins the number,
 /// so a process that took it over meanwhile can't be signaled.
+#[cfg(target_os = "linux")]
 fn environment_of(pid: i32) -> Option<Vec<u8>> {
     for _ in 0..500 {
         let environment = fs::read(format!("/proc/{pid}/environ")).ok()?;
@@ -213,6 +231,7 @@ fn environment_of(pid: i32) -> Option<Vec<u8>> {
     None
 }
 
+#[cfg(target_os = "linux")]
 fn runs_in_prefix(pid: i32, prefix: &Path) -> bool {
     let Some(environment) = environment_of(pid) else {
         return false;

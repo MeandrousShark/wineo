@@ -50,6 +50,8 @@ fn paths(root: &Path) -> Paths {
 }
 
 #[test]
+// The fifo needs mknodat, which only Linux has.
+#[cfg(target_os = "linux")]
 fn a_failed_copy_removes_staging_that_holds_read_only_directories() {
     use std::os::unix::fs::PermissionsExt;
 

@@ -6,19 +6,25 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::os::{Probe, ProcStat, group_live_in, parse_stat_live, parse_stat_read};
+use crate::os::ProcStat;
+// The /proc parsers and their fake only exist on Linux.
+#[cfg(target_os = "linux")]
+use crate::os::{Probe, group_live_in, parse_stat_live, parse_stat_read};
 
 /// A process's state, parent, and group, or how reading its stat fails.
+#[cfg(target_os = "linux")]
 type FakeStat = Result<(char, u32, u32), Errno>;
 
 /// A stand-in for `/proc` and `getpgid`. A denied entry's group is
 /// given separately, as only the kernel would know it.
+#[cfg(target_os = "linux")]
 struct FakeProc {
     pids: Vec<u32>,
     read: Box<dyn Fn(u32) -> io::Result<String>>,
     group_of: Box<dyn Fn(u32) -> io::Result<u32>>,
 }
 
+#[cfg(target_os = "linux")]
 impl FakeProc {
     fn new(entries: Vec<(u32, FakeStat)>, groups: Vec<(u32, Result<u32, Errno>)>) -> Self {
         let error = |errno: Errno| io::Error::from_raw_os_error(errno.raw_os_error());
@@ -55,6 +61,7 @@ impl FakeProc {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn group_scans_skip_vanished_entries_and_others_groups() {
     let fake = FakeProc::new(
@@ -80,6 +87,7 @@ fn group_scans_skip_vanished_entries_and_others_groups() {
     assert_eq!(group_live_in(&fake.pids, &fake.probe(), 55), None);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_denied_entry_in_the_group_counts_as_live() {
     // One of ours that made itself undumpable, under `hidepid`.
@@ -89,6 +97,7 @@ fn a_denied_entry_in_the_group_counts_as_live() {
     assert_eq!(group_live_in(&fake.pids, &fake.probe(), 55), None);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn vanished_proc_stat_is_gone_but_unreadable_or_malformed_stat_is_unknown() {
     for errno in [Errno::NOENT, Errno::SRCH] {
@@ -109,6 +118,7 @@ fn vanished_proc_stat_is_gone_but_unreadable_or_malformed_stat_is_unknown() {
     ));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn dead_proc_stat_without_a_group_is_gone_but_a_zombie_keeps_its_identity() {
     let dead = "55 (wineo) X 0 -1 -1 0 -1 4228108 869 488 0 0 0 0 0 0 20 0 0 0 13843914 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 17 7 0 0 0 0 0 0 0 0 0 0 0 0 9\n";
@@ -167,6 +177,7 @@ fn kill_group(child: &mut Child, group: u32, boot: &str, start: u64) {
 }
 
 /// The soft and hard "Max core file size" of a process, as /proc prints them.
+#[cfg(target_os = "linux")]
 fn core_limits(pid: u32) -> (String, String) {
     let limits = fs::read_to_string(format!("/proc/{pid}/limits")).unwrap();
     let line = limits
@@ -180,6 +191,7 @@ fn core_limits(pid: u32) -> (String, String) {
     )
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn quieting_core_dumps_sets_the_soft_limit_to_one_and_keeps_the_hard_limit() {
     let own = core_limits(std::process::id());
@@ -197,6 +209,7 @@ fn quieting_core_dumps_sets_the_soft_limit_to_one_and_keeps_the_hard_limit() {
     assert_eq!(limits, ("1".to_owned(), own.1));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_child_left_alone_keeps_the_inherited_core_limit() {
     let mut child = process_group(&mut Command::new("sleep"))

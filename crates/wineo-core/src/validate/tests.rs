@@ -3333,6 +3333,8 @@ mod epic_games {
     }
 
     #[test]
+    // The fake Legendary only works on Linux.
+    #[cfg(target_os = "linux")]
     fn legendary_that_is_too_old_or_unusable_is_named() {
         let f = Fixture::new();
         epic(&f, "fowl", APP);

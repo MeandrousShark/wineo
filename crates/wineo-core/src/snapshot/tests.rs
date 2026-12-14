@@ -79,7 +79,7 @@ fn reflinks_supported(dir: &Path) -> bool {
     fs::write(&source, "probe").unwrap();
     let input = File::open(&source).unwrap();
     let output = File::create(&destination).unwrap();
-    let supported = rustix::fs::ioctl_ficlone(&output, &input).is_ok();
+    let supported = crate::os::reflink(&output, &input).is_ok();
     fs::remove_file(source).unwrap();
     fs::remove_file(destination).unwrap();
     supported
