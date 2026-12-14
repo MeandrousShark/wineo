@@ -25,7 +25,7 @@ pub(crate) fn boot_id() -> io::Result<String> {
         .to_owned())
 }
 
-/// A process's state, start time in clock ticks since boot, and group.
+/// A process's start time in clock ticks since boot, and its group.
 pub(crate) fn read_stat(pid: u32) -> ProcRead {
     parse_stat_read(read_proc_stat(pid))
 }
@@ -119,14 +119,10 @@ pub(crate) fn group_live_in(pids: &[u32], probe: &Probe<'_>, group: u32) -> Opti
                     return Some(true);
                 }
             }
-            stat => match parse_stat_read(stat) {
-                ProcRead::Found(stat)
-                    if stat.group == group && !matches!(stat.state, 'Z' | 'X' | 'x') =>
-                {
-                    return Some(true);
-                }
-                ProcRead::Found(_) | ProcRead::Gone => {}
-                ProcRead::Unknown => return None,
+            stat => match parse_stat_live(stat) {
+                (ProcRead::Found(stat), true) if stat.group == group => return Some(true),
+                (ProcRead::Found(_) | ProcRead::Gone, _) => {}
+                (ProcRead::Unknown, _) => return None,
             },
         }
     }
@@ -164,21 +160,27 @@ fn denied(err: &io::Error) -> bool {
 }
 
 pub(crate) fn parse_stat_read(read: io::Result<String>) -> ProcRead {
+    parse_stat_live(read).0
+}
+
+/// `parse_stat_read`, and whether a process it found can still run or fork,
+/// which a zombie (`Z`) or dead task (`X` or `x`) can't.
+pub(crate) fn parse_stat_live(read: io::Result<String>) -> (ProcRead, bool) {
     let text = match read {
         Ok(text) => text,
         Err(err)
             if err.kind() == io::ErrorKind::NotFound
                 || err.raw_os_error() == Some(Errno::SRCH.raw_os_error()) =>
         {
-            return ProcRead::Gone;
+            return (ProcRead::Gone, false);
         }
-        Err(_) => return ProcRead::Unknown,
+        Err(_) => return (ProcRead::Unknown, false),
     };
     let Some(fields) = text
         .rsplit_once(')')
         .map(|(_, fields)| fields.split_whitespace())
     else {
-        return ProcRead::Unknown;
+        return (ProcRead::Unknown, false);
     };
     let fields: Vec<_> = fields.collect();
     let state = fields.first().and_then(|field| field.chars().next());
@@ -191,18 +193,17 @@ pub(crate) fn parse_stat_read(read: io::Result<String>) -> ProcRead {
             .is_some()
         && start_time.is_some()
     {
-        return ProcRead::Gone;
+        return (ProcRead::Gone, false);
     }
     let parsed = state
         .zip(fields.get(2).and_then(|field| field.parse::<u32>().ok()))
         .zip(start_time);
     match parsed {
-        Some(((state, group), start_time)) => ProcRead::Found(ProcStat {
-            state,
-            group,
-            start_time,
-        }),
-        None => ProcRead::Unknown,
+        Some(((state, group), start_time)) => (
+            ProcRead::Found(ProcStat { group, start_time }),
+            !matches!(state, 'Z' | 'X' | 'x'),
+        ),
+        None => (ProcRead::Unknown, false),
     }
 }
 

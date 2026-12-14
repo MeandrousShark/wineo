@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::os::{Probe, ProcStat, group_live_in, parse_stat_read};
+use crate::os::{Probe, ProcStat, group_live_in, parse_stat_live, parse_stat_read};
 
 /// A process's state, parent, and group, or how reading its stat fails.
 type FakeStat = Result<(char, u32, u32), Errno>;
@@ -122,12 +122,18 @@ fn dead_proc_stat_without_a_group_is_gone_but_a_zombie_keeps_its_identity() {
     ));
     let zombie = dead.replacen(") X 0 -1", ") Z 0 55", 1);
     assert!(matches!(
-        parse_stat_read(Ok(zombie)),
-        ProcRead::Found(ProcStat {
-            state: 'Z',
-            group: 55,
-            start_time: 13843914,
-        })
+        parse_stat_live(Ok(zombie.clone())),
+        (
+            ProcRead::Found(ProcStat {
+                group: 55,
+                start_time: 13843914,
+            }),
+            false
+        )
+    ));
+    assert!(matches!(
+        parse_stat_live(Ok(zombie.replacen(") Z ", ") S ", 1))),
+        (ProcRead::Found(_), true)
     ));
     assert!(matches!(
         parse_stat_read(Ok("55 (wineo) X 0 -1".to_owned())),
@@ -811,7 +817,6 @@ fn stale_group_classification_requires_a_complete_matching_identity() {
             Some("boot"),
             Some(7),
             ProcRead::Found(ProcStat {
-                state: 'S',
                 start_time: 8,
                 group,
             }),
@@ -848,7 +853,6 @@ fn stale_group_classification_requires_a_complete_matching_identity() {
             Some("boot"),
             Some(7),
             ProcRead::Found(ProcStat {
-                state: 'S',
                 start_time: 7,
                 group,
             }),
