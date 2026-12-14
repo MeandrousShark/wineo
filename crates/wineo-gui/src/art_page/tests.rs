@@ -2202,8 +2202,8 @@ fn a_fill_stores_only_kinds_without_art_in_the_environment() {
     assert!(outcome.error.is_none(), "{outcome:?}");
     assert_eq!(
         art::saved_game(&paths, "game").unwrap(),
-        Some(7),
-        "the game is recorded"
+        None,
+        "the page's game is already recorded, so a fill records none"
     );
     assert!(paths.art_dir("game").join("icon.png").exists());
     assert_eq!(
@@ -2261,7 +2261,63 @@ fn a_fill_canceled_after_a_kind_was_stored_still_reports_the_change() {
     assert!(paths.art_dir("game").join("icon.png").exists());
     assert!(outcome.changed(), "{outcome:?}");
     assert_eq!(outcome.error.as_deref(), Some("download canceled"));
-    assert!(notes.is_empty());
+    // The kind before the cancel keeps its note, the canceled one has none.
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].0, Kind::Grid);
+}
+
+#[test]
+fn a_fill_canceled_after_an_icon_was_stored_reconciles_the_desktop_entries() {
+    let (root, paths, page) = fixture();
+    desktop_target(&root, &paths);
+    let token = Token::new();
+    let stop = token.clone();
+    let answers = fill_answers().on("grids", move || stop.cancel());
+    let (outcome, _) = fill_missing_for(
+        &paths,
+        "game",
+        page_identity(&page),
+        &Api::new(&answers, "key"),
+        (7, "Hades"),
+        &token,
+    );
+    assert!(token.is_canceled());
+    assert!(outcome.changed(), "{outcome:?}");
+    assert_eq!(outcome.error.as_deref(), Some("download canceled"));
+    assert!(
+        paths
+            .applications_dir()
+            .join("wineo-game-alt.desktop")
+            .exists()
+    );
+}
+
+#[test]
+fn a_fill_that_finds_nothing_changes_nothing() {
+    use crate::flow::artwork::canned::Canned;
+    use wineo_core::steamgriddb::Filters;
+    let (_root, paths, page) = fixture();
+    let mut answers = std::collections::HashMap::new();
+    for kind in Kind::ALL {
+        for number in [0, 1] {
+            answers.insert(
+                Api::images_url(7, kind, number, Filters::Ranked),
+                (200, br#"{"success":true,"data":[]}"#.to_vec()),
+            );
+        }
+    }
+    let answers = Canned(Arc::new(answers), None);
+    let (outcome, notes) = fill_missing_for(
+        &paths,
+        "game",
+        page_identity(&page),
+        &Api::new(&answers, "key"),
+        (7, "Hades"),
+        &Token::new(),
+    );
+    assert!(!outcome.changed(), "{outcome:?}");
+    assert!(outcome.error.is_none());
+    assert_eq!(notes.len(), 4, "{notes:?}");
 }
 
 #[test]
@@ -2292,6 +2348,7 @@ fn fetch_missing_starts_a_fill_with_a_game_even_while_showing_a_target() {
     let before = page.write_sequence;
     let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
     assert!(page.writing && page.busy());
+    assert_eq!(page.showing, None, "she shows the art being filled");
     assert_eq!(page.write_sequence, before + 1);
     assert!(page.filling.is_some());
     assert!(page.download.is_none(), "no row shows a download");
@@ -2332,9 +2389,12 @@ fn cancel_stops_a_running_fill() {
 #[test]
 fn fetch_missing_without_a_game_routes_through_change_then_fills() {
     let (_root, paths, mut page) = fixture();
+    page.targets = vec!["alt".to_owned()];
+    page.showing = Some("alt".to_owned());
     let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
     assert!(page.change.is_some() && page.pending_fill);
     assert!(!page.writing, "nothing runs before a game is picked");
+    assert_eq!(page.showing.as_deref(), Some("alt"), "not until it starts");
     let game = Game {
         id: 9,
         name: "Hades".into(),
@@ -2353,6 +2413,7 @@ fn fetch_missing_without_a_game_routes_through_change_then_fills() {
     assert!(page.change.is_none() && page.picker.is_none());
     assert!(!page.pending_fill);
     assert!(page.writing && page.filling.is_some());
+    assert_eq!(page.showing, None);
     assert_eq!(page.write_sequence, saved + 1);
 }
 

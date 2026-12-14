@@ -510,7 +510,7 @@ impl Page {
             }
             Event::FetchMissing if !self.writing && key_available => {
                 if self.game_id.is_some() {
-                    self.begin_fill(paths)
+                    self.begin_fill(paths, decodes)
                 } else {
                     self.pending_fill = true;
                     self.pending_find = None;
@@ -912,7 +912,7 @@ impl Page {
                         self.change = None;
                         if std::mem::take(&mut self.pending_fill) {
                             // The fill reloads the rows when it is done.
-                            let step = self.begin_fill(paths);
+                            let step = self.begin_fill(paths, decodes);
                             return Step {
                                 changed: true,
                                 ..step
@@ -957,6 +957,17 @@ impl Page {
             .map(|_| Event::Picker(self.picker_sequence, event))
     }
 
+    /// Forgets a fill waiting for Change's game, for a window that is closing:
+    /// the game's save may still land, but nothing more should start then.
+    pub(crate) fn drop_pending_fill(&mut self) {
+        self.pending_fill = false;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_pending_fill(&self) -> bool {
+        self.pending_fill
+    }
+
     pub(crate) fn use_token(&self) -> Option<Token> {
         self.download
             .as_ref()
@@ -995,7 +1006,7 @@ impl Page {
 
     /// Fills the environment's own art, whatever the page is showing, since
     /// targets inherit it and a fill never makes an override.
-    fn begin_fill(&mut self, paths: &Paths) -> Step {
+    fn begin_fill(&mut self, paths: &Paths, decodes: Arc<tokio::sync::Semaphore>) -> Step {
         let Some(game) = self.game_id else {
             return Step::none();
         };
@@ -1006,6 +1017,16 @@ impl Page {
         self.write_sequence = self.write_sequence.wrapping_add(1);
         self.load_sequence = self.load_sequence.wrapping_add(1);
         let sequence = self.write_sequence;
+        // The fill is of the environment's art, so that is what the page
+        // shows, with every kind's note.
+        let previews = if self.showing.is_some() {
+            self.showing = None;
+            self.chooser_sequence = self.chooser_sequence.wrapping_add(1);
+            self.path_kind = None;
+            self.preview_tasks(paths, decodes)
+        } else {
+            Task::none()
+        };
         let token = Token::new();
         self.filling = Some(Filling {
             token: token.clone(),
@@ -1024,7 +1045,7 @@ impl Page {
         let name = self.name.clone();
         let identity = self.identity;
         let cache = self.identity_cache.clone();
-        Step::task(task::blocking_value(
+        let fill = task::blocking_value(
             move || {
                 let result = (|| {
                     let key = steamgriddb::require_key(
@@ -1050,7 +1071,8 @@ impl Page {
                     result.unwrap_or_else(|error| (WriteOutcome::failed(error), Vec::new()));
                 Event::Filled(sequence, outcome, notes)
             },
-        ))
+        );
+        Step::task(Task::batch([previews, fill]))
     }
 
     fn begin_use(&mut self, paths: &Paths) -> Step {
@@ -1928,39 +1950,28 @@ fn fill_missing_for(
     };
     let id = identity.id().is_some();
     let held = (identity, held.1);
-    // The game is recorded first, under the art lock and the identity check,
-    // so a replaced environment or an unreadable library fails there.
     let language = steamgriddb::language(|key| std::env::var_os(key));
-    let fetched = match art_fetch::fetch_game(
-        paths,
-        name,
-        api,
-        game,
-        &Kind::ALL,
-        &language,
-        identity,
-        token,
-    ) {
-        Ok(fetched) => fetched,
-        Err(error) => {
-            // A cancel after a kind was stored comes back as the error alone,
-            // so it reloads on the chance one was.
-            let stored = matches!(
-                error
-                    .chain()
-                    .find_map(|cause| cause.downcast_ref::<wineo_core::Error>()),
-                Some(wineo_core::Error::Canceled(_))
-            );
-            let mut outcome =
-                WriteOutcome::failed_with(changed_or(&error, id, NOT_STORED), identity);
-            outcome.changed = stored;
-            return failed(outcome);
-        }
-    };
     let mut notes = Vec::new();
+    let mut error = None;
     let mut stored = false;
     let mut icon = false;
-    for (kind, result) in fetched {
+    // The game is the one the page shows, which Change just recorded or art.toml
+    // already held, so nothing is recorded here and a cancel keeps what the
+    // kinds before it stored.
+    for kind in Kind::ALL {
+        let canceled = || wineo_core::Error::Canceled("download").to_string();
+        let result = art_fetch::fetch_kind_for(
+            paths,
+            name,
+            None,
+            kind,
+            api,
+            game,
+            &language,
+            art_fetch::Mode::Fill,
+            identity,
+            token,
+        );
         match result {
             Ok(art_fetch::Fetched::Stored { .. }) => {
                 stored = true;
@@ -1975,10 +1986,32 @@ fn fill_missing_for(
                 ),
             )),
             Ok(_) => {}
-            Err(error) => notes.push((kind, changed_or(&error, id, NOT_STORED))),
+            Err(_) if token.is_canceled() => {
+                error = Some(canceled());
+                break;
+            }
+            Err(failure) => {
+                let whole = matches!(
+                    failure
+                        .chain()
+                        .find_map(|cause| cause.downcast_ref::<wineo_core::Error>()),
+                    Some(
+                        wineo_core::Error::ArtEnvironmentChanged(_)
+                            | wineo_core::Error::ArtLibraryUnreadable { .. }
+                    )
+                );
+                let message = changed_or(&failure, id, NOT_STORED);
+                if whole {
+                    // The same for every kind, so it's said once.
+                    error = Some(message);
+                    break;
+                }
+                notes.push((kind, message));
+            }
         }
     }
-    let error = if icon {
+    // After a cancel too, since an icon stored before it is already in use.
+    let entries = if icon {
         entries_after_icon(paths, name, held, None)
     } else {
         None
@@ -1986,7 +2019,7 @@ fn fill_missing_for(
     (
         WriteOutcome {
             changed: stored,
-            error,
+            error: error.or(entries),
             identity: Some(identity),
         },
         notes,

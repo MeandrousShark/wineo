@@ -263,6 +263,11 @@ impl App {
                         self.shown
                             .show_art(name.clone(), page.identity, snapshot.clone());
                     }
+                    // The game a pending fill waits for may land after closing
+                    // began, and then must not start the fill.
+                    if self.closing {
+                        page.drop_pending_fill();
+                    }
                     let before = page.write_sequence;
                     let step = page.update_with_key_availability(
                         &self.paths,

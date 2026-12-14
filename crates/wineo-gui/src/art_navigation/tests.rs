@@ -1278,3 +1278,63 @@ fn a_fill_waits_for_other_work_that_holds_the_environment() {
     assert!(!app.art_pages["game"].busy());
     assert!(app.pending_art_writes.is_empty());
 }
+
+/// Starts Fetch missing on a page with no game, picks one, and starts its
+/// save, so a fill waits on the save's result. Returns the save's sequence.
+fn save_for_pending_fill(app: &mut App) -> (u64, u64, wineo_core::steamgriddb::Game) {
+    let _ = app.update(Message::SteamGridDbKeyPresenceLoaded(1, true));
+    let _ = app.open_art("game".into());
+    let generation = app.art_pages["game"].generation;
+    let game = wineo_core::steamgriddb::Game {
+        id: 9,
+        name: "Hades".into(),
+        year: None,
+    };
+    let _ = app.art_update("game".into(), generation, art_page::Event::FetchMissing);
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::PickGame(crate::flow::artwork::Match(game.clone())),
+    );
+    let _ = app.art_update("game".into(), generation, art_page::Event::SaveGame);
+    assert!(app.art_busy());
+    art::save_game(&app.paths, "game", 9).unwrap();
+    (generation, app.art_pages["game"].write_sequence, game)
+}
+
+#[test]
+fn closing_while_a_game_saves_for_a_pending_fill_starts_no_fill() {
+    let (_root, mut app) = fixture();
+    let (generation, saved, game) = save_for_pending_fill(&mut app);
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(app.close_prompt);
+    let _ = app.update(Message::CancelAndClose);
+    assert!(app.closing);
+    assert!(
+        !app.art_pages["game"].has_pending_fill(),
+        "closing forgets the fill"
+    );
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::GameSaved(saved, game, Ok(()), None),
+    );
+    assert!(!app.art_pages["game"].busy());
+    assert!(!app.art_busy() && !app.foreground_busy());
+    assert!(app.pending_art_cancels.is_empty());
+}
+
+#[test]
+fn a_game_saved_after_closing_began_starts_no_fill() {
+    let (_root, mut app) = fixture();
+    let (generation, saved, game) = save_for_pending_fill(&mut app);
+    // Closing without going through the cancels, as when only the flag is set.
+    app.closing = true;
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::GameSaved(saved, game, Ok(()), None),
+    );
+    assert!(!app.art_pages["game"].busy());
+    assert!(!app.art_busy());
+}
