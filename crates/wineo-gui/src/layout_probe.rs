@@ -613,8 +613,7 @@ pub(crate) fn text_and_box<M>(
         boxes: Vec::new(),
         found: found.clone(),
     }));
-    let found = *found.lock().unwrap();
-    found
+    *found.lock().unwrap()
 }
 
 /// What Enter publishes once `id` takes keyboard focus in `element`, or None
