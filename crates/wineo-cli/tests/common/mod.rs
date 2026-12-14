@@ -22,9 +22,11 @@ pub use runners::{FAKE_CMD, FAKE_GAMEMODERUN, FAKE_UMU, FAKE_WINE, FAKE_WINESERV
 pub use test_script::{kill_fake_programs, write_script};
 // Only some test files guard a spawned process or look at one.
 #[allow(unused_imports)]
+pub use runners::STATE_OF;
+#[allow(unused_imports)]
 pub use test_script::{
-    KillOnDrop, process_arguments, process_exists, process_running, process_state,
-    processes_with_environment, tempdir,
+    KillOnDrop, has_word, process_arguments, process_command_line, process_exists, process_running,
+    process_state, processes_with_environment, tempdir,
 };
 #[cfg(target_os = "linux")]
 pub mod epic;
@@ -95,6 +97,8 @@ impl Fixture {
         // tools the fake scripts reach for instead.
         for tool in [
             "sh", "sleep", "rm", "mv", "kill", "printf", "seq", "touch", "head", "tr", "mkdir",
+            // The fake wineserver asks ps where there is no /proc.
+            "ps",
         ] {
             if let Some(real) = find_on_path(tool) {
                 std::os::unix::fs::symlink(real, sandbox.join(tool)).unwrap();
@@ -580,14 +584,17 @@ impl Fixture {
             .exists()
     }
 
-    /// Whether the process group the last run recorded still exists. The only
-    /// way to tell for a program killed outright, which leaves no pid file.
+    /// Whether anything in the process group the last run recorded still
+    /// runs. The only way to tell for a program killed outright, which leaves
+    /// no pid file. Panics when the run recorded no group.
     pub fn run_group_alive(&self, name: &str) -> bool {
-        self.state(name)
+        let state = self.state(name);
+        let group = state
             .lines()
             .find_map(|line| line.strip_prefix("group = "))
             .and_then(|value| value.trim().parse::<u32>().ok())
-            .is_some_and(process_exists)
+            .unwrap_or_else(|| panic!("the run of {name} recorded no group: {state:?}"));
+        test_script::group_running(group)
     }
 }
 

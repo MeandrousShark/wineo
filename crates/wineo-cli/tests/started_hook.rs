@@ -221,7 +221,7 @@ fn assert_no_record(f: &Fixture, name: &str) {
     assert!(!state.contains("[started]"), "{state}");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn started_runs_once_the_program_is_recorded_and_is_gone_before_after() {
     for mode in ["start", "run"] {
@@ -240,8 +240,9 @@ fn started_runs_once_the_program_is_recorded_and_is_gone_before_after() {
             append("started"),
             hook.command(Term::End)
         );
+        // Not knowing counts as alive, so it fails the test.
         let after = format!(
-            "live() {{ [ -e /proc/$1 ] && ! grep -q '^State:.Z' /proc/$1/status 2>/dev/null; }}; if live $(cat {}) || live $(cat {}); then {}; else {}; fi",
+            "{STATE_OF}live() {{ s=$(state_of \"$1\"); case $?/$s in 0/Z*|1/*) return 1 ;; esac; }}; if live $(cat {}) || live $(cat {}); then {}; else {}; fi",
             quoted(&hook.pid_file()),
             quoted(&hook.child_file()),
             append("after-with-started-alive"),

@@ -160,10 +160,9 @@ fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
     let expected_state = format!("XDG_STATE_HOME={}", f.root.path().join("state").display());
     processes_with_environment(&[&expected_state])
         .into_iter()
-        .find(|&pid| {
-            process_arguments(pid)
-                .is_some_and(|args| args.get(1).is_some_and(|arg| arg == "__supervise"))
-        })
+        // As a whole word, since `ps` joins the arguments with spaces and the
+        // executable's path may hold some.
+        .find(|&pid| process_command_line(pid).is_some_and(|line| has_word(&line, "__supervise")))
 }
 
 fn gate_hook(marker: &std::path::Path, release: &std::path::Path) -> String {

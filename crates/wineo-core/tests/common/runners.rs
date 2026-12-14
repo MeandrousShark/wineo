@@ -216,40 +216,67 @@ rm -f "$pids"
 "#
 );
 
-/// Treats the fake wine program as the only process in the prefix.
-pub const FAKE_WINESERVER: &str = r#"#!/bin/sh
-pids="$WINEPREFIX/fake-pids"
-# Prints a process's state letter, or fails with 1 once it's gone. Without
-# /proc it asks ps, which exits 1 printing nothing for no such process;
-# anything else fails with 2, since this can't tell.
-state_of() {
-    if [ -e /proc/self/stat ]; then
+/// Defines `state_of PID`, which prints a process's state letter (`Z` for a
+/// zombie, `T` when stopped), fails with 1 once it's gone, and with 2 when it
+/// can't tell. Linux reads `/proc`. Without it, or with `FAKE_PROBE_WITH_PS`
+/// set, it asks `ps`, which counts as "gone" only when it exits 1 printing
+/// nothing at all, and as an answer only with a state letter BSD `ps`
+/// documents.
+///
+/// A macro, so `FAKE_WINESERVER` can include it with `concat!`.
+macro_rules! state_of {
+    () => {
+        r#"state_of() {
+    if [ -z "${FAKE_PROBE_WITH_PS-}" ] && [ -e /proc/self/stat ]; then
         read -r _ _ s _ 2>/dev/null <"/proc/$1/stat" || return 1
     else
-        s=$(ps -o stat= -p "$1")
+        said=$(ps -o stat= -p "$1" 2>&1)
         found=$?
-        s=$(printf '%s' "$s" | tr -d ' ')
+        s=$(printf '%s' "$said" | tr -d ' ')
+        case $found/$said in 1/) return 1 ;; esac
         case $found/$s in
-        1/) return 1 ;;
-        0/?*) ;;
-        *) return 2 ;;
+        0/[DIRSTUZ]*[!A-Za-z+.\<\>]*) ;;
+        0/[DIRSTUZ]*) printf '%s\n' "$s" && return 0 ;;
         esac
+        printf 'ps -p %s exited %s: %s\n' "$1" "$found" "$said" >&2
+        return 2
     fi
     printf '%s\n' "$s"
 }
+"#
+    };
+}
+
+/// [`state_of!`] on its own, for a hook or script that needs to know whether
+/// a process still runs.
+pub const STATE_OF: &str = state_of!();
+
+/// Treats the fake wine program as the only process in the prefix.
+///
+/// `Runner::wait_idle` takes any exit of `wineserver -w` as settled, so when
+/// this can't tell, or gives up with the program still running, it ends
+/// itself with a signal instead.
+pub const FAKE_WINESERVER: &str = concat!(
+    "#!/bin/sh\n",
+    state_of!(),
+    r#"pids="$WINEPREFIX/fake-pids"
 case "$1" in
 -w)
     # Gives up after a minute, so a recorded pid that never goes away can't hold
     # it forever.
     i=0
-    while [ "$i" -lt 600 ] && read -r program sleeper 2>/dev/null <"$pids"; do
+    while read -r program sleeper 2>/dev/null <"$pids"; do
+        if [ "$i" -ge 600 ]; then
+            echo "fake wineserver: $program still runs after a minute" >&2
+            kill -KILL $$
+        fi
         state=$(state_of "$program")
         case $? in
         0) ;;
         1) break ;;
         *)
             echo "fake wineserver: can't tell whether $program runs" >&2
-            exit 2
+            kill -KILL $$
             ;;
         esac
         # wineo reaps the program only once this returns, so a zombie is as
@@ -273,7 +300,8 @@ case "$1" in
     ;;
 esac
 exit 0
-"#;
+"#
+);
 
 /// Announces itself into the run's output, then becomes what it was asked to
 /// wrap, so a test can see both that it ran and that the program still did.
