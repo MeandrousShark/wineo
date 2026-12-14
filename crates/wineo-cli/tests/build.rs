@@ -62,6 +62,7 @@ fn interrupt(child: &std::process::Child) {
     assert!(sent.success());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_during_new_wineboot_removes_the_prefix_and_config() {
     let f = Fixture::new();
@@ -91,6 +92,7 @@ fn ctrl_c_during_new_wineboot_removes_the_prefix_and_config() {
     assert!(f.created_config("app").is_empty());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_during_new_in_an_existing_empty_dir_empties_it_and_keeps_it() {
     let f = Fixture::new();
@@ -116,6 +118,7 @@ fn ctrl_c_during_new_in_an_existing_empty_dir_empties_it_and_keeps_it() {
     assert!(f.created_config("app").is_empty());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_during_start_wineboot_keeps_the_config() {
     let f = Fixture::new();
@@ -140,6 +143,7 @@ fn ctrl_c_during_start_wineboot_keeps_the_config() {
     assert_eq!(f.config_text("app"), text);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn start_builds_a_missing_prefix_once() {
     let f = Fixture::new();
@@ -164,6 +168,7 @@ fn start_builds_a_missing_prefix_once() {
     assert_eq!(f.config_text("app"), text);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn run_builds_a_missing_prefix() {
     let f = Fixture::new();
@@ -181,6 +186,7 @@ fn run_builds_a_missing_prefix() {
     assert_eq!(f.config_text("app"), text);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn exec_builds_a_missing_prefix_and_keeps_the_note_off_stdout() {
     let f = Fixture::new();
@@ -228,6 +234,7 @@ fn winetricks_builds_a_missing_prefix() {
     assert_eq!(f.config_text("app"), text);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_proton_prefix_is_built_through_umu() {
     let f = Fixture::new();
@@ -264,6 +271,7 @@ fn programs_still_refuses_a_missing_prefix() {
     assert!(!prefix.exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_empty_dir_outside_the_prefix_root_needs_setup() {
     let f = Fixture::new();
@@ -284,6 +292,7 @@ fn an_empty_dir_outside_the_prefix_root_needs_setup() {
     assert_eq!(f.config_text("app"), text);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_empty_parent_outside_the_prefix_root_needs_setup() {
     let f = Fixture::new();
@@ -306,6 +315,7 @@ fn an_empty_parent_outside_the_prefix_root_needs_setup() {
     assert_eq!(f.config_text("app"), text);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_missing_parent_outside_the_prefix_root_is_refused() {
     let f = Fixture::new();
@@ -325,6 +335,7 @@ fn a_missing_parent_outside_the_prefix_root_is_refused() {
     assert!(!f.root.path().join("mnt").exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_uninstalled_runner_fails_before_anything_is_built() {
     let f = Fixture::new();
@@ -341,6 +352,7 @@ fn an_uninstalled_runner_fails_before_anything_is_built() {
     assert!(!prefix.exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn restart_builds_a_missing_prefix() {
     let f = Fixture::new();
@@ -361,6 +373,7 @@ fn restart_builds_a_missing_prefix() {
     assert_success(&f.run(&["stop", "app"]));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_refused_prefix_stops_restart_before_anything_is_stopped() {
     let f = Fixture::new();
@@ -388,6 +401,7 @@ fn a_refused_prefix_stops_restart_before_anything_is_stopped() {
     assert_eq!(fs::read_dir(&prefix).unwrap().count(), 0);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn fast_checks_fail_before_anything_is_built() {
     let f = Fixture::new();

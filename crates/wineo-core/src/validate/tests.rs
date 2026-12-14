@@ -1199,6 +1199,7 @@ fn proxied_validate_checks_pending_desktop_entries_and_fixes_them() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_lost_run_is_cleaned_up_like_stop_does() {
     let f = Fixture::new();
@@ -1217,6 +1218,7 @@ fn a_lost_run_is_cleaned_up_like_stop_does() {
     assert_eq!(f.codes(), []);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_lost_run_reports_when_its_session_cannot_be_logged() {
     let f = Fixture::new();
@@ -1235,6 +1237,7 @@ fn a_lost_run_reports_when_its_session_cannot_be_logged() {
     assert_eq!(run.status, RunStatus::Stopped);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_unresolved_installer_is_cleaned_up_like_stop_does() {
     let f = Fixture::new();
@@ -1247,6 +1250,7 @@ fn an_unresolved_installer_is_cleaned_up_like_stop_does() {
     assert_eq!(f.codes(), []);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_installer_cleanup_that_cannot_be_confirmed_fails_and_keeps_the_record() {
     let f = Fixture::new();
@@ -1314,6 +1318,7 @@ fn a_stats_log_without_an_environment_is_removed() {
     assert_eq!(f.codes(), []);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_state_dir_still_tracking_a_run_is_kept() {
     let f = Fixture::new();

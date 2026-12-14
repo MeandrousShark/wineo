@@ -192,6 +192,7 @@ fn later_copies_keep_the_folders_global_config_and_templates() {
     assert!(read(dir.join("config/environments/other.toml")).contains("prefixes/other"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn collisions_overlaps_and_busy_sources_are_refused() {
     let Some((f, prefix)) = fixture() else { return };

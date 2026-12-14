@@ -204,6 +204,7 @@ fn config(dir: &Path, name: &str) -> String {
         .unwrap_or_default()
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_portable_environment_keeps_working_after_the_folder_moves() {
     let f = Fixture::new_in(Path::new(env!("CARGO_MANIFEST_DIR")));

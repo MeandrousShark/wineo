@@ -222,6 +222,7 @@ fn a_child_left_alone_keeps_the_inherited_core_limit() {
     assert_eq!(limits, core_limits(std::process::id()));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_running_process_has_a_start_time_and_the_boot_an_id() {
     let own = start_time(std::process::id()).unwrap();
@@ -231,6 +232,7 @@ fn a_running_process_has_a_start_time_and_the_boot_an_id() {
     assert_eq!(start_time(u32::MAX), None);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_live_group_is_signaled_without_touching_a_foreign_group() {
     let mut owned = process_group(&mut Command::new("sh"))
@@ -283,6 +285,7 @@ fn a_live_group_is_signaled_without_touching_a_foreign_group() {
     kill_group(&mut foreign, foreign_id, &foreign_boot, foreign_start);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
     let mut leader = process_group(&mut Command::new("sh"))
@@ -322,6 +325,7 @@ fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
     let _ = rustix::process::kill_process(child_pid, Signal::KILL);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_leaderless_group_settles_once_only_zombies_are_left() {
     let mut leader = process_group(&mut Command::new("sleep"))
@@ -367,6 +371,7 @@ impl Drop for KillGroupOnDrop {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_bystander_whose_name_is_not_utf8_does_not_stop_a_group_scan() {
     let dir = tempfile::tempdir().unwrap();
@@ -397,6 +402,7 @@ fn a_bystander_whose_name_is_not_utf8_does_not_stop_a_group_scan() {
     assert_eq!(group_has_live_members(group), Some(false));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_live_owner_keeps_its_zombie_leader_as_a_witness_until_children_stop() {
     let mut child = process_group(&mut Command::new("sh"))
@@ -486,6 +492,7 @@ fn stopped(
     (answer.unwrap().unwrap(), steps, elapsed)
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_group_that_closes_when_asked_is_never_killed() {
     let child = ready_group("sleep 30 & echo ready; wait");
@@ -495,6 +502,7 @@ fn a_group_that_closes_when_asked_is_never_killed() {
     assert!(elapsed < Duration::from_secs(5));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_group_that_ignores_the_ask_is_killed_after_the_grace_period() {
     let grace = Duration::from_millis(300);
@@ -506,6 +514,7 @@ fn a_group_that_ignores_the_ask_is_killed_after_the_grace_period() {
     assert!(elapsed < Duration::from_secs(5));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_zero_grace_period_kills_along_with_the_ask() {
     // The leader would exit cleanly after the ask if given any time.
@@ -515,6 +524,7 @@ fn a_zero_grace_period_kills_along_with_the_ask() {
     assert_eq!(steps, [Step::Ask, Step::Kill]);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn forcing_a_stop_kills_without_asking_or_waiting() {
     let child = ready_group("trap '' TERM; sleep 30 & echo ready; wait");
@@ -524,6 +534,7 @@ fn forcing_a_stop_kills_without_asking_or_waiting() {
     assert!(elapsed < Duration::from_secs(5));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_stop_waits_for_the_whole_group_after_the_leader_exits() {
     // The leader exits at once, but its child ignores the ask.
@@ -536,6 +547,7 @@ fn a_stop_waits_for_the_whole_group_after_the_leader_exits() {
     assert!(elapsed >= grace);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_leader_exiting_on_its_own_leaves_its_group_alone() {
     let mut child = ready_group("sleep 30 & echo ready; exit 0");
@@ -559,6 +571,7 @@ fn a_leader_exiting_on_its_own_leaves_its_group_alone() {
     assert_eq!(live, Some(true));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_wait_with_nothing_happening_sleeps_until_the_leader_exits() {
     let mut child = process_group(&mut Command::new("sleep"))
@@ -578,6 +591,7 @@ fn a_wait_with_nothing_happening_sleeps_until_the_leader_exits() {
     assert!(rounds <= 3, "woke {rounds} times");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_stop_without_pidfd_or_eventfd_still_stops_and_settles_the_group() {
     let mut child = ready_group("trap '' TERM; sleep 30 & echo ready; wait");
@@ -611,6 +625,7 @@ fn a_stop_without_pidfd_or_eventfd_still_stops_and_settles_the_group() {
     assert_eq!(live, Some(false));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_killed_group_that_cant_be_inspected_is_never_called_stopped() {
     let mut child = ready_group("trap '' TERM; sleep 30 & echo ready; wait");
@@ -631,6 +646,7 @@ fn a_killed_group_that_cant_be_inspected_is_never_called_stopped() {
     assert_eq!(answer.unwrap().unwrap(), Ended::Unconfirmed);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failing_output_read_after_the_leader_exits_still_kills_its_group() {
     // The leader hands off to a descendant and exits, and then reading
@@ -675,6 +691,7 @@ fn finishes_within<T: Send + 'static>(
     (value, started.elapsed())
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn cleanup_of_a_group_that_never_settles_gives_up_unconfirmed() {
     // Stands in for a member stuck in uninterruptible sleep after SIGKILL.
@@ -691,6 +708,7 @@ fn cleanup_of_a_group_that_never_settles_gives_up_unconfirmed() {
     assert!(elapsed >= bound);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn reaping_a_leader_that_never_becomes_waitable_gives_up() {
     let bound = Duration::from_millis(300);
@@ -709,6 +727,7 @@ fn reaping_a_leader_that_never_becomes_waitable_gives_up() {
     assert!(elapsed >= bound);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
     let mut child = ready_group("trap '' TERM; echo ready; sleep 30");
@@ -737,6 +756,7 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
     assert_eq!(status.and_then(|status| status.signal()), Some(9));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_reused_group_number_is_never_signaled() {
     let mut child = process_group(&mut Command::new("sleep"))
@@ -910,6 +930,7 @@ impl Drop for ClosesOnDrop {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn closing_leaves_the_group_of_a_child_that_already_exited() {
     let mut leader = Command::new("true").process_group(0).spawn().unwrap();
@@ -938,6 +959,7 @@ fn closing_leaves_the_group_of_a_child_that_already_exited() {
     assert!(survivor.try_wait().unwrap().is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn closing_ends_a_running_tracked_child_and_its_group() {
     let root = tempfile::tempdir().unwrap();

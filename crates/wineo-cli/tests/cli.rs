@@ -2267,6 +2267,7 @@ fn winetricks_refuses_a_running_environment() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_held_environment_is_reported_as_busy_everywhere() {
     let root = tempfile::tempdir().unwrap();
@@ -2397,6 +2398,7 @@ fn winetricks_runs_against_a_real_prefix() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_operation_blocks_starting_running_and_exec() {
     let root = tempfile::tempdir().unwrap();
@@ -2439,6 +2441,7 @@ fn an_operation_blocks_starting_running_and_exec() {
     drop(held);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_exec_can_share_an_environment_with_a_run() {
     let root = tempfile::tempdir().unwrap();

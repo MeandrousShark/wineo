@@ -71,6 +71,7 @@ fn update_refused(f: &Fixture, folder: &Path) -> bool {
     )
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_owner_mid_update_is_refused() {
     let f = Fixture::new();
@@ -79,6 +80,7 @@ fn an_owner_mid_update_is_refused() {
     assert!(!f.runtime("rimworld").is_running().unwrap());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_clone_running_the_game_is_refused_naming_the_owner() {
     let f = Fixture::new();
@@ -90,6 +92,7 @@ fn a_clone_running_the_game_is_refused_naming_the_owner() {
     assert_refused(&f.run(&["start", "copy"]), MID_UPDATE);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_windows_path_is_translated_through_the_prefix_drives() {
     let f = Fixture::new();
@@ -101,6 +104,7 @@ fn a_windows_path_is_translated_through_the_prefix_drives() {
     assert_refused(&f.run(&["start", "copy"]), MID_UPDATE);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_z_drive_path_reaches_the_folder_through_the_host_root() {
     let f = Fixture::new();
@@ -119,6 +123,7 @@ fn a_z_drive_path_reaches_the_folder_through_the_host_root() {
     f.wait_for_run_end("copy", "stopped");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_working_directory_in_the_folder_is_refused() {
     let f = Fixture::new();
@@ -130,6 +135,7 @@ fn a_working_directory_in_the_folder_is_refused() {
     assert_refused(&f.run(&["start", "copy"]), MID_UPDATE);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_argument_in_the_folder_is_refused_even_before_it_exists() {
     let f = Fixture::new();
@@ -144,6 +150,7 @@ fn an_argument_in_the_folder_is_refused_even_before_it_exists() {
     assert_refused(&f.run(&["start", "copy"]), MID_UPDATE);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_native_environment_naming_the_folder_is_refused() {
     let f = Fixture::new();
@@ -159,6 +166,7 @@ fn a_native_environment_naming_the_folder_is_refused() {
     assert_refused(&f.run(&["start", "tool"]), MID_UPDATE);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_lost_state_is_refused() {
     let f = Fixture::new();
@@ -177,6 +185,7 @@ fn a_lost_state_is_refused() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_clone_of_a_removed_owner_runs_unless_mid_update() {
     let f = Fixture::new();
@@ -198,6 +207,7 @@ fn a_clone_of_a_removed_owner_runs_unless_mid_update() {
     assert_eq!(f.gog_state(&folder).unwrap().owner, None);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_ownerless_folder_of_its_game_is_claimed_at_launch() {
     let f = Fixture::new();
@@ -212,6 +222,7 @@ fn an_ownerless_folder_of_its_game_is_claimed_at_launch() {
     f.wait_for_run_end("rimworld", "stopped");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn racing_launches_claim_an_ownerless_folder_once() {
     let f = Fixture::new();
@@ -240,6 +251,7 @@ fn racing_launches_claim_an_ownerless_folder_once() {
     assert!(state.journal.is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn only_a_broken_state_covering_the_launch_refuses_it() {
     let f = Fixture::new();
@@ -269,6 +281,7 @@ fn only_a_broken_state_covering_the_launch_refuses_it() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_background_run_holds_the_folder_until_it_stops() {
     let f = Fixture::new();
@@ -296,6 +309,7 @@ fn update_refusal(f: &Fixture, folder: &Path) -> Option<String> {
         .map(|error| error.to_string())
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn the_refusal_names_a_background_run_from_the_moment_start_returns() {
     let f = Fixture::new();
@@ -313,6 +327,7 @@ fn the_refusal_names_a_background_run_from_the_moment_start_returns() {
     });
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn the_refusal_names_the_environment_running_an_exec() {
     let f = Fixture::new();
@@ -339,6 +354,7 @@ fn the_refusal_names_the_environment_running_an_exec() {
     });
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn exec_holds_the_folder_until_the_program_exits() {
     let f = Fixture::new();
@@ -390,6 +406,7 @@ fn hooks(f: &Fixture) -> (String, PathBuf, PathBuf) {
     (table, before, after)
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn no_hook_runs_for_an_owner_refused_mid_update() {
     let f = Fixture::new();
@@ -415,6 +432,7 @@ fn no_hook_runs_for_an_owner_refused_mid_update() {
     f.wait_for_run_end("rimworld", "stopped");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn no_hook_runs_for_a_clone_refused_mid_update() {
     let f = Fixture::new();
@@ -432,6 +450,7 @@ fn no_hook_runs_for_a_clone_refused_mid_update() {
     assert!(!after.exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn restart_keeps_the_run_when_the_folder_went_mid_update() {
     let f = Fixture::new();
@@ -444,6 +463,7 @@ fn restart_keeps_the_run_when_the_folder_went_mid_update() {
     f.wait_for_run_end("rimworld", "stopped");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_while_waiting_to_claim_the_folder_exits_130() {
     let f = Fixture::new();
@@ -474,6 +494,7 @@ fn ctrl_c_while_waiting_to_claim_the_folder_exits_130() {
     assert!(!f.runtime("rimworld").is_running().unwrap());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn no_hook_runs_for_an_owner_mid_update_whose_exe_is_gone() {
     let f = Fixture::new();
@@ -496,6 +517,7 @@ fn no_hook_runs_for_an_owner_mid_update_whose_exe_is_gone() {
 
 const WAITING: &str = "Waiting for programs handoff started. Press Ctrl+C to stop them.\n";
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn exec_waits_for_what_a_handoff_leaves_running_in_the_folder() {
     let f = Fixture::new();
@@ -527,6 +549,7 @@ fn exec_waits_for_what_a_handoff_leaves_running_in_the_folder() {
     assert!(!update_refused(&f, &folder));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_during_the_wait_asks_the_prefix_to_close() {
     let f = Fixture::new();
@@ -561,6 +584,7 @@ fn ctrl_c_during_the_wait_asks_the_prefix_to_close() {
     assert!(!update_refused(&f, &folder));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn exec_from_a_folder_says_nothing_when_nothing_is_left_running() {
     let f = Fixture::new();
@@ -575,6 +599,7 @@ fn exec_from_a_folder_says_nothing_when_nothing_is_left_running() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn exec_away_from_game_folders_returns_when_its_program_exits() {
     let f = Fixture::new();
@@ -602,6 +627,7 @@ fn exec_away_from_game_folders_returns_when_its_program_exits() {
     });
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_terminal_ctrl_c_stops_the_wait_in_order() {
     use std::os::unix::process::CommandExt;

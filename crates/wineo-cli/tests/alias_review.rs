@@ -226,6 +226,7 @@ fn creation_installer_keeps_the_runner_resolved_before_a_new_download() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn lost_run_cleanup_uses_its_snapshot_when_the_alias_has_no_candidates() {
     let f = Fixture::new();

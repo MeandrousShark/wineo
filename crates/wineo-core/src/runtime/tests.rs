@@ -257,6 +257,7 @@ fn a_proxied_run_round_trips_its_launcher() {
 }
 
 /// A lost Steam supervisor releases the run while leaving Steam's live tree alone.
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_lost_proxied_run_is_released_without_signaling() {
     let root = tempfile::tempdir().unwrap();
@@ -394,6 +395,7 @@ fn status_follows_lock_and_state() {
     assert!(status.run.is_some());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn check_quiet_refuses_runs_lost_runs_and_unresolved_operations() {
     let root = tempfile::tempdir().unwrap();
@@ -467,6 +469,7 @@ fn exit_codes_follow_shell_convention() {
     assert_eq!(exit_code(ExitStatus::from_raw(9)), 137);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_lost_run_is_logged_exactly_once_even_across_a_failed_state_write() {
     let root = tempfile::tempdir().unwrap();
@@ -545,6 +548,7 @@ fn sleeping_group() -> crate::test_script::KillOnDrop {
     )
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_lost_runs_verified_hook_is_killed_and_its_record_cleared() {
     let root = tempfile::tempdir().unwrap();
@@ -562,6 +566,7 @@ fn a_lost_runs_verified_hook_is_killed_and_its_record_cleared() {
     assert_eq!(state.started, None);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_hook_recorded_before_a_reboot_reads_as_gone() {
     let root = tempfile::tempdir().unwrap();
@@ -580,6 +585,7 @@ fn a_hook_recorded_before_a_reboot_reads_as_gone() {
     assert_eq!(runtime.read_state().unwrap().unwrap().started, None);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_hook_without_a_boot_id_is_left_alone_with_a_warning_naming_it() {
     let root = tempfile::tempdir().unwrap();
@@ -602,6 +608,7 @@ fn a_hook_without_a_boot_id_is_left_alone_with_a_warning_naming_it() {
     runtime.check_quiet("game").unwrap();
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_hook_warning_reaches_the_log_when_the_cleanup_fails() {
     let root = tempfile::tempdir().unwrap();
@@ -628,6 +635,7 @@ fn a_hook_warning_reaches_the_log_when_the_cleanup_fails() {
     assert!(hook.try_wait().unwrap().is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_live_runs_hook_is_never_touched_by_cleanup() {
     let root = tempfile::tempdir().unwrap();
