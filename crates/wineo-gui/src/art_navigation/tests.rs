@@ -1148,3 +1148,193 @@ fn a_saved_game_adopts_the_id_it_upgraded_to() {
     assert_eq!(app.art_pages["legacy"].identity, id);
     assert!(!app.art_busy());
 }
+
+/// Opens `name`'s art page with a game saved, as the picker tests do.
+fn open_with_game(app: &mut App, name: &str) -> u64 {
+    let _ = app.update(Message::SteamGridDbKeyPresenceLoaded(1, true));
+    let _ = app.open_art(name.into());
+    let generation = app.art_pages[name].generation;
+    art::save_game(&app.paths, name, 9).unwrap();
+    let snapshot = art_page::load_snapshot(&app.paths, name).unwrap();
+    let sequence = app.art_pages[name].load_sequence;
+    let _ = app.art_update(
+        name.into(),
+        generation,
+        art_page::Event::Loaded(sequence, Ok(snapshot)),
+    );
+    generation
+}
+
+fn start_fill(app: &mut App) -> (u64, wineo_core::cancel::Token) {
+    let generation = open_with_game(app, "game");
+    let _ = app.art_update("game".into(), generation, art_page::Event::FetchMissing);
+    assert!(app.art_busy());
+    let token = app.pending_art_cancels.values().next().unwrap().clone();
+    (generation, token)
+}
+
+#[test]
+fn a_fill_counts_as_a_write_until_its_result_arrives() {
+    let (root, mut app) = fixture();
+    let (generation, token) = start_fill(&mut app);
+    assert_eq!(app.pending_art_writes.len(), 1);
+    assert!(!token.is_canceled());
+    let source = root.path().join("grid.png");
+    ::image::RgbImage::new(2, 3).save(&source).unwrap();
+    let outcome = art_page::write_art(&app.paths, "game", &(None, Kind::Grid), Some(&source));
+    let previous = app.library_generation;
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::Filled(1, outcome, vec![(Kind::Hero, "boom".into())]),
+    );
+    assert!(!app.art_busy());
+    assert!(app.pending_art_writes.is_empty() && app.pending_art_cancels.is_empty());
+    assert_ne!(
+        app.library_generation, previous,
+        "the library shows the art"
+    );
+    assert!(app.art_pages["game"].loading, "the page reloads its rows");
+}
+
+#[test]
+fn closing_during_a_fill_cancels_it_even_after_leaving_the_page() {
+    let (_root, mut app) = fixture();
+    let (generation, token) = start_fill(&mut app);
+    let _ = app.update(Message::Section(sidebar::Section::Trash));
+    assert!(app.art_busy());
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(app.close_prompt && !app.closing);
+    let _ = app.update(Message::CancelAndClose);
+    assert!(token.is_canceled());
+    assert!(app.closing && app.foreground_busy());
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::Filled(1, art_page::canceled_use_outcome(), Vec::new()),
+    );
+    assert!(!app.foreground_busy() && !app.art_busy());
+    assert!(app.pending_art_cancels.is_empty());
+}
+
+#[test]
+fn a_fill_after_picking_a_game_is_tracked_as_its_own_write() {
+    let (_root, mut app) = fixture();
+    let _ = app.update(Message::SteamGridDbKeyPresenceLoaded(1, true));
+    let _ = app.open_art("game".into());
+    let generation = app.art_pages["game"].generation;
+    let game = wineo_core::steamgriddb::Game {
+        id: 9,
+        name: "Hades".into(),
+        year: None,
+    };
+    let _ = app.art_update("game".into(), generation, art_page::Event::FetchMissing);
+    assert!(!app.art_busy(), "Change comes first");
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::PickGame(crate::flow::artwork::Match(game.clone())),
+    );
+    let _ = app.art_update("game".into(), generation, art_page::Event::SaveGame);
+    let saved = app.art_pages["game"].write_sequence;
+    art::save_game(&app.paths, "game", 9).unwrap();
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::GameSaved(saved, game, Ok(()), None),
+    );
+    let filling = app.art_pages["game"].write_sequence;
+    assert_eq!(filling, saved + 1);
+    assert!(app.art_busy());
+    // The save's entry is gone and the fill's is there, with its cancel.
+    assert_eq!(app.pending_art_writes.len(), 1);
+    assert!(
+        app.pending_art_writes
+            .iter()
+            .all(|(_, _, sequence, _)| *sequence == filling)
+    );
+    assert_eq!(app.pending_art_cancels.len(), 1);
+}
+
+#[test]
+fn a_fill_waits_for_other_work_that_holds_the_environment() {
+    let (_root, mut app) = fixture();
+    let _ = app.update(Message::CopyPortable("other".into()));
+    let _ = app.update(Message::Portable(
+        "other".into(),
+        crate::portable_page::Event::SourceLoaded(Ok(true)),
+    ));
+    let _ = app.update(Message::Portable(
+        "other".into(),
+        crate::portable_page::Event::Folder("/tmp/portable-review".into()),
+    ));
+    let _ = app.update(Message::Portable(
+        "other".into(),
+        crate::portable_page::Event::Review,
+    ));
+    assert!(app.management_busy());
+    let generation = open_with_game(&mut app, "game");
+    let _ = app.art_update("game".into(), generation, art_page::Event::FetchMissing);
+    assert!(!app.art_pages["game"].busy());
+    assert!(app.pending_art_writes.is_empty());
+}
+
+/// Starts Fetch missing on a page with no game, picks one, and starts its
+/// save, so a fill waits on the save's result. Returns the save's sequence.
+fn save_for_pending_fill(app: &mut App) -> (u64, u64, wineo_core::steamgriddb::Game) {
+    let _ = app.update(Message::SteamGridDbKeyPresenceLoaded(1, true));
+    let _ = app.open_art("game".into());
+    let generation = app.art_pages["game"].generation;
+    let game = wineo_core::steamgriddb::Game {
+        id: 9,
+        name: "Hades".into(),
+        year: None,
+    };
+    let _ = app.art_update("game".into(), generation, art_page::Event::FetchMissing);
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::PickGame(crate::flow::artwork::Match(game.clone())),
+    );
+    let _ = app.art_update("game".into(), generation, art_page::Event::SaveGame);
+    assert!(app.art_busy());
+    art::save_game(&app.paths, "game", 9).unwrap();
+    (generation, app.art_pages["game"].write_sequence, game)
+}
+
+#[test]
+fn closing_while_a_game_saves_for_a_pending_fill_starts_no_fill() {
+    let (_root, mut app) = fixture();
+    let (generation, saved, game) = save_for_pending_fill(&mut app);
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert!(app.close_prompt);
+    let _ = app.update(Message::CancelAndClose);
+    assert!(app.closing);
+    assert!(
+        !app.art_pages["game"].has_pending_fill(),
+        "closing forgets the fill"
+    );
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::GameSaved(saved, game, Ok(()), None),
+    );
+    assert!(!app.art_pages["game"].busy());
+    assert!(!app.art_busy() && !app.foreground_busy());
+    assert!(app.pending_art_cancels.is_empty());
+}
+
+#[test]
+fn a_game_saved_after_closing_began_starts_no_fill() {
+    let (_root, mut app) = fixture();
+    let (generation, saved, game) = save_for_pending_fill(&mut app);
+    // Closing without going through the cancels, as when only the flag is set.
+    app.closing = true;
+    let _ = app.art_update(
+        "game".into(),
+        generation,
+        art_page::Event::GameSaved(saved, game, Ok(()), None),
+    );
+    assert!(!app.art_pages["game"].busy());
+    assert!(!app.art_busy());
+}
