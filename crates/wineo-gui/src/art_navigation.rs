@@ -142,6 +142,7 @@ impl App {
             && matches!(
                 event,
                 art_page::Event::UsePath
+                    | art_page::Event::FetchMissing
                     | art_page::Event::Remove(_)
                     | art_page::Event::SaveGame
                     | art_page::Event::Picker(
@@ -154,9 +155,9 @@ impl App {
         }
         let completion = write_completion(&event);
         let use_sequence = match &event {
-            art_page::Event::Used(sequence, ..) | art_page::Event::UseProgress(sequence, ..) => {
-                Some(*sequence)
-            }
+            art_page::Event::Used(sequence, ..)
+            | art_page::Event::Filled(sequence, ..)
+            | art_page::Event::UseProgress(sequence, ..) => Some(*sequence),
             _ => None,
         };
         let pending_use = use_sequence.and_then(|sequence| {
@@ -262,7 +263,7 @@ impl App {
                         self.shown
                             .show_art(name.clone(), page.identity, snapshot.clone());
                     }
-                    let was_writing = page.writing;
+                    let before = page.write_sequence;
                     let step = page.update_with_key_availability(
                         &self.paths,
                         event,
@@ -273,7 +274,9 @@ impl App {
                         step,
                         page.identity,
                         page.write_sequence,
-                        !was_writing && page.writing,
+                        // A game saved for a pending fill ends one write and
+                        // starts the next in this one update.
+                        page.writing && page.write_sequence != before,
                         page.use_token(),
                     )
                 };
@@ -413,7 +416,8 @@ struct Completion {
 fn write_completion(event: &art_page::Event) -> Option<Completion> {
     match event {
         art_page::Event::Wrote(sequence, _, result)
-        | art_page::Event::Used(sequence, _, _, result) => Some(Completion {
+        | art_page::Event::Used(sequence, _, _, result)
+        | art_page::Event::Filled(sequence, result, _) => Some(Completion {
             sequence: *sequence,
             changed: result.changed(),
             is_art_write: true,

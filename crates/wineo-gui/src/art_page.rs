@@ -77,10 +77,14 @@ type Spot = (Option<String>, Kind);
 pub(crate) enum Event {
     Back,
     Find(Kind),
+    /// Fills every kind the environment has no art for, from its game.
+    FetchMissing,
     Picker(u64, art_picker::Event),
     UseProgress(u64, u64, Option<u64>),
     Used(u64, u64, Spot, WriteOutcome),
     CancelUse,
+    /// The fill's outcome, and the notes for the kinds that came up short.
+    Filled(u64, WriteOutcome, Vec<(Kind, String)>),
     Settings,
     Showing(Showing),
     Browse(Kind),
@@ -216,6 +220,13 @@ struct Download {
     status: String,
 }
 
+/// A fill in flight. It has no spot, since it works on every kind of the
+/// environment's own art, so it isn't a `Download` on one row.
+struct Filling {
+    token: Token,
+    status: String,
+}
+
 pub(crate) struct Page {
     pub(crate) name: String,
     /// What the card shows as its title, which Change searches for.
@@ -244,10 +255,15 @@ pub(crate) struct Page {
     path: String,
     change: Option<Change>,
     pending_find: Option<Kind>,
+    /// A fill waiting for Change to pick the game it needs.
+    pending_fill: bool,
     picker: Option<art_picker::Picker>,
     picker_sequence: u64,
     thumbnails: Arc<Mutex<art_picker::ThumbnailCache>>,
     download: Option<Download>,
+    filling: Option<Filling>,
+    /// What stopped the last fill as a whole, apart from a kind's own note.
+    fill_error: Option<String>,
     search_sequence: u64,
     pub(crate) write_sequence: u64,
     pub(crate) writing: bool,
@@ -294,10 +310,13 @@ impl Page {
             path: String::new(),
             change: None,
             pending_find: None,
+            pending_fill: false,
             picker: None,
             picker_sequence: 0,
             thumbnails,
             download: None,
+            filling: None,
+            fill_error: None,
             search_sequence: 0,
             write_sequence: 0,
             writing: false,
@@ -352,6 +371,7 @@ impl Page {
         if self.write_sequence == sequence {
             self.writing = false;
             self.download = None;
+            self.filling = None;
         }
     }
 
@@ -383,6 +403,8 @@ impl Page {
         self.search_sequence = self.search_sequence.wrapping_add(1);
         self.change = None;
         self.pending_find = None;
+        self.pending_fill = false;
+        self.fill_error = None;
         self.close_picker();
         // Opening the page again reloads its rows and decodes these anew.
         for row in self.rows.values_mut() {
@@ -474,6 +496,7 @@ impl Page {
                 self.close_picker();
                 self.change = None;
                 self.pending_find = None;
+                self.pending_fill = false;
                 Step::none()
             }
             Event::Find(kind) if !self.writing && key_available => {
@@ -481,6 +504,16 @@ impl Page {
                     Step::task(self.open_picker(paths, kind))
                 } else {
                     self.pending_find = Some(kind);
+                    self.pending_fill = false;
+                    self.update_with_key_availability(paths, Event::Change, decodes, key_available)
+                }
+            }
+            Event::FetchMissing if !self.writing && key_available => {
+                if self.game_id.is_some() {
+                    self.begin_fill(paths)
+                } else {
+                    self.pending_fill = true;
+                    self.pending_find = None;
                     self.update_with_key_availability(paths, Event::Change, decodes, key_available)
                 }
             }
@@ -515,6 +548,22 @@ impl Page {
             Event::CancelUse => {
                 self.cancel_use();
                 Step::none()
+            }
+            Event::Filled(sequence, result, notes)
+                if self.writing && sequence == self.write_sequence =>
+            {
+                self.writing = false;
+                self.filling = None;
+                self.fill_error = result.error;
+                for (kind, note) in notes {
+                    self.row_errors.insert((None, kind), note);
+                }
+                // Reloaded even when nothing was stored, since a cancel can
+                // follow a kind that was.
+                Step {
+                    task: self.load(paths, decodes),
+                    changed: result.changed,
+                }
             }
             Event::UseProgress(sequence, received, total)
                 if self.writing && sequence == self.write_sequence =>
@@ -861,6 +910,14 @@ impl Page {
                         self.lookup_sequence = self.lookup_sequence.wrapping_add(1);
                         self.game = Some(game);
                         self.change = None;
+                        if std::mem::take(&mut self.pending_fill) {
+                            // The fill reloads the rows when it is done.
+                            let step = self.begin_fill(paths);
+                            return Step {
+                                changed: true,
+                                ..step
+                            };
+                        }
                         let load = self.load(paths, decodes);
                         let picker = self
                             .pending_find
@@ -883,6 +940,7 @@ impl Page {
             Event::CancelChange if !self.writing => {
                 self.change = None;
                 self.pending_find = None;
+                self.pending_fill = false;
                 Step::none()
             }
             _ => Step::none(),
@@ -903,11 +961,12 @@ impl Page {
         self.download
             .as_ref()
             .map(|download| download.token.clone())
+            .or_else(|| self.filling.as_ref().map(|filling| filling.token.clone()))
     }
 
     fn cancel_use(&self) {
-        if let Some(download) = &self.download {
-            download.token.cancel();
+        if let Some(token) = self.use_token() {
+            token.cancel();
         }
     }
 
@@ -932,6 +991,66 @@ impl Page {
         let task = picker.load(paths, self.game_id.unwrap());
         self.picker = Some(picker);
         task.map(move |event| Event::Picker(visit, event))
+    }
+
+    /// Fills the environment's own art, whatever the page is showing, since
+    /// targets inherit it and a fill never makes an override.
+    fn begin_fill(&mut self, paths: &Paths) -> Step {
+        let Some(game) = self.game_id else {
+            return Step::none();
+        };
+        if self.writing {
+            return Step::none();
+        }
+        self.writing = true;
+        self.write_sequence = self.write_sequence.wrapping_add(1);
+        self.load_sequence = self.load_sequence.wrapping_add(1);
+        let sequence = self.write_sequence;
+        let token = Token::new();
+        self.filling = Some(Filling {
+            token: token.clone(),
+            status: tr!("art-fetching-missing"),
+        });
+        self.fill_error = None;
+        for kind in Kind::ALL {
+            self.row_errors.remove(&(None, kind));
+        }
+        let game_name = self
+            .game
+            .as_ref()
+            .filter(|known| known.id == game)
+            .map_or_else(|| game.to_string(), |known| known.name.clone());
+        let paths = paths.clone();
+        let name = self.name.clone();
+        let identity = self.identity;
+        let cache = self.identity_cache.clone();
+        Step::task(task::blocking_value(
+            move || {
+                let result = (|| {
+                    let key = steamgriddb::require_key(
+                        &paths,
+                        |key| std::env::var_os(key),
+                        &SecretServiceKeyring::steamgriddb(),
+                    )
+                    .map_err(|error| error.to_string())?;
+                    let https = Https::new().map_err(|error| error.to_string())?;
+                    Ok::<_, String>(fill_missing_for(
+                        &paths,
+                        &name,
+                        (identity, &cache),
+                        &Api::new(&https, &key.value),
+                        (game, &game_name),
+                        &token,
+                    ))
+                })();
+                result.unwrap_or_else(|error| (WriteOutcome::failed(error), Vec::new()))
+            },
+            move |result| {
+                let (outcome, notes) =
+                    result.unwrap_or_else(|error| (WriteOutcome::failed(error), Vec::new()));
+                Event::Filled(sequence, outcome, notes)
+            },
+        ))
     }
 
     fn begin_use(&mut self, paths: &Paths) -> Step {
@@ -1113,7 +1232,15 @@ impl Page {
         if key_available && let Some(change) = &self.change {
             body = body.push(self.change_view(change, palette));
         } else {
-            body = body.push(self.showing_view(palette));
+            body = body.push(ends(
+                self.showing_view(palette),
+                self.fill_view(palette, key_available),
+                16.0,
+                MIN_LEFT,
+            ));
+            if let Some(error) = &self.fill_error {
+                body = body.push(text(error).color(palette.danger));
+            }
             for (kind, width, height) in KIND_ROWS {
                 body = body.push(self.row_view((kind, width, height), palette, key_available));
             }
@@ -1134,6 +1261,26 @@ impl Page {
             .width(Fill)
             .height(Fill)
             .style(move |_| container::Style::default().background(palette.background))
+            .into()
+    }
+
+    /// Fetch missing, with the fill's status and Cancel before it while one
+    /// runs. It wraps so the status never squeezes the button.
+    fn fill_view(&self, palette: Palette, key_available: bool) -> Element<'_, Event> {
+        let mut controls = row![].spacing(8).align_y(Center);
+        if let Some(filling) = &self.filling {
+            controls = controls.push(text(&filling.status).size(12));
+            controls = controls
+                .push(secondary_button(tr!("pages-cancel"), palette).on_press(Event::CancelUse));
+        }
+        controls
+            .push(
+                secondary_button(tr!("art-fetch-missing"), palette).on_press_maybe(
+                    (key_available && !self.writing).then_some(Event::FetchMissing),
+                ),
+            )
+            .wrap()
+            .vertical_spacing(8)
             .into()
     }
 
@@ -1756,6 +1903,94 @@ fn write_art_for(
         error,
         identity: Some(identity),
     }
+}
+
+/// Fills every kind of the environment's art that has none from `game`, which
+/// is the id and the name to word a kind's "nothing found" with. A kind's
+/// own failure comes back as its note, with the whole fill's in the outcome.
+fn fill_missing_for(
+    paths: &Paths,
+    name: &str,
+    held: (EnvironmentIdentity, &Mutex<library::Cache>),
+    api: &Api,
+    (game, game_name): (u64, &str),
+    token: &Token,
+) -> (WriteOutcome, Vec<(Kind, String)>) {
+    let failed = |outcome| (outcome, Vec::new());
+    if token.is_canceled() {
+        return failed(WriteOutcome::failed(
+            wineo_core::Error::Canceled("download").to_string(),
+        ));
+    }
+    let identity = match upgraded(paths, name, held.0, NOT_STORED) {
+        Ok(identity) => identity,
+        Err(outcome) => return failed(outcome),
+    };
+    let id = identity.id().is_some();
+    let held = (identity, held.1);
+    // The game is recorded first, under the art lock and the identity check,
+    // so a replaced environment or an unreadable library fails there.
+    let language = steamgriddb::language(|key| std::env::var_os(key));
+    let fetched = match art_fetch::fetch_game(
+        paths,
+        name,
+        api,
+        game,
+        &Kind::ALL,
+        &language,
+        identity,
+        token,
+    ) {
+        Ok(fetched) => fetched,
+        Err(error) => {
+            // A cancel after a kind was stored comes back as the error alone,
+            // so it reloads on the chance one was.
+            let stored = matches!(
+                error
+                    .chain()
+                    .find_map(|cause| cause.downcast_ref::<wineo_core::Error>()),
+                Some(wineo_core::Error::Canceled(_))
+            );
+            let mut outcome =
+                WriteOutcome::failed_with(changed_or(&error, id, NOT_STORED), identity);
+            outcome.changed = stored;
+            return failed(outcome);
+        }
+    };
+    let mut notes = Vec::new();
+    let mut stored = false;
+    let mut icon = false;
+    for (kind, result) in fetched {
+        match result {
+            Ok(art_fetch::Fetched::Stored { .. }) => {
+                stored = true;
+                icon |= kind == Kind::Icon;
+            }
+            Ok(art_fetch::Fetched::NoneFound) => notes.push((
+                kind,
+                tr!(
+                    "flow-artwork-none-found-for",
+                    kind = kind_key(kind),
+                    game = game_name
+                ),
+            )),
+            Ok(_) => {}
+            Err(error) => notes.push((kind, changed_or(&error, id, NOT_STORED))),
+        }
+    }
+    let error = if icon {
+        entries_after_icon(paths, name, held, None)
+    } else {
+        None
+    };
+    (
+        WriteOutcome {
+            changed: stored,
+            error,
+            identity: Some(identity),
+        },
+        notes,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

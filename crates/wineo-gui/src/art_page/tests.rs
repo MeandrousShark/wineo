@@ -2143,3 +2143,411 @@ fn the_art_page_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+/// SteamGridDB's answers for game 7: an icon to take, a hero request that
+/// fails, and no logo. A grid request has no answer, so asking for one
+/// fails the kind, which is how the test sees a kind with art being fetched.
+fn fill_answers() -> crate::flow::artwork::canned::Canned {
+    use crate::flow::artwork::canned::{Canned, ONE_PIXEL_PNG};
+    use wineo_core::steamgriddb::Filters;
+    let json = |body: &str| (200, body.as_bytes().to_vec());
+    let mut answers = std::collections::HashMap::new();
+    for (kind, first) in [
+        (
+            Kind::Icon,
+            r#"{"success":true,"data":[{"id":1,"url":"https://cdn.example/1"}]}"#,
+        ),
+        (Kind::Logo, r#"{"success":true,"data":[]}"#),
+    ] {
+        answers.insert(Api::images_url(7, kind, 0, Filters::Ranked), json(first));
+        answers.insert(
+            Api::images_url(7, kind, 1, Filters::Ranked),
+            json(r#"{"success":true,"data":[]}"#),
+        );
+    }
+    answers.insert(
+        "https://cdn.example/1".to_owned(),
+        (200, ONE_PIXEL_PNG.to_vec()),
+    );
+    Canned(Arc::new(answers), None)
+}
+
+fn fill(paths: &Paths, page: &Page, token: &Token) -> (WriteOutcome, Vec<(Kind, String)>) {
+    fill_missing_for(
+        paths,
+        "game",
+        page_identity(page),
+        &Api::new(&fill_answers(), "key"),
+        (7, "Hades"),
+        token,
+    )
+}
+
+#[test]
+fn a_fill_stores_only_kinds_without_art_in_the_environment() {
+    let (root, paths, page) = fixture();
+    let source = png(root.path());
+    art::set_manual(
+        &paths,
+        "game",
+        None,
+        Kind::Grid,
+        &source,
+        wineo_core::test_support::identity(&paths, "game"),
+    )
+    .unwrap();
+    let grid = fs::read(paths.art_dir("game").join("grid.png")).unwrap();
+    let (outcome, notes) = fill(&paths, &page, &Token::new());
+    assert!(outcome.changed(), "{outcome:?}");
+    assert!(outcome.error.is_none(), "{outcome:?}");
+    assert_eq!(
+        art::saved_game(&paths, "game").unwrap(),
+        Some(7),
+        "the game is recorded"
+    );
+    assert!(paths.art_dir("game").join("icon.png").exists());
+    assert_eq!(
+        fs::read(paths.art_dir("game").join("grid.png")).unwrap(),
+        grid,
+        "art that was there stays"
+    );
+    // The grid has no answer, so it would have failed had it been asked for.
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert_eq!(notes[0].0, Kind::Hero, "{notes:?}");
+    assert!(notes[0].1.contains("failed"), "{notes:?}");
+    assert_eq!(
+        notes[1],
+        (Kind::Logo, "No logo artwork found for Hades".to_owned())
+    );
+    assert!(
+        !paths.art_dir("game").join("alt").exists(),
+        "a fill never makes a target override"
+    );
+}
+
+#[test]
+fn a_canceled_fill_stores_nothing_and_a_replaced_environment_gets_nothing() {
+    let (_root, paths, page) = fixture();
+    let token = Token::new();
+    token.cancel();
+    let (outcome, notes) = fill(&paths, &page, &token);
+    assert!(!outcome.changed() && notes.is_empty());
+    assert_eq!(outcome.error.as_deref(), Some("download canceled"));
+    assert!(!paths.art_dir("game").join("icon.png").exists());
+    replace_environment(&paths);
+    let (outcome, notes) = fill(&paths, &page, &Token::new());
+    assert!(!outcome.changed() && notes.is_empty());
+    let error = outcome.error.unwrap();
+    assert!(error.contains("replaced"), "{error}");
+    assert!(!paths.art_dir("game").join("icon.png").exists());
+    assert_eq!(art::saved_game(&paths, "game").unwrap(), None);
+}
+
+#[test]
+fn a_fill_canceled_after_a_kind_was_stored_still_reports_the_change() {
+    let (_root, paths, page) = fixture();
+    let token = Token::new();
+    let stop = token.clone();
+    let answers = fill_answers().on("heroes", move || stop.cancel());
+    let (outcome, notes) = fill_missing_for(
+        &paths,
+        "game",
+        page_identity(&page),
+        &Api::new(&answers, "key"),
+        (7, "Hades"),
+        &token,
+    );
+    assert!(token.is_canceled());
+    assert!(paths.art_dir("game").join("icon.png").exists());
+    assert!(outcome.changed(), "{outcome:?}");
+    assert_eq!(outcome.error.as_deref(), Some("download canceled"));
+    assert!(notes.is_empty());
+}
+
+#[test]
+fn a_fill_that_stores_an_icon_reconciles_desktop_entries() {
+    let (root, paths, page) = fixture();
+    desktop_target(&root, &paths);
+    let (outcome, _) = fill(&paths, &page, &Token::new());
+    assert!(outcome.changed() && outcome.error.is_none(), "{outcome:?}");
+    assert!(
+        paths
+            .applications_dir()
+            .join("wineo-game-alt.desktop")
+            .exists()
+    );
+}
+
+fn fill_page() -> (tempfile::TempDir, Paths, Page) {
+    let (root, paths, mut page) = fixture();
+    page.game_id = Some(7);
+    page.targets = vec!["alt".to_owned()];
+    page.showing = Some("alt".to_owned());
+    (root, paths, page)
+}
+
+#[test]
+fn fetch_missing_starts_a_fill_with_a_game_even_while_showing_a_target() {
+    let (_root, paths, mut page) = fill_page();
+    let before = page.write_sequence;
+    let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
+    assert!(page.writing && page.busy());
+    assert_eq!(page.write_sequence, before + 1);
+    assert!(page.filling.is_some());
+    assert!(page.download.is_none(), "no row shows a download");
+    assert!(page.change.is_none() && page.picker.is_none());
+    assert!(!page.use_token().unwrap().is_canceled());
+    // Nothing else starts while it runs, and a second press changes nothing.
+    let sequence = page.write_sequence;
+    for event in [
+        Event::FetchMissing,
+        Event::Find(Kind::Grid),
+        Event::Change,
+        Event::Remove(Kind::Grid),
+        Event::Browse(Kind::Grid),
+    ] {
+        let _ = page.update_with_key_availability(&paths, event, decodes(), true);
+    }
+    assert_eq!(page.write_sequence, sequence);
+    assert!(page.change.is_none() && !page.pending_fill);
+}
+
+#[test]
+fn fetch_missing_needs_the_key() {
+    let (_root, paths, mut page) = fill_page();
+    let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), false);
+    assert!(!page.writing && page.filling.is_none() && page.change.is_none());
+    assert!(!page.pending_fill);
+}
+
+#[test]
+fn cancel_stops_a_running_fill() {
+    let (_root, paths, mut page) = fill_page();
+    let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
+    let token = page.use_token().unwrap();
+    let _ = page.update_with_key_availability(&paths, Event::CancelUse, decodes(), true);
+    assert!(token.is_canceled());
+}
+
+#[test]
+fn fetch_missing_without_a_game_routes_through_change_then_fills() {
+    let (_root, paths, mut page) = fixture();
+    let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
+    assert!(page.change.is_some() && page.pending_fill);
+    assert!(!page.writing, "nothing runs before a game is picked");
+    let game = Game {
+        id: 9,
+        name: "Hades".into(),
+        year: None,
+    };
+    page.change.as_mut().unwrap().selected = Some(Match(game.clone()));
+    let _ = page.update_with_key_availability(&paths, Event::SaveGame, decodes(), true);
+    art::save_game(&paths, "game", game.id).unwrap();
+    let saved = page.write_sequence;
+    let _ = page.update_with_key_availability(
+        &paths,
+        Event::GameSaved(saved, game, Ok(()), None),
+        decodes(),
+        true,
+    );
+    assert!(page.change.is_none() && page.picker.is_none());
+    assert!(!page.pending_fill);
+    assert!(page.writing && page.filling.is_some());
+    assert_eq!(page.write_sequence, saved + 1);
+}
+
+#[test]
+fn canceling_change_or_leaving_drops_a_pending_fill() {
+    for event in [Event::CancelChange, Event::Back] {
+        let (_root, paths, mut page) = fixture();
+        let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
+        assert!(page.pending_fill);
+        let _ = page.update_with_key_availability(&paths, event, decodes(), true);
+        assert!(!page.pending_fill && !page.writing);
+        // A game picked afterwards starts nothing.
+        let game = Game {
+            id: 9,
+            name: "Hades".into(),
+            year: None,
+        };
+        let _ = page.update_with_key_availability(&paths, Event::Change, decodes(), true);
+        page.change.as_mut().unwrap().selected = Some(Match(game.clone()));
+        let _ = page.update_with_key_availability(&paths, Event::SaveGame, decodes(), true);
+        let saved = page.write_sequence;
+        let _ = page.update_with_key_availability(
+            &paths,
+            Event::GameSaved(saved, game, Ok(()), None),
+            decodes(),
+            true,
+        );
+        assert!(!page.writing && page.filling.is_none());
+    }
+    let (_root, paths, mut page) = fixture();
+    let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
+    page.leave();
+    assert!(!page.pending_fill);
+}
+
+#[test]
+fn a_fill_result_reloads_and_puts_each_kinds_note_on_its_own_row() {
+    let (_root, paths, mut page) = fill_page();
+    let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
+    let sequence = page.write_sequence;
+    // An older fill's result is not this one's.
+    let stale = Event::Filled(sequence - 1, WriteOutcome::failed("old".into()), Vec::new());
+    let _ = page.update_with_key_availability(&paths, stale, decodes(), true);
+    assert!(page.writing);
+    let outcome = WriteOutcome {
+        changed: true,
+        error: None,
+        identity: None,
+    };
+    let notes = vec![
+        (Kind::Hero, "boom".to_owned()),
+        (Kind::Logo, "No logo artwork found for Hades".to_owned()),
+    ];
+    let loads = page.load_sequence;
+    let step = page.update_with_key_availability(
+        &paths,
+        Event::Filled(sequence, outcome, notes),
+        decodes(),
+        true,
+    );
+    assert!(step.changed);
+    assert!(!page.writing && page.filling.is_none() && !page.busy());
+    assert!(page.loading, "the rows reload");
+    assert_eq!(page.load_sequence, loads + 1);
+    // On the environment's rows, since the fill never touches a target's.
+    assert_eq!(page.row_errors[&(None, Kind::Hero)], "boom");
+    assert_eq!(
+        page.row_errors[&(None, Kind::Logo)],
+        "No logo artwork found for Hades"
+    );
+    assert!(
+        !page
+            .row_errors
+            .contains_key(&(Some("alt".into()), Kind::Hero))
+    );
+    assert!(page.fill_error.is_none());
+}
+
+#[test]
+fn a_fill_that_stopped_says_why_and_a_new_fill_clears_old_notes() {
+    let (_root, paths, mut page) = fill_page();
+    page.row_errors.insert((None, Kind::Hero), "old".into());
+    let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
+    assert!(!page.row_errors.contains_key(&(None, Kind::Hero)));
+    let sequence = page.write_sequence;
+    let step = page.update_with_key_availability(
+        &paths,
+        Event::Filled(sequence, canceled_use_outcome(), Vec::new()),
+        decodes(),
+        true,
+    );
+    assert!(!step.changed);
+    assert_eq!(page.fill_error.as_deref(), Some("download canceled"));
+    let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
+    assert!(page.fill_error.is_none());
+}
+
+#[test]
+fn fetch_missing_sits_on_the_showing_row_below_change_and_wraps_when_narrow() {
+    use crate::layout_probe::probe;
+    let (_root, _paths, mut page) = fixture();
+    let palette = Palette::DARK;
+    let fetch = natural_size(secondary_button("Fetch missing", palette).into());
+    let change = natural_size(secondary_button("Change", palette).into());
+    let rect = |layout: iced::advanced::Layout<'_>, size| {
+        let mut found = nodes_of_size(layout, size);
+        // A wrapping row around one button has the button's own bounds.
+        found.dedup();
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0]
+    };
+    // Normal width: right edge to right edge with Change, on the Showing row.
+    let size = iced::Size::new(900.0, 600.0);
+    let mut view = page.view_with_key_availability(palette, true);
+    let probe_ = probe(&mut view, size);
+    drop(view);
+    let layout = iced::advanced::Layout::new(&probe_.node);
+    let (fetch_at, change_at) = (rect(layout, fetch), rect(layout, change));
+    assert!(
+        (fetch_at.x + fetch_at.width - (change_at.x + change_at.width)).abs() < 0.5,
+        "{fetch_at:?} under {change_at:?}"
+    );
+    assert!(fetch_at.y > change_at.y + change_at.height - 0.5);
+    // Narrow, with long target names: the button keeps its size and wraps.
+    page.targets = vec![
+        "a-rather-long-target-name".to_owned(),
+        "another-quite-long-target-name".to_owned(),
+        "yet-another-long-target-name".to_owned(),
+    ];
+    for filling in [false, true] {
+        page.filling = filling.then(|| Filling {
+            token: Token::new(),
+            status: "Fetching missing art...".into(),
+        });
+        let cancel = natural_size(secondary_button("Cancel", palette).into());
+        for width in [360.0_f32, 480.0, 900.0] {
+            let size = iced::Size::new(width, 900.0);
+            let mut view = page.view_with_key_availability(palette, true);
+            let probe_ = probe(&mut view, size);
+            let frame = iced::Rectangle::with_size(size);
+            let case = format!("filling {filling}, {width}");
+            assert!(probe_.outside(frame).is_empty(), "{case}");
+            let layout = iced::advanced::Layout::new(&probe_.node);
+            assert!(has_node_of_size(layout, fetch), "{case}: squeezed");
+            assert_eq!(has_node_of_size(layout, cancel), filling, "{case}: Cancel");
+            assert!(slivers(layout).is_empty(), "{case}");
+        }
+    }
+    // The status and Cancel take room beside the button, which stays put at
+    // the right edge.
+    let at = |filling: bool, page: &mut Page| {
+        page.targets.clear();
+        page.filling = filling.then(|| Filling {
+            token: Token::new(),
+            status: "Fetching missing art...".into(),
+        });
+        let size = iced::Size::new(900.0, 900.0);
+        let mut view = page.view_with_key_availability(palette, true);
+        let probe_ = probe(&mut view, size);
+        let layout = iced::advanced::Layout::new(&probe_.node);
+        rect(layout, fetch)
+    };
+    let (idle, busy) = (at(false, &mut page), at(true, &mut page));
+    assert!((idle.x + idle.width - (busy.x + busy.width)).abs() < 0.5);
+    assert_eq!(idle.y, busy.y, "the row doesn't grow while she runs");
+    // The status and Cancel are on the same row as the button.
+    let cancel = natural_size(secondary_button("Cancel", palette).into());
+    let mut view = page.view_with_key_availability(palette, true);
+    let probe_ = probe(&mut view, iced::Size::new(900.0, 900.0));
+    drop(view);
+    let layout = iced::advanced::Layout::new(&probe_.node);
+    let cancel_at = rect(layout, cancel);
+    assert!(
+        cancel_at.x + cancel_at.width + 8.0 <= busy.x + 0.5 && cancel_at.y == busy.y,
+        "{cancel_at:?} before {busy:?}"
+    );
+    let status = natural_size(text("Fetching missing art...").size(12).into());
+    assert!(has_node_of_size(layout, status), "the status is shown");
+}
+
+#[test]
+fn fetch_missing_waits_out_another_write_without_queueing_a_fill() {
+    let (_root, paths, mut page) = fixture();
+    page.writing = true;
+    let _ = page.update_with_key_availability(&paths, Event::FetchMissing, decodes(), true);
+    assert!(!page.pending_fill && page.change.is_none() && page.filling.is_none());
+}
+
+#[test]
+fn a_fill_says_the_library_couldnt_be_read_and_stores_nothing() {
+    let (_root, paths, page) = fixture();
+    break_library(&paths);
+    let (outcome, notes) = fill(&paths, &page, &Token::new());
+    assert!(!outcome.changed() && notes.is_empty());
+    assert_eq!(outcome.error, Some(library_unreadable("stored")));
+    assert!(!paths.art_dir("game").join("icon.png").exists());
+    assert_eq!(art::saved_game(&paths, "game").unwrap(), None);
+}
