@@ -48,9 +48,9 @@ pub(crate) fn read_boot_id() -> io::Result<String> {
 /// Whether this process ignores SIGINT. Children inherit an ignored SIGINT,
 /// and then Legendary never gets the interrupt a cancel sends it. A status
 /// that can't be read counts as not ignored.
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) fn sigint_ignored() -> bool {
-    fs::read_to_string("/proc/self/status").is_ok_and(|status| sigint_ignored_in(&status))
+    std::fs::read_to_string("/proc/self/status").is_ok_and(|status| sigint_ignored_in(&status))
 }
 
 /// Whether the `SigIgn` mask in a `/proc/<pid>/status` says SIGINT is ignored.
