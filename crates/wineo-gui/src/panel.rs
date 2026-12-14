@@ -1841,6 +1841,14 @@ mod tests {
                         button.y < label.y + label.height,
                         "{language} at {room}: {label:?} and {button:?} share a line"
                     );
+                    assert!(
+                        label.x + label.width + 8.0 <= button.x + 0.5,
+                        "{language} at {room}: {label:?} and {button:?} need 8 px between"
+                    );
+                    assert!(
+                        (button.x + button.width - room).abs() < 0.5,
+                        "{language} at {room}: {button:?} isn't at the row's right edge"
+                    );
                 }
                 let (label, button) = place(both - 2.0);
                 assert!(
