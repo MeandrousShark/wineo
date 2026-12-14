@@ -971,6 +971,51 @@ pub(crate) mod tests {
         );
     }
 
+    /// Opening the Actions menu drops the panel's keyboard focus, so Enter
+    /// behind the menu can't press a panel button for the game it shows.
+    #[test]
+    fn opening_the_actions_menu_drops_panel_focus() {
+        use crate::layout_probe::{lay_out, relay_out};
+        use iced::keyboard::{Modifiers, key::Named};
+        let size = iced::Size::new(1200.0, 900.0);
+        for id in [
+            "panel-update",
+            "panel-actions",
+            "panel-settings",
+            "panel-play",
+        ] {
+            let mut app = app();
+            let mut rimworld = card("rimworld", State::Inactive, 0);
+            rimworld.gog = gog_card(false, None);
+            let mut other = card("other", State::Inactive, 0);
+            other.gog = gog_card(false, None);
+            app.cards = vec![rimworld, other];
+            app.gog_updates.insert(
+                "rimworld".to_owned(),
+                status("rimworld", UpdateState::Available, true),
+            );
+            app.selected = Some("rimworld".to_owned());
+            app.panel_open = true;
+            app.panel_motion.snap(true);
+            let mut laid = lay_out(app.view(), size);
+            laid.run(Box::new(
+                iced::advanced::widget::operation::focusable::focus::<()>(iced::widget::Id::new(
+                    id,
+                )),
+            ));
+            assert_eq!(laid.focused(), [iced::widget::Id::new(id)], "{id}");
+            let tree = laid.into_tree();
+            let task = app.update(Message::Context("other".to_owned()));
+            assert_eq!(app.action_menu.as_deref(), Some("other"));
+            let mut laid = relay_out(app.view(), tree, size);
+            crate::focus_button::run_task(&mut laid, task);
+            assert!(laid.focused().is_empty(), "{id} kept focus behind the menu");
+            let (messages, _) =
+                crate::focus_button::press(&mut laid, Named::Enter, Modifiers::empty());
+            assert!(messages.is_empty(), "{id} published {messages:?}");
+        }
+    }
+
     /// Under the pseudo-locale a GOG game's panel and menu read from
     /// catalogs in each update state, besides names, versions, and the
     /// notes core words: an update, a Windows game's status, a pin with

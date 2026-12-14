@@ -2120,7 +2120,15 @@ impl App {
                 } else {
                     Some(name)
                 };
-                Task::none()
+                // A focused panel button would still take Enter behind the menu,
+                // and publish for its own game.
+                if self.action_menu.is_some() {
+                    iced::advanced::widget::operate(
+                        iced::advanced::widget::operation::focusable::unfocus(),
+                    )
+                } else {
+                    Task::none()
+                }
             }
             Message::ForceStopDue => Task::none(),
             Message::MenuAnchor(position) => {
