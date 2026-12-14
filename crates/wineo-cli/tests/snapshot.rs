@@ -2,7 +2,10 @@ mod common;
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+// Only the Linux-only namespace tests start other programs.
+#[cfg(target_os = "linux")]
+use std::process::Command;
 
 use common::pty::Pty;
 use common::{Fixture, assert_success, stderr, stdout};
