@@ -22,3 +22,6 @@ pub(crate) enum ProcRead {
     Gone,
     Unknown,
 }
+
+/// A birth time as seconds and nanoseconds.
+pub(crate) type Birth = (i64, u32);

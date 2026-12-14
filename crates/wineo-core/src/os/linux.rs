@@ -16,7 +16,7 @@ use rustix::process::{
     Pid, PidfdFlags, Resource, Rlimit, Signal, getrlimit, pidfd_open, pidfd_send_signal, prlimit,
 };
 
-use super::{ProcRead, ProcStat};
+use super::{Birth, ProcRead, ProcStat};
 use crate::cancel::{Subscription, Token};
 
 pub(crate) fn boot_id() -> io::Result<String> {
@@ -322,7 +322,7 @@ pub(crate) fn open_identity(path: &Path, follow: bool) -> rustix::io::Result<Own
 pub(crate) fn mount_and_birth(
     fd: impl AsFd,
     _stat: &rustix::fs::Stat,
-) -> io::Result<(Option<u64>, Option<(i64, u32)>)> {
+) -> io::Result<(Option<u64>, Option<Birth>)> {
     match rustix::fs::statx(
         fd,
         "",
@@ -341,7 +341,7 @@ pub(crate) fn mount_and_birth(
 
 /// The birth time of the object behind `fd`, None when the kernel or
 /// filesystem doesn't report one. `stat` is that same object's `fstat`.
-pub(crate) fn birth(fd: impl AsFd, _stat: &rustix::fs::Stat) -> io::Result<Option<(i64, u32)>> {
+pub(crate) fn birth(fd: impl AsFd, _stat: &rustix::fs::Stat) -> io::Result<Option<Birth>> {
     match rustix::fs::statx(fd, "", AtFlags::EMPTY_PATH, StatxFlags::BTIME) {
         Ok(found) => Ok((found.stx_mask & StatxFlags::BTIME.bits() != 0)
             .then_some((found.stx_btime.tv_sec, found.stx_btime.tv_nsec))),
