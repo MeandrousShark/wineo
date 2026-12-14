@@ -511,10 +511,7 @@ fn wait_for_pid(path: &Path) -> u32 {
 }
 
 fn gone(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
-        stat.rsplit_once(") ")
-            .is_some_and(|(_, fields)| fields.starts_with('Z'))
-    })
+    !crate::test_script::process_running(pid)
 }
 
 fn wait_gone(pid: u32) {
@@ -529,19 +526,9 @@ fn wait_gone(pid: u32) {
 /// `WINEO_HOOK=started` with it as their working folder.
 fn leftovers(home: &Path) -> Vec<u32> {
     let home = fs::canonicalize(home).unwrap();
-    fs::read_dir("/proc")
+    crate::test_script::processes_with_environment(&["WINEO_HOOK=started"])
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
-        .filter(|&pid| {
-            let environ = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
-            !gone(pid)
-                && environ
-                    .split(|byte| *byte == 0)
-                    .any(|entry| entry == b"WINEO_HOOK=started")
-                && fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|cwd| cwd == home)
-        })
+        .filter(|&pid| crate::test_script::process_cwd(pid).is_some_and(|cwd| cwd == home))
         .collect()
 }
 

@@ -118,8 +118,7 @@ fn signal_pid(pid: u32, signal: &str) {
 fn signal_batch(pid: u32, signal_name: &str) {
     signal_pid(pid, "-STOP");
     wait_for("signal recipient to suspend", || {
-        fs::read_to_string(format!("/proc/{pid}/status"))
-            .is_ok_and(|status| status.lines().any(|line| line.starts_with("State:\tT")))
+        process_state(pid) == Some('T')
     });
     signal_pid(pid, signal_name);
     signal_pid(pid, signal_name);
@@ -143,33 +142,12 @@ fn wait_for_forced_run(run: &mut Child) {
 
 fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
     let expected_state = format!("XDG_STATE_HOME={}", f.root.path().join("state").display());
-    let entries = fs::read_dir("/proc").ok()?;
-    for entry in entries.flatten() {
-        let Some(pid) = entry
-            .file_name()
-            .to_str()
-            .and_then(|name| name.parse::<u32>().ok())
-        else {
-            continue;
-        };
-        let Ok(command_line) = fs::read(entry.path().join("cmdline")) else {
-            continue;
-        };
-        let args: Vec<_> = command_line.split(|byte| *byte == 0).collect();
-        if !args.get(1).is_some_and(|arg| *arg == b"__supervise") {
-            continue;
-        }
-        let Ok(environment) = fs::read(entry.path().join("environ")) else {
-            continue;
-        };
-        if environment
-            .split(|byte| *byte == 0)
-            .any(|value| value == expected_state.as_bytes())
-        {
-            return Some(pid);
-        }
-    }
-    None
+    processes_with_environment(&[&expected_state])
+        .into_iter()
+        .find(|&pid| {
+            process_arguments(pid)
+                .is_some_and(|args| args.get(1).is_some_and(|arg| arg == "__supervise"))
+        })
 }
 
 fn gate_hook(marker: &std::path::Path, release: &std::path::Path) -> String {

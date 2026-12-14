@@ -148,10 +148,7 @@ fn read_pid(path: &Path) -> Option<u32> {
 
 /// A zombie can't run, so it counts as gone.
 fn alive(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|stat| stat.rsplit_once(") ").map(|(_, fields)| fields.to_owned()))
-        .is_some_and(|fields| !fields.starts_with('Z'))
+    process_running(pid)
 }
 
 fn kill(pid: u32) {
@@ -193,19 +190,7 @@ fn finish(child: KillOnDrop, limit: Duration) -> Output {
 /// alone carry `WINEO_HOOK=started` with the fixture's state folder.
 fn leftovers(root: &Path) -> Vec<u32> {
     let state = format!("XDG_STATE_HOME={}", root.join("state").display());
-    fs::read_dir("/proc")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
-        .filter(|&pid| {
-            let environ = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
-            let entries: Vec<&[u8]> = environ.split(|byte| *byte == 0).collect();
-            alive(pid)
-                && entries.contains(&&b"WINEO_HOOK=started"[..])
-                && entries.contains(&state.as_bytes())
-        })
-        .collect()
+    processes_with_environment(&["WINEO_HOOK=started", &state])
 }
 
 /// Every test that starts a long-lived hook ends here: nothing of the hook's

@@ -1122,7 +1122,9 @@ mod tests {
     use super::*;
     use crate::process::Identity;
     use crate::runner::Runner;
-    use crate::test_script::{KillOnDrop, kill_fake_programs, write_script};
+    use crate::test_script::{
+        KillOnDrop, kill_fake_programs, process_exists, process_running, write_script,
+    };
 
     /// Records itself in `forest-pids` so the fixture can end it. `-w` holds
     /// until idle-release, and `-k` until kill-release, then counts as landed.
@@ -1286,10 +1288,7 @@ done
         /// run that takes over the prefix.
         fn assert_asks_ended(&self) {
             let leader = self.asks().remove(0);
-            assert!(
-                !Path::new("/proc").join(&leader).exists(),
-                "{leader} survived"
-            );
+            assert!(!process_exists(pid(&leader)), "{leader} survived");
             for pid in self.asks() {
                 self.wait_until_gone(&pid);
             }
@@ -1304,8 +1303,8 @@ done
 
         /// The kill was ended, not left to land later.
         fn assert_kills_ended(&self) {
-            for pid in self.kills() {
-                assert!(!Path::new("/proc").join(&pid).exists(), "{pid} survived");
+            for kill in self.kills() {
+                assert!(!process_exists(pid(&kill)), "{kill} survived");
             }
             assert!(!self.prefix.join("kill-landed").exists());
         }
@@ -1326,11 +1325,14 @@ done
     }
 
     /// An orphan can stay a zombie for a moment, which can't ask anything.
-    fn running(pid: &str) -> bool {
-        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-            let state = stat.rsplit_once(") ").map(|(_, rest)| rest);
-            !state.is_some_and(|state| state.starts_with('Z'))
-        })
+    fn running(recorded: &str) -> bool {
+        process_running(pid(recorded))
+    }
+
+    fn pid(recorded: &str) -> u32 {
+        recorded
+            .parse()
+            .unwrap_or_else(|_| panic!("not a pid: {recorded:?}"))
     }
 
     #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
