@@ -505,8 +505,8 @@ fn make_removable(path: &Path) {
 /// config naming it does. On Linux one `syncfs` covers every file on the
 /// filesystem, which is cheaper than syncing each as it is copied. macOS has
 /// no `syncfs`, so there the writers have already flushed each file and
-/// folder, and this flushes `path` and the folders above it, then the
-/// drive's cache.
+/// folder, and this flushes `path` and every ancestor it can open, skipping
+/// one it can't (EACCES or EPERM), then the drive's cache once.
 pub(crate) fn sync_filesystem(path: &Path) -> Result<()> {
     let dir = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
     crate::os::sync_filesystem(path, &dir)

@@ -125,9 +125,10 @@ pub(crate) fn reflink(_output: impl AsFd, _input: impl AsFd) -> rustix::io::Resu
 
 /// macOS has no `syncfs`, and `F_FULLFSYNC` covers only its own descriptor,
 /// so whatever wrote under `path` has already flushed each file and folder
-/// (`sync_written`). This flushes `path` and every folder above it, which
-/// hold the rename that published it and any folders made for it, then the
-/// drive's cache once for all of it.
+/// (`sync_written`). This flushes `path` and every ancestor it can open,
+/// which hold the rename that published it and any folders made for it,
+/// skipping one it can't (EACCES or EPERM), then the drive's cache once for
+/// all of it.
 pub(crate) fn sync_filesystem(path: &Path, fd: impl AsFd) -> rustix::io::Result<()> {
     rustix::fs::fsync(&fd)?;
     for ancestor in path.ancestors().skip(1) {

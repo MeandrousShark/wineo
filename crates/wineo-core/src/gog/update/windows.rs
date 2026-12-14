@@ -593,8 +593,9 @@ pub(super) fn install(
     let identity = stamped.and_then(|stamped| EnvironmentIdentity::created(paths, name, stamped));
     // What the installers wrote reaches the disk before a state saying it's
     // installed does; a failure here leaves the journal. On macOS this
-    // flushes only the two folders, not the files the installers wrote.
-    // Nothing refuses GOG there yet; it's to be refused on macOS.
+    // flushes each folder and every ancestor it can open, skipping one it
+    // can't (EACCES or EPERM), then the drive once, but not the files the
+    // installers wrote. Nothing refuses GOG there yet; it's to be refused.
     crate::import::sync_filesystem(&folder)?;
     crate::import::sync_filesystem(prefix)?;
     if token.is_canceled() {
