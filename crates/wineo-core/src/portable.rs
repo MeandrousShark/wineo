@@ -385,6 +385,9 @@ pub fn execute_reviewed_with(
             true,
         )?;
         fs::write(&saved_path, relocated)?;
+        // macOS has no `syncfs` to cover the rewrite once it's published.
+        #[cfg(target_os = "macos")]
+        crate::os::sync_written(&saved_path)?;
         import::validate_staged_prefix(
             &staged.join("prefix"),
             &destination_snapshots.join(label).join("prefix"),

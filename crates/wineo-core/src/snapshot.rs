@@ -302,6 +302,8 @@ pub fn create_reviewed_with(
     import::check_cancelled(cancel)?;
     events(SnapshotEvent::Finishing);
     crate::download::publish(staging.path(), &reviewed.snapshot)?;
+    // Never reached on macOS: the copy above is strictly by reflink, which
+    // macOS doesn't do, so nothing here flushes each file as macOS would need.
     import::sync_filesystem(&reviewed.snapshot)?;
     events(SnapshotEvent::Progress(ImportProgress::Finished {
         entries: reviewed.fingerprint.entries,
@@ -481,6 +483,8 @@ pub fn restore_reviewed_with(
     )?;
     ensure_restore_same(reviewed, &final_inspection)?;
     import::validate_staged_prefix(&staging_path, &reviewed.prefix, reviewed.layout)?;
+    // Never reached on macOS: the copy above is strictly by reflink, which
+    // macOS doesn't do, so nothing here flushes each file as macOS would need.
     import::sync_filesystem(&staging_path)?;
     let old_is_subvolume = is_btrfs_subvolume(&reviewed.prefix)?;
     let marker_path = marker_path(paths, &reviewed.name);
@@ -792,6 +796,9 @@ pub(crate) fn relocate_manifest(
     let mut manifest: Manifest = serde_json::from_slice(&fs::read(&path)?)?;
     manifest.prefix = prefix_identity(to, prefix)?;
     fs::write(&path, serde_json::to_vec_pretty(&manifest)?)?;
+    // Written into a staged copy, which macOS has no `syncfs` to cover.
+    #[cfg(target_os = "macos")]
+    crate::os::sync_written(&path)?;
     Ok(manifest.layout)
 }
 

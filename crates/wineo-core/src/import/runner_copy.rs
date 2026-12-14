@@ -128,7 +128,13 @@ pub(super) fn copy_runner_with_review(
         .write(true)
         .create_new(true)
         .open(&receipt)
-        .and_then(|mut file| file.write_all(&receipt_json))
+        .and_then(|mut file| {
+            file.write_all(&receipt_json)?;
+            // macOS has no `syncfs` to cover it once it's published.
+            #[cfg(target_os = "macos")]
+            file.sync_all()?;
+            Ok(())
+        })
         .with_context(|| format!("failed to write {}", receipt.display()))?;
     if destination.exists() {
         bail!(
