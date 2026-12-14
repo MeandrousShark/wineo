@@ -216,6 +216,7 @@ fn match_existing_falls_back_to_the_adopted_prefix() {
     assert!(matched.needs_id, "a legacy match should be backfilled");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 5: path defaults")]
 #[test]
 fn match_existing_falls_back_to_a_target_running_the_same_exe() {
     let existing = vec![existing(

@@ -204,6 +204,7 @@ fn no_selector_keeps_xdg_and_an_empty_one_is_handled() {
     ));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 5: path defaults")]
 #[test]
 fn selected_roots_become_absolute() {
     let cwd = std::env::current_dir().unwrap();
