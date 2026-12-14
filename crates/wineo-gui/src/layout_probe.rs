@@ -569,6 +569,54 @@ pub(crate) fn click_text<M: std::fmt::Debug>(
     press_centre(&mut laid, bounds)
 }
 
+/// The bounds of the first text reading `label`, and of the innermost box
+/// around it. A button's label sits in the button's own box, disabled or not,
+/// while plain text sits in its row.
+pub(crate) fn text_and_box<M>(
+    element: Element<'_, M>,
+    size: Size,
+    label: &str,
+) -> Option<(Rectangle, Rectangle)> {
+    use std::sync::{Arc, Mutex};
+    struct Boxes {
+        label: String,
+        boxes: Vec<Rectangle>,
+        found: Arc<Mutex<Option<(Rectangle, Rectangle)>>>,
+    }
+    impl Operation for Boxes {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+
+        fn container(&mut self, _id: Option<&Id>, bounds: Rectangle) {
+            self.boxes.push(bounds);
+        }
+
+        fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+            let mut found = self.found.lock().unwrap();
+            if text == self.label && found.is_none() {
+                // Containers come outermost first, so the last one around the
+                // text is its innermost box.
+                let around = self
+                    .boxes
+                    .iter()
+                    .rev()
+                    .find(|outer| within(bounds, **outer));
+                *found = around.map(|outer| (bounds, *outer));
+            }
+        }
+    }
+    let found = Arc::new(Mutex::new(None));
+    let mut laid = lay_out(element, size);
+    laid.run(Box::new(Boxes {
+        label: label.to_owned(),
+        boxes: Vec::new(),
+        found: found.clone(),
+    }));
+    let found = *found.lock().unwrap();
+    found
+}
+
 /// What Enter publishes once `id` takes keyboard focus in `element`, or None
 /// when `id` can't take focus, as a disabled button can't.
 pub(crate) fn enter_on<M: Clone>(

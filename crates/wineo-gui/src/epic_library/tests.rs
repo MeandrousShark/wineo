@@ -212,9 +212,14 @@ fn update_is_offered_and_finish_update_replaces_play() {
 
 #[test]
 fn the_panel_update_row_is_a_button_only_when_the_menu_offers_update() {
-    use crate::layout_probe::{click_text, enter_on, texts};
+    use crate::layout_probe::{click_text, enter_on, text_and_box, texts};
+    use crate::ui::BUTTON_HEIGHT;
     let size = iced::Size::new(420.0, 900.0);
     let label = "Update available";
+    // The box around the label: a button's own, or the row's for plain text.
+    let box_height = |app: &crate::App, index: usize| {
+        text_and_box(app.panel(&app.cards[index]), size, label).map(|(_, boxed)| boxed.height)
+    };
     let mut app = app();
     let mut ready = test_card("ready", State::Inactive, 0);
     ready.epic = epic_card(None);
@@ -230,6 +235,11 @@ fn the_panel_update_row_is_a_button_only_when_the_menu_offers_update() {
 
     assert!(texts(app.panel(&app.cards[0]), size).contains(&label.to_owned()));
     assert_eq!(
+        box_height(&app, 0),
+        Some(BUTTON_HEIGHT),
+        "offered, so a button"
+    );
+    assert_eq!(
         click_text(app.panel(&app.cards[0]), size, label),
         ["EpicUpdate(\"ready\")"]
     );
@@ -238,7 +248,30 @@ fn the_panel_update_row_is_a_button_only_when_the_menu_offers_update() {
         Some([Message::EpicUpdate(name)]) if name == "ready"
     ));
 
+    // Busy, the menu's item is disabled, and so is the button.
+    app.cards[0].busy = true;
+    assert_eq!(
+        box_height(&app, 0),
+        Some(BUTTON_HEIGHT),
+        "busy keeps the button"
+    );
+    assert!(click_text(app.panel(&app.cards[0]), size, label).is_empty());
+    assert!(
+        enter_on(
+            app.panel(&app.cards[0]),
+            size,
+            crate::panel::PANEL_UPDATE_ID
+        )
+        .is_none()
+    );
+    app.cards[0].busy = false;
+
     assert!(texts(app.panel(&app.cards[1]), size).contains(&label.to_owned()));
+    assert_ne!(
+        box_height(&app, 1),
+        Some(BUTTON_HEIGHT),
+        "a check first, so plain text"
+    );
     assert!(click_text(app.panel(&app.cards[1]), size, label).is_empty());
     assert!(
         enter_on(

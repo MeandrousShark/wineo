@@ -893,9 +893,14 @@ pub(crate) mod tests {
     /// is. A pinned game keeps its plain status.
     #[test]
     fn the_panel_update_row_is_the_menus_update_button() {
-        use crate::layout_probe::{click_text, enter_on, texts};
+        use crate::layout_probe::{click_text, enter_on, text_and_box, texts};
+        use crate::ui::BUTTON_HEIGHT;
         let size = iced::Size::new(420.0, 900.0);
         let label = "Update available";
+        // The box around the label: a button's own, or the row's for plain text.
+        let box_height = |app: &crate::App, index: usize| {
+            text_and_box(app.panel(&app.cards[index]), size, label).map(|(_, boxed)| boxed.height)
+        };
         let mut app = app();
         let mut rimworld = card("rimworld", State::Inactive, 0);
         rimworld.gog = gog_card(false, None);
@@ -912,6 +917,11 @@ pub(crate) mod tests {
         let shown = texts(app.panel(&app.cards[0]), size);
         assert!(shown.contains(&label.to_owned()), "{shown:?}");
         assert_eq!(
+            box_height(&app, 0),
+            Some(BUTTON_HEIGHT),
+            "offered, so a button"
+        );
+        assert_eq!(
             click_text(app.panel(&app.cards[0]), size, label),
             ["GogUpdate(\"rimworld\")"]
         );
@@ -920,8 +930,14 @@ pub(crate) mod tests {
             Some([Message::GogUpdate(name)]) if name == "rimworld"
         ));
 
-        // Busy, or running, the menu's item is disabled, and so is the button.
+        // Busy, or running, the menu's item is disabled, and so is the button:
+        // still a button's box around the label, with nothing to press.
         app.cards[0].busy = true;
+        assert_eq!(
+            box_height(&app, 0),
+            Some(BUTTON_HEIGHT),
+            "busy keeps the button"
+        );
         assert!(click_text(app.panel(&app.cards[0]), size, label).is_empty());
         assert!(
             enter_on(
@@ -933,6 +949,11 @@ pub(crate) mod tests {
         );
         app.cards[0].busy = false;
         app.cards[0].state = State::Running;
+        assert_eq!(
+            box_height(&app, 0),
+            Some(BUTTON_HEIGHT),
+            "running keeps the button"
+        );
         assert!(click_text(app.panel(&app.cards[0]), size, label).is_empty());
         assert!(
             enter_on(
@@ -944,10 +965,15 @@ pub(crate) mod tests {
         );
         app.cards[0].state = State::Inactive;
 
-        // Pinned: the pin is the status, and nothing is offered to press.
+        // Pinned: the pin is the status, in a row, and nothing is offered to press.
         let shown = texts(app.panel(&app.cards[1]), size);
         assert!(shown.contains(&"Pinned".to_owned()), "{shown:?}");
         assert!(!shown.contains(&label.to_owned()), "{shown:?}");
+        let pin = text_and_box(app.panel(&app.cards[1]), size, "Pinned");
+        assert!(
+            matches!(pin, Some((_, boxed)) if boxed.height != BUTTON_HEIGHT),
+            "{pin:?}"
+        );
         assert!(
             enter_on(
                 app.panel(&app.cards[1]),
