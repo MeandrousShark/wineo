@@ -1099,6 +1099,68 @@ pub(crate) mod tests {
         assert!(app.panel_open, "Escape closed the panel with the menu open");
     }
 
+    #[test]
+    fn closing_a_menu_from_the_panel_returns_focus_to_its_actions_button() {
+        use crate::layout_probe::{lay_out, relay_out};
+        use crate::panel::PANEL_ACTIONS_ID;
+        use iced::keyboard::{Modifiers, key::Named};
+        let size = iced::Size::new(1200.0, 900.0);
+        for (from_button, by_escape) in [(true, true), (true, false), (false, true), (false, false)]
+        {
+            let mut app = panel_app();
+            let mut laid = lay_out(app.view(), size);
+            let pressed = from_button.then(|| {
+                laid.run(Box::new(
+                    iced::advanced::widget::operation::focusable::focus::<()>(
+                        iced::widget::Id::new(PANEL_ACTIONS_ID),
+                    ),
+                ));
+                crate::focus_button::press(&mut laid, Named::Enter, Modifiers::empty()).0
+            });
+            let tree = laid.into_tree();
+            let opening: Vec<_> = match pressed {
+                Some(messages) => {
+                    assert!(
+                        matches!(messages.as_slice(), [Message::PanelContext(name)] if name == "rimworld"),
+                        "{messages:?}"
+                    );
+                    messages
+                        .into_iter()
+                        .map(|message| app.update(message))
+                        .collect()
+                }
+                None => vec![app.update(Message::Context("rimworld".to_owned()))],
+            };
+            assert_eq!(app.action_menu.as_deref(), Some("rimworld"));
+            let mut laid = relay_out(app.view(), tree, size);
+            for task in opening {
+                crate::focus_button::run_task(&mut laid, task);
+            }
+            let tree = laid.into_tree();
+            let closing = if by_escape {
+                app.update(key_message(Named::Escape, Modifiers::empty()))
+            } else {
+                app.update(Message::CloseMenu)
+            };
+            assert_eq!(
+                app.action_menu, None,
+                "from_button {from_button}, escape {by_escape}"
+            );
+            let mut laid = relay_out(app.view(), tree, size);
+            crate::focus_button::run_task(&mut laid, closing);
+            let expected = if from_button {
+                vec![iced::widget::Id::new(PANEL_ACTIONS_ID)]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(
+                laid.focused(),
+                expected,
+                "from_button {from_button}, escape {by_escape}"
+            );
+        }
+    }
+
     /// Under the pseudo-locale a GOG game's panel and menu read from
     /// catalogs in each update state, besides names, versions, and the
     /// notes core words: an update, a Windows game's status, a pin with

@@ -40,7 +40,7 @@ const PANEL_STOP_ID: &str = "panel-stop";
 const PANEL_LOG_ID: &str = "panel-log";
 const PANEL_SETTINGS_ID: &str = "panel-settings";
 const PANEL_ART_ID: &str = "panel-art";
-const PANEL_ACTIONS_ID: &str = "panel-actions";
+pub(crate) const PANEL_ACTIONS_ID: &str = "panel-actions";
 pub(crate) const PANEL_VERSION_ID: &str = "panel-version";
 pub(crate) const PANEL_UPDATE_ID: &str = "panel-update";
 const PANEL_CANCEL_ID: &str = "panel-cancel";
@@ -1179,7 +1179,7 @@ impl App {
                 tr!("panel-actions"),
                 palette,
                 PANEL_ACTIONS_ID,
-                Message::Context(card.name.clone()),
+                Message::PanelContext(card.name.clone()),
             ));
             inner = inner.push(extra);
         } else if version_visible && card.finish_update() {
