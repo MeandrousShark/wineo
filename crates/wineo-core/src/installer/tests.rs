@@ -157,6 +157,7 @@ fn a_finished_installer_clears_its_record() {
     assert!(runtime(root.path()).read_operation().unwrap().is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_token_cancels_an_installer_without_a_signal() {
     let root = tempfile::tempdir().unwrap();

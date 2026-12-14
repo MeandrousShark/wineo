@@ -1,4 +1,5 @@
 use rustix::process::{WaitId, WaitIdOptions, waitid};
+#[cfg(target_os = "linux")]
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -360,8 +361,10 @@ fn a_leaderless_group_settles_once_only_zombies_are_left() {
 }
 
 /// Kills a test process's group even when an assertion panics first.
+#[cfg(target_os = "linux")]
 struct KillGroupOnDrop(Child);
 
+#[cfg(target_os = "linux")]
 impl Drop for KillGroupOnDrop {
     fn drop(&mut self) {
         if let Some(group) = Pid::from_raw(self.0.id() as i32) {
@@ -371,7 +374,7 @@ impl Drop for KillGroupOnDrop {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
+#[cfg(target_os = "linux")]
 #[test]
 fn a_bystander_whose_name_is_not_utf8_does_not_stop_a_group_scan() {
     let dir = tempfile::tempdir().unwrap();

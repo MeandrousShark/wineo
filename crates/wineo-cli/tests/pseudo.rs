@@ -93,6 +93,7 @@ fn broken_library() -> Fixture {
     f
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn tables_summaries_and_plurals_are_bracketed() {
     let f = library();

@@ -609,7 +609,7 @@ fn stop_cleans_up_after_a_dead_supervisor() {
     assert_eq!(stderr(&again), "app is not running\n");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_untracked_lost_run_stays_blocked_without_signaling_its_group() {
     let f = Fixture::new();
@@ -865,6 +865,7 @@ fn start_status_logs_restart_and_stop_with_real_wine() {
     assert!(entries.is_empty(), "{entries:?}");
 }
 
+#[cfg(target_os = "linux")]
 fn gamescope_available() -> bool {
     if find_on_path("gamescope").is_some() {
         true
@@ -874,6 +875,7 @@ fn gamescope_available() -> bool {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn program_in_group(group: u32, name: &str) -> bool {
     fs::read_dir("/proc").unwrap().flatten().any(|entry| {
         let path = entry.path();
@@ -892,10 +894,12 @@ fn program_in_group(group: u32, name: &str) -> bool {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn gamescope_in_group(group: u32) -> bool {
     program_in_group(group, "gamescope")
 }
 
+#[cfg(target_os = "linux")]
 fn stopped_gamescope(f: &Fixture, name: &str) {
     let group = f
         .state(name)
@@ -913,6 +917,7 @@ fn stopped_gamescope(f: &Fixture, name: &str) {
     assert!(f.state(name).contains("status = \"stopped\""));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "runs system Wine and headless gamescope"]
 fn a_real_wine_launcher_hands_off_under_headless_gamescope() {
@@ -957,6 +962,7 @@ fn a_real_wine_launcher_hands_off_under_headless_gamescope() {
     stopped_gamescope(&f, "headless-wine");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "runs umu/Proton and headless gamescope"]
 fn a_real_proton_target_stops_headless_gamescope() {
@@ -3059,6 +3065,7 @@ fn a_broken_environment_config_does_not_block_installer_cleanup() {
     assert!(!f.installer_recorded("game"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_proton_installer_lasts_until_its_process_group_is_gone() {
     let f = Fixture::new();

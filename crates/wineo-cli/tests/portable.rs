@@ -139,7 +139,7 @@ impl Drop for StopOnDrop<'_> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn same_named_environments_keep_separate_runs() {
     let f = Fixture::new();
@@ -160,15 +160,19 @@ fn same_named_environments_keep_separate_runs() {
     wait_for("the portable program", || prefix.join("fake-pids").exists());
     assert!(!f.fake_program_running("hades"));
     assert_eq!(f.state("hades"), "");
-    let supervisor = format!("__supervise\0--portable\0{}\0", dir.display());
-    let carried = fs::read_dir("/proc").unwrap().flatten().any(|entry| {
-        fs::read(entry.path().join("cmdline"))
-            .is_ok_and(|cmdline| String::from_utf8_lossy(&cmdline).ends_with(&supervisor))
-    });
-    assert!(
-        carried,
-        "no supervisor was started with the portable folder"
-    );
+    // The supervisor's arguments are read from /proc, which only Linux has.
+    #[cfg(target_os = "linux")]
+    {
+        let supervisor = format!("__supervise\0--portable\0{}\0", dir.display());
+        let carried = fs::read_dir("/proc").unwrap().flatten().any(|entry| {
+            fs::read(entry.path().join("cmdline"))
+                .is_ok_and(|cmdline| String::from_utf8_lossy(&cmdline).ends_with(&supervisor))
+        });
+        assert!(
+            carried,
+            "no supervisor was started with the portable folder"
+        );
+    }
     assert!(stdout(&portable(&["status", "hades"])).contains("running"));
     assert!(!stdout(&f.run(&["status", "hades"])).contains("running"));
 

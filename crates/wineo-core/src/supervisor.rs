@@ -1591,7 +1591,6 @@ done
         }
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn heartbeats_continue_while_a_stop_deadline_is_pending() {
         let now = Instant::now();
@@ -1608,7 +1607,6 @@ done
         ));
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_heartbeat_due_with_the_deadline_does_not_starve_the_stop_timeout() {
         let now = Instant::now();

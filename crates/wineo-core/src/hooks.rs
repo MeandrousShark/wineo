@@ -284,8 +284,7 @@ pub fn run(
     })
 }
 
-// Only the Linux-only hook tests use it.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 fn wait_for_exit(
     child: &Child,
     token: &Token,

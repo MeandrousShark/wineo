@@ -460,6 +460,7 @@ fn exec_builds_a_real_wine_prefix_from_a_hand_written_config() {
 
 /// Live processes that inherited `prefix` as their WINEPREFIX, which is how
 /// wineserver and its services can be told apart from other prefixes' wine.
+#[cfg(target_os = "linux")]
 fn wine_processes_in(prefix: &Path) -> Vec<String> {
     let needle = format!("WINEPREFIX={}", prefix.display());
     let mut found = Vec::new();
@@ -494,8 +495,10 @@ fn wine_processes_in(prefix: &Path) -> Vec<String> {
 }
 
 /// Stops any wineserver a failed test left behind.
+#[cfg(target_os = "linux")]
 struct ServerGuard<'a>(&'a Path);
 
+#[cfg(target_os = "linux")]
 impl Drop for ServerGuard<'_> {
     fn drop(&mut self) {
         let _ = Command::new("wineserver")
@@ -505,6 +508,7 @@ impl Drop for ServerGuard<'_> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn cancel_real_new(f: &Fixture, prefix: &Path, args: &[&str]) -> std::process::Output {
     let child = f
         .wineo()
@@ -526,6 +530,7 @@ fn cancel_real_new(f: &Fixture, prefix: &Path, args: &[&str]) -> std::process::O
     output
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "runs wine"]
 fn ctrl_c_during_real_new_in_an_existing_empty_dir_leaves_it_empty() {
@@ -547,6 +552,7 @@ fn ctrl_c_during_real_new_in_an_existing_empty_dir_leaves_it_empty() {
     assert!(f.created_config("real").is_empty());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "runs wine"]
 fn ctrl_c_during_real_new_removes_a_dir_wineo_made_for_good() {

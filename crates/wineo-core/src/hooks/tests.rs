@@ -309,7 +309,7 @@ fn hooks_cancel_term_trap_exiting_zero_is_canceled() {
     assert!(status.success());
 }
 
-#[cfg(target_os = "linux")]
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_kill_now_rejects_stale_identity_and_leaves_live_child() {
     let child = Command::new("sleep")
@@ -342,7 +342,7 @@ fn hooks_kill_now_rejects_stale_identity_and_leaves_live_child() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_cancel_escalates_when_process_inspection_is_unknown() {
     let root = Arc::new(tempfile::tempdir().unwrap());
