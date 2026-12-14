@@ -1,14 +1,16 @@
-//! Linux: process details from `/proc`, signals through pidfds, and wakeups
-//! through pidfds and an eventfd.
+//! Linux: process details from `/proc`, signals through pidfds, wakeups
+//! through pidfds and an eventfd, and file identities from `statx`.
 
 use std::fs;
 use std::io;
+use std::path::Path;
 use std::process::Child;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
-use rustix::fd::OwnedFd;
+use rustix::fd::{AsFd, OwnedFd};
+use rustix::fs::{AtFlags, Mode, OFlags, StatxFlags};
 use rustix::io::Errno;
 use rustix::process::{
     Pid, PidfdFlags, Resource, Rlimit, Signal, getrlimit, pidfd_open, pidfd_send_signal, prlimit,
@@ -302,3 +304,60 @@ impl Wake {
     }
 }
 
+/// Opens `path` only to read what it is, which needs no read permission and
+/// can't block on a FIFO. With `follow` false, a final symlink is opened
+/// itself.
+pub(crate) fn open_identity(path: &Path, follow: bool) -> rustix::io::Result<OwnedFd> {
+    let flags = if follow {
+        OFlags::PATH | OFlags::CLOEXEC
+    } else {
+        OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC
+    };
+    rustix::fs::open(path, flags, Mode::empty())
+}
+
+/// The mount ID and birth time of the object behind `fd`, each None when the
+/// kernel or filesystem doesn't report it. `stat` is that same object's
+/// `fstat`.
+pub(crate) fn mount_and_birth(
+    fd: impl AsFd,
+    _stat: &rustix::fs::Stat,
+) -> io::Result<(Option<u64>, Option<(i64, u32)>)> {
+    match rustix::fs::statx(
+        fd,
+        "",
+        AtFlags::EMPTY_PATH,
+        StatxFlags::MNT_ID | StatxFlags::BTIME,
+    ) {
+        Ok(found) => Ok((
+            (found.stx_mask & StatxFlags::MNT_ID.bits() != 0).then_some(found.stx_mnt_id),
+            (found.stx_mask & StatxFlags::BTIME.bits() != 0)
+                .then_some((found.stx_btime.tv_sec, found.stx_btime.tv_nsec)),
+        )),
+        Err(Errno::NOSYS) => Ok((None, None)),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// The birth time of the object behind `fd`, None when the kernel or
+/// filesystem doesn't report one. `stat` is that same object's `fstat`.
+pub(crate) fn birth(fd: impl AsFd, _stat: &rustix::fs::Stat) -> io::Result<Option<(i64, u32)>> {
+    match rustix::fs::statx(fd, "", AtFlags::EMPTY_PATH, StatxFlags::BTIME) {
+        Ok(found) => Ok((found.stx_mask & StatxFlags::BTIME.bits() != 0)
+            .then_some((found.stx_btime.tv_sec, found.stx_btime.tv_nsec))),
+        Err(Errno::NOSYS) => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Makes `output` share `input`'s data. A filesystem without reflinks says
+/// so with `OPNOTSUPP`, `NOTTY`, `XDEV`, `INVAL`, or `NOSYS`, which callers
+/// take as "copy instead".
+pub(crate) fn reflink(output: impl AsFd, input: impl AsFd) -> rustix::io::Result<()> {
+    rustix::fs::ioctl_ficlone(output, input)
+}
+
+/// Flushes the whole filesystem holding `fd` to disk.
+pub(crate) fn sync_filesystem(fd: impl AsFd) -> io::Result<()> {
+    Ok(rustix::fs::syncfs(fd)?)
+}
