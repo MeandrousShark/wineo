@@ -115,8 +115,24 @@ fn signal_pid(pid: u32, signal: &str) {
     assert!(sent.success());
 }
 
+/// Resumes a stopped process if a wait fails, so it can't stay stopped with
+/// the fixture's cleanup waiting on it.
+struct Resume(u32);
+
+impl Drop for Resume {
+    fn drop(&mut self) {
+        if !thread::panicking() {
+            return;
+        }
+        let _ = Command::new("kill")
+            .args(["-CONT", &self.0.to_string()])
+            .status();
+    }
+}
+
 fn signal_batch(pid: u32, signal_name: &str) {
     signal_pid(pid, "-STOP");
+    let _resume = Resume(pid);
     wait_for("signal recipient to suspend", || {
         process_state(pid) == Some('T')
     });
