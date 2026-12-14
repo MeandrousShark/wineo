@@ -632,9 +632,7 @@ impl Supervisor {
                     forced: announced,
                 });
             }
-            if crate::process::pidfd_exited(&fd)
-                .context(|| "failed to watch Steam process".to_owned())?
-            {
+            if steam::reaper_exited(&fd).context(|| "failed to watch Steam process".to_owned())? {
                 return ended(RunStatus::Exited);
             }
             heartbeat_state(runtime, state, &mut heartbeat, notify);

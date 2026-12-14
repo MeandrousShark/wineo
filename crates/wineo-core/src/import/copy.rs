@@ -227,7 +227,7 @@ fn copy_entry(
                 hardlinks,
             )?;
         }
-        copy_metadata(&metadata, destination)?;
+        finish_entry(&metadata, destination)?;
     } else if kind.is_file() {
         let key = (metadata.dev(), metadata.ino());
         if let Some(first) = hardlinks.get(&key) {
@@ -242,7 +242,7 @@ fn copy_entry(
             }
             hardlinks.insert(key, destination.to_owned());
         }
-        copy_metadata(&metadata, destination)?;
+        finish_entry(&metadata, destination)?;
     } else {
         bail!("unsupported special file in prefix: {}", source.display());
     }
@@ -336,6 +336,46 @@ fn copy_regular_file_mode(source: &Path, destination: &Path, strict_reflink: boo
                 destination.display()
             )
         }),
+    }
+}
+
+/// `copy_metadata` for a file or folder the copy wrote. macOS has no
+/// `syncfs` to cover it later, so there it's also flushed, through a
+/// descriptor opened before its mode can take away read access, so the
+/// flush holds the mode and times too.
+fn finish_entry(source: &fs::Metadata, destination: &Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let written = open_written(destination)
+        .with_context(|| format!("failed to open {}", destination.display()))?;
+    copy_metadata(source, destination)?;
+    #[cfg(target_os = "macos")]
+    rustix::fs::fsync(&written)
+        .with_context(|| format!("failed to sync {}", destination.display()))?;
+    Ok(())
+}
+
+/// `fs::copy` already gave a file the source's mode, and a hardlink shares
+/// an earlier copy's, which can lack owner read. wineo owns the copy, so it
+/// lends itself read (and search, for a folder) to open it; `copy_metadata`
+/// then puts the exact mode back.
+#[cfg(target_os = "macos")]
+fn open_written(destination: &Path) -> io::Result<File> {
+    match File::open(destination) {
+        Err(err) if err.raw_os_error() == Some(Errno::ACCESS.raw_os_error()) => {
+            let metadata = fs::symlink_metadata(destination)?;
+            let lent = if metadata.is_dir() { 0o500 } else { 0o400 };
+            fs::set_permissions(
+                destination,
+                fs::Permissions::from_mode(metadata.mode() | lent),
+            )?;
+            File::open(destination).inspect_err(|_| {
+                // No error leaves the lent access behind, even through a
+                // hardlink. A failed restore still reports the open's error.
+                let _ =
+                    fs::set_permissions(destination, fs::Permissions::from_mode(metadata.mode()));
+            })
+        }
+        opened => opened,
     }
 }
 
@@ -461,10 +501,14 @@ fn make_removable(path: &Path) {
     }
 }
 
-/// Flushes the filesystem holding `path`, so a copied tree and its rename
-/// reach the disk before a config naming it does. One call covers every
-/// file, which is cheaper than syncing each as it is copied.
+/// Makes a published copy at `path`, and its rename, reach the disk before a
+/// config naming it does. On Linux one `syncfs` covers every file on the
+/// filesystem, which is cheaper than syncing each as it is copied. macOS has
+/// no `syncfs`, so there the writers have already flushed each file and
+/// folder, and this flushes `path` and every ancestor it can open, skipping
+/// one it can't (EACCES or EPERM), then the drive's cache once.
 pub(crate) fn sync_filesystem(path: &Path) -> Result<()> {
     let dir = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    crate::os::sync_filesystem(&dir).with_context(|| format!("failed to sync {}", path.display()))
+    crate::os::sync_filesystem(path, &dir)
+        .with_context(|| format!("failed to sync {}", path.display()))
 }
