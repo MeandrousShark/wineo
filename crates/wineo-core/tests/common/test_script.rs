@@ -38,9 +38,10 @@ pub fn write_script(path: impl AsRef<Path>, body: impl AsRef<[u8]>) {
 /// followed by `set_permissions` for anything a test goes on to execute.
 pub fn write_executable(path: impl AsRef<Path>, body: impl AsRef<[u8]>, mode: u32) {
     let path = path.as_ref();
-    // `--` keeps a file name starting with `-` from reading as an option.
+    // `--` keeps a file name starting with `-` from reading as an option. It
+    // goes before the mode, since BSD chmod stops reading options there.
     let mut child = Command::new("sh")
-        .args(["-c", "cat > \"$1\" && chmod \"$2\" -- \"$1\"", "sh"])
+        .args(["-c", "cat > \"$1\" && chmod -- \"$2\" \"$1\"", "sh"])
         .arg(path)
         .arg(format!("{mode:o}"))
         .stdin(Stdio::piped())

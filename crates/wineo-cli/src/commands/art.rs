@@ -1215,7 +1215,7 @@ pub(crate) mod fake {
     /// exits 3 unless that entry ends holding the new id.
     pub(crate) fn replace_environment_command(paths: &Paths, name: &str) -> String {
         format!(
-            "cp '{0}' '{0}.new' && mv '{0}.new' '{0}' && sed -i 's/^id = \".*\"$/id = \"{1}\"/' '{2}' && grep -q '^id = \"{1}\"$' '{2}' || exit 3",
+            "cp '{0}' '{0}.new' && mv '{0}.new' '{0}' && sed 's/^id = \".*\"$/id = \"{1}\"/' '{2}' > '{2}.new' && mv '{2}.new' '{2}' && grep -q '^id = \"{1}\"$' '{2}' || exit 3",
             paths.environment_config(name).display(),
             "0123456789abcdef0123456789abcdef",
             paths.library_file().display(),
