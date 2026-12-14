@@ -227,7 +227,7 @@ fn copy_entry(
                 hardlinks,
             )?;
         }
-        copy_metadata(&metadata, destination)?;
+        finish_entry(&metadata, destination)?;
     } else if kind.is_file() {
         let key = (metadata.dev(), metadata.ino());
         if let Some(first) = hardlinks.get(&key) {
@@ -242,7 +242,7 @@ fn copy_entry(
             }
             hardlinks.insert(key, destination.to_owned());
         }
-        copy_metadata(&metadata, destination)?;
+        finish_entry(&metadata, destination)?;
     } else {
         bail!("unsupported special file in prefix: {}", source.display());
     }
@@ -337,6 +337,21 @@ fn copy_regular_file_mode(source: &Path, destination: &Path, strict_reflink: boo
             )
         }),
     }
+}
+
+/// `copy_metadata` for a file or folder the copy wrote. macOS has no
+/// `syncfs` to cover it later, so there it's also flushed, through a
+/// descriptor opened before its mode can take away read access, so the
+/// flush holds the mode and times too.
+fn finish_entry(source: &fs::Metadata, destination: &Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let written = File::open(destination)
+        .with_context(|| format!("failed to open {}", destination.display()))?;
+    copy_metadata(source, destination)?;
+    #[cfg(target_os = "macos")]
+    rustix::fs::fsync(&written)
+        .with_context(|| format!("failed to sync {}", destination.display()))?;
+    Ok(())
 }
 
 fn copy_metadata(source: &fs::Metadata, destination: &Path) -> Result<()> {
@@ -466,5 +481,6 @@ fn make_removable(path: &Path) {
 /// file, which is cheaper than syncing each as it is copied.
 pub(crate) fn sync_filesystem(path: &Path) -> Result<()> {
     let dir = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    crate::os::sync_filesystem(&dir).with_context(|| format!("failed to sync {}", path.display()))
+    crate::os::sync_filesystem(path, &dir)
+        .with_context(|| format!("failed to sync {}", path.display()))
 }

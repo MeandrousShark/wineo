@@ -358,9 +358,9 @@ pub(crate) fn reflink(output: impl AsFd, input: impl AsFd) -> rustix::io::Result
     rustix::fs::ioctl_ficlone(output, input)
 }
 
-/// Flushes every file on the filesystem holding `fd` to disk, through
-/// `syncfs`.
-pub(crate) fn sync_filesystem(fd: impl AsFd) -> rustix::io::Result<()> {
+/// Flushes every file on the filesystem holding `fd`, opened from `path`, to
+/// disk, through `syncfs`.
+pub(crate) fn sync_filesystem(_path: &Path, fd: impl AsFd) -> rustix::io::Result<()> {
     rustix::fs::syncfs(fd)
 }
 

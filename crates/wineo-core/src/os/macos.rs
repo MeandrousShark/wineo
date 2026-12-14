@@ -123,10 +123,35 @@ pub(crate) fn reflink(_output: impl AsFd, _input: impl AsFd) -> rustix::io::Resu
     Err(Errno::OPNOTSUPP)
 }
 
-/// macOS has no `syncfs`. `F_FULLFSYNC` flushes the drive's cache, but only
-/// covers what was written through `fd` itself.
-pub(crate) fn sync_filesystem(fd: impl AsFd) -> rustix::io::Result<()> {
+/// macOS has no `syncfs`, and `F_FULLFSYNC` covers only its own descriptor,
+/// so whatever wrote under `path` has already flushed each file and folder
+/// (`sync_written`). This flushes `path` and its parent, which holds the
+/// rename that published it, then the drive's cache once for all of it.
+pub(crate) fn sync_filesystem(path: &Path, fd: impl AsFd) -> rustix::io::Result<()> {
+    rustix::fs::fsync(&fd)?;
+    if let Some(parent) = path.parent() {
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        let parent = rustix::fs::open(
+            parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        rustix::fs::fsync(&parent)?;
+    }
     rustix::fs::fcntl_fullfsync(fd)
+}
+
+/// Flushes a file or folder wineo just wrote under something it will pass to
+/// `sync_filesystem`, which can't reach the files inside on macOS. A plain
+/// `fsync`: the drive's cache is flushed once, at the end.
+pub(crate) fn sync_written(path: &Path) -> io::Result<()> {
+    let fd = rustix::fs::open(path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())?;
+    rustix::fs::fsync(&fd)?;
+    Ok(())
 }
 
 /// The type in a `stat`'s mode, whose width differs between systems.
