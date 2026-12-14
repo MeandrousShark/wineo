@@ -1322,9 +1322,14 @@ fn copy_tree_with(
                 output.write_all(&buffer[..count])?;
             }
             fs::set_permissions(&destination, input.metadata()?.permissions())?;
+            // macOS has no `syncfs` to cover the copy when it's published.
+            #[cfg(target_os = "macos")]
+            rustix::fs::fsync(&output)?;
         }
         progress(crate::import::ImportProgress::Copied { path: source });
     }
+    #[cfg(target_os = "macos")]
+    crate::os::sync_written(to)?;
     progress(crate::import::ImportProgress::Copied {
         path: from.to_owned(),
     });
