@@ -1,0 +1,380 @@
+//! Linux: process details from `/proc`, signals through pidfds, wakeups
+//! through pidfds and an eventfd, and file identities from `statx`.
+
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::process::Child;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+use rustix::fd::{AsFd, OwnedFd};
+use rustix::fs::{AtFlags, Mode, OFlags, StatxFlags};
+use rustix::io::Errno;
+use rustix::process::{
+    Pid, PidfdFlags, Resource, Rlimit, Signal, getrlimit, pidfd_open, pidfd_send_signal, prlimit,
+};
+
+use super::{Birth, ProcRead, ProcStat};
+use crate::cancel::{Subscription, Token};
+
+pub(crate) fn boot_id() -> io::Result<String> {
+    Ok(fs::read_to_string("/proc/sys/kernel/random/boot_id")?
+        .trim()
+        .to_owned())
+}
+
+/// A process's start time in clock ticks since boot, and its group.
+pub(crate) fn read_stat(pid: u32) -> ProcRead {
+    parse_stat_read(read_proc_stat(pid))
+}
+
+/// Sets a child's soft core size limit to 1 byte, keeping its hard limit.
+pub(crate) fn quiet_core_dumps(pid: u32) -> io::Result<()> {
+    let pid = i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .ok_or(Errno::INVAL)?;
+    // The child inherited our hard limit and prlimit sets both, so pass ours
+    // back to leave it as it was. A hard limit of 0 can't hold a soft limit of 1.
+    let hard = getrlimit(Resource::Core).maximum;
+    if hard == Some(0) {
+        return Ok(());
+    }
+    prlimit(
+        Some(pid),
+        Resource::Core,
+        Rlimit {
+            current: Some(1),
+            maximum: hard,
+        },
+    )?;
+    Ok(())
+}
+
+pub(crate) fn group_exists(group: u32) -> Option<bool> {
+    let pid = i32::try_from(group).ok().and_then(Pid::from_raw)?;
+    match rustix::process::test_kill_process_group(pid) {
+        Ok(()) | Err(Errno::PERM) => Some(true),
+        Err(Errno::SRCH) => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// Whether a group has a process that can still run or fork.
+pub(crate) fn group_has_live_members(group: u32) -> Option<bool> {
+    group_live_in(&proc_pids()?, &Probe::REAL, group)
+}
+
+/// Processes that may be in `group`, which the caller narrows by reading each
+/// one's stat. Linux can't list a group, so this is every process.
+pub(crate) fn pids_maybe_in(group: u32) -> Option<Vec<u32>> {
+    let _ = group;
+    proc_pids()
+}
+
+/// How processes are looked at, so tests can stand in for `/proc`.
+pub(crate) struct Probe<'a> {
+    pub(crate) read: &'a dyn Fn(u32) -> io::Result<String>,
+    pub(crate) group_of: &'a dyn Fn(u32) -> io::Result<u32>,
+}
+
+impl Probe<'static> {
+    const REAL: Self = Self {
+        read: &read_proc_stat,
+        group_of: &group_of,
+    };
+}
+
+impl Probe<'_> {
+    /// Whether a process whose stat is denied is in `group`. With `/proc`
+    /// mounted `hidepid`, that's another user's process, or one of ours
+    /// that made itself undumpable, so it's asked of the kernel instead,
+    /// which needs no `/proc`. Its state and parents stay unknown, so one in
+    /// the group has to count as live. `None` for an unexpected answer.
+    fn denied_in(&self, pid: u32, group: u32) -> Option<bool> {
+        match (self.group_of)(pid) {
+            Ok(member) => Some(member == group),
+            Err(err) if err.raw_os_error() == Some(Errno::SRCH.raw_os_error()) => Some(false),
+            Err(_) => None,
+        }
+    }
+}
+
+fn group_of(pid: u32) -> io::Result<u32> {
+    let pid = i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .ok_or_else(|| io::Error::from_raw_os_error(Errno::SRCH.raw_os_error()))?;
+    let group = rustix::process::getpgid(Some(pid))?;
+    Ok(group.as_raw_nonzero().get() as u32)
+}
+
+pub(crate) fn group_live_in(pids: &[u32], probe: &Probe<'_>, group: u32) -> Option<bool> {
+    for &pid in pids {
+        match (probe.read)(pid) {
+            Err(err) if denied(&err) => {
+                if probe.denied_in(pid, group)? {
+                    return Some(true);
+                }
+            }
+            stat => match parse_stat_live(stat) {
+                (ProcRead::Found(stat), true) if stat.group == group => return Some(true),
+                (ProcRead::Found(_) | ProcRead::Gone, _) => {}
+                (ProcRead::Unknown, _) => return None,
+            },
+        }
+    }
+    Some(false)
+}
+
+fn proc_pids() -> Option<Vec<u32>> {
+    let mut pids = Vec::new();
+    for entry in fs::read_dir("/proc").ok()? {
+        if let Some(pid) = entry
+            .ok()?
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        {
+            pids.push(pid);
+        }
+    }
+    Some(pids)
+}
+
+/// A process names itself with arbitrary bytes, and the kernel cuts names at
+/// 15 bytes, even mid-character, so the name in stat need not be UTF-8. The
+/// fields after it always are, so a lossy read keeps them intact.
+fn read_proc_stat(pid: u32) -> io::Result<String> {
+    let bytes = fs::read(format!("/proc/{pid}/stat"))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn denied(err: &io::Error) -> bool {
+    matches!(
+        err.raw_os_error(),
+        Some(code) if code == Errno::ACCESS.raw_os_error() || code == Errno::PERM.raw_os_error()
+    )
+}
+
+pub(crate) fn parse_stat_read(read: io::Result<String>) -> ProcRead {
+    parse_stat_live(read).0
+}
+
+/// `parse_stat_read`, and whether a process it found can still run or fork,
+/// which a zombie (`Z`) or dead task (`X` or `x`) can't.
+pub(crate) fn parse_stat_live(read: io::Result<String>) -> (ProcRead, bool) {
+    let text = match read {
+        Ok(text) => text,
+        Err(err)
+            if err.kind() == io::ErrorKind::NotFound
+                || err.raw_os_error() == Some(Errno::SRCH.raw_os_error()) =>
+        {
+            return (ProcRead::Gone, false);
+        }
+        Err(_) => return (ProcRead::Unknown, false),
+    };
+    let Some(fields) = text
+        .rsplit_once(')')
+        .map(|(_, fields)| fields.split_whitespace())
+    else {
+        return (ProcRead::Unknown, false);
+    };
+    let fields: Vec<_> = fields.collect();
+    let state = fields.first().and_then(|field| field.chars().next());
+    let start_time = fields.get(19).and_then(|field| field.parse::<u64>().ok());
+    // A dead task can remain in /proc briefly with no process group.
+    if matches!(state, Some('X' | 'x'))
+        && fields
+            .get(2)
+            .and_then(|field| field.parse::<i32>().ok())
+            .is_some()
+        && start_time.is_some()
+    {
+        return (ProcRead::Gone, false);
+    }
+    let parsed = state
+        .zip(fields.get(2).and_then(|field| field.parse::<u32>().ok()))
+        .zip(start_time);
+    match parsed {
+        Some(((state, group), start_time)) => (
+            ProcRead::Found(ProcStat { group, start_time }),
+            !matches!(state, 'Z' | 'X' | 'x'),
+        ),
+        None => (ProcRead::Unknown, false),
+    }
+}
+
+/// A group member that can be signalled without hitting a process that
+/// reused its number: a pidfd, opened before the caller re-reads the
+/// member's details, so the details it confirms belong to this process.
+pub(crate) struct Member(OwnedFd);
+
+impl Member {
+    /// None when the process is already gone. A pidfd pins the process
+    /// itself, so the recorded start time and group aren't needed here.
+    pub(crate) fn open(pid: u32, _start_time: u64, _group: u32) -> io::Result<Option<Self>> {
+        let pid = i32::try_from(pid)
+            .ok()
+            .and_then(Pid::from_raw)
+            .ok_or(Errno::INVAL)?;
+        match pidfd_open(pid, PidfdFlags::empty()) {
+            Ok(pidfd) => Ok(Some(Self(pidfd))),
+            Err(Errno::SRCH) => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    pub(crate) fn exited(&self) -> io::Result<bool> {
+        pidfd_exited(&self.0)
+    }
+
+    /// False when the process was already gone.
+    pub(crate) fn signal(&self, signal: Signal) -> io::Result<bool> {
+        match pidfd_send_signal(&self.0, signal) {
+            Ok(()) => Ok(true),
+            Err(Errno::SRCH) => Ok(false),
+            Err(err) => Err(err.into()),
+        }
+    }
+}
+
+/// A pidfd can watch a process wineo did not spawn; waitid cannot.
+pub fn pidfd_exited(pidfd: &OwnedFd) -> io::Result<bool> {
+    let mut descriptors = [PollFd::new(pidfd, PollFlags::IN)];
+    // poll is never restarted after a signal handler runs, even with a zero
+    // timeout, so a Ctrl+C mid-scan would otherwise surface as an error.
+    loop {
+        match poll(&mut descriptors, Some(&Timespec::default())) {
+            Ok(_) => return Ok(!descriptors[0].revents().is_empty()),
+            Err(Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+/// What wakes a waiting stop: the leader's pidfd, and an eventfd the token
+/// writes to when it rises.
+pub(crate) struct Wake {
+    exit: OwnedFd,
+    raised: Arc<OwnedFd>,
+    _subscription: Subscription,
+}
+
+impl Wake {
+    pub(crate) fn open(leader: &Child, token: &Token) -> io::Result<Self> {
+        let pid = Pid::from_raw(leader.id() as i32).ok_or(Errno::INVAL)?;
+        let exit = pidfd_open(pid, PidfdFlags::empty())?;
+        let raised = Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?);
+        // Subscribed before the first look at the token, so no rise is missed.
+        let subscription = {
+            let raised = raised.clone();
+            token.subscribe(move || {
+                let _ = rustix::io::write(&*raised, &1u64.to_ne_bytes());
+            })
+        };
+        Ok(Self {
+            exit,
+            raised,
+            _subscription: subscription,
+        })
+    }
+
+    /// Sleeps until the token rises, the leader exits (when `watch_exit`), or
+    /// `timeout` passes. An exited leader's pidfd stays readable, so the
+    /// caller stops watching it once it has seen the exit.
+    pub(crate) fn wait(&self, watch_exit: bool, timeout: Option<Duration>) -> io::Result<()> {
+        let timeout =
+            timeout.map(|timeout| Timespec::try_from(timeout).unwrap_or(Timespec::default()));
+        let mut descriptors = vec![PollFd::new(&*self.raised, PollFlags::IN)];
+        if watch_exit {
+            descriptors.push(PollFd::new(&self.exit, PollFlags::IN));
+        }
+        match poll(&mut descriptors, timeout.as_ref()) {
+            // A signal handler only cuts the wait short; the caller looks again.
+            Ok(_) | Err(Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+        let mut count = [0u8; 8];
+        match rustix::io::read(&*self.raised, &mut count) {
+            Ok(_) | Err(Errno::AGAIN) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
+/// Opens `path` only to read what it is, which needs no read permission and
+/// can't block on a FIFO. With `follow` false, a final symlink is opened
+/// itself.
+pub(crate) fn open_identity(path: &Path, follow: bool) -> rustix::io::Result<OwnedFd> {
+    let flags = if follow {
+        OFlags::PATH | OFlags::CLOEXEC
+    } else {
+        OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC
+    };
+    rustix::fs::open(path, flags, Mode::empty())
+}
+
+/// The mount ID and birth time of the object behind `fd`, each None when the
+/// kernel or filesystem doesn't report it. `stat` is that same object's
+/// `fstat`.
+pub(crate) fn mount_and_birth(
+    fd: impl AsFd,
+    _stat: &rustix::fs::Stat,
+) -> io::Result<(Option<u64>, Option<Birth>)> {
+    match rustix::fs::statx(
+        fd,
+        "",
+        AtFlags::EMPTY_PATH,
+        StatxFlags::MNT_ID | StatxFlags::BTIME,
+    ) {
+        Ok(found) => Ok((
+            (found.stx_mask & StatxFlags::MNT_ID.bits() != 0).then_some(found.stx_mnt_id),
+            (found.stx_mask & StatxFlags::BTIME.bits() != 0)
+                .then_some((found.stx_btime.tv_sec, found.stx_btime.tv_nsec)),
+        )),
+        Err(Errno::NOSYS) => Ok((None, None)),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// The birth time of the object behind `fd`, None when the kernel or
+/// filesystem doesn't report one. `stat` is that same object's `fstat`.
+pub(crate) fn birth(fd: impl AsFd, _stat: &rustix::fs::Stat) -> io::Result<Option<Birth>> {
+    match rustix::fs::statx(fd, "", AtFlags::EMPTY_PATH, StatxFlags::BTIME) {
+        Ok(found) => Ok((found.stx_mask & StatxFlags::BTIME.bits() != 0)
+            .then_some((found.stx_btime.tv_sec, found.stx_btime.tv_nsec))),
+        Err(Errno::NOSYS) => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Makes `output` share `input`'s data. A filesystem without reflinks says
+/// so with `OPNOTSUPP`, `NOTTY`, `XDEV`, `INVAL`, or `NOSYS`, which callers
+/// take as "copy instead".
+pub(crate) fn reflink(output: impl AsFd, input: impl AsFd) -> rustix::io::Result<()> {
+    rustix::fs::ioctl_ficlone(output, input)
+}
+
+/// Flushes every file on the filesystem holding `fd` to disk, through
+/// `syncfs`.
+pub(crate) fn sync_filesystem(fd: impl AsFd) -> rustix::io::Result<()> {
+    rustix::fs::syncfs(fd)
+}
+
+/// The type in a `stat`'s mode, whose width differs between systems.
+pub(crate) fn file_type(stat: &rustix::fs::Stat) -> rustix::fs::FileType {
+    rustix::fs::FileType::from_raw_mode(stat.st_mode)
+}
+
+/// A `stat`'s device number, whose type differs between systems.
+pub(crate) fn device(stat: &rustix::fs::Stat) -> u64 {
+    stat.st_dev
+}
+
+/// Permission bits as a `Mode`, whose raw width differs between systems.
+pub(crate) fn mode(bits: u32) -> rustix::fs::Mode {
+    rustix::fs::Mode::from_raw_mode(bits)
+}

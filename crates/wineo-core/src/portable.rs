@@ -983,7 +983,7 @@ fn storage(sample: &Path, folder: &Path) -> Storage {
     else {
         return Storage::Unknown;
     };
-    if rustix::fs::ioctl_ficlone(output.as_file(), &input).is_ok() {
+    if crate::os::reflink(output.as_file(), &input).is_ok() {
         Storage::Reflink
     } else {
         Storage::FullCopy

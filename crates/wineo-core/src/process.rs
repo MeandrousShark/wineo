@@ -1,21 +1,19 @@
 //! Process and process-group identities for conservative recovery.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::io;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
-use rustix::fd::OwnedFd;
 use rustix::io::Errno;
-use rustix::process::{
-    Pid, PidfdFlags, Resource, Rlimit, Signal, WaitId, WaitIdOptions, getrlimit,
-    kill_process_group, pidfd_open, pidfd_send_signal, prlimit, waitid,
-};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
-use crate::cancel::{Subscription, Token};
+use crate::cancel::Token;
+use crate::os::{self, Member, ProcRead, Wake, read_stat};
+
+#[cfg(target_os = "linux")]
+pub use crate::os::pidfd_exited;
 
 /// How often a stopped group's members are checked once its leader is gone,
 /// since they have nothing to wait on. Backs off to the max.
@@ -38,28 +36,13 @@ pub enum GroupOwnership {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ProcStat {
-    state: char,
-    start_time: u64,
-    group: u32,
-}
-
-enum ProcRead {
-    Found(ProcStat),
-    Gone,
-    Unknown,
-}
-
 /// This boot's id. A process recorded under another one is long gone.
 pub fn boot_id() -> Option<String> {
     read_boot_id().ok()
 }
 
 pub(crate) fn read_boot_id() -> io::Result<String> {
-    Ok(fs::read_to_string("/proc/sys/kernel/random/boot_id")?
-        .trim()
-        .to_owned())
+    os::boot_id()
 }
 
 /// When a process started, in clock ticks since boot, as `/proc/<pid>/stat`
@@ -86,29 +69,7 @@ pub fn start_time(pid: u32) -> Option<u64> {
 /// that crashes in its first instants can still dump. A failure is ignored: the
 /// operation matters more than a quiet crash.
 pub fn quiet_core_dumps(child: &Child) {
-    let _ = try_quiet_core_dumps(child.id());
-}
-
-fn try_quiet_core_dumps(pid: u32) -> io::Result<()> {
-    let pid = i32::try_from(pid)
-        .ok()
-        .and_then(Pid::from_raw)
-        .ok_or(Errno::INVAL)?;
-    // The child inherited our hard limit and prlimit sets both, so pass ours
-    // back to leave it as it was. A hard limit of 0 can't hold a soft limit of 1.
-    let hard = getrlimit(Resource::Core).maximum;
-    if hard == Some(0) {
-        return Ok(());
-    }
-    prlimit(
-        Some(pid),
-        Resource::Core,
-        Rlimit {
-            current: Some(1),
-            maximum: hard,
-        },
-    )?;
-    Ok(())
+    let _ = os::quiet_core_dumps(child.id());
 }
 
 /// A process group as it was when it started: its number, the boot it ran
@@ -159,7 +120,7 @@ impl Identity {
         )
     }
 
-    /// Signals each verified member by pidfd. The caller never signals a
+    /// Signals each verified member through its `Member` handle. The caller never signals a
     /// process by a group number alone, which could be reused between checking
     /// and killing.
     pub fn signal_if_owned(&self, signal: Signal) -> io::Result<GroupOwnership> {
@@ -178,13 +139,13 @@ impl Identity {
             Some(true) => {}
             None => return Ok(GroupOwnership::Unknown),
         }
-        let Some((_, _, leader_fd)) = members
+        let Some((_, _, leader_handle)) = members
             .iter()
             .find(|(pid, start, _)| *pid == group && *start == self.leader_start)
         else {
             return Ok(GroupOwnership::Unknown);
         };
-        if !self.leader_is_recorded() || pidfd_exited(leader_fd).unwrap_or(true) {
+        if !self.leader_is_recorded() || leader_handle.exited().unwrap_or(true) {
             return Ok(match self.ownership() {
                 GroupOwnership::Gone => GroupOwnership::Gone,
                 GroupOwnership::Owned | GroupOwnership::Unknown => GroupOwnership::Unknown,
@@ -193,9 +154,9 @@ impl Identity {
 
         let mut signaled = false;
         let mut leader = None;
-        for (pid, start_time, pidfd) in members {
+        for (pid, start_time, member) in members {
             if pid == group {
-                leader = Some((start_time, pidfd));
+                leader = Some((start_time, member));
                 continue;
             }
             if !self.leader_is_recorded() {
@@ -204,27 +165,19 @@ impl Identity {
             if !member_is_recorded(pid, group, start_time) {
                 continue;
             }
-            if pidfd_exited(&pidfd)? {
+            if member.exited()? {
                 continue;
             }
-            match pidfd_send_signal(&pidfd, signal) {
-                Ok(()) => signaled = true,
-                Err(Errno::SRCH) => {}
-                Err(err) => return Err(io::Error::from(err)),
-            }
+            signaled |= member.signal(signal)?;
         }
-        let Some((start_time, pidfd)) = leader else {
+        let Some((start_time, member)) = leader else {
             return Ok(GroupOwnership::Unknown);
         };
         if self.leader_is_recorded()
             && member_is_recorded(group, group, start_time)
-            && !pidfd_exited(&pidfd)?
+            && !member.exited()?
         {
-            match pidfd_send_signal(&pidfd, signal) {
-                Ok(()) => signaled = true,
-                Err(Errno::SRCH) => {}
-                Err(err) => return Err(io::Error::from(err)),
-            }
+            signaled |= member.signal(signal)?;
         }
 
         if signaled {
@@ -251,18 +204,14 @@ impl Identity {
             return Ok(GroupOwnership::Unknown);
         }
         let mut signaled = false;
-        for (pid, start_time, pidfd) in members {
+        for (pid, start_time, member) in members {
             if self.ownership() != GroupOwnership::Owned {
                 return Ok(GroupOwnership::Unknown);
             }
-            if !member_is_recorded(pid, self.group, start_time) || pidfd_exited(&pidfd)? {
+            if !member_is_recorded(pid, self.group, start_time) || member.exited()? {
                 continue;
             }
-            match pidfd_send_signal(&pidfd, signal) {
-                Ok(()) => signaled = true,
-                Err(Errno::SRCH) => {}
-                Err(err) => return Err(io::Error::from(err)),
-            }
+            signaled |= member.signal(signal)?;
         }
         if signaled {
             Ok(GroupOwnership::Owned)
@@ -450,36 +399,8 @@ pub(crate) fn stop_group_probed<E>(
     stop_group_with(leader, ask, escalation, token, tick, on, members, wake)
 }
 
-/// What wakes a waiting stop: the leader's pidfd, and an eventfd the token
-/// writes to when it rises.
-pub(crate) struct Wake {
-    exit: OwnedFd,
-    raised: Arc<OwnedFd>,
-    _subscription: Subscription,
-}
-
-impl Wake {
-    fn open(leader: &Child, token: &Token) -> io::Result<Self> {
-        let pid = Pid::from_raw(leader.id() as i32).ok_or(Errno::INVAL)?;
-        let exit = pidfd_open(pid, PidfdFlags::empty())?;
-        let raised = Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?);
-        // Subscribed before the first look at the token, so no rise is missed.
-        let subscription = {
-            let raised = raised.clone();
-            token.subscribe(move || {
-                let _ = rustix::io::write(&*raised, &1u64.to_ne_bytes());
-            })
-        };
-        Ok(Self {
-            exit,
-            raised,
-            _subscription: subscription,
-        })
-    }
-}
-
 /// `stop_group_probed` with its wake source given. Without one it polls,
-/// so a spawned leader is never left behind over a missing pidfd or eventfd.
+/// so a spawned leader is never left behind over a missing wake source.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stop_group_with<E>(
     leader: &Child,
@@ -532,8 +453,7 @@ pub(crate) fn stop_group_with<E>(
             shorten(due.saturating_duration_since(now));
         }
         match &wake {
-            // An exited leader's pidfd stays readable, so it is left out then.
-            Some(wake) => wait_either((!exited).then_some(&wake.exit), &wake.raised, timeout)?,
+            Some(wake) => wake.wait(!exited, timeout)?,
             None => token.wait_timeout(timeout.map_or(FALLBACK_POLL, |t| t.min(FALLBACK_POLL))),
         }
     }
@@ -692,28 +612,6 @@ fn reap_within(
     }
 }
 
-/// Sleeps until `exit` or `raised` is readable or `timeout` passes, then
-/// clears `raised`.
-fn wait_either(
-    exit: Option<&OwnedFd>,
-    raised: &OwnedFd,
-    timeout: Option<Duration>,
-) -> io::Result<()> {
-    let timeout = timeout.map(|timeout| Timespec::try_from(timeout).unwrap_or(Timespec::default()));
-    let mut descriptors = vec![PollFd::new(raised, PollFlags::IN)];
-    descriptors.extend(exit.map(|exit| PollFd::new(exit, PollFlags::IN)));
-    match poll(&mut descriptors, timeout.as_ref()) {
-        // A signal handler only cuts the wait short; the caller looks again.
-        Ok(_) | Err(Errno::INTR) => {}
-        Err(error) => return Err(error.into()),
-    }
-    let mut count = [0u8; 8];
-    match rustix::io::read(raised, &mut count) {
-        Ok(_) | Err(Errno::AGAIN) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
 /// The ownership of a recorded identity. Missing identity is always unknown,
 /// even if the numeric group is absent.
 pub fn group_ownership(identity: Option<&Identity>) -> GroupOwnership {
@@ -773,124 +671,12 @@ pub fn leaderless_group_settled(group: u32) -> Option<bool> {
 
 /// Returns whether a group has a process that can still run or fork.
 pub fn group_has_live_members(group: u32) -> Option<bool> {
-    group_live_in(&proc_pids()?, &Probe::REAL, group)
+    os::group_has_live_members(group)
 }
 
-/// How processes are looked at, so tests can stand in for `/proc`.
-struct Probe<'a> {
-    read: &'a dyn Fn(u32) -> io::Result<String>,
-    group_of: &'a dyn Fn(u32) -> io::Result<u32>,
-}
-
-impl Probe<'static> {
-    const REAL: Self = Self {
-        read: &read_proc_stat,
-        group_of: &group_of,
-    };
-}
-
-impl Probe<'_> {
-    /// Whether a process whose stat is denied is in `group`. With `/proc`
-    /// mounted `hidepid`, that's another user's process, or one of ours
-    /// that made itself undumpable, so it's asked of the kernel instead,
-    /// which needs no `/proc`. Its state and parents stay unknown, so one in
-    /// the group has to count as live. `None` for an unexpected answer.
-    fn denied_in(&self, pid: u32, group: u32) -> Option<bool> {
-        match (self.group_of)(pid) {
-            Ok(member) => Some(member == group),
-            Err(err) if err.raw_os_error() == Some(Errno::SRCH.raw_os_error()) => Some(false),
-            Err(_) => None,
-        }
-    }
-}
-
-fn group_of(pid: u32) -> io::Result<u32> {
-    let pid = i32::try_from(pid)
-        .ok()
-        .and_then(Pid::from_raw)
-        .ok_or_else(|| io::Error::from_raw_os_error(Errno::SRCH.raw_os_error()))?;
-    let group = rustix::process::getpgid(Some(pid))?;
-    Ok(group.as_raw_nonzero().get() as u32)
-}
-
-fn group_live_in(pids: &[u32], probe: &Probe<'_>, group: u32) -> Option<bool> {
-    for &pid in pids {
-        match (probe.read)(pid) {
-            Err(err) if denied(&err) => {
-                if probe.denied_in(pid, group)? {
-                    return Some(true);
-                }
-            }
-            stat => match parse_stat_read(stat) {
-                ProcRead::Found(stat)
-                    if stat.group == group && !matches!(stat.state, 'Z' | 'X' | 'x') =>
-                {
-                    return Some(true);
-                }
-                ProcRead::Found(_) | ProcRead::Gone => {}
-                ProcRead::Unknown => return None,
-            },
-        }
-    }
-    Some(false)
-}
-
-fn proc_pids() -> Option<Vec<u32>> {
-    let mut pids = Vec::new();
-    for entry in fs::read_dir("/proc").ok()? {
-        if let Some(pid) = entry
-            .ok()?
-            .file_name()
-            .to_str()
-            .and_then(|name| name.parse::<u32>().ok())
-        {
-            pids.push(pid);
-        }
-    }
-    Some(pids)
-}
-
-/// A process names itself with arbitrary bytes, and the kernel cuts names at
-/// 15 bytes, even mid-character, so the name in stat need not be UTF-8. The
-/// fields after it always are, so a lossy read keeps them intact.
-fn read_proc_stat(pid: u32) -> io::Result<String> {
-    let bytes = fs::read(format!("/proc/{pid}/stat"))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-fn denied(err: &io::Error) -> bool {
-    matches!(
-        err.raw_os_error(),
-        Some(code) if code == Errno::ACCESS.raw_os_error() || code == Errno::PERM.raw_os_error()
-    )
-}
-
-/// A pidfd can watch a process wineo did not spawn; waitid cannot.
-pub fn pidfd_exited(pidfd: &OwnedFd) -> io::Result<bool> {
-    let mut descriptors = [PollFd::new(pidfd, PollFlags::IN)];
-    // poll is never restarted after a signal handler runs, even with a zero
-    // timeout, so a Ctrl+C mid-scan would otherwise surface as an error.
-    loop {
-        match poll(&mut descriptors, Some(&Timespec::default())) {
-            Ok(_) => return Ok(!descriptors[0].revents().is_empty()),
-            Err(Errno::INTR) => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-}
-
-fn open_group_members(group: u32) -> Result<Vec<(u32, u64, OwnedFd)>, ()> {
-    let processes = fs::read_dir("/proc").map_err(|_| ())?;
+fn open_group_members(group: u32) -> Result<Vec<(u32, u64, Member)>, ()> {
     let mut members = BTreeMap::new();
-    for entry in processes {
-        let entry = entry.map_err(|_| ())?;
-        let Some(pid) = entry
-            .file_name()
-            .to_str()
-            .and_then(|name| name.parse::<u32>().ok())
-        else {
-            continue;
-        };
+    for pid in os::pids_maybe_in(group).ok_or(())? {
         let stat = match read_stat(pid) {
             ProcRead::Found(stat) => stat,
             ProcRead::Gone => continue,
@@ -899,82 +685,26 @@ fn open_group_members(group: u32) -> Result<Vec<(u32, u64, OwnedFd)>, ()> {
         if stat.group != group {
             continue;
         }
-        let pid_number = pid;
-        let Some(pid) = i32::try_from(pid_number).ok().and_then(Pid::from_raw) else {
-            return Err(());
-        };
-        let pidfd = match pidfd_open(pid, PidfdFlags::empty()) {
-            Ok(pidfd) => pidfd,
-            Err(Errno::SRCH) => continue,
+        let member = match Member::open(pid, stat.start_time, group) {
+            Ok(Some(member)) => member,
+            Ok(None) => continue,
             Err(_) => return Err(()),
         };
-        if member_is_recorded(pid_number, group, stat.start_time) {
-            if pidfd_exited(&pidfd).map_err(|_| ())? {
+        if member_is_recorded(pid, group, stat.start_time) {
+            if member.exited().map_err(|_| ())? {
                 continue;
             }
-            members.insert(pid_number, (stat.start_time, pidfd));
+            members.insert(pid, (stat.start_time, member));
         }
     }
     Ok(members
         .into_iter()
-        .map(|(pid, (start_time, pidfd))| (pid, start_time, pidfd))
+        .map(|(pid, (start_time, member))| (pid, start_time, member))
         .collect())
 }
 
-fn read_stat(pid: u32) -> ProcRead {
-    parse_stat_read(read_proc_stat(pid))
-}
-
-fn parse_stat_read(read: io::Result<String>) -> ProcRead {
-    let text = match read {
-        Ok(text) => text,
-        Err(err)
-            if err.kind() == io::ErrorKind::NotFound
-                || err.raw_os_error() == Some(Errno::SRCH.raw_os_error()) =>
-        {
-            return ProcRead::Gone;
-        }
-        Err(_) => return ProcRead::Unknown,
-    };
-    let Some(fields) = text
-        .rsplit_once(')')
-        .map(|(_, fields)| fields.split_whitespace())
-    else {
-        return ProcRead::Unknown;
-    };
-    let fields: Vec<_> = fields.collect();
-    let state = fields.first().and_then(|field| field.chars().next());
-    let start_time = fields.get(19).and_then(|field| field.parse::<u64>().ok());
-    // A dead task can remain in /proc briefly with no process group.
-    if matches!(state, Some('X' | 'x'))
-        && fields
-            .get(2)
-            .and_then(|field| field.parse::<i32>().ok())
-            .is_some()
-        && start_time.is_some()
-    {
-        return ProcRead::Gone;
-    }
-    let parsed = state
-        .zip(fields.get(2).and_then(|field| field.parse::<u32>().ok()))
-        .zip(start_time);
-    match parsed {
-        Some(((state, group), start_time)) => ProcRead::Found(ProcStat {
-            state,
-            group,
-            start_time,
-        }),
-        None => ProcRead::Unknown,
-    }
-}
-
 pub(crate) fn group_exists(group: u32) -> Option<bool> {
-    let pid = i32::try_from(group).ok().and_then(Pid::from_raw)?;
-    match rustix::process::test_kill_process_group(pid) {
-        Ok(()) | Err(Errno::PERM) => Some(true),
-        Err(Errno::SRCH) => Some(false),
-        Err(_) => None,
-    }
+    os::group_exists(group)
 }
 
 #[cfg(test)]

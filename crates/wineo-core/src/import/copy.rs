@@ -7,7 +7,6 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use rustix::fs::ioctl_ficlone;
 use rustix::io::Errno;
 
 use crate::cancel::Token;
@@ -297,7 +296,7 @@ fn reflink(output: &mut File, input: &mut File) -> rustix::io::Result<()> {
     if let Some(fake) = FAKE_REFLINK.with(std::cell::Cell::take) {
         return fake(output, input);
     }
-    ioctl_ficlone(output, input)
+    crate::os::reflink(output, input)
 }
 
 fn copy_regular_file_mode(source: &Path, destination: &Path, strict_reflink: bool) -> Result<()> {
@@ -467,5 +466,5 @@ fn make_removable(path: &Path) {
 /// file, which is cheaper than syncing each as it is copied.
 pub(crate) fn sync_filesystem(path: &Path) -> Result<()> {
     let dir = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    rustix::fs::syncfs(&dir).with_context(|| format!("failed to sync {}", path.display()))
+    crate::os::sync_filesystem(&dir).with_context(|| format!("failed to sync {}", path.display()))
 }

@@ -678,11 +678,11 @@ impl<'a> Publisher<'a> {
             EntryType::Directory => match current(&dir, leaf, path)? {
                 None => {
                     failpoint("update.publish.before")?;
-                    rustix::fs::mkdirat(&dir, leaf, Mode::from_raw_mode(entry.mode))
+                    rustix::fs::mkdirat(&dir, leaf, crate::os::mode(entry.mode))
                         .with_context(|| format!("failed to create {path}"))?;
                     let made = open_dir_at(&dir, leaf)
                         .with_context(|| format!("failed to open {path}"))?;
-                    rustix::fs::fchmod(&made, Mode::from_raw_mode(entry.mode))
+                    rustix::fs::fchmod(&made, crate::os::mode(entry.mode))
                         .with_context(|| format!("failed to set {path}'s mode"))?;
                     self.changed.insert(parent_of(path).to_owned());
                     failpoint("update.publish.after")?;
@@ -885,7 +885,7 @@ impl<'a> Publisher<'a> {
             Err(error) => return Err(error).with_context(|| format!("failed to open {path}")),
         };
         let stat = rustix::fs::fstat(&fd).with_context(|| format!("failed to check {path}"))?;
-        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+        if crate::os::file_type(&stat) != FileType::RegularFile {
             return Ok(None);
         }
         let mut file = File::from(fd);
@@ -1113,7 +1113,7 @@ pub(super) fn current(dir: &OwnedFd, leaf: &str, path: &str) -> Result<Option<Cu
         Err(Errno::NOENT) => return Ok(None),
         Err(error) => return Err(error).with_context(|| format!("failed to inspect {path}")),
     };
-    Ok(Some(match FileType::from_raw_mode(stat.st_mode) {
+    Ok(Some(match crate::os::file_type(&stat) {
         FileType::RegularFile => Current::File,
         FileType::Directory => Current::Directory,
         FileType::Symlink => {

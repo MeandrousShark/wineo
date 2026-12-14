@@ -26,33 +26,16 @@ pub(crate) struct Observed {
 /// lookups can't mix two objects into one identity. None when nothing is
 /// there.
 pub(crate) fn observe(path: &Path) -> io::Result<Option<Observed>> {
-    use rustix::fs::{AtFlags, FileType, Mode, OFlags, StatxFlags};
+    use rustix::fs::FileType;
 
-    let fd = match rustix::fs::open(
-        path,
-        OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    ) {
+    let fd = match crate::os::open_identity(path, false) {
         Ok(fd) => fd,
         Err(rustix::io::Errno::NOENT) => return Ok(None),
         Err(err) => return Err(err.into()),
     };
     let stat = rustix::fs::fstat(&fd)?;
-    let kind = FileType::from_raw_mode(stat.st_mode);
-    let (mount, birth) = match rustix::fs::statx(
-        &fd,
-        "",
-        AtFlags::EMPTY_PATH,
-        StatxFlags::MNT_ID | StatxFlags::BTIME,
-    ) {
-        Ok(found) => (
-            (found.stx_mask & StatxFlags::MNT_ID.bits() != 0).then_some(found.stx_mnt_id),
-            (found.stx_mask & StatxFlags::BTIME.bits() != 0)
-                .then_some((found.stx_btime.tv_sec, found.stx_btime.tv_nsec)),
-        ),
-        Err(rustix::io::Errno::NOSYS) => (None, None),
-        Err(err) => return Err(err.into()),
-    };
+    let kind = crate::os::file_type(&stat);
+    let (mount, birth) = crate::os::mount_and_birth(&fd, &stat)?;
     let fsid = if kind == FileType::Symlink {
         None
     } else {
@@ -60,7 +43,7 @@ pub(crate) fn observe(path: &Path) -> io::Result<Option<Observed>> {
     };
     Ok(Some(Observed {
         kind,
-        device: stat.st_dev as u64,
+        device: crate::os::device(&stat),
         inode: stat.st_ino as u64,
         mount,
         birth,
@@ -82,17 +65,10 @@ pub(crate) struct FileStamp {
 /// Stamps an open descriptor. The birth time is what tells a file apart from
 /// a later one that reused its inode, which ext4 does right away.
 pub(crate) fn stamp(fd: impl std::os::fd::AsFd) -> io::Result<FileStamp> {
-    use rustix::fs::{AtFlags, StatxFlags};
-
     let stat = rustix::fs::fstat(&fd)?;
-    let birth = match rustix::fs::statx(&fd, "", AtFlags::EMPTY_PATH, StatxFlags::BTIME) {
-        Ok(found) => (found.stx_mask & StatxFlags::BTIME.bits() != 0)
-            .then_some((found.stx_btime.tv_sec, found.stx_btime.tv_nsec)),
-        Err(rustix::io::Errno::NOSYS) => None,
-        Err(err) => return Err(err.into()),
-    };
+    let birth = crate::os::birth(&fd, &stat)?;
     Ok(FileStamp {
-        device: stat.st_dev as u64,
+        device: crate::os::device(&stat),
         inode: stat.st_ino as u64,
         birth,
     })
@@ -100,11 +76,10 @@ pub(crate) fn stamp(fd: impl std::os::fd::AsFd) -> io::Result<FileStamp> {
 
 /// `stamp` for a path, following a final symlink so a config kept in a
 /// dotfile repo is recognized by the file it points at. None when nothing is
-/// there. Opened O_PATH so a file that can't be read still has an identity.
+/// there. Opened for identity only, so a file that can't be read still has
+/// one.
 pub(crate) fn stamp_following(path: &Path) -> io::Result<Option<FileStamp>> {
-    use rustix::fs::{Mode, OFlags};
-
-    match rustix::fs::open(path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty()) {
+    match crate::os::open_identity(path, true) {
         Ok(fd) => stamp(fd).map(Some),
         Err(rustix::io::Errno::NOENT) => Ok(None),
         Err(err) => Err(err.into()),
