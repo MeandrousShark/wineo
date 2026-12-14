@@ -623,6 +623,19 @@ pub(crate) fn text_and_box<M>(
     *found.lock().unwrap()
 }
 
+/// The box of the first text reading `label`, when that text is a button's
+/// label: a box as tall as a button, with the label inset the way a secondary
+/// button insets it. Plain text, like a detail row's value, fails both.
+pub(crate) fn button_box<M>(element: Element<'_, M>, size: Size, label: &str) -> Option<Rectangle> {
+    let (text, boxed) = text_and_box(element, size, label)?;
+    let inset = crate::ui::SECONDARY_PADDING_X;
+    let right = boxed.x + boxed.width;
+    let is_button = boxed.height == crate::ui::BUTTON_HEIGHT
+        && (text.x - boxed.x - inset).abs() < 0.5
+        && (right - text.x - text.width - inset).abs() < 0.5;
+    is_button.then_some(boxed)
+}
+
 /// What Enter publishes once `id` takes keyboard focus in `element`, or None
 /// when `id` can't take focus, as a disabled button can't.
 pub(crate) fn enter_on<M: Clone>(
