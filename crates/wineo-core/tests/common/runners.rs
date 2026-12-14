@@ -221,7 +221,7 @@ rm -f "$pids"
 /// can't tell. Linux reads `/proc`. Without it, or with `FAKE_PROBE_WITH_PS`
 /// set, it asks `ps`, which counts as "gone" only when it exits 1 printing
 /// nothing at all, and as an answer only with a state letter BSD `ps`
-/// documents.
+/// documents, or `?`, macOS's SIDL for a process still being created.
 ///
 /// A macro, so `FAKE_WINESERVER` can include it with `concat!`.
 macro_rules! state_of {
@@ -235,8 +235,8 @@ macro_rules! state_of {
         s=$(printf '%s' "$said" | tr -d ' ')
         case $found/$said in 1/) return 1 ;; esac
         case $found/$s in
-        0/[DIRSTUZ]*[!A-Za-z+.\<\>]*) ;;
-        0/[DIRSTUZ]*) printf '%s\n' "$s" && return 0 ;;
+        0/[DIRSTUZ?]*[!A-Za-z+.\<\>]*) ;;
+        0/[DIRSTUZ?]*) printf '%s\n' "$s" && return 0 ;;
         esac
         printf 'ps -p %s exited %s: %s\n' "$1" "$found" "$said" >&2
         return 2

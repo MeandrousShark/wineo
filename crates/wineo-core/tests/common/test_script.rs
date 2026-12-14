@@ -329,11 +329,7 @@ pub fn processes_with_environment(entries: &[&str]) -> Vec<u32> {
 /// counts as found when it appears whole between spaces.
 #[cfg(not(target_os = "linux"))]
 pub fn processes_with_environment(entries: &[&str]) -> Vec<u32> {
-    darwin::listing(None)
-        .into_iter()
-        .filter(|row| row.state != 'Z' && entries.iter().all(|entry| has_word(&row.rest, entry)))
-        .map(|row| row.pid)
-        .collect()
+    ps::running_with(&darwin::listing(None), entries)
 }
 
 /// A process's arguments, or None once it's gone.
@@ -576,20 +572,33 @@ pub fn true_program() -> &'static Path {
 pub mod ps {
     use std::process::{Command, Output, Stdio};
 
-    /// The state letters BSD `ps` documents.
+    /// The state letters BSD `ps` documents, plus `?`, which macOS prints
+    /// for a process still being created (SIDL, mid-fork): alive and not a
+    /// zombie. procps never prints it.
     #[cfg(not(target_os = "linux"))]
-    pub const STATES: &[char] = &['D', 'I', 'R', 'S', 'T', 'U', 'Z'];
-    /// The ones procps documents, for a listing of every process.
+    pub const STATES: &[char] = &['D', 'I', 'R', 'S', 'T', 'U', 'Z', '?'];
+    /// The ones procps documents, and macOS's `?` so both read the same.
     #[cfg(target_os = "linux")]
-    pub const STATES: &[char] = &['D', 'I', 'R', 'S', 'T', 't', 'W', 'X', 'Z'];
+    pub const STATES: &[char] = &['D', 'I', 'R', 'S', 'T', 't', 'W', 'X', 'Z', '?'];
 
-    /// One line of a listing: the process, its state letter, the other
+    /// One line of a listing: the process, its `stat` column, the other
     /// leading columns asked for, and whatever follows them.
     pub struct Row {
         pub pid: u32,
-        pub state: char,
+        pub stat: String,
         pub columns: Vec<String>,
         pub rest: String,
+    }
+
+    impl Row {
+        /// The state letter. Only checked for rows a probe is about, since a
+        /// listing of every process may catch an unrelated one in an odd
+        /// state; one that matters and can't be read panics.
+        pub fn state(&self) -> char {
+            state_letter(&self.stat).unwrap_or_else(|| {
+                panic!("ps gave an unknown state {:?} for {}", self.stat, self.pid)
+            })
+        }
     }
 
     pub fn run(args: &[&str]) -> Output {
@@ -685,7 +694,22 @@ pub mod ps {
             Some(pid) if rows.iter().any(|row| row.pid != pid) => {
                 fail(args, output, "listed another process")
             }
-            _ => rows,
+            Some(_) => {
+                // Every row is the one asked about.
+                rows.iter().for_each(|row| {
+                    row.state();
+                });
+                rows
+            }
+            None => rows,
+        }
+    }
+
+    /// Panics unless a listing of every process holds this one.
+    pub fn assert_lists_self(args: &[&str], rows: &[Row]) {
+        let own = std::process::id();
+        if !rows.iter().any(|row| row.pid == own) {
+            panic!("ps {args:?} left out this test, pid {own}");
         }
     }
 
@@ -707,7 +731,7 @@ pub mod ps {
         }
         Some(Row {
             pid: words[0].parse().ok()?,
-            state: state_letter(words[1])?,
+            stat: words[1].to_owned(),
             columns: words[2..].iter().map(|word| (*word).to_owned()).collect(),
             rest: left.to_owned(),
         })
@@ -717,14 +741,36 @@ pub mod ps {
     pub fn group_running(group: u32) -> bool {
         let args = ["-A", "-o", "pid=,stat=,pgid="];
         let output = run(&args);
-        judge_listing(&args, &output, None, 1, false)
-            .iter()
-            .any(|row| {
+        let rows = judge_listing(&args, &output, None, 1, false);
+        assert_lists_self(&args, &rows);
+        group_in(&rows, group)
+    }
+
+    /// Whether any of `rows`, listed as `pid=,stat=,pgid=`, is a member of
+    /// `group` that isn't a zombie.
+    pub fn group_in(rows: &[Row], group: u32) -> bool {
+        rows.iter()
+            .filter(|row| {
                 let member_group: u32 = row.columns[0]
                     .parse()
-                    .unwrap_or_else(|_| fail(&args, &output, "printed a bad group"));
-                member_group == group && row.state != 'Z'
+                    .unwrap_or_else(|_| panic!("ps gave a bad group for {}", row.pid));
+                member_group == group
             })
+            .any(|row| row.state() != 'Z')
+    }
+
+    /// The processes among `rows` whose rest holds every one of `entries`
+    /// whole, zombies left out.
+    pub fn running_with(rows: &[Row], entries: &[&str]) -> Vec<u32> {
+        rows.iter()
+            .filter(|row| {
+                entries
+                    .iter()
+                    .all(|entry| super::has_word(&row.rest, entry))
+            })
+            .filter(|row| row.state() != 'Z')
+            .map(|row| row.pid)
+            .collect()
     }
 }
 
@@ -756,10 +802,8 @@ mod darwin {
         }
         let output = ps::run(&args);
         let rows = ps::judge_listing(&args, &output, pid, 0, true);
-        // Every process was asked for, so this one has to be there.
-        let own = std::process::id();
-        if pid.is_none() && !rows.iter().any(|row| row.pid == own) {
-            panic!("ps {args:?} left out this test, pid {own}");
+        if pid.is_none() {
+            ps::assert_lists_self(&args, &rows);
         }
         rows
     }
@@ -774,7 +818,7 @@ mod darwin {
             let Some(row) = listing(Some(pid)).into_iter().next() else {
                 return false;
             };
-            if row.state == 'Z' {
+            if row.state() == 'Z' {
                 return false;
             }
             if entries.iter().any(|entry| has_word(&row.rest, entry)) {

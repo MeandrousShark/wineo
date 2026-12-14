@@ -381,7 +381,7 @@ fn finished_status(child: &mut KillOnDrop) -> ExitStatus {
 fn the_fake_wineserver_dies_by_a_signal_when_ps_cant_tell() {
     for fake_ps in [
         "#!/bin/sh\necho 'ps: something broke' >&2\nexit 1\n",
-        "#!/bin/sh\necho '?'\n",
+        "#!/bin/sh\necho '!'\n",
         "#!/bin/sh\necho 'Q'\n",
         "#!/bin/sh\nprintf 'S\\nZ\\n'\n",
         "#!/bin/sh\nexit 2\n",
@@ -396,6 +396,16 @@ fn the_fake_wineserver_dies_by_a_signal_when_ps_cant_tell() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("can't tell"), "{fake_ps}: {stderr}");
     }
+}
+
+/// macOS shows a process still being created as `?`, which is alive, so
+/// the wait goes on.
+#[test]
+fn the_fake_wineserver_waits_on_a_process_being_created() {
+    let server = Wineserver::new();
+    let mut waiting = server.wait(true, Some("#!/bin/sh\necho '?<'\n"));
+    thread::sleep(Duration::from_millis(500));
+    assert!(waiting.try_wait().unwrap().is_none());
 }
 
 fn output(code: i32, stdout: &str, stderr: &str) -> Output {
@@ -437,7 +447,9 @@ fn ps_states_must_be_documented_letters() {
     assert_eq!(ps::state_letter("Ss+"), Some('S'));
     assert_eq!(ps::state_letter("Z"), Some('Z'));
     assert_eq!(ps::state_letter("T<"), Some('T'));
-    for bad in ["", "Q", "?", "s", "S S", "1", "-"] {
+    // macOS's SIDL, a process still being created.
+    assert_eq!(ps::state_letter("?<"), Some('?'));
+    for bad in ["", "Q", "!", "s", "S S", "1", "-"] {
         assert_eq!(ps::state_letter(bad), None, "{bad:?}");
     }
 }
@@ -457,11 +469,11 @@ fn ps_listings_must_be_whole_and_well_formed() {
         true,
     );
     assert_eq!(rows.len(), 2);
-    assert_eq!((rows[0].pid, rows[0].state), (12, 'S'));
+    assert_eq!((rows[0].pid, rows[0].state()), (12, 'S'));
     assert_eq!(rows[0].rest, "/a b/wineo __supervise K=a b c");
     assert!(has_word(&rows[0].rest, "K=a b c"));
     assert_eq!(
-        (rows[1].pid, rows[1].state, rows[1].rest.as_str()),
+        (rows[1].pid, rows[1].state(), rows[1].rest.as_str()),
         (345, 'Z', "(sh)")
     );
 
@@ -475,7 +487,7 @@ fn ps_listings_must_be_whole_and_well_formed() {
         (output(0, "1 S cmd\n", "ps: warning\n"), None),
         (output(1, "", "ps: bad pid\n"), Some(7)),
         (output(0, "x S cmd\n", ""), None),
-        (output(0, "1 Q cmd\n", ""), None),
+        (output(0, "7 Q cmd\n", ""), Some(7)),
         (output(0, "1 S\n", ""), None),
         (output(0, "8 S cmd\n", ""), Some(7)),
     ] {
@@ -492,6 +504,66 @@ fn ps_listings_must_be_whole_and_well_formed() {
         1,
         false
     )));
+}
+
+/// A listing of every process may catch an unrelated one in an odd state,
+/// so only the rows a probe is about must have a known state letter. macOS
+/// shows a process still being created as `?`, which is alive.
+#[test]
+fn only_the_rows_a_probe_is_about_need_a_known_state() {
+    let args = ["-A"];
+    let groups = ps::judge_listing(
+        &args,
+        &output(
+            0,
+            " 5 Q 4
+ 7 ?< 6
+ 8 Z 9
+ 9 ! 8
+",
+            "",
+        ),
+        None,
+        1,
+        false,
+    );
+    assert!(ps::group_in(&groups, 6));
+    assert!(!ps::group_in(&groups, 9));
+    assert!(!ps::group_in(&groups, 3));
+    assert!(panics(|| ps::group_in(&groups, 4)));
+    assert!(panics(|| ps::group_in(&groups, 8)));
+    // A bad group is malformed whatever the group asked for.
+    let bad_group = ps::judge_listing(
+        &args,
+        &output(
+            0, " 5 S x
+", "",
+        ),
+        None,
+        1,
+        false,
+    );
+    assert!(panics(|| ps::group_in(&bad_group, 6)));
+
+    let commands = ps::judge_listing(
+        &args,
+        &output(
+            0,
+            " 5 Q a K=1
+ 7 ?< b K=2
+ 8 Z c K=2
+ 9 ! d K=3
+",
+            "",
+        ),
+        None,
+        0,
+        true,
+    );
+    assert_eq!(ps::running_with(&commands, &["K=2"]), [7]);
+    assert_eq!(ps::running_with(&commands, &["K=4"]), [0u32; 0]);
+    assert!(panics(|| ps::running_with(&commands, &["K=1"])));
+    assert!(panics(|| ps::running_with(&commands, &["K=3"])));
 }
 
 /// The address a client is pointed at for "nothing listens here" has to be
