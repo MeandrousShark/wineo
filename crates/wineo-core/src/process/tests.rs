@@ -1,10 +1,12 @@
 use rustix::process::{WaitId, WaitIdOptions, waitid};
+use std::fs;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::os::{Probe, ProcStat, group_live_in, parse_stat_read};
 
 /// A process's state, parent, and group, or how reading its stat fails.
 type FakeStat = Result<(char, u32, u32), Errno>;

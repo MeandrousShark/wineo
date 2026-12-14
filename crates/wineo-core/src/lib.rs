@@ -35,6 +35,7 @@ pub(crate) mod library_lifecycle;
 pub mod log;
 pub mod name;
 pub mod operation;
+mod os;
 pub mod paths;
 pub mod portable;
 pub mod prefix;
