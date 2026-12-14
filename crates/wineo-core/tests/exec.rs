@@ -441,6 +441,7 @@ fn nonzero_exit_is_a_status_and_locks_are_released() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn exec_children_get_a_soft_core_limit_of_one() {
     let own = fs::read_to_string("/proc/self/limits").unwrap();

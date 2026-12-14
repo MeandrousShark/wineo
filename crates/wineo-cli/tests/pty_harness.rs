@@ -6,6 +6,7 @@ mod common;
 use std::any::Any;
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(target_os = "linux")]
 use std::path::Path;
 use std::process::Command;
 use std::sync::Once;
@@ -37,6 +38,7 @@ fn deliberately_panics<T>(f: impl FnOnce() -> T) -> Result<T, Box<dyn Any + Send
     result
 }
 
+#[cfg(target_os = "linux")]
 fn gone(pid: u32) -> bool {
     let deadline = Instant::now() + Duration::from_secs(5);
     while Path::new(&format!("/proc/{pid}")).exists() {
@@ -74,6 +76,7 @@ fn panic_text(result: Result<impl Sized, Box<dyn Any + Send>>) -> String {
 /// Starts a shell that starts a `sleep` in the background and, when
 /// `leader_waits` is false, exits at once. Returns the terminal and the
 /// `sleep`'s process id.
+#[cfg(target_os = "linux")]
 fn with_descendant(leader_waits: bool) -> (Pty, u32) {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("descendant");
@@ -91,6 +94,7 @@ fn with_descendant(leader_waits: bool) -> (Pty, u32) {
     (pty, descendant)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_timed_out_terminal_leaves_no_command_running() {
     let mut command = Command::new("sleep");
@@ -102,6 +106,7 @@ fn a_timed_out_terminal_leaves_no_command_running() {
     assert!(gone(pid), "the command is still running");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_dropped_terminal_kills_the_whole_group() {
     let (pty, descendant) = with_descendant(true);
@@ -112,6 +117,7 @@ fn a_dropped_terminal_kills_the_whole_group() {
     assert!(gone(descendant), "what it started is still running");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_leader_that_exits_first_leaves_nothing_running_after_drop() {
     let (pty, descendant) = with_descendant(false);
@@ -130,6 +136,7 @@ fn a_leader_that_exits_first_leaves_nothing_running_after_drop() {
     assert!(gone(descendant), "what the leader started is still running");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_leader_that_exits_first_leaves_nothing_running_after_finish_or_timeout() {
     let (pty, descendant) = with_descendant(false);
@@ -170,6 +177,7 @@ fn finishing_keeps_to_its_deadline() {
     assert!(started.elapsed() < Duration::from_millis(1500));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_panicking_test_leaves_no_command_running() {
     let mut command = Command::new("sleep");

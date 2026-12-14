@@ -5,8 +5,12 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::symlink;
+// Only the Linux-only tests use these.
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -78,6 +82,7 @@ fn declarative_winetricks_runs_once_against_real_wine() {
 
 /// The soft and hard "Max core file size" from the text of a /proc limits file
 /// or a line of it.
+#[cfg(target_os = "linux")]
 fn core_limits(text: &str) -> (String, String) {
     let line = text
         .lines()
@@ -90,10 +95,12 @@ fn core_limits(text: &str) -> (String, String) {
     )
 }
 
+#[cfg(target_os = "linux")]
 fn own_core_limits() -> (String, String) {
     core_limits(&fs::read_to_string("/proc/self/limits").unwrap())
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_started_program_keeps_the_inherited_core_limit() {
     let f = Fixture::new();
@@ -112,6 +119,7 @@ fn a_started_program_keeps_the_inherited_core_limit() {
     assert_success(&f.run(&["stop", "app"]));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn prefix_creation_gets_a_soft_core_limit_of_one() {
     let hard = own_core_limits().1;
@@ -132,6 +140,7 @@ fn prefix_creation_gets_a_soft_core_limit_of_one() {
     assert_eq!(core_limits(&recorded), ("1".to_owned(), hard));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn attached_exec_gets_a_soft_core_limit_of_one() {
     let hard = own_core_limits().1;
@@ -329,6 +338,7 @@ fn stop_kills_what_ignores_a_request_to_close() {
     assert!(f.state("app").contains("status = \"stopped\""));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn dropping_the_fixture_kills_fakes_whose_config_is_gone() {
     let f = Fixture::new();
@@ -586,6 +596,7 @@ fn stop_cleans_up_after_a_dead_supervisor() {
     assert_eq!(stderr(&again), "app is not running\n");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_untracked_lost_run_stays_blocked_without_signaling_its_group() {
     let f = Fixture::new();
@@ -3033,6 +3044,7 @@ fn record_unresolved(f: &Fixture, name: &str, text: &str) {
 }
 
 /// The group a Proton installer record names, as its leader's pid.
+#[cfg(target_os = "linux")]
 fn recorded_group(f: &Fixture, name: &str) -> u32 {
     fs::read_to_string(f.runtime(name).dir().join("operation.toml"))
         .unwrap()
@@ -3042,6 +3054,7 @@ fn recorded_group(f: &Fixture, name: &str) -> u32 {
         .expect("the record names a group")
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_crashed_proton_installer_is_stopped_through_its_group() {
     let f = Fixture::new();
@@ -3076,6 +3089,7 @@ fn a_crashed_proton_installer_is_stopped_through_its_group() {
     assert!(!f.installer_recorded("hades"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_process_group_that_reused_the_number_is_never_signalled() {
     let f = Fixture::new();

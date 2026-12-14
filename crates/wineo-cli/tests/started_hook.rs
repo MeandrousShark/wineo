@@ -236,6 +236,7 @@ fn assert_no_record(f: &Fixture, name: &str) {
     assert!(!state.contains("[started]"), "{state}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn started_runs_once_the_program_is_recorded_and_is_gone_before_after() {
     for mode in ["start", "run"] {

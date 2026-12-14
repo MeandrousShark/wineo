@@ -139,6 +139,7 @@ impl Drop for StopOnDrop<'_> {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn same_named_environments_keep_separate_runs() {
     let f = Fixture::new();

@@ -861,6 +861,7 @@ fn stop_during_attached_run_after_waits_for_the_hook() {
     assert_success(&run.wait_with_output().unwrap());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn sigint_interrupts_a_slow_stop_without_hooks() {
     // Ignored signals survive exec, and hook-less stop relies on SIGINT's

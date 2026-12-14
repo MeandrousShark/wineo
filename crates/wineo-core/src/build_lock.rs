@@ -274,6 +274,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn spawned_child_does_not_inherit_or_keep_the_build_lock() {
         use std::io::{BufRead, BufReader, Write};

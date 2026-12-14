@@ -303,6 +303,7 @@ fn hooks_cancel_term_trap_exiting_zero_is_canceled() {
     assert!(status.success());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn hooks_kill_now_rejects_stale_identity_and_leaves_live_child() {
     let child = Command::new("sleep")
@@ -335,6 +336,7 @@ fn hooks_kill_now_rejects_stale_identity_and_leaves_live_child() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn hooks_cancel_escalates_when_process_inspection_is_unknown() {
     let root = Arc::new(tempfile::tempdir().unwrap());
