@@ -211,6 +211,46 @@ fn update_is_offered_and_finish_update_replaces_play() {
 }
 
 #[test]
+fn the_panel_update_row_is_a_button_only_when_the_menu_offers_update() {
+    use crate::layout_probe::{click_text, enter_on, texts};
+    let size = iced::Size::new(420.0, 900.0);
+    let label = "Update available";
+    let mut app = app();
+    let mut ready = test_card("ready", State::Inactive, 0);
+    ready.epic = epic_card(None);
+    let mut verify = test_card("verify", State::Inactive, 0);
+    verify.epic = epic_card(None);
+    app.cards = vec![ready, verify];
+    app.epic_updates
+        .insert("ready", status("ready", UpdateState::Available));
+    // Core asks for a check first, so the status shows but Update isn't offered.
+    let mut needs_check = status("verify", UpdateState::Available);
+    needs_check.applicable = false;
+    app.epic_updates.insert("verify", needs_check);
+
+    assert!(texts(app.panel(&app.cards[0]), size).contains(&label.to_owned()));
+    assert_eq!(
+        click_text(app.panel(&app.cards[0]), size, label),
+        ["EpicUpdate(\"ready\")"]
+    );
+    assert!(matches!(
+        enter_on(app.panel(&app.cards[0]), size, crate::panel::PANEL_UPDATE_ID).as_deref(),
+        Some([Message::EpicUpdate(name)]) if name == "ready"
+    ));
+
+    assert!(texts(app.panel(&app.cards[1]), size).contains(&label.to_owned()));
+    assert!(click_text(app.panel(&app.cards[1]), size, label).is_empty());
+    assert!(
+        enter_on(
+            app.panel(&app.cards[1]),
+            size,
+            crate::panel::PANEL_UPDATE_ID
+        )
+        .is_none()
+    );
+}
+
+#[test]
 fn a_record_changed_elsewhere_is_seen_on_the_next_rescan_and_checked_again() {
     let mut app = app();
     let mut before = test_card("offline-game", State::Inactive, 0);

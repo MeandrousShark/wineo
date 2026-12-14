@@ -42,6 +42,7 @@ const PANEL_SETTINGS_ID: &str = "panel-settings";
 const PANEL_ART_ID: &str = "panel-art";
 const PANEL_ACTIONS_ID: &str = "panel-actions";
 pub(crate) const PANEL_VERSION_ID: &str = "panel-version";
+pub(crate) const PANEL_UPDATE_ID: &str = "panel-update";
 const PANEL_CANCEL_ID: &str = "panel-cancel";
 const PANEL_FORCE_STOP_ID: &str = "panel-force-stop";
 const HOOK_CANCEL_ID: &str = "hook-stop-cancel";
@@ -1078,9 +1079,14 @@ impl App {
             if !card.epic_unfinished()
                 && let Some(status) = self.epic_updates.status(&card.name)
             {
-                inner = inner.push(detail_row(
-                    &tr!("panel-update"),
+                // The menu's Update goes to GOG when GOG has one, so Epic's row only
+                // offers it when GOG doesn't.
+                let offered =
+                    self.epic_update_action(&card.name) && !self.gog_update_action(&card.name);
+                inner = inner.push(update_row(
                     &crate::epic_library::status_label(status),
+                    offered.then(|| Message::EpicUpdate(card.name.clone())),
+                    self.gog_update_enabled_with(&self.facts, card),
                     palette,
                 ));
                 if let Some(reason) = &status.reason {
@@ -1097,9 +1103,11 @@ impl App {
             if !card.finish_update()
                 && let Some(status) = self.gog_updates.status(&card.name)
             {
-                inner = inner.push(detail_row(
-                    &tr!("panel-update"),
+                inner = inner.push(update_row(
                     &crate::gog_library::status_label(status),
+                    self.gog_update_action(&card.name)
+                        .then(|| Message::GogUpdate(card.name.clone())),
+                    self.gog_update_enabled_with(&self.facts, card),
                     palette,
                 ));
                 if let Some(reason) = &status.reason {
@@ -1371,6 +1379,33 @@ fn version_row(value: String, change: Message, palette: Palette) -> Element<'sta
             PANEL_VERSION_ID,
             change,
         ),
+        8.0,
+        160.0,
+    )
+}
+
+/// The Update row. When the Actions menu offers Update, its value is a button
+/// that sends the menu item's message, disabled exactly when that item is.
+fn update_row(
+    value: &str,
+    offered: Option<Message>,
+    enabled: bool,
+    palette: Palette,
+) -> Element<'static, Message> {
+    let Some(message) = offered else {
+        return detail_row(&tr!("panel-update"), value, palette);
+    };
+    let content = ui::secondary_button(value.to_owned(), palette)
+        .on_press_maybe(enabled.then(|| message.clone()))
+        .into();
+    crate::ends::ends(
+        row![
+            text(tr!("panel-update")).color(palette.muted),
+            Space::new().width(Fill),
+        ]
+        .align_y(Center)
+        .width(Fill),
+        focus_button::control(content, enabled, PANEL_UPDATE_ID, message),
         8.0,
         160.0,
     )

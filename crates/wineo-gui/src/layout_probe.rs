@@ -535,6 +535,59 @@ pub(crate) fn click_at<M: std::fmt::Debug>(
 ) -> Vec<String> {
     let mut laid = lay_out(element, size);
     let bounds = bounds_at(&laid.node, path);
+    press_centre(&mut laid, bounds)
+}
+
+/// What a press at the centre of the first text reading `label` publishes,
+/// as `click_at` reports it. A button's label is part of the button, so this
+/// presses the button that says `label`.
+pub(crate) fn click_text<M: std::fmt::Debug>(
+    element: Element<'_, M>,
+    size: Size,
+    label: &str,
+) -> Vec<String> {
+    use std::sync::{Arc, Mutex};
+    struct Find(String, Arc<Mutex<Option<Rectangle>>>);
+    impl Operation for Find {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+
+        fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+            if text == self.0 {
+                self.1.lock().unwrap().get_or_insert(bounds);
+            }
+        }
+    }
+    let found = Arc::new(Mutex::new(None));
+    let mut laid = lay_out(element, size);
+    laid.run(Box::new(Find(label.to_owned(), found.clone())));
+    let found = *found.lock().unwrap();
+    let Some(bounds) = found else {
+        panic!("no text reads {label:?}");
+    };
+    press_centre(&mut laid, bounds)
+}
+
+/// What Enter publishes once `id` takes keyboard focus in `element`, or None
+/// when `id` can't take focus, as a disabled button can't.
+pub(crate) fn enter_on<M: Clone>(
+    element: Element<'_, M>,
+    size: Size,
+    id: &'static str,
+) -> Option<Vec<M>> {
+    use iced::keyboard::{Modifiers, key::Named};
+    let mut laid = lay_out(element, size);
+    laid.run(Box::new(
+        iced::advanced::widget::operation::focusable::focus::<()>(Id::new(id)),
+    ));
+    if laid.focused().is_empty() {
+        return None;
+    }
+    Some(crate::focus_button::press(&mut laid, Named::Enter, Modifiers::empty()).0)
+}
+
+fn press_centre<M: std::fmt::Debug>(laid: &mut Laid<'_, M>, bounds: Rectangle) -> Vec<String> {
     let at = iced::Point::new(
         bounds.x + bounds.width / 2.0,
         bounds.y + bounds.height / 2.0,

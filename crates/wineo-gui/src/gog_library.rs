@@ -888,6 +888,76 @@ pub(crate) mod tests {
         assert!(matches!(app.flow, Some(crate::flow::Page::GogUpdate(_))));
     }
 
+    /// The panel's Update row is the menu's Update as a button: it says the
+    /// status, sends the menu item's message, and is disabled when that item
+    /// is. A pinned game keeps its plain status.
+    #[test]
+    fn the_panel_update_row_is_the_menus_update_button() {
+        use crate::layout_probe::{click_text, enter_on, texts};
+        let size = iced::Size::new(420.0, 900.0);
+        let label = "Update available";
+        let mut app = app();
+        let mut rimworld = card("rimworld", State::Inactive, 0);
+        rimworld.gog = gog_card(false, None);
+        let mut papers = card("papers", State::Inactive, 0);
+        papers.gog = gog_card(false, None);
+        app.cards = vec![rimworld, papers];
+        app.gog_updates.insert(
+            "rimworld".to_owned(),
+            status("rimworld", UpdateState::Available, true),
+        );
+        app.gog_updates
+            .insert("papers".to_owned(), pinned_status("papers"));
+
+        let shown = texts(app.panel(&app.cards[0]), size);
+        assert!(shown.contains(&label.to_owned()), "{shown:?}");
+        assert_eq!(
+            click_text(app.panel(&app.cards[0]), size, label),
+            ["GogUpdate(\"rimworld\")"]
+        );
+        assert!(matches!(
+            enter_on(app.panel(&app.cards[0]), size, crate::panel::PANEL_UPDATE_ID).as_deref(),
+            Some([Message::GogUpdate(name)]) if name == "rimworld"
+        ));
+
+        // Busy, or running, the menu's item is disabled, and so is the button.
+        app.cards[0].busy = true;
+        assert!(click_text(app.panel(&app.cards[0]), size, label).is_empty());
+        assert!(
+            enter_on(
+                app.panel(&app.cards[0]),
+                size,
+                crate::panel::PANEL_UPDATE_ID
+            )
+            .is_none()
+        );
+        app.cards[0].busy = false;
+        app.cards[0].state = State::Running;
+        assert!(click_text(app.panel(&app.cards[0]), size, label).is_empty());
+        assert!(
+            enter_on(
+                app.panel(&app.cards[0]),
+                size,
+                crate::panel::PANEL_UPDATE_ID
+            )
+            .is_none()
+        );
+        app.cards[0].state = State::Inactive;
+
+        // Pinned: the pin is the status, and nothing is offered to press.
+        let shown = texts(app.panel(&app.cards[1]), size);
+        assert!(shown.contains(&"Pinned".to_owned()), "{shown:?}");
+        assert!(!shown.contains(&label.to_owned()), "{shown:?}");
+        assert!(
+            enter_on(
+                app.panel(&app.cards[1]),
+                size,
+                crate::panel::PANEL_UPDATE_ID
+            )
+            .is_none()
+        );
+    }
+
     /// Under the pseudo-locale a GOG game's panel and menu read from
     /// catalogs in each update state, besides names, versions, and the
     /// notes core words: an update, a Windows game's status, a pin with
