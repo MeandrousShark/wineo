@@ -37,6 +37,8 @@ zbus.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+# A test shows how a socket bound without listening treats a connection.
+rustix = { workspace = true, features = ["net"] }
 wineo-gog = { workspace = true, features = ["test-server"] }
 
 [lints]
