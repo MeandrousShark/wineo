@@ -2,6 +2,10 @@
 //! clone, portable copy, trash restore, launch refusals and the folder lock,
 //! and what validate reports. Tests write the records; no Legendary runs.
 
+// The fake Legendary and its sweep read /proc and signal through pidfds, so
+// these tests only run on Linux.
+#![cfg(target_os = "linux")]
+
 mod common;
 
 use std::fs;

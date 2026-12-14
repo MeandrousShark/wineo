@@ -4,6 +4,7 @@
 mod common;
 
 use std::fs;
+#[cfg(target_os = "linux")]
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,8 @@ use std::process::{Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+// The fake Steam client needs /proc, so Steam tests only run on Linux.
+#[cfg(target_os = "linux")]
 use common::steam::SteamFixture;
 use common::*;
 use rustix::process::{Pid, Signal, kill_process};
@@ -765,6 +768,7 @@ fn a_hook_the_run_state_cant_record_is_killed_with_a_warning() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_steam_hook_the_run_state_cant_record_is_killed_with_a_warning() {
     let s = SteamFixture::new();
@@ -922,6 +926,7 @@ fn a_lost_hook_that_left_only_a_child_is_a_warning_and_nothing_is_signaled() {
     sweep(f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 fn steam_hook(s: &SteamFixture) -> Hook {
     let hook = Hook::new(&s.f, "hook");
     s.config(&started(&format!(
@@ -932,6 +937,7 @@ fn steam_hook(s: &SteamFixture) -> Hook {
     hook
 }
 
+#[cfg(target_os = "linux")]
 fn wait_for_claim(s: &SteamFixture) {
     wait_for("the claim", || {
         let state = s.f.state("civ");
@@ -939,6 +945,7 @@ fn wait_for_claim(s: &SteamFixture) {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_steam_hook_runs_at_the_claim_and_for_an_adopted_game() {
     let s = SteamFixture::new();
@@ -985,6 +992,7 @@ fn a_steam_hook_runs_at_the_claim_and_for_an_adopted_game() {
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_attached_steam_run_stops_its_hook_once_the_game_exits() {
     let s = SteamFixture::new();
@@ -1016,6 +1024,7 @@ fn an_attached_steam_run_stops_its_hook_once_the_game_exits() {
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_lost_steam_runs_hook_is_ended_by_stop_and_by_status() {
     // `stop` ends the hook, then the game that Steam still runs.
@@ -1055,6 +1064,7 @@ fn a_lost_steam_runs_hook_is_ended_by_stop_and_by_status() {
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_lost_steam_runs_hook_is_ended_by_validate_fix() {
     let s = SteamFixture::new();
@@ -1082,6 +1092,7 @@ fn a_lost_steam_runs_hook_is_ended_by_validate_fix() {
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn status_logs_a_lost_steam_hook_it_cant_verify() {
     let s = SteamFixture::new();
@@ -1117,6 +1128,7 @@ fn status_logs_a_lost_steam_hook_it_cant_verify() {
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_second_launch_of_a_running_steam_game_leaves_its_hook_alone() {
     let s = SteamFixture::new();

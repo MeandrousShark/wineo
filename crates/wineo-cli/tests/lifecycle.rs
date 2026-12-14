@@ -351,6 +351,7 @@ fn dropping_the_fixture_kills_fakes_whose_config_is_gone() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_guard_leaves_the_group_of_a_leader_that_was_already_reaped() {
     let dir = tempfile::tempdir().unwrap();
@@ -392,6 +393,7 @@ fn a_guard_leaves_the_group_of_a_leader_that_was_already_reaped() {
     let _ = rustix::process::pidfd_send_signal(&sleeper_fd, rustix::process::Signal::TERM);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_fake_sweep_finds_fakes_through_a_symlinked_root() {
     use std::os::unix::process::ExitStatusExt;

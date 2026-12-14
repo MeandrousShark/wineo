@@ -1,3 +1,7 @@
+// The fake Steam client and the sweep read /proc and signal through pidfds,
+// so these tests only run on Linux.
+#![cfg(target_os = "linux")]
+
 mod common;
 
 use std::fs::{self, File, OpenOptions};

@@ -521,6 +521,7 @@ fn a_portable_folder_keeps_the_file_on_the_host() {
 /// Once the editor has exited, Ctrl+C works again: one during the save ends
 /// wineo, and the text is kept. The test holds `library.toml`'s lock, so the
 /// save waits on it for a few seconds, which is when the signal comes.
+#[cfg(target_os = "linux")]
 #[test]
 fn ctrl_c_after_the_editor_exits_ends_the_save_and_keeps_the_file() {
     // This leans on the save waiting about 5 s for the held lock

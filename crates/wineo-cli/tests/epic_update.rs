@@ -3,6 +3,10 @@
 //! repairing, a missing record, cancel and resume, a running game, a new
 //! main program, and the GOG flags an Epic game refuses.
 
+// The fake Legendary and its sweep read /proc and signal through pidfds, so
+// these tests only run on Linux.
+#![cfg(target_os = "linux")]
+
 mod common;
 
 use std::fs;

@@ -18,7 +18,7 @@ fn reflink_supported(dir: &Path) -> bool {
         .create_new(true)
         .open(&destination)
         .unwrap();
-    let supported = rustix::fs::ioctl_ficlone(&output, &input).is_ok();
+    let supported = common::reflinks(&output, &input);
     fs::remove_file(source).unwrap();
     fs::remove_file(destination).unwrap();
     supported
