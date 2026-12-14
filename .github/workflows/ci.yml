@@ -80,16 +80,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked -p wineo-core -p wineo-cli --all-targets -- -D warnings
 
-      # macOS reaches the temporary folder through the /var symlink, and wineo
-      # reports canonical paths, so tests that compare paths against their own
-      # temporary root need it canonical, as it already is on Linux.
       - name: Test
         env:
           TERM: xterm-256color
-        run: |
-          TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd -P)
-          export TMPDIR
-          cargo test --locked -p wineo-core -p wineo-cli --no-fail-fast
+        run: cargo test --locked -p wineo-core -p wineo-cli --no-fail-fast
 
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.
