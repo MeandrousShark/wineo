@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::sync::Arc;
 
+use crate::test_script::TempRoot;
 use serde_json::{Value, json};
-use tempfile::TempDir;
 
 use super::*;
 use crate::gog::account;
@@ -86,7 +86,7 @@ fn built(id: u64, build: Option<&str>) -> folder::Product {
 }
 
 struct Fixture {
-    root: TempDir,
+    root: TempRoot,
     paths: Paths,
     keyring: Arc<FakeKeyring>,
     products: BTreeMap<u64, Value>,

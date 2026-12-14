@@ -75,9 +75,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use crate::test_script::TempRoot;
 use anyhow::Result;
 use serde_json::json as value;
-use tempfile::TempDir;
 use wineo_gog::fake::content::{
     Cdn, ContentSystem, FakeBuild, FakeDependency, FakeDepot, FakeFile,
 };
@@ -129,7 +129,7 @@ type ChunkHook = Arc<dyn Fn(&str) + Send + Sync>;
 struct Fixture {
     /// Every setup step run, as `program<TAB>folder<TAB>arguments`.
     cmd_log: PathBuf,
-    _root: TempDir,
+    _root: TempRoot,
     paths: Paths,
     keyring: Arc<FakeKeyring>,
     content: Arc<ContentSystem>,

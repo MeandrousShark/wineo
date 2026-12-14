@@ -384,6 +384,91 @@ pub fn process_cwd(pid: u32) -> Option<std::path::PathBuf> {
     cwd
 }
 
+/// A temporary folder named by its canonical path, removed on drop.
+///
+/// macOS reaches its temporary folder through the `/var` symlink, and wineo
+/// reports canonical paths, so a test comparing the two needs this. On Linux
+/// the temporary folder is already canonical.
+pub struct TempRoot {
+    _dir: tempfile::TempDir,
+    path: std::path::PathBuf,
+}
+
+impl TempRoot {
+    fn new(dir: tempfile::TempDir) -> Self {
+        let path = std::fs::canonicalize(dir.path())
+            .unwrap_or_else(|error| panic!("canonicalizing {}: {error}", dir.path().display()));
+        Self { _dir: dir, path }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl AsRef<Path> for TempRoot {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// A new [`TempRoot`] in the system's temporary folder.
+pub fn tempdir() -> TempRoot {
+    TempRoot::new(tempfile::tempdir().unwrap())
+}
+
+/// A new [`TempRoot`] inside `parent`.
+pub fn tempdir_in(parent: impl AsRef<Path>) -> TempRoot {
+    TempRoot::new(tempfile::tempdir_in(parent).unwrap())
+}
+
+/// Whether the filesystem holding `dir` ignores case, as APFS does by
+/// default.
+pub fn case_insensitive(dir: &Path) -> bool {
+    let probe = tempfile::Builder::new()
+        .prefix("case-probe-")
+        .tempfile_in(dir)
+        .unwrap();
+    let name = probe.path().file_name().unwrap().to_str().unwrap();
+    dir.join(name.to_uppercase()).exists()
+}
+
+/// Asserts that `actual` names `expected`. With `case_insensitive`, any
+/// casing of the part that exists is as good, so that part only has to be
+/// the same file (same device and inode), and the rest has to match exactly.
+#[track_caller]
+pub fn assert_names(actual: &Path, expected: &Path, case_insensitive: bool) {
+    if !case_insensitive {
+        assert_eq!(actual, expected);
+        return;
+    }
+    let (actual_found, actual_rest) = existing_part(actual);
+    let (expected_found, expected_rest) = existing_part(expected);
+    assert_eq!(actual_rest, expected_rest, "{actual:?} vs {expected:?}");
+    let identity = |path: &Path| {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::metadata(path)
+            .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
+        (metadata.dev(), metadata.ino())
+    };
+    assert_eq!(
+        identity(actual_found),
+        identity(expected_found),
+        "{actual:?} vs {expected:?}"
+    );
+}
+
+/// The longest leading part of `path` that exists, and the rest.
+fn existing_part(path: &Path) -> (&Path, Vec<std::ffi::OsString>) {
+    let mut found = path;
+    let mut rest = Vec::new();
+    while !found.exists() {
+        rest.insert(0, found.file_name().unwrap().to_owned());
+        found = found.parent().unwrap();
+    }
+    (found, rest)
+}
+
 /// The `true` program, which is `/usr/bin/true` on macOS.
 pub fn true_program() -> &'static Path {
     ["/bin/true", "/usr/bin/true"]

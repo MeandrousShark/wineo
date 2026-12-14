@@ -182,7 +182,7 @@ fn portable_copies_warn_and_clear_a_stale_destination_entry_when_the_source_libr
 
 #[test]
 fn a_canceled_copy_publishes_nothing() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let from = paths(root.path(), None);
     let usb = root.path().join("usb");
     let to = paths(root.path(), Some(&usb));
@@ -215,7 +215,7 @@ fn a_canceled_copy_publishes_nothing() {
     assert!(inspect(&from, &to, &global, "game").is_ok());
 }
 struct Fixture {
-    _root: tempfile::TempDir,
+    _root: crate::test_script::TempRoot,
     from: Paths,
     to: Paths,
     global: GlobalConfig,
@@ -224,7 +224,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(native: bool) -> Self {
-        Self::in_root(native, tempfile::tempdir().unwrap())
+        Self::in_root(native, crate::test_script::tempdir())
     }
 
     /// Under the crate directory, whose filesystem snapshots need to
@@ -232,11 +232,11 @@ impl Fixture {
     fn new_in_crate(native: bool) -> Self {
         Self::in_root(
             native,
-            tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap(),
+            crate::test_script::tempdir_in(env!("CARGO_MANIFEST_DIR")),
         )
     }
 
-    fn in_root(native: bool, root: tempfile::TempDir) -> Self {
+    fn in_root(native: bool, root: crate::test_script::TempRoot) -> Self {
         let from = paths(root.path(), None);
         let to = paths(root.path(), Some(&root.path().join("usb")));
         let prefix = root.path().join("prefix");

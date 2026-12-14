@@ -56,7 +56,7 @@ fn setup(root: &Path, proton: bool) -> (Paths, PathBuf, String) {
 #[test]
 fn clone_keeps_source_and_rewrites_only_selected_config_fields() {
     for proton in [false, true] {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let (paths, source, original) = setup(root.path(), proton);
         let destination = root.path().join("copy");
         let review = inspect(
@@ -153,7 +153,7 @@ fn clone_keeps_source_and_rewrites_only_selected_config_fields() {
 
 #[test]
 fn wine_clone_replaces_stale_library_entry_and_warns_when_broken() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let (paths, _, _) = setup(root.path(), false);
     crate::library::set_favorite(&paths, "copy", true).unwrap();
     crate::library::set_hidden(&paths, "copy", true).unwrap();
@@ -196,7 +196,7 @@ fn wine_clone_replaces_stale_library_entry_and_warns_when_broken() {
 
 #[test]
 fn cloning_a_legacy_config_versions_only_the_copy() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let (paths, _source, original) = setup(root.path(), false);
     let source_config = paths.environment_config("source");
     let before = fs::metadata(&source_config).unwrap().modified().unwrap();
@@ -220,7 +220,7 @@ fn cloning_a_legacy_config_versions_only_the_copy() {
 
 #[test]
 fn cloning_refuses_an_unsupported_version() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let (paths, _source, original) = setup(root.path(), false);
     let text = format!("schema_version = 2\n{original}");
     fs::write(paths.environment_config("source"), &text).unwrap();
@@ -250,7 +250,7 @@ fn cloning_refuses_an_unsupported_version() {
 
 #[test]
 fn clone_refuses_changes_collisions_and_cancellation_without_publication() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let (paths, source, original) = setup(root.path(), false);
     let global = GlobalConfig::default();
     let destination = root.path().join("copy");
@@ -287,7 +287,7 @@ fn clone_refuses_changes_collisions_and_cancellation_without_publication() {
 
 #[test]
 fn cancel_during_verification_publishes_nothing() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let (paths, _source, _) = setup(root.path(), false);
     let global = GlobalConfig::default();
     let destination = root.path().join("copy");
@@ -318,7 +318,7 @@ fn cancel_during_verification_publishes_nothing() {
 #[test]
 fn inline_targets_rebase_paths_and_disable_desktop_without_changing_layout() {
     for inline_root in [false, true] {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let (paths, source, _) = setup(root.path(), false);
         let target = format!(
             "game = {{ exe = '{}', cwd = '{}', desktop = true, name = 'Game' }}",
@@ -375,7 +375,7 @@ fn inline_targets_rebase_paths_and_disable_desktop_without_changing_layout() {
 #[test]
 fn ambiguous_configured_root_uses_runner_layout_without_normalizing_root() {
     for proton in [false, true] {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let (paths, source, _) = setup(root.path(), false);
         prefix(&source.join("pfx"), false);
         let runner_root = root.path().join("runners");
@@ -413,7 +413,7 @@ fn ambiguous_configured_root_uses_runner_layout_without_normalizing_root() {
 
 #[test]
 fn copy_change_leaves_no_destination_and_registration_failure_keeps_completed_copy() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let (paths, source, _) = setup(root.path(), false);
     let global = GlobalConfig::default();
     let destination = root.path().join("copy");
@@ -443,7 +443,7 @@ fn copy_change_leaves_no_destination_and_registration_failure_keeps_completed_co
 
 #[test]
 fn a_prefix_change_after_review_is_refused_under_the_lock() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let (paths, source, _) = setup(root.path(), false);
     let global = GlobalConfig::default();
     let destination = root.path().join("copy");
@@ -460,7 +460,7 @@ fn a_prefix_change_after_review_is_refused_under_the_lock() {
 
 #[test]
 fn a_native_clone_keeps_emulation_so_it_counts_as_the_same_rom() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     fs::create_dir_all(paths.environments_dir()).unwrap();
     let emulation = "[emulation] # where it came from\nemulator = 'dolphin'\nsystem = 'gamecube'\nrom = '~/roms/prime.rvz'\n";
@@ -488,7 +488,7 @@ fn a_native_clone_keeps_emulation_so_it_counts_as_the_same_rom() {
 
 #[test]
 fn a_clone_gets_an_id_of_its_own() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let (paths, _, _) = setup(root.path(), false);
     let source = crate::environment::EnvironmentIdentity::acquire(&paths, "source")
         .unwrap()
@@ -514,7 +514,7 @@ fn a_clone_gets_an_id_of_its_own() {
 
 #[test]
 fn a_clone_starts_with_no_progress_and_no_notes() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let (paths, _, _) = setup(root.path(), false);
     let entry = crate::library::Entry {
         progress: Some(crate::library::Progress::Playing),
@@ -546,7 +546,7 @@ fn a_clone_starts_with_no_progress_and_no_notes() {
 /// the root keys under test. Returns the review's changed settings and the
 /// copy's config text.
 fn clone_with(head: &str) -> (Vec<String>, String) {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let source = root.path().join("source");
     prefix(&source, false);
@@ -641,7 +641,7 @@ fn a_clone_of_a_plain_windows_environment_gets_no_game_tag() {
 
 /// Clones a native environment whose config starts with `head`.
 fn clone_native_with(head: &str) -> (Vec<String>, String) {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     fs::create_dir_all(paths.environments_dir()).unwrap();
     let original = format!(

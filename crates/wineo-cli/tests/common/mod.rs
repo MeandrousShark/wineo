@@ -52,7 +52,7 @@ pub fn reflinks(_output: &fs::File, _input: &fs::File) -> bool {
 }
 
 pub struct Fixture {
-    pub root: tempfile::TempDir,
+    pub root: test_script::TempRoot,
     pub path_var: OsString,
     /// A PATH holding only the fakes and the handful of real tools they call.
     /// Nothing else is on it, so neither gamemoderun nor winetricks can be
@@ -62,14 +62,14 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new() -> Self {
-        Self::from_root(tempfile::tempdir().unwrap())
+        Self::from_root(test_script::tempdir())
     }
 
     pub fn new_in(parent: &Path) -> Self {
-        Self::from_root(tempfile::tempdir_in(parent).unwrap())
+        Self::from_root(test_script::tempdir_in(parent))
     }
 
-    fn from_root(root: tempfile::TempDir) -> Self {
+    fn from_root(root: test_script::TempRoot) -> Self {
         let write_bin = |dir: &str, scripts: &[(&str, &str)]| {
             let bin = root.path().join(dir);
             fs::create_dir_all(&bin).unwrap();
@@ -115,7 +115,7 @@ impl Fixture {
     /// Uses the wine installed on the system instead of the fakes.
     pub fn real() -> Self {
         let inherited = std::env::var_os("PATH").unwrap_or_default();
-        let root = tempfile::tempdir().unwrap();
+        let root = test_script::tempdir();
         // umu's container bind-mounts the session bus path and refuses to start
         // when it's missing. A plain file mounts fine and still isn't a bus.
         fs::write(root.path().join("no-bus"), "").unwrap();
