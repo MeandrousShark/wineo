@@ -1,13 +1,15 @@
 use std::ffi::OsString;
 use std::fs;
 
-use tempfile::tempdir;
 use wineo_core::clone;
 use wineo_core::config::GlobalConfig;
 use wineo_core::environment::Environment;
 use wineo_core::library;
 use wineo_core::paths::Paths;
 use wineo_core::trash;
+
+#[path = "common/test_script.rs"]
+mod test_script;
 
 fn paths(root: &std::path::Path) -> Paths {
     let home = root.to_owned();
@@ -48,7 +50,7 @@ fn starred_library(paths: &Paths) -> Vec<u8> {
 
 #[test]
 fn failed_cleanup_then_readable_name_reuse_replaces_stale_entry() {
-    let root = tempdir().unwrap();
+    let root = test_script::tempdir();
     let paths = paths(root.path());
     let mut broken = starred_library(&paths);
     broken.extend_from_slice(b"\n[broken\n");
@@ -78,7 +80,7 @@ fn failed_cleanup_then_readable_name_reuse_replaces_stale_entry() {
 
 #[test]
 fn reuse_while_library_is_broken_retains_old_flags_after_repair() {
-    let root = tempdir().unwrap();
+    let root = test_script::tempdir();
     let paths = paths(root.path());
     let valid = starred_library(&paths);
     let old_added = library::load(&paths).environments["hades"].added;
@@ -121,7 +123,7 @@ fn reuse_while_library_is_broken_retains_old_flags_after_repair() {
 
 #[test]
 fn native_clone_starts_fresh_and_warns_if_library_is_broken() {
-    let root = tempdir().unwrap();
+    let root = test_script::tempdir();
     let paths = paths(root.path());
     create(&paths);
     library::set_favorite(&paths, "hades", true).unwrap();
@@ -149,7 +151,7 @@ fn native_clone_starts_fresh_and_warns_if_library_is_broken() {
 
 #[test]
 fn newer_library_warning_names_the_newer_wineo_not_a_repair() {
-    let root = tempdir().unwrap();
+    let root = test_script::tempdir();
     let paths = paths(root.path());
     fs::create_dir_all(paths.library_file().parent().unwrap()).unwrap();
     fs::write(paths.library_file(), "schema_version = 2\n").unwrap();
@@ -216,7 +218,7 @@ fn assert_notes_saved(paths: &Paths, name: &str, warnings: &[String]) {
 
 #[test]
 fn a_new_environment_over_a_stray_with_notes_saves_them() {
-    let root = tempdir().unwrap();
+    let root = test_script::tempdir();
     let paths = paths(root.path());
     stray(&paths, "hades");
     let warnings = create(&paths);
@@ -225,7 +227,7 @@ fn a_new_environment_over_a_stray_with_notes_saves_them() {
 
 #[test]
 fn a_new_environment_over_a_stray_without_notes_says_nothing() {
-    let root = tempdir().unwrap();
+    let root = test_script::tempdir();
     let paths = paths(root.path());
     library::set_favorite(&paths, "hades", true).unwrap();
     assert!(create(&paths).is_empty());
@@ -234,7 +236,7 @@ fn a_new_environment_over_a_stray_without_notes_says_nothing() {
 
 #[test]
 fn creating_over_an_existing_environment_is_refused_and_keeps_its_notes() {
-    let root = tempdir().unwrap();
+    let root = test_script::tempdir();
     let paths = paths(root.path());
     create(&paths);
     set_notes(&paths, "hades", "mine");
@@ -259,7 +261,7 @@ fn creating_over_an_existing_environment_is_refused_and_keeps_its_notes() {
 
 #[test]
 fn a_registered_native_environment_over_a_stray_with_notes_saves_them() {
-    let root = tempdir().unwrap();
+    let root = test_script::tempdir();
     let paths = paths(root.path());
     stray(&paths, "hades");
     let mut warnings = Vec::new();
@@ -275,7 +277,7 @@ fn a_registered_native_environment_over_a_stray_with_notes_saves_them() {
 
 #[test]
 fn a_clone_over_a_stray_with_notes_saves_them() {
-    let root = tempdir().unwrap();
+    let root = test_script::tempdir();
     let paths = paths(root.path());
     create(&paths);
     set_notes(&paths, "hades", "the original's");

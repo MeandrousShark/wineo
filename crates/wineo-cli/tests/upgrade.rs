@@ -135,8 +135,32 @@ impl Set {
             name: name.to_owned(),
             f,
         };
+        set.drop_steam_environments();
         set.rebind_trash();
         set
+    }
+
+    /// Steam games can't be scanned off Linux, so status and list report an
+    /// error for them there. The sets' Steam environments go, and the
+    /// listings and edits still cover everything else.
+    fn drop_steam_environments(&self) {
+        if cfg!(target_os = "linux") {
+            return;
+        }
+        for root in ROOTS {
+            let dir = self.config_dir(root).join("environments");
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries {
+                let path = entry.unwrap().path();
+                let is_steam = fs::read_to_string(&path)
+                    .is_ok_and(|text| text.lines().any(|line| line == "launcher = \"steam\""));
+                if is_steam {
+                    fs::remove_file(path).unwrap();
+                }
+            }
+        }
     }
 
     fn portable(&self) -> PathBuf {

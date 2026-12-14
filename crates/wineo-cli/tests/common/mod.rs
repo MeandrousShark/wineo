@@ -24,7 +24,7 @@ pub use test_script::{kill_fake_programs, write_script};
 #[allow(unused_imports)]
 pub use test_script::{
     KillOnDrop, process_arguments, process_exists, process_running, process_state,
-    processes_with_environment,
+    processes_with_environment, tempdir,
 };
 #[cfg(target_os = "linux")]
 pub mod epic;

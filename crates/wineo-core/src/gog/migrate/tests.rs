@@ -1,10 +1,8 @@
-use crate::test_script::write_script;
+use crate::test_script::{TempRoot, write_script};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Barrier};
-
-use tempfile::TempDir;
 
 use super::*;
 use crate::config::Defaults;
@@ -63,7 +61,7 @@ const RIMWORLD_DLC: [u64; 3] = [1233017772, 1827857764, 1865538500];
 
 /// A home with a Heroic config, a games folder, and a fake wine runner.
 struct Fixture {
-    root: TempDir,
+    root: TempRoot,
     paths: Paths,
     global: GlobalConfig,
     source: HeroicSource,
@@ -72,7 +70,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let home = root.path().to_owned();
         let paths =
             Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(home.as_os_str())))
