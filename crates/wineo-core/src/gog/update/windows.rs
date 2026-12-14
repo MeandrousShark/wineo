@@ -592,8 +592,9 @@ pub(super) fn install(
     // After the target's write, so a fingerprint isn't already stale.
     let identity = stamped.and_then(|stamped| EnvironmentIdentity::created(paths, name, stamped));
     // What the installers wrote reaches the disk before a state saying it's
-    // installed does; a failure here leaves the journal. GOG is refused on
-    // macOS, where this wouldn't reach the files the installers wrote.
+    // installed does; a failure here leaves the journal. On macOS this
+    // flushes only the two folders, not the files the installers wrote.
+    // Nothing refuses GOG there yet; it's to be refused on macOS.
     crate::import::sync_filesystem(&folder)?;
     crate::import::sync_filesystem(prefix)?;
     if token.is_canceled() {

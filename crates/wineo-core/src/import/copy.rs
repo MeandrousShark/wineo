@@ -496,9 +496,12 @@ fn make_removable(path: &Path) {
     }
 }
 
-/// Flushes the filesystem holding `path`, so a copied tree and its rename
-/// reach the disk before a config naming it does. One call covers every
-/// file, which is cheaper than syncing each as it is copied.
+/// Makes a published copy at `path`, and its rename, reach the disk before a
+/// config naming it does. On Linux one `syncfs` covers every file on the
+/// filesystem, which is cheaper than syncing each as it is copied. macOS has
+/// no `syncfs`, so there the writers have already flushed each file and
+/// folder, and this flushes `path` and the folders above it, then the
+/// drive's cache.
 pub(crate) fn sync_filesystem(path: &Path) -> Result<()> {
     let dir = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
     crate::os::sync_filesystem(path, &dir)
