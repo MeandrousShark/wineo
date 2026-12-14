@@ -4,6 +4,22 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.13.1 - 2026-12-13
+
+Two small additions to the desktop app, and fixes.
+
+- The art page's **Fetch missing** fills every kind of art an environment doesn't have yet from its SteamGridDB game, and keeps the art it already has.
+- The game panel's **Update available** is a button that opens the update for GOG and Epic games, like **Update** in the Actions menu.
+
+Behavior changes:
+
+- While the Actions menu is open, keys that would act on the library behind it (Tab, Enter, arrows, letter shortcuts) do nothing, and Esc closes it.
+
+Fixes:
+
+- Enter can no longer press a focused panel button for the game behind another game's Actions menu.
+- The Epic interrupt tests say SIGINT is ignored in the shell running them, instead of failing on a timeout.
+
 ## 1.13.0 - 2026-12-11
 
 Localization (plan 0075, done) and hooks in the app, with a `started` hook (plan 0077, done).
