@@ -136,11 +136,18 @@ pub(crate) fn sync_filesystem(path: &Path, fd: impl AsFd) -> rustix::io::Result<
         } else {
             ancestor
         };
-        let dir = rustix::fs::open(
+        let dir = match rustix::fs::open(
             ancestor,
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
-        )?;
+        ) {
+            Ok(dir) => dir,
+            // A folder wineo can write in but not read can't be opened to
+            // flush. The copy is already published by now, so failing would
+            // report an error for a copy that's in place; it's skipped.
+            Err(Errno::ACCESS | Errno::PERM) => continue,
+            Err(err) => return Err(err),
+        };
         rustix::fs::fsync(&dir)?;
     }
     rustix::fs::fcntl_fullfsync(fd)
