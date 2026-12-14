@@ -15,6 +15,7 @@ fn fake_winetricks(f: &Fixture) {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn wine_installs_once_before_detaching_and_reports_status() {
     let f = Fixture::new();
@@ -65,6 +66,7 @@ fn wine_installs_once_before_detaching_and_reports_status() {
     });
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn preinstalled_verbs_need_no_winetricks_program() {
     let f = Fixture::new();
@@ -79,6 +81,7 @@ fn preinstalled_verbs_need_no_winetricks_program() {
     assert!(!stdout(&ran).contains("winetricks"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn wine_failure_stops_launch_and_retries_remaining_verbs() {
     let f = Fixture::new();
@@ -111,6 +114,7 @@ fn wine_failure_stops_launch_and_retries_remaining_verbs() {
     });
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn proton_uses_umu_and_its_pfx_log() {
     let f = Fixture::new();
@@ -130,6 +134,7 @@ fn proton_uses_umu_and_its_pfx_log() {
     assert!(!stdout(&second).contains("umu-run: winetricks"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn running_start_skips_missing_verbs() {
     let f = Fixture::new();

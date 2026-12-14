@@ -739,6 +739,8 @@ fn sizes_that_overflow_are_refused() {
 enum Tamper {
     Grow,
     Shrink,
+    // mknodat is Linux-only.
+    #[cfg(target_os = "linux")]
     Fifo,
     Symlink,
     Folder,
@@ -753,6 +755,7 @@ fn tamper(piece: &Path, how: Tamper) {
             file.write_all(b"extra").unwrap();
         }
         Tamper::Shrink => fs::write(piece, b"s").unwrap(),
+        #[cfg(target_os = "linux")]
         Tamper::Fifo => {
             fs::remove_file(piece).unwrap();
             rustix::fs::mknodat(
@@ -787,6 +790,7 @@ fn pieces_changed_before_assembly_are_refused() {
     for how in [
         Tamper::Grow,
         Tamper::Shrink,
+        #[cfg(target_os = "linux")]
         Tamper::Fifo,
         Tamper::Symlink,
         Tamper::Folder,

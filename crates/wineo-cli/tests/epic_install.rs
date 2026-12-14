@@ -2,6 +2,10 @@
 //! the review, the runs and their progress, cancel and resume, the shared
 //! memory a killed download leaves, two installs at once, and `wineo rm`.
 
+// The fake Legendary and its sweep read /proc and signal through pidfds, so
+// these tests only run on Linux.
+#![cfg(target_os = "linux")]
+
 mod common;
 
 use std::fs;

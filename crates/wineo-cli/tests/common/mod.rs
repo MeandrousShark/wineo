@@ -23,6 +23,7 @@ pub use test_script::{kill_fake_programs, write_script};
 // Only some test files guard a spawned process.
 #[allow(unused_imports)]
 pub use test_script::KillOnDrop;
+#[cfg(target_os = "linux")]
 pub mod epic;
 pub mod gog_api;
 pub mod gog_world;
@@ -31,8 +32,21 @@ pub mod pty;
 pub mod releases_api;
 #[allow(unused_imports)]
 pub mod snapshot;
+#[cfg(target_os = "linux")]
 pub mod steam;
 pub mod steam_api;
+
+/// Whether `output` can share `input`'s data. Snapshots and reflink copies
+/// are Linux-only, so on macOS the tests that need one skip, as on ext4.
+#[cfg(target_os = "linux")]
+pub fn reflinks(output: &fs::File, input: &fs::File) -> bool {
+    rustix::fs::ioctl_ficlone(output, input).is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn reflinks(_output: &fs::File, _input: &fs::File) -> bool {
+    false
+}
 
 pub struct Fixture {
     pub root: tempfile::TempDir,

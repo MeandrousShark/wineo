@@ -180,6 +180,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&record.path).unwrap(), "rimworld");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_child_process_does_not_inherit_the_record() {
         let dir = tempfile::tempdir().unwrap();

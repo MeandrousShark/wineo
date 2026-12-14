@@ -189,6 +189,7 @@ fn a_dry_run_asks_gog_for_nothing() {
     assert!(!asked_for_extras(&api), "{:?}", api.requests());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn programs_launched_through_the_fixture_dont_see_the_gog_override() {
     let f = Fixture::new();

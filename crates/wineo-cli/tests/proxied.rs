@@ -5,6 +5,8 @@ mod common;
 
 use std::fs;
 
+// The fake Steam client needs /proc, so Steam tests only run on Linux.
+#[cfg(target_os = "linux")]
 use common::steam::SteamFixture;
 use common::*;
 
@@ -152,6 +154,7 @@ fn global_defaults_never_show_for_a_proxied_environment() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn launching_a_proxied_environment_hands_off_to_steam_and_runs_hooks() {
     let s = SteamFixture::new();

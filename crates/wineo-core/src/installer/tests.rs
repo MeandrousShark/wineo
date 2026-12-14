@@ -157,6 +157,7 @@ fn a_finished_installer_clears_its_record() {
     assert!(runtime(root.path()).read_operation().unwrap().is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_token_cancels_an_installer_without_a_signal() {
     let root = tempfile::tempdir().unwrap();
@@ -188,6 +189,7 @@ fn a_token_cancels_an_installer_without_a_signal() {
     assert!(runtime(root.path()).read_operation().unwrap().is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_post_spawn_identity_write_failure_stops_the_live_child_before_returning() {
     let root = tempfile::tempdir().unwrap();
@@ -232,6 +234,7 @@ fn a_post_spawn_identity_write_failure_stops_the_live_child_before_returning() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_post_spawn_identity_write_failure_keeps_unsettled_work_blocked() {
     let root = tempfile::tempdir().unwrap();
@@ -338,6 +341,7 @@ fn records_round_trip_and_are_what_refuses_other_work() {
     assert!(runtime.check_resolved("hades").is_ok());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn cleanup_keeps_an_old_identity_unresolved_and_blocked() {
     let root = tempfile::tempdir().unwrap();

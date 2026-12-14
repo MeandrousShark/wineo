@@ -284,7 +284,8 @@ impl Legendary {
         &self.paths
     }
 
-    #[cfg(test)]
+    // Only the Linux-only fake Legendary tests use it.
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn set_timeout(&mut self, timeout: Duration) {
         self.timeout = timeout;
     }
@@ -411,5 +412,6 @@ impl Env {
     }
 }
 
-#[cfg(test)]
+// The tests run the fake Legendary, which only works on Linux.
+#[cfg(all(test, target_os = "linux"))]
 mod tests;

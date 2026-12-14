@@ -379,6 +379,7 @@ fn invalid_input_and_cancellation_do_not_build_a_prefix() {
     assert!(!f.prefix.exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn prefix_build_cancellation_never_starts_the_program() {
     let f = Fixture::new();
@@ -441,6 +442,7 @@ fn nonzero_exit_is_a_status_and_locks_are_released() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn exec_children_get_a_soft_core_limit_of_one() {
     let own = fs::read_to_string("/proc/self/limits").unwrap();
@@ -524,6 +526,7 @@ fn reconciliation_events_precede_start_and_component_locks_last_through_exit() {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn cancellation_holds_locks_and_only_kills_the_started_group() {
     let f = Fixture::built();
@@ -620,6 +623,7 @@ fn cancellation_holds_locks_and_only_kills_the_started_group() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn cancel_escalates_a_stubborn_program_without_prefix_wide_killing() {
     let f = Fixture::built();
@@ -691,6 +695,7 @@ fn gog_game(f: &Fixture, owner: &str, mid_update: bool) -> PathBuf {
     folder
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn exec_from_a_gog_folder_holds_it_until_the_program_exits() {
     use wineo_core::gog::folder::{FolderError, lock_for_update};
@@ -794,6 +799,7 @@ fn gog_handoff(
     exec
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_handoff_from_a_gog_folder_holds_it_until_the_prefix_is_idle() {
     use wineo_core::gog::folder::{FolderError, lock_for_update};
@@ -819,6 +825,7 @@ fn a_handoff_from_a_gog_folder_holds_it_until_the_prefix_is_idle() {
     assert!(lock_for_update(&f.paths, &folder, "rimworld").is_ok());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn canceling_a_gog_wait_asks_the_prefix_to_close() {
     let f = Fixture::built();
@@ -839,6 +846,7 @@ fn canceling_a_gog_wait_asks_the_prefix_to_close() {
     assert!(wineo_core::gog::folder::lock_for_update(&f.paths, &folder, "rimworld").is_ok());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn forcing_a_gog_wait_kills_the_prefix() {
     let f = Fixture::built();
@@ -857,6 +865,7 @@ fn forcing_a_gog_wait_kills_the_prefix() {
     assert!(wineo_core::gog::folder::lock_for_update(&f.paths, &folder, "rimworld").is_ok());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_gog_wait_that_cant_settle_says_so_even_when_canceled() {
     let f = Fixture::built();
@@ -889,6 +898,7 @@ fn a_gog_wait_that_cant_settle_says_so_even_when_canceled() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_gog_wait_shows_what_failed_while_stopping() {
     let f = Fixture::built();
@@ -909,6 +919,7 @@ fn a_gog_wait_shows_what_failed_while_stopping() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_late_kill_cant_reach_the_next_run_in_the_prefix() {
     let f = Fixture::built();
@@ -964,6 +975,7 @@ fn a_late_kill_cant_reach_the_next_run_in_the_prefix() {
     });
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_proton_handoff_from_a_gog_folder_holds_it_until_the_group_is_gone() {
     let f = Fixture::new();
@@ -979,6 +991,7 @@ fn a_proton_handoff_from_a_gog_folder_holds_it_until_the_group_is_gone() {
     f.subprocess("proton-gog", f.root.path());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn handoff_releases_locks_without_waiting_for_descendants_or_their_output() {
     let f = Fixture::built();
@@ -999,6 +1012,7 @@ fn handoff_releases_locks_without_waiting_for_descendants_or_their_output() {
     wait_for(|| f.prefix.join("handoff-done").exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn frontend_death_releases_locks_and_leaves_the_program_running() {
     let f = Fixture::built();
@@ -1017,6 +1031,7 @@ fn frontend_death_releases_locks_and_leaves_the_program_running() {
     wait_for(|| f.prefix.join("linger-done").exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn proton_build_exec_and_handoff() {
     let f = Fixture::new();

@@ -1,19 +1,32 @@
 //! `wineo runners update`, against a fake release catalog.
 
 use std::fs;
+use std::process::Output;
+
+// The Ctrl+C tests signal through a pidfd and look for leftovers in /proc,
+// so they and what only they use are Linux-only.
+#[cfg(target_os = "linux")]
 use std::io::{BufRead, BufReader};
+#[cfg(target_os = "linux")]
 use std::path::Path;
-use std::process::{Output, Stdio};
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
+#[cfg(target_os = "linux")]
 use std::sync::mpsc;
+#[cfg(target_os = "linux")]
 use std::thread;
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use wineo_core::download::InstallLock;
 
 mod common;
+#[cfg(target_os = "linux")]
+use common::KillOnDrop;
 use common::releases_api::{ReleasesApi, Repo, component_archive, proton_archive};
-use common::{Fixture, KillOnDrop, assert_success, stderr, stdout, write_script};
+use common::{Fixture, assert_success, stderr, stdout, write_script};
 
 const CACHYOS: &str = "proton-cachyos-10.0-20261101-slr-x86_64";
 
@@ -418,6 +431,7 @@ fn a_family_another_run_is_downloading_fails_with_its_name() {
 
 /// A process whose environment names this fixture's data folder, which only
 /// a wineo the test started has.
+#[cfg(target_os = "linux")]
 fn leftovers(root: &Path) -> Vec<String> {
     let marker = format!("XDG_DATA_HOME={}", root.join("data").display());
     fs::read_dir("/proc")
@@ -436,6 +450,7 @@ fn leftovers(root: &Path) -> Vec<String> {
 
 /// Runs `wineo runners update`, waits for `started` on stderr, sends Ctrl+C,
 /// runs `after`, and returns the exit code with everything it printed.
+#[cfg(target_os = "linux")]
 fn interrupted(
     f: &Fixture,
     api: &ReleasesApi,
@@ -489,6 +504,7 @@ fn interrupted(
     (status.unwrap().code(), text)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn ctrl_c_stops_the_download_and_exits_130() {
     let f = Fixture::new();
@@ -515,6 +531,7 @@ fn ctrl_c_stops_the_download_and_exits_130() {
     assert_eq!(leftovers(f.root.path()), Vec::<String>::new());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_download_that_fails_after_ctrl_c_is_part_of_the_cancel_not_an_error() {
     let f = Fixture::new();

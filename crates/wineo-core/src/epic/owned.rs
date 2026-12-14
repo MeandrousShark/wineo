@@ -341,5 +341,6 @@ fn problem(problem: &str) -> Error {
     }
 }
 
-#[cfg(test)]
+// The tests run the fake Legendary, which only works on Linux.
+#[cfg(all(test, target_os = "linux"))]
 mod tests;

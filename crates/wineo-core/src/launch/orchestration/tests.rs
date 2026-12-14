@@ -280,6 +280,7 @@ fn launcher_reservation_blocks_exclusive_operations_between_before_and_failed_af
     locks.acquire(Operation::Snapshot, "app", &[]).unwrap();
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn detached_supervisor_failures_run_after_once_in_the_launching_process() {
     for reply in [None, Some("failed spawn failed"), Some("no report")] {
@@ -330,6 +331,7 @@ fn detached_supervisor_failures_run_after_once_in_the_launching_process() {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn detached_start_reports_supervisor_outcomes_and_event_order() {
     let root = tempfile::tempdir().unwrap();

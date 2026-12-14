@@ -9,7 +9,7 @@ const DLC_TWO: &str = "0000000000000000000000000000000e";
 const BUILD: &str = "++Dlc Game+Release-43.11-CL-60803671-Windows";
 
 fn owned() -> Owned {
-    let list = fs::read_to_string(crate::epic::fake::fixture("list.json")).unwrap();
+    let list = fs::read_to_string(crate::epic::fixture("list.json")).unwrap();
     Owned {
         account: "someone".to_owned(),
         games: owned::parse_list(&list).unwrap(),

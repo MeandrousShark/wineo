@@ -1,6 +1,10 @@
 //! `wineo import epic`: logging in and out, listing the owned games, and
 //! the question that downloads Legendary, against a fake Legendary.
 
+// The fake Legendary and its sweep read /proc and signal through pidfds, so
+// these tests only run on Linux.
+#![cfg(target_os = "linux")]
+
 mod common;
 
 use std::fs;

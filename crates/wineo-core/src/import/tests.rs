@@ -50,6 +50,8 @@ fn paths(root: &Path) -> Paths {
 }
 
 #[test]
+// The fifo needs mknodat, which only Linux has.
+#[cfg(target_os = "linux")]
 fn a_failed_copy_removes_staging_that_holds_read_only_directories() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -900,6 +902,7 @@ fn imported_configs_start_with_the_version() {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn execute_allows_an_idle_shared_prefix_but_rejects_a_lost_run() {
     let root = tempfile::tempdir().unwrap();
