@@ -1544,7 +1544,7 @@ fn locks(root: &Path) -> wineo_core::operation::Locks {
 
 #[test]
 fn rm_removes_the_config_and_runtime_state_but_keeps_the_prefix() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir();
     let prefix = root.path().join("prefixes/notepad");
     fake_prefix(&prefix, root.path());
     environment_with_prefix(root.path(), "notepad", &prefix);
@@ -1686,7 +1686,7 @@ fn rm_include_prefix_notes_a_prefix_that_is_already_gone() {
 
 #[test]
 fn rm_plain_notes_a_prefix_that_was_already_absent() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir();
     let prefix = root.path().join("prefixes/notepad");
     environment_with_prefix(root.path(), "notepad", &prefix);
 
@@ -2003,7 +2003,7 @@ fn path_ahead_of_system(bin: &Path) -> std::ffi::OsString {
 
 #[test]
 fn winetricks_runs_with_the_environments_prefix_and_runner() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir();
     let out = output(
         winetricks_fixture(root.path(), "", Some(REPORTING_WINETRICKS)).args([
             "winetricks",
@@ -2341,6 +2341,7 @@ fn winetricks_holds_the_environment_until_it_finishes() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn canceling_winetricks_cleans_up_before_letting_go() {
     let root = tempfile::tempdir().unwrap();

@@ -34,6 +34,8 @@ fn json(output: &std::process::Output) -> serde_json::Value {
     serde_json::from_str(&stdout(output)).unwrap()
 }
 
+// Steam games aren't supported off Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn list_searches_a_steam_game_by_steams_name_before_its_imported_title() {
     let f = Fixture::new();
@@ -61,6 +63,8 @@ fn list_searches_a_steam_game_by_steams_name_before_its_imported_title() {
     assert!(names("imported").is_empty());
 }
 
+// Steam games aren't supported off Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn list_and_status_show_a_proxied_environment() {
     let f = Fixture::new();

@@ -114,6 +114,8 @@ fn runner_references_cover_concrete_environment_template_and_global() {
     assert!(f.paths.default_runner_root().join("build").is_dir());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn runner_aliases_and_template_proton_follow_existing_resolution() {
     for (alias, old, current) in [

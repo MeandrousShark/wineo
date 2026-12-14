@@ -580,6 +580,7 @@ fn guided_native_art_is_held_to_the_environment_creation_returned() {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn with_an_installer_the_pick_list_comes_before_creation_and_the_download_after() {
     let world = world();

@@ -1,3 +1,7 @@
+// Runner downloads are only supported on Linux x86_64, so off Linux most of
+// this file's tests are compiled out and what only they use goes unused.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 mod common;
 
 use std::fs;
@@ -53,6 +57,8 @@ fn disposable_group() -> KillOnDrop {
     )
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn aliases_accept_supported_hyphenated_architecture_names() {
     let f = Fixture::new();
@@ -69,6 +75,8 @@ fn aliases_accept_supported_hyphenated_architecture_names() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn aliases_skip_incomplete_manually_extracted_proton_builds() {
     let f = Fixture::new();
@@ -84,6 +92,8 @@ fn aliases_skip_incomplete_manually_extracted_proton_builds() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn receipt_architecture_variant_stability_and_family_are_enforced() {
     let f = Fixture::new();
@@ -110,6 +120,8 @@ fn receipt_architecture_variant_stability_and_family_are_enforced() {
     }
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn status_uses_the_unresolved_installers_concrete_runner() {
     let f = Fixture::new();
@@ -150,6 +162,8 @@ fn status_uses_the_unresolved_installers_concrete_runner() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn template_and_set_keep_the_alias_in_config() {
     let f = Fixture::new();
@@ -173,6 +187,8 @@ fn template_and_set_keep_the_alias_in_config() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn creation_installer_keeps_the_runner_resolved_before_a_new_download() {
     let f = Fixture::new();
@@ -267,6 +283,8 @@ fn lost_run_cleanup_uses_its_snapshot_when_the_alias_has_no_candidates() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn installer_cleanup_uses_its_snapshot_when_the_alias_has_no_candidates() {
     let f = Fixture::new();

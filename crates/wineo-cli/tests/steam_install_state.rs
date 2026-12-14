@@ -10,6 +10,8 @@ fn config(f: &Fixture, name: &str, text: &str) {
     fs::write(environments.join(format!("{name}.toml")), text).unwrap();
 }
 
+// Steam games aren't supported off Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn install_states_appear_in_status_list_and_json() {
     let f = Fixture::new();
@@ -125,6 +127,8 @@ fn wine_and_native_omit_steam_install_fields() {
     }
 }
 
+// Steam games aren't supported off Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn install_progress_is_a_percent_while_state_stays_the_run_status() {
     let f = Fixture::new();

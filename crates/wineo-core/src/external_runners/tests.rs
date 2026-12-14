@@ -520,6 +520,8 @@ fn identity_tells_same_different_and_unknown_apart() {
     }
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn aliases_ignore_external_builds() {
     let home = tempfile::tempdir().unwrap();

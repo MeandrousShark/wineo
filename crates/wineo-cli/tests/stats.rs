@@ -196,6 +196,8 @@ fn steam_stats_distinguish_known_zero_and_unknown_playtime() {
     );
 }
 
+// Steam games aren't supported off Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_stats_json_marks_unavailable_session_fields_null() {
     let f = Fixture::new();
@@ -305,6 +307,8 @@ fn unloadable_global_config_makes_steam_unknown_without_changing_wine_stats() {
     assert!(stdout(&wine_output).contains("1 h over 1 session"));
 }
 
+// Steam games aren't supported off Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn overview_mixes_wine_native_and_steam_playtime_and_notes_unknown_games() {
     let f = Fixture::new();
@@ -418,6 +422,8 @@ fn overview_reports_one_unknown_steam_game_with_singular_copy() {
     );
 }
 
+// Steam games aren't supported off Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_status_uses_steam_copy_and_never_says_from_heroic() {
     let f = Fixture::new();
@@ -743,6 +749,7 @@ fn json_output(output: &std::process::Output) -> serde_json::Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+#[cfg(target_os = "linux")]
 fn assert_json_null(value: &serde_json::Value, key: &str) {
     assert!(value.get(key).is_some(), "missing JSON key {key}: {value}");
     assert_eq!(value.get(key), Some(&serde_json::Value::Null), "{key}");

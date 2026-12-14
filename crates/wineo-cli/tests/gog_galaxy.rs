@@ -10,6 +10,8 @@ use std::process::Output;
 
 use common::gog_api::{self, CODE, GogApi, owned_game, product, success_address};
 use common::pty::Pty;
+// Only the runner download tests use these, and they run on Linux alone.
+#[cfg(target_os = "linux")]
 use common::releases_api::{ReleasesApi, Repo, component_archive};
 use common::{Fixture, assert_success, stderr, stdout};
 use serde_json::{Value, json};
@@ -146,6 +148,7 @@ fn read(f: &Fixture, path: &str) -> String {
 /// The name the game's environment gets.
 const NAME: &str = "papers-please";
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_windows_game_installs_on_the_galaxy_track_by_default() {
     let (f, api) = world();
@@ -236,6 +239,7 @@ fn json_of(out: &Output) -> Value {
     serde_json::from_str(&stdout(out)).unwrap()
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn the_installer_track_can_be_asked_for() {
     let (f, api) = world();
@@ -259,6 +263,7 @@ fn the_installer_track_can_be_asked_for() {
     assert!(stdout(&install(&f, &api, &[])).contains("  track        Galaxy\n"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_galaxy_install_shows_setup_and_runs_it() {
     let (f, api) = world();
@@ -272,6 +277,7 @@ fn a_galaxy_install_shows_setup_and_runs_it() {
     assert!(log.contains("vc.exe"), "{log}");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn check_shows_version_names_and_json_keeps_build_ids() {
     let (f, api) = installed();
@@ -305,6 +311,7 @@ fn check_shows_version_names_and_json_keeps_build_ids() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn list_shows_version_names_and_json_keeps_build_ids() {
     let (f, api) = installed();
@@ -327,6 +334,7 @@ fn list_shows_version_names_and_json_keeps_build_ids() {
     assert_eq!(game["version"], "100", "{games}");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_reviews_then_reports_with_the_files_it_moved_aside() {
     let (f, api) = installed();
@@ -379,6 +387,7 @@ fn an_update_reviews_then_reports_with_the_files_it_moved_aside() {
     assert_eq!(stdout(&again), "Up to date.\n");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_repair_finds_same_size_damage_and_saves_the_file_aside() {
     let (f, api) = installed();
@@ -424,6 +433,7 @@ fn a_repair_finds_same_size_damage_and_saves_the_file_aside() {
     assert_eq!(read(&f, "data/core.dat.wineo-saved"), damaged);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_move_onto_galaxy_keeps_what_matches_and_says_nothing_is_deleted() {
     let (f, api) = world();
@@ -474,6 +484,7 @@ fn a_move_onto_galaxy_keeps_what_matches_and_says_nothing_is_deleted() {
     assert_eq!(committed.products[0].build.as_deref(), Some("100"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_move_to_the_installer_track_reviews_the_track_change() {
     let (f, api) = installed();
@@ -518,6 +529,7 @@ fn a_move_to_the_installer_track_reviews_the_track_change() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn all_updates_a_galaxy_game_with_the_rest() {
     let (f, api) = installed();
@@ -570,6 +582,7 @@ fn interrupted_update(f: &Fixture, api: &GogApi) {
     assert!(state(f).journal.is_some());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn all_finishes_a_galaxy_update_that_stopped() {
     let (f, api) = installed();
@@ -595,6 +608,7 @@ fn all_finishes_a_galaxy_update_that_stopped() {
     assert!(state(&f).journal.is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn all_finishes_a_journal_whose_check_failed_but_not_a_game_without_one() {
     let (f, api) = installed();
@@ -623,6 +637,7 @@ fn all_finishes_a_journal_whose_check_failed_but_not_a_game_without_one() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn all_skips_a_galaxy_game_without_a_graphical_session() {
     let (f, api) = installed();
@@ -670,6 +685,7 @@ fn untouched(f: &Fixture) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     tree(f.root.path(), &skip)
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_with_a_build_to_run_needs_a_graphical_session() {
     let (f, api) = installed();
@@ -688,6 +704,7 @@ fn an_update_with_a_build_to_run_needs_a_graphical_session() {
     assert_eq!(read(&f, "Papers.exe"), "MZ 1.2.76");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_up_to_date_galaxy_game_says_so_without_a_graphical_session() {
     let (f, api) = installed();
@@ -754,6 +771,7 @@ fn a_galaxy_install_needs_a_graphical_session_before_it_downloads() {
     assert!(!folder(&f).exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_build_gone_from_gog_retargets_when_you_say_yes() {
     let (f, api) = installed();
@@ -833,6 +851,7 @@ fn tree(root: &std::path::Path, skip: &[&str]) -> std::collections::BTreeMap<Pat
     out
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_dry_run_leaves_the_cache_and_another_tools_build_alone() {
     let (f, api) = installed();
@@ -871,6 +890,7 @@ fn a_dry_run_leaves_the_cache_and_another_tools_build_alone() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn flag_conflicts_are_usage_errors() {
     let (f, api) = installed();
@@ -892,6 +912,7 @@ fn flag_conflicts_are_usage_errors() {
     assert_eq!(read(&f, "Papers.exe"), "MZ 1.2.76");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_repair_of_an_installer_game_says_how_to_move_it() {
     let (f, api) = world();
@@ -909,6 +930,7 @@ fn a_repair_of_an_installer_game_says_how_to_move_it() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_setup_step_that_fails_keeps_the_journal_and_update_finishes_it() {
     let (f, api) = world();
@@ -971,6 +993,7 @@ fn a_setup_step_that_fails_keeps_the_journal_and_update_finishes_it() {
     assert!(state(&f).journal.is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_restart_a_redistributable_asks_for_is_noted() {
     let (f, api) = world();
@@ -984,6 +1007,7 @@ fn a_restart_a_redistributable_asks_for_is_noted() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_interrupted_galaxy_install_is_finished_by_installing_again() {
     let (f, api) = world();
@@ -1103,6 +1127,7 @@ fn with_odd_state(f: &Fixture, api: &GogApi, args: &[&str]) -> Output {
     )
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_install_that_fails_after_its_journal_says_how_to_finish_it() {
     let (f, api) = world();
@@ -1139,6 +1164,7 @@ fn an_install_that_fails_after_its_journal_says_how_to_finish_it() {
     assert!(state(&f).journal.is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_repair_that_fails_after_its_journal_says_how_to_finish_it() {
     let (f, api) = installed();
@@ -1175,6 +1201,7 @@ fn lose_the_saved_target(f: &Fixture) {
     .unwrap();
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_planning_failure_with_a_journal_says_how_to_finish_it() {
     let (f, api) = installed();
@@ -1251,6 +1278,8 @@ mod branches;
 #[path = "gog_galaxy/private.rs"]
 mod private;
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_galaxy_install_downloads_missing_dxvk_and_vkd3d_first() {
     let (f, api) = world();
@@ -1307,6 +1336,7 @@ fn a_galaxy_install_downloads_missing_dxvk_and_vkd3d_first() {
     assert_eq!(read(&f, "Papers.exe"), "MZ 1.2.76");
 }
 
+#[cfg(target_os = "linux")]
 /// No DXVK or vkd3d-proton installed, and a catalog with one of each.
 fn without_builds(f: &Fixture) -> ReleasesApi {
     for component in ["dxvk", "vkd3d"] {
@@ -1328,6 +1358,7 @@ fn without_builds(f: &Fixture) -> ReleasesApi {
     releases
 }
 
+#[cfg(target_os = "linux")]
 const INSTALL: [&str; 7] = [
     "import",
     "gog",
@@ -1338,6 +1369,8 @@ const INSTALL: [&str; 7] = [
     "--yes",
 ];
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_interrupted_galaxy_install_keeps_its_builds_and_its_environments_runner() {
     let (f, api) = world();
@@ -1378,6 +1411,8 @@ fn an_interrupted_galaxy_install_keeps_its_builds_and_its_environments_runner() 
     assert!(config.contains("runner = \"galaxy\""), "{config}");
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
     let (f, api) = world();

@@ -254,6 +254,8 @@ fn an_empty_response_is_a_failure_that_keeps_the_saved_list() {
     );
 }
 
+// Steam games aren't supported off Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_uninstalled_owned_game_imports_and_shows_as_not_installed() {
     let f = Fixture::new();
@@ -576,6 +578,8 @@ fn key_flags_conflict_with_the_other_import_flags() {
     }
 }
 
+// Steam games aren't supported off Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn list_and_status_show_installing_percent_in_text() {
     let f = Fixture::new();

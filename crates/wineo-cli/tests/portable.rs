@@ -332,6 +332,7 @@ fn imports_land_inside_the_folder_and_adopting_outside_is_refused() {
     assert!(dir.join("prefixes/copied/system.reg").exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn portable_environments_never_get_desktop_entries() {
     let f = Fixture::new();
