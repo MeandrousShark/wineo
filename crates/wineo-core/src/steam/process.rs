@@ -15,22 +15,12 @@ use rustix::fd::OwnedFd;
 use rustix::param::clock_ticks_per_second;
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 
+pub use super::reaper::{Baseline, ClientState, Reaper};
 use super::{Install, InstallKind};
 use crate::process::{pidfd_exited, read_boot_id};
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-pub struct Reaper {
-    pub pid: u32,
-    pub start_time: u64,
-    pub boot_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-pub struct Baseline {
-    pub boot_id: String,
-    pub start_ticks: u64,
-    pub existing: Vec<Reaper>,
-}
+/// Whether the reaper behind a pidfd from `open_reaper` has exited.
+pub use crate::process::pidfd_exited as reaper_exited;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ProcStat {
@@ -115,18 +105,6 @@ fn scan_reapers<R: ProcessReader>(
         reapers.sort_by_key(|reaper| reaper.pid);
     }
     Ok(found)
-}
-
-/// Whether a launch sent now would reach a Steam client.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClientState {
-    /// No client of this install is running.
-    Absent,
-    /// A client process is up but can't take a launch yet: it's verifying,
-    /// updating, or a bootstrap about to restart itself.
-    Starting,
-    /// `steam` hands a launch to the running client.
-    Ready,
 }
 
 /// Where this install's client stands. A Flatpak's pid file is in the

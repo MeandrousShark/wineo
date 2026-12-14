@@ -14,8 +14,24 @@ pub mod legendary;
 pub mod own_copy;
 pub mod owned;
 mod run;
+// Finds Legendary's leftover segments through /proc and /dev/shm.
+#[cfg(target_os = "linux")]
 mod shm;
 pub mod update;
+
+/// macOS keeps POSIX shared memory out of the filesystem, so there's nothing
+/// to find or remove.
+#[cfg(not(target_os = "linux"))]
+mod shm {
+    use std::collections::BTreeSet;
+    use std::ffi::OsString;
+
+    pub(crate) fn held_by_group(_group: u32) -> BTreeSet<OsString> {
+        BTreeSet::new()
+    }
+
+    pub(crate) fn remove(_names: &BTreeSet<OsString>) {}
+}
 
 #[cfg(test)]
 pub(crate) mod fake;
