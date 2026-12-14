@@ -345,13 +345,33 @@ fn copy_regular_file_mode(source: &Path, destination: &Path, strict_reflink: boo
 /// flush holds the mode and times too.
 fn finish_entry(source: &fs::Metadata, destination: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
-    let written = File::open(destination)
+    let written = open_written(destination)
         .with_context(|| format!("failed to open {}", destination.display()))?;
     copy_metadata(source, destination)?;
     #[cfg(target_os = "macos")]
     rustix::fs::fsync(&written)
         .with_context(|| format!("failed to sync {}", destination.display()))?;
     Ok(())
+}
+
+/// `fs::copy` already gave a file the source's mode, and a hardlink shares
+/// an earlier copy's, which can lack owner read. wineo owns the copy, so it
+/// lends itself read (and search, for a folder) to open it; `copy_metadata`
+/// then puts the exact mode back.
+#[cfg(target_os = "macos")]
+fn open_written(destination: &Path) -> io::Result<File> {
+    match File::open(destination) {
+        Err(err) if err.raw_os_error() == Some(Errno::ACCESS.raw_os_error()) => {
+            let metadata = fs::symlink_metadata(destination)?;
+            let lent = if metadata.is_dir() { 0o500 } else { 0o400 };
+            fs::set_permissions(
+                destination,
+                fs::Permissions::from_mode(metadata.mode() | lent),
+            )?;
+            File::open(destination)
+        }
+        opened => opened,
+    }
 }
 
 fn copy_metadata(source: &fs::Metadata, destination: &Path) -> Result<()> {
