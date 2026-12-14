@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::os::ProcStat;
+use crate::test_script::KillOnDrop;
 // The /proc parsers and their fake only exist on Linux.
 #[cfg(target_os = "linux")]
 use crate::os::{Probe, group_live_in, parse_stat_live, parse_stat_read};
@@ -368,16 +369,20 @@ fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
 #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_leaderless_group_settles_once_only_zombies_are_left() {
-    let mut leader = process_group(&mut Command::new("sleep"))
-        .arg("30")
-        .spawn()
-        .unwrap();
+    let mut leader = KillOnDrop::group(
+        process_group(&mut Command::new("sleep"))
+            .arg("30")
+            .spawn()
+            .unwrap(),
+    );
     let group = leader.id();
-    let mut member = Command::new("sleep")
-        .arg("30")
-        .process_group(group as i32)
-        .spawn()
-        .unwrap();
+    let mut member = KillOnDrop::new(
+        Command::new("sleep")
+            .arg("30")
+            .process_group(group as i32)
+            .spawn()
+            .unwrap(),
+    );
     bounded(TEST_BOUND, Some(group), move || {
         assert_eq!(leaderless_group_settled(group), None);
 
@@ -451,10 +456,12 @@ fn a_bystander_whose_name_is_not_utf8_does_not_stop_a_group_scan() {
 #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_live_owner_keeps_its_zombie_leader_as_a_witness_until_children_stop() {
-    let mut child = process_group(&mut Command::new("sh"))
-        .args(["-c", "sleep 2 >/dev/null 2>&1 & exit 0"])
-        .spawn()
-        .unwrap();
+    let mut child = KillOnDrop::group(
+        process_group(&mut Command::new("sh"))
+            .args(["-c", "sleep 2 >/dev/null 2>&1 & exit 0"])
+            .spawn()
+            .unwrap(),
+    );
     let group = child.id();
     bounded(TEST_BOUND, Some(group), move || {
         let boot = boot_id().unwrap();
@@ -699,17 +706,17 @@ fn a_killed_group_that_cant_be_inspected_is_never_called_stopped() {
 fn a_failing_output_read_after_the_leader_exits_still_kills_its_group() {
     // The leader hands off to a descendant and exits, and then reading
     // its output fails, with no stop requested.
-    let mut child = ready_group("sleep 30 & echo ready; exit 0");
+    let mut child = KillOnDrop::group(ready_group("sleep 30 & echo ready; exit 0"));
     let group = child.id();
     bounded(TEST_BOUND, Some(group), move || {
         let deadline = Instant::now() + Duration::from_secs(2);
-        while !leader_exited(&child).unwrap() && Instant::now() < deadline {
+        while !leader_exited(child.child()).unwrap() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
         let token = Token::new();
         let mut escalation = Escalation::new(Duration::from_secs(30), None);
         let answer = stop_group(
-            &child,
+            child.child(),
             Signal::TERM,
             &mut escalation,
             &token,
@@ -718,7 +725,7 @@ fn a_failing_output_read_after_the_leader_exits_still_kills_its_group() {
         );
         // Checked before reaping, while the group number is still pinned.
         let live = group_has_live_members(child.id());
-        let _ = signal_led_group(&child, Signal::KILL);
+        let _ = signal_led_group(child.child(), Signal::KILL);
         child.wait().unwrap();
         assert_eq!(answer.unwrap(), Err(("output read failed", Ended::Stopped)));
         assert_eq!(live, Some(false));
@@ -781,14 +788,14 @@ fn reaping_a_leader_that_never_becomes_waitable_gives_up() {
 #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
-    let mut child = ready_group("trap '' TERM; echo ready; sleep 30");
+    let mut child = KillOnDrop::group(ready_group("trap '' TERM; echo ready; sleep 30"));
     let group = child.id();
     bounded(TEST_BOUND, Some(group), move || {
         let token = Token::new();
         token.force();
         let mut escalation = Escalation::new(Duration::from_secs(30), None);
         let answer = stop_group(
-            &child,
+            child.child(),
             Signal::TERM,
             &mut escalation,
             &token,
