@@ -1977,7 +1977,8 @@ fn fill_missing_for(
                 stored = true;
                 icon |= kind == Kind::Icon;
             }
-            Ok(art_fetch::Fetched::NoneFound) => notes.push((
+            // A kind that finished after a cancel says nothing; the cancel does.
+            Ok(art_fetch::Fetched::NoneFound) if !token.is_canceled() => notes.push((
                 kind,
                 tr!(
                     "flow-artwork-none-found-for",
@@ -2010,6 +2011,10 @@ fn fill_missing_for(
             }
         }
     }
+    // A cancel during the last kind has no later kind to refuse it.
+    if error.is_none() && token.is_canceled() {
+        error = Some(wineo_core::Error::Canceled("download").to_string());
+    }
     // After a cancel too, since an icon stored before it is already in use.
     let entries = if icon {
         entries_after_icon(paths, name, held, None)
@@ -2019,7 +2024,11 @@ fn fill_missing_for(
     (
         WriteOutcome {
             changed: stored,
-            error: error.or(entries),
+            // Both lines, since a cancel doesn't make a failed entry fine.
+            error: match (error, entries) {
+                (Some(error), Some(entries)) => Some(format!("{error}\n{entries}")),
+                (error, entries) => error.or(entries),
+            },
             identity: Some(identity),
         },
         notes,

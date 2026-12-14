@@ -2293,6 +2293,79 @@ fn a_fill_canceled_after_an_icon_was_stored_reconciles_the_desktop_entries() {
 }
 
 #[test]
+fn a_cancel_during_the_last_kind_is_reported_without_a_note_for_it() {
+    let (_root, paths, page) = fixture();
+    let token = Token::new();
+    let stop = token.clone();
+    // The logo's empty answer comes after the cancel.
+    let answers = fill_answers().on("logos", move || stop.cancel());
+    let (outcome, notes) = fill_missing_for(
+        &paths,
+        "game",
+        page_identity(&page),
+        &Api::new(&answers, "key"),
+        (7, "Hades"),
+        &token,
+    );
+    assert!(token.is_canceled());
+    assert_eq!(outcome.error.as_deref(), Some("download canceled"));
+    assert!(outcome.changed(), "the icon was stored");
+    assert!(
+        notes.iter().all(|(kind, _)| *kind != Kind::Logo),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_canceled_fill_still_says_its_desktop_entries_failed() {
+    let (root, paths, page) = fixture();
+    desktop_target(&root, &paths);
+    let token = Token::new();
+    let stop = token.clone();
+    let library = paths.library_file();
+    // The library breaks as the cancel lands, after the icon was stored.
+    let answers = fill_answers().on("grids", move || {
+        fs::write(&library, "[broken\n").unwrap();
+        stop.cancel();
+    });
+    let (outcome, _) = fill_missing_for(
+        &paths,
+        "game",
+        page_identity(&page),
+        &Api::new(&answers, "key"),
+        (7, "Hades"),
+        &token,
+    );
+    assert!(paths.art_dir("game").join("icon.png").exists());
+    assert_eq!(
+        outcome.error,
+        Some(format!(
+            "download canceled\n{}",
+            Guarded::Entries.unreadable("game")
+        ))
+    );
+}
+
+#[test]
+fn a_fill_says_its_desktop_entries_failed_when_nothing_else_went_wrong() {
+    let (root, paths, page) = fixture();
+    desktop_target(&root, &paths);
+    let library = paths.library_file();
+    // The library breaks during the last kind, after the icon was stored.
+    let answers = fill_answers().on("logos", move || fs::write(&library, "[broken\n").unwrap());
+    let (outcome, _) = fill_missing_for(
+        &paths,
+        "game",
+        page_identity(&page),
+        &Api::new(&answers, "key"),
+        (7, "Hades"),
+        &Token::new(),
+    );
+    assert!(outcome.changed());
+    assert_eq!(outcome.error, Some(Guarded::Entries.unreadable("game")));
+}
+
+#[test]
 fn a_fill_that_finds_nothing_changes_nothing() {
     use crate::flow::artwork::canned::Canned;
     use wineo_core::steamgriddb::Filters;
