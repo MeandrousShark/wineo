@@ -319,8 +319,9 @@ impl App {
         self.steam_auto.cancel();
         self.cancel_management();
         self.cancel_features(force);
-        for page in self.art_pages.values() {
+        for page in self.art_pages.values_mut() {
             page.cancel_thumbnails();
+            page.drop_pending_fill();
         }
         for token in self.pending_art_cancels.values() {
             token.cancel();

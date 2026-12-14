@@ -990,3 +990,19 @@ fn closing_ends_a_running_tracked_child_and_its_group() {
     assert!(running.join().unwrap().unwrap().is_none());
     assert!(closing.elapsed() < Duration::from_secs(10));
 }
+
+#[test]
+fn a_sigint_bit_in_the_sigign_mask_says_it_is_ignored_and_other_bits_do_not() {
+    let status = |mask: &str| format!("Name:\twineo\nSigIgn:\t{mask}\nSigCgt:\t0000000000000002\n");
+    assert!(sigint_ignored_in(&status("0000000000000002")));
+    assert!(sigint_ignored_in(&status("0000000000000003")));
+    assert!(!sigint_ignored_in(&status("0000000000000001")));
+    assert!(!sigint_ignored_in(&status("0000000000000004")));
+    assert!(!sigint_ignored_in(&status("0000000000000000")));
+    assert!(!sigint_ignored_in(
+        "Name:\twineo\nSigCgt:\t0000000000000002\n"
+    ));
+    assert!(!sigint_ignored_in("SigIgn:\tnot-a-mask\n"));
+    assert!(!sigint_ignored_in("SigIgn:\n"));
+    assert!(!sigint_ignored_in(""));
+}

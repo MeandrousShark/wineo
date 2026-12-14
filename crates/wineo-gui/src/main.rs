@@ -450,6 +450,9 @@ pub(crate) struct App {
     flow: Option<flow::Page>,
     flow_generation: u64,
     action_menu: Option<String>,
+    /// Set on every open: whether the menu came from the panel's Actions
+    /// button, so closing it hands focus back there.
+    action_menu_from_panel: bool,
     /// The cursor at the last input that could open the action menu.
     menu_anchor: iced::Point,
     action_menu_position: iced::Point,
@@ -688,6 +691,8 @@ pub(crate) enum Message {
     /// The Version picker in a GOG game's panel.
     Version(version_picker::Event),
     Context(String),
+    /// `Context` from the panel's Actions button, so closing returns focus there.
+    PanelContext(String),
     /// Where the cursor was when an input that can open the action menu arrived.
     MenuAnchor(iced::Point),
     ForceStopDue,
@@ -962,6 +967,7 @@ impl App {
             flow: None,
             flow_generation: 0,
             action_menu: None,
+            action_menu_from_panel: false,
             menu_anchor: iced::Point::ORIGIN,
             action_menu_position: iced::Point::ORIGIN,
             window_size: iced::Size::new(1200.0, 800.0),
@@ -1543,6 +1549,7 @@ impl App {
                     | Message::OpenLog
                     | Message::CloseLog
                     | Message::Context(_)
+                    | Message::PanelContext(_)
                     | Message::ContextSettings(_)
                     | Message::ContextArt(_)
                     | Message::OpenSettings
@@ -1602,6 +1609,7 @@ impl App {
                     | Message::SpaceFocus(_)
                     | Message::DoubleClick(_)
                     | Message::Context(_)
+                    | Message::PanelContext(_)
                     | Message::ImportToast
             ) || matches!(&message, Message::Random(event) if event.is_input()))
         {
@@ -2111,6 +2119,7 @@ impl App {
             Message::EpicUpdate(name) => self.epic_update_requested(name)?,
             Message::CloneEnvironment(name) => self.clone_environment(name)?,
             Message::Context(name) => {
+                self.action_menu_from_panel = false;
                 let open = self.action_menu.take();
                 self.close_library_menus();
                 self.action_menu = open;
@@ -2120,7 +2129,15 @@ impl App {
                 } else {
                     Some(name)
                 };
-                Task::none()
+                // A focused panel button would still take Enter behind the menu,
+                // and publish for its own game.
+                if self.action_menu.is_some() {
+                    iced::advanced::widget::operate(
+                        iced::advanced::widget::operation::focusable::unfocus(),
+                    )
+                } else {
+                    Task::none()
+                }
             }
             Message::ForceStopDue => Task::none(),
             Message::MenuAnchor(position) => {
@@ -2128,10 +2145,12 @@ impl App {
                 Task::none()
             }
             Message::OverlayInput => Task::none(),
-            Message::CloseMenu => {
-                self.action_menu = None;
-                Task::none()
+            Message::PanelContext(name) => {
+                let task = self.update(Message::Context(name));
+                self.action_menu_from_panel = self.action_menu.is_some();
+                task
             }
+            Message::CloseMenu => self.close_action_menu(),
             Message::ContextSettings(name) => {
                 self.action_menu = None;
                 if self.selected.as_deref() != Some(&name) {

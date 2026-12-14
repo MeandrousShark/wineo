@@ -603,7 +603,8 @@ isn't installed, like its card.
 A [GOG game](gog.md) shows an **Update** row in its panel: **Up to date**,
 **Update available**, **Update on GOG**, or **Can't compare**. Games with
 an update, on either track, get an **Update available** badge on their
-poster and **Update** in the Actions and right-click menus. **Update**
+poster and **Update** in the Actions and right-click menus, and the
+panel's **Update available** is a button that does the same. **Update**
 opens a page with the same review as `wineo update NAME`, then progress,
 then what changed and the lists of your files it moved aside, kept, or
 overwrote. On the installer track the review shows versions, the download
@@ -660,9 +661,10 @@ checks your GOG games for updates in the background; a failure only goes to
 the terminal.
 
 An [Epic game](epic.md) gets the same: an **Update** row (**Up to date**,
-**Update available**, or **Can't compare**), the **Update available** badge,
-**Update** in the Actions and right-click menus, and **Finish update** or
-**Finish install** in place of Play when one was interrupted. **Update**
+**Update available**, or **Can't compare**), the **Update available** badge
+and panel button, **Update** in the Actions and right-click menus, and
+**Finish update** or **Finish install** in place of Play when one was
+interrupted. **Update**
 reviews each run (`1.0 -> 1.1`, `not installed -> 1.1` for a new DLC)
 before it downloads. Repair is `wineo update NAME --repair` in the
 terminal; the app only finishes a repair that was interrupted. Once after
@@ -683,7 +685,10 @@ Each card's right-click menu starts with **Add to favorites** (or
 **Remove from favorites**) and **Hide** (or **Unhide**). The detail actions
 menu and the right-click menu also offer
 **Settings**, **Art...**, **Clone**, **Check for problems**, and
-**Remove...**. Cloning
+**Remove...**. While the menu is open, keys that would act on the library
+behind it do nothing, and Esc closes it; app-wide shortcuts like Ctrl+N
+still work. Closing a menu opened from the panel's **Actions** button puts
+keyboard focus back on it. Cloning
 has a review page; Wine clones copy the prefix and art, while native clones
 share the game files. Both keep external game paths, disable desktop
 entries, clear the Heroic id, and reset playtime. Steam games don't offer
@@ -899,6 +904,16 @@ are off, with a **Settings** button to add one.
 kinds it inherits are dimmed and say "From the environment". **Browse...**
 and **Find...** set an override for that target, and **Remove** on an
 override reads **Use environment art**.
+
+**Fetch missing**, at the end of the Showing row, fills every kind that
+has no art from the header's game, like a plain `wineo art fetch`, and
+leaves art you already have alone, manual files included. It always fills
+the environment, never a target, and switches **Showing** to the
+environment so each kind's result shows on its row, like `No logo artwork
+found for Hades`. With no game chosen yet, it opens **Change** first and
+fills once one is picked. While it runs, the row shows its progress and
+**Cancel**, and the other art buttons wait. A cancel keeps the kinds
+already stored. Without a key it's off, like **Find...**.
 
 ### Finding art on SteamGridDB
 

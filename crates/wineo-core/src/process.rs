@@ -45,6 +45,26 @@ pub(crate) fn read_boot_id() -> io::Result<String> {
     os::boot_id()
 }
 
+/// Whether this process ignores SIGINT. Children inherit an ignored SIGINT,
+/// and then Legendary never gets the interrupt a cancel sends it. A status
+/// that can't be read counts as not ignored.
+#[cfg(test)]
+pub(crate) fn sigint_ignored() -> bool {
+    fs::read_to_string("/proc/self/status").is_ok_and(|status| sigint_ignored_in(&status))
+}
+
+/// Whether the `SigIgn` mask in a `/proc/<pid>/status` says SIGINT is ignored.
+/// The mask holds signal N at bit N - 1, so SIGINT is bit 1.
+#[cfg(test)]
+fn sigint_ignored_in(status: &str) -> bool {
+    const SIGINT_BIT: u64 = 1 << 1;
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigIgn:"))
+        .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        .is_some_and(|mask| mask & SIGINT_BIT != 0)
+}
+
 /// When a process started, in clock ticks since boot, as `/proc/<pid>/stat`
 /// records it. None once it is gone or unreadable.
 pub fn start_time(pid: u32) -> Option<u64> {
