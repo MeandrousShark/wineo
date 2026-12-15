@@ -409,14 +409,13 @@ fn hooks_normal_exit_leaves_background_child_running() {
         .trim()
         .parse()
         .unwrap();
-    struct Cleanup(u32);
-    impl Drop for Cleanup {
+    struct Cleanup<'a>(&'a Path, u32);
+    impl Drop for Cleanup<'_> {
         fn drop(&mut self) {
-            let _ =
-                rustix::process::kill_process(Pid::from_raw(self.0 as i32).unwrap(), Signal::KILL);
+            crate::test_script::kill_owned(self.0, self.1);
         }
     }
-    let _cleanup = Cleanup(child);
+    let _cleanup = Cleanup(root.path(), child);
     assert!(matches!(outcome, Outcome::Finished(status) if status.success()));
     assert!(process::start_time(child).is_some());
     assert!(rustix::process::test_kill_process(Pid::from_raw(child as i32).unwrap()).is_ok());

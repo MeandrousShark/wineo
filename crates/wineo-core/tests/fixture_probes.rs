@@ -20,9 +20,10 @@ mod test_script;
 #[cfg(target_os = "linux")]
 use test_script::processes_with_environment;
 use test_script::{
-    KillOnDrop, Look, group_running, has_word, judge_cwd, judge_cwds, kill_fake_programs, kill_if,
-    kill_recorded_with, process_arguments, process_command_line, process_cwd, process_exists,
-    process_running, process_state, processes_in, ps, runs_program_under, tempdir, write_script,
+    KillOnDrop, Look, group_running, has_word, inside, judge_cwd, judge_cwds, kill_fake_programs,
+    kill_if, kill_owned, kill_recorded_with, process_arguments, process_command_line, process_cwd,
+    process_exists, process_running, process_state, processes_in, ps, runs_program_under, tempdir,
+    write_script,
 };
 
 #[track_caller]
@@ -346,15 +347,29 @@ fn a_recorded_process_of_another_user_is_left_alone() {
     assert!(process_running(1));
 }
 
+/// Runs `kill_recorded_with` with the test's own group as 99, and gives
+/// what it signalled: each kill makes its check first, as `kill_if` does.
+fn decide(pids: &[u32], look: &dyn Fn(u32) -> Look) -> Vec<u32> {
+    let mut killed = Vec::new();
+    kill_recorded_with(pids, 99, look, |pid, still| {
+        if still() {
+            killed.push(pid);
+        }
+    });
+    killed
+}
+
+fn seen(group: u32, ours: bool) -> Look {
+    Look::Seen {
+        group,
+        start: "Tue Dec 15 13:18:30 2026".into(),
+        ours,
+    }
+}
+
 #[test]
 fn recorded_processes_are_killed_on_evidence_or_their_groups() {
     use Look::*;
-    let decide = |pids: &[u32], look: &dyn Fn(u32) -> Look| {
-        let mut killed = Vec::new();
-        kill_recorded_with(pids, look, |pid| killed.push(pid));
-        killed
-    };
-    let seen = |group, ours| Seen { group, ours };
     let looks = |pid| match pid {
         1 => seen(10, true),
         2 => seen(10, false),
@@ -383,7 +398,11 @@ fn recorded_processes_are_killed_on_evidence_or_their_groups() {
         1 => seen(10, true),
         _ => seen(10, false),
     };
-    kill_recorded_with(&[1, 2], after_kills, |pid| killed.borrow_mut().push(pid));
+    kill_recorded_with(&[1, 2], 99, after_kills, |pid, still| {
+        if still() {
+            killed.borrow_mut().push(pid);
+        }
+    });
     assert_eq!(*killed.borrow(), [1, 2]);
     // What can't be told panics, and so does a group whose proof can't be.
     assert!(panics(|| decide(&[6], &|_| Unknown("x".into()))));
@@ -392,6 +411,33 @@ fn recorded_processes_are_killed_on_evidence_or_their_groups() {
     } else {
         Unknown("x".into())
     })));
+}
+
+/// Every test's children share the test's own group, so a fake in it proves
+/// nothing about the rest.
+#[test]
+fn the_tests_own_group_proves_nothing() {
+    let looks = |pid| match pid {
+        1 => seen(99, true),
+        _ => seen(99, false),
+    };
+    assert_eq!(decide(&[1, 2], &looks), [1]);
+}
+
+/// A number handed to another process between the looks keeps its group
+/// only by chance, and never its start.
+#[test]
+fn a_process_that_started_again_by_its_last_look_is_left_alone() {
+    let calls = std::cell::Cell::new(0);
+    let restarted = |_| {
+        calls.set(calls.get() + 1);
+        Look::Seen {
+            group: 10,
+            start: format!("Tue Dec 15 13:18:{:02} 2026", calls.get()),
+            ours: true,
+        }
+    };
+    assert_eq!(decide(&[1], &restarted), [0u32; 0]);
 }
 
 /// A fixture cleaning up after a failed assertion leaves what it can't tell
@@ -404,8 +450,9 @@ fn cleanup_while_failing_leaves_what_it_cant_tell() {
             let killed = self.0.clone();
             kill_recorded_with(
                 &[7],
+                99,
                 |_| Look::Unknown("no answer".into()),
-                |pid| killed.lock().unwrap().push(pid),
+                |pid, _| killed.lock().unwrap().push(pid),
             );
         }
     }
@@ -417,6 +464,83 @@ fn cleanup_while_failing_leaves_what_it_cant_tell() {
     }));
     assert!(failed.is_err());
     assert!(killed.lock().unwrap().is_empty());
+}
+
+/// A fake and a viewer both in the test's own group: the fake is found by
+/// its script, and the viewer, sharing only that group, is left alone.
+#[test]
+fn a_recorded_stranger_in_the_tests_own_group_is_left_alone() {
+    let root = tempdir();
+    let outside = tempdir();
+    let prefix = root.path().join("pre fix");
+    fs::create_dir(&prefix).unwrap();
+    let script = root.path().join("bin").join("fake wine");
+    fs::create_dir(script.parent().unwrap()).unwrap();
+    write_script(
+        &script,
+        "#!/bin/sh\ni=0\nwhile [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\n",
+    );
+    let log = root.path().join("log");
+    fs::write(&log, "").unwrap();
+    let mut fake = KillOnDrop::new(
+        Command::new(&script)
+            .env("WINEPREFIX", &prefix)
+            .current_dir(outside.path())
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let mut viewer = KillOnDrop::new(
+        Command::new("tail")
+            .arg("-f")
+            .arg(&log)
+            .current_dir(outside.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("both to start", || {
+        process_command_line(fake.id()).is_some_and(|line| line.contains("fake wine"))
+            && process_command_line(viewer.id()).is_some_and(|line| line.starts_with("tail"))
+    });
+    fs::write(
+        prefix.join("fake-pids"),
+        format!("{} {}\n", fake.id(), viewer.id()),
+    )
+    .unwrap();
+    kill_fake_programs(root.path());
+    let status = finished_status(&mut fake);
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+    thread::sleep(Duration::from_millis(200));
+    assert!(viewer.try_wait().unwrap().is_none());
+}
+
+/// Cleanup holding a pid a test read from a file kills it only while it's
+/// still the fixture's.
+#[test]
+fn an_owned_pid_is_killed_only_while_it_works_in_the_fixture() {
+    let root = tempdir();
+    let outside = tempdir();
+    let mut stranger = KillOnDrop::new(sleeper().current_dir(outside.path()).spawn().unwrap());
+    let mut ours = KillOnDrop::new(sleeper().current_dir(root.path()).spawn().unwrap());
+    wait_for("both to exec", || {
+        [ours.id(), stranger.id()]
+            .iter()
+            .all(|&pid| process_command_line(pid).as_deref() == Some("sleep 30"))
+    });
+    kill_owned(root.path(), stranger.id());
+    kill_owned(root.path(), ours.id());
+    let status = finished_status(&mut ours);
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+    assert!(stranger.try_wait().unwrap().is_none());
+}
+
+/// Another user's process has no folder a test can know, and isn't asked
+/// about.
+#[test]
+fn another_users_process_has_no_folder_to_tell() {
+    assert_eq!(process_cwd(1), None);
 }
 
 #[test]
@@ -443,6 +567,19 @@ fn a_program_runs_from_a_folder_only_as_itself_or_a_shells_script() {
     assert!(!runs_program_under("/bin/sh /t/a bc/wine", folder));
     assert!(!runs_program_under("/t/a bc/wine", folder));
     assert!(!runs_program_under("x/t/a b/wine", folder));
+}
+
+/// A `..` could climb back out of the fixture's folder, so a path with one
+/// is never inside it.
+#[test]
+fn a_path_through_dot_dot_is_never_inside_the_folder() {
+    let folder = std::path::Path::new("/t/a b");
+    assert!(!runs_program_under("/t/a b/../viewer", folder));
+    assert!(!runs_program_under("/bin/sh /t/a b/x/../../viewer", folder));
+    assert!(!runs_program_under("/t/a b/.. x", folder));
+    assert!(runs_program_under("/t/a b/..x/wine", folder));
+    assert!(inside(std::path::Path::new("/t/a b/c"), folder));
+    assert!(!inside(std::path::Path::new("/t/a b/../c"), folder));
 }
 
 #[test]
@@ -532,6 +669,8 @@ fn lsof_lists_every_folder_or_says_why_not() {
         output(0, "p1\nfcwd\nn/\n", ""),
         output(0, &format!("p{own}\nfcwd\nnrelative\n"), ""),
         output(0, &format!("p{own}\nfcwd\n"), ""),
+        output(0, &format!("p{own}\nn/a\n"), ""),
+        output(0, &format!("p{own}\nf1\nn/a\n"), ""),
         output(0, &format!("fcwd\np{own}\nfcwd\nn/a\n"), ""),
         output(0, &format!("px\np{own}\nfcwd\nn/a\n"), ""),
         output(0, &format!("p{own}\nfcwd\nn/a\nzodd\n"), ""),
@@ -1163,6 +1302,44 @@ fn the_fake_wineserver_dies_by_a_signal_at_its_loop_cap() {
         assert!(stderr.contains("loop cap"), "with ps: {with_ps}: {stderr}");
         assert!(process_running(server.program.id()));
     }
+}
+
+impl Wineserver {
+    fn kill(&self) -> Output {
+        finished(KillOnDrop::new(
+            Command::new(self.root.path().join("wineserver"))
+                .arg("-k")
+                .env("WINEPREFIX", self.root.path())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        ))
+    }
+}
+
+/// `-k` kills what it recorded, and leaves a process younger than the
+/// record, which took a recorded number after the record was made.
+#[test]
+fn the_fake_wineserver_kills_only_what_it_recorded() {
+    let mut server = Wineserver::new();
+    assert!(server.kill().status.success());
+    for child in [&mut server.program, &mut server.sleeper] {
+        let status = finished_status(child);
+        assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+    }
+
+    let mut server = Wineserver::new();
+    let an_hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(server.root.path().join("fake-pids"))
+        .unwrap()
+        .set_modified(an_hour_ago)
+        .unwrap();
+    assert!(server.kill().status.success());
+    thread::sleep(Duration::from_millis(200));
+    assert!(server.program.try_wait().unwrap().is_none());
+    assert!(server.sleeper.try_wait().unwrap().is_none());
 }
 
 /// macOS shows a process still being created as `?`, which is alive, so

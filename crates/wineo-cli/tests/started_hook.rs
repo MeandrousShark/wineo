@@ -935,7 +935,7 @@ fn a_lost_hook_that_left_only_a_child_is_a_warning_and_nothing_is_signaled() {
         alive(child),
         "a hook that couldn't be verified was signaled"
     );
-    kill(child);
+    kill_owned(&f.root.path().join("state"), child);
     assert_no_record(&f, "app");
     assert!(f.state("app").contains("status = \"stopped\""));
     let restarted = f.run(&["start", "app"]);
@@ -1140,7 +1140,7 @@ fn status_logs_a_lost_steam_hook_it_cant_verify() {
         alive(child),
         "a hook that couldn't be verified was signaled"
     );
-    kill(child);
+    kill_owned(&s.f.root.path().join("state"), child);
     assert_no_record(&s.f, "civ");
     assert_success(&s.run(&["stop", "civ"]));
     sweep(s.f.root.path());
