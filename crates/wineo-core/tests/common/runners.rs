@@ -306,12 +306,17 @@ pub const FAKE_WINESERVER: &str = concat!(
 # or it's gone, 2 when it can't tell. `stat` and `date` are found by their
 # own paths, since sandboxed tests give the fakes a PATH without them. The
 # file's age is counted a second up, for the coarse clocks both sides use.
+# Sets `why` when it can't tell.
 recorded() {
+    why=
     age=$(ps -o etime= -p "$1" 2>/dev/null)
     case $? in
     0) ;;
     1) return 1 ;;
-    *) return 2 ;;
+    *)
+        why="ps couldn't say how long it has run"
+        return 2
+        ;;
     esac
     [ -n "$age" ] || return 1
     # `[[dd-]hh:]mm:ss`, split into its numbers on purpose.
@@ -340,14 +345,25 @@ recorded() {
             now=$("$dir/date" +%s 2>/dev/null)
         fi
     done
-    case $written in '' | *[!0-9]*) return 2 ;; esac
-    case $now in '' | *[!0-9]*) return 2 ;; esac
+    case $written in '' | *[!0-9]*)
+        # Removed since the check above, by the fake ending or the other
+        # wineserver call, which is as handled as before it.
+        [ -e "$pids" ] || return 1
+        why="no stat in ${FAKE_WINESERVER_TOOLS:-/usr/bin /bin} read the record's age"
+        return 2
+        ;;
+    esac
+    case $now in '' | *[!0-9]*)
+        why="no date in ${FAKE_WINESERVER_TOOLS:-/usr/bin /bin} told the time"
+        return 2
+        ;;
+    esac
     [ "$seconds" -ge $((now - written - 1)) ]
 }
 # Says why $1 can't be told and keeps the record, so the fixture's own
 # cleanup still has it.
 unclear() {
-    echo "fake wineserver: can't tell whether $1 is the process recorded in $pids" >&2
+    echo "fake wineserver: can't tell whether $1 is the process recorded in $pids: $why" >&2
 }
 case "$1" in
 -w)
