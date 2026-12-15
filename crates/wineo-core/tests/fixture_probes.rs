@@ -440,6 +440,18 @@ fn a_process_that_started_again_by_its_last_look_is_left_alone() {
     assert_eq!(decide(&[1], &restarted), [0u32; 0]);
 }
 
+/// A process that was the fixture's by its own evidence has to still be at
+/// the last look, even with the same group and start.
+#[test]
+fn a_process_no_longer_the_fixtures_by_its_last_look_is_left_alone() {
+    let calls = std::cell::Cell::new(0);
+    let moved_out = |_| {
+        calls.set(calls.get() + 1);
+        seen(10, calls.get() == 1)
+    };
+    assert_eq!(decide(&[1], &moved_out), [0u32; 0]);
+}
+
 /// A fixture cleaning up after a failed assertion leaves what it can't tell
 /// alone and says so, since a second panic would abort the whole binary.
 #[test]
@@ -1306,15 +1318,53 @@ fn the_fake_wineserver_dies_by_a_signal_at_its_loop_cap() {
 
 impl Wineserver {
     fn kill(&self) -> Output {
-        finished(KillOnDrop::new(
-            Command::new(self.root.path().join("wineserver"))
-                .arg("-k")
-                .env("WINEPREFIX", self.root.path())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        ))
+        self.kill_with_tools(None)
     }
+
+    /// `-k`, looking for `stat` and `date` only in `tools` when given.
+    fn kill_with_tools(&self, tools: Option<&std::path::Path>) -> Output {
+        let mut command = Command::new(self.root.path().join("wineserver"));
+        command
+            .arg("-k")
+            .env("WINEPREFIX", self.root.path())
+            .stderr(Stdio::piped());
+        if let Some(tools) = tools {
+            command.env("FAKE_WINESERVER_TOOLS", tools);
+        }
+        finished(KillOnDrop::new(command.spawn().unwrap()))
+    }
+}
+
+/// Without `stat` or `date` the record can't be checked, so nothing is
+/// signalled, the record stays for the fixture's own cleanup, and the
+/// failure shows.
+#[test]
+fn the_fake_wineserver_keeps_its_record_when_it_cant_check_it() {
+    let mut server = Wineserver::new();
+    let empty = server.root.path().join("no tools");
+    fs::create_dir(&empty).unwrap();
+    let output = server.kill_with_tools(Some(&empty));
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("can't tell whether"), "{stderr}");
+    assert!(server.root.path().join("fake-pids").exists());
+    assert!(server.program.try_wait().unwrap().is_none());
+    assert!(server.sleeper.try_wait().unwrap().is_none());
+
+    // Waiting on a program that's gone, it dies by a signal instead of
+    // returning, as when it can't tell whether the program runs.
+    let mut command = server.command(false, None);
+    command.env("FAKE_WINESERVER_TOOLS", &empty);
+    let waiting = KillOnDrop::new(command.spawn().unwrap());
+    server.program.kill().unwrap();
+    let output = finished(waiting);
+    assert_eq!(
+        output.status.signal(),
+        Some(Signal::KILL.as_raw()),
+        "{output:?}"
+    );
+    assert!(server.root.path().join("fake-pids").exists());
+    assert!(server.sleeper.try_wait().unwrap().is_none());
 }
 
 /// `-k` kills what it recorded, and leaves a process younger than the

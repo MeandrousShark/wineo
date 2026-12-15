@@ -351,7 +351,8 @@ pub fn kill_recorded_with(
         .iter()
         .any(|(_, seen)| matches!(seen, Look::Unknown(_)));
     for (pid, seen) in &looks {
-        let (pid, group, start) = match seen {
+        // `by_group` when only its group makes it the fixture's.
+        let (pid, group, start, by_group) = match seen {
             Look::Gone | Look::OtherUser => continue,
             Look::Unknown(why) => {
                 unknown(*pid, why);
@@ -361,12 +362,12 @@ pub fn kill_recorded_with(
                 group,
                 start,
                 ours: true,
-            } => (*pid, *group, start),
+            } => (*pid, *group, start, false),
             Look::Seen {
                 group,
                 start,
                 ours: false,
-            } if proven.contains(group) => (*pid, *group, start),
+            } if proven.contains(group) => (*pid, *group, start, true),
             Look::Seen { .. } if unproven => {
                 unknown(
                     *pid,
@@ -376,12 +377,13 @@ pub fn kill_recorded_with(
             }
             Look::Seen { .. } => continue,
         };
+        // The same process, and still the fixture's by the same evidence.
         kill(pid, &mut || match look(pid) {
             Look::Seen {
                 group: now,
                 start: since,
-                ..
-            } => now == group && since == *start,
+                ours,
+            } => now == group && since == *start && (ours || by_group),
             Look::Unknown(why) => {
                 unknown(pid, &why);
                 false
@@ -394,12 +396,56 @@ pub fn kill_recorded_with(
 /// One look at `pid` for the fixture whose folder is spelled `roots`. Asks
 /// `ps` for its user, group, start, state, and command line, and for its
 /// working folder only when it's this user's and its program isn't under
-/// the folder. Never panics.
+/// the folder; then `ps` again, so the folder and the rest are known to be
+/// the same process's. Never panics.
 pub fn look(roots: &[std::path::PathBuf], pid: u32) -> Look {
-    let row = match ps::try_one(pid, &["-ww", "-o", "uid=,pgid=,stat=,lstart=,args="]) {
-        Ok(None) => return Look::Gone,
+    let row = match read_row(pid) {
         Ok(Some(row)) => row,
+        Ok(None) => return Look::Gone,
         Err(why) => return Look::Unknown(why),
+    };
+    if row.uid != rustix::process::getuid().as_raw() {
+        return Look::OtherUser;
+    }
+    if roots.iter().any(|root| runs_program_under(&row.args, root)) {
+        return Look::Seen {
+            group: row.group,
+            start: row.start,
+            ours: true,
+        };
+    }
+    let cwd = match retried_cwd(pid) {
+        Ok(Some(cwd)) => cwd,
+        Ok(None) => return Look::Gone,
+        Err(why) => return Look::Unknown(why),
+    };
+    match read_row(pid) {
+        Ok(Some(again)) if again.start != row.start => Look::Gone,
+        Ok(Some(again)) if again.uid != row.uid || again.group != row.group => {
+            Look::Unknown(format!("process {pid} changed while it was looked at"))
+        }
+        Ok(Some(_)) => Look::Seen {
+            group: row.group,
+            start: row.start,
+            ours: roots.iter().any(|root| inside(&cwd, root)),
+        },
+        Ok(None) => Look::Gone,
+        Err(why) => Look::Unknown(why),
+    }
+}
+
+/// What `ps` shows of a running process for [`look`].
+struct Row {
+    uid: u32,
+    group: u32,
+    start: String,
+    args: String,
+}
+
+/// `pid`'s row, or None once it's gone or a zombie.
+fn read_row(pid: u32) -> Result<Option<Row>, String> {
+    let Some(row) = ps::try_one(pid, &["-ww", "-o", "uid=,pgid=,stat=,lstart=,args="])? else {
+        return Ok(None);
     };
     let mut rest = row.as_str();
     let mut word = || {
@@ -411,40 +457,26 @@ pub fn look(roots: &[std::path::PathBuf], pid: u32) -> Look {
     let (uid, group, stat) = (word(), word(), word());
     // The start is five words in the C locale: "Tue Dec 15 13:18:30 2026".
     let start: Vec<&str> = (0..5).map(|_| word()).collect();
-    let args = rest.trim_start();
+    let args = rest.trim_start().to_owned();
     let (Ok(uid), Ok(group), Some(state)) = (
         uid.parse::<u32>(),
         group.parse::<u32>(),
         ps::state_letter(stat),
     ) else {
-        return Look::Unknown(format!("ps gave an unreadable row {row:?}"));
+        return Err(format!("ps gave an unreadable row {row:?}"));
     };
     if start.iter().any(|word| word.is_empty()) {
-        return Look::Unknown(format!("ps gave an unreadable row {row:?}"));
+        return Err(format!("ps gave an unreadable row {row:?}"));
     }
-    let start = start.join(" ");
     if state == 'Z' {
-        return Look::Gone;
+        return Ok(None);
     }
-    if uid != rustix::process::getuid().as_raw() {
-        return Look::OtherUser;
-    }
-    if roots.iter().any(|root| runs_program_under(args, root)) {
-        return Look::Seen {
-            group,
-            start,
-            ours: true,
-        };
-    }
-    match retried_cwd(pid) {
-        Ok(Some(cwd)) => Look::Seen {
-            group,
-            start,
-            ours: roots.iter().any(|root| inside(&cwd, root)),
-        },
-        Ok(None) => Look::Gone,
-        Err(why) => Look::Unknown(why),
-    }
+    Ok(Some(Row {
+        uid,
+        group,
+        start: start.join(" "),
+        args,
+    }))
 }
 
 /// A running process's working folder, or None once it's gone or a zombie.
