@@ -232,7 +232,10 @@ macro_rules! state_of {
     () => {
         r#"state_of() {
     if [ -z "${FAKE_PROBE_WITH_PS-}" ] && [ -e /proc/self/stat ]; then
-        if ! { IFS= read -r s <"/proc/$1/stat"; } 2>/dev/null; then
+        # Read every line: the name may hold a newline. No `cat` here, since
+        # the sandboxed fixtures link only a few tools.
+        s=
+        if ! { while IFS= read -r line; do s="$s$line "; done <"/proc/$1/stat"; } 2>/dev/null; then
             [ -e "/proc/$1" ] || return 1
             printf "can't read /proc/%s/stat\n" "$1" >&2
             return 2

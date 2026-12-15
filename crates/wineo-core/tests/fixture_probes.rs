@@ -514,6 +514,27 @@ fn the_shell_probe_on_proc_is_gone_only_without_the_folder() {
     );
 }
 
+/// A name can hold `)` and a newline; the state still comes after the last
+/// `)` of the whole stat, not of its first line.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_shell_probe_on_proc_reads_past_a_newline_in_the_name() {
+    let root = tempdir();
+    // A script keeps its own file name as its process name.
+    let script = root.path().join("x y) Z\nz");
+    write_script(&script, "#!/bin/sh\nsleep 30\n");
+    let child = KillOnDrop::group(Command::new(&script).process_group(0).spawn().unwrap());
+    let pid = child.id();
+    wait_for("the script to run under its own name", || {
+        fs::read(format!("/proc/{pid}/comm")).is_ok_and(|comm| comm.starts_with(b"x y) Z\n"))
+    });
+    wait_for("the script to sleep", || process_state(pid) == Some('S'));
+    assert_eq!(
+        shell_state(None, &pid.to_string(), false),
+        (0, "S\n".into())
+    );
+}
+
 /// A fake wineserver beside `bin`, its prefix, and a program and sleeper it
 /// thinks run in that prefix.
 struct Wineserver {

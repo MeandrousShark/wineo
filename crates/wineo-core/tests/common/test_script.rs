@@ -214,7 +214,7 @@ fn kill_recorded(prefix: &Path, pids: &Path) {
 /// so a process that took it over meanwhile can't be signaled.
 #[cfg(target_os = "linux")]
 fn environment_of(pid: i32) -> Option<Vec<u8>> {
-    for _ in 0..500 {
+    for attempt in 0..500 {
         let environment = fs::read(format!("/proc/{pid}/environ")).ok()?;
         if !environment.is_empty() {
             return Some(environment);
@@ -222,9 +222,16 @@ fn environment_of(pid: i32) -> Option<Vec<u8>> {
         if matches!(process_state(pid as u32), None | Some('Z' | 'X')) {
             return None;
         }
-        thread::sleep(Duration::from_millis(10));
+        if attempt < 499 {
+            thread::sleep(Duration::from_millis(10));
+        }
     }
-    // Skipping it could leave a fake running.
+    // Skipping it could leave a fake running. A second panic during an
+    // unwind would abort the binary and cut off the rest of the cleanup.
+    if thread::panicking() {
+        eprintln!("recorded process {pid} still shows no environment; left alone");
+        return None;
+    }
     panic!(
         "recorded process {pid} still shows no environment, so it can't be told from a stranger"
     );
@@ -936,7 +943,7 @@ mod darwin {
     /// yet, so one showing none is asked again for a while. Skipping it
     /// after that could leave a fake running, so that panics.
     pub fn runs_with_any(pid: u32, entries: &[String]) -> bool {
-        for _ in 0..500 {
+        for attempt in 0..500 {
             let Some(row) = listing(Some(pid)).into_iter().next() else {
                 return false;
             };
@@ -946,7 +953,15 @@ mod darwin {
             if let Some(ours) = super::judge_recorded(&row.rest, entries) {
                 return ours;
             }
-            thread::sleep(Duration::from_millis(10));
+            if attempt < 499 {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        // A second panic during an unwind would abort the binary and cut off
+        // the rest of the cleanup.
+        if thread::panicking() {
+            eprintln!("recorded process {pid} still shows no environment; left alone");
+            return false;
         }
         panic!(
             "recorded process {pid} still shows no environment, so it can't be told from a stranger"
