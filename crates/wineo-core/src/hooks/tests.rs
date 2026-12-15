@@ -542,9 +542,7 @@ fn sweep(home: &Path) {
         left = leftovers(home);
     }
     for &pid in &left {
-        if let Some(pid) = Pid::from_raw(pid as i32) {
-            let _ = rustix::process::kill_process(pid, Signal::KILL);
-        }
+        crate::test_script::kill_if(pid, || leftovers(home).contains(&pid));
     }
     assert!(left.is_empty(), "the started hook left {left:?} running");
 }

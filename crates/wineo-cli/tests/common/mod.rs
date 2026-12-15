@@ -28,8 +28,8 @@ pub use runners::STATE_OF;
 pub use test_script::processes_with_environment;
 #[allow(unused_imports)]
 pub use test_script::{
-    KillOnDrop, has_word, process_arguments, process_command_line, process_exists, process_running,
-    process_state, processes_in, tempdir,
+    KillOnDrop, has_word, kill_if, process_arguments, process_command_line, process_exists,
+    process_running, process_state, processes_in, tempdir,
 };
 #[cfg(target_os = "linux")]
 pub mod epic;

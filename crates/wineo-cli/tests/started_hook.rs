@@ -224,7 +224,7 @@ fn sweep(root: &Path) {
         left = leftovers(root);
     }
     for &pid in &left {
-        kill(pid);
+        kill_if(pid, || leftovers(root).contains(&pid));
     }
     assert!(left.is_empty(), "the started hook left {left:?} running");
 }

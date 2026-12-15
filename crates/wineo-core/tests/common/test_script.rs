@@ -13,7 +13,6 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
-#[cfg(target_os = "linux")]
 use std::thread;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
@@ -254,49 +253,162 @@ fn runs_in_prefix(pid: i32, prefix: &Path) -> bool {
         })
 }
 
-/// Without pidfds nothing pins the number, so ownership is checked right
-/// before the signal to keep the window for a reused pid small.
-///
-/// macOS shows no process's environment while SIP is on, so a recorded
-/// process counts as the fixture's when its command line names a path under
-/// `root`, as the fake scripts' own shells and subshells do, or when it works
-/// in a folder under `root`, as what a fake `exec`s or starts in its prefix
-/// does. A stranger that took the number has neither.
+/// macOS shows no process's environment while SIP is on, so each recorded
+/// process is looked at for evidence a stranger can't have, right before its
+/// signal; see [`look`] and [`kill_recorded_with`].
 #[cfg(not(target_os = "linux"))]
 fn kill_recorded(root: &Path, _prefix: &Path, pids: &Path) {
     let Ok(text) = std::fs::read_to_string(pids) else {
         return;
     };
-    for pid in text.split_whitespace().filter_map(|pid| pid.parse().ok()) {
-        if fixture_owns(root, pid)
-            && let Some(pid) = Pid::from_raw(pid as i32)
-        {
-            let _ = rustix::process::kill_process(pid, Signal::KILL);
+    let pids: Vec<u32> = text
+        .split_whitespace()
+        .filter_map(|pid| pid.parse().ok())
+        .collect();
+    let roots = spellings(root);
+    kill_recorded_with(
+        &pids,
+        |pid| look(&roots, pid),
+        |pid| {
+            if let Some(pid) = Pid::from_raw(pid as i32) {
+                let _ = rustix::process::kill_process(pid, Signal::KILL);
+            }
+        },
+    );
+}
+
+/// What a look at one process found, for deciding whether a fixture owns it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Look {
+    /// Gone, or a zombie.
+    Gone,
+    /// Another user's, which a test's never is.
+    OtherUser,
+    /// Running as this user in `group`. `ours` when its own program is under
+    /// the fixture's folder or it works at or under that folder.
+    Seen { group: u32, ours: bool },
+    /// It couldn't be told, and why.
+    Unknown(String),
+}
+
+/// Kills each of `pids` that `look`, asked right before the signal, shows
+/// is the fixture's: by its own evidence, or by sharing a process group
+/// with a recorded process that has it, since only a group's own members
+/// can put a process in it. What can't be told panics, except while the
+/// thread is already panicking, as in a fixture's `Drop` after a failed
+/// assertion: a second panic would abort the test binary, so it's left
+/// alone and said on stderr.
+pub fn kill_recorded_with(pids: &[u32], look: impl Fn(u32) -> Look, mut kill: impl FnMut(u32)) {
+    let unknown = |pid: u32, why: &str| {
+        if thread::panicking() {
+            eprintln!("recorded process {pid} left alone, since it can't be told: {why}");
+        } else {
+            panic!("recorded process {pid} can't be told from a stranger: {why}");
+        }
+    };
+    for &pid in pids {
+        let group = match look(pid) {
+            Look::Gone | Look::OtherUser => continue,
+            Look::Unknown(why) => {
+                unknown(pid, &why);
+                continue;
+            }
+            Look::Seen { ours: true, .. } => {
+                kill(pid);
+                continue;
+            }
+            Look::Seen { group, ours: false } => group,
+        };
+        let mut proof = Ok(false);
+        for &other in pids.iter().filter(|&&other| other != pid) {
+            match look(other) {
+                Look::Seen {
+                    group: theirs,
+                    ours: true,
+                } if theirs == group => {
+                    proof = Ok(true);
+                    break;
+                }
+                Look::Unknown(why) => proof = Err(why),
+                _ => {}
+            }
+        }
+        match proof {
+            // Looked at again last, so the signal follows the newest look.
+            Ok(true) => match look(pid) {
+                Look::Seen { group: now, .. } if now == group => kill(pid),
+                Look::Unknown(why) => unknown(pid, &why),
+                _ => {}
+            },
+            Ok(false) => {}
+            Err(why) => unknown(pid, &format!("its group's member can't be told: {why}")),
         }
     }
 }
 
-/// Whether running process `pid` belongs to the fixture in `root`: its
-/// command line names a path under `root`, or it works in a folder under it.
-/// False once it's gone or a zombie; panics when it can't tell.
+/// One look at `pid` for the fixture whose folder is spelled `roots`. Asks
+/// `ps` for its user, group, state, and command line, and `lsof` for its
+/// working folder only when it's this user's and its program isn't under
+/// the folder. Never panics.
 #[cfg(not(target_os = "linux"))]
-pub fn fixture_owns(root: &Path, pid: u32) -> bool {
-    let roots = spellings(root);
-    let Some(line) = process_command_line(pid) else {
-        return false;
+pub fn look(roots: &[std::path::PathBuf], pid: u32) -> Look {
+    let read = |pid: u32| ps::try_one(pid, &["-ww", "-o", "uid=,pgid=,stat=,args="]);
+    let row = match read(pid) {
+        Ok(None) => return Look::Gone,
+        Ok(Some(row)) => row,
+        Err(why) => return Look::Unknown(why),
     };
-    if !process_running(pid) {
-        return false;
+    let word = |text: &str| -> (String, String) {
+        let text = text.trim_start();
+        let end = text.find(' ').unwrap_or(text.len());
+        (text[..end].to_owned(), text[end..].to_owned())
+    };
+    let (uid, rest) = word(&row);
+    let (group, rest) = word(&rest);
+    let (stat, rest) = word(&rest);
+    let args = rest.trim_start();
+    let (Ok(uid), Ok(group), Some(state)) = (
+        uid.parse::<u32>(),
+        group.parse::<u32>(),
+        ps::state_letter(&stat),
+    ) else {
+        return Look::Unknown(format!("ps gave an unreadable row {row:?}"));
+    };
+    if state == 'Z' {
+        return Look::Gone;
     }
-    if roots.iter().any(|root| names_folder(&line, root)) {
-        return true;
+    if uid != rustix::process::getuid().as_raw() {
+        return Look::OtherUser;
     }
-    process_cwd(pid).is_some_and(|cwd| roots.iter().any(|root| cwd.starts_with(root)))
+    if roots.iter().any(|root| runs_program_under(args, root)) {
+        return Look::Seen { group, ours: true };
+    }
+    // A process still being created or already exiting may have no folder
+    // for a moment.
+    for attempt in 0..2 {
+        match try_cwd(pid) {
+            Ok(Some(cwd)) => {
+                let ours = roots.iter().any(|root| cwd.starts_with(root));
+                return Look::Seen { group, ours };
+            }
+            Ok(None) if attempt == 0 => thread::sleep(std::time::Duration::from_millis(50)),
+            Ok(None) => {}
+            Err(why) => return Look::Unknown(why),
+        }
+    }
+    match ps::try_one(pid, &["-o", "stat="]) {
+        Ok(None) => Look::Gone,
+        Ok(Some(stat)) if ps::state_letter(&stat) == Some('Z') => Look::Gone,
+        Ok(_) => Look::Unknown(format!(
+            "lsof shows no working folder for running process {pid}"
+        )),
+        Err(why) => Look::Unknown(why),
+    }
 }
 
 /// `path` as given and, when it resolves, canonical, since macOS reaches
 /// temp folders through the `/var` link.
-fn spellings(path: &Path) -> Vec<std::path::PathBuf> {
+pub fn spellings(path: &Path) -> Vec<std::path::PathBuf> {
     let mut paths = vec![path.to_owned()];
     if let Ok(canonical) = std::fs::canonicalize(path)
         && canonical != path
@@ -306,12 +418,23 @@ fn spellings(path: &Path) -> Vec<std::path::PathBuf> {
     paths
 }
 
-/// Whether a command line, its words joined with spaces, has a word that
-/// starts with a path inside `folder`.
-pub fn names_folder(line: &str, folder: &Path) -> bool {
+/// Whether a command line, its words joined with spaces, runs a program
+/// inside `folder`: its first word is one, or its first word is a shell
+/// and the next one is its script. A program that merely names a file
+/// there, as `less` or `tail` would, doesn't count.
+pub fn runs_program_under(line: &str, folder: &Path) -> bool {
     let inside = format!("{}/", folder.display());
-    line.match_indices(&inside)
-        .any(|(at, _)| at == 0 || line[..at].ends_with(' '))
+    if line.starts_with(&inside) {
+        return true;
+    }
+    let Some((first, rest)) = line.split_once(' ') else {
+        return false;
+    };
+    let shell = matches!(
+        first.rsplit('/').next(),
+        Some("sh" | "bash" | "dash" | "zsh" | "ksh")
+    );
+    shell && rest.starts_with(&inside)
 }
 
 /// A process's state letter, as `/proc` and `ps` both spell it (`Z` for a
@@ -478,13 +601,7 @@ pub fn process_cwd(pid: u32) -> Option<PathBuf> {
 /// by `ps`'s account, or this panics.
 #[cfg(not(target_os = "linux"))]
 pub fn process_cwd(pid: u32) -> Option<std::path::PathBuf> {
-    let output = Command::new("lsof")
-        .args(LSOF_CWD)
-        .arg(pid.to_string())
-        .stdin(Stdio::null())
-        .output()
-        .unwrap_or_else(|error| panic!("running lsof: {error}"));
-    let folder = judge_cwd(pid, &output);
+    let folder = try_cwd(pid).unwrap_or_else(|why| panic!("{why}"));
     // A zombie has no folder either.
     if folder.is_none() && process_running(pid) {
         panic!("lsof found no working folder for running process {pid}");
@@ -499,19 +616,24 @@ pub const LSOF_CWD: &[&str] = &["-a", "-d", "cwd", "-Fn", "-p"];
 /// process, its `cwd` file, then one absolute name. None only when it
 /// exited 1 printing nothing at all; anything else panics.
 pub fn judge_cwd(pid: u32, output: &Output) -> Option<std::path::PathBuf> {
+    try_judge_cwd(pid, output).unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// `judge_cwd`, saying why instead of panicking.
+pub fn try_judge_cwd(pid: u32, output: &Output) -> Result<Option<std::path::PathBuf>, String> {
     let text = String::from_utf8_lossy(&output.stdout);
-    let fail = || -> ! {
-        panic!(
+    let fail = || {
+        Err(format!(
             "lsof {LSOF_CWD:?} {pid} gave no clear answer: {}: {text:?} {:?}",
             output.status,
             String::from_utf8_lossy(&output.stderr)
-        )
+        ))
     };
     if !output.stderr.is_empty() {
-        fail();
+        return fail();
     }
     if output.status.code() == Some(1) && output.stdout.is_empty() {
-        return None;
+        return Ok(None);
     }
     let expected = format!("p{pid}");
     let lines: Vec<&str> = text
@@ -523,32 +645,79 @@ pub fn judge_cwd(pid: u32, output: &Output) -> Option<std::path::PathBuf> {
         && let Some(name) = name.strip_prefix('n')
         && name.starts_with('/')
     {
-        return Some(std::path::PathBuf::from(name));
+        return Ok(Some(std::path::PathBuf::from(name)));
     }
     fail()
 }
 
-/// Running processes whose working folder is `folder`, zombies left out.
+/// One `lsof` look at `pid`'s working folder, without panicking.
+#[cfg(not(target_os = "linux"))]
+fn try_cwd(pid: u32) -> Result<Option<std::path::PathBuf>, String> {
+    let output = Command::new("lsof")
+        .args(LSOF_CWD)
+        .arg(pid.to_string())
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("running lsof: {error}"))?;
+    try_judge_cwd(pid, &output)
+}
+
+/// This user's running processes that work at or under `folder`, and the
+/// running members of their process groups, zombies left out. The test's
+/// own group is never one of them.
 ///
 /// For finding what a test started when nothing else names it: a folder
 /// only that test uses survives `exec`, unlike a command line, and macOS
-/// shows it while SIP is on, unlike an environment.
-#[cfg(target_os = "linux")]
+/// shows it while SIP is on, unlike an environment. A member that moved
+/// elsewhere is still found through its group, which only the group's own
+/// members can put a process in.
 pub fn processes_in(folder: &Path) -> Vec<u32> {
-    let folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
-    let entries = fs::read_dir("/proc").unwrap_or_else(|error| panic!("reading /proc: {error}"));
-    entries
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
-        .filter(|&pid| process_cwd(pid).is_some_and(|cwd| cwd == folder))
-        .filter(|&pid| process_running(pid))
+    let folders = spellings(folder);
+    let args = ["-A", "-o", "pid=,stat=,pgid=,uid="];
+    let output = ps::run(&args);
+    let rows = ps::judge_listing(&args, &output, None, 2, false);
+    ps::assert_lists_self(&args, &rows);
+    let uid = rustix::process::getuid().as_raw().to_string();
+    let rows: Vec<&ps::Row> = rows
+        .iter()
+        .filter(|row| row.columns[1] == uid && row.state() != 'Z')
+        .collect();
+    let cwds = working_folders(&rows);
+    let inside: Vec<&ps::Row> = rows
+        .iter()
+        .copied()
+        .filter(|row| {
+            cwds.iter().any(|(pid, cwd)| {
+                *pid == row.pid && folders.iter().any(|folder| cwd.starts_with(folder))
+            })
+        })
+        .collect();
+    // The test's own group would take in everything it started.
+    let own_group = rustix::process::getpgrp()
+        .as_raw_nonzero()
+        .get()
+        .to_string();
+    rows.iter()
+        .filter(|row| {
+            inside.iter().any(|found| {
+                found.pid == row.pid
+                    || (found.columns[0] == row.columns[0] && row.columns[0] != own_group)
+            })
+        })
+        .map(|row| row.pid)
         .collect()
 }
 
-/// Asks `lsof` for every working folder this user's processes have, once.
+#[cfg(target_os = "linux")]
+fn working_folders(rows: &[&ps::Row]) -> Vec<(u32, std::path::PathBuf)> {
+    rows.iter()
+        .filter_map(|row| Some((row.pid, process_cwd(row.pid)?)))
+        .collect()
+}
+
+/// One `lsof` for every process of this user.
 #[cfg(not(target_os = "linux"))]
-pub fn processes_in(folder: &Path) -> Vec<u32> {
-    let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
+fn working_folders(_rows: &[&ps::Row]) -> Vec<(u32, std::path::PathBuf)> {
     let uid = rustix::process::getuid().as_raw().to_string();
     let mut args = LSOF_CWDS.to_vec();
     args.push(&uid);
@@ -559,9 +728,7 @@ pub fn processes_in(folder: &Path) -> Vec<u32> {
         .unwrap_or_else(|error| panic!("running lsof: {error}"));
     judge_cwds(&output)
         .into_iter()
-        .filter(|(_, cwd)| *cwd == folder)
-        .map(|(pid, _)| pid)
-        .filter(|&pid| process_running(pid))
+        .filter_map(|(pid, cwd)| Some((pid, cwd?)))
         .collect()
 }
 
@@ -570,13 +737,13 @@ pub fn processes_in(folder: &Path) -> Vec<u32> {
 pub const LSOF_CWDS: &[&str] = &["-a", "-d", "cwd", "-Fn", "-u"];
 
 /// Each process and its working folder from `lsof` listing them all for
-/// this user: a `p` record, its `cwd` file, then one absolute name, for
-/// every process. Panics unless it exited cleanly, said nothing on stderr,
-/// and listed this test itself, since a listing missing what it can't read
-/// would pass for "no such process". Only the status and stderr go into
-/// the panic, never other processes' folders.
-pub fn judge_cwds(output: &Output) -> Vec<(u32, std::path::PathBuf)> {
-    let text = String::from_utf8_lossy(&output.stdout);
+/// this user, read field by field: `p` starts a process, `f` names its
+/// file, and `n` its path, which a folder since deleted may not have, so
+/// that process gets None. Panics unless it exited cleanly, said nothing
+/// on stderr, and gave this test an absolute folder, since a listing
+/// missing what it can't read would pass for "no such process". Only the
+/// status and stderr go into the panic, never other processes' folders.
+pub fn judge_cwds(output: &Output) -> Vec<(u32, Option<std::path::PathBuf>)> {
     let fail = |why: &str| -> ! {
         panic!(
             "lsof {LSOF_CWDS:?} {why}: {}: {:?}",
@@ -587,29 +754,59 @@ pub fn judge_cwds(output: &Output) -> Vec<(u32, std::path::PathBuf)> {
     if !output.status.success() || !output.stderr.is_empty() {
         fail("failed");
     }
-    let Some(text) = text.strip_suffix('\n') else {
-        fail("listed nothing");
-    };
-    let lines: Vec<&str> = text.split('\n').collect();
-    let mut found = Vec::new();
-    for record in lines.chunks(3) {
-        let [process, "fcwd", name] = record else {
-            fail("gave an unexpected record");
-        };
-        let (Some(pid), Some(name)) = (
-            process
-                .strip_prefix('p')
-                .and_then(|pid| pid.parse::<u32>().ok()),
-            name.strip_prefix('n').filter(|name| name.starts_with('/')),
-        ) else {
-            fail("gave an unexpected record");
-        };
-        found.push((pid, std::path::PathBuf::from(name)));
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut found: Vec<(u32, Option<std::path::PathBuf>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(pid) = line.strip_prefix('p') {
+            let pid = pid
+                .parse()
+                .unwrap_or_else(|_| fail("gave an unreadable process"));
+            found.push((pid, None));
+        } else if line.starts_with('f') {
+            if found.is_empty() {
+                fail("gave a file before any process");
+            }
+        } else if let Some(name) = line.strip_prefix('n') {
+            let Some((_, cwd)) = found.last_mut() else {
+                fail("gave a name before any process");
+            };
+            *cwd = name
+                .starts_with('/')
+                .then(|| std::path::PathBuf::from(name));
+        } else {
+            fail("gave an unexpected field");
+        }
     }
-    if !found.iter().any(|(pid, _)| *pid == std::process::id()) {
-        fail("left out this test");
+    let own = std::process::id();
+    if !found.iter().any(|(pid, cwd)| *pid == own && cwd.is_some()) {
+        fail("gave no folder for this test");
     }
     found
+}
+
+/// Kills `pid` if `still_ours`, asked right before the signal, says it's
+/// still the process the caller means. Linux pins it with a pidfd first, so
+/// the answer can't go stale; elsewhere the window is as small as it gets.
+#[cfg(target_os = "linux")]
+pub fn kill_if(pid: u32, still_ours: impl FnOnce() -> bool) {
+    let Some(pid) = Pid::from_raw(pid as i32) else {
+        return;
+    };
+    let Ok(pidfd) = pidfd_open(pid, PidfdFlags::empty()) else {
+        return;
+    };
+    if still_ours() {
+        let _ = pidfd_send_signal(&pidfd, Signal::KILL);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn kill_if(pid: u32, still_ours: impl FnOnce() -> bool) {
+    if still_ours()
+        && let Some(pid) = Pid::from_raw(pid as i32)
+    {
+        let _ = rustix::process::kill_process(pid, Signal::KILL);
+    }
 }
 
 /// Whether any process in `group` still runs, a zombie not counting. The
@@ -866,17 +1063,46 @@ pub mod ps {
     /// One process's columns as `ps` printed them for `args`, or None when
     /// it said there's no such process.
     pub fn judge_one(args: &[&str], output: &Output) -> Option<String> {
+        try_judge_one(args, output).unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// `judge_one`, saying why instead of panicking, for cleanup that may
+    /// run while a test is already failing.
+    pub fn try_judge_one(args: &[&str], output: &Output) -> Result<Option<String>, String> {
         if none(output) {
-            return None;
+            return Ok(None);
         }
         let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        let why = |why: &str| {
+            format!(
+                "ps {args:?} {why}: {}: {:?} {:?}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )
+        };
         if !output.status.success() || !output.stderr.is_empty() || text.is_empty() {
-            fail(args, output, "gave no clear answer");
+            return Err(why("gave no clear answer"));
         }
         if text.lines().count() != 1 {
-            fail(args, output, "listed more than one process");
+            return Err(why("listed more than one process"));
         }
-        Some(text)
+        Ok(Some(text))
+    }
+
+    /// `one` without panicking, even when `ps` can't be run.
+    pub fn try_one(pid: u32, columns: &[&str]) -> Result<Option<String>, String> {
+        let pid = pid.to_string();
+        let mut args = columns.to_vec();
+        args.extend(["-p", &pid]);
+        let output = Command::new("ps")
+            .args(&args)
+            .env("LC_ALL", "C")
+            .env("TZ", "UTC")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| format!("running ps: {error}"))?;
+        try_judge_one(&args, &output)
     }
 
     pub fn one(pid: u32, columns: &[&str]) -> Option<String> {
