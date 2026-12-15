@@ -1,5 +1,5 @@
-//! Reading the few fields core needs out of macOS's `struct kinfo_proc`, the
-//! raw bytes sysctl `KERN_PROC_PID` and `KERN_PROC_PGRP` return. The crate
+//! Reading the few fields core needs out of macOS's `struct kinfo_proc`, from
+//! the process table sysctl `kern.proc.all` returns as raw bytes. The crate
 //! forbids `unsafe`, so the struct is never cast: each field is read at its
 //! fixed offset in the arm64 layout (LP64, `extern_proc` then `eproc`). A
 //! test on macOS checks these against `ps` for a live and a zombie process.
@@ -59,14 +59,67 @@ pub(crate) fn parse(bytes: &[u8]) -> Option<Kinfo> {
     })
 }
 
-/// Every `kinfo_proc` in `bytes`, a whole number of them, or None when any
-/// can't be read.
-pub(crate) fn parse_all(bytes: &[u8]) -> Option<Vec<Kinfo>> {
-    let (records, rest) = bytes.as_chunks::<SIZE>();
-    if !rest.is_empty() {
-        return None;
+/// Where a pid stands in a process table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lookup {
+    Found(Kinfo),
+    Gone,
+}
+
+/// The process table, every `kinfo_proc` sysctl `kern.proc.all` returned.
+pub(crate) struct Table<'a> {
+    records: &'a [[u8; SIZE]],
+}
+
+impl<'a> Table<'a> {
+    /// None when `bytes` can't be the whole table: not a whole number of
+    /// records, or without a readable record for this process (`own_pid`).
+    /// A later macOS that changes the struct's size or layout fails here,
+    /// rather than every process reading as gone.
+    pub(crate) fn new(bytes: &'a [u8], own_pid: u32) -> Option<Self> {
+        let (records, rest) = bytes.as_chunks::<SIZE>();
+        if !rest.is_empty() {
+            return None;
+        }
+        let table = Self { records };
+        matches!(table.process(own_pid), Some(Lookup::Found(_))).then_some(table)
     }
-    records.iter().map(|record| parse(record)).collect()
+
+    /// None when its record can't be read.
+    pub(crate) fn process(&self, pid: u32) -> Option<Lookup> {
+        let mut rows = self.rows_where(PID, pid);
+        let Some(record) = rows.next() else {
+            return Some(Lookup::Gone);
+        };
+        if rows.next().is_some() {
+            return None;
+        }
+        parse(record)
+            .filter(|info| info.pid == pid)
+            .map(Lookup::Found)
+    }
+
+    /// Every process in `group`, zombies included, or None when any of them
+    /// can't be read.
+    pub(crate) fn group(&self, group: u32) -> Option<Vec<Kinfo>> {
+        self.rows_where(PGID, group)
+            .map(|record| parse(record).filter(|info| info.group == group))
+            .collect()
+    }
+
+    /// Records whose field at `offset` is `value`, matched on the raw bytes
+    /// so a record that wouldn't parse (the kernel's pid 0) only matters
+    /// when it's the one asked for.
+    fn rows_where(&self, offset: usize, value: u32) -> impl Iterator<Item = &'a [u8; SIZE]> {
+        let records = self.records;
+        records.iter().filter(move |record| {
+            record
+                .get(offset..offset + 4)
+                .and_then(|bytes| bytes.try_into().ok())
+                .map(u32::from_ne_bytes)
+                == Some(value)
+        })
+    }
 }
 
 /// A `kinfo_proc` for tests, stopped (`SSTOP`) or running (`SRUN`) unless
@@ -137,14 +190,77 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_is_read_whole_or_not_at_all() {
-        let other = Kinfo { pid: 4243, ..LIVE };
-        let both = [encode(LIVE, false), encode(other, false)].concat();
-        assert_eq!(parse_all(&both), Some(vec![LIVE, other]));
-        assert_eq!(parse_all(&[]), Some(Vec::new()));
-        assert_eq!(parse_all(&both[..SIZE + 1]), None);
-        let mut broken = both;
-        broken[SIZE + STAT] = 0;
-        assert_eq!(parse_all(&broken), None);
+    fn a_table_finds_a_process_or_says_it_is_gone() {
+        let own = Kinfo {
+            pid: 77,
+            group: 77,
+            ..LIVE
+        };
+        let sibling = Kinfo { pid: 4243, ..LIVE };
+        let zombie = Kinfo {
+            pid: 4244,
+            zombie: true,
+            ..LIVE
+        };
+        let other_group = Kinfo {
+            pid: 4245,
+            group: 4300,
+            ..LIVE
+        };
+        // The kernel's own record has pid 0, which doesn't parse.
+        let kernel = vec![0; SIZE];
+        let bytes = [
+            kernel,
+            encode(own, false),
+            encode(LIVE, false),
+            encode(sibling, true),
+            encode(zombie, false),
+            encode(other_group, false),
+        ]
+        .concat();
+        let table = Table::new(&bytes, own.pid).expect("a whole table");
+        assert_eq!(table.process(LIVE.pid), Some(Lookup::Found(LIVE)));
+        assert_eq!(table.process(zombie.pid), Some(Lookup::Found(zombie)));
+        assert_eq!(table.process(9999), Some(Lookup::Gone));
+        assert_eq!(table.group(LIVE.group), Some(vec![LIVE, sibling, zombie]));
+        assert_eq!(table.group(4300), Some(vec![other_group]));
+        assert_eq!(table.group(9999), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_table_that_isnt_whole_reads_as_unknown() {
+        let own = Kinfo {
+            pid: 77,
+            group: 77,
+            ..LIVE
+        };
+        let bytes = [encode(own, false), encode(LIVE, false)].concat();
+        assert!(Table::new(&bytes, own.pid).is_some());
+        assert!(Table::new(&bytes[..2 * SIZE - 1], own.pid).is_none());
+        assert!(Table::new(&[bytes.clone(), vec![0]].concat(), own.pid).is_none());
+        assert!(Table::new(&bytes[SIZE..], own.pid).is_none());
+        assert!(Table::new(&[], own.pid).is_none());
+        let mut own_unreadable = bytes.clone();
+        own_unreadable[STAT] = 0;
+        assert!(Table::new(&own_unreadable, own.pid).is_none());
+    }
+
+    #[test]
+    fn a_record_that_cant_be_read_is_unknown_not_gone() {
+        let own = Kinfo {
+            pid: 77,
+            group: 77,
+            ..LIVE
+        };
+        let mut bytes = [encode(own, false), encode(LIVE, false)].concat();
+        bytes[SIZE + STAT] = 0;
+        let table = Table::new(&bytes, own.pid).expect("a whole table");
+        assert_eq!(table.process(LIVE.pid), None);
+        assert_eq!(table.group(LIVE.group), None);
+        // The unreadable record isn't in group 4300, so that group reads.
+        assert_eq!(table.group(4300), Some(Vec::new()));
+        let doubled = [encode(own, false), encode(LIVE, false), encode(LIVE, false)].concat();
+        let table = Table::new(&doubled, own.pid).expect("a whole table");
+        assert_eq!(table.process(LIVE.pid), None);
     }
 }

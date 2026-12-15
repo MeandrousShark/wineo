@@ -12,16 +12,9 @@ use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal};
 
-use super::kinfo::{self, Kinfo};
+use super::kinfo::{self, Kinfo, Lookup};
 use super::{Birth, ProcRead, ProcStat};
 use crate::cancel::Token;
-
-/// `CTL_KERN`, `KERN_PROC`, and its `KERN_PROC_PID` and `KERN_PROC_PGRP`
-/// selectors, from `<sys/sysctl.h>`.
-const CTL_KERN: i32 = 1;
-const KERN_PROC: i32 = 14;
-const KERN_PROC_PID: i32 = 1;
-const KERN_PROC_PGRP: i32 = 2;
 
 /// A boot's id. A process recorded under another one is long gone.
 pub(crate) fn boot_id() -> io::Result<String> {
@@ -36,32 +29,38 @@ pub(crate) fn boot_id() -> io::Result<String> {
     Ok(id.to_owned())
 }
 
-/// The raw `kinfo_proc` records sysctl returns for `KERN_PROC` with
-/// `selector` and `value`.
-fn kinfo_bytes(selector: i32, value: u32) -> io::Result<Vec<u8>> {
-    use sysctl::{CtlValue, Sysctl};
-    let value = i32::try_from(value).map_err(|_| Errno::INVAL)?;
-    match sysctl::Ctl::Oid(vec![CTL_KERN, KERN_PROC, selector, value]).value() {
+/// The whole process table from sysctl `kern.proc.all`, read by name: the
+/// sysctl crate's numeric reads first ask the kernel for the entry's format,
+/// which `kern.proc.pid.<n>` and `kern.proc.pgrp.<n>` don't have. Copying
+/// every process's record costs a few hundred KB per read, which is fine for
+/// the handful of reads a stop's checks and polls make. Each check reads the
+/// table once and answers from that copy.
+fn table_bytes() -> io::Result<Vec<u8>> {
+    use sysctl::{CtlType, CtlValue, Sysctl};
+    match sysctl::Ctl::new_with_type("kern.proc.all", CtlType::Node, "").and_then(|ctl| ctl.value())
+    {
         Ok(CtlValue::Node(bytes) | CtlValue::Struct(bytes)) => Ok(bytes),
         Ok(other) => Err(io::Error::other(format!(
-            "sysctl kern.proc gave a {other:?}"
+            "sysctl kern.proc.all gave a {other:?}"
         ))),
         Err(err) => Err(io::Error::other(err)),
     }
 }
 
-/// One process's details. `KERN_PROC_PID` answers for a zombie too, which
-/// libproc's `proc_pidinfo` doesn't. A pid that isn't there gives nothing.
+/// Answers `read` from one fresh copy of the process table, or None when the
+/// table can't be read or doesn't check out.
+fn with_table<T>(read: impl FnOnce(&kinfo::Table) -> Option<T>) -> Option<T> {
+    let bytes = table_bytes().ok()?;
+    read(&kinfo::Table::new(&bytes, std::process::id())?)
+}
+
+/// One process's details, a zombie's too, which libproc's `proc_pidinfo`
+/// doesn't give.
 fn read_kinfo(pid: u32) -> Read {
-    let Ok(bytes) = kinfo_bytes(KERN_PROC_PID, pid) else {
-        return Read::Unknown;
-    };
-    if bytes.is_empty() {
-        return Read::Gone;
-    }
-    match kinfo::parse(&bytes) {
-        Some(info) if info.pid == pid => Read::Found(info),
-        _ => Read::Unknown,
+    match with_table(|table| table.process(pid)) {
+        Some(Lookup::Found(info)) => Read::Found(info),
+        Some(Lookup::Gone) => Read::Gone,
+        None => Read::Unknown,
     }
 }
 
@@ -91,12 +90,7 @@ pub(crate) fn quiet_core_dumps(_pid: u32) -> io::Result<()> {
 
 /// Every process in `group`, zombies included.
 fn group_members(group: u32) -> Option<Vec<Kinfo>> {
-    let members = kinfo::parse_all(&kinfo_bytes(KERN_PROC_PGRP, group).ok()?)?;
-    // The kernel filtered by group already; one that isn't is a misread.
-    members
-        .iter()
-        .all(|member| member.group == group)
-        .then_some(members)
+    with_table(|table| table.group(group))
 }
 
 /// Whether anything, a zombie included, is in `group`. Not `kill(-group,
@@ -157,11 +151,17 @@ impl Member {
     /// The process `pid` names now, None when there is none (or only a
     /// zombie, which can't take a signal).
     pub(crate) fn pin(pid: u32) -> io::Result<Option<Self>> {
-        if i32::try_from(pid).ok().and_then(Pid::from_raw).is_none() {
+        let Some(raw) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
             return Ok(None);
-        }
+        };
+        // Built from this read rather than `open`, which would read the
+        // table again for the same answer.
         match read_kinfo(pid) {
-            Read::Found(info) if !info.zombie => Self::open(pid, info.start_time, info.group),
+            Read::Found(info) if !info.zombie => Ok(Some(Self {
+                pid: raw,
+                start_time: info.start_time,
+                group: info.group,
+            })),
             Read::Found(_) | Read::Gone => Ok(None),
             Read::Unknown => Err(io::Error::other("process details couldn't be read")),
         }
