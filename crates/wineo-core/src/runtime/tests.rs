@@ -166,6 +166,10 @@ fn lock_records_the_holder_pid_until_released() {
 
     let lock = runtime.try_lock().unwrap().unwrap();
     assert_eq!(runtime.holder_pid().unwrap(), Some(std::process::id()));
+    assert_eq!(
+        runtime.holder().unwrap().unwrap().start_time,
+        Some(process::start_time(std::process::id()).unwrap())
+    );
     assert!(runtime.is_running().unwrap());
     // Probing must not disturb the holder's pid.
     assert_eq!(runtime.holder_pid().unwrap(), Some(std::process::id()));
@@ -173,6 +177,18 @@ fn lock_records_the_holder_pid_until_released() {
     drop(lock);
     assert_eq!(runtime.holder_pid().unwrap(), None);
     assert!(!runtime.is_running().unwrap());
+}
+
+#[test]
+fn a_holder_line_without_a_start_time_still_names_the_pid() {
+    let holder = |pid, start_time| Some(Holder { pid, start_time });
+    assert_eq!(Holder::parse("4242 123456\n"), holder(4242, Some(123456)));
+    // An older wineo recorded only its pid.
+    assert_eq!(Holder::parse("4242\n"), holder(4242, None));
+    assert_eq!(Holder::parse("4242"), holder(4242, None));
+    for broken in ["", "\n", "x", "4242 x", "4242 12 34", "-1 5"] {
+        assert_eq!(Holder::parse(broken), None, "{broken:?}");
+    }
 }
 
 #[test]

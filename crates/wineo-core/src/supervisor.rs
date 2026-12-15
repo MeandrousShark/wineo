@@ -1102,11 +1102,17 @@ pub(crate) fn stop_with_after(
         // The pid is missing for a moment while a new holder starts up. The
         // holder may exit and its number go to another process between
         // reading it and signalling, so the lock is checked again once the
-        // process is pinned. False when it's already gone, so the lock is
-        // about to be released.
-        if let Some(raw) = runtime.holder_pid()?
-            && crate::process::signal_pinned(raw, signal, || {
-                Ok(runtime.is_running()? && runtime.holder_pid()? == Some(raw))
+        // process is pinned. A crashed holder's line stays in the file until
+        // the next holder rewrites it, so the pinned process must also have
+        // the recorded start time. False when it's already gone, so the lock
+        // is about to be released.
+        if let Some(holder) = runtime.holder()?
+            && crate::process::signal_pinned(holder.pid, signal, || {
+                Ok(runtime.is_running()?
+                    && runtime.holder()? == Some(holder)
+                    && holder
+                        .start_time
+                        .is_none_or(|start| crate::process::start_time(holder.pid) == Some(start)))
             })?
         {
             break;
@@ -1777,6 +1783,45 @@ done
         child.wait().unwrap();
         assert!(result.unwrap());
         assert!(runtime.is_running().unwrap());
+    }
+
+    /// A crashed holder's line stays in the lock until the next holder
+    /// rewrites it, and its number can go to another process meanwhile.
+    #[test]
+    fn stop_never_signals_a_process_without_the_holders_start_time() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        let _lock = runtime.try_lock().unwrap().unwrap();
+        let mut child = KillOnDrop::new(Command::new("sleep").arg("30").spawn().unwrap());
+        let start = crate::process::start_time(child.id()).unwrap();
+        let lock = runtime.dir().join("lock");
+        std::fs::write(&lock, format!("{} {}\n", child.id(), start + 1)).unwrap();
+        let result = stop(&runtime, false, Duration::from_millis(200));
+        assert!(matches!(result, Err(Error::StillRunning(_))));
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "a stranger was signalled"
+        );
+
+        std::fs::write(&lock, format!("{} {start}\n", child.id())).unwrap();
+        // The test holds the lock, so stop times out after signalling.
+        let result = stop(&runtime, false, Duration::from_millis(200));
+        assert!(matches!(result, Err(Error::StillRunning(_))));
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(child.wait().unwrap().signal(), Some(15));
+    }
+
+    #[test]
+    fn stop_still_signals_a_holder_that_recorded_only_its_pid() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        let _lock = runtime.try_lock().unwrap().unwrap();
+        let mut child = KillOnDrop::new(Command::new("sleep").arg("30").spawn().unwrap());
+        std::fs::write(runtime.dir().join("lock"), format!("{}\n", child.id())).unwrap();
+        let result = stop(&runtime, false, Duration::from_millis(200));
+        assert!(matches!(result, Err(Error::StillRunning(_))));
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(child.wait().unwrap().signal(), Some(15));
     }
 
     #[test]

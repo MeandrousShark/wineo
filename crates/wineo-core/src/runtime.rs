@@ -410,6 +410,27 @@ pub struct LostRun {
 const LOCK_ATTEMPTS: u32 = 20;
 const LOCK_RETRY: Duration = Duration::from_millis(5);
 
+/// The process holding a run lock, as it recorded itself: `pid start_time`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Holder {
+    pub pid: u32,
+    /// As `process::start_time` reads it. None from a wineo that recorded
+    /// only its pid, or couldn't read its own start time.
+    pub start_time: Option<u64>,
+}
+
+impl Holder {
+    fn parse(text: &str) -> Option<Self> {
+        let mut words = text.split_whitespace();
+        let pid = words.next()?.parse().ok()?;
+        let start_time = match words.next() {
+            Some(word) => Some(word.parse().ok()?),
+            None => None,
+        };
+        words.next().is_none().then_some(Self { pid, start_time })
+    }
+}
+
 /// The runtime state directory of one environment.
 #[derive(Debug, Clone)]
 pub struct Runtime {
@@ -462,8 +483,16 @@ impl Runtime {
             thread::sleep(LOCK_RETRY);
         }
         let path = self.lock_path();
+        let pid = std::process::id();
+        // The start time lets `stop` tell this process from a later one that
+        // got its number after a crash left it in the file. One that can't be
+        // read leaves the pid alone, which `stop` treats as before.
+        let line = match crate::process::start_time(pid) {
+            Some(start) => format!("{pid} {start}\n"),
+            None => format!("{pid}\n"),
+        };
         file.set_len(0)
-            .and_then(|()| file.write_all_at(format!("{}\n", std::process::id()).as_bytes(), 0))
+            .and_then(|()| file.write_all_at(line.as_bytes(), 0))
             .context(|| format!("failed to write {}", path.display()))?;
         Ok(Some(RunLock { file }))
     }
@@ -491,10 +520,17 @@ impl Runtime {
     /// The pid the lock holder recorded. None while a new holder is still
     /// writing it, or when nothing ran yet.
     pub fn holder_pid(&self) -> Result<Option<u32>> {
+        Ok(self.holder()?.map(|holder| holder.pid))
+    }
+
+    /// The process the lock holder recorded as itself. None while a new
+    /// holder is still writing it, when nothing ran yet, or when the file
+    /// doesn't parse.
+    pub fn holder(&self) -> Result<Option<Holder>> {
         let path = self.lock_path();
         let text = files::read_to_string_optional(&path)
             .context(|| format!("failed to read {}", path.display()))?;
-        Ok(text.and_then(|text| text.trim().parse().ok()))
+        Ok(text.as_deref().and_then(Holder::parse))
     }
 
     pub fn status(&self) -> Result<Status> {
