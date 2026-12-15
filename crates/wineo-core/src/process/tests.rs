@@ -216,15 +216,6 @@ fn bounded_value<T: Send + 'static>(
     }
 }
 
-fn kill_group(child: &mut Child, group: u32, boot: &str, start: u64) {
-    let _ = id(group, boot, start).signal_if_owned(Signal::KILL);
-    let _ = child.wait();
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while id(group, boot, start).ownership() == GroupOwnership::Owned && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
 /// The soft and hard "Max core file size" of a process, as /proc prints them.
 #[cfg(target_os = "linux")]
 fn core_limits(pid: u32) -> (String, String) {
@@ -282,21 +273,13 @@ fn a_running_process_has_a_start_time_and_the_boot_an_id() {
 
 #[test]
 fn a_live_group_is_signaled_without_touching_a_foreign_group() {
-    let mut owned = process_group(&mut Command::new("sh"))
-        .args(["-c", "sleep 30 >/dev/null 2>&1 & echo ready; wait"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut ready = String::new();
-    use std::io::BufRead;
-    std::io::BufReader::new(owned.stdout.take().unwrap())
-        .read_line(&mut ready)
-        .unwrap();
-    assert_eq!(ready, "ready\n");
-    let mut foreign = process_group(&mut Command::new("sleep"))
-        .arg("30")
-        .spawn()
-        .unwrap();
+    let mut owned = ready_group("sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let foreign = KillOnDrop::group(
+        process_group(&mut Command::new("sleep"))
+            .arg("30")
+            .spawn()
+            .unwrap(),
+    );
     let group = owned.id();
     let boot = boot_id().unwrap();
     let leader_start = start_time(group).unwrap();
@@ -325,11 +308,6 @@ fn a_live_group_is_signaled_without_touching_a_foreign_group() {
         Identity::of(foreign.id()).unwrap().ownership(),
         GroupOwnership::Owned
     );
-
-    let foreign_id = foreign.id();
-    let foreign_boot = boot_id().unwrap();
-    let foreign_start = start_time(foreign_id).unwrap();
-    kill_group(&mut foreign, foreign_id, &foreign_boot, foreign_start);
 }
 
 #[test]
@@ -339,18 +317,18 @@ fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
+    let stdout = leader.stdout.take().unwrap();
+    let mut leader = KillOnDrop::group(leader);
     let group = leader.id();
     let boot = boot_id().unwrap();
     let leader_start = start_time(group).unwrap();
     let mut output = String::new();
     use std::io::Read;
-    leader
-        .stdout
-        .take()
-        .unwrap()
-        .read_to_string(&mut output)
-        .unwrap();
+    { stdout }.read_to_string(&mut output).unwrap();
     leader.wait().unwrap();
+    let child_pid = output.trim().parse::<u32>().unwrap();
+    // The leader is reaped, so its guard no longer reaches the child.
+    let _child = KillPidOnDrop(Pid::from_raw(child_pid as i32).unwrap());
     let deadline = Instant::now() + Duration::from_secs(2);
     while start_time(group).is_some() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
@@ -365,10 +343,17 @@ fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
             .unwrap(),
         GroupOwnership::Unknown
     );
-    let child_pid = output.trim().parse::<u32>().unwrap();
     assert!(start_time(child_pid).is_some());
-    let child_pid = Pid::from_raw(child_pid as i32).unwrap();
-    let _ = rustix::process::kill_process(child_pid, Signal::KILL);
+}
+
+/// Kills an orphaned test child even when an assertion panics first. It
+/// sleeps for longer than the test runs, so the number is still its own.
+struct KillPidOnDrop(Pid);
+
+impl Drop for KillPidOnDrop {
+    fn drop(&mut self) {
+        let _ = rustix::process::kill_process(self.0, Signal::KILL);
+    }
 }
 
 #[test]
