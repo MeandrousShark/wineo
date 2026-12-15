@@ -345,8 +345,8 @@ mod tests {
     /// Run from a foreign locale and zone, so dropping either setting fails
     /// the offset test even where the runner's own are C and UTC.
     fn from_ps(pid: u32) -> (u32, char, u32, i64) {
-        let line = ps::one_over(pid, &["-o", "pid=,stat=,pgid=,lstart="], FOREIGN)
-            .expect("ps lists it");
+        let line =
+            ps::one_over(pid, &["-o", "pid=,stat=,pgid=,lstart="], FOREIGN).expect("ps lists it");
         let words: Vec<&str> = line.split_whitespace().collect();
         let [pid, stat, pgid, _weekday, month, day, time, year] = words[..] else {
             panic!("unexpected ps line {line:?}");

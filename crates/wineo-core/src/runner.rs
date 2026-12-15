@@ -956,7 +956,10 @@ mod tests {
         let broken = wait_for_owned_group_by(1, GROUP_POLL, leaderless, never, settling_once);
         assert!(broken.is_err());
         let since_read = read_at.get().expect("the settling read happened").elapsed();
-        assert!(since_read >= UNREADABLE_GRACE, "gave up {since_read:?} after it");
+        assert!(
+            since_read >= UNREADABLE_GRACE,
+            "gave up {since_read:?} after it"
+        );
     }
 
     #[test]
