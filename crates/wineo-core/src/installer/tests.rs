@@ -27,7 +27,7 @@ fn installer(root: &Path, wine: &str) -> Installer {
                 runner: Runner::wine_build(
                     "fake".to_owned(),
                     PathBuf::from(wine),
-                    PathBuf::from("/bin/true"),
+                    crate::test_script::true_program().to_owned(),
                 ),
                 prefix,
             },
@@ -55,7 +55,7 @@ fn unresolved_cleanup_holds_recorded_runner_and_component_locks() {
     let dir = paths.default_runner_root().join("recorded/bin");
     fs::create_dir_all(&dir).unwrap();
     for program in ["wine", "wineserver"] {
-        std::os::unix::fs::symlink("/bin/true", dir.join(program)).unwrap();
+        std::os::unix::fs::symlink(crate::test_script::true_program(), dir.join(program)).unwrap();
     }
     let runner = Runners::new(&paths, &global)
         .unwrap()
@@ -139,17 +139,21 @@ fn an_installer_that_cannot_start_leaves_no_record() {
     assert!(runtime(root.path()).read_operation().unwrap().is_none());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_finished_installer_clears_its_record() {
     let root = tempfile::tempdir().unwrap();
-    let outcome = installer(root.path(), "/bin/true")
-        .run(
-            &Token::new(),
-            Duration::from_secs(1),
-            Output::Inherit,
-            |_| {},
-        )
-        .unwrap();
+    let outcome = installer(
+        root.path(),
+        crate::test_script::true_program().to_str().unwrap(),
+    )
+    .run(
+        &Token::new(),
+        Duration::from_secs(1),
+        Output::Inherit,
+        |_| {},
+    )
+    .unwrap();
     assert!(
         matches!(outcome, Outcome::Finished { exit_code: Some(0) }),
         "{outcome:?}"

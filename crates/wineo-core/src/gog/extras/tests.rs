@@ -57,7 +57,7 @@ fn images() -> FakeApi {
 }
 
 struct Fixture {
-    _root: tempfile::TempDir,
+    _root: crate::test_script::TempRoot,
     paths: Paths,
     keyring: FakeKeyring,
 }

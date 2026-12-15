@@ -304,7 +304,7 @@ fn import_progress_flushes_before_blocked_copy_and_completes_same_line() {
         }
     }
 
-    let root = tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let source_root = root.path().join("source-runners");
     fake_wine_runner(&source_root, "wine-tkg");
     let reviewed = import::inspect_runner_copy(source_root.join("wine-tkg")).unwrap();

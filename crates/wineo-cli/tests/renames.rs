@@ -1,6 +1,10 @@
 //! Old spellings of flags and subcommands keep working and warn on stderr;
 //! the new spellings and their aliases work quietly.
 
+// Runner downloads are only supported on Linux x86_64, so off Linux most of
+// this file's tests are compiled out and what only they use goes unused.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 mod common;
 
 use std::fs;
@@ -270,6 +274,8 @@ fn fetch(f: &Fixture, api: &ReleasesApi, args: &[&str]) -> std::process::Output 
         .expect("wineo should start")
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn old_download_installs_each_provider_and_warns_naming_the_new_command() {
     for kind in &KINDS {
@@ -299,6 +305,8 @@ fn old_download_installs_each_provider_and_warns_naming_the_new_command() {
     }
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_new_download_commands_without_a_version_fetch_the_newest() {
     for kind in &KINDS {
@@ -312,6 +320,8 @@ fn the_new_download_commands_without_a_version_fetch_the_newest() {
     }
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn old_download_without_a_version_fetches_the_newest() {
     for kind in &KINDS {
@@ -329,6 +339,8 @@ fn old_download_without_a_version_fetches_the_newest() {
     }
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn old_and_new_listings_match_and_point_to_the_new_spelling() {
     for kind in &KINDS {
@@ -379,6 +391,8 @@ fn old_and_new_listings_match_and_point_to_the_new_spelling() {
     }
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn verbose_reaches_the_new_listings_and_adds_the_folder_name() {
     for kind in &KINDS {
@@ -511,6 +525,8 @@ fn the_guided_picker_offers_two_runners_and_the_old_command_still_offers_all_fou
     assert!(api.requests().is_empty(), "{:?}", api.requests());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_guided_download_installs_from_either_picker() {
     // The new runners picker's first choice, and the old picker's third.
@@ -585,6 +601,8 @@ fn the_old_download_is_hidden_from_help_and_man_pages_but_the_new_commands_show(
     assert!(!page.contains(r"wineo\-download"), "{page}");
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn every_spelling_installs_the_release_a_version_names_and_not_the_newest() {
     for kind in &KINDS {

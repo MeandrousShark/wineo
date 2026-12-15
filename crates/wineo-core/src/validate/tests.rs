@@ -1536,6 +1536,7 @@ fn duplicate_art_stray_art_dirs_and_a_broken_art_toml_are_reported() {
     assert_eq!(report.problems[2].stray.as_deref(), Some("oldgame"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_fix_on_a_busy_environment_fails_without_stopping_the_others() {
     let f = Fixture::new();
@@ -1585,6 +1586,7 @@ fn a_fix_on_a_busy_environment_fails_without_stopping_the_others() {
     assert!(Runtime::new(&f.paths, "tool").status().unwrap().lost);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn fixes_leave_the_users_configs_byte_for_byte_unchanged() {
     let f = Fixture::new();

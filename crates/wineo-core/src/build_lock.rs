@@ -218,8 +218,11 @@ mod tests {
         global.defaults.runner_root = Some(custom.display().to_string());
         fs::create_dir_all(custom.join("build/bin")).unwrap();
         for program in ["wine", "wineserver"] {
-            std::os::unix::fs::symlink("/bin/true", custom.join("build/bin").join(program))
-                .unwrap();
+            std::os::unix::fs::symlink(
+                crate::test_script::true_program(),
+                custom.join("build/bin").join(program),
+            )
+            .unwrap();
         }
         let resolved = Runners::new(&paths, &global)
             .unwrap()
@@ -252,13 +255,20 @@ mod tests {
         let runners = Runners::new(&paths, &global).unwrap();
         let other = runners.root().join("other/bin");
         fs::create_dir_all(&other).unwrap();
-        symlink("/bin/true", other.join("wine")).unwrap();
-        symlink("/bin/true", other.join("wineserver")).unwrap();
-        for target in [PathBuf::from("/bin/true"), other.join("wine")] {
+        symlink(crate::test_script::true_program(), other.join("wine")).unwrap();
+        symlink(crate::test_script::true_program(), other.join("wineserver")).unwrap();
+        for target in [
+            crate::test_script::true_program().to_owned(),
+            other.join("wine"),
+        ] {
             let dir = runners.root().join("linked");
             fs::create_dir_all(dir.join("bin")).unwrap();
             symlink(&target, dir.join("bin/wine")).unwrap();
-            symlink("/bin/true", dir.join("bin/wineserver")).unwrap();
+            symlink(
+                crate::test_script::true_program(),
+                dir.join("bin/wineserver"),
+            )
+            .unwrap();
             let resolved = runners.resolve("linked").unwrap();
             let held = runner(&paths, &resolved).unwrap().unwrap();
             assert!(

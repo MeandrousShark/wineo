@@ -136,9 +136,10 @@ fn windows_paths_resolve_inside_the_prefix() {
     let program =
         resolve_program(&f.paths, &f.prefix, r"c:\program files\app\APP.exe", false).unwrap();
     assert_eq!(program.wine_args, [r"c:\program files\app\APP.exe"]);
-    assert_eq!(
-        program.dir.as_deref(),
-        Some(f.prefix.join("drive_c/Program Files/App").as_path())
+    crate::test_script::assert_names(
+        program.dir.as_deref().unwrap(),
+        &f.prefix.join("drive_c/Program Files/App"),
+        crate::test_script::case_insensitive(&f.prefix),
     );
     assert!(matches!(
         resolve_program(

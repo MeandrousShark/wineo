@@ -616,6 +616,7 @@ fn a_change_made_while_a_question_waits_refreshes_the_review() {
     assert!(config.contains(r"cwd = 'C:\Games'"), "{config}");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn setup_runs_an_installer_then_picks_from_what_it_left() {
     let f = Fixture::new();
@@ -642,6 +643,7 @@ fn setup_runs_an_installer_then_picks_from_what_it_left() {
     assert!(log.contains("fake wine: handoff"), "{log}");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failed_installer_ends_setup_with_its_code() {
     let f = Fixture::new();
@@ -811,6 +813,7 @@ fn an_unrecognized_answer_to_saving_and_running_the_installer_asks_again() {
     assert_eq!(status.code(), Some(130), "{output}");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_during_an_installer_cancels_it_and_ends_setup() {
     let f = Fixture::new();
@@ -1603,6 +1606,7 @@ fn enter_takes_the_global_suggestions() {
     assert!(f.config("game").contains("runner = \"custom\""));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn guided_new_runs_the_installer_then_picks_what_it_installed() {
     let f = Fixture::new();
@@ -1640,6 +1644,7 @@ fn guided_new_runs_the_installer_then_picks_what_it_installed() {
     assert!(log.contains("install-game.exe"), "{log}");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn guided_new_offers_what_a_failed_installer_left() {
     let f = Fixture::new();
@@ -1672,6 +1677,7 @@ fn guided_new_offers_what_a_failed_installer_left() {
     assert!(f.config("game").contains(r"exe = 'C:\Games\Game\Game.exe'"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn guided_new_skips_the_programs_after_a_canceled_installer() {
     let f = Fixture::new();
@@ -1763,6 +1769,7 @@ fn guided_new_reports_recovery_when_the_installer_cannot_spawn_after_creation() 
     assert!(!f.runtime("game").operation_path().exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn canceling_after_creation_keeps_the_environment() {
     let f = Fixture::new();

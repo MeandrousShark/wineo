@@ -4,14 +4,18 @@
 pub mod content;
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+#[cfg(target_os = "linux")]
+use std::net::SocketAddrV4;
+use std::net::{Ipv4Addr, TcpListener};
 use std::ops::Deref;
+#[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::Url;
+#[cfg(target_os = "linux")]
 use rustix::net;
 
 use crate::client::{Client, Endpoints};
@@ -307,10 +311,11 @@ fn read_request(stream: &mut std::net::TcpStream) -> Option<Request> {
     })
 }
 
-/// A base URL nothing listens on, held for as long as it lives.
+/// A base URL nothing listens on.
 pub struct Refused {
-    // Bound but never listening, so connecting is refused, and no other
+    // Bound but never listening, so connecting is refused and no other
     // test's server can be given the same port meanwhile.
+    #[cfg(target_os = "linux")]
     _socket: OwnedFd,
     url: String,
 }
@@ -329,6 +334,9 @@ impl Deref for Refused {
     }
 }
 
+/// A port held by a socket that never listens, so it stays taken for as
+/// long as the `Refused` lives.
+#[cfg(target_os = "linux")]
 pub fn refused() -> Refused {
     let socket = net::socket(net::AddressFamily::INET, net::SocketType::STREAM, None).unwrap();
     net::bind(&socket, &SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -337,6 +345,22 @@ pub fn refused() -> Refused {
         .port();
     Refused {
         _socket: socket,
+        url: format!("http://127.0.0.1:{port}"),
+    }
+}
+
+/// A port that was just free. macOS drops a connection to a socket bound
+/// without listening instead of refusing it, so the client would wait out
+/// its timeout. A closed port is refused, but nothing holds it, so another
+/// test's server may take it meanwhile.
+#[cfg(not(target_os = "linux"))]
+pub fn refused() -> Refused {
+    let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    Refused {
         url: format!("http://127.0.0.1:{port}"),
     }
 }

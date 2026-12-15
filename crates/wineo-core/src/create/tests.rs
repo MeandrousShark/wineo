@@ -363,6 +363,8 @@ fn planning_proton_omits_components_without_writing() {
     assert_eq!(events, ["omitted"]);
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn applying_plan_refuses_alias_fallback_to_another_runner() {
     let root = tempfile::tempdir().unwrap();
@@ -648,6 +650,7 @@ fn proton_win32_is_typed_and_writes_nothing() {
     assert!(!paths.environment_config("game").exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn canceled_prefix_removes_partial_state() {
     let root = tempfile::tempdir().unwrap();
@@ -899,6 +902,7 @@ fn create_and_install_keeps_the_environment_after_a_failed_installer() {
     assert!(prefix_dir(&paths).join("system.reg").exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn create_and_install_canceled_while_building_leaves_nothing() {
     let root = tempfile::tempdir().unwrap();
@@ -958,6 +962,7 @@ fn create_and_install_canceled_during_the_installer_keeps_the_environment() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_gog_installer_step_gets_its_arguments_and_variables() {
     let root = tempfile::tempdir().unwrap();

@@ -226,28 +226,35 @@ mod tests {
             command.env("CLICOLOR_FORCE", "1");
         }
 
-        let stdout_pty = if stdout_terminal {
+        // The readers start before the child, since macOS drops what a PTY
+        // still holds once its last slave closes, and a quick child may be
+        // gone before a reader started after it gets to read. Nothing makes
+        // them drain before the child exits; this is test-only and has never
+        // flaked, so it isn't worth a handshake.
+        let stdout_reader = if stdout_terminal {
             let (master, slave) = open_terminal();
             command.stdout(Stdio::from(slave));
-            Some(master)
+            Some(std::thread::spawn(|| read_terminal(master)))
         } else {
             command.stdout(Stdio::piped());
             None
         };
-        let stderr_pty = if stderr_terminal {
+        let stderr_reader = if stderr_terminal {
             let (master, slave) = open_terminal();
             command.stderr(Stdio::from(slave));
-            Some(master)
+            Some(std::thread::spawn(|| read_terminal(master)))
         } else {
             command.stderr(Stdio::piped());
             None
         };
 
-        let output = command.output().unwrap();
+        let child = command.spawn().unwrap();
+        // Closes this side's slaves, so a read ends once the child exits.
         drop(command);
+        let output = child.wait_with_output().unwrap();
         assert!(output.status.success(), "child test failed: {output:?}");
-        let stdout = stdout_pty.map_or(output.stdout, read_terminal);
-        let stderr = stderr_pty.map_or(output.stderr, read_terminal);
+        let stdout = stdout_reader.map_or(output.stdout, |reader| reader.join().unwrap());
+        let stderr = stderr_reader.map_or(output.stderr, |reader| reader.join().unwrap());
         (stdout, stderr)
     }
 

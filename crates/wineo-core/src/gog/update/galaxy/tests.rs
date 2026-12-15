@@ -75,9 +75,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use crate::test_script::TempRoot;
 use anyhow::Result;
 use serde_json::json as value;
-use tempfile::TempDir;
 use wineo_gog::fake::content::{
     Cdn, ContentSystem, FakeBuild, FakeDependency, FakeDepot, FakeFile,
 };
@@ -129,7 +129,7 @@ type ChunkHook = Arc<dyn Fn(&str) + Send + Sync>;
 struct Fixture {
     /// Every setup step run, as `program<TAB>folder<TAB>arguments`.
     cmd_log: PathBuf,
-    _root: TempDir,
+    _root: TempRoot,
     paths: Paths,
     keyring: Arc<FakeKeyring>,
     content: Arc<ContentSystem>,
@@ -827,6 +827,7 @@ fn with_dependencies(fx: &Fixture, version: &[u8]) {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn game_local_dependencies_join_the_folder_and_others_the_store() {
     let fx = Fixture::new();
@@ -1085,6 +1086,7 @@ fn without_pending_a_build_no_longer_listed_is_retargeted_to_the_latest() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn two_installs_use_two_versions_of_one_redistributable_at_once() {
     let fx = Fixture::new();
@@ -1130,6 +1132,7 @@ fn two_installs_use_two_versions_of_one_redistributable_at_once() {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn cleanup_between_a_download_and_its_use_keeps_the_version() {
     let fx = Fixture::new();
@@ -1253,6 +1256,7 @@ fn a_version_cleaned_after_planning_still_counts_toward_space() {
     assert!(!version.exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_version_cleaned_after_planning_is_downloaded_again_with_room() {
     let fx = Fixture::new();

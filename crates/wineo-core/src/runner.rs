@@ -826,8 +826,8 @@ mod tests {
 
     #[test]
     fn finds_first_executable_on_path() {
-        let first = tempfile::tempdir().unwrap();
-        let second = tempfile::tempdir().unwrap();
+        let first = crate::test_script::tempdir();
+        let second = crate::test_script::tempdir();
         // Not executable, so it must be skipped.
         fs::write(first.path().join("wine"), "").unwrap();
         let wine = second.path().join("wine");
@@ -852,7 +852,7 @@ mod tests {
     #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn canceling_a_copy_idle_wait_does_not_kill_the_source_prefix() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let server = root.path().join("wineserver");
         let started = root.path().join("started");
         let killed = root.path().join("killed");
@@ -888,7 +888,7 @@ mod tests {
 
     #[test]
     fn a_wine_build_supports_wayland_when_it_ships_the_driver() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let build = |name: &str, lib: Option<&str>| {
             let dir = root.path().join(name);
             touch(&dir.join("bin/wine"), "");
@@ -909,7 +909,7 @@ mod tests {
 
     #[test]
     fn a_proton_build_supports_wayland_when_its_script_knows_the_variable() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let build = |name: &str, script: Option<&str>| {
             let dir = root.path().join(name);
             fs::create_dir_all(&dir).unwrap();

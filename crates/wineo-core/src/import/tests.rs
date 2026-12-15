@@ -55,7 +55,7 @@ fn paths(root: &Path) -> Paths {
 fn a_failed_copy_removes_staging_that_holds_read_only_directories() {
     use std::os::unix::fs::PermissionsExt;
 
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let source = root.path().join("source");
     fs::create_dir_all(source.join("a-locked")).unwrap();
     fs::write(source.join("a-locked/file"), "data").unwrap();
@@ -224,7 +224,7 @@ fn component_build(root: &Path, component: Component, name: &str) {
 }
 
 fn import_fails_when_reviewed_component_disappears(component: Component) {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");
@@ -311,7 +311,7 @@ fn reviewed_vkd3d_disappearance_does_not_register_the_import() {
 
 #[test]
 fn reviewed_import_registers_installed_dxvk_and_vkd3d_builds() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");
@@ -367,7 +367,7 @@ fn reviewed_import_registers_installed_dxvk_and_vkd3d_builds() {
 
 #[test]
 fn inspection_normalizes_a_proton_pfx_path_and_reports_external_links() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let compatdata = root.path().join("compatdata/123");
     prefix(&compatdata.join("pfx"), "win64");
     fs::create_dir_all(compatdata.join("dosdevices")).unwrap();
@@ -391,7 +391,7 @@ fn inspection_normalizes_a_proton_pfx_path_and_reports_external_links() {
 
 #[test]
 fn import_fingerprint_sees_a_same_size_rewrite_without_reading_content() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let source = root.path().join("source");
     prefix(&source, "win64");
     let file = source.join("drive_c/save.dat");
@@ -418,7 +418,7 @@ fn import_fingerprint_sees_a_same_size_rewrite_without_reading_content() {
 
 #[test]
 fn content_fingerprint_of_a_copy_matches_the_original() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let source = root.path().join("source");
     prefix(&source, "win64");
     fs::write(source.join("drive_c/game.exe"), "game").unwrap();
@@ -436,7 +436,7 @@ fn content_fingerprint_of_a_copy_matches_the_original() {
 
 #[test]
 fn a_folder_of_prefixes_is_refused_but_a_proton_prefix_is_not() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let folder = root.path().join("Prefixes/default");
     prefix(&folder, "win64");
     prefix(&folder.join("Game One"), "win64");
@@ -459,7 +459,7 @@ fn a_folder_of_prefixes_is_refused_but_a_proton_prefix_is_not() {
 
 #[test]
 fn both_layout_markers_require_a_runner_choice() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     prefix(root.path(), "win64");
     prefix(&root.path().join("pfx"), "win64");
     assert!(inspect(root.path(), None, None).is_err());
@@ -483,7 +483,7 @@ fn both_layout_markers_require_a_runner_choice() {
 
 #[test]
 fn proton_import_preserves_a_pfx_dot_link_in_a_compatdata_root() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");
@@ -524,7 +524,7 @@ fn proton_import_preserves_a_pfx_dot_link_in_a_compatdata_root() {
 
 #[test]
 fn proton_import_rebases_an_absolute_pfx_self_link() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");
@@ -560,7 +560,7 @@ fn proton_import_rebases_an_absolute_pfx_self_link() {
 
 #[test]
 fn import_reports_checking_and_stops_when_canceled_during_a_check() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");
@@ -644,7 +644,7 @@ fn import_reports_checking_and_stops_when_canceled_during_a_check() {
 
 #[test]
 fn broken_library_does_not_block_prefix_import() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");
@@ -682,7 +682,7 @@ fn broken_library_does_not_block_prefix_import() {
 
 #[test]
 fn staged_validation_rejects_missing_targets_and_link_cycles() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let staging = root.path().join("staging");
     let destination = root.path().join("destination");
     fs::create_dir(&staging).unwrap();
@@ -704,7 +704,7 @@ fn staged_validation_rejects_missing_targets_and_link_cycles() {
 
 #[test]
 fn copy_preserves_hardlinks_and_rebases_internal_absolute_links() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let source = root.path().join("source");
     let destination = root.path().join("destination");
     prefix(&source, "win64");
@@ -745,7 +745,7 @@ fn copy_preserves_hardlinks_and_rebases_internal_absolute_links() {
 
 #[test]
 fn regular_file_copy_uses_reflink_and_falls_back_only_when_unavailable() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let source = root.path().join("source");
     fs::write(&source, b"contents").unwrap();
     let cloned = root.path().join("cloned");
@@ -768,7 +768,7 @@ fn regular_file_copy_uses_reflink_and_falls_back_only_when_unavailable() {
 
 #[test]
 fn strict_reflink_copy_fails_when_reflinks_are_unsupported() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let source = root.path().join("source");
     fs::write(&source, b"contents").unwrap();
     let destination = root.path().join("destination");
@@ -787,7 +787,7 @@ fn strict_reflink_copy_fails_when_reflinks_are_unsupported() {
 
 #[test]
 fn execute_copies_prefix_and_registers_heroic_settings_atomically() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");
@@ -846,7 +846,7 @@ fn execute_copies_prefix_and_registers_heroic_settings_atomically() {
 
 #[test]
 fn import_holds_the_install_lock_through_registration() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");
@@ -905,7 +905,7 @@ fn imported_configs_start_with_the_version() {
 #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn execute_allows_an_idle_shared_prefix_but_rejects_a_lost_run() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");
@@ -983,7 +983,7 @@ fn execute_allows_an_idle_shared_prefix_but_rejects_a_lost_run() {
 
 #[test]
 fn copy_runner_writes_alias_compatible_provenance_and_refuses_alias_names() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     proton_runner(root.path(), "GE-Proton9-20");
     let source = root.path().join("GE-Proton9-20");
     let runners = root.path().join("installed");
@@ -998,7 +998,7 @@ fn copy_runner_writes_alias_compatible_provenance_and_refuses_alias_names() {
 
 #[test]
 fn runner_copy_preflight_rejects_unavailable_and_invalid_sources() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let missing = root.path().join("app");
     assert!(inspect_runner_copy(&missing).is_err());
     fs::create_dir(&missing).unwrap();
@@ -1016,7 +1016,7 @@ fn runner_copy_preflight_rejects_unavailable_and_invalid_sources() {
 
 #[test]
 fn runner_copy_retains_external_dependencies_and_rebases_internal_links() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     wine_runner(root.path(), "wine-build");
     let source = root.path().join("wine-build");
     fs::rename(source.join("bin/wine"), source.join("bin/wine-real")).unwrap();
@@ -1056,7 +1056,7 @@ fn runner_copy_retains_external_dependencies_and_rebases_internal_links() {
 
 #[test]
 fn reviewed_runner_copy_rejects_changes_before_copy() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     wine_runner(root.path(), "wine-build");
     let source = root.path().join("wine-build");
     let reviewed = inspect_runner_copy(&source).unwrap();
@@ -1076,7 +1076,7 @@ fn reviewed_runner_copy_rejects_changes_before_copy() {
 
 #[test]
 fn runner_copy_cancellation_and_source_change_leave_no_publication() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     wine_runner(root.path(), "wine-build");
     let source = root.path().join("wine-build");
     let destination = root.path().join("installed");
@@ -1119,7 +1119,7 @@ fn runner_copy_cancellation_and_source_change_leave_no_publication() {
 fn concurrent_runner_copies_publish_only_one_complete_build() {
     use std::sync::{Arc, Barrier};
 
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     proton_runner(root.path(), "GE-Proton9-20");
     let source = root.path().join("GE-Proton9-20");
     let destination = root.path().join("installed");
@@ -1159,7 +1159,7 @@ fn concurrent_runner_copies_publish_only_one_complete_build() {
 
 #[test]
 fn proton_runner_copy_preserves_executable_modes_and_internal_links() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     proton_runner(root.path(), "GE-Proton9-20");
     let source = root.path().join("GE-Proton9-20");
     fs::rename(source.join("proton"), source.join("proton-real")).unwrap();
@@ -1189,7 +1189,7 @@ fn proton_runner_copy_preserves_executable_modes_and_internal_links() {
     }
 }
 struct Preflight {
-    _root: tempfile::TempDir,
+    _root: crate::test_script::TempRoot,
     root: PathBuf,
     paths: Paths,
     global: GlobalConfig,
@@ -1198,7 +1198,7 @@ struct Preflight {
 
 impl Preflight {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_script::tempdir();
         let root = fs::canonicalize(dir.path()).unwrap();
         let source = root.join("source");
         prefix(&source, "win64");
@@ -1324,7 +1324,7 @@ fn preflight_refuses_a_destination_another_environment_names() {
 }
 
 fn import_with(settings: Option<&ImportedSettings>) -> String {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     wine_runner(&runner_root, "wine-build");
@@ -1388,7 +1388,7 @@ fn a_software_answer_writes_the_config_a_prefix_import_always_did() {
 
 #[test]
 fn the_retry_hint_after_a_failed_registration_carries_a_game_answer() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let runner_root = root.path().join("runners");
     let prefix_root = root.path().join("prefixes");

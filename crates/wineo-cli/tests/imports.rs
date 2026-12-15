@@ -796,6 +796,8 @@ fn generic_import_copies_without_launching_and_rejects_collisions() {
     assert!(prefix.join("system.reg").exists());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn generic_adoption_preserves_the_source_and_proton_self_link_is_preserved() {
     let f = Fixture::new();
@@ -1055,6 +1057,7 @@ fn heroic_native(f: &Fixture, config: &Path, extra: &[&str]) -> std::process::Ou
     f.run(&args)
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_native_heroic_game_imports_as_a_native_environment() {
     let f = Fixture::new();

@@ -965,11 +965,14 @@ fn a_quoted_tilde_path_is_one_game() {
     );
 }
 
+#[cfg(target_os = "linux")]
 fn non_utf8_file(dir: &str, name: &[u8]) {
     use std::os::unix::ffi::OsStrExt;
     fs::write(Path::new(dir).join(std::ffi::OsStr::from_bytes(name)), "").unwrap();
 }
 
+// APFS refuses file names that are not UTF-8.
+#[cfg(target_os = "linux")]
 #[test]
 fn list_json_reads_a_file_name_that_isnt_utf8() {
     let r = Roms::new();
@@ -1295,6 +1298,8 @@ fn no_folder_without_a_terminal_says_to_pass_one() {
     );
 }
 
+// APFS refuses file names that are not UTF-8.
+#[cfg(target_os = "linux")]
 #[test]
 fn nothing_to_pick_is_an_error_that_says_what_is_there() {
     let r = Roms::new();

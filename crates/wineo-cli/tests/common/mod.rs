@@ -20,9 +20,14 @@ mod runners;
 mod test_script;
 pub use runners::{FAKE_CMD, FAKE_GAMEMODERUN, FAKE_UMU, FAKE_WINE, FAKE_WINESERVER};
 pub use test_script::{kill_fake_programs, write_script};
-// Only some test files guard a spawned process.
+// Only some test files guard a spawned process or look at one.
 #[allow(unused_imports)]
-pub use test_script::KillOnDrop;
+pub use runners::STATE_OF;
+#[allow(unused_imports)]
+pub use test_script::{
+    KillOnDrop, has_word, process_arguments, process_command_line, process_exists, process_running,
+    process_state, processes_with_environment, tempdir,
+};
 #[cfg(target_os = "linux")]
 pub mod epic;
 pub mod gog_api;
@@ -49,7 +54,7 @@ pub fn reflinks(_output: &fs::File, _input: &fs::File) -> bool {
 }
 
 pub struct Fixture {
-    pub root: tempfile::TempDir,
+    pub root: test_script::TempRoot,
     pub path_var: OsString,
     /// A PATH holding only the fakes and the handful of real tools they call.
     /// Nothing else is on it, so neither gamemoderun nor winetricks can be
@@ -59,14 +64,14 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new() -> Self {
-        Self::from_root(tempfile::tempdir().unwrap())
+        Self::from_root(test_script::tempdir())
     }
 
     pub fn new_in(parent: &Path) -> Self {
-        Self::from_root(tempfile::tempdir_in(parent).unwrap())
+        Self::from_root(test_script::tempdir_in(parent))
     }
 
-    fn from_root(root: tempfile::TempDir) -> Self {
+    fn from_root(root: test_script::TempRoot) -> Self {
         let write_bin = |dir: &str, scripts: &[(&str, &str)]| {
             let bin = root.path().join(dir);
             fs::create_dir_all(&bin).unwrap();
@@ -92,6 +97,8 @@ impl Fixture {
         // tools the fake scripts reach for instead.
         for tool in [
             "sh", "sleep", "rm", "mv", "kill", "printf", "seq", "touch", "head", "tr", "mkdir",
+            // The fake wineserver asks ps where there is no /proc.
+            "ps",
         ] {
             if let Some(real) = find_on_path(tool) {
                 std::os::unix::fs::symlink(real, sandbox.join(tool)).unwrap();
@@ -112,7 +119,7 @@ impl Fixture {
     /// Uses the wine installed on the system instead of the fakes.
     pub fn real() -> Self {
         let inherited = std::env::var_os("PATH").unwrap_or_default();
-        let root = tempfile::tempdir().unwrap();
+        let root = test_script::tempdir();
         // umu's container bind-mounts the session bus path and refuses to start
         // when it's missing. A plain file mounts fine and still isn't a bus.
         fs::write(root.path().join("no-bus"), "").unwrap();
@@ -577,14 +584,17 @@ impl Fixture {
             .exists()
     }
 
-    /// Whether the process group the last run recorded still exists. The only
-    /// way to tell for a program killed outright, which leaves no pid file.
+    /// Whether anything in the process group the last run recorded still
+    /// runs. The only way to tell for a program killed outright, which leaves
+    /// no pid file. Panics when the run recorded no group.
     pub fn run_group_alive(&self, name: &str) -> bool {
-        self.state(name)
+        let state = self.state(name);
+        let group = state
             .lines()
             .find_map(|line| line.strip_prefix("group = "))
             .and_then(|value| value.trim().parse::<u32>().ok())
-            .is_some_and(|group| PathBuf::from(format!("/proc/{group}")).exists())
+            .unwrap_or_else(|| panic!("the run of {name} recorded no group: {state:?}"));
+        test_script::group_running(group)
     }
 }
 

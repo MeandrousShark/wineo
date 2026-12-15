@@ -25,13 +25,11 @@ fn reflink_supported(dir: &Path) -> bool {
 }
 
 /// An XDG environment with internal, Windows, external, and home targets, a
-/// global config, and a template. Snapshots need reflinks, so a fixture on a
-/// filesystem without them is skipped.
-fn fixture() -> Option<(Fixture, PathBuf)> {
+/// global config, and a template, and whether its filesystem has the reflinks
+/// snapshots need. Without them a test checks all but its snapshots.
+fn fixture() -> (Fixture, PathBuf, bool) {
     let f = Fixture::new_in(Path::new(env!("CARGO_MANIFEST_DIR")));
-    if !reflink_supported(f.root.path()) {
-        return None;
-    }
+    let snapshots = reflink_supported(f.root.path());
     let prefix = f.root.path().join("prefixes/game");
     f.environment(
         "game",
@@ -47,7 +45,7 @@ fn fixture() -> Option<(Fixture, PathBuf)> {
         f.root.path().join("prefixes").display()
     ));
     f.write_template("gaming", "gamemode = true\n");
-    Some((f, prefix))
+    (f, prefix, snapshots)
 }
 
 fn copy(f: &Fixture, name: &str, dir: &Path) -> std::process::Output {
@@ -73,10 +71,14 @@ fn read(path: impl AsRef<Path>) -> String {
 
 #[test]
 fn a_copy_carries_targets_and_snapshots_and_leaves_the_source_alone() {
-    let Some((f, prefix)) = fixture() else { return };
-    assert_success(&f.run(&["snapshot", "create", "game", "one"]));
+    let (f, prefix, snapshots) = fixture();
+    if snapshots {
+        assert_success(&f.run(&["snapshot", "create", "game", "one"]));
+    }
     fs::write(prefix.join("drive_c/save.dat"), "second").unwrap();
-    assert_success(&f.run(&["snapshot", "create", "game", "two"]));
+    if snapshots {
+        assert_success(&f.run(&["snapshot", "create", "game", "two"]));
+    }
     let source_config = f.created_config("game");
     let source_global = read(f.config_dir().join("config.toml"));
     let dir = f.root.path().join("usb");
@@ -85,22 +87,30 @@ fn a_copy_carries_targets_and_snapshots_and_leaves_the_source_alone() {
     assert_success(&copied);
     let review = stdout(&copied);
     assert!(!review.contains("art:"), "{review}");
+    let storage: &[&str] = if snapshots {
+        &["snapshots: one, two", "storage: reflinked"]
+    } else {
+        &["storage: no reflink here"]
+    };
     for expected in [
-        "snapshots: one, two",
         "change: targets.game.desktop disabled",
         "external path: targets.external.exe: /opt/external/game.exe",
         "source path in settings: env.SOURCE_NOTE",
         "global config: copied",
         "templates: gaming",
-        "storage: reflinked",
-    ] {
+    ]
+    .iter()
+    .chain(storage)
+    {
         assert!(review.contains(expected), "{expected}: {review}");
     }
 
     assert_eq!(f.created_config("game"), source_config);
     assert_eq!(read(f.config_dir().join("config.toml")), source_global);
     assert_eq!(read(prefix.join("drive_c/save.dat")), "second");
-    assert!(stdout(&f.run(&["snapshot", "list", "game"])).contains("two"));
+    if snapshots {
+        assert!(stdout(&f.run(&["snapshot", "list", "game"])).contains("two"));
+    }
 
     let config = read(dir.join("config/environments/game.toml"));
     for expected in [
@@ -124,26 +134,31 @@ fn a_copy_carries_targets_and_snapshots_and_leaves_the_source_alone() {
 
     let moved = f.root.path().join("moved");
     fs::rename(&dir, &moved).unwrap();
-    let listed = stdout(&portable(&f, &moved, &["snapshot", "list", "game"]));
-    assert!(listed.contains("one") && listed.contains("two"), "{listed}");
-    let saved = read(moved.join("prefixes/.wineo-snapshots/game/one/config.toml"));
-    assert!(saved.contains("prefix = \"prefixes/game\""), "{saved}");
-    assert_success(&portable(
-        &f,
-        &moved,
-        &["snapshot", "restore", "game", "one", "--yes"],
-    ));
-    assert_eq!(read(moved.join("prefixes/game/drive_c/save.dat")), "first");
+    assert_eq!(read(moved.join("prefixes/game/drive_c/save.dat")), "second");
+    if snapshots {
+        let listed = stdout(&portable(&f, &moved, &["snapshot", "list", "game"]));
+        assert!(listed.contains("one") && listed.contains("two"), "{listed}");
+        let saved = read(moved.join("prefixes/.wineo-snapshots/game/one/config.toml"));
+        assert!(saved.contains("prefix = \"prefixes/game\""), "{saved}");
+        assert_success(&portable(
+            &f,
+            &moved,
+            &["snapshot", "restore", "game", "one", "--yes"],
+        ));
+        assert_eq!(read(moved.join("prefixes/game/drive_c/save.dat")), "first");
+    }
     assert_eq!(read(prefix.join("drive_c/save.dat")), "second");
 }
 
 #[test]
 fn a_copy_and_its_snapshots_keep_a_store_game_a_game() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, snapshots) = fixture();
     let config = f.config_dir().join("environments/game.toml");
     let text = read(&config);
     fs::write(&config, format!("gog_id = '1207658924'\n{text}")).unwrap();
-    assert_success(&f.run(&["snapshot", "create", "game", "one"]));
+    if snapshots {
+        assert_success(&f.run(&["snapshot", "create", "game", "one"]));
+    }
     let dir = f.root.path().join("usb");
 
     let copied = copy(&f, "game", &dir);
@@ -153,8 +168,13 @@ fn a_copy_and_its_snapshots_keep_a_store_game_a_game() {
         "{}",
         stdout(&copied)
     );
-    let saved = read(dir.join("prefixes/.wineo-snapshots/game/one/config.toml"));
-    for config in [read(dir.join("config/environments/game.toml")), saved] {
+    let mut configs = vec![read(dir.join("config/environments/game.toml"))];
+    if snapshots {
+        configs.push(read(
+            dir.join("prefixes/.wineo-snapshots/game/one/config.toml"),
+        ));
+    }
+    for config in configs {
         assert!(!config.contains("gog_id"), "{config}");
         assert_eq!(config.matches("tags = [\"game\"]").count(), 1, "{config}");
     }
@@ -162,7 +182,7 @@ fn a_copy_and_its_snapshots_keep_a_store_game_a_game() {
 
 #[test]
 fn a_copy_of_other_software_does_not_mention_a_game_tag() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     let dir = f.root.path().join("usb");
     let copied = copy(&f, "game", &dir);
     assert_success(&copied);
@@ -172,7 +192,7 @@ fn a_copy_of_other_software_does_not_mention_a_game_tag() {
 
 #[test]
 fn later_copies_keep_the_folders_global_config_and_templates() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     f.environment("other", "");
     let dir = f.root.path().join("usb");
     assert_success(&copy(&f, "game", &dir));
@@ -195,7 +215,7 @@ fn later_copies_keep_the_folders_global_config_and_templates() {
 #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn collisions_overlaps_and_busy_sources_are_refused() {
-    let Some((f, prefix)) = fixture() else { return };
+    let (f, prefix, _) = fixture();
     let dir = f.root.path().join("usb");
     assert_success(&copy(&f, "game", &dir));
     let again = copy(&f, "game", &dir);
@@ -253,7 +273,7 @@ fn collisions_overlaps_and_busy_sources_are_refused() {
 
 #[test]
 fn an_interrupted_copy_is_recovered_by_moving_its_files_aside() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     let dir = f.root.path().join("usb");
     // What a copy killed after publishing the prefix leaves behind, plus a
     // staging directory it never cleaned up.
@@ -276,7 +296,10 @@ fn an_interrupted_copy_is_recovered_by_moving_its_files_aside() {
 
 #[test]
 fn a_destination_without_reflinks_is_reported() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, snapshots) = fixture();
+    if !snapshots {
+        return;
+    }
     let elsewhere = tempfile::tempdir().unwrap();
     let dir = elsewhere.path().join("usb");
     let same_device =
@@ -307,7 +330,7 @@ fn names(output: &std::process::Output) -> Vec<String> {
 
 #[test]
 fn a_folder_with_a_config_dir_keeps_its_own_even_without_a_global_config() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     let dir = f.root.path().join("usb");
     assert_success(&portable(&f, &dir, &["new", "-n", "fresh"]));
     assert!(dir.join("config").is_dir());
@@ -326,7 +349,10 @@ fn a_folder_with_a_config_dir_keeps_its_own_even_without_a_global_config() {
 
 #[test]
 fn links_in_snapshots_follow_the_copied_prefix() {
-    let Some((f, prefix)) = fixture() else { return };
+    let (f, prefix, snapshots) = fixture();
+    if !snapshots {
+        return;
+    }
     assert_success(&f.run(&["snapshot", "create", "game", "one"]));
     let saved = prefix
         .parent()
@@ -383,7 +409,7 @@ fn links_in_snapshots_follow_the_copied_prefix() {
 
 #[test]
 fn art_follows_the_copy_and_a_move() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     let source = f.root.path().join("data/wineo/art/game");
     fs::create_dir_all(source.join("game")).unwrap();
     fs::write(source.join("hero.png"), b"hero").unwrap();
@@ -426,7 +452,7 @@ fn art_follows_the_copy_and_a_move() {
 
 #[test]
 fn play_stats_follow_the_copy_like_art() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     f.write_stats_log(
         "game",
         "{\"target\":\"game\",\"started_at\":\"2026-01-01T00:00:00Z\",\"ended_at\":\"2026-01-01T01:00:00Z\",\"seconds\":3600,\"end\":\"exited\"}\n",
@@ -439,7 +465,7 @@ fn play_stats_follow_the_copy_like_art() {
 
 #[test]
 fn copy_refuses_to_replace_an_existing_play_log() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     f.write_stats_log(
         "game",
         "{\"target\":\"game\",\"started_at\":\"2026-01-01T00:00:00Z\",\"ended_at\":\"2026-01-01T01:00:00Z\",\"seconds\":3600,\"end\":\"exited\"}\n",
@@ -462,7 +488,7 @@ const UNKNOWN_KEY_HINT: &str =
 
 #[test]
 fn a_copy_refuses_a_source_global_config_with_an_unknown_key() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     f.global_config("foo = 1\n");
     let dir = f.root.path().join("usb");
     let copied = copy(&f, "game", &dir);
@@ -475,7 +501,7 @@ fn a_copy_refuses_a_source_global_config_with_an_unknown_key() {
 
 #[test]
 fn a_later_copy_refuses_a_folder_global_config_with_an_unknown_key() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     f.environment("other", "");
     let dir = f.root.path().join("usb");
     assert_success(&copy(&f, "game", &dir));
@@ -491,7 +517,7 @@ fn a_later_copy_refuses_a_folder_global_config_with_an_unknown_key() {
 
 #[test]
 fn a_later_copy_warns_when_the_folder_global_config_fell_back() {
-    let Some((f, _)) = fixture() else { return };
+    let (f, _, _) = fixture();
     f.environment("other", "");
     let dir = f.root.path().join("usb");
     assert_success(&copy(&f, "game", &dir));

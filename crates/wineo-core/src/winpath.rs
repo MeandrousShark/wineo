@@ -108,6 +108,7 @@ fn resolve_component(dir: &Path, name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_script::{assert_names, case_insensitive};
     use std::fs;
     use std::os::unix::fs::symlink;
     use tempfile::TempDir;
@@ -167,10 +168,8 @@ mod tests {
     fn matches_case_insensitively() {
         let (root, canonical_root, _z, _canonical_z) = setup();
         let expected = canonical_root.join("drive_c/Program Files/Adobe/Photoshop.exe");
-        assert_eq!(
-            to_unix(root.path(), r"c:\PROGRAM FILES\adobe\photoshop.EXE"),
-            Some(expected)
-        );
+        let found = to_unix(root.path(), r"c:\PROGRAM FILES\adobe\photoshop.EXE").unwrap();
+        assert_names(&found, &expected, case_insensitive(root.path()));
     }
 
     #[test]
@@ -228,7 +227,8 @@ mod tests {
     fn resolves_directories_case_insensitively() {
         let (root, canonical_root, _z, _canonical_z) = setup();
         let expected = canonical_root.join("drive_c/users/Public");
-        assert_eq!(to_unix(root.path(), r"c:\USERS\public"), Some(expected));
+        let found = to_unix(root.path(), r"c:\USERS\public").unwrap();
+        assert_names(&found, &expected, case_insensitive(root.path()));
     }
 
     #[test]
@@ -255,9 +255,11 @@ mod tests {
     #[test]
     fn lenient_keeps_the_missing_part_as_written() {
         let (root, canonical_root, _z, _canonical_z) = setup();
-        assert_eq!(
-            to_unix_lenient(root.path(), r"c:\program files\ADOBE\New\x.EXE"),
-            Some(canonical_root.join("drive_c/Program Files/Adobe/New/x.EXE"))
+        let found = to_unix_lenient(root.path(), r"c:\program files\ADOBE\New\x.EXE").unwrap();
+        assert_names(
+            &found,
+            &canonical_root.join("drive_c/Program Files/Adobe/New/x.EXE"),
+            case_insensitive(root.path()),
         );
         assert_eq!(
             to_unix_lenient(root.path(), r"C:\Program Files\Adobe\Photoshop.exe"),

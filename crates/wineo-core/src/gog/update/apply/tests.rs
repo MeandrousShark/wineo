@@ -6,9 +6,9 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::test_script::TempRoot;
 use md5::{Digest as _, Md5};
 use sha2::Sha256;
-use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -400,7 +400,7 @@ impl Gog {
 }
 
 struct Fixture {
-    root: TempDir,
+    root: TempRoot,
     paths: Paths,
     keyring: Arc<FakeKeyring>,
     gog: Arc<Mutex<Gog>>,

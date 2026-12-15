@@ -216,24 +216,117 @@ rm -f "$pids"
 "#
 );
 
+/// Defines `state_of PID`, which prints a process's state letter (`Z` for a
+/// zombie, `T` when stopped), fails with 1 once it's gone, and with 2 when it
+/// can't tell.
+///
+/// Linux reads `/proc`, where only a missing `/proc/PID` means gone. Without
+/// it, or with `FAKE_PROBE_WITH_PS` set, it asks `ps`, which counts as "gone"
+/// only when it exits 1 printing nothing at all, and as an answer only when it
+/// exits 0 printing nothing on stderr and one line holding a state letter
+/// `ps` documents followed only by documented modifiers. macOS's `?`, SIDL for
+/// a process still being created, counts as a letter.
+///
+/// A macro, so `FAKE_WINESERVER` can include it with `concat!`.
+macro_rules! state_of {
+    () => {
+        r#"state_of() {
+    if [ -z "${FAKE_PROBE_WITH_PS-}" ] && [ -e /proc/self/stat ]; then
+        # Read every line: the name may hold a newline. No `cat` here, since
+        # the sandboxed fixtures link only a few tools.
+        s=
+        if ! { while IFS= read -r line; do s="$s$line "; done <"/proc/$1/stat"; } 2>/dev/null; then
+            [ -e "/proc/$1" ] || return 1
+            printf "can't read /proc/%s/stat\n" "$1" >&2
+            return 2
+        fi
+        # The name may hold spaces and parentheses, so the state is the
+        # first field after the last ")".
+        s=${s##*)}
+        s=${s# }
+        s=${s%% *}
+        case $s in
+        [DIRSTtWXZ]) printf '%s\n' "$s" && return 0 ;;
+        esac
+        printf 'unexpected /proc/%s/stat state: %s\n' "$1" "$s" >&2
+        return 2
+    fi
+    if [ -e /proc/self/stat ]; then
+        letters='DIRSTtWXZ?' mods='sl+<NL'
+    else
+        letters='DIRSTUZ?' mods='+<>AEHLNSUVWXs'
+    fi
+    # ps's stderr reaches the capture before its stdout is printed, so only a
+    # silent stderr leaves the marker in front.
+    said=$({ out=$(ps -o stat= -p "$1" 2>&3; printf '/%s' "$?"); printf 'ps-stdout:%s' "$out"; } 3>&1)
+    case $said in
+    ps-stdout:*/1) [ "$said" = ps-stdout:/1 ] && return 1 ;;
+    ps-stdout:*/0)
+        line=${said#ps-stdout:}
+        line=${line%/0}
+        nl='
+'
+        case $line in *"$nl") line=${line%"$nl"} ;; *) line=$nl ;; esac
+        line=${line#"${line%%[! ]*}"}
+        line=${line%"${line##*[! ]}"}
+        case $line in
+        [$letters]*)
+            case ${line#?} in
+            *[!$mods]*) ;;
+            *) printf '%s\n' "${line%"${line#?}"}" && return 0 ;;
+            esac
+            ;;
+        esac
+        ;;
+    esac
+    printf 'ps -p %s gave no clear answer: %s\n' "$1" "$said" >&2
+    return 2
+}
+"#
+    };
+}
+
+/// [`state_of!`] on its own, for a hook or script that needs to know whether
+/// a process still runs.
+pub const STATE_OF: &str = state_of!();
+
 /// Treats the fake wine program as the only process in the prefix.
-pub const FAKE_WINESERVER: &str = r#"#!/bin/sh
-pids="$WINEPREFIX/fake-pids"
+///
+/// `Runner::wait_idle` takes any exit of `wineserver -w` as settled, so when
+/// this can't tell, or gives up with the program still running, it ends
+/// itself with a signal instead.
+pub const FAKE_WINESERVER: &str = concat!(
+    "#!/bin/sh\n",
+    state_of!(),
+    r#"pids="$WINEPREFIX/fake-pids"
 case "$1" in
 -w)
     # Gives up after a minute, so a recorded pid that never goes away can't hold
-    # it forever.
+    # it forever. Tests of the cap set a smaller one.
     i=0
-    while [ "$i" -lt 600 ] && read -r program sleeper 2>/dev/null <"$pids" &&
-        read -r _ _ state _ 2>/dev/null <"/proc/$program/stat"; do
+    while read -r program sleeper 2>/dev/null <"$pids"; do
+        if [ "$i" -ge "${FAKE_WINESERVER_CAP:-600}" ]; then
+            echo "fake wineserver: $program still runs at the loop cap" >&2
+            kill -KILL $$
+        fi
+        state=$(state_of "$program")
+        case $? in
+        0) ;;
+        1) break ;;
+        *)
+            echo "fake wineserver: can't tell whether $program runs" >&2
+            kill -KILL $$
+            ;;
+        esac
         # wineo reaps the program only once this returns, so a zombie is as
         # gone as it gets, the way the real wineserver sees it disconnect. The
         # pids go too: returning ends a run, and `-k` may not have got to them.
-        if [ "$state" = Z ]; then
+        case $state in Z*)
             kill -9 "$sleeper" 2>/dev/null
             rm -f "$pids"
             break
-        fi
+            ;;
+        esac
         sleep 0.1
         i=$((i + 1))
     done
@@ -246,7 +339,8 @@ case "$1" in
     ;;
 esac
 exit 0
-"#;
+"#
+);
 
 /// Announces itself into the run's output, then becomes what it was asked to
 /// wrap, so a test can see both that it ran and that the program still did.

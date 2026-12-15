@@ -22,7 +22,7 @@ use crate::gog::update::windows::read_info;
 use crate::gog::update::windows::tests::set_graphical;
 
 struct Real {
-    _root: TempDir,
+    _root: TempRoot,
     paths: Paths,
     keyring: Arc<FakeKeyring>,
 }

@@ -381,6 +381,8 @@ fn dry_run_shows_an_external_runner_owner() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn dry_run_reviews_an_alias_and_its_resolved_runner() {
     let f = Fixture::new();

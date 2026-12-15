@@ -82,6 +82,7 @@ fn follow_beta(f: &Fixture, api: &GogApi) {
     assert_eq!(saved(f).as_deref(), Some(PASSWORD));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn the_password_is_asked_for_at_a_terminal_without_echo_and_saved_once_accepted() {
     let (f, api) = private_world();
@@ -101,6 +102,7 @@ fn the_password_is_asked_for_at_a_terminal_without_echo_and_saved_once_accepted(
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn password_stdin_reads_one_line_and_saves_it() {
     let (f, api) = private_world();
@@ -125,6 +127,7 @@ fn password_stdin_reads_one_line_and_saves_it() {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn without_a_terminal_or_password_stdin_the_password_is_asked_for_by_message() {
     let (f, api) = private_world();
@@ -140,6 +143,7 @@ fn without_a_terminal_or_password_stdin_the_password_is_asked_for_by_message() {
     assert_eq!(read(&f, "Papers.exe"), "MZ 1.2.76");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn password_stdin_needs_a_branch_and_takes_no_all_or_check() {
     let (f, api) = installed();
@@ -158,6 +162,7 @@ fn password_stdin_needs_a_branch_and_takes_no_all_or_check() {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_saved_password_serves_checks_updates_all_and_the_listing() {
     let (f, api) = private_world();
@@ -248,6 +253,7 @@ fn a_saved_password_serves_checks_updates_all_and_the_listing() {
     assert_eq!(saved(&f).as_deref(), Some(PASSWORD));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn entering_a_password_again_replaces_the_saved_one() {
     let (f, api) = private_world();
@@ -270,6 +276,7 @@ fn entering_a_password_again_replaces_the_saved_one() {
     assert_eq!(saved(&f).as_deref(), Some("SECRET-changed"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_refused_password_is_removed_and_said() {
     let (f, api) = private_world();
@@ -338,6 +345,7 @@ fn a_refused_password_is_removed_and_said() {
     assert_eq!(saved(&f), None);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_typo_on_a_game_with_private_branches_asks_then_says_it_may_be_refused() {
     let (f, api) = private_world();
@@ -354,6 +362,7 @@ fn a_typo_on_a_game_with_private_branches_asks_then_says_it_may_be_refused() {
     assert_eq!(saved(&f), None);
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_typo_on_a_game_without_private_branches_does_not_ask() {
     let (f, api) = installed();
@@ -370,6 +379,7 @@ fn a_typo_on_a_game_without_private_branches_does_not_ask() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_game_whose_password_is_missing_cannot_be_compared_and_asks_when_updated() {
     let (f, api) = private_world();
@@ -433,6 +443,7 @@ fn a_game_whose_password_is_missing_cannot_be_compared_and_asks_when_updated() {
     assert_eq!(saved(&f).as_deref(), Some(PASSWORD));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn logging_out_removes_every_saved_password() {
     let (f, api) = private_world();
@@ -442,6 +453,7 @@ fn logging_out_removes_every_saved_password() {
     assert!(!keys_file(&f).exists());
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_unfinished_import_of_a_private_branch_asks_for_the_password_too() {
     let (f, api) = world();
@@ -476,6 +488,7 @@ fn an_unfinished_import_of_a_private_branch_asks_for_the_password_too() {
     assert_eq!(saved(&f).as_deref(), Some(PASSWORD));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_password_keeps_the_spaces_around_it_through_stdin_the_terminal_and_the_file() {
     let (f, api) = private_world();
@@ -575,6 +588,7 @@ fn suggested(error: &str, prefix: &str) -> Vec<String> {
     command.split(' ').map(str::to_owned).collect()
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn the_suggested_command_finishes_an_interrupted_update_whose_password_and_target_are_gone() {
     let (f, api) = private_world();

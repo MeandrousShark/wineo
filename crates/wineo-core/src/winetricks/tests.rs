@@ -468,9 +468,8 @@ fn wait_until(mut ready: impl FnMut() -> bool) {
 fn wait_for_settle(prefix: &Path) {
     let pid = prefix.join("leader-pid");
     wait_until(|| fs::read_to_string(&pid).is_ok_and(|text| text.ends_with('\n')));
-    let pid = fs::read_to_string(&pid).unwrap();
-    let stat = format!("/proc/{}/stat", pid.trim());
-    wait_until(|| fs::read_to_string(&stat).is_ok_and(|text| text.contains(") Z ")));
+    let pid = fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
+    wait_until(|| crate::test_script::process_state(pid) == Some('Z'));
     thread::sleep(Duration::from_millis(200));
 }
 

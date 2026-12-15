@@ -13,9 +13,13 @@ use std::process::Command;
 use common::gog_api::{self, CODE, GogApi, owned_game, product, success_address};
 use common::gog_world::{DISCO, Item, RIMWORLD, RIMWORLD_DLC, gog_package};
 use common::pty::Pty;
+// Only the runner download tests use these, and they run on Linux alone.
+#[cfg(target_os = "linux")]
+use common::KillOnDrop;
+#[cfg(target_os = "linux")]
 use common::releases_api::{ReleasesApi, Repo, component_archive};
 use common::snapshot::Snapshot;
-use common::{Fixture, KillOnDrop, assert_success, stderr, stdout};
+use common::{Fixture, assert_success, stderr, stdout};
 use wineo_core::gog::folder::{
     FolderLock, FolderState, Journal, JournalKind, Platform, Source, Target, Track,
 };
@@ -280,6 +284,7 @@ fn a_native_game_installs_with_its_owned_dlc() {
     assert!(stdout(&again).starts_with("Already installed. rimworld owns "));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_windows_game_installs_from_its_installer() {
     let (f, api) = world();
@@ -615,6 +620,7 @@ fn an_interrupted_install_is_finished_by_update_or_by_installing_again() {
     }
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_installer_that_never_starts_offers_its_own_setup_window() {
     let (f, api) = world();
@@ -642,6 +648,7 @@ fn an_installer_that_never_starts_offers_its_own_setup_window() {
     assert!(!args.contains("/SILENT"), "{args}");
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn declining_the_setup_window_leaves_the_install_to_finish() {
     let (f, api) = world();
@@ -663,6 +670,7 @@ fn declining_the_setup_window_leaves_the_install_to_finish() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn with_yes_an_installer_that_never_starts_is_reported_without_asking() {
     let (f, api) = world();
@@ -696,6 +704,7 @@ fn with_yes_an_installer_that_never_starts_is_reported_without_asking() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_windows_update_shows_its_installer_and_offers_the_setup_window() {
     let (f, api) = world();
@@ -831,6 +840,7 @@ fn an_installed_game_says_so_without_a_terminal_or_a_login() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_windows_game_that_names_no_program_says_how_to_pick_one() {
     let (f, api) = world();
@@ -850,6 +860,7 @@ fn a_windows_game_that_names_no_program_says_how_to_pick_one() {
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn at_a_terminal_a_windows_game_that_names_no_program_offers_what_it_installed() {
     let (f, api) = world();
@@ -882,6 +893,7 @@ fn at_a_terminal_a_windows_game_that_names_no_program_offers_what_it_installed()
     );
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_setup_window_that_also_fails_is_reported_once() {
     let (f, api) = world();
@@ -914,6 +926,8 @@ fn a_setup_window_that_also_fails_is_reported_once() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_windows_install_downloads_missing_dxvk_and_vkd3d_first() {
     let (f, api) = world();
@@ -965,6 +979,8 @@ fn a_windows_install_downloads_missing_dxvk_and_vkd3d_first() {
     assert!(config.contains("vkd3d = \"latest\""), "{config}");
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
     let (f, api) = world();

@@ -74,7 +74,7 @@ fn copying_a_managed_runner_holds_its_source_lock() {
     use wineo_core::heroic_import::RunnerCopy;
     use wineo_core::runners::Runners;
 
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let (paths, _) = setup(temp.path());
     let runners = Runners::new(&paths, &GlobalConfig::default()).unwrap();
     let runner = runners.resolve("test-wine").unwrap();
@@ -121,7 +121,7 @@ fn copying_a_managed_runner_holds_its_source_lock() {
 
 #[test]
 fn runner_receipt_symlink_does_not_overwrite_external_data() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let source = temp.path().join("runner");
     executable(&source.join("proton"));
     executable(&source.join("files/bin/wine"));
@@ -141,7 +141,7 @@ fn runner_receipt_symlink_does_not_overwrite_external_data() {
 
 #[test]
 fn relative_external_links_keep_pointing_at_original_data() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let (paths, source) = setup(temp.path());
     fs::write(source.parent().unwrap().join("external-save"), "saved game").unwrap();
     symlink("../external-save", source.join("save")).unwrap();
@@ -166,7 +166,7 @@ fn relative_external_links_keep_pointing_at_original_data() {
 
 #[test]
 fn absolute_internal_registry_link_survives_staging_and_publication() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let (paths, source) = setup(temp.path());
     fs::rename(source.join("system.reg"), source.join("registry-data")).unwrap();
     symlink(source.join("registry-data"), source.join("system.reg")).unwrap();
@@ -187,7 +187,7 @@ fn absolute_internal_registry_link_survives_staging_and_publication() {
 
 #[test]
 fn registered_missing_destination_with_unresolved_operation_is_refused() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let (paths, source) = setup(temp.path());
     let destination = paths.default_prefix_root().join("copied");
     fs::create_dir_all(paths.environments_dir()).unwrap();
@@ -220,7 +220,7 @@ fn registered_missing_destination_with_unresolved_operation_is_refused() {
 
 #[test]
 fn new_environment_name_with_unresolved_operation_is_refused() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let (paths, source) = setup(temp.path());
     fs::create_dir_all(paths.runtime_dir("copied")).unwrap();
     fs::write(
@@ -243,7 +243,7 @@ fn new_environment_name_with_unresolved_operation_is_refused() {
 
 #[test]
 fn explicitly_selected_wine_can_import_a_prefix_named_pfx() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let (paths, source) = setup(temp.path());
     let pfx = source.parent().unwrap().join("pfx");
     fs::rename(&source, &pfx).unwrap();
@@ -265,7 +265,7 @@ fn explicitly_selected_wine_can_import_a_prefix_named_pfx() {
 
 #[test]
 fn cancellation_during_copy_removes_only_staging() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let (paths, source) = setup(temp.path());
     fs::write(source.join("drive_c/save"), "saved game").unwrap();
     let canceled = Token::new();
@@ -302,7 +302,7 @@ fn cancellation_during_copy_removes_only_staging() {
 
 #[test]
 fn a_source_content_change_during_copy_prevents_publication() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let (paths, source) = setup(temp.path());
     let save = source.join("drive_c/save");
     fs::write(&save, "before").unwrap();
@@ -327,7 +327,7 @@ fn a_source_content_change_during_copy_prevents_publication() {
 
 #[test]
 fn a_registration_collision_retains_the_complete_published_prefix() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = test_script::tempdir();
     let (paths, source) = setup(temp.path());
     fs::write(source.join("drive_c/save"), "saved game").unwrap();
     let config = paths.environment_config("copied");

@@ -2747,6 +2747,7 @@ fn new_waits_for_what_an_installer_hands_off_to() {
     assert!(!f.installer_recorded("game"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_installers_exit_code_is_passed_on_and_the_environment_kept() {
     let f = Fixture::new();
@@ -2765,6 +2766,7 @@ fn an_installers_exit_code_is_passed_on_and_the_environment_kept() {
     assert!(!f.installer_recorded("game"));
 }
 
+#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn new_lists_what_a_failed_installer_left() {
     let f = Fixture::new();

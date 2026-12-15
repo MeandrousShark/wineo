@@ -427,7 +427,7 @@ fn restore_holds_build_locks_through_payload_publication() {
     let bin = f.paths.default_runner_root().join("build/bin");
     fs::create_dir_all(&bin).unwrap();
     for program in ["wine", "wineserver"] {
-        std::os::unix::fs::symlink("/bin/true", bin.join(program)).unwrap();
+        std::os::unix::fs::symlink(crate::test_script::true_program(), bin.join(program)).unwrap();
     }
     let entry = remove(&f.paths, "game", true).unwrap();
     assert!(!prefix.exists());

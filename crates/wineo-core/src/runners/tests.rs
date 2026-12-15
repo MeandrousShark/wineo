@@ -33,7 +33,7 @@ fn skipped(listing: &Listing, name: &str) -> Option<Skipped> {
 
 #[test]
 fn a_missing_runners_root_just_means_nothing_is_installed() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let listing = runners(root.path()).list().unwrap();
     assert!(listing.runners.is_empty());
     assert!(listing.skipped.is_empty());
@@ -41,7 +41,7 @@ fn a_missing_runners_root_just_means_nothing_is_installed() {
 
 #[test]
 fn a_wine_build_is_a_runner_and_everything_else_is_skipped() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     wine_build(root.path(), "wine-tkg");
     wine_build(root.path(), "wine-10.0");
     install(root.path(), "half", &[("bin/wine", true)]);
@@ -98,7 +98,7 @@ fn proton_build(root: &Path, name: &str, version: &str) {
 
 #[test]
 fn a_proton_tree_is_recognized_by_its_proton_script() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     proton_build(root.path(), "GE-Proton9-20", "GE-Proton9-20");
     let runner = runners(root.path()).resolve("GE-Proton9-20").unwrap();
 
@@ -117,7 +117,7 @@ fn a_proton_tree_is_recognized_by_its_proton_script() {
 
 #[test]
 fn proton_wins_over_the_wine_binaries_in_the_same_tree() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     // A real Proton tree has bin/wine too, and must not read as a wine build.
     proton_build(root.path(), "GE-Proton9-20", "GE-Proton9-20");
     install(
@@ -131,7 +131,7 @@ fn proton_wins_over_the_wine_binaries_in_the_same_tree() {
 
 #[test]
 fn a_proton_script_that_cannot_run_is_skipped() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     install(root.path(), "half-proton", &[("proton", false)]);
     let listing = runners(root.path()).list().unwrap();
     assert!(listing.runners.is_empty());
@@ -143,7 +143,7 @@ fn a_proton_script_that_cannot_run_is_skipped() {
 
 #[test]
 fn a_proton_build_without_a_version_file_just_has_no_version() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     install(root.path(), "nameless", &[("proton", true)]);
     let runner = runners(root.path()).resolve("nameless").unwrap();
     assert_eq!(runner.version(), None);
@@ -151,7 +151,7 @@ fn a_proton_build_without_a_version_file_just_has_no_version() {
 
 #[test]
 fn resolving_finds_the_absolute_binaries() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     wine_build(root.path(), "wine-tkg");
     let runner = runners(root.path()).resolve("wine-tkg").unwrap();
     assert_eq!(runner.name(), "wine-tkg");
@@ -174,7 +174,7 @@ fn resolving_finds_the_absolute_binaries() {
 
 #[test]
 fn resolving_a_runner_alias_keeps_the_concrete_executable_paths() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let concrete = root.path().join("builds/wine-tkg");
     for name in ["wine", "wineserver"] {
         let path = concrete.join("bin").join(name);
@@ -192,7 +192,7 @@ fn resolving_a_runner_alias_keeps_the_concrete_executable_paths() {
 
 #[test]
 fn wine_always_means_the_system_one() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     // Installed under the reserved name, and still ignored.
     wine_build(root.path(), "wine");
     let resolved = runners(root.path()).resolve("wine");
@@ -208,7 +208,7 @@ fn wine_always_means_the_system_one() {
 
 #[test]
 fn an_unknown_runner_says_what_is_installed() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let runners = runners(root.path());
 
     let err = runners.resolve("nope").unwrap_err();
@@ -223,7 +223,7 @@ fn an_unknown_runner_says_what_is_installed() {
 
 #[test]
 fn a_directory_that_is_not_a_wine_build_says_what_was_missing() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     install(root.path(), "half", &[("bin/wine", true)]);
     let err = runners(root.path()).resolve("half").unwrap_err();
     assert!(
@@ -235,7 +235,7 @@ fn a_directory_that_is_not_a_wine_build_says_what_was_missing() {
 
 #[test]
 fn an_unusable_name_is_refused_before_looking_at_the_disk() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     for name in ["..", ".", ".hidden", "has space", "a/b"] {
         assert!(
             matches!(
@@ -249,7 +249,7 @@ fn an_unusable_name_is_refused_before_looking_at_the_disk() {
 
 #[test]
 fn the_runner_root_follows_the_global_config() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths =
         Paths::from_lookup(|key| (key == "HOME").then(|| std::ffi::OsString::from("/home/me")))
             .unwrap();
@@ -268,7 +268,7 @@ fn the_runner_root_follows_the_global_config() {
 
 #[test]
 fn the_newest_proton_goes_by_version_numbers() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     assert!(runners(root.path()).newest_proton().unwrap().is_none());
     for name in ["GE-Proton9-20", "GE-Proton11-7-x86_64", "GE-Proton10-3"] {
         proton_build(root.path(), name, name);
@@ -276,9 +276,11 @@ fn the_newest_proton_goes_by_version_numbers() {
     let newest = runners(root.path()).newest_proton().unwrap().unwrap();
     assert_eq!(newest.name(), "GE-Proton11-7-x86_64");
 }
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn aliases_select_stable_family_versions_and_retain_resolved_runners() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let installed = runners(root.path());
     assert!(installed.resolve("GE-Proton-Latest").is_err());
     for name in [
@@ -311,9 +313,11 @@ fn aliases_select_stable_family_versions_and_retain_resolved_runners() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn alias_re_resolves_when_the_selected_build_disappears_before_locking() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths =
         Paths::from_lookup(|key| (key == "HOME").then(|| root.path().as_os_str().to_owned()))
             .unwrap();
@@ -336,7 +340,7 @@ fn alias_re_resolves_when_the_selected_build_disappears_before_locking() {
 
 #[test]
 fn a_missing_concrete_build_after_resolution_uses_the_existing_error() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths =
         Paths::from_lookup(|key| (key == "HOME").then(|| root.path().as_os_str().to_owned()))
             .unwrap();
@@ -350,9 +354,11 @@ fn a_missing_concrete_build_after_resolution_uses_the_existing_error() {
     ));
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn alias_receipts_allow_renames_but_not_incompatible_or_corrupt_builds() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     proton_build(root.path(), "renamed", "GE-Proton12-1");
     let path = root.path().join("runners/renamed/.wineo-install.json");
     let mut receipt = serde_json::json!({"provider":"ge-proton", "version":"GE-Proton12-1", "architecture":"x86_64", "variant":"baseline", "stable":true});
@@ -379,9 +385,11 @@ fn alias_receipts_allow_renames_but_not_incompatible_or_corrupt_builds() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn candidates_are_system_then_installed_then_aliases_keeping_failures() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     wine_build(root.path(), "alpha");
     proton_build(root.path(), "GE-Proton10-1", "GE-Proton10-1");
     let installed = runners(root.path());
