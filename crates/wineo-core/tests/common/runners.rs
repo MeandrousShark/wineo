@@ -302,15 +302,21 @@ pub const FAKE_WINESERVER: &str = concat!(
     state_of!(),
     r#"pids="$WINEPREFIX/fake-pids"
 # Whether process $1 is at least as old as the pids file, so it's the one
-# recorded there and not one that took its number since. The file's age is
-# counted a second up, for the coarse clocks both sides use.
+# recorded there and not one that took its number since: 0 if so, 1 if not
+# or it's gone, 2 when it can't tell. `stat` and `date` are found by their
+# own paths, since sandboxed tests give the fakes a PATH without them. The
+# file's age is counted a second up, for the coarse clocks both sides use.
 recorded() {
-    age=$(ps -o etime= -p "$1" 2>/dev/null) || return 1
+    age=$(ps -o etime= -p "$1" 2>/dev/null)
+    case $? in
+    0) ;;
+    1) return 1 ;;
+    *) return 2 ;;
+    esac
     [ -n "$age" ] || return 1
     # `[[dd-]hh:]mm:ss`, split into its numbers on purpose.
     # shellcheck disable=SC2046
-    set -- $(printf '%s
-' "$age" | tr -- '-:' '  ')
+    set -- $(printf '%s\n' "$age" | tr -- '-:' '  ')
     days=0
     if [ $# -eq 4 ]; then
         days=${1#0}
@@ -321,8 +327,24 @@ recorded() {
         seconds=$((seconds * 60 + ${part#0}))
     done
     seconds=$((seconds + days * 86400))
-    written=$(stat -c %Y "$pids" 2>/dev/null || stat -f %m "$pids" 2>/dev/null) || return 1
-    [ "$seconds" -ge $(($(date +%s) - written - 1)) ]
+    written=
+    now=
+    for dir in ${FAKE_WINESERVER_TOOLS:-/usr/bin /bin}; do
+        if [ -z "$written" ] && [ -x "$dir/stat" ]; then
+            written=$("$dir/stat" -c %Y "$pids" 2>/dev/null || "$dir/stat" -f %m "$pids" 2>/dev/null)
+        fi
+        if [ -z "$now" ] && [ -x "$dir/date" ]; then
+            now=$("$dir/date" +%s 2>/dev/null)
+        fi
+    done
+    case $written in '' | *[!0-9]*) return 2 ;; esac
+    case $now in '' | *[!0-9]*) return 2 ;; esac
+    [ "$seconds" -ge $((now - written - 1)) ]
+}
+# Says why $1 can't be told and keeps the record, so the fixture's own
+# cleanup still has it.
+unclear() {
+    echo "fake wineserver: can't tell whether $1 is the process recorded in $pids" >&2
 }
 case "$1" in
 -w)
@@ -347,9 +369,15 @@ case "$1" in
         # gone as it gets, the way the real wineserver sees it disconnect. The
         # pids go too: returning ends a run, and `-k` may not have got to them.
         case $state in Z*)
-            if recorded "$sleeper"; then
-                kill -9 "$sleeper" 2>/dev/null
-            fi
+            recorded "$sleeper"
+            case $? in
+            0) kill -9 "$sleeper" 2>/dev/null ;;
+            1) ;;
+            *)
+                unclear "$sleeper"
+                kill -KILL $$
+                ;;
+            esac
             rm -f "$pids"
             break
             ;;
@@ -361,9 +389,15 @@ case "$1" in
 -k)
     if read -r program sleeper 2>/dev/null <"$pids"; then
         for pid in $program $sleeper; do
-            if recorded "$pid"; then
-                kill -9 "$pid" 2>/dev/null
-            fi
+            recorded "$pid"
+            case $? in
+            0) kill -9 "$pid" 2>/dev/null ;;
+            1) ;;
+            *)
+                unclear "$pid"
+                exit 1
+                ;;
+            esac
         done
         rm -f "$pids"
     fi
