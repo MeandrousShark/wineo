@@ -294,12 +294,14 @@ fn a_live_group_is_signaled_without_touching_a_foreign_group() {
             .unwrap(),
         GroupOwnership::Owned
     );
-    owned.wait().unwrap();
+    // Checked before the leader is reaped, so if the kill missed the sleeper
+    // the guard still reaches the group and ends it.
     let deadline = Instant::now() + Duration::from_secs(2);
     while group_has_live_members(group) != Some(false) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(group_has_live_members(group), Some(false));
+    owned.wait().unwrap();
     assert_ne!(
         id(group, &boot, leader_start).ownership(),
         GroupOwnership::Owned
