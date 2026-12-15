@@ -376,6 +376,15 @@ fn recorded_processes_are_killed_on_evidence_or_their_groups() {
         }
     };
     assert_eq!(decide(&[2, 1], &moved), [1]);
+    // Killing the member that proves a group first can't strand the rest.
+    let killed = std::cell::RefCell::new(Vec::new());
+    let after_kills = |pid: u32| match pid {
+        _ if killed.borrow().contains(&pid) => Gone,
+        1 => seen(10, true),
+        _ => seen(10, false),
+    };
+    kill_recorded_with(&[1, 2], after_kills, |pid| killed.borrow_mut().push(pid));
+    assert_eq!(*killed.borrow(), [1, 2]);
     // What can't be told panics, and so does a group whose proof can't be.
     assert!(panics(|| decide(&[6], &|_| Unknown("x".into()))));
     assert!(panics(|| decide(&[2, 6], &|pid| if pid == 2 {

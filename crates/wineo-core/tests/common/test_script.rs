@@ -291,13 +291,17 @@ pub enum Look {
     Unknown(String),
 }
 
-/// Kills each of `pids` that `look`, asked right before the signal, shows
-/// is the fixture's: by its own evidence, or by sharing a process group
-/// with a recorded process that has it, since only a group's own members
-/// can put a process in it. What can't be told panics, except while the
-/// thread is already panicking, as in a fixture's `Drop` after a failed
-/// assertion: a second panic would abort the test binary, so it's left
-/// alone and said on stderr.
+/// Kills each of `pids` that `look` shows is the fixture's: by its own
+/// evidence, or by sharing a process group with a recorded process that has
+/// it, since only a group's own members can put a process in it. Every
+/// process is judged before any is killed, since killing the one that
+/// proves a group would take the proof with it, and each is looked at
+/// again right before its signal. A group number stays taken while any
+/// member is left, so a process still in a proven group is still the
+/// fixture's. What can't be told panics, except while the thread is
+/// already panicking, as in a fixture's `Drop` after a failed assertion: a
+/// second panic would abort the test binary, so it's left alone and said
+/// on stderr.
 pub fn kill_recorded_with(pids: &[u32], look: impl Fn(u32) -> Look, mut kill: impl FnMut(u32)) {
     let unknown = |pid: u32, why: &str| {
         if thread::panicking() {
@@ -306,42 +310,39 @@ pub fn kill_recorded_with(pids: &[u32], look: impl Fn(u32) -> Look, mut kill: im
             panic!("recorded process {pid} can't be told from a stranger: {why}");
         }
     };
-    for &pid in pids {
-        let group = match look(pid) {
+    let looks: Vec<(u32, Look)> = pids.iter().map(|&pid| (pid, look(pid))).collect();
+    let proven: Vec<u32> = looks
+        .iter()
+        .filter_map(|(_, seen)| match seen {
+            Look::Seen { group, ours: true } => Some(*group),
+            _ => None,
+        })
+        .collect();
+    let unproven = looks
+        .iter()
+        .any(|(_, seen)| matches!(seen, Look::Unknown(_)));
+    for (pid, seen) in &looks {
+        let (pid, group) = match seen {
             Look::Gone | Look::OtherUser => continue,
             Look::Unknown(why) => {
-                unknown(pid, &why);
+                unknown(*pid, why);
                 continue;
             }
-            Look::Seen { ours: true, .. } => {
-                kill(pid);
+            Look::Seen { group, ours: true } => (*pid, *group),
+            Look::Seen { group, ours: false } if proven.contains(group) => (*pid, *group),
+            Look::Seen { .. } if unproven => {
+                unknown(
+                    *pid,
+                    "a recorded process that might prove its group can't be told",
+                );
                 continue;
             }
-            Look::Seen { group, ours: false } => group,
+            Look::Seen { .. } => continue,
         };
-        let mut proof = Ok(false);
-        for &other in pids.iter().filter(|&&other| other != pid) {
-            match look(other) {
-                Look::Seen {
-                    group: theirs,
-                    ours: true,
-                } if theirs == group => {
-                    proof = Ok(true);
-                    break;
-                }
-                Look::Unknown(why) => proof = Err(why),
-                _ => {}
-            }
-        }
-        match proof {
-            // Looked at again last, so the signal follows the newest look.
-            Ok(true) => match look(pid) {
-                Look::Seen { group: now, .. } if now == group => kill(pid),
-                Look::Unknown(why) => unknown(pid, &why),
-                _ => {}
-            },
-            Ok(false) => {}
-            Err(why) => unknown(pid, &format!("its group's member can't be told: {why}")),
+        match look(pid) {
+            Look::Seen { group: now, .. } if now == group => kill(pid),
+            Look::Unknown(why) => unknown(pid, &why),
+            _ => {}
         }
     }
 }
