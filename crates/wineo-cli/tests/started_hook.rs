@@ -663,12 +663,17 @@ fn ctrl_c_twice_in_run_kills_the_hook_at_once() {
     hook.child();
     interrupt(&run);
     thread::sleep(Duration::from_millis(500));
+    let termed_early = hook.termed().exists();
     interrupt(&run);
     let begun = Instant::now();
-    finish(run, Duration::from_secs(10));
+    let output = finish(run, Duration::from_secs(10));
     assert!(begun.elapsed() < Duration::from_secs(10));
     assert!(!hook.alive());
-    assert!(!hook.termed().exists());
+    assert!(
+        !hook.termed().exists(),
+        "the hook got a TERM (before the second Ctrl+C: {termed_early}): {}",
+        stderr(&output)
+    );
     sweep(f.root.path());
 }
 
