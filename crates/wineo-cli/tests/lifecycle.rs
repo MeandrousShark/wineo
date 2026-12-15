@@ -323,6 +323,48 @@ fn starting_another_target_while_running_is_an_error() {
     assert_success(&f.run(&["start", "app", "--target", "a"]));
 }
 
+/// A supervisor that lets go of the run without finishing it, here by dying
+/// mid-stop, leaves it lost, so `stop` cleans it up as one rather than
+/// calling it stopped while the program runs on.
+#[test]
+fn a_stop_whose_supervisor_leaves_the_run_live_cleans_it_up_as_lost() {
+    let f = Fixture::new();
+    f.global_config("stop_timeout = 30\n");
+    f.environment("app", "[targets.stubborn]\nexe = \"stubborn\"\n");
+    assert_success(&f.run(&["start", "app"]));
+    wait_for("the program to start", || f.fake_program_running("app"));
+    let supervisor = f.runtime("app").holder_pid().unwrap().unwrap();
+
+    let stopping = KillOnDrop::new(
+        f.wineo()
+            .args(["stop", "app"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the request to close", || {
+        f.log("app").contains("wineo: stopping")
+    });
+    let killed = Command::new("kill")
+        .args(["-KILL", &supervisor.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+
+    let stopped = stopping.wait_with_output().unwrap();
+    assert_success(&stopped);
+    assert_eq!(stdout(&stopped), "");
+    assert!(
+        stderr(&stopped)
+            .contains("wineo lost track of app's last run, so it killed anything left behind"),
+        "{}",
+        stderr(&stopped)
+    );
+    assert!(!f.fake_program_running("app"));
+    assert!(f.state("app").contains("status = \"stopped\""));
+}
+
 #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_kills_what_ignores_a_request_to_close() {
@@ -367,6 +409,34 @@ fn dropping_the_fixture_kills_fakes_whose_config_is_gone() {
     wait_for("the fake programs to be gone", || {
         pids.iter().all(|pid| !Path::new(pid).exists())
     });
+}
+
+/// A program killed outright, as by a crash or the OOM killer, leaves wineo
+/// holding it as a zombie while `wineserver -w` decides the prefix is idle,
+/// which the fake does by taking a zombie for gone and ending what's left.
+#[test]
+fn a_program_killed_outright_ends_its_run_once_the_prefix_is_idle() {
+    let f = Fixture::new();
+    f.environment("app", APP);
+    assert_success(&f.run(&["start", "app"]));
+    wait_for("the program to start", || f.fake_program_running("app"));
+    let pids: Vec<u32> = fs::read_to_string(f.prefix("app").join("fake-pids"))
+        .unwrap()
+        .split_whitespace()
+        .map(|pid| pid.parse().unwrap())
+        .collect();
+    let [program, sleeper] = pids[..] else {
+        panic!("unexpected fake-pids {pids:?}");
+    };
+    let killed = Command::new("kill")
+        .args(["-KILL", &program.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+
+    f.wait_for_run_end("app", "failed");
+    assert!(!f.fake_program_running("app"));
+    wait_for("the program's sleeper to end", || !process_running(sleeper));
 }
 
 #[cfg(target_os = "linux")]
@@ -2027,7 +2097,6 @@ fn a_proton_run_lasts_until_what_umu_handed_off_to_exits() {
     assert!(f.prefix("hades").join("handoff-done").exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_kills_what_a_proton_run_leaves_after_umu_closes() {
     let f = Fixture::new();

@@ -67,6 +67,12 @@ pub(crate) fn group_has_live_members(group: u32) -> Option<bool> {
     group_live_in(&proc_pids()?, &Probe::REAL, group)
 }
 
+/// Linux signals a group of only zombies without complaint, so a group
+/// signal refused with `EPERM` there means a live member refused it.
+pub(crate) fn refused_for_zombies(_group: u32) -> bool {
+    false
+}
+
 /// Processes that may be in `group`, which the caller narrows by reading each
 /// one's stat. Linux can't list a group, so this is every process.
 pub(crate) fn pids_maybe_in(group: u32) -> Option<Vec<u32>> {
@@ -225,6 +231,14 @@ impl Member {
             Err(Errno::SRCH) => Ok(None),
             Err(err) => Err(err.into()),
         }
+    }
+
+    /// The process `pid` names now, None when there is none.
+    pub(crate) fn pin(pid: u32) -> io::Result<Option<Self>> {
+        if i32::try_from(pid).ok().and_then(Pid::from_raw).is_none() {
+            return Ok(None);
+        }
+        Self::open(pid, 0, 0)
     }
 
     pub(crate) fn exited(&self) -> io::Result<bool> {

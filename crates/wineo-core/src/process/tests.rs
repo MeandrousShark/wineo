@@ -2,7 +2,7 @@ use rustix::process::{WaitId, WaitIdOptions, waitid};
 #[cfg(target_os = "linux")]
 use std::fs;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -187,12 +187,21 @@ const TEST_BOUND: Duration = Duration::from_secs(20);
 /// unreaped zombie for live once made these tests wait forever; a regression
 /// like that now fails instead of hanging the suite.
 fn bounded(limit: Duration, group: Option<u32>, body: impl FnOnce() + Send + 'static) {
+    bounded_value(limit, group, body)
+}
+
+/// `bounded`, handing back what `body` returns.
+fn bounded_value<T: Send + 'static>(
+    limit: Duration,
+    group: Option<u32>,
+    body: impl FnOnce() -> T + Send + 'static,
+) -> T {
     let (sender, finished) = std::sync::mpsc::channel();
     let worker = thread::spawn(move || {
-        body();
-        let _ = sender.send(());
+        let _ = sender.send(body());
     });
     match finished.recv_timeout(limit) {
+        Ok(value) => value,
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
             if let Some(group) = group.and_then(|group| Pid::from_raw(group as i32)) {
                 let _ = rustix::process::kill_process_group(group, Signal::KILL);
@@ -200,20 +209,10 @@ fn bounded(limit: Duration, group: Option<u32>, body: impl FnOnce() + Send + 'st
             panic!("the test didn't finish within {limit:?}");
         }
         // Disconnected means the body panicked; join hands its panic on.
-        Ok(()) | Err(_) => {
-            if let Err(panic) = worker.join() {
-                std::panic::resume_unwind(panic);
-            }
-        }
-    }
-}
-
-fn kill_group(child: &mut Child, group: u32, boot: &str, start: u64) {
-    let _ = id(group, boot, start).signal_if_owned(Signal::KILL);
-    let _ = child.wait();
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while id(group, boot, start).ownership() == GroupOwnership::Owned && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(10));
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match worker.join() {
+            Err(panic) => std::panic::resume_unwind(panic),
+            Ok(()) => unreachable!("the body ended without an answer or a panic"),
+        },
     }
 }
 
@@ -263,7 +262,6 @@ fn a_child_left_alone_keeps_the_inherited_core_limit() {
     assert_eq!(limits, core_limits(std::process::id()));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_running_process_has_a_start_time_and_the_boot_an_id() {
     let own = start_time(std::process::id()).unwrap();
@@ -273,24 +271,15 @@ fn a_running_process_has_a_start_time_and_the_boot_an_id() {
     assert_eq!(start_time(u32::MAX), None);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_live_group_is_signaled_without_touching_a_foreign_group() {
-    let mut owned = process_group(&mut Command::new("sh"))
-        .args(["-c", "sleep 30 >/dev/null 2>&1 & echo ready; wait"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut ready = String::new();
-    use std::io::BufRead;
-    std::io::BufReader::new(owned.stdout.take().unwrap())
-        .read_line(&mut ready)
-        .unwrap();
-    assert_eq!(ready, "ready\n");
-    let mut foreign = process_group(&mut Command::new("sleep"))
-        .arg("30")
-        .spawn()
-        .unwrap();
+    let mut owned = ready_group("sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let foreign = KillOnDrop::group(
+        process_group(&mut Command::new("sleep"))
+            .arg("30")
+            .spawn()
+            .unwrap(),
+    );
     let group = owned.id();
     let boot = boot_id().unwrap();
     let leader_start = start_time(group).unwrap();
@@ -305,12 +294,14 @@ fn a_live_group_is_signaled_without_touching_a_foreign_group() {
             .unwrap(),
         GroupOwnership::Owned
     );
-    owned.wait().unwrap();
+    // Checked before the leader is reaped, so if the kill missed the sleeper
+    // the guard still reaches the group and ends it.
     let deadline = Instant::now() + Duration::from_secs(2);
     while group_has_live_members(group) != Some(false) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(group_has_live_members(group), Some(false));
+    owned.wait().unwrap();
     assert_ne!(
         id(group, &boot, leader_start).ownership(),
         GroupOwnership::Owned
@@ -319,14 +310,66 @@ fn a_live_group_is_signaled_without_touching_a_foreign_group() {
         Identity::of(foreign.id()).unwrap().ownership(),
         GroupOwnership::Owned
     );
-
-    let foreign_id = foreign.id();
-    let foreign_boot = boot_id().unwrap();
-    let foreign_start = start_time(foreign_id).unwrap();
-    kill_group(&mut foreign, foreign_id, &foreign_boot, foreign_start);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
+/// A member whose details can't be read just before its signal is skipped,
+/// and a kill that skipped one proves nothing, even though the leader still
+/// reads as owning the group.
+#[test]
+fn a_member_that_cant_be_checked_is_never_signalled_and_proves_nothing() {
+    let mut owned = ready_group("sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    assert_eq!(identity.ownership(), GroupOwnership::Owned);
+    let unreadable = |_| ProcRead::Unknown;
+    assert_eq!(
+        identity
+            .signal_if_owned_by(Signal::KILL, &unreadable)
+            .unwrap(),
+        GroupOwnership::Unknown
+    );
+    assert_eq!(
+        identity
+            .signal_if_live_by(Signal::KILL, &unreadable)
+            .unwrap(),
+        GroupOwnership::Unknown
+    );
+    assert_eq!(group_has_live_members(identity.group), Some(true));
+    assert!(owned.try_wait().unwrap().is_none());
+}
+
+/// The leader goes last, after its members. When its own check can't be
+/// read, it is left alone, and the member already killed proves nothing.
+#[test]
+fn a_leader_that_cant_be_checked_after_its_members_makes_the_kill_prove_nothing() {
+    let mut owned = ready_group("sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    let group = identity.group;
+    let leader_unreadable = |pid| {
+        if pid == group {
+            ProcRead::Unknown
+        } else {
+            read_stat(pid)
+        }
+    };
+    assert_eq!(
+        identity
+            .signal_if_owned_by(Signal::KILL, &leader_unreadable)
+            .unwrap(),
+        GroupOwnership::Unknown
+    );
+    // The sleeper was killed, so the shell's `wait` returns and it exits by
+    // itself; a killed leader would end by the signal.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = owned.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "the member was never killed");
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert!(status.success(), "{status:?}");
+}
+
 #[test]
 fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
     let mut leader = process_group(&mut Command::new("sh"))
@@ -334,18 +377,18 @@ fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
+    let stdout = leader.stdout.take().unwrap();
+    let mut leader = KillOnDrop::group(leader);
     let group = leader.id();
     let boot = boot_id().unwrap();
     let leader_start = start_time(group).unwrap();
     let mut output = String::new();
     use std::io::Read;
-    leader
-        .stdout
-        .take()
-        .unwrap()
-        .read_to_string(&mut output)
-        .unwrap();
+    { stdout }.read_to_string(&mut output).unwrap();
     leader.wait().unwrap();
+    let child_pid = output.trim().parse::<u32>().unwrap();
+    // The leader is reaped, so its guard no longer reaches the child.
+    let _child = KillPidOnDrop(Pid::from_raw(child_pid as i32).unwrap());
     let deadline = Instant::now() + Duration::from_secs(2);
     while start_time(group).is_some() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
@@ -360,13 +403,19 @@ fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
             .unwrap(),
         GroupOwnership::Unknown
     );
-    let child_pid = output.trim().parse::<u32>().unwrap();
     assert!(start_time(child_pid).is_some());
-    let child_pid = Pid::from_raw(child_pid as i32).unwrap();
-    let _ = rustix::process::kill_process(child_pid, Signal::KILL);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
+/// Kills an orphaned test child even when an assertion panics first. It
+/// sleeps for longer than the test runs, so the number is still its own.
+struct KillPidOnDrop(Pid);
+
+impl Drop for KillPidOnDrop {
+    fn drop(&mut self) {
+        let _ = rustix::process::kill_process(self.0, Signal::KILL);
+    }
+}
+
 #[test]
 fn a_leaderless_group_settles_once_only_zombies_are_left() {
     let mut leader = KillOnDrop::group(
@@ -410,7 +459,7 @@ fn a_leaderless_group_settles_once_only_zombies_are_left() {
 
 /// Kills a test process's group even when an assertion panics first.
 #[cfg(target_os = "linux")]
-struct KillGroupOnDrop(Child);
+struct KillGroupOnDrop(std::process::Child);
 
 #[cfg(target_os = "linux")]
 impl Drop for KillGroupOnDrop {
@@ -453,7 +502,6 @@ fn a_bystander_whose_name_is_not_utf8_does_not_stop_a_group_scan() {
     assert_eq!(group_has_live_members(group), Some(false));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_live_owner_keeps_its_zombie_leader_as_a_witness_until_children_stop() {
     let mut child = KillOnDrop::group(
@@ -518,6 +566,17 @@ fn ready_group(script: &str) -> KillOnDrop {
 /// another thread, and returns its answer, the steps taken, and how long
 /// it took.
 fn stopped(
+    child: KillOnDrop,
+    grace: Duration,
+    stop: impl FnOnce(&Token) + Send + 'static,
+) -> (Ended, Vec<Step>, Duration) {
+    let group = child.id();
+    bounded_value(TEST_BOUND, Some(group), move || {
+        stopped_now(child, grace, stop)
+    })
+}
+
+fn stopped_now(
     mut child: KillOnDrop,
     grace: Duration,
     stop: impl FnOnce(&Token) + Send + 'static,
@@ -550,7 +609,6 @@ fn stopped(
     (answer.unwrap().unwrap(), steps, elapsed)
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_group_that_closes_when_asked_is_never_killed() {
     let child = ready_group("sleep 30 & echo ready; wait");
@@ -560,7 +618,6 @@ fn a_group_that_closes_when_asked_is_never_killed() {
     assert!(elapsed < Duration::from_secs(5));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_group_that_ignores_the_ask_is_killed_after_the_grace_period() {
     let grace = Duration::from_millis(300);
@@ -572,7 +629,6 @@ fn a_group_that_ignores_the_ask_is_killed_after_the_grace_period() {
     assert!(elapsed < Duration::from_secs(5));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_zero_grace_period_kills_along_with_the_ask() {
     // The leader would exit cleanly after the ask if given any time.
@@ -582,7 +638,6 @@ fn a_zero_grace_period_kills_along_with_the_ask() {
     assert_eq!(steps, [Step::Ask, Step::Kill]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn forcing_a_stop_kills_without_asking_or_waiting() {
     let child = ready_group("trap '' TERM; sleep 30 & echo ready; wait");
@@ -592,7 +647,6 @@ fn forcing_a_stop_kills_without_asking_or_waiting() {
     assert!(elapsed < Duration::from_secs(5));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_stop_waits_for_the_whole_group_after_the_leader_exits() {
     // The leader exits at once, but its child ignores the ask.
@@ -605,31 +659,34 @@ fn a_stop_waits_for_the_whole_group_after_the_leader_exits() {
     assert!(elapsed >= grace);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_leader_exiting_on_its_own_leaves_its_group_alone() {
     let mut child = ready_group("sleep 30 & echo ready; exit 0");
-    let token = Token::new();
-    let mut escalation = Escalation::new(Duration::ZERO, None);
-    let stopped = stop_group(
-        child.child(),
-        Signal::TERM,
-        &mut escalation,
-        &token,
-        None,
-        |step| {
-            assert_eq!(step, None);
-            Ok::<_, ()>(())
-        },
-    );
-    let live = group_has_live_members(child.id());
-    let _ = signal_led_group(child.child(), Signal::KILL);
-    child.wait().unwrap();
-    assert_eq!(stopped.unwrap().unwrap(), Ended::Exited);
-    assert_eq!(live, Some(true));
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        let mut escalation = Escalation::new(Duration::ZERO, None);
+        let stopped = stop_group(
+            child.child(),
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |step| {
+                assert_eq!(step, None);
+                Ok::<_, ()>(())
+            },
+        );
+        let live = group_has_live_members(child.id());
+        let _ = signal_led_group(child.child(), Signal::KILL);
+        child.wait().unwrap();
+        assert_eq!(stopped.unwrap().unwrap(), Ended::Exited);
+        assert_eq!(live, Some(true));
+    });
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
+// macOS has no wake source and polls, by design.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_wait_with_nothing_happening_sleeps_until_the_leader_exits() {
     let mut child = process_group(&mut Command::new("sleep"))
@@ -649,62 +706,65 @@ fn a_wait_with_nothing_happening_sleeps_until_the_leader_exits() {
     assert!(rounds <= 3, "woke {rounds} times");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_stop_without_pidfd_or_eventfd_still_stops_and_settles_the_group() {
     let mut child = ready_group("trap '' TERM; sleep 30 & echo ready; wait");
-    let token = Token::new();
-    let stopper = token.clone();
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(50));
-        stopper.cancel();
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        let stopper = token.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            stopper.cancel();
+        });
+        let grace = Duration::from_millis(200);
+        let mut escalation = Escalation::new(grace, None);
+        let mut steps = Vec::new();
+        let answer = stop_group_with(
+            child.child(),
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |step| {
+                steps.extend(step);
+                Ok::<_, ()>(())
+            },
+            group_has_live_members,
+            Err(io::Error::from_raw_os_error(Errno::NOSYS.raw_os_error())),
+        );
+        let live = group_has_live_members(child.id());
+        let _ = signal_led_group(child.child(), Signal::KILL);
+        child.wait().unwrap();
+        assert_eq!(answer.unwrap().unwrap(), Ended::Stopped);
+        assert_eq!(steps, [Step::Ask, Step::Kill]);
+        assert_eq!(live, Some(false));
     });
-    let grace = Duration::from_millis(200);
-    let mut escalation = Escalation::new(grace, None);
-    let mut steps = Vec::new();
-    let answer = stop_group_with(
-        child.child(),
-        Signal::TERM,
-        &mut escalation,
-        &token,
-        None,
-        |step| {
-            steps.extend(step);
-            Ok::<_, ()>(())
-        },
-        group_has_live_members,
-        Err(io::Error::from_raw_os_error(Errno::NOSYS.raw_os_error())),
-    );
-    let live = group_has_live_members(child.id());
-    let _ = signal_led_group(child.child(), Signal::KILL);
-    child.wait().unwrap();
-    assert_eq!(answer.unwrap().unwrap(), Ended::Stopped);
-    assert_eq!(steps, [Step::Ask, Step::Kill]);
-    assert_eq!(live, Some(false));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_killed_group_that_cant_be_inspected_is_never_called_stopped() {
     let mut child = ready_group("trap '' TERM; sleep 30 & echo ready; wait");
-    let token = Token::new();
-    token.force();
-    let mut escalation = Escalation::new(Duration::from_secs(30), None);
-    let answer = stop_group_probed(
-        child.child(),
-        Signal::TERM,
-        &mut escalation,
-        &token,
-        None,
-        |_| Ok::<_, ()>(()),
-        |_| None,
-    );
-    let _ = signal_led_group(child.child(), Signal::KILL);
-    child.wait().unwrap();
-    assert_eq!(answer.unwrap().unwrap(), Ended::Unconfirmed);
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        token.force();
+        let mut escalation = Escalation::new(Duration::from_secs(30), None);
+        let answer = stop_group_probed(
+            child.child(),
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |_| Ok::<_, ()>(()),
+            |_| None,
+        );
+        let _ = signal_led_group(child.child(), Signal::KILL);
+        child.wait().unwrap();
+        assert_eq!(answer.unwrap().unwrap(), Ended::Unconfirmed);
+    });
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failing_output_read_after_the_leader_exits_still_kills_its_group() {
     // The leader hands off to a descendant and exits, and then reading
@@ -752,7 +812,6 @@ fn finishes_within<T: Send + 'static>(
     (value, started.elapsed())
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn cleanup_of_a_group_that_never_settles_gives_up_unconfirmed() {
     // Stands in for a member stuck in uninterruptible sleep after SIGKILL.
@@ -769,7 +828,6 @@ fn cleanup_of_a_group_that_never_settles_gives_up_unconfirmed() {
     assert!(elapsed >= bound);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn reaping_a_leader_that_never_becomes_waitable_gives_up() {
     let bound = Duration::from_millis(300);
@@ -788,7 +846,6 @@ fn reaping_a_leader_that_never_becomes_waitable_gives_up() {
     assert!(elapsed >= bound);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
     let mut child = ready_group("trap '' TERM; echo ready; sleep 30");
@@ -797,6 +854,7 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
         let token = Token::new();
         token.force();
         let mut escalation = Escalation::new(Duration::from_secs(30), None);
+        let started = Instant::now();
         let answer = stop_group(
             child.child(),
             Signal::TERM,
@@ -805,6 +863,14 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
             None,
             |step| step.map_or(Ok(()), |_| Err("cleanup failed")),
         );
+        if !matches!(answer, Ok(Err((_, Ended::Stopped)))) {
+            // Whether the group read failed at once or never settled.
+            eprintln!(
+                "stop answered {answer:?} after {:?}; the group now reads {:?}",
+                started.elapsed(),
+                group_has_live_members(group)
+            );
+        }
         let deadline = Instant::now() + Duration::from_secs(2);
         while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
@@ -821,7 +887,97 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
     });
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
+/// A probe for `group`'s live members that starts a `sleep` in the group
+/// the first time it's asked, after the stop's first kill, as macOS can
+/// finish forking a member after a group kill went by. The `sleep` lands in
+/// `joiner`.
+fn joins_after_the_kill(
+    group: u32,
+    joiner: Arc<Mutex<Option<KillOnDrop>>>,
+) -> impl Fn(u32) -> Option<bool> {
+    move |leader| {
+        let mut joiner = joiner.lock().unwrap();
+        if joiner.is_none() {
+            let child = process_group(&mut Command::new("sleep"))
+                .arg("30")
+                .process_group(group as i32)
+                .spawn()
+                .unwrap();
+            *joiner = Some(KillOnDrop::new(child));
+        }
+        group_has_live_members(leader)
+    }
+}
+
+/// How the late joiner ended, waiting a moment for the kill to land.
+fn joiner_signal(joiner: &Mutex<Option<KillOnDrop>>) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    let mut joiner = joiner.lock().unwrap();
+    let joiner = joiner.as_mut()?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(status) = joiner.try_wait().unwrap() {
+            return status.signal();
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_failing_callback_kills_a_member_that_joins_after_the_kill() {
+    let child = ready_group("echo ready; sleep 30");
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        token.force();
+        let mut escalation = Escalation::new(Duration::from_secs(30), None);
+        let joiner = Arc::new(Mutex::new(None));
+        let started = Instant::now();
+        let answer = stop_group_probed(
+            child.child(),
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |step| step.map_or(Ok(()), |_| Err("cleanup failed")),
+            joins_after_the_kill(group, joiner.clone()),
+        );
+        let elapsed = started.elapsed();
+        assert_eq!(answer.unwrap(), Err(("cleanup failed", Ended::Stopped)));
+        assert!(elapsed < CLEANUP_BOUND, "took {elapsed:?}");
+        assert_eq!(joiner_signal(&joiner), Some(9));
+    });
+}
+
+#[test]
+fn a_stop_kills_a_member_that_joins_after_the_kill() {
+    let child = ready_group("echo ready; sleep 30");
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        token.force();
+        let mut escalation = Escalation::new(Duration::from_secs(30), None);
+        let joiner = Arc::new(Mutex::new(None));
+        let started = Instant::now();
+        let answer = stop_group_probed(
+            child.child(),
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |_| Ok::<(), ()>(()),
+            joins_after_the_kill(group, joiner.clone()),
+        );
+        let elapsed = started.elapsed();
+        assert_eq!(answer.unwrap(), Ok(Ended::Stopped));
+        assert!(elapsed < CLEANUP_BOUND, "took {elapsed:?}");
+        assert_eq!(joiner_signal(&joiner), Some(9));
+    });
+}
+
 #[test]
 fn a_reused_group_number_is_never_signaled() {
     let mut child = process_group(&mut Command::new("sleep"))
@@ -995,7 +1151,6 @@ impl Drop for ClosesOnDrop {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn closing_leaves_the_group_of_a_child_that_already_exited() {
     let mut leader = Command::new("true").process_group(0).spawn().unwrap();
@@ -1024,7 +1179,6 @@ fn closing_leaves_the_group_of_a_child_that_already_exited() {
     assert!(survivor.try_wait().unwrap().is_none());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn closing_ends_a_running_tracked_child_and_its_group() {
     let root = tempfile::tempdir().unwrap();
@@ -1067,4 +1221,150 @@ fn a_sigint_bit_in_the_sigign_mask_says_it_is_ignored_and_other_bits_do_not() {
     assert!(!sigint_ignored_in("SigIgn:\tnot-a-mask\n"));
     assert!(!sigint_ignored_in("SigIgn:\n"));
     assert!(!sigint_ignored_in(""));
+}
+
+/// Starts `script` leading its own group and waits, without reaping it,
+/// until it has exited, leaving it a zombie in its group as a supervisor
+/// keeps its leader.
+fn exited_leader(script: &str) -> KillOnDrop {
+    let child = KillOnDrop::group(
+        process_group(&mut Command::new("sh"))
+            .args(["-c", script])
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !leader_exited(child.child()).unwrap() {
+        assert!(Instant::now() < deadline, "the leader never exited");
+        thread::sleep(Duration::from_millis(10));
+    }
+    child
+}
+
+#[test]
+fn a_zombie_leader_still_reads_as_owned_and_its_group_has_no_live_members() {
+    let mut spawned = process_group(&mut Command::new("sh"))
+        .args(["-c", "read -r _"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdin = spawned.stdin.take().unwrap();
+    let mut child = KillOnDrop::group(spawned);
+    let group = child.id();
+    let recorded = Identity::of(group).expect("a live leader has an identity");
+    assert_eq!(recorded.ownership(), GroupOwnership::Owned);
+    assert_eq!(group_has_live_members(group), Some(true));
+
+    // Closing its stdin lets the leader exit, and it stays unreaped.
+    drop(stdin);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !leader_exited(child.child()).unwrap() {
+        assert!(Instant::now() < deadline, "the leader never exited");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(matches!(
+        read_stat(group),
+        ProcRead::Found(stat) if stat.start_time == recorded.leader_start && stat.group == group
+    ));
+    assert_eq!(group_exists(group), Some(true));
+    assert_eq!(recorded.ownership(), GroupOwnership::Owned);
+    assert_eq!(group_has_live_members(group), Some(false));
+    // A zombie leader is still there, so the group isn't leaderless.
+    assert_eq!(leaderless_group_settled(group), None);
+
+    child.wait().unwrap();
+    assert_eq!(recorded.ownership(), GroupOwnership::Gone);
+}
+
+/// What each system says to a signal for a group left with only zombies:
+/// Linux takes it, macOS refuses with `EPERM`. Either way wineo's own group
+/// signal treats it as nothing left to signal.
+#[test]
+fn a_group_of_only_zombies_has_nothing_to_signal() {
+    let child = exited_leader("exit 0");
+    let group = child.id();
+    let pid = Pid::from_raw(group as i32).unwrap();
+    for signal in [Signal::TERM, Signal::KILL] {
+        let raw = kill_process_group(pid, signal);
+        eprintln!("kill(-{group}, {signal:?}) on a zombie-only group: {raw:?}");
+        #[cfg(target_os = "macos")]
+        assert_eq!(raw, Err(Errno::PERM), "{signal:?}");
+        #[cfg(target_os = "linux")]
+        assert_eq!(raw, Ok(()), "{signal:?}");
+        signal_led_group(child.child(), signal).unwrap();
+    }
+}
+
+/// A cancel that races the leader's exit, as `exec`, a prefix wait, or a
+/// hook's stop can, reaches its normal end rather than an error.
+#[test]
+fn a_stop_after_the_leader_exits_ends_as_stopped() {
+    let mut child = exited_leader("exit 0");
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        token.cancel();
+        let mut escalation = Escalation::new(Duration::ZERO, None);
+        let mut steps = Vec::new();
+        let answer = stop_group(
+            child.child(),
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |step| {
+                steps.extend(step);
+                Ok::<_, ()>(())
+            },
+        );
+        child.wait().unwrap();
+        assert_eq!(answer.unwrap(), Ok(Ended::Stopped));
+        assert_eq!(steps, [Step::Ask, Step::Kill]);
+    });
+}
+
+/// A caller that fails once the leader has exited gets its error back with
+/// the group's end, not an error from signalling a group of zombies.
+#[test]
+fn abandoning_a_group_after_the_leader_exits_ends_as_stopped() {
+    let mut child = exited_leader("exit 0");
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        let mut escalation = Escalation::new(Duration::ZERO, None);
+        let answer = stop_group(
+            child.child(),
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |_| Err("output read failed"),
+        );
+        child.wait().unwrap();
+        assert_eq!(answer.unwrap(), Err(("output read failed", Ended::Stopped)));
+    });
+}
+
+#[test]
+fn a_pinned_process_is_signalled_only_while_still_meant() {
+    let mut stranger = KillOnDrop::new(
+        process_group(&mut Command::new("sleep"))
+            .arg("30")
+            .spawn()
+            .unwrap(),
+    );
+    let pid = stranger.id();
+    let mut asked = 0;
+    let signalled = signal_pinned(pid, Signal::KILL, || {
+        asked += 1;
+        Ok(false)
+    });
+    assert!(!signalled.unwrap());
+    assert_eq!(asked, 1);
+    thread::sleep(Duration::from_millis(100));
+    assert!(stranger.try_wait().unwrap().is_none(), "signalled anyway");
+
+    assert!(signal_pinned(pid, Signal::KILL, || Ok(true)).unwrap());
+    use std::os::unix::process::ExitStatusExt;
+    assert_eq!(stranger.wait().unwrap().signal(), Some(9));
 }

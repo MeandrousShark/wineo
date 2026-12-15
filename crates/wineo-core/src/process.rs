@@ -65,8 +65,10 @@ fn sigint_ignored_in(status: &str) -> bool {
         .is_some_and(|mask| mask & SIGINT_BIT != 0)
 }
 
-/// When a process started, in clock ticks since boot, as `/proc/<pid>/stat`
-/// records it. None once it is gone or unreadable.
+/// When a process started: in clock ticks since boot on Linux, as
+/// `/proc/<pid>/stat` records it, and in microseconds since the epoch on
+/// macOS. Only ever compared on the machine that recorded it. None once it
+/// is gone or unreadable.
 pub fn start_time(pid: u32) -> Option<u64> {
     match read_stat(pid) {
         ProcRead::Found(stat) => Some(stat.start_time),
@@ -144,6 +146,16 @@ impl Identity {
     /// process by a group number alone, which could be reused between checking
     /// and killing.
     pub fn signal_if_owned(&self, signal: Signal) -> io::Result<GroupOwnership> {
+        self.signal_if_owned_by(signal, &read_stat)
+    }
+
+    /// `signal_if_owned`, re-checking each member just before its signal
+    /// with `read`.
+    fn signal_if_owned_by(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+    ) -> io::Result<GroupOwnership> {
         let group = self.group;
         match self.ownership() {
             GroupOwnership::Owned => {}
@@ -182,8 +194,12 @@ impl Identity {
             if !self.leader_is_recorded() {
                 return Ok(GroupOwnership::Unknown);
             }
-            if !member_is_recorded(pid, group, start_time) {
-                continue;
+            // A member that can't be checked is never signalled, and then
+            // nothing here may count as proof.
+            match member_is_recorded_by(read, pid, group, start_time) {
+                Some(true) => {}
+                Some(false) => continue,
+                None => return Ok(GroupOwnership::Unknown),
             }
             if member.exited()? {
                 continue;
@@ -193,11 +209,14 @@ impl Identity {
         let Some((start_time, member)) = leader else {
             return Ok(GroupOwnership::Unknown);
         };
-        if self.leader_is_recorded()
-            && member_is_recorded(group, group, start_time)
-            && !member.exited()?
-        {
-            signaled |= member.signal(signal)?;
+        // Like a member's, a leader read that can't tell leaves it unsignalled,
+        // and then the kills already sent prove nothing.
+        match self.leader_recorded_by(read) {
+            Some(true) if start_time == self.leader_start && !member.exited()? => {
+                signaled |= member.signal(signal)?;
+            }
+            Some(_) => {}
+            None => return Ok(GroupOwnership::Unknown),
         }
 
         if signaled {
@@ -212,6 +231,16 @@ impl Identity {
     /// This can continue a cleanup after that leader has exited, since an
     /// extant group with a dead leader still needs settling.
     pub fn signal_if_live(&self, signal: Signal) -> io::Result<GroupOwnership> {
+        self.signal_if_live_by(signal, &read_stat)
+    }
+
+    /// `signal_if_live`, re-checking each member just before its signal with
+    /// `read`.
+    fn signal_if_live_by(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+    ) -> io::Result<GroupOwnership> {
         let ownership = self.ownership();
         if ownership != GroupOwnership::Owned {
             return Ok(ownership);
@@ -228,7 +257,12 @@ impl Identity {
             if self.ownership() != GroupOwnership::Owned {
                 return Ok(GroupOwnership::Unknown);
             }
-            if !member_is_recorded(pid, self.group, start_time) || member.exited()? {
+            match member_is_recorded_by(read, pid, self.group, start_time) {
+                Some(true) => {}
+                Some(false) => continue,
+                None => return Ok(GroupOwnership::Unknown),
+            }
+            if member.exited()? {
                 continue;
             }
             signaled |= member.signal(signal)?;
@@ -251,8 +285,16 @@ impl Identity {
     }
 
     fn leader_is_recorded(&self) -> bool {
-        boot_id().as_deref() == Some(self.boot_id.as_str())
-            && matches!(read_stat(self.group), ProcRead::Found(stat) if stat.start_time == self.leader_start && stat.group == self.group)
+        self.leader_recorded_by(&read_stat) == Some(true)
+    }
+
+    /// Whether the recorded leader still leads the group, read with `read`.
+    /// None when the boot or the leader can't be read.
+    fn leader_recorded_by(&self, read: &impl Fn(u32) -> ProcRead) -> Option<bool> {
+        if boot_id()? != self.boot_id {
+            return Some(false);
+        }
+        member_is_recorded_by(read, self.group, self.group, self.leader_start)
     }
 }
 
@@ -350,7 +392,9 @@ impl Escalation {
 
 /// Signals the group `leader` leads. Only for an unreaped child: even as a
 /// zombie it keeps the group number from being reused, so this needs no
-/// `/proc` check and still works when processes can't be inspected.
+/// `/proc` check and still works when processes can't be inspected. A group
+/// left with only zombies has nothing to signal, which macOS reports as
+/// `EPERM`; that's a cancel racing the leader's exit, not a failure.
 pub fn signal_led_group(leader: &Child, signal: Signal) -> io::Result<()> {
     let group = i32::try_from(leader.id())
         .ok()
@@ -358,8 +402,31 @@ pub fn signal_led_group(leader: &Child, signal: Signal) -> io::Result<()> {
         .ok_or(Errno::INVAL)?;
     match kill_process_group(group, signal) {
         Ok(()) | Err(Errno::SRCH) => Ok(()),
+        Err(Errno::PERM) if os::refused_for_zombies(leader.id()) => Ok(()),
         Err(err) => Err(err.into()),
     }
+}
+
+/// Signals `pid` if `still_meant`, asked once the process is pinned, says
+/// it's still the one the caller means, so a number reused by another
+/// process in between is never signalled. False when it was gone or not
+/// meant any more.
+pub(crate) fn signal_pinned(
+    pid: u32,
+    signal: Signal,
+    still_meant: impl FnOnce() -> crate::error::Result<bool>,
+) -> crate::error::Result<bool> {
+    let failed = |err: io::Error| crate::error::Error::Io {
+        context: format!("failed to signal process {pid}"),
+        source: err,
+    };
+    let Some(member) = Member::pin(pid).map_err(failed)? else {
+        return Ok(false);
+    };
+    if !still_meant()? {
+        return Ok(false);
+    }
+    member.signal(signal).map_err(failed)
 }
 
 /// Whether a child has exited, leaving it unreaped. A reaped one is an error.
@@ -464,6 +531,12 @@ pub(crate) fn stop_group_with<E>(
                 // A delivered SIGKILL doesn't prove a member in uninterruptible
                 // sleep is gone, so the caller decides what that means.
                 None if escalation.killed_at().is_some() => return Ok(Ok(Ended::Unconfirmed)),
+                // A group kill can miss a member that joins after it, such as
+                // one macOS was still forking, so a kill goes on until none is
+                // left. What the next read finds decides the end, not this.
+                Some(true) if escalation.killed_at().is_some() => {
+                    let _ = signal_led_group(leader, Signal::KILL);
+                }
                 _ => {}
             }
             shorten(settle_poll);
@@ -480,7 +553,8 @@ pub(crate) fn stop_group_with<E>(
 }
 
 /// Ends a stop whose caller failed: kills the whole group and waits, up to
-/// `bound`, until nothing in it is left running. Returns the error with how
+/// `bound`, until nothing in it is left running, killing it again each time
+/// round for a member that joined after a kill. Returns the error with how
 /// the group ended, `Unconfirmed` if that couldn't be seen in time, since a
 /// process in uninterruptible sleep can outlast SIGKILL. The leader stays
 /// unreaped.
@@ -501,6 +575,9 @@ fn abandon<E>(
                 Some(true) => {}
             }
         }
+        // The first kill landed, so a failed repeat only means the next read
+        // decides, the same as when nothing joined.
+        let _ = signal_led_group(leader, Signal::KILL);
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Ok(Err((err, Ended::Unconfirmed)));
@@ -671,8 +748,19 @@ fn classify_group(
     }
 }
 
-fn member_is_recorded(pid: u32, group: u32, start_time: u64) -> bool {
-    matches!(read_stat(pid), ProcRead::Found(stat) if stat.start_time == start_time && stat.group == group)
+/// Whether `pid` is still the member recorded with `start_time` in `group`,
+/// as `read` reads it. None when it can't be read.
+fn member_is_recorded_by(
+    read: &impl Fn(u32) -> ProcRead,
+    pid: u32,
+    group: u32,
+    start_time: u64,
+) -> Option<bool> {
+    match read(pid) {
+        ProcRead::Found(stat) => Some(stat.start_time == start_time && stat.group == group),
+        ProcRead::Gone => Some(false),
+        ProcRead::Unknown => None,
+    }
 }
 
 /// Whether a group whose leader has exited has nothing left that can run.
@@ -710,11 +798,15 @@ fn open_group_members(group: u32) -> Result<Vec<(u32, u64, Member)>, ()> {
             Ok(None) => continue,
             Err(_) => return Err(()),
         };
-        if member_is_recorded(pid, group, stat.start_time) {
-            if member.exited().map_err(|_| ())? {
-                continue;
+        match member_is_recorded_by(&read_stat, pid, group, stat.start_time) {
+            Some(true) => {
+                if member.exited().map_err(|_| ())? {
+                    continue;
+                }
+                members.insert(pid, (stat.start_time, member));
             }
-            members.insert(pid, (stat.start_time, member));
+            Some(false) => {}
+            None => return Err(()),
         }
     }
     Ok(members

@@ -27,6 +27,10 @@ const GROUP_POLL_MAX: Duration = Duration::from_secs(1);
 /// Long enough for killed members to become zombies, and too short to wait
 /// out anything still running, which stays unconfirmed.
 const LEADERLESS_GRACE: Duration = Duration::from_millis(200);
+/// How long a group wait keeps going through reads that say nothing, since
+/// one can fail for a moment, like a macOS process table that grew while it
+/// was read. Giving up at once would end a stop before its kill.
+const UNREADABLE_GRACE: Duration = Duration::from_secs(1);
 /// How long `wait_idle_noting` waits quietly. A prefix with nothing running
 /// answers well within this.
 const IDLE_NOTE_AFTER: Duration = Duration::from_millis(250);
@@ -606,6 +610,11 @@ fn signal_group(group: Option<u32>, signal: Signal) -> Result<Killed> {
     match kill_process_group(pid, signal) {
         Ok(()) => Ok(Killed::Done),
         Err(Errno::SRCH) => Ok(Killed::Gone),
+        // macOS refuses a group left with only zombies, which have nothing
+        // left to kill.
+        Err(Errno::PERM) if crate::os::refused_for_zombies(pid.as_raw_nonzero().get() as u32) => {
+            Ok(Killed::Gone)
+        }
         Err(err) => {
             Err(io::Error::from(err)).context(|| format!("failed to signal process group {pid:?}"))
         }
@@ -679,37 +688,70 @@ fn backed_off(poll: Duration, max: Duration) -> Duration {
 /// its leader a moment before the rest, which leaves ownership unknown, so it
 /// gets `LEADERLESS_GRACE` to finish exiting.
 fn wait_for_owned_group(identity: &Identity, max_poll: Duration) -> Result<()> {
-    let group = identity.group;
+    wait_for_owned_group_by(
+        identity.group,
+        max_poll,
+        || identity.ownership(),
+        crate::process::group_has_live_members,
+        crate::process::leaderless_group_settled,
+    )
+}
+
+/// `wait_for_owned_group` with its reads given: the group's ownership,
+/// whether it has live members, and whether a leaderless one has settled.
+fn wait_for_owned_group_by(
+    group: u32,
+    max_poll: Duration,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> Result<()> {
     let leaderless_deadline = Instant::now() + LEADERLESS_GRACE;
+    let mut unreadable_since = None;
     let mut poll = GROUP_POLL;
     loop {
-        match identity.ownership() {
+        match ownership() {
             GroupOwnership::Gone => return Ok(()),
-            GroupOwnership::Owned => match crate::process::group_has_live_members(group) {
+            GroupOwnership::Owned => match live(group) {
                 Some(false) => return Ok(()),
                 Some(true) => {
+                    unreadable_since = None;
                     std::thread::sleep(poll);
                     poll = backed_off(poll, max_poll);
                 }
-                None => {
-                    return Err(Error::Unsettled(
-                        "process-group members could not be inspected".to_owned(),
-                    ));
-                }
+                None => unreadable(
+                    &mut unreadable_since,
+                    "process-group members could not be inspected",
+                )?,
             },
-            GroupOwnership::Unknown => match crate::process::leaderless_group_settled(group) {
+            GroupOwnership::Unknown => match settled(group) {
                 Some(true) => return Ok(()),
                 Some(false) if Instant::now() < leaderless_deadline => {
+                    unreadable_since = None;
                     std::thread::sleep(GROUP_POLL);
                 }
-                _ => {
+                Some(false) => {
                     return Err(Error::Unsettled(
                         "process-group ownership could not be confirmed".to_owned(),
                     ));
                 }
+                None => unreadable(
+                    &mut unreadable_since,
+                    "process-group ownership could not be confirmed",
+                )?,
             },
         }
     }
+}
+
+/// Waits a moment after a read that said nothing, or fails with `message`
+/// once reads have said nothing since `since` for `UNREADABLE_GRACE`.
+fn unreadable(since: &mut Option<Instant>, message: &str) -> Result<()> {
+    if since.get_or_insert_with(Instant::now).elapsed() >= UNREADABLE_GRACE {
+        return Err(Error::Unsettled(message.to_owned()));
+    }
+    std::thread::sleep(GROUP_POLL);
+    Ok(())
 }
 
 /// `program`, or `wrappers... program` when something like gamemoderun
@@ -768,6 +810,23 @@ fn on_its_own(command: &mut Command) -> &mut Command {
     quietly(command).process_group(0)
 }
 
+/// The test-only switch that lets Linux runners (Wine, Proton, umu) run on
+/// macOS. Unpromised, like every `WINEO_TEST_*` variable.
+const LINUX_RUNNERS_SWITCH: &str = "WINEO_TEST_LINUX_RUNNERS";
+
+/// Whether a Linux runner may run here: always on Linux, and on macOS only
+/// with `WINEO_TEST_LINUX_RUNNERS=1`. Nothing refuses on it yet. The macOS
+/// refusals (plan 0078 step 9) gate on this, so the suite of fake Wine and
+/// umu runners keeps covering the Darwin process layer, while their own
+/// tests leave it unset.
+pub fn linux_runners_allowed() -> bool {
+    linux_runners_allowed_by(std::env::var_os(LINUX_RUNNERS_SWITCH).as_deref())
+}
+
+fn linux_runners_allowed_by(switch: Option<&OsStr>) -> bool {
+    cfg!(target_os = "linux") || switch == Some(OsStr::new("1"))
+}
+
 /// Looks `program` up on the current PATH.
 pub fn find_on_path(program: &str) -> Option<PathBuf> {
     find_in_path(&std::env::var_os("PATH").unwrap_or_default(), program)
@@ -805,6 +864,119 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn linux_runners_run_on_linux_and_on_macos_only_with_the_switch() {
+        let linux = cfg!(target_os = "linux");
+        assert_eq!(linux_runners_allowed_by(None), linux);
+        assert_eq!(linux_runners_allowed_by(Some(OsStr::new("0"))), linux);
+        assert_eq!(linux_runners_allowed_by(Some(OsStr::new(""))), linux);
+        assert!(linux_runners_allowed_by(Some(OsStr::new("1"))));
+    }
+
+    /// macOS refuses a signal to a group of only zombies with `EPERM`, which
+    /// the group's end has nothing left to kill. Linux delivers it.
+    #[test]
+    fn a_group_of_only_zombies_is_signalled_without_an_error() {
+        let child = crate::test_script::KillOnDrop::group(
+            std::process::Command::new("sh")
+                .args(["-c", "exit 0"])
+                .process_group(0)
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !crate::process::leader_exited(child.child()).unwrap() {
+            assert!(Instant::now() < deadline, "the leader never exited");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let expected = if cfg!(target_os = "macos") {
+            Killed::Gone
+        } else {
+            Killed::Done
+        };
+        for signal in [Signal::TERM, Signal::KILL] {
+            assert_eq!(
+                signal_group(Some(child.id()), signal).unwrap(),
+                expected,
+                "{signal:?}"
+            );
+        }
+    }
+
+    /// A read that fails for a moment doesn't end the wait, which would end
+    /// a stop before its kill. One that keeps failing still does.
+    #[test]
+    fn a_group_wait_rides_out_reads_that_fail_for_a_moment() {
+        let reads = std::cell::Cell::new(0);
+        let flaky = |_| {
+            reads.set(reads.get() + 1);
+            (reads.get() > 3).then_some(false)
+        };
+        let owned = || GroupOwnership::Owned;
+        let never = |_| -> Option<bool> { panic!("the group was owned") };
+        wait_for_owned_group_by(1, GROUP_POLL, owned, flaky, never).unwrap();
+        assert_eq!(reads.get(), 4);
+
+        let leaderless = || GroupOwnership::Unknown;
+        reads.set(0);
+        let settles = |_| {
+            reads.set(reads.get() + 1);
+            (reads.get() > 3).then_some(true)
+        };
+        wait_for_owned_group_by(1, GROUP_POLL, leaderless, never, settles).unwrap();
+
+        let began = Instant::now();
+        let broken = wait_for_owned_group_by(1, GROUP_POLL, owned, |_| None, never);
+        assert!(matches!(broken, Err(Error::Unsettled(_))), "{broken:?}");
+        assert!(began.elapsed() >= UNREADABLE_GRACE);
+        // A live read in between starts the grace over. Timed from that read,
+        // not from the start, since a slow runner stretches every poll.
+        reads.set(0);
+        let read_at = std::cell::Cell::new(None);
+        let mostly_broken = |_| {
+            reads.set(reads.get() + 1);
+            if reads.get() == 2 {
+                read_at.set(Some(Instant::now()));
+                Some(true)
+            } else {
+                None
+            }
+        };
+        let broken = wait_for_owned_group_by(1, GROUP_POLL, owned, mostly_broken, never);
+        assert!(broken.is_err());
+        let since_read = read_at.get().expect("the live read happened").elapsed();
+        assert!(
+            since_read >= UNREADABLE_GRACE,
+            "gave up {since_read:?} after it"
+        );
+
+        // So does a leaderless read that says the group is still settling.
+        reads.set(0);
+        let read_at = std::cell::Cell::new(None);
+        let began = Instant::now();
+        let settling_once = |_| {
+            reads.set(reads.get() + 1);
+            if reads.get() == 2 {
+                read_at.set(Some(Instant::now()));
+                Some(false)
+            } else {
+                None
+            }
+        };
+        let broken = wait_for_owned_group_by(1, GROUP_POLL, leaderless, never, settling_once);
+        assert!(broken.is_err());
+        let read_at = read_at.get().expect("the settling read happened");
+        // A runner too slow to reach that read within the leaderless grace
+        // ends the wait at it, by design, and can't show the reset.
+        if read_at - began < LEADERLESS_GRACE {
+            let since_read = read_at.elapsed();
+            assert!(
+                since_read >= UNREADABLE_GRACE,
+                "gave up {since_read:?} after it"
+            );
+        }
+    }
 
     #[test]
     fn group_polling_backs_off_to_the_cap() {
