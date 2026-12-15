@@ -4,7 +4,6 @@ use std::fs;
 
 use super::*;
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn launcher_cleanup_after_writes_to_the_callers_output() {
     for stage in ["prepare", "start", "prepared"] {
@@ -133,7 +132,6 @@ fn reconcile_uses_the_component_build_locked_by_the_launch() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn failed_preparation_waits_for_same_name_shared_users_before_after() {
     let root = tempfile::tempdir().unwrap();
@@ -189,7 +187,6 @@ fn failed_preparation_waits_for_same_name_shared_users_before_after() {
     assert_eq!(fs::read_to_string(captured).unwrap(), "failed\n");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn launcher_reservation_blocks_exclusive_operations_between_before_and_failed_after() {
     let root = tempfile::tempdir().unwrap();
@@ -283,7 +280,6 @@ fn launcher_reservation_blocks_exclusive_operations_between_before_and_failed_af
     locks.acquire(Operation::Snapshot, "app", &[]).unwrap();
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn detached_supervisor_failures_run_after_once_in_the_launching_process() {
     for reply in [None, Some("failed spawn failed"), Some("no report")] {
@@ -334,7 +330,6 @@ fn detached_supervisor_failures_run_after_once_in_the_launching_process() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn detached_start_reports_supervisor_outcomes_and_event_order() {
     let root = tempfile::tempdir().unwrap();

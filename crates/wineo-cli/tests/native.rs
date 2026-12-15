@@ -77,7 +77,6 @@ fn marker(exe: &std::path::Path, suffix: &str) -> PathBuf {
     PathBuf::from(format!("{}{suffix}", exe.display()))
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn start_runs_a_native_program_and_status_shows_it_running() {
     let f = Fixture::new();
@@ -256,7 +255,6 @@ fn stop_cleans_up_a_lost_native_run_through_its_group() {
     assert!(f.state("dusk").contains("status = \"stopped\""));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn gamemode_wraps_a_native_program() {
     let f = Fixture::new();
@@ -277,7 +275,6 @@ fn gamemode_wraps_a_native_program() {
     assert!(log.contains("game: "), "{log}");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn run_and_restart_work_for_native() {
     let f = Fixture::new();
@@ -301,7 +298,6 @@ fn run_and_restart_work_for_native() {
     assert_success(&f.run(&["stop", "dusk"]));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn start_refuses_a_bad_native_target_before_anything_runs() {
     let f = Fixture::new();
@@ -328,7 +324,6 @@ fn start_refuses_a_bad_native_target_before_anything_runs() {
     assert!(f.state("dusk").is_empty());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_wineprefix_override_is_only_refused_for_wine() {
     let f = Fixture::new();
@@ -356,7 +351,6 @@ fn a_wineprefix_override_is_only_refused_for_wine() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_bare_name_is_found_on_the_path_the_game_gets() {
     let f = Fixture::new();
@@ -567,7 +561,6 @@ fn set_refuses_what_a_native_environment_cant_have() {
     assert_eq!(f.created_config("dusk"), before);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn set_works_for_native_and_checks_the_exes_it_writes() {
     let f = Fixture::new();
@@ -636,7 +629,6 @@ fn set_works_for_native_and_checks_the_exes_it_writes() {
 /// A 1x1 PNG that decodes.
 const REAL_PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDAT\x78\x9c\x63\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99\x3d\x1d\0\0\0\0IEND\xae\x42\x60\x82";
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn desktop_entries_work_for_native_with_icons_from_art_only() {
     let f = Fixture::new();
@@ -714,7 +706,6 @@ fn desktop_entries_work_for_native_with_icons_from_art_only() {
     assert!(!entry.exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn new_native_writes_one_default_target_named_from_the_environment() {
     let f = Fixture::new();
@@ -926,7 +917,6 @@ fn clone_copies_a_native_config_and_art_with_desktop_entries_off() {
     assert!(!taken.status.success());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn portable_copy_takes_a_native_config_and_lists_host_paths() {
     let f = Fixture::new();
@@ -992,7 +982,6 @@ fn portable_copy_takes_a_native_config_and_lists_host_paths() {
     assert!(!again.status.success());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn prefix_commands_refuse_a_native_environment() {
     let f = Fixture::new();
@@ -1024,7 +1013,6 @@ fn prefix_commands_refuse_a_native_environment() {
     assert!(!f.created_config("dusk").is_empty());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn list_logs_and_rm_work_for_native() {
     let f = Fixture::new();

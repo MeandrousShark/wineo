@@ -1427,7 +1427,6 @@ done
             .unwrap_or_else(|_| panic!("not a pid: {recorded:?}"))
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_hung_wineboot_is_gone_when_a_watch_ends_on_idle() {
         let f = HungKill::with_hanging_wineboot();
@@ -1441,7 +1440,6 @@ done
         f.assert_asks_ended();
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_hung_wineboot_is_gone_when_a_watch_gives_up() {
         let f = HungKill::with_hanging_wineboot();
@@ -1460,7 +1458,6 @@ done
         f.assert_asks_ended();
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_hung_wineboot_is_gone_when_a_watch_panics() {
         let f = HungKill::with_hanging_wineboot();
@@ -1477,7 +1474,6 @@ done
         f.assert_asks_ended();
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_wineboot_that_finishes_in_its_grace_period_is_left_to_finish() {
         let f = HungKill::with_hanging_wineboot();
@@ -1505,7 +1501,6 @@ done
         assert!(!warned);
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_closed_request_to_close_never_starts_wineboot() {
         let f = HungKill::with_hanging_wineboot();
@@ -1522,7 +1517,6 @@ done
         assert_eq!(f.asks().len(), 2);
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn signal_only_requests_to_close_go_through_the_same_gate() {
         for host in [
@@ -1554,7 +1548,6 @@ done
         }
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_hung_kill_cant_hold_off_giving_up_and_doesnt_outlast_it() {
         let f = HungKill::new();
@@ -1725,7 +1718,6 @@ done
 
     /// With no grace, the timeout's kill is due on the pass right after the
     /// request to close, so the token hands it back as it would an event's.
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_kill_the_timeout_makes_due_is_not_a_force() {
         let f = HungKill::new();
@@ -1750,7 +1742,6 @@ done
         assert!(watching.join().unwrap().forced);
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn the_loop_stays_responsive_during_a_hung_kill_and_idle_ends_it() {
         let f = HungKill::new();
@@ -1780,7 +1771,6 @@ done
         f.assert_kills_ended();
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_rekill_due_during_a_kill_waits_for_it() {
         let f = HungKill::new();
@@ -1796,7 +1786,6 @@ done
         assert!(watching.join().unwrap().settled.is_ok());
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_closed_kill_never_starts_wineserver() {
         let f = HungKill::new();
@@ -1808,7 +1797,6 @@ done
         assert!(f.kills().is_empty());
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn signal_only_kills_go_through_the_same_gate() {
         for host in [
@@ -1872,7 +1860,6 @@ done
         ));
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn stop_keeps_its_deadline_after_the_end_record_without_an_after_hook() {
         let root = tempfile::tempdir().unwrap();
@@ -1898,7 +1885,6 @@ done
         assert!(matches!(result, Err(Error::StillRunning(_))));
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn stop_leaves_the_after_handoff_wait_to_the_caller() {
         let root = tempfile::tempdir().unwrap();

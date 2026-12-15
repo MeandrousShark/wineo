@@ -1073,7 +1073,6 @@ mod tests {
 
     const NOT_FETCHED: &str = "Art not fetched. Run `wineo art fetch hades` to fetch it.\n";
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_finished_installer_gets_its_art_and_no_hint() {
         let run = new_with_art(hades(), true);
@@ -1104,7 +1103,6 @@ mod tests {
         );
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_canceled_installer_says_the_art_was_not_fetched() {
         // The installer runs until wine is asked to end the session, with a
@@ -1137,7 +1135,6 @@ mod tests {
         assert!(!run.out.contains("icon:"), "{}", run.out);
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn with_an_installer_the_search_comes_before_creation_and_the_download_after() {
         let run = new_with_art(hades(), true);
@@ -1227,7 +1224,6 @@ mod tests {
         assert_eq!(requests, 0);
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn art_is_not_stored_in_an_environment_replaced_during_the_installer() {
         // The installer replaces the environment, as removing it and
@@ -1309,7 +1305,6 @@ mod tests {
         }
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn an_unchanged_environment_gets_its_art_after_the_installer() {
         let run = new_with_art(hades(), true);

@@ -139,7 +139,6 @@ impl Drop for StopOnDrop<'_> {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn same_named_environments_keep_separate_runs() {
     let f = Fixture::new();
@@ -208,7 +207,6 @@ fn config(dir: &Path, name: &str) -> String {
         .unwrap_or_default()
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_portable_environment_keeps_working_after_the_folder_moves() {
     let f = Fixture::new_in(Path::new(env!("CARGO_MANIFEST_DIR")));
@@ -332,7 +330,6 @@ fn imports_land_inside_the_folder_and_adopting_outside_is_refused() {
     assert!(dir.join("prefixes/copied/system.reg").exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn portable_environments_never_get_desktop_entries() {
     let f = Fixture::new();

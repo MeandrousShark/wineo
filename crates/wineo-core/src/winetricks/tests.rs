@@ -341,7 +341,6 @@ fn install_progress_child() {
     assert_eq!(steps, [step("corefonts", 1, 2), step("gdiplus", 2, 2)]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn token_cancels_from_another_thread_and_cleans_partial_work() {
     let root = tempfile::tempdir().unwrap();
@@ -473,7 +472,6 @@ fn wait_for_settle(prefix: &Path) {
     thread::sleep(Duration::from_millis(200));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn winetricks_waits_for_what_a_verb_left_under_proton() {
     with_fake_program(
@@ -511,7 +509,6 @@ fn proton_settle_child() {
     assert!(done, "winetricks returned with a child still running");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_during_settle_signals_the_group_under_proton() {
     let root = tempfile::tempdir().unwrap();
@@ -557,7 +554,6 @@ fn ctrl_c_during_settle_signals_the_group_under_proton() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn proton_settle_without_an_identity_has_nothing_to_wait_for() {
     let mut leader = Command::new("true").spawn().unwrap();
