@@ -57,6 +57,33 @@ const KILL_RETRY: Duration = Duration::from_secs(1);
 /// rather than timing out.
 const UNKNOWN_GIVE_UP: Duration = Duration::from_secs(5);
 
+/// What a stop's kills have come back with, for giving up on one whose kills
+/// can never say what they reach.
+#[derive(Debug, Default)]
+struct KillProof {
+    returned: usize,
+    all_unknown: bool,
+}
+
+impl KillProof {
+    fn record(&mut self, result: &Result<GroupOwnership>) {
+        let unknown = matches!(result, Ok(GroupOwnership::Unknown));
+        self.all_unknown = unknown && (self.returned == 0 || self.all_unknown);
+        self.returned += 1;
+    }
+
+    /// True once `UNKNOWN_GIVE_UP` has passed since the first kill and every
+    /// kill since came back `Unknown`. Never while one is still out, since it
+    /// may yet prove what it reaches.
+    fn gives_up(&self, kill_out: bool, killed_at: Option<Instant>, now: Instant) -> bool {
+        self.returned > 0
+            && self.all_unknown
+            && !kill_out
+            && killed_at
+                .is_some_and(|since| now.saturating_duration_since(since) >= UNKNOWN_GIVE_UP)
+    }
+}
+
 enum Event {
     Exited(io::Result<ExitStatus>),
     WaitFailed(Error),
@@ -373,10 +400,7 @@ impl Supervisor {
         let asks = CloseGuard(TrackedChild::default());
         let kills = CloseGuard(TrackedChild::default());
         let mut kill_out = false;
-        // Whether any kill has proved what it reaches, and whether one has
-        // come back unable to.
-        let mut kill_proved = false;
-        let mut kill_unknown = false;
+        let mut proof = KillProof::default();
         let mut rekill_waiting = false;
         let mut forced = false;
         let lost = || Err(Error::Unsettled("lost track of the program".to_owned()));
@@ -445,10 +469,10 @@ impl Supervisor {
                     Event::StopTimeout => escalation.poll(Instant::now()),
                     Event::Killed(result) => {
                         kill_out = false;
+                        proof.record(&result);
                         match result {
-                            Ok(GroupOwnership::Owned | GroupOwnership::Gone) => kill_proved = true,
+                            Ok(GroupOwnership::Owned | GroupOwnership::Gone) => {}
                             Ok(GroupOwnership::Unknown) => {
-                                kill_unknown = true;
                                 watched(Watched::Notice(Notice::Warning(Error::Unsettled(
                                     "process-group ownership could not be confirmed".to_owned(),
                                 ))))
@@ -475,12 +499,7 @@ impl Supervisor {
                     if step == Step::Kill {
                         watched(Watched::Notice(Notice::Killing));
                     }
-                    if kill_unknown
-                        && !kill_proved
-                        && escalation
-                            .killed_at()
-                            .is_some_and(|since| since.elapsed() >= UNKNOWN_GIVE_UP)
-                    {
+                    if proof.gives_up(kill_out, escalation.killed_at(), Instant::now()) {
                         break Err(Error::Unsettled(
                             "process-group ownership could not be confirmed, so the stop gave up"
                                 .to_owned(),
@@ -1571,6 +1590,39 @@ done
         f.release("idle-release");
         let ending = bounded_join(watching, Duration::from_secs(10));
         assert!(ending.settled.is_ok(), "{:?}", ending.settled);
+    }
+
+    #[test]
+    fn a_stop_gives_up_only_when_every_kill_came_back_unknown() {
+        let first = Instant::now();
+        let later = first + UNKNOWN_GIVE_UP;
+        let unknown = || Ok(GroupOwnership::Unknown);
+        let mut proof = KillProof::default();
+        assert!(
+            !proof.gives_up(false, Some(first), later),
+            "no kill came back"
+        );
+        proof.record(&unknown());
+        assert!(!proof.gives_up(false, Some(first), later - Duration::from_millis(1)));
+        assert!(proof.gives_up(false, Some(first), later));
+        // A kill still out may yet prove what it reaches.
+        assert!(!proof.gives_up(true, Some(first), later));
+
+        for other in [
+            Ok(GroupOwnership::Owned),
+            Ok(GroupOwnership::Gone),
+            Err(Error::Unsettled("failed".to_owned())),
+        ] {
+            let mut proof = KillProof::default();
+            proof.record(&unknown());
+            proof.record(&other);
+            proof.record(&unknown());
+            assert!(!proof.gives_up(false, Some(first), later), "{other:?}");
+            let mut proof = KillProof::default();
+            proof.record(&other);
+            proof.record(&unknown());
+            assert!(!proof.gives_up(false, Some(first), later), "{other:?}");
+        }
     }
 
     /// Joins a watch, failing rather than hanging past `limit`.
