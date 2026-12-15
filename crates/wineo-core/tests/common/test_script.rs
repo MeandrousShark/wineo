@@ -712,9 +712,13 @@ pub mod ps {
         }
     }
 
+    /// In the C locale and UTC, so a date column like `lstart` reads the
+    /// same on every machine and never falls in a daylight saving overlap.
     pub fn run(args: &[&str]) -> Output {
         Command::new("ps")
             .args(args)
+            .env("LC_ALL", "C")
+            .env("TZ", "UTC")
             .stdin(Stdio::null())
             .output()
             .unwrap_or_else(|error| panic!("running ps: {error}"))

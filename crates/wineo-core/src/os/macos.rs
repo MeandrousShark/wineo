@@ -332,7 +332,7 @@ mod tests {
     use crate::test_script::{KillOnDrop, ps};
 
     /// `ps`'s pid, state letter, group, and start time (to the second) for
-    /// `pid`, with `lstart` read in the C locale and the local time zone.
+    /// `pid`, with `lstart` in the C locale and UTC, as `ps::run` asks.
     fn from_ps(pid: u32) -> (u32, char, u32, i64) {
         let line = ps::one(pid, &["-o", "pid=,stat=,pgid=,lstart="]).expect("ps lists it");
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -350,7 +350,7 @@ mod tests {
             .parse()
             .unwrap_or_else(|err| panic!("unexpected lstart in {line:?}: {err}"));
         let started = started
-            .to_zoned(jiff::tz::TimeZone::system())
+            .to_zoned(jiff::tz::TimeZone::UTC)
             .unwrap()
             .timestamp()
             .as_second();
