@@ -20,7 +20,7 @@ mod test_script;
 #[cfg(target_os = "linux")]
 use test_script::processes_with_environment;
 use test_script::{
-    KillOnDrop, Look, group_running, has_word, judge_cwd, judge_cwds, kill_fake_programs,
+    KillOnDrop, Look, group_running, has_word, judge_cwd, judge_cwds, kill_fake_programs, kill_if,
     kill_recorded_with, process_arguments, process_command_line, process_cwd, process_exists,
     process_running, process_state, processes_in, ps, runs_program_under, tempdir, write_script,
 };
@@ -408,6 +408,18 @@ fn cleanup_while_failing_leaves_what_it_cant_tell() {
     }));
     assert!(failed.is_err());
     assert!(killed.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_kill_waits_on_its_last_check() {
+    let mut child = KillOnDrop::new(sleeper().spawn().unwrap());
+    let pid = child.id();
+    kill_if(pid, || false);
+    thread::sleep(Duration::from_millis(200));
+    assert!(child.try_wait().unwrap().is_none());
+    kill_if(pid, || true);
+    let status = finished_status(&mut child);
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
 }
 
 #[test]
