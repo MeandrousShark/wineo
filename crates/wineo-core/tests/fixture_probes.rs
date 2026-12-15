@@ -1318,11 +1318,12 @@ fn the_fake_wineserver_dies_by_a_signal_at_its_loop_cap() {
 
 impl Wineserver {
     fn kill(&self) -> Output {
-        self.kill_with_tools(None)
+        self.kill_with(None, None)
     }
 
-    /// `-k`, looking for `stat` and `date` only in `tools` when given.
-    fn kill_with_tools(&self, tools: Option<&std::path::Path>) -> Output {
+    /// `-k`, looking for `stat` and `date` only in `tools` when given, and
+    /// with a fake `ps` first on the PATH when `fake_ps` is given.
+    fn kill_with(&self, tools: Option<&std::path::Path>, fake_ps: Option<&str>) -> Output {
         let mut command = Command::new(self.root.path().join("wineserver"));
         command
             .arg("-k")
@@ -1331,7 +1332,64 @@ impl Wineserver {
         if let Some(tools) = tools {
             command.env("FAKE_WINESERVER_TOOLS", tools);
         }
+        if let Some(script) = fake_ps {
+            let bin = self.root.path().join("fake ps for kill");
+            fs::create_dir_all(&bin).unwrap();
+            write_script(bin.join("ps"), script);
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let path =
+                std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)))
+                    .unwrap();
+            command.env("PATH", path);
+        }
         finished(KillOnDrop::new(command.spawn().unwrap()))
+    }
+
+    /// Asserts `-k` failed saying why, kept the record, and signalled nothing.
+    fn assert_kept(&mut self, output: &Output) {
+        assert!(!output.status.success(), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("can't tell whether"), "{stderr}");
+        assert!(self.root.path().join("fake-pids").exists());
+        assert!(self.program.try_wait().unwrap().is_none());
+        assert!(self.sleeper.try_wait().unwrap().is_none());
+    }
+}
+
+/// A `ps` that says something about a process, rather than nothing at all,
+/// hasn't said it's gone, so the record stays and the failure shows.
+#[test]
+fn the_fake_wineserver_keeps_its_record_when_ps_cant_tell() {
+    for fake_ps in [
+        "#!/bin/sh\necho 'ps: something went wrong' >&2\nexit 1\n",
+        "#!/bin/sh\nexit 0\n",
+        "#!/bin/sh\necho '   00:05'\necho 'ps: warning' >&2\n",
+        "#!/bin/sh\nexit 2\n",
+    ] {
+        let mut server = Wineserver::new();
+        let output = server.kill_with(None, Some(fake_ps));
+        server.assert_kept(&output);
+    }
+}
+
+/// The tools folder may hold a space, as the probe below relies on.
+#[test]
+fn the_fake_wineserver_finds_its_tools_in_a_folder_with_a_space() {
+    let mut server = Wineserver::new();
+    let tools = server.root.path().join("real tools");
+    fs::create_dir(&tools).unwrap();
+    for tool in ["stat", "date"] {
+        let real = ["/usr/bin", "/bin"]
+            .iter()
+            .map(|dir| std::path::Path::new(dir).join(tool))
+            .find(|path| path.exists())
+            .unwrap();
+        std::os::unix::fs::symlink(real, tools.join(tool)).unwrap();
+    }
+    assert!(server.kill_with(Some(&tools), None).status.success());
+    for child in [&mut server.program, &mut server.sleeper] {
+        let status = finished_status(child);
+        assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
     }
 }
 
@@ -1343,13 +1401,8 @@ fn the_fake_wineserver_keeps_its_record_when_it_cant_check_it() {
     let mut server = Wineserver::new();
     let empty = server.root.path().join("no tools");
     fs::create_dir(&empty).unwrap();
-    let output = server.kill_with_tools(Some(&empty));
-    assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("can't tell whether"), "{stderr}");
-    assert!(server.root.path().join("fake-pids").exists());
-    assert!(server.program.try_wait().unwrap().is_none());
-    assert!(server.sleeper.try_wait().unwrap().is_none());
+    let output = server.kill_with(Some(&empty), None);
+    server.assert_kept(&output);
 
     // Waiting on a program that's gone, it dies by a signal instead of
     // returning, as when it can't tell whether the program runs.

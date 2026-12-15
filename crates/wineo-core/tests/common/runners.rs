@@ -309,16 +309,20 @@ pub const FAKE_WINESERVER: &str = concat!(
 # Sets `why` when it can't tell.
 recorded() {
     why=
-    age=$(ps -o etime= -p "$1" 2>/dev/null)
-    case $? in
-    0) ;;
-    1) return 1 ;;
+    # As in `state_of`: gone only when ps exits 1 saying nothing at all, and
+    # an age only from a clean exit with something on stdout alone.
+    said=$({ out=$(ps -o etime= -p "$1" 2>&3; printf '/%s' "$?"); printf 'ps-stdout:%s' "$out"; } 3>&1)
+    case $said in
+    ps-stdout:/1) return 1 ;;
+    ps-stdout:*[0-9]*/0)
+        age=${said#ps-stdout:}
+        age=${age%/0}
+        ;;
     *)
-        why="ps couldn't say how long it has run"
+        why="ps couldn't say how long it has run: $said"
         return 2
         ;;
     esac
-    [ -n "$age" ] || return 1
     # `[[dd-]hh:]mm:ss`, split into its numbers on purpose.
     # shellcheck disable=SC2046
     set -- $(printf '%s\n' "$age" | tr -- '-:' '  ')
@@ -337,7 +341,11 @@ recorded() {
     [ -e "$pids" ] || return 1
     written=
     now=
-    for dir in ${FAKE_WINESERVER_TOOLS:-/usr/bin /bin}; do
+    # Colon-separated, like PATH, so a folder may hold a space.
+    tools=${FAKE_WINESERVER_TOOLS:-/usr/bin:/bin}
+    ifs=$IFS
+    IFS=:
+    for dir in $tools; do
         if [ -z "$written" ] && [ -x "$dir/stat" ]; then
             written=$("$dir/stat" -c %Y "$pids" 2>/dev/null || "$dir/stat" -f %m "$pids" 2>/dev/null)
         fi
@@ -345,16 +353,17 @@ recorded() {
             now=$("$dir/date" +%s 2>/dev/null)
         fi
     done
+    IFS=$ifs
     case $written in '' | *[!0-9]*)
         # Removed since the check above, by the fake ending or the other
         # wineserver call, which is as handled as before it.
         [ -e "$pids" ] || return 1
-        why="no stat in ${FAKE_WINESERVER_TOOLS:-/usr/bin /bin} read the record's age"
+        why="no stat in $tools read the record's age"
         return 2
         ;;
     esac
     case $now in '' | *[!0-9]*)
-        why="no date in ${FAKE_WINESERVER_TOOLS:-/usr/bin /bin} told the time"
+        why="no date in $tools told the time"
         return 2
         ;;
     esac
