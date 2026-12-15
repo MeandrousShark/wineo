@@ -204,7 +204,9 @@ break-wineserver)
     exit 3
     ;;
 esac
-sleep 60 &
+# Started in the prefix, which is how macOS fixtures, seeing no environment,
+# tell it from a stranger that reused its number.
+(cd "$WINEPREFIX" 2>/dev/null; exec sleep 60) &
 if [ "$1" = stubborn ]; then
     trap '' TERM
 else
@@ -450,7 +452,9 @@ stubborn-child)
     wait
     ;;
 esac
-sleep 60 &
+# Started in the prefix, which is how macOS fixtures, seeing no environment,
+# tell it from a stranger that reused its number.
+(cd "$WINEPREFIX" 2>/dev/null; exec sleep 60) &
 trap 'kill "$!" 2>/dev/null; rm -f "$pids"; exit 0' TERM
 record_pids "$$ $!"
 wait
