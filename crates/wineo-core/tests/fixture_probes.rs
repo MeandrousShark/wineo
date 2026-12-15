@@ -196,7 +196,11 @@ fn a_recorded_process_is_looked_at_again_until_its_environment_shows() {
 }
 
 /// One that never shows an environment can't be told from a stranger, and
-/// skipping it could leave a fake running.
+/// skipping it could leave a fake running. Linux only: macOS `ps -E` shows
+/// `KEY=value` words even for a process started with an empty environment, so
+/// there it reads as a stranger's and is skipped, never killed (part of the
+/// recorded `ps -E` limit).
+#[cfg(target_os = "linux")]
 #[test]
 fn a_recorded_process_that_never_shows_an_environment_panics() {
     let root = tempdir();
