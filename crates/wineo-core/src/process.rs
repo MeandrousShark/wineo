@@ -65,8 +65,10 @@ fn sigint_ignored_in(status: &str) -> bool {
         .is_some_and(|mask| mask & SIGINT_BIT != 0)
 }
 
-/// When a process started, in clock ticks since boot, as `/proc/<pid>/stat`
-/// records it. None once it is gone or unreadable.
+/// When a process started: in clock ticks since boot on Linux, as
+/// `/proc/<pid>/stat` records it, and in microseconds since the epoch on
+/// macOS. Only ever compared on the machine that recorded it. None once it
+/// is gone or unreadable.
 pub fn start_time(pid: u32) -> Option<u64> {
     match read_stat(pid) {
         ProcRead::Found(stat) => Some(stat.start_time),
@@ -350,7 +352,9 @@ impl Escalation {
 
 /// Signals the group `leader` leads. Only for an unreaped child: even as a
 /// zombie it keeps the group number from being reused, so this needs no
-/// `/proc` check and still works when processes can't be inspected.
+/// `/proc` check and still works when processes can't be inspected. A group
+/// left with only zombies has nothing to signal, which macOS reports as
+/// `EPERM`; that's a cancel racing the leader's exit, not a failure.
 pub fn signal_led_group(leader: &Child, signal: Signal) -> io::Result<()> {
     let group = i32::try_from(leader.id())
         .ok()
@@ -358,8 +362,31 @@ pub fn signal_led_group(leader: &Child, signal: Signal) -> io::Result<()> {
         .ok_or(Errno::INVAL)?;
     match kill_process_group(group, signal) {
         Ok(()) | Err(Errno::SRCH) => Ok(()),
+        Err(Errno::PERM) if os::refused_for_zombies(leader.id()) => Ok(()),
         Err(err) => Err(err.into()),
     }
+}
+
+/// Signals `pid` if `still_meant`, asked once the process is pinned, says
+/// it's still the one the caller means, so a number reused by another
+/// process in between is never signalled. False when it was gone or not
+/// meant any more.
+pub(crate) fn signal_pinned(
+    pid: u32,
+    signal: Signal,
+    still_meant: impl FnOnce() -> crate::error::Result<bool>,
+) -> crate::error::Result<bool> {
+    let failed = |err: io::Error| crate::error::Error::Io {
+        context: format!("failed to signal process {pid}"),
+        source: err,
+    };
+    let Some(member) = Member::pin(pid).map_err(failed)? else {
+        return Ok(false);
+    };
+    if !still_meant()? {
+        return Ok(false);
+    }
+    member.signal(signal).map_err(failed)
 }
 
 /// Whether a child has exited, leaving it unreaped. A reaped one is an error.

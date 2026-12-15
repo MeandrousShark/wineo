@@ -6,6 +6,8 @@
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
+#[cfg(any(target_os = "macos", test))]
+mod kinfo;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -19,8 +21,6 @@ pub(crate) struct ProcStat {
     pub(crate) group: u32,
 }
 
-// macOS reports every process as unknown until it reads process details.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) enum ProcRead {
     Found(ProcStat),
     Gone,

@@ -12,8 +12,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, setsid, waitid};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, setsid, waitid};
 use serde::{Deserialize, Serialize};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::exfiltrator::raw::WithRawSiginfo;
@@ -1078,19 +1077,17 @@ pub(crate) fn stop_with_after(
         if !runtime.is_running()? {
             return Ok(true);
         }
-        // The pid is missing for a moment while a new holder starts up.
+        // The pid is missing for a moment while a new holder starts up. The
+        // holder may exit and its number go to another process between
+        // reading it and signalling, so the lock is checked again once the
+        // process is pinned. False when it's already gone, so the lock is
+        // about to be released.
         if let Some(raw) = runtime.holder_pid()?
-            && let Some(pid) = i32::try_from(raw).ok().and_then(Pid::from_raw)
+            && crate::process::signal_pinned(raw, signal, || {
+                Ok(runtime.is_running()? && runtime.holder_pid()? == Some(raw))
+            })?
         {
-            match kill_process(pid, signal) {
-                Ok(()) => break,
-                // Already gone, so the lock is about to be released.
-                Err(Errno::SRCH) => {}
-                Err(err) => {
-                    return Err(io::Error::from(err))
-                        .context(|| format!("failed to signal process {raw}"));
-                }
-            }
+            break;
         }
         if Instant::now() >= deadline {
             return Err(timed_out());
