@@ -228,7 +228,9 @@ mod tests {
 
         // The readers start before the child, since macOS drops what a PTY
         // still holds once its last slave closes, and a quick child may be
-        // gone before a reader started after it gets to read.
+        // gone before a reader started after it gets to read. Nothing makes
+        // them drain before the child exits; this is test-only and has never
+        // flaked, so it isn't worth a handshake.
         let stdout_reader = if stdout_terminal {
             let (master, slave) = open_terminal();
             command.stdout(Stdio::from(slave));
