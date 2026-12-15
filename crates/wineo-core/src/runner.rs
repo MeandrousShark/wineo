@@ -930,20 +930,31 @@ mod tests {
         let broken = wait_for_owned_group_by(1, GROUP_POLL, owned, |_| None, never);
         assert!(matches!(broken, Err(Error::Unsettled(_))), "{broken:?}");
         assert!(began.elapsed() >= UNREADABLE_GRACE);
-        // A live read in between starts the grace over.
+        // A live read in between starts the grace over. Timed from that read,
+        // not from the start, since a slow runner stretches every poll.
         reads.set(0);
-        let began = Instant::now();
+        let read_at = std::cell::Cell::new(None);
         let mostly_broken = |_| {
             reads.set(reads.get() + 1);
-            (reads.get() == 8).then_some(true)
+            if reads.get() == 2 {
+                read_at.set(Some(Instant::now()));
+                Some(true)
+            } else {
+                None
+            }
         };
         let broken = wait_for_owned_group_by(1, GROUP_POLL, owned, mostly_broken, never);
         assert!(broken.is_err());
-        assert!(began.elapsed() >= UNREADABLE_GRACE + Duration::from_millis(600));
+        let since_read = read_at.get().expect("the live read happened").elapsed();
+        assert!(
+            since_read >= UNREADABLE_GRACE,
+            "gave up {since_read:?} after it"
+        );
 
         // So does a leaderless read that says the group is still settling.
         reads.set(0);
         let read_at = std::cell::Cell::new(None);
+        let began = Instant::now();
         let settling_once = |_| {
             reads.set(reads.get() + 1);
             if reads.get() == 2 {
@@ -955,11 +966,16 @@ mod tests {
         };
         let broken = wait_for_owned_group_by(1, GROUP_POLL, leaderless, never, settling_once);
         assert!(broken.is_err());
-        let since_read = read_at.get().expect("the settling read happened").elapsed();
-        assert!(
-            since_read >= UNREADABLE_GRACE,
-            "gave up {since_read:?} after it"
-        );
+        let read_at = read_at.get().expect("the settling read happened");
+        // A runner too slow to reach that read within the leaderless grace
+        // ends the wait at it, by design, and can't show the reset.
+        if read_at - began < LEADERLESS_GRACE {
+            let since_read = read_at.elapsed();
+            assert!(
+                since_read >= UNREADABLE_GRACE,
+                "gave up {since_read:?} after it"
+            );
+        }
     }
 
     #[test]
