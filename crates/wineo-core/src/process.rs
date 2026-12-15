@@ -209,12 +209,14 @@ impl Identity {
         let Some((start_time, member)) = leader else {
             return Ok(GroupOwnership::Unknown);
         };
-        if self.leader_is_recorded() {
-            match member_is_recorded_by(read, group, group, start_time) {
-                Some(true) if !member.exited()? => signaled |= member.signal(signal)?,
-                Some(_) => {}
-                None => return Ok(GroupOwnership::Unknown),
+        // Like a member's, a leader read that can't tell leaves it unsignalled,
+        // and then the kills already sent prove nothing.
+        match self.leader_recorded_by(read) {
+            Some(true) if start_time == self.leader_start && !member.exited()? => {
+                signaled |= member.signal(signal)?;
             }
+            Some(_) => {}
+            None => return Ok(GroupOwnership::Unknown),
         }
 
         if signaled {
@@ -283,8 +285,16 @@ impl Identity {
     }
 
     fn leader_is_recorded(&self) -> bool {
-        boot_id().as_deref() == Some(self.boot_id.as_str())
-            && matches!(read_stat(self.group), ProcRead::Found(stat) if stat.start_time == self.leader_start && stat.group == self.group)
+        self.leader_recorded_by(&read_stat) == Some(true)
+    }
+
+    /// Whether the recorded leader still leads the group, read with `read`.
+    /// None when the boot or the leader can't be read.
+    fn leader_recorded_by(&self, read: &impl Fn(u32) -> ProcRead) -> Option<bool> {
+        if boot_id()? != self.boot_id {
+            return Some(false);
+        }
+        member_is_recorded_by(read, self.group, self.group, self.leader_start)
     }
 }
 

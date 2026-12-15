@@ -335,6 +335,39 @@ fn a_member_that_cant_be_checked_is_never_signalled_and_proves_nothing() {
     assert!(owned.try_wait().unwrap().is_none());
 }
 
+/// The leader goes last, after its members. When its own check can't be
+/// read, it is left alone, and the member already killed proves nothing.
+#[test]
+fn a_leader_that_cant_be_checked_after_its_members_makes_the_kill_prove_nothing() {
+    let mut owned = ready_group("sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    let group = identity.group;
+    let leader_unreadable = |pid| {
+        if pid == group {
+            ProcRead::Unknown
+        } else {
+            read_stat(pid)
+        }
+    };
+    assert_eq!(
+        identity
+            .signal_if_owned_by(Signal::KILL, &leader_unreadable)
+            .unwrap(),
+        GroupOwnership::Unknown
+    );
+    // The sleeper was killed, so the shell's `wait` returns and it exits by
+    // itself; a killed leader would end by the signal.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = owned.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "the member was never killed");
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert!(status.success(), "{status:?}");
+}
+
 #[test]
 fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
     let mut leader = process_group(&mut Command::new("sh"))
