@@ -27,6 +27,10 @@ const GROUP_POLL_MAX: Duration = Duration::from_secs(1);
 /// Long enough for killed members to become zombies, and too short to wait
 /// out anything still running, which stays unconfirmed.
 const LEADERLESS_GRACE: Duration = Duration::from_millis(200);
+/// How long a group wait keeps going through reads that say nothing, since
+/// one can fail for a moment, like a macOS process table that grew while it
+/// was read. Giving up at once would end a stop before its kill.
+const UNREADABLE_GRACE: Duration = Duration::from_secs(1);
 /// How long `wait_idle_noting` waits quietly. A prefix with nothing running
 /// answers well within this.
 const IDLE_NOTE_AFTER: Duration = Duration::from_millis(250);
@@ -684,37 +688,69 @@ fn backed_off(poll: Duration, max: Duration) -> Duration {
 /// its leader a moment before the rest, which leaves ownership unknown, so it
 /// gets `LEADERLESS_GRACE` to finish exiting.
 fn wait_for_owned_group(identity: &Identity, max_poll: Duration) -> Result<()> {
-    let group = identity.group;
+    wait_for_owned_group_by(
+        identity.group,
+        max_poll,
+        || identity.ownership(),
+        crate::process::group_has_live_members,
+        crate::process::leaderless_group_settled,
+    )
+}
+
+/// `wait_for_owned_group` with its reads given: the group's ownership,
+/// whether it has live members, and whether a leaderless one has settled.
+fn wait_for_owned_group_by(
+    group: u32,
+    max_poll: Duration,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> Result<()> {
     let leaderless_deadline = Instant::now() + LEADERLESS_GRACE;
+    let mut unreadable_since = None;
     let mut poll = GROUP_POLL;
     loop {
-        match identity.ownership() {
+        match ownership() {
             GroupOwnership::Gone => return Ok(()),
-            GroupOwnership::Owned => match crate::process::group_has_live_members(group) {
+            GroupOwnership::Owned => match live(group) {
                 Some(false) => return Ok(()),
                 Some(true) => {
+                    unreadable_since = None;
                     std::thread::sleep(poll);
                     poll = backed_off(poll, max_poll);
                 }
-                None => {
-                    return Err(Error::Unsettled(
-                        "process-group members could not be inspected".to_owned(),
-                    ));
-                }
+                None => unreadable(
+                    &mut unreadable_since,
+                    "process-group members could not be inspected",
+                )?,
             },
-            GroupOwnership::Unknown => match crate::process::leaderless_group_settled(group) {
+            GroupOwnership::Unknown => match settled(group) {
                 Some(true) => return Ok(()),
                 Some(false) if Instant::now() < leaderless_deadline => {
                     std::thread::sleep(GROUP_POLL);
                 }
-                _ => {
+                Some(false) => {
                     return Err(Error::Unsettled(
                         "process-group ownership could not be confirmed".to_owned(),
                     ));
                 }
+                None => unreadable(
+                    &mut unreadable_since,
+                    "process-group ownership could not be confirmed",
+                )?,
             },
         }
     }
+}
+
+/// Waits a moment after a read that said nothing, or fails with `message`
+/// once reads have said nothing since `since` for `UNREADABLE_GRACE`.
+fn unreadable(since: &mut Option<Instant>, message: &str) -> Result<()> {
+    if since.get_or_insert_with(Instant::now).elapsed() >= UNREADABLE_GRACE {
+        return Err(Error::Unsettled(message.to_owned()));
+    }
+    std::thread::sleep(GROUP_POLL);
+    Ok(())
 }
 
 /// `program`, or `wrappers... program` when something like gamemoderun
@@ -865,6 +901,44 @@ mod tests {
                 "{signal:?}"
             );
         }
+    }
+
+    /// A read that fails for a moment doesn't end the wait, which would end
+    /// a stop before its kill. One that keeps failing still does.
+    #[test]
+    fn a_group_wait_rides_out_reads_that_fail_for_a_moment() {
+        let reads = std::cell::Cell::new(0);
+        let flaky = |_| {
+            reads.set(reads.get() + 1);
+            (reads.get() > 3).then_some(false)
+        };
+        let owned = || GroupOwnership::Owned;
+        let never = |_| -> Option<bool> { panic!("the group was owned") };
+        wait_for_owned_group_by(1, GROUP_POLL, owned, flaky, never).unwrap();
+        assert_eq!(reads.get(), 4);
+
+        let leaderless = || GroupOwnership::Unknown;
+        reads.set(0);
+        let settles = |_| {
+            reads.set(reads.get() + 1);
+            (reads.get() > 3).then_some(true)
+        };
+        wait_for_owned_group_by(1, GROUP_POLL, leaderless, never, settles).unwrap();
+
+        let began = Instant::now();
+        let broken = wait_for_owned_group_by(1, GROUP_POLL, owned, |_| None, never);
+        assert!(matches!(broken, Err(Error::Unsettled(_))), "{broken:?}");
+        assert!(began.elapsed() >= UNREADABLE_GRACE);
+        // A live read in between starts the grace over.
+        reads.set(0);
+        let began = Instant::now();
+        let mostly_broken = |_| {
+            reads.set(reads.get() + 1);
+            (reads.get() == 8).then_some(true)
+        };
+        let broken = wait_for_owned_group_by(1, GROUP_POLL, owned, mostly_broken, never);
+        assert!(broken.is_err());
+        assert!(began.elapsed() >= UNREADABLE_GRACE + Duration::from_millis(600));
     }
 
     #[test]
