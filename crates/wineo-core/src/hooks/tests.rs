@@ -516,12 +516,20 @@ fn wait_gone(pid: u32) {
 
 /// Live processes of a started hook run from `home`: they alone carry
 /// `WINEO_HOOK=started` with it as their working folder.
+#[cfg(target_os = "linux")]
 fn leftovers(home: &Path) -> Vec<u32> {
     let home = fs::canonicalize(home).unwrap();
     crate::test_script::processes_with_environment(&["WINEO_HOOK=started"])
         .into_iter()
         .filter(|&pid| crate::test_script::process_cwd(pid).is_some_and(|cwd| cwd == home))
         .collect()
+}
+
+/// macOS shows no environment while SIP is on, but `home` is the test's
+/// own folder, so only its hooks work there.
+#[cfg(not(target_os = "linux"))]
+fn leftovers(home: &Path) -> Vec<u32> {
+    crate::test_script::processes_in(home)
 }
 
 /// Every test that starts a long-lived hook ends here: nothing of the hook's

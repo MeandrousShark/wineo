@@ -56,7 +56,13 @@ fn native(f: &Fixture, name: &str, program: &str, hooks: &str) {
 }
 
 fn started(command: &str) -> String {
-    format!("[hooks]\nstarted = {}\n", toml_string(command))
+    format!("[hooks]\nstarted = {}\n", toml_string(&in_state(command)))
+}
+
+/// `command` run from the fixture's state folder, so `leftovers` can find
+/// what a started hook leaves on macOS, where no environment shows.
+fn in_state(command: &str) -> String {
+    format!("cd \"$XDG_STATE_HOME\" || exit 1; {command}")
 }
 
 fn stop_timeout(f: &Fixture, seconds: u32) {
@@ -188,9 +194,17 @@ fn finish(child: KillOnDrop, limit: Duration) -> Output {
 
 /// Processes a started hook of this fixture left. Hooks and their children
 /// alone carry `WINEO_HOOK=started` with the fixture's state folder.
+#[cfg(target_os = "linux")]
 fn leftovers(root: &Path) -> Vec<u32> {
     let state = format!("XDG_STATE_HOME={}", root.join("state").display());
     processes_with_environment(&["WINEO_HOOK=started", &state])
+}
+
+/// Hooks and their children alone work in the fixture's state folder, which
+/// `started` moves them to.
+#[cfg(not(target_os = "linux"))]
+fn leftovers(root: &Path) -> Vec<u32> {
+    processes_in(&root.join("state"))
 }
 
 /// Every test that starts a long-lived hook ends here: nothing of the hook's
@@ -232,13 +246,13 @@ fn started_runs_once_the_program_is_recorded_and_is_gone_before_after() {
         let state_file = f.runtime("app").dir().join("state.toml");
         let program = format!("#!/bin/sh\n{}\nsleep 1\n", append("program"));
         let before = append("before");
-        let started = format!(
+        let started = in_state(&format!(
             "cp {} {}; {}; {}",
             quoted(&state_file),
             quoted(&at_start),
             append("started"),
             hook.command(Term::End)
-        );
+        ));
         // Not knowing counts as alive, so it fails the test.
         let after = format!(
             "{STATE_OF}live() {{ s=$(state_of \"$1\"); case $?/$s in 0/Z*|1/*) return 1 ;; esac; }}; if live $(cat {}) || live $(cat {}); then {}; else {}; fi",

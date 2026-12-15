@@ -156,6 +156,7 @@ fn wait_for_forced_run(run: &mut Child) {
     assert_eq!(run.wait().unwrap().code(), Some(137));
 }
 
+#[cfg(target_os = "linux")]
 fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
     let expected_state = format!("XDG_STATE_HOME={}", f.root.path().join("state").display());
     processes_with_environment(&[&expected_state])
@@ -163,6 +164,16 @@ fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
         // As a whole word, since `ps` joins the arguments with spaces and the
         // executable's path may hold some.
         .find(|&pid| process_command_line(pid).is_some_and(|line| has_word(&line, "__supervise")))
+}
+
+/// macOS shows no environment while SIP is on, so the supervisor is the
+/// run lock's holder, checked to be one by its command line.
+#[cfg(not(target_os = "linux"))]
+fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
+    let pid = f.runtime("app").holder_pid().ok()??;
+    process_command_line(pid)
+        .is_some_and(|line| has_word(&line, "__supervise"))
+        .then_some(pid)
 }
 
 fn gate_hook(marker: &std::path::Path, release: &std::path::Path) -> String {

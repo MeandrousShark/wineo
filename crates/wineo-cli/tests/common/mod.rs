@@ -23,10 +23,13 @@ pub use test_script::{kill_fake_programs, write_script};
 // Only some test files guard a spawned process or look at one.
 #[allow(unused_imports)]
 pub use runners::STATE_OF;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+pub use test_script::processes_with_environment;
 #[allow(unused_imports)]
 pub use test_script::{
     KillOnDrop, has_word, process_arguments, process_command_line, process_exists, process_running,
-    process_state, processes_with_environment, tempdir,
+    process_state, processes_in, tempdir,
 };
 #[cfg(target_os = "linux")]
 pub mod epic;

@@ -180,14 +180,14 @@ pub fn kill_fake_programs(root: &Path) {
                     Some("fake-pids" | "forest-pids")
                 )
             {
-                kill_recorded(&folder, &entry.path());
+                kill_recorded(root, &folder, &entry.path());
             }
         }
     }
 }
 
 #[cfg(target_os = "linux")]
-fn kill_recorded(prefix: &Path, pids: &Path) {
+fn kill_recorded(_root: &Path, prefix: &Path, pids: &Path) {
     let Ok(text) = fs::read_to_string(pids) else {
         return;
     };
@@ -254,26 +254,64 @@ fn runs_in_prefix(pid: i32, prefix: &Path) -> bool {
         })
 }
 
-/// Without pidfds nothing pins the number, so the environment is checked right
+/// Without pidfds nothing pins the number, so ownership is checked right
 /// before the signal to keep the window for a reused pid small.
+///
+/// macOS shows no process's environment while SIP is on, so a recorded
+/// process counts as the fixture's when its command line names a path under
+/// `root`, as the fake scripts' own shells and subshells do, or when it works
+/// in a folder under `root`, as what a fake `exec`s or starts in its prefix
+/// does. A stranger that took the number has neither.
 #[cfg(not(target_os = "linux"))]
-fn kill_recorded(prefix: &Path, pids: &Path) {
+fn kill_recorded(root: &Path, _prefix: &Path, pids: &Path) {
     let Ok(text) = std::fs::read_to_string(pids) else {
         return;
     };
-    // wineo canonicalizes the prefix it hands to Wine, so the fixture root
-    // may name the same folder another way.
-    let mut entries = vec![format!("WINEPREFIX={}", prefix.display())];
-    if let Ok(canonical) = std::fs::canonicalize(prefix) {
-        entries.push(format!("WINEPREFIX={}", canonical.display()));
-    }
     for pid in text.split_whitespace().filter_map(|pid| pid.parse().ok()) {
-        if darwin::runs_with_any(pid, &entries)
+        if fixture_owns(root, pid)
             && let Some(pid) = Pid::from_raw(pid as i32)
         {
             let _ = rustix::process::kill_process(pid, Signal::KILL);
         }
     }
+}
+
+/// Whether running process `pid` belongs to the fixture in `root`: its
+/// command line names a path under `root`, or it works in a folder under it.
+/// False once it's gone or a zombie; panics when it can't tell.
+#[cfg(not(target_os = "linux"))]
+pub fn fixture_owns(root: &Path, pid: u32) -> bool {
+    let roots = spellings(root);
+    let Some(line) = process_command_line(pid) else {
+        return false;
+    };
+    if !process_running(pid) {
+        return false;
+    }
+    if roots.iter().any(|root| names_folder(&line, root)) {
+        return true;
+    }
+    process_cwd(pid).is_some_and(|cwd| roots.iter().any(|root| cwd.starts_with(root)))
+}
+
+/// `path` as given and, when it resolves, canonical, since macOS reaches
+/// temp folders through the `/var` link.
+fn spellings(path: &Path) -> Vec<std::path::PathBuf> {
+    let mut paths = vec![path.to_owned()];
+    if let Ok(canonical) = std::fs::canonicalize(path)
+        && canonical != path
+    {
+        paths.push(canonical);
+    }
+    paths
+}
+
+/// Whether a command line, its words joined with spaces, has a word that
+/// starts with a path inside `folder`.
+pub fn names_folder(line: &str, folder: &Path) -> bool {
+    let inside = format!("{}/", folder.display());
+    line.match_indices(&inside)
+        .any(|(at, _)| at == 0 || line[..at].ends_with(' '))
 }
 
 /// A process's state letter, as `/proc` and `ps` both spell it (`Z` for a
@@ -345,7 +383,9 @@ pub fn process_running(pid: u32) -> bool {
 }
 
 /// Running processes whose environment holds every one of `entries`, each a
-/// whole `NAME=value` entry.
+/// whole `NAME=value` entry. Linux only: macOS shows no process's
+/// environment while SIP is on, so its fixtures go by working folder and
+/// command line instead.
 #[cfg(target_os = "linux")]
 pub fn processes_with_environment(entries: &[&str]) -> Vec<u32> {
     fs::read_dir("/proc")
@@ -362,14 +402,6 @@ pub fn processes_with_environment(entries: &[&str]) -> Vec<u32> {
                     .all(|entry| found.contains(&entry.as_bytes()))
         })
         .collect()
-}
-
-/// `ps -E` prints the environment after the arguments, joined with spaces,
-/// so a value holding a space can't be told from the next entry. An entry
-/// counts as found when it appears whole between spaces.
-#[cfg(not(target_os = "linux"))]
-pub fn processes_with_environment(entries: &[&str]) -> Vec<u32> {
-    ps::running_with(&darwin::listing(None), entries)
 }
 
 /// A process's arguments, or None once it's gone.
@@ -494,6 +526,90 @@ pub fn judge_cwd(pid: u32, output: &Output) -> Option<std::path::PathBuf> {
         return Some(std::path::PathBuf::from(name));
     }
     fail()
+}
+
+/// Running processes whose working folder is `folder`, zombies left out.
+///
+/// For finding what a test started when nothing else names it: a folder
+/// only that test uses survives `exec`, unlike a command line, and macOS
+/// shows it while SIP is on, unlike an environment.
+#[cfg(target_os = "linux")]
+pub fn processes_in(folder: &Path) -> Vec<u32> {
+    let folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
+    let entries = fs::read_dir("/proc").unwrap_or_else(|error| panic!("reading /proc: {error}"));
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
+        .filter(|&pid| process_cwd(pid).is_some_and(|cwd| cwd == folder))
+        .filter(|&pid| process_running(pid))
+        .collect()
+}
+
+/// Asks `lsof` for every working folder this user's processes have, once.
+#[cfg(not(target_os = "linux"))]
+pub fn processes_in(folder: &Path) -> Vec<u32> {
+    let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
+    let uid = rustix::process::getuid().as_raw().to_string();
+    let mut args = LSOF_CWDS.to_vec();
+    args.push(&uid);
+    let output = Command::new("lsof")
+        .args(&args)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|error| panic!("running lsof: {error}"));
+    judge_cwds(&output)
+        .into_iter()
+        .filter(|(_, cwd)| *cwd == folder)
+        .map(|(pid, _)| pid)
+        .filter(|&pid| process_running(pid))
+        .collect()
+}
+
+/// `lsof`'s arguments for the working folder of every process of a user,
+/// the user id last.
+pub const LSOF_CWDS: &[&str] = &["-a", "-d", "cwd", "-Fn", "-u"];
+
+/// Each process and its working folder from `lsof` listing them all for
+/// this user: a `p` record, its `cwd` file, then one absolute name, for
+/// every process. Panics unless it exited cleanly, said nothing on stderr,
+/// and listed this test itself, since a listing missing what it can't read
+/// would pass for "no such process". Only the status and stderr go into
+/// the panic, never other processes' folders.
+pub fn judge_cwds(output: &Output) -> Vec<(u32, std::path::PathBuf)> {
+    let text = String::from_utf8_lossy(&output.stdout);
+    let fail = |why: &str| -> ! {
+        panic!(
+            "lsof {LSOF_CWDS:?} {why}: {}: {:?}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+    };
+    if !output.status.success() || !output.stderr.is_empty() {
+        fail("failed");
+    }
+    let Some(text) = text.strip_suffix('\n') else {
+        fail("listed nothing");
+    };
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut found = Vec::new();
+    for record in lines.chunks(3) {
+        let [process, "fcwd", name] = record else {
+            fail("gave an unexpected record");
+        };
+        let (Some(pid), Some(name)) = (
+            process
+                .strip_prefix('p')
+                .and_then(|pid| pid.parse::<u32>().ok()),
+            name.strip_prefix('n').filter(|name| name.starts_with('/')),
+        ) else {
+            fail("gave an unexpected record");
+        };
+        found.push((pid, std::path::PathBuf::from(name)));
+    }
+    if !found.iter().any(|(pid, _)| *pid == std::process::id()) {
+        fail("left out this test");
+    }
+    found
 }
 
 /// Whether any process in `group` still runs, a zombie not counting. The
@@ -885,133 +1001,5 @@ pub mod ps {
                 member_group == group
             })
             .any(|row| row.state() != 'Z')
-    }
-
-    /// The processes among `rows` whose rest holds every one of `entries`
-    /// whole, zombies left out.
-    pub fn running_with(rows: &[Row], entries: &[&str]) -> Vec<u32> {
-        rows.iter()
-            .filter(|row| {
-                entries
-                    .iter()
-                    .all(|entry| super::has_word(&row.rest, entry))
-            })
-            .filter(|row| row.state() != 'Z')
-            .map(|row| row.pid)
-            .collect()
-    }
-}
-
-/// Whether a recorded process whose `ps -E` arguments and environment are
-/// `rest` runs with one of `entries`, or None while it shows no environment
-/// at all. Any `NAME=value` word counts as showing one, since `ps -E` can't
-/// tell an argument from an entry.
-pub fn judge_recorded(rest: &str, entries: &[String]) -> Option<bool> {
-    if entries.iter().any(|entry| has_word(rest, entry)) {
-        return Some(true);
-    }
-    let entry_like = |word: &str| {
-        word.split_once('=').is_some_and(|(name, _)| {
-            name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
-                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        })
-    };
-    rest.split(' ').any(entry_like).then_some(false)
-}
-
-/// macOS has no `/proc`, so its process probes ask `ps`.
-#[cfg(not(target_os = "linux"))]
-mod darwin {
-    use std::process::{Command, Stdio};
-    use std::sync::OnceLock;
-    use std::thread;
-    use std::time::{Duration, Instant};
-
-    use super::ps::{self, Row};
-    use super::{KillOnDrop, has_word};
-
-    /// Every process `ps` lists with its environment, or just `pid`. A row's
-    /// `rest` is the arguments, then the environment entries, joined with
-    /// spaces.
-    pub fn listing(pid: Option<u32>) -> Vec<Row> {
-        environment_readable();
-        read_listing(pid)
-    }
-
-    fn read_listing(pid: Option<u32>) -> Vec<Row> {
-        let pid_text = pid.map(|pid| pid.to_string());
-        let mut args = vec!["-E", "-ww", "-o", "pid=,stat=,command="];
-        match &pid_text {
-            Some(pid) => args.extend(["-p", pid]),
-            None => args.push("-A"),
-        }
-        let output = ps::run(&args);
-        let rows = ps::judge_listing(&args, &output, pid, 0, true);
-        if pid.is_none() {
-            ps::assert_lists_self(&args, &rows);
-        }
-        rows
-    }
-
-    /// Whether `pid` runs with one of `entries` in its environment.
-    ///
-    /// A process caught partway through exec may not show its environment
-    /// yet, so one showing none is asked again for a while. Skipping it
-    /// after that could leave a fake running, so that panics.
-    pub fn runs_with_any(pid: u32, entries: &[String]) -> bool {
-        for attempt in 0..500 {
-            let Some(row) = listing(Some(pid)).into_iter().next() else {
-                return false;
-            };
-            if row.state() == 'Z' {
-                return false;
-            }
-            if let Some(ours) = super::judge_recorded(&row.rest, entries) {
-                return ours;
-            }
-            if attempt < 499 {
-                thread::sleep(Duration::from_millis(10));
-            }
-        }
-        // A second panic during an unwind would abort the binary and cut off
-        // the rest of the cleanup.
-        if thread::panicking() {
-            eprintln!("recorded process {pid} still shows no environment; left alone");
-            return false;
-        }
-        panic!(
-            "recorded process {pid} still shows no environment, so it can't be told from a stranger"
-        );
-    }
-
-    /// `ps -E` leaves out what it isn't allowed to read instead of failing,
-    /// which would read as "no such process". So before trusting it, check
-    /// once that it shows a child's environment.
-    fn environment_readable() {
-        static READABLE: OnceLock<()> = OnceLock::new();
-        READABLE.get_or_init(|| {
-            let marker = format!("WINEO_TEST_PROBE={}", std::process::id());
-            let child = KillOnDrop::new(
-                Command::new("sleep")
-                    .arg("30")
-                    .env("WINEO_TEST_PROBE", std::process::id().to_string())
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .spawn()
-                    .unwrap_or_else(|error| panic!("starting sleep: {error}")),
-            );
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !read_listing(Some(child.id()))
-                .iter()
-                .any(|row| has_word(&row.rest, &marker))
-            {
-                assert!(
-                    Instant::now() < deadline,
-                    "ps -E doesn't show a child's environment, so fixtures can't find \
-                     processes by it"
-                );
-                thread::sleep(Duration::from_millis(20));
-            }
-        });
     }
 }

@@ -17,10 +17,12 @@ use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 mod runners;
 #[path = "common/test_script.rs"]
 mod test_script;
+#[cfg(target_os = "linux")]
+use test_script::processes_with_environment;
 use test_script::{
-    KillOnDrop, group_running, has_word, judge_cwd, judge_recorded, kill_fake_programs,
+    KillOnDrop, group_running, has_word, judge_cwd, judge_cwds, kill_fake_programs, names_folder,
     process_arguments, process_command_line, process_cwd, process_exists, process_running,
-    process_state, processes_with_environment, ps, tempdir, write_script,
+    process_state, processes_in, ps, tempdir, write_script,
 };
 
 #[track_caller]
@@ -87,6 +89,9 @@ fn a_child_reads_as_live_then_stopped_then_a_zombie_then_gone() {
     assert!(!process_running(pid));
 }
 
+/// Linux only: macOS shows no process's environment while SIP is on, so its
+/// fixtures never look for one.
+#[cfg(target_os = "linux")]
 #[test]
 fn environment_entries_match_whole_even_with_spaces() {
     let root = tempdir();
@@ -115,14 +120,8 @@ fn environment_entries_match_whole_even_with_spaces() {
             "{other}"
         );
     }
-    // macOS `ps -E` separates entries with spaces, so a value cut at one of
-    // its spaces can't be told apart there. That over-matches, which fails
-    // safe: a leftover check reports more, never less.
-    #[cfg(target_os = "linux")]
-    {
-        let cut = format!("WINEO_PROBE_STATE={}", root.path().join("with").display());
-        assert!(!processes_with_environment(&[&cut, &tag]).contains(&pid));
-    }
+    let cut = format!("WINEO_PROBE_STATE={}", root.path().join("with").display());
+    assert!(!processes_with_environment(&[&cut, &tag]).contains(&pid));
 
     signal(pid, Signal::KILL);
     wait_for("the child to be a zombie", || {
@@ -133,20 +132,35 @@ fn environment_entries_match_whole_even_with_spaces() {
     assert!(!processes_with_environment(&[&entry, &tag]).contains(&pid));
 }
 
+/// A recorded process is killed only when it's the fixture's: on Linux by
+/// the prefix in its environment, on macOS by working under the fixture's
+/// folder. The stranger has neither.
 #[test]
 fn recorded_fake_programs_are_killed_only_in_their_prefix() {
     let root = tempdir();
+    let outside = tempdir();
     let prefix = root.path().join("pre fix").join("app");
-    let elsewhere = root.path().join("other prefix");
+    let elsewhere = outside.path().join("other prefix");
     fs::create_dir_all(&prefix).unwrap();
     fs::create_dir_all(&elsewhere).unwrap();
-    let mut ours = KillOnDrop::new(sleeper().env("WINEPREFIX", &prefix).spawn().unwrap());
-    let mut stranger = KillOnDrop::new(sleeper().env("WINEPREFIX", &elsewhere).spawn().unwrap());
-    let ours_entry = format!("WINEPREFIX={}", prefix.display());
-    let stranger_entry = format!("WINEPREFIX={}", elsewhere.display());
-    wait_for("both environments", || {
-        processes_with_environment(&[&ours_entry]) == [ours.id()]
-            && processes_with_environment(&[&stranger_entry]) == [stranger.id()]
+    let mut ours = KillOnDrop::new(
+        sleeper()
+            .env("WINEPREFIX", &prefix)
+            .current_dir(&prefix)
+            .spawn()
+            .unwrap(),
+    );
+    let mut stranger = KillOnDrop::new(
+        sleeper()
+            .env("WINEPREFIX", &elsewhere)
+            .current_dir(&elsewhere)
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("both to exec", || {
+        [ours.id(), stranger.id()]
+            .iter()
+            .all(|&pid| process_command_line(pid).as_deref() == Some("sleep 30"))
     });
     fs::write(
         prefix.join("fake-pids"),
@@ -155,20 +169,144 @@ fn recorded_fake_programs_are_killed_only_in_their_prefix() {
     .unwrap();
 
     kill_fake_programs(root.path());
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        if let Some(status) = ours.try_wait().unwrap() {
-            break status;
-        }
-        assert!(Instant::now() < deadline, "the fake program wasn't killed");
-        thread::sleep(Duration::from_millis(10));
-    };
+    let status = finished_status(&mut ours);
     assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
     assert!(stranger.try_wait().unwrap().is_none());
 }
 
+/// A fake's own shell works wherever wineo started it, but its command line
+/// names its script in the fixture's folder.
+#[test]
+fn a_recorded_fake_shell_is_found_by_its_script() {
+    let root = tempdir();
+    let outside = tempdir();
+    let prefix = root.path().join("pre fix");
+    fs::create_dir(&prefix).unwrap();
+    let script = root.path().join("bin").join("fake wine");
+    fs::create_dir(script.parent().unwrap()).unwrap();
+    write_script(
+        &script,
+        "#!/bin/sh\ni=0\nwhile [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\n",
+    );
+    let mut child = KillOnDrop::group(
+        Command::new(&script)
+            .env("WINEPREFIX", &prefix)
+            .current_dir(outside.path())
+            .stdin(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the script to start", || {
+        process_command_line(child.id()).is_some_and(|line| line.contains("fake wine"))
+    });
+    fs::write(prefix.join("fake-pids"), format!("{}\n", child.id())).unwrap();
+    kill_fake_programs(root.path());
+    let status = finished_status(&mut child);
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+}
+
+/// What a fake `exec`s loses the script's name but keeps the folder it
+/// moved to in the prefix.
+#[test]
+fn a_recorded_fake_that_execs_away_its_name_is_found_by_its_folder() {
+    let root = tempdir();
+    let outside = tempdir();
+    let prefix = root.path().join("pre fix");
+    fs::create_dir(&prefix).unwrap();
+    let script = root.path().join("execs");
+    write_script(&script, "#!/bin/sh\ncd \"$1\" || exit 1\nexec sleep 30\n");
+    let mut child = KillOnDrop::group(
+        Command::new(&script)
+            .arg(&prefix)
+            .env("WINEPREFIX", &prefix)
+            .current_dir(outside.path())
+            .stdin(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the script to exec", || {
+        process_command_line(child.id()).as_deref() == Some("sleep 30")
+    });
+    fs::write(prefix.join("fake-pids"), format!("{}\n", child.id())).unwrap();
+    kill_fake_programs(root.path());
+    let status = finished_status(&mut child);
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+}
+
+#[test]
+fn a_command_line_names_a_folder_only_with_a_word_inside_it() {
+    let folder = std::path::Path::new("/t/a b");
+    assert!(names_folder("/bin/sh /t/a b/bin/wine x", folder));
+    assert!(names_folder("/t/a b/wine", folder));
+    assert!(!names_folder("/bin/sh /t/a b", folder));
+    assert!(!names_folder("/bin/sh /t/a bc/wine", folder));
+    assert!(!names_folder("/bin/sh x/t/a b/wine", folder));
+}
+
+#[test]
+fn processes_are_found_by_their_working_folder() {
+    let root = tempdir();
+    let folder = root.path().join("work folder");
+    let other = root.path().join("other");
+    fs::create_dir(&folder).unwrap();
+    fs::create_dir(&other).unwrap();
+    let mut ours = KillOnDrop::new(sleeper().current_dir(&folder).spawn().unwrap());
+    let _stranger = KillOnDrop::new(sleeper().current_dir(&other).spawn().unwrap());
+    let pid = ours.id();
+    wait_for("the child in its folder", || processes_in(&folder) == [pid]);
+    signal(pid, Signal::KILL);
+    wait_for("the child to be a zombie", || {
+        process_state(pid) == Some('Z')
+    });
+    assert_eq!(processes_in(&folder), [0u32; 0]);
+    ours.wait().unwrap();
+    assert_eq!(processes_in(&folder), [0u32; 0]);
+}
+
+#[test]
+fn lsof_lists_every_folder_or_says_why_not() {
+    let own = std::process::id();
+    let listing = format!("p1\nfcwd\nn/\np{own}\nfcwd\nn/a b/c\n");
+    assert_eq!(
+        judge_cwds(&output(0, &listing, "")),
+        [(1, "/".into()), (own, "/a b/c".into())]
+    );
+    for unclear in [
+        output(0, &listing, "lsof: WARNING: something\n"),
+        output(1, &listing, ""),
+        output(0, "", ""),
+        output(0, "p1\nfcwd\nn/\n", ""),
+        output(0, &format!("p{own}\nfcwd\nnrelative\n"), ""),
+        output(0, &format!("p{own}\nftxt\nn/a\n"), ""),
+        output(0, &format!("p{own}\nfcwd\n"), ""),
+        output(0, &format!("p{own}\nfcwd\nn/a"), ""),
+    ] {
+        assert!(panics(|| judge_cwds(&unclear)), "{unclear:?}");
+    }
+}
+
+/// macOS shows no process's environment while SIP is on, so no fixture may
+/// ask `ps` for one: GitHub's runners have SIP off, where it would pass.
+#[test]
+fn no_fixture_reads_environments_through_ps() {
+    let flag = concat!("\"-", "E\"");
+    let command = concat!("ps -", "E");
+    for (file, text) in [
+        ("test_script.rs", include_str!("common/test_script.rs")),
+        ("runners.rs", include_str!("common/runners.rs")),
+        ("fixture_probes.rs", include_str!("fixture_probes.rs")),
+    ] {
+        assert!(!text.contains(flag), "{file} passes {flag}");
+        assert!(!text.contains(command), "{file} runs {command}");
+    }
+}
+
 /// A process caught before its environment shows is looked at again, so a
-/// fake that only just started is still killed.
+/// fake that only just started is still killed. Linux only, the one system
+/// whose fixtures read environments.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_recorded_process_is_looked_at_again_until_its_environment_shows() {
     let root = tempdir();
@@ -196,10 +334,8 @@ fn a_recorded_process_is_looked_at_again_until_its_environment_shows() {
 }
 
 /// One that never shows an environment can't be told from a stranger, and
-/// skipping it could leave a fake running. Linux only: macOS `ps -E` shows
-/// `KEY=value` words even for a process started with an empty environment, so
-/// there it reads as a stranger's and is skipped, never killed (part of the
-/// recorded `ps -E` limit).
+/// skipping it could leave a fake running. Linux only, the one system whose
+/// fixtures read environments.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_recorded_process_that_never_shows_an_environment_panics() {
@@ -219,25 +355,6 @@ fn a_recorded_process_that_never_shows_an_environment_panics() {
     let path = root.path().to_owned();
     assert!(panics(move || kill_fake_programs(&path)));
     assert!(child.try_wait().unwrap().is_none());
-}
-
-#[test]
-fn a_recorded_row_is_ours_a_strangers_or_unclear() {
-    let entries = ["WINEPREFIX=/p q".to_owned()];
-    assert_eq!(
-        judge_recorded("sleep 30 HOME=/h WINEPREFIX=/p q", &entries),
-        Some(true)
-    );
-    assert_eq!(
-        judge_recorded("sleep 30 WINEPREFIX=/p q/r", &entries),
-        Some(false)
-    );
-    assert_eq!(judge_recorded("sleep 30 HOME=/h", &entries), Some(false));
-    assert_eq!(judge_recorded("sleep 30 _X=1", &entries), Some(false));
-    // Nothing that reads as an entry yet.
-    for unclear in ["sleep 30", "/a b/sleep --x=y 30", "sh -c =x", "sh 1X=y"] {
-        assert_eq!(judge_recorded(unclear, &entries), None, "{unclear}");
-    }
 }
 
 #[test]
@@ -849,26 +966,6 @@ fn only_the_rows_a_probe_is_about_need_a_known_state() {
         false,
     );
     assert!(panics(|| ps::group_in(&bad_group, 6)));
-
-    let commands = ps::judge_listing(
-        &args,
-        &output(
-            0,
-            " 5 Q a K=1
- 7 ?< b K=2
- 8 Z c K=2
- 9 ! d K=3
-",
-            "",
-        ),
-        None,
-        0,
-        true,
-    );
-    assert_eq!(ps::running_with(&commands, &["K=2"]), [7]);
-    assert_eq!(ps::running_with(&commands, &["K=4"]), [0u32; 0]);
-    assert!(panics(|| ps::running_with(&commands, &["K=1"])));
-    assert!(panics(|| ps::running_with(&commands, &["K=3"])));
 }
 
 /// The address a client is pointed at for "nothing listens here" has to be
