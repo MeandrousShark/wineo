@@ -1111,24 +1111,34 @@ impl Reporter {
 /// Asks whatever owns a run to stop it, SIGTERM for a clean stop or SIGUSR1 to
 /// force it, then waits for the run to end. Returns false if nothing was running.
 pub fn stop(runtime: &Runtime, force: bool, timeout: Duration) -> Result<bool> {
-    stop_with_after(runtime, force, timeout, false)
+    Ok(stop_with_after(runtime, force, timeout, false)?.is_some())
 }
 
+/// What `stop_with_after` found once it had signalled the run's holder.
+#[derive(Debug)]
+pub(crate) struct Signalled {
+    /// The run state as read just after the signal, while the holder still
+    /// held the lock. None when the lock went before any holder was
+    /// signalled, or the state couldn't be read.
+    pub run: Option<RunState>,
+}
+
+/// `stop`, returning None when nothing was running.
 pub(crate) fn stop_with_after(
     runtime: &Runtime,
     force: bool,
     timeout: Duration,
     has_after: bool,
-) -> Result<bool> {
+) -> Result<Option<Signalled>> {
     if !runtime.is_running()? {
-        return Ok(false);
+        return Ok(None);
     }
     let deadline = Instant::now() + timeout;
     let timed_out = || Error::StillRunning(timeout.as_secs());
     let signal = if force { Signal::USR1 } else { Signal::TERM };
     loop {
         if !runtime.is_running()? {
-            return Ok(true);
+            return Ok(Some(Signalled { run: None }));
         }
         // The pid is missing for a moment while a new holder starts up. The
         // holder may exit and its number go to another process between
@@ -1153,6 +1163,9 @@ pub(crate) fn stop_with_after(
         }
         thread::sleep(Duration::from_millis(50));
     }
+    let signalled = Signalled {
+        run: runtime.read_state().ok().flatten(),
+    };
     while runtime.is_running()? {
         // The after handoff retains the run lock only until its exclusive
         // guard is ready. The program's deadline ends with its recorded end.
@@ -1161,14 +1174,14 @@ pub(crate) fn stop_with_after(
                 .read_state()?
                 .is_some_and(|run| run.status != RunStatus::Running)
         {
-            return Ok(true);
+            return Ok(Some(signalled));
         }
         if Instant::now() >= deadline {
             return Err(timed_out());
         }
         thread::sleep(Duration::from_millis(50));
     }
-    Ok(true)
+    Ok(Some(signalled))
 }
 
 #[cfg(test)]
@@ -1905,7 +1918,7 @@ done
         let result = stop_with_after(&runtime, false, Duration::from_millis(50), true);
         let _ = child.kill();
         child.wait().unwrap();
-        assert!(result.unwrap());
+        assert!(result.unwrap().is_some());
         assert!(runtime.is_running().unwrap());
     }
 

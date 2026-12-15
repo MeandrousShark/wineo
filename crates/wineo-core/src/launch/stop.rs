@@ -163,7 +163,6 @@ pub fn stop_run_with(
 
     let (stop_timeout, mut messages) = stop_timeout(paths);
     let runtime = Runtime::new(paths, name);
-    let stopping = runtime.read_state().ok().flatten();
     // Stop must still work with a broken config or state file, even one
     // that other commands refuse (an unknown key or newer version): that is
     // deliberate under plan 0053, so it stops on the default timeout with the
@@ -188,9 +187,9 @@ pub fn stop_run_with(
         .is_some_and(|run| run.started.is_some());
     let hook_grace = if hooked { grace } else { 0 };
     let timeout = Duration::from_secs(u64::from(grace) + u64::from(hook_grace) + 10);
-    if supervisor::stop_with_after(&runtime, force, timeout, has_after)
+    if stop_supervisor(&runtime, force, timeout, has_after)
         .with_context(|| format!("failed to stop {name}"))?
-        && !left_live(&runtime, stopping.as_ref())?
+        == Some(false)
     {
         // A finished state precedes the Hook handoff, which still holds the
         // run lock. Wait through it before checking the Hook lock.
@@ -282,23 +281,42 @@ pub fn stop_run_with(
     }
 }
 
-/// Whether a supervisor that let go of `stopping` left it marked running,
-/// which it does when it couldn't confirm the run ended. That's a lost run
-/// now, to clean up as one rather than call stopped. Told apart by the run,
-/// not the lock: another stop may already hold the lock to clean it up, and
-/// a run that started since is a different one.
-fn left_live(runtime: &Runtime, stopping: Option<&RunState>) -> Result<bool> {
+/// Asks the run's supervisor to stop and waits for it to let go. None when
+/// nothing was running; otherwise whether it left its run marked live.
+fn stop_supervisor(
+    runtime: &Runtime,
+    force: bool,
+    timeout: Duration,
+    has_after: bool,
+) -> Result<Option<bool>> {
+    let Some(signalled) = supervisor::stop_with_after(runtime, force, timeout, has_after)? else {
+        return Ok(None);
+    };
+    Ok(Some(left_live(runtime, signalled.run.as_ref())))
+}
+
+/// Whether the supervisor, signalled while the state read `signalled`, let
+/// go with its run still marked running, which it does when it couldn't
+/// confirm the run ended. That's a lost run now, to clean up as one rather
+/// than call stopped. Told apart by the run, not the lock: another stop may
+/// already hold the lock to clean it up.
+fn left_live(runtime: &Runtime, signalled: Option<&RunState>) -> bool {
     let Some(run) = runtime
         .read_state()
         .ok()
         .flatten()
         .filter(|run| run.status == RunStatus::Running)
     else {
-        return Ok(false);
+        return false;
     };
-    match stopping {
-        Some(stopping) => Ok(run.pid == stopping.pid && run.started_at == stopping.started_at),
-        None => Ok(!runtime.is_running()?),
+    match signalled.filter(|signalled| signalled.status == RunStatus::Running) {
+        // The supervisor had published its run, so a different one has
+        // started since.
+        Some(signalled) => run.pid == signalled.pid && run.started_at == signalled.started_at,
+        // It hadn't yet, so a live run now is most likely the one it
+        // published after the signal. One started in the moment since can't
+        // be told from it, and calling either stopped would be wrong.
+        None => true,
     }
 }
 
@@ -471,7 +489,7 @@ mod tests {
     use crate::process;
     use crate::runners::Runners;
     use crate::runtime::RunMode;
-    use crate::test_script::write_script;
+    use crate::test_script::{KillOnDrop, write_script};
 
     #[test]
     fn the_same_fallback_warning_is_said_once() {
@@ -665,18 +683,91 @@ mod tests {
         let runtime = Runtime::at(root.path().join("app"));
         let stopping = running(4242);
         runtime.write_state(&stopping).unwrap();
-        assert!(left_live(&runtime, Some(&stopping)).unwrap());
+        assert!(left_live(&runtime, Some(&stopping)));
         // A second stop cleaning it up as lost holds the lock.
         let cleanup = runtime.try_lock().unwrap().unwrap();
-        assert!(left_live(&runtime, Some(&stopping)).unwrap());
+        assert!(left_live(&runtime, Some(&stopping)));
 
         // A run that started since is another one.
         runtime.write_state(&running(4343)).unwrap();
-        assert!(!left_live(&runtime, Some(&stopping)).unwrap());
+        assert!(!left_live(&runtime, Some(&stopping)));
         drop(cleanup);
         let mut ended = stopping.clone();
         ended.finish(RunStatus::Stopped);
         runtime.write_state(&ended).unwrap();
-        assert!(!left_live(&runtime, Some(&stopping)).unwrap());
+        assert!(!left_live(&runtime, Some(&stopping)));
+    }
+
+    /// Stands in for a supervisor: the test holds the run lock, and the lock
+    /// names a disposable child as its holder, so stop's signal goes there.
+    fn name_holder(runtime: &Runtime) -> KillOnDrop {
+        let holder = KillOnDrop::new(Command::new("sleep").arg("30").spawn().unwrap());
+        let start = process::start_time(holder.id()).unwrap();
+        fs::write(
+            runtime.dir().join("lock"),
+            format!("{} {start}\n", holder.id()),
+        )
+        .unwrap();
+        holder
+    }
+
+    fn wait_signalled(holder: &mut KillOnDrop) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while holder.try_wait().unwrap().is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the holder was never signalled"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn stop_in_background(
+        runtime: &Runtime,
+    ) -> thread::JoinHandle<crate::error::Result<Option<bool>>> {
+        let runtime = runtime.clone();
+        thread::spawn(move || stop_supervisor(&runtime, false, Duration::from_secs(10), false))
+    }
+
+    /// The stop reaches the supervisor before it has written its run, which
+    /// it then gives up on and leaves marked running.
+    #[test]
+    fn a_run_published_after_the_signal_and_left_live_is_lost() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        let mut previous = running(4242);
+        previous.finish(RunStatus::Stopped);
+        runtime.write_state(&previous).unwrap();
+        let lock = runtime.try_lock().unwrap().unwrap();
+        let mut holder = name_holder(&runtime);
+
+        let stopping = stop_in_background(&runtime);
+        wait_signalled(&mut holder);
+        // Long enough for the read after the signal to see the previous run.
+        thread::sleep(Duration::from_millis(100));
+        runtime.write_state(&running(4343)).unwrap();
+        drop(lock);
+        assert_eq!(stopping.join().unwrap().unwrap(), Some(true));
+    }
+
+    /// The run that was live when the stop began ended by itself, and the
+    /// next supervisor had published its own before the stop reached it.
+    #[test]
+    fn the_run_left_live_is_the_signalled_supervisors_not_the_one_live_at_the_start() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        runtime.write_state(&running(4242)).unwrap();
+        // A new holder that hasn't written its line yet.
+        let lock = runtime.try_lock().unwrap().unwrap();
+        fs::write(runtime.dir().join("lock"), "").unwrap();
+
+        let stopping = stop_in_background(&runtime);
+        // Long enough for a read when the stop began to see the first run.
+        thread::sleep(Duration::from_millis(150));
+        runtime.write_state(&running(4343)).unwrap();
+        let mut holder = name_holder(&runtime);
+        wait_signalled(&mut holder);
+        drop(lock);
+        assert_eq!(stopping.join().unwrap().unwrap(), Some(true));
     }
 }
