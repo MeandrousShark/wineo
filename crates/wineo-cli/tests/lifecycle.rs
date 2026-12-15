@@ -369,6 +369,34 @@ fn dropping_the_fixture_kills_fakes_whose_config_is_gone() {
     });
 }
 
+/// A program killed outright, as by a crash or the OOM killer, leaves wineo
+/// holding it as a zombie while `wineserver -w` decides the prefix is idle,
+/// which the fake does by taking a zombie for gone and ending what's left.
+#[test]
+fn a_program_killed_outright_ends_its_run_once_the_prefix_is_idle() {
+    let f = Fixture::new();
+    f.environment("app", APP);
+    assert_success(&f.run(&["start", "app"]));
+    wait_for("the program to start", || f.fake_program_running("app"));
+    let pids: Vec<u32> = fs::read_to_string(f.prefix("app").join("fake-pids"))
+        .unwrap()
+        .split_whitespace()
+        .map(|pid| pid.parse().unwrap())
+        .collect();
+    let [program, sleeper] = pids[..] else {
+        panic!("unexpected fake-pids {pids:?}");
+    };
+    let killed = Command::new("kill")
+        .args(["-KILL", &program.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+
+    f.wait_for_run_end("app", "failed");
+    assert!(!f.fake_program_running("app"));
+    wait_for("the program's sleeper to end", || !process_running(sleeper));
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_guard_leaves_the_group_of_a_leader_that_was_already_reaped() {
