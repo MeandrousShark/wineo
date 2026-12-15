@@ -158,6 +158,12 @@ impl Host {
         }
     }
 
+    /// Whether `wait_idle` ends the run with its launcher only because there
+    /// is no identity to watch the rest by, which a stop can't count as done.
+    pub(crate) fn idles_unwatched(&self, identity: Option<&crate::process::Identity>) -> bool {
+        identity.is_none() && matches!(self, Host::Wine { runner, .. } if runner.is_proton())
+    }
+
     /// Waits until the run is over: the prefix is idle, or for a Proton or
     /// native run, its whole process group is gone.
     pub(crate) fn wait_idle(

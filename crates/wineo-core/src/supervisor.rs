@@ -455,6 +455,18 @@ impl Supervisor {
                         continue;
                     }
                     Event::WaitFailed(error) => break Err(error),
+                    // umu's exit ends an unidentified Proton run, but during
+                    // a stop nothing confirmed what it left, so the run stays
+                    // live for `stop` to clean up as lost.
+                    Event::Idle(Ok(()))
+                        if escalation.stopping()
+                            && matches!(settle, Settle::Idle)
+                            && host.idles_unwatched(identity.as_ref()) =>
+                    {
+                        break Err(Error::Unsettled(
+                            "no complete process identity was recorded".to_owned(),
+                        ));
+                    }
                     Event::Idle(result) => break result,
                     Event::Stop => {
                         let step = escalation.request(false, Instant::now());
@@ -1623,6 +1635,66 @@ done
             proof.record(&unknown());
             assert!(!proof.gives_up(false, Some(first), later), "{other:?}");
         }
+    }
+
+    /// A Proton run whose identity couldn't be read ends with umu, but when
+    /// umu exits during a stop, nothing confirmed what it left running.
+    #[test]
+    fn an_unidentified_proton_run_that_ends_during_a_stop_stays_unsettled() {
+        let root = tempfile::tempdir().unwrap();
+        let host = Host::Wine {
+            runner: Runner::proton("proton".to_owned(), root.path().to_owned()),
+            prefix: root.path().join("prefix"),
+        };
+        let token = Token::new();
+        let supervisor = Supervisor::with_token(&token);
+        let child = Command::new("sleep")
+            .arg("0.3")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let watching = {
+            let host = host.clone();
+            thread::spawn(move || {
+                supervisor.watch(
+                    &host,
+                    None,
+                    child,
+                    Duration::ZERO,
+                    Settle::Idle,
+                    None,
+                    |_| {},
+                )
+            })
+        };
+        token.force();
+        let ending = bounded_join(watching, Duration::from_secs(10));
+        assert!(ending.stopped);
+        assert!(
+            matches!(&ending.settled, Err(Error::Unsettled(message))
+                if message == "no complete process identity was recorded"),
+            "{:?}",
+            ending.settled
+        );
+
+        // Without a stop, umu's exit still ends the run as it always has.
+        let token = Token::new();
+        let supervisor = Supervisor::with_token(&token);
+        let child = Command::new("true").process_group(0).spawn().unwrap();
+        let watching = thread::spawn(move || {
+            supervisor.watch(
+                &host,
+                None,
+                child,
+                Duration::ZERO,
+                Settle::Idle,
+                None,
+                |_| {},
+            )
+        });
+        let ending = bounded_join(watching, Duration::from_secs(10));
+        assert!(!ending.stopped);
+        assert!(ending.settled.is_ok(), "{:?}", ending.settled);
     }
 
     /// Joins a watch, failing rather than hanging past `limit`.
