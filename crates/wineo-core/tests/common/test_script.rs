@@ -219,15 +219,15 @@ fn environment_of(pid: i32) -> Option<Vec<u8>> {
         if !environment.is_empty() {
             return Some(environment);
         }
-        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        // The state follows the name, which may hold spaces and parentheses.
-        let state = stat.rsplit(')').next()?.split_whitespace().next()?;
-        if matches!(state, "Z" | "X") {
+        if matches!(process_state(pid as u32), None | Some('Z' | 'X')) {
             return None;
         }
         thread::sleep(Duration::from_millis(10));
     }
-    None
+    // Skipping it could leave a fake running.
+    panic!(
+        "recorded process {pid} still shows no environment, so it can't be told from a stranger"
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -277,10 +277,43 @@ fn kill_recorded(prefix: &Path, pids: &Path) {
 /// it can't tell rather than answering "gone".
 #[cfg(target_os = "linux")]
 pub fn process_state(pid: u32) -> Option<char> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // The state follows the name, which may hold spaces and parentheses.
-    let (_, fields) = stat.rsplit_once(") ")?;
-    fields.chars().next()
+    let stat = match fs::read(format!("/proc/{pid}/stat")) {
+        Ok(stat) => stat,
+        Err(error) if vanished(&error) => return None,
+        Err(error) => panic!("reading /proc/{pid}/stat: {error}"),
+    };
+    let state = stat_fields(&stat).and_then(|fields| proc_state(fields.first()?));
+    Some(state.unwrap_or_else(|| {
+        panic!(
+            "unexpected /proc/{pid}/stat: {:?}",
+            String::from_utf8_lossy(&stat)
+        )
+    }))
+}
+
+/// Whether reading a `/proc` entry failed because its process exited.
+#[cfg(target_os = "linux")]
+fn vanished(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound
+        || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error())
+}
+
+/// The fields of a `/proc/PID/stat` after the name, starting with the state.
+/// The name may hold spaces, parentheses, and a character the kernel cut
+/// short, so they start after the last `)`.
+#[cfg(target_os = "linux")]
+fn stat_fields(stat: &[u8]) -> Option<Vec<&str>> {
+    let close = stat.iter().rposition(|byte| *byte == b')')?;
+    let fields = std::str::from_utf8(&stat[close + 1..]).ok()?;
+    Some(fields.split_whitespace().collect())
+}
+
+/// A `/proc` state field, which is one letter procps documents.
+#[cfg(target_os = "linux")]
+fn proc_state(field: &str) -> Option<char> {
+    let mut chars = field.chars();
+    let letter = chars.next()?;
+    (chars.next().is_none() && "DIRSTtWXZ".contains(letter)).then_some(letter)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -376,13 +409,24 @@ pub fn process_command_line(pid: u32) -> Option<String> {
 /// each side, so a whole argument or `NAME=value` entry matches even when it
 /// holds spaces itself, and a longer one sharing its start doesn't.
 pub fn has_word(text: &str, word: &str) -> bool {
-    !word.is_empty()
-        && text.match_indices(word).any(|(at, _)| {
-            let before = &text[..at];
-            let after = &text[at + word.len()..];
-            (before.is_empty() || before.ends_with(' '))
-                && (after.is_empty() || after.starts_with(' '))
-        })
+    if word.is_empty() {
+        return false;
+    }
+    // Matches may overlap, and one failing its boundaries can hide a later
+    // one that passes, so every start is tried.
+    let mut from = 0;
+    while let Some(found) = text[from..].find(word) {
+        let at = from + found;
+        let before = &text[..at];
+        let after = &text[at + word.len()..];
+        if (before.is_empty() || before.ends_with(' '))
+            && (after.is_empty() || after.starts_with(' '))
+        {
+            return true;
+        }
+        from = at + text[at..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
 }
 
 /// A process's working folder, or None once it's gone.
@@ -391,36 +435,58 @@ pub fn process_cwd(pid: u32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
-/// Asks `lsof`. Only a well-formed answer counts; when there is none, the
-/// process has to be gone by `ps`'s account, or this panics.
+/// Asks `lsof`. When it cleanly finds nothing, the process has to be gone
+/// by `ps`'s account, or this panics.
 #[cfg(not(target_os = "linux"))]
 pub fn process_cwd(pid: u32) -> Option<std::path::PathBuf> {
     let output = Command::new("lsof")
-        .args(["-a", "-d", "cwd", "-Fn", "-p", &pid.to_string()])
+        .args(LSOF_CWD)
+        .arg(pid.to_string())
         .stdin(Stdio::null())
         .output()
         .unwrap_or_else(|error| panic!("running lsof: {error}"));
+    let folder = judge_cwd(pid, &output);
+    // A zombie has no folder either.
+    if folder.is_none() && process_running(pid) {
+        panic!("lsof found no working folder for running process {pid}");
+    }
+    folder
+}
+
+/// `lsof`'s arguments for a process's working folder, the pid last.
+pub const LSOF_CWD: &[&str] = &["-a", "-d", "cwd", "-Fn", "-p"];
+
+/// The working folder `lsof` printed for `pid`: a `p` record for that
+/// process, its `cwd` file, then one absolute name. None only when it
+/// exited 1 printing nothing at all; anything else panics.
+pub fn judge_cwd(pid: u32, output: &Output) -> Option<std::path::PathBuf> {
     let text = String::from_utf8_lossy(&output.stdout);
-    let names: Vec<&str> = text
-        .lines()
-        .filter_map(|line| line.strip_prefix('n'))
-        .collect();
+    let fail = || -> ! {
+        panic!(
+            "lsof {LSOF_CWD:?} {pid} gave no clear answer: {}: {text:?} {:?}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+    };
+    if !output.stderr.is_empty() {
+        fail();
+    }
+    if output.status.code() == Some(1) && output.stdout.is_empty() {
+        return None;
+    }
+    let expected = format!("p{pid}");
+    let lines: Vec<&str> = text
+        .strip_suffix('\n')
+        .map_or_else(Vec::new, |text| text.split('\n').collect());
     if output.status.success()
-        && output.stderr.is_empty()
-        && let [name] = names[..]
+        && let [process, "fcwd", name] = lines[..]
+        && process == expected
+        && let Some(name) = name.strip_prefix('n')
         && name.starts_with('/')
     {
         return Some(std::path::PathBuf::from(name));
     }
-    // A zombie has no folder either.
-    if !process_running(pid) {
-        return None;
-    }
-    panic!(
-        "lsof can't read the working folder of running process {pid}: {}: {text:?} {}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
-    );
+    fail()
 }
 
 /// Whether any process in `group` still runs, a zombie not counting. The
@@ -428,45 +494,77 @@ pub fn process_cwd(pid: u32) -> Option<std::path::PathBuf> {
 /// it can't tell.
 #[cfg(target_os = "linux")]
 pub fn group_running(group: u32) -> bool {
+    assert_group(group);
     let entries = fs::read_dir("/proc").unwrap_or_else(|error| panic!("reading /proc: {error}"));
     for entry in entries {
         let entry = entry.unwrap_or_else(|error| panic!("reading /proc: {error}"));
         let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
             continue;
         };
-        let stat = match fs::read_to_string(format!("/proc/{pid}/stat")) {
-            Ok(stat) => stat,
-            // Exited since the folder was listed.
-            Err(error)
-                if error.kind() == io::ErrorKind::NotFound
-                    || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()) =>
-            {
-                continue;
-            }
-            Err(error) => panic!("reading /proc/{pid}/stat: {error}"),
+        let stat = match fs::read(format!("/proc/{pid}/stat")) {
+            Ok(stat) => Ok(stat),
+            Err(error) if vanished(&error) => continue,
+            Err(error) => Err(error.to_string()),
         };
-        // The state follows the name, which may hold spaces and parentheses,
-        // then the parent and the group.
-        let fields: Vec<&str> = stat
-            .rsplit_once(") ")
-            .map(|(_, fields)| fields.split_whitespace().take(3).collect())
-            .unwrap_or_default();
-        let [state, _, member_group] = fields[..] else {
-            panic!("unexpected /proc/{pid}/stat: {stat:?}");
+        // The state, the parent, then the group.
+        let fields = stat.as_deref().ok().and_then(stat_fields);
+        let member_group = fields
+            .as_ref()
+            .and_then(|fields| fields.get(2)?.parse::<u32>().ok());
+        let state = fields
+            .as_ref()
+            .and_then(|fields| proc_state(fields.first()?));
+        let why = || match &stat {
+            Ok(stat) => format!(
+                "unexpected /proc/{pid}/stat: {:?}",
+                String::from_utf8_lossy(stat)
+            ),
+            Err(error) => format!("reading /proc/{pid}/stat: {error}"),
         };
-        let member_group: u32 = member_group
-            .parse()
-            .unwrap_or_else(|_| panic!("unexpected /proc/{pid}/stat: {stat:?}"));
-        if member_group == group && !matches!(state, "Z" | "X") {
-            return true;
+        let member_group = match member_group {
+            Some(member_group) => member_group,
+            // Only the kernel knows the group of a row that can't be read.
+            None => match in_group(pid, group) {
+                Some(false) => continue,
+                Some(true) | None => panic!("{}", why()),
+            },
+        };
+        if member_group != group {
+            continue;
+        }
+        match state {
+            Some('Z' | 'X') => {}
+            Some(_) => return true,
+            None => panic!("{}", why()),
         }
     }
     false
 }
 
+/// Whether `pid` is in `group` by the kernel's account, or None when it
+/// can't say. A process that exited meanwhile is in no group.
+#[cfg(target_os = "linux")]
+fn in_group(pid: u32, group: u32) -> Option<bool> {
+    let pid = Pid::from_raw(i32::try_from(pid).ok()?)?;
+    match rustix::process::getpgid(Some(pid)) {
+        Ok(member_group) => Some(member_group.as_raw_nonzero().get() as u32 == group),
+        Err(rustix::io::Errno::SRCH) => Some(false),
+        Err(_) => None,
+    }
+}
+
 #[cfg(not(target_os = "linux"))]
 pub fn group_running(group: u32) -> bool {
     ps::group_running(group)
+}
+
+/// Panics unless `group` is a number a process group can have, so a bad
+/// recorded one can't read as a group that's gone.
+fn assert_group(group: u32) {
+    assert!(
+        group > 0 && i32::try_from(group).is_ok(),
+        "{group} can't be a process group"
+    );
 }
 
 /// A temporary folder named by its canonical path, removed on drop.
@@ -580,6 +678,12 @@ pub mod ps {
     /// The ones procps documents, and macOS's `?` so both read the same.
     #[cfg(target_os = "linux")]
     pub const STATES: &[char] = &['D', 'I', 'R', 'S', 'T', 't', 'W', 'X', 'Z', '?'];
+    /// The characters BSD `ps` documents after the state letter.
+    #[cfg(not(target_os = "linux"))]
+    pub const MODIFIERS: &str = "+<>AEHLNSUVWXs";
+    /// The ones procps documents.
+    #[cfg(target_os = "linux")]
+    pub const MODIFIERS: &str = "sl+<NL";
 
     /// One line of a listing: the process, its `stat` column, the other
     /// leading columns asked for, and whatever follows them.
@@ -650,13 +754,12 @@ pub mod ps {
     }
 
     /// The letter a `stat` column starts with, after checking it's one `ps`
-    /// documents and the rest are flags.
+    /// documents and everything after it is a documented modifier.
     pub fn state_letter(stat: &str) -> Option<char> {
         let mut chars = stat.chars();
         let letter = chars.next()?;
-        (STATES.contains(&letter)
-            && chars.all(|flag| flag.is_ascii_alphabetic() || "+<>.".contains(flag)))
-        .then_some(letter)
+        (STATES.contains(&letter) && chars.all(|modifier| MODIFIERS.contains(modifier)))
+            .then_some(letter)
     }
 
     pub fn state(pid: u32) -> Option<char> {
@@ -690,7 +793,8 @@ pub mod ps {
             })
             .collect();
         match pid {
-            None if rows.is_empty() => fail(args, output, "listed nothing"),
+            // Only an exit of 1 with nothing printed says "gone".
+            _ if rows.is_empty() => fail(args, output, "listed nothing"),
             Some(pid) if rows.iter().any(|row| row.pid != pid) => {
                 fail(args, output, "listed another process")
             }
@@ -739,6 +843,7 @@ pub mod ps {
 
     /// Whether any process in `group` still runs, a zombie not counting.
     pub fn group_running(group: u32) -> bool {
+        super::assert_group(group);
         let args = ["-A", "-o", "pid=,stat=,pgid="];
         let output = run(&args);
         let rows = judge_listing(&args, &output, None, 1, false);
@@ -772,6 +877,23 @@ pub mod ps {
             .map(|row| row.pid)
             .collect()
     }
+}
+
+/// Whether a recorded process whose `ps -E` arguments and environment are
+/// `rest` runs with one of `entries`, or None while it shows no environment
+/// at all. Any `NAME=value` word counts as showing one, since `ps -E` can't
+/// tell an argument from an entry.
+pub fn judge_recorded(rest: &str, entries: &[String]) -> Option<bool> {
+    if entries.iter().any(|entry| has_word(rest, entry)) {
+        return Some(true);
+    }
+    let entry_like = |word: &str| {
+        word.split_once('=').is_some_and(|(name, _)| {
+            name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+    };
+    rest.split(' ').any(entry_like).then_some(false)
 }
 
 /// macOS has no `/proc`, so its process probes ask `ps`.
@@ -811,8 +933,8 @@ mod darwin {
     /// Whether `pid` runs with one of `entries` in its environment.
     ///
     /// A process caught partway through exec may not show its environment
-    /// yet, so one with no `WINEPREFIX` at all is asked again for a while
-    /// before it counts as a stranger.
+    /// yet, so one showing none is asked again for a while. Skipping it
+    /// after that could leave a fake running, so that panics.
     pub fn runs_with_any(pid: u32, entries: &[String]) -> bool {
         for _ in 0..500 {
             let Some(row) = listing(Some(pid)).into_iter().next() else {
@@ -821,15 +943,14 @@ mod darwin {
             if row.state() == 'Z' {
                 return false;
             }
-            if entries.iter().any(|entry| has_word(&row.rest, entry)) {
-                return true;
-            }
-            if row.rest.starts_with("WINEPREFIX=") || row.rest.contains(" WINEPREFIX=") {
-                return false;
+            if let Some(ours) = super::judge_recorded(&row.rest, entries) {
+                return ours;
             }
             thread::sleep(Duration::from_millis(10));
         }
-        false
+        panic!(
+            "recorded process {pid} still shows no environment, so it can't be told from a stranger"
+        );
     }
 
     /// `ps -E` leaves out what it isn't allowed to read instead of failing,

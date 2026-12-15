@@ -218,30 +218,66 @@ rm -f "$pids"
 
 /// Defines `state_of PID`, which prints a process's state letter (`Z` for a
 /// zombie, `T` when stopped), fails with 1 once it's gone, and with 2 when it
-/// can't tell. Linux reads `/proc`. Without it, or with `FAKE_PROBE_WITH_PS`
-/// set, it asks `ps`, which counts as "gone" only when it exits 1 printing
-/// nothing at all, and as an answer only with a state letter BSD `ps`
-/// documents, or `?`, macOS's SIDL for a process still being created.
+/// can't tell.
+///
+/// Linux reads `/proc`, where only a missing `/proc/PID` means gone. Without
+/// it, or with `FAKE_PROBE_WITH_PS` set, it asks `ps`, which counts as "gone"
+/// only when it exits 1 printing nothing at all, and as an answer only when it
+/// exits 0 printing nothing on stderr and one line holding a state letter
+/// `ps` documents followed only by documented modifiers. macOS's `?`, SIDL for
+/// a process still being created, counts as a letter.
 ///
 /// A macro, so `FAKE_WINESERVER` can include it with `concat!`.
 macro_rules! state_of {
     () => {
         r#"state_of() {
     if [ -z "${FAKE_PROBE_WITH_PS-}" ] && [ -e /proc/self/stat ]; then
-        read -r _ _ s _ 2>/dev/null <"/proc/$1/stat" || return 1
-    else
-        said=$(ps -o stat= -p "$1" 2>&1)
-        found=$?
-        s=$(printf '%s' "$said" | tr -d ' ')
-        case $found/$said in 1/) return 1 ;; esac
-        case $found/$s in
-        0/[DIRSTUZ?]*[!A-Za-z+.\<\>]*) ;;
-        0/[DIRSTUZ?]*) printf '%s\n' "$s" && return 0 ;;
+        if ! { IFS= read -r s <"/proc/$1/stat"; } 2>/dev/null; then
+            [ -e "/proc/$1" ] || return 1
+            printf "can't read /proc/%s/stat\n" "$1" >&2
+            return 2
+        fi
+        # The name may hold spaces and parentheses, so the state is the
+        # first field after the last ")".
+        s=${s##*)}
+        s=${s# }
+        s=${s%% *}
+        case $s in
+        [DIRSTtWXZ]) printf '%s\n' "$s" && return 0 ;;
         esac
-        printf 'ps -p %s exited %s: %s\n' "$1" "$found" "$said" >&2
+        printf 'unexpected /proc/%s/stat state: %s\n' "$1" "$s" >&2
         return 2
     fi
-    printf '%s\n' "$s"
+    if [ -e /proc/self/stat ]; then
+        letters='DIRSTtWXZ?' mods='sl+<NL'
+    else
+        letters='DIRSTUZ?' mods='+<>AEHLNSUVWXs'
+    fi
+    # ps's stderr reaches the capture before its stdout is printed, so only a
+    # silent stderr leaves the marker in front.
+    said=$({ out=$(ps -o stat= -p "$1" 2>&3; printf '/%s' "$?"); printf 'ps-stdout:%s' "$out"; } 3>&1)
+    case $said in
+    ps-stdout:*/1) [ "$said" = ps-stdout:/1 ] && return 1 ;;
+    ps-stdout:*/0)
+        line=${said#ps-stdout:}
+        line=${line%/0}
+        nl='
+'
+        case $line in *"$nl") line=${line%"$nl"} ;; *) line=$nl ;; esac
+        line=${line#"${line%%[! ]*}"}
+        line=${line%"${line##*[! ]}"}
+        case $line in
+        [$letters]*)
+            case ${line#?} in
+            *[!$mods]*) ;;
+            *) printf '%s\n' "${line%"${line#?}"}" && return 0 ;;
+            esac
+            ;;
+        esac
+        ;;
+    esac
+    printf 'ps -p %s gave no clear answer: %s\n' "$1" "$said" >&2
+    return 2
 }
 "#
     };
@@ -263,11 +299,11 @@ pub const FAKE_WINESERVER: &str = concat!(
 case "$1" in
 -w)
     # Gives up after a minute, so a recorded pid that never goes away can't hold
-    # it forever.
+    # it forever. Tests of the cap set a smaller one.
     i=0
     while read -r program sleeper 2>/dev/null <"$pids"; do
-        if [ "$i" -ge 600 ]; then
-            echo "fake wineserver: $program still runs after a minute" >&2
+        if [ "$i" -ge "${FAKE_WINESERVER_CAP:-600}" ]; then
+            echo "fake wineserver: $program still runs at the loop cap" >&2
             kill -KILL $$
         fi
         state=$(state_of "$program")
