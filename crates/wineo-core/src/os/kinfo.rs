@@ -100,10 +100,15 @@ impl<'a> Table<'a> {
     }
 
     /// Every process in `group`, zombies included, or None when any of them
-    /// can't be read.
+    /// can't be read or has a second record anywhere in the table, which
+    /// could say it's live in another group.
     pub(crate) fn group(&self, group: u32) -> Option<Vec<Kinfo>> {
         self.rows_where(PGID, group)
-            .map(|record| parse(record).filter(|info| info.group == group))
+            .map(|record| {
+                parse(record)
+                    .filter(|info| info.group == group)
+                    .filter(|info| self.rows_where(PID, info.pid).nth(1).is_none())
+            })
             .collect()
     }
 
@@ -283,6 +288,26 @@ mod tests {
         let doubled = [encode(own, false), encode(LIVE, false), encode(LIVE, false)].concat();
         let table = Table::new(&doubled, own.pid).expect("a whole table");
         assert_eq!(table.process(LIVE.pid), None);
+        assert_eq!(table.group(LIVE.group), None);
+        // A zombie record in the group can't hide a live one for the same pid
+        // elsewhere.
+        let zombie = Kinfo {
+            zombie: true,
+            ..LIVE
+        };
+        let elsewhere = Kinfo {
+            group: 4300,
+            ..LIVE
+        };
+        let split = [
+            encode(own, false),
+            encode(zombie, false),
+            encode(elsewhere, false),
+        ]
+        .concat();
+        let table = Table::new(&split, own.pid).expect("a whole table");
+        assert_eq!(table.group(LIVE.group), None);
+        assert_eq!(table.group(4300), None);
     }
 
     #[test]
