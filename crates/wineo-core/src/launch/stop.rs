@@ -189,6 +189,7 @@ pub fn stop_run_with(
     let timeout = Duration::from_secs(u64::from(grace) + u64::from(hook_grace) + 10);
     if supervisor::stop_with_after(&runtime, force, timeout, has_after)
         .with_context(|| format!("failed to stop {name}"))?
+        && !left_live(&runtime)?
     {
         // A finished state precedes the Hook handoff, which still holds the
         // run lock. Wait through it before checking the Hook lock.
@@ -278,6 +279,18 @@ pub fn stop_run_with(
     } else {
         Ok(StopOutcome::NotRunning { messages })
     }
+}
+
+/// Whether a supervisor that let go of the run left it marked running,
+/// which it does when it couldn't confirm the run ended. That's a lost run
+/// now, to clean up as one rather than call stopped.
+fn left_live(runtime: &Runtime) -> Result<bool> {
+    let marked = runtime
+        .read_state()
+        .ok()
+        .flatten()
+        .is_some_and(|run| run.status == crate::runtime::RunStatus::Running);
+    Ok(marked && !runtime.is_running()?)
 }
 
 fn wait_hook(

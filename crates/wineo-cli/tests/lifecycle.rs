@@ -323,6 +323,48 @@ fn starting_another_target_while_running_is_an_error() {
     assert_success(&f.run(&["start", "app", "--target", "a"]));
 }
 
+/// A supervisor that lets go of the run without finishing it, here by dying
+/// mid-stop, leaves it lost, so `stop` cleans it up as one rather than
+/// calling it stopped while the program runs on.
+#[test]
+fn a_stop_whose_supervisor_leaves_the_run_live_cleans_it_up_as_lost() {
+    let f = Fixture::new();
+    f.global_config("stop_timeout = 30\n");
+    f.environment("app", "[targets.stubborn]\nexe = \"stubborn\"\n");
+    assert_success(&f.run(&["start", "app"]));
+    wait_for("the program to start", || f.fake_program_running("app"));
+    let supervisor = f.runtime("app").holder_pid().unwrap().unwrap();
+
+    let stopping = KillOnDrop::new(
+        f.wineo()
+            .args(["stop", "app"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the request to close", || {
+        f.log("app").contains("wineo: stopping")
+    });
+    let killed = Command::new("kill")
+        .args(["-KILL", &supervisor.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+
+    let stopped = stopping.wait_with_output().unwrap();
+    assert_success(&stopped);
+    assert_eq!(stdout(&stopped), "");
+    assert!(
+        stderr(&stopped)
+            .contains("wineo lost track of app's last run, so it killed anything left behind"),
+        "{}",
+        stderr(&stopped)
+    );
+    assert!(!f.fake_program_running("app"));
+    assert!(f.state("app").contains("status = \"stopped\""));
+}
+
 #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_kills_what_ignores_a_request_to_close() {
