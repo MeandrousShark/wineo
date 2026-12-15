@@ -301,6 +301,29 @@ pub const FAKE_WINESERVER: &str = concat!(
     "#!/bin/sh\n",
     state_of!(),
     r#"pids="$WINEPREFIX/fake-pids"
+# Whether process $1 is at least as old as the pids file, so it's the one
+# recorded there and not one that took its number since. The file's age is
+# counted a second up, for the coarse clocks both sides use.
+recorded() {
+    age=$(ps -o etime= -p "$1" 2>/dev/null) || return 1
+    [ -n "$age" ] || return 1
+    # `[[dd-]hh:]mm:ss`, split into its numbers on purpose.
+    # shellcheck disable=SC2046
+    set -- $(printf '%s
+' "$age" | tr -- '-:' '  ')
+    days=0
+    if [ $# -eq 4 ]; then
+        days=${1#0}
+        shift
+    fi
+    seconds=0
+    for part; do
+        seconds=$((seconds * 60 + ${part#0}))
+    done
+    seconds=$((seconds + days * 86400))
+    written=$(stat -c %Y "$pids" 2>/dev/null || stat -f %m "$pids" 2>/dev/null) || return 1
+    [ "$seconds" -ge $(($(date +%s) - written - 1)) ]
+}
 case "$1" in
 -w)
     # Gives up after a minute, so a recorded pid that never goes away can't hold
@@ -324,7 +347,9 @@ case "$1" in
         # gone as it gets, the way the real wineserver sees it disconnect. The
         # pids go too: returning ends a run, and `-k` may not have got to them.
         case $state in Z*)
-            kill -9 "$sleeper" 2>/dev/null
+            if recorded "$sleeper"; then
+                kill -9 "$sleeper" 2>/dev/null
+            fi
             rm -f "$pids"
             break
             ;;
@@ -335,7 +360,11 @@ case "$1" in
     ;;
 -k)
     if read -r program sleeper 2>/dev/null <"$pids"; then
-        kill -9 "$program" "$sleeper" 2>/dev/null
+        for pid in $program $sleeper; do
+            if recorded "$pid"; then
+                kill -9 "$pid" 2>/dev/null
+            fi
+        done
         rm -f "$pids"
     fi
     ;;
