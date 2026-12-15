@@ -126,7 +126,8 @@ fn hooks_after_variables_and_portable_root() {
 
 #[test]
 fn hooks_run_in_home_capture_output_and_report_nonzero_exit() {
-    let root = tempfile::tempdir().unwrap();
+    // Canonical, since `pwd` prints macOS's /private/var for /var.
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path(), false);
     let locks = Locks::new(&paths);
     let guard = locks
