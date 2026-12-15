@@ -2,7 +2,7 @@ use rustix::process::{WaitId, WaitIdOptions, waitid};
 #[cfg(target_os = "linux")]
 use std::fs;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -399,7 +399,7 @@ fn a_leaderless_group_settles_once_only_zombies_are_left() {
 
 /// Kills a test process's group even when an assertion panics first.
 #[cfg(target_os = "linux")]
-struct KillGroupOnDrop(Child);
+struct KillGroupOnDrop(std::process::Child);
 
 #[cfg(target_os = "linux")]
 impl Drop for KillGroupOnDrop {
