@@ -496,15 +496,18 @@ fn a_live_owner_keeps_its_zombie_leader_as_a_witness_until_children_stop() {
 }
 
 /// Starts `script` leading its own group and waits for it to print a line.
-fn ready_group(script: &str) -> Child {
+/// The group is guarded first, so a failed read or check can't leave it.
+fn ready_group(script: &str) -> KillOnDrop {
     let mut child = process_group(&mut Command::new("sh"))
         .args(["-c", script])
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let child = KillOnDrop::group(child);
     let mut ready = String::new();
     use std::io::BufRead;
-    std::io::BufReader::new(child.stdout.take().unwrap())
+    std::io::BufReader::new(stdout)
         .read_line(&mut ready)
         .unwrap();
     assert_eq!(ready, "ready\n");
@@ -515,7 +518,7 @@ fn ready_group(script: &str) -> Child {
 /// another thread, and returns its answer, the steps taken, and how long
 /// it took.
 fn stopped(
-    mut child: Child,
+    mut child: KillOnDrop,
     grace: Duration,
     stop: impl FnOnce(&Token) + Send + 'static,
 ) -> (Ended, Vec<Step>, Duration) {
@@ -529,7 +532,7 @@ fn stopped(
     let mut steps = Vec::new();
     let mut escalation = Escalation::new(grace, None);
     let answer = stop_group(
-        &child,
+        child.child(),
         Signal::TERM,
         &mut escalation,
         &token,
@@ -541,7 +544,7 @@ fn stopped(
     );
     let elapsed = started.elapsed();
     let live = group_has_live_members(child.id());
-    let _ = signal_led_group(&child, Signal::KILL);
+    let _ = signal_led_group(child.child(), Signal::KILL);
     child.wait().unwrap();
     assert_eq!(live, Some(false), "the group outlived the stop");
     (answer.unwrap().unwrap(), steps, elapsed)
@@ -609,7 +612,7 @@ fn a_leader_exiting_on_its_own_leaves_its_group_alone() {
     let token = Token::new();
     let mut escalation = Escalation::new(Duration::ZERO, None);
     let stopped = stop_group(
-        &child,
+        child.child(),
         Signal::TERM,
         &mut escalation,
         &token,
@@ -620,7 +623,7 @@ fn a_leader_exiting_on_its_own_leaves_its_group_alone() {
         },
     );
     let live = group_has_live_members(child.id());
-    let _ = signal_led_group(&child, Signal::KILL);
+    let _ = signal_led_group(child.child(), Signal::KILL);
     child.wait().unwrap();
     assert_eq!(stopped.unwrap().unwrap(), Ended::Exited);
     assert_eq!(live, Some(true));
@@ -660,7 +663,7 @@ fn a_stop_without_pidfd_or_eventfd_still_stops_and_settles_the_group() {
     let mut escalation = Escalation::new(grace, None);
     let mut steps = Vec::new();
     let answer = stop_group_with(
-        &child,
+        child.child(),
         Signal::TERM,
         &mut escalation,
         &token,
@@ -673,7 +676,7 @@ fn a_stop_without_pidfd_or_eventfd_still_stops_and_settles_the_group() {
         Err(io::Error::from_raw_os_error(Errno::NOSYS.raw_os_error())),
     );
     let live = group_has_live_members(child.id());
-    let _ = signal_led_group(&child, Signal::KILL);
+    let _ = signal_led_group(child.child(), Signal::KILL);
     child.wait().unwrap();
     assert_eq!(answer.unwrap().unwrap(), Ended::Stopped);
     assert_eq!(steps, [Step::Ask, Step::Kill]);
@@ -688,7 +691,7 @@ fn a_killed_group_that_cant_be_inspected_is_never_called_stopped() {
     token.force();
     let mut escalation = Escalation::new(Duration::from_secs(30), None);
     let answer = stop_group_probed(
-        &child,
+        child.child(),
         Signal::TERM,
         &mut escalation,
         &token,
@@ -696,7 +699,7 @@ fn a_killed_group_that_cant_be_inspected_is_never_called_stopped() {
         |_| Ok::<_, ()>(()),
         |_| None,
     );
-    let _ = signal_led_group(&child, Signal::KILL);
+    let _ = signal_led_group(child.child(), Signal::KILL);
     child.wait().unwrap();
     assert_eq!(answer.unwrap().unwrap(), Ended::Unconfirmed);
 }
@@ -706,7 +709,7 @@ fn a_killed_group_that_cant_be_inspected_is_never_called_stopped() {
 fn a_failing_output_read_after_the_leader_exits_still_kills_its_group() {
     // The leader hands off to a descendant and exits, and then reading
     // its output fails, with no stop requested.
-    let mut child = KillOnDrop::group(ready_group("sleep 30 & echo ready; exit 0"));
+    let mut child = ready_group("sleep 30 & echo ready; exit 0");
     let group = child.id();
     bounded(TEST_BOUND, Some(group), move || {
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -759,7 +762,7 @@ fn cleanup_of_a_group_that_never_settles_gives_up_unconfirmed() {
     let leader = child.clone();
     let (answer, elapsed) = finishes_within(bound + Duration::from_secs(3), move || {
         let leader = leader.lock().unwrap();
-        abandon(&leader, &|_| Some(true), "read failed", bound).map_err(|err| err.kind())
+        abandon(leader.child(), &|_| Some(true), "read failed", bound).map_err(|err| err.kind())
     });
     child.lock().unwrap().wait().unwrap();
     assert_eq!(answer, Ok(Err(("read failed", Ended::Unconfirmed))));
@@ -788,7 +791,7 @@ fn reaping_a_leader_that_never_becomes_waitable_gives_up() {
 #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
-    let mut child = KillOnDrop::group(ready_group("trap '' TERM; echo ready; sleep 30"));
+    let mut child = ready_group("trap '' TERM; echo ready; sleep 30");
     let group = child.id();
     bounded(TEST_BOUND, Some(group), move || {
         let token = Token::new();
@@ -808,7 +811,8 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
         }
         let status = child.try_wait().unwrap();
         if status.is_none() {
-            let _ = child.kill();
+            // The whole group, while the unreaped leader still pins its number.
+            let _ = signal_led_group(child.child(), Signal::KILL);
             let _ = child.wait();
         }
         assert_eq!(answer.unwrap(), Err(("cleanup failed", Ended::Stopped)));
