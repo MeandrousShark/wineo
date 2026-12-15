@@ -327,6 +327,9 @@ recorded() {
         seconds=$((seconds * 60 + ${part#0}))
     done
     seconds=$((seconds + days * 86400))
+    # The fake removes the record as it ends, so a record gone by now is one
+    # whose processes it has already seen to.
+    [ -e "$pids" ] || return 1
     written=
     now=
     for dir in ${FAKE_WINESERVER_TOOLS:-/usr/bin /bin}; do
