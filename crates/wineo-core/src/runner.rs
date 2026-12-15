@@ -606,6 +606,11 @@ fn signal_group(group: Option<u32>, signal: Signal) -> Result<Killed> {
     match kill_process_group(pid, signal) {
         Ok(()) => Ok(Killed::Done),
         Err(Errno::SRCH) => Ok(Killed::Gone),
+        // macOS refuses a group left with only zombies, which have nothing
+        // left to kill.
+        Err(Errno::PERM) if crate::os::refused_for_zombies(pid.as_raw_nonzero().get() as u32) => {
+            Ok(Killed::Gone)
+        }
         Err(err) => {
             Err(io::Error::from(err)).context(|| format!("failed to signal process group {pid:?}"))
         }
@@ -830,6 +835,36 @@ mod tests {
         assert_eq!(linux_runners_allowed_by(Some(OsStr::new("0"))), linux);
         assert_eq!(linux_runners_allowed_by(Some(OsStr::new(""))), linux);
         assert!(linux_runners_allowed_by(Some(OsStr::new("1"))));
+    }
+
+    /// macOS refuses a signal to a group of only zombies with `EPERM`, which
+    /// the group's end has nothing left to kill. Linux delivers it.
+    #[test]
+    fn a_group_of_only_zombies_is_signalled_without_an_error() {
+        let child = crate::test_script::KillOnDrop::group(
+            std::process::Command::new("sh")
+                .args(["-c", "exit 0"])
+                .process_group(0)
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !crate::process::leader_exited(child.child()).unwrap() {
+            assert!(Instant::now() < deadline, "the leader never exited");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let expected = if cfg!(target_os = "macos") {
+            Killed::Gone
+        } else {
+            Killed::Done
+        };
+        for signal in [Signal::TERM, Signal::KILL] {
+            assert_eq!(
+                signal_group(Some(child.id()), signal).unwrap(),
+                expected,
+                "{signal:?}"
+            );
+        }
     }
 
     #[test]
