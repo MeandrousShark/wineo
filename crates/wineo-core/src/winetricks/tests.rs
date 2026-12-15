@@ -358,11 +358,30 @@ fn token_cancels_from_another_thread_and_cleans_partial_work() {
     )))
     .unwrap();
     // A shell can't trap a signal it started with ignored, and a test run
-    // launched with `&` from a script ignores SIGINT. `env` puts it back to
-    // the default before the child test starts the fake.
-    let output = Command::new("env")
-        .arg("--default-signal=INT")
-        .arg(std::env::current_exe().unwrap())
+    // launched with `&` from a script ignores SIGINT. GNU `env` puts it back
+    // to the default before the child test starts the fake. BSD `env` can't,
+    // so on macOS the test needs SIGINT at its default from the start.
+    #[cfg(target_os = "linux")]
+    let mut child = {
+        let mut command = Command::new("env");
+        command
+            .arg("--default-signal=INT")
+            .arg(std::env::current_exe().unwrap());
+        command
+    };
+    #[cfg(not(target_os = "linux"))]
+    let mut child = {
+        let ignored = crate::test_script::ps::one(std::process::id(), &["-o", "sigignore="])
+            .expect("this test is running");
+        let ignored = u64::from_str_radix(ignored.trim(), 16)
+            .unwrap_or_else(|_| panic!("ps gave an unreadable signal mask {ignored:?}"));
+        assert!(
+            ignored & (1 << (rustix::process::Signal::INT.as_raw() - 1)) == 0,
+            "this test ignores SIGINT, which BSD env can't undo; run it with SIGINT at its default"
+        );
+        Command::new(std::env::current_exe().unwrap())
+    };
+    let output = child
         .args([
             "--exact",
             "winetricks::tests::token_cancel_child",
