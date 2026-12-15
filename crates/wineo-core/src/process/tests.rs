@@ -310,6 +310,31 @@ fn a_live_group_is_signaled_without_touching_a_foreign_group() {
     );
 }
 
+/// A member whose details can't be read just before its signal is skipped,
+/// and a kill that skipped one proves nothing, even though the leader still
+/// reads as owning the group.
+#[test]
+fn a_member_that_cant_be_checked_is_never_signalled_and_proves_nothing() {
+    let mut owned = ready_group("sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    assert_eq!(identity.ownership(), GroupOwnership::Owned);
+    let unreadable = |_| ProcRead::Unknown;
+    assert_eq!(
+        identity
+            .signal_if_owned_by(Signal::KILL, &unreadable)
+            .unwrap(),
+        GroupOwnership::Unknown
+    );
+    assert_eq!(
+        identity
+            .signal_if_live_by(Signal::KILL, &unreadable)
+            .unwrap(),
+        GroupOwnership::Unknown
+    );
+    assert_eq!(group_has_live_members(identity.group), Some(true));
+    assert!(owned.try_wait().unwrap().is_none());
+}
+
 #[test]
 fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
     let mut leader = process_group(&mut Command::new("sh"))

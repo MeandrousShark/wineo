@@ -146,6 +146,16 @@ impl Identity {
     /// process by a group number alone, which could be reused between checking
     /// and killing.
     pub fn signal_if_owned(&self, signal: Signal) -> io::Result<GroupOwnership> {
+        self.signal_if_owned_by(signal, &read_stat)
+    }
+
+    /// `signal_if_owned`, re-checking each member just before its signal
+    /// with `read`.
+    fn signal_if_owned_by(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+    ) -> io::Result<GroupOwnership> {
         let group = self.group;
         match self.ownership() {
             GroupOwnership::Owned => {}
@@ -184,8 +194,12 @@ impl Identity {
             if !self.leader_is_recorded() {
                 return Ok(GroupOwnership::Unknown);
             }
-            if !member_is_recorded(pid, group, start_time) {
-                continue;
+            // A member that can't be checked is never signalled, and then
+            // nothing here may count as proof.
+            match member_is_recorded_by(read, pid, group, start_time) {
+                Some(true) => {}
+                Some(false) => continue,
+                None => return Ok(GroupOwnership::Unknown),
             }
             if member.exited()? {
                 continue;
@@ -195,11 +209,12 @@ impl Identity {
         let Some((start_time, member)) = leader else {
             return Ok(GroupOwnership::Unknown);
         };
-        if self.leader_is_recorded()
-            && member_is_recorded(group, group, start_time)
-            && !member.exited()?
-        {
-            signaled |= member.signal(signal)?;
+        if self.leader_is_recorded() {
+            match member_is_recorded_by(read, group, group, start_time) {
+                Some(true) if !member.exited()? => signaled |= member.signal(signal)?,
+                Some(_) => {}
+                None => return Ok(GroupOwnership::Unknown),
+            }
         }
 
         if signaled {
@@ -214,6 +229,16 @@ impl Identity {
     /// This can continue a cleanup after that leader has exited, since an
     /// extant group with a dead leader still needs settling.
     pub fn signal_if_live(&self, signal: Signal) -> io::Result<GroupOwnership> {
+        self.signal_if_live_by(signal, &read_stat)
+    }
+
+    /// `signal_if_live`, re-checking each member just before its signal with
+    /// `read`.
+    fn signal_if_live_by(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+    ) -> io::Result<GroupOwnership> {
         let ownership = self.ownership();
         if ownership != GroupOwnership::Owned {
             return Ok(ownership);
@@ -230,7 +255,12 @@ impl Identity {
             if self.ownership() != GroupOwnership::Owned {
                 return Ok(GroupOwnership::Unknown);
             }
-            if !member_is_recorded(pid, self.group, start_time) || member.exited()? {
+            match member_is_recorded_by(read, pid, self.group, start_time) {
+                Some(true) => {}
+                Some(false) => continue,
+                None => return Ok(GroupOwnership::Unknown),
+            }
+            if member.exited()? {
                 continue;
             }
             signaled |= member.signal(signal)?;
@@ -698,8 +728,19 @@ fn classify_group(
     }
 }
 
-fn member_is_recorded(pid: u32, group: u32, start_time: u64) -> bool {
-    matches!(read_stat(pid), ProcRead::Found(stat) if stat.start_time == start_time && stat.group == group)
+/// Whether `pid` is still the member recorded with `start_time` in `group`,
+/// as `read` reads it. None when it can't be read.
+fn member_is_recorded_by(
+    read: &impl Fn(u32) -> ProcRead,
+    pid: u32,
+    group: u32,
+    start_time: u64,
+) -> Option<bool> {
+    match read(pid) {
+        ProcRead::Found(stat) => Some(stat.start_time == start_time && stat.group == group),
+        ProcRead::Gone => Some(false),
+        ProcRead::Unknown => None,
+    }
 }
 
 /// Whether a group whose leader has exited has nothing left that can run.
@@ -737,11 +778,15 @@ fn open_group_members(group: u32) -> Result<Vec<(u32, u64, Member)>, ()> {
             Ok(None) => continue,
             Err(_) => return Err(()),
         };
-        if member_is_recorded(pid, group, stat.start_time) {
-            if member.exited().map_err(|_| ())? {
-                continue;
+        match member_is_recorded_by(&read_stat, pid, group, stat.start_time) {
+            Some(true) => {
+                if member.exited().map_err(|_| ())? {
+                    continue;
+                }
+                members.insert(pid, (stat.start_time, member));
             }
-            members.insert(pid, (stat.start_time, member));
+            Some(false) => {}
+            None => return Err(()),
         }
     }
     Ok(members
