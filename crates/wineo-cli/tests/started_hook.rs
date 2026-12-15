@@ -664,6 +664,37 @@ fn ctrl_c_twice_in_run_kills_the_hook_at_once() {
     interrupt(&run);
     thread::sleep(Duration::from_millis(500));
     let termed_early = hook.termed().exists();
+    let debug_state = f.runtime("app").read_state().ok().flatten();
+    let debug_ps = std::process::Command::new("ps")
+        .args(["-ax", "-o", "pid=,ppid=,pgid=,stat=,command="])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let debug_root = f.root.path().display().to_string();
+    let debug_groups = [
+        hook.pid().to_string(),
+        debug_state
+            .as_ref()
+            .and_then(|s| s.group)
+            .unwrap_or_default()
+            .to_string(),
+    ];
+    let debug_ps: Vec<&str> = debug_ps
+        .lines()
+        .filter(|l| {
+            l.contains(&debug_root)
+                || l.split_whitespace()
+                    .nth(2)
+                    .is_some_and(|g| debug_groups.iter().any(|d| d == g))
+        })
+        .collect();
+    eprintln!(
+        "DEBUG termed_early={termed_early} hook={} child={} state={:?} ps=\n{}",
+        hook.pid(),
+        hook.child(),
+        debug_state.as_ref().map(|s| (s.status, s.pid, s.group)),
+        debug_ps.join("\n")
+    );
     interrupt(&run);
     let begun = Instant::now();
     let output = finish(run, Duration::from_secs(10));
