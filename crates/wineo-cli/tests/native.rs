@@ -37,6 +37,14 @@ touch "$0.running"
 while :; do sleep 0.1; done
 "#;
 
+/// Closes when asked, but leaves a child behind that ignores the request,
+/// the way a launcher can exit during a stop while its game runs on.
+const LEAVES_A_CHILD: &str = r#"#!/bin/sh
+sh -c 'trap "" TERM; touch "$1.running"; while :; do sleep 0.1; done' sh "$0" &
+trap 'exit 0' TERM
+while :; do sleep 0.1; done
+"#;
+
 const EXIT_3: &str = "#!/bin/sh\nexit 3\n";
 
 impl NativeFixture for Fixture {
@@ -134,7 +142,6 @@ fn start_runs_a_native_program_and_status_shows_it_running() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_handoff_keeps_the_run_going_until_its_child_exits() {
     let f = Fixture::new();
@@ -162,7 +169,6 @@ fn a_handoff_keeps_the_run_going_until_its_child_exits() {
     assert!(marker(&launcher, ".done").exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_kills_a_native_program_that_ignores_a_request_to_close() {
     let f = Fixture::new();
@@ -187,7 +193,33 @@ fn stop_kills_a_native_program_that_ignores_a_request_to_close() {
     assert!(f.state("dusk").contains("status = \"stopped\""));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
+#[test]
+fn stop_waits_out_a_child_left_by_a_launcher_that_exits_during_it() {
+    let f = Fixture::new();
+    f.global_config("stop_timeout = 1\n");
+    let launcher = f.script("launcher.sh", LEAVES_A_CHILD);
+    f.native("dusk", &target(&launcher));
+    assert_success(&f.run(&["start", "dusk"]));
+    wait_for("the child to start", || {
+        marker(&launcher, ".running").exists()
+    });
+
+    let began = Instant::now();
+    let stopped = f.run(&["stop", "dusk"]);
+    assert_success(&stopped);
+    assert_eq!(stdout(&stopped), "Stopped dusk\n");
+    // The launcher closes on the request, so only the kill after the
+    // timeout can end the child it left.
+    assert!(began.elapsed() >= Duration::from_secs(1));
+    assert!(!f.run_group_alive("dusk"));
+    let log = f.log("dusk");
+    assert!(
+        log.contains("wineo: killing everything left in the process group"),
+        "{log}"
+    );
+    assert!(f.state("dusk").contains("status = \"stopped\""));
+}
+
 #[test]
 fn stop_cleans_up_a_lost_native_run_through_its_group() {
     let f = Fixture::new();

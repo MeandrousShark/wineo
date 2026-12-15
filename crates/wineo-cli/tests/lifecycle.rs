@@ -2055,7 +2055,6 @@ fn a_proton_run_lasts_until_what_umu_handed_off_to_exits() {
     assert!(f.prefix("hades").join("handoff-done").exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_kills_what_a_proton_run_leaves_after_umu_closes() {
     let f = Fixture::new();
