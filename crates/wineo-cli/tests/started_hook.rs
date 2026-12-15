@@ -34,9 +34,16 @@ fn toml_string(value: &str) -> String {
 const GAME: &str = "#!/bin/sh\ni=0\nwhile [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n";
 /// Exits by itself after a second.
 const QUICK: &str = "#!/bin/sh\nsleep 1\n";
-/// Ignores requests to close, so only a kill ends it.
-const STUBBORN: &str =
-    "#!/bin/sh\ntrap '' TERM\ni=0\nwhile [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n";
+/// Ignores requests to close, so only a kill ends it. Says so in
+/// `NAME-game.ready` once it does; see `ignoring_term`.
+const STUBBORN: &str = "#!/bin/sh\ntrap '' TERM\n: >\"$0.ready\"\ni=0\nwhile [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n";
+
+/// Waits for the stubborn game `name` to ignore TERM. The hook can start
+/// before the game's shell gets that far, so a stop sent then would end it.
+fn ignoring_term(f: &Fixture, name: &str) {
+    let ready = f.root.path().join("bin").join(format!("{name}-game.ready"));
+    wait_for("the game to ignore TERM", || ready.exists());
+}
 
 /// A native environment running `program`, with `hooks` as its config's
 /// hook lines.
@@ -538,6 +545,7 @@ fn restart_waits_for_a_game_and_a_hook_that_take_their_whole_timeouts() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     assert_success(&f.run(&["start", "app"]));
     let first = hook.pid();
+    ignoring_term(&f, "app");
     let restart = f.run(&["restart", "app"]);
     assert_success(&restart);
     assert!(
@@ -583,6 +591,7 @@ fn a_game_killed_by_its_timeout_leaves_the_hook_its_term_and_full_grace() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     assert_success(&f.run(&["start", "app"]));
     hook.pid();
+    ignoring_term(&f, "app");
     let stop = spawn(&f, &["stop", "app"]);
     wait_for("the hook's TERM", || hook.termed().exists());
     let termed = Instant::now();
@@ -601,6 +610,7 @@ fn a_game_killed_by_its_timeout_in_run_leaves_the_hook_its_term_and_full_grace()
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     let run = spawn(&f, &["run", "app"]);
     hook.pid();
+    ignoring_term(&f, "app");
     let stop = spawn(&f, &["stop", "app"]);
     wait_for("the hook's TERM", || hook.termed().exists());
     let termed = Instant::now();
@@ -624,6 +634,7 @@ fn stop_force_kills_the_hook_at_once_before_and_after_the_game_ended() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     assert_success(&f.run(&["start", "app"]));
     hook.pid();
+    ignoring_term(&f, "app");
     hook.child();
     let begun = Instant::now();
     assert_success(&f.run(&["stop", "--force", "app"]));
@@ -674,6 +685,7 @@ fn ctrl_c_twice_in_run_kills_the_hook_at_once() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     let run = spawn(&f, &["run", "app"]);
     hook.pid();
+    ignoring_term(&f, "app");
     hook.child();
     interrupt(&run);
     thread::sleep(Duration::from_millis(500));
@@ -740,6 +752,7 @@ fn stop_waits_for_the_hook_when_the_config_broke_or_dropped_it() {
                 native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
                 assert_success(&f.run(&["start", "app"]));
                 hook.pid();
+                ignoring_term(&f, "app");
                 fs::write(f.config_dir().join("environments/app.toml"), config).unwrap();
                 let stopped = f.run(&["stop", "app"]);
                 assert_success(&stopped);
