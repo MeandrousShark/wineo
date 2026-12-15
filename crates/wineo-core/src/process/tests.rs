@@ -809,6 +809,7 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
         let token = Token::new();
         token.force();
         let mut escalation = Escalation::new(Duration::from_secs(30), None);
+        let started = Instant::now();
         let answer = stop_group(
             child.child(),
             Signal::TERM,
@@ -817,6 +818,14 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
             None,
             |step| step.map_or(Ok(()), |_| Err("cleanup failed")),
         );
+        if !matches!(answer, Ok(Err((_, Ended::Stopped)))) {
+            // Whether the group read failed at once or never settled.
+            eprintln!(
+                "stop answered {answer:?} after {:?}; the group now reads {:?}",
+                started.elapsed(),
+                group_has_live_members(group)
+            );
+        }
         let deadline = Instant::now() + Duration::from_secs(2);
         while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
