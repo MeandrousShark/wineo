@@ -51,6 +51,12 @@ pub fn dispatch_if_supervise() -> Option<Result<()>> {
 /// starting up can be invisible to wineserver the first time.
 const KILL_RETRY: Duration = Duration::from_secs(1);
 
+/// How long kills go on after the first one when none could prove what they
+/// reach, such as a run whose identity was never recorded. Well inside the
+/// 10 s a `stop` waits past the grace period, so it sees the run left lost
+/// rather than timing out.
+const UNKNOWN_GIVE_UP: Duration = Duration::from_secs(5);
+
 enum Event {
     Exited(io::Result<ExitStatus>),
     WaitFailed(Error),
@@ -367,6 +373,10 @@ impl Supervisor {
         let asks = CloseGuard(TrackedChild::default());
         let kills = CloseGuard(TrackedChild::default());
         let mut kill_out = false;
+        // Whether any kill has proved what it reaches, and whether one has
+        // come back unable to.
+        let mut kill_proved = false;
+        let mut kill_unknown = false;
         let mut rekill_waiting = false;
         let mut forced = false;
         let lost = || Err(Error::Unsettled("lost track of the program".to_owned()));
@@ -436,8 +446,9 @@ impl Supervisor {
                     Event::Killed(result) => {
                         kill_out = false;
                         match result {
-                            Ok(GroupOwnership::Owned | GroupOwnership::Gone) => {}
+                            Ok(GroupOwnership::Owned | GroupOwnership::Gone) => kill_proved = true,
                             Ok(GroupOwnership::Unknown) => {
+                                kill_unknown = true;
                                 watched(Watched::Notice(Notice::Warning(Error::Unsettled(
                                     "process-group ownership could not be confirmed".to_owned(),
                                 ))))
@@ -463,6 +474,17 @@ impl Supervisor {
                 Some(step @ (Step::Kill | Step::Rekill)) => {
                     if step == Step::Kill {
                         watched(Watched::Notice(Notice::Killing));
+                    }
+                    if kill_unknown
+                        && !kill_proved
+                        && escalation
+                            .killed_at()
+                            .is_some_and(|since| since.elapsed() >= UNKNOWN_GIVE_UP)
+                    {
+                        break Err(Error::Unsettled(
+                            "process-group ownership could not be confirmed, so the stop gave up"
+                                .to_owned(),
+                        ));
                     }
                     if let Some(limit) = give_up
                         && escalation
@@ -1252,6 +1274,29 @@ done
             (watching, events)
         }
 
+        /// `watch` with no give-up and the program's identity left out, as
+        /// a run whose details couldn't be read records it.
+        fn watch_unidentified(&self, token: &Token) -> (JoinHandle<Ending>, Receiver<Watched>) {
+            let supervisor = Supervisor::with_token(token);
+            let host = self.host.clone();
+            let (child, _) = gone_program();
+            let (sender, notices) = mpsc::channel();
+            let watching = thread::spawn(move || {
+                supervisor.watch(
+                    &host,
+                    None,
+                    child,
+                    Duration::ZERO,
+                    Settle::Idle,
+                    None,
+                    move |watched| {
+                        let _ = sender.send(watched);
+                    },
+                )
+            });
+            (watching, notices)
+        }
+
         fn kills(&self) -> Vec<String> {
             let text = std::fs::read_to_string(self.prefix.join("kills")).unwrap_or_default();
             text.lines().map(str::to_owned).collect()
@@ -1471,6 +1516,68 @@ done
         assert!(matches!(ending.settled, Err(Error::StillRunning(_))));
         assert!(ending.stopped);
         f.assert_kills_ended();
+    }
+
+    /// Unreadable process details leave every kill unable to say what it
+    /// reaches, so the stop gives up rather than retrying for good.
+    #[test]
+    fn a_stop_whose_kills_never_prove_ownership_gives_up() {
+        let f = HungKill::new();
+        let token = Token::new();
+        let (watching, notices) = f.watch_unidentified(&token);
+        let began = Instant::now();
+        token.force();
+        let ending = bounded_join(watching, UNKNOWN_GIVE_UP * 3);
+        let elapsed = began.elapsed();
+        f.release("idle-release");
+        assert!(
+            matches!(&ending.settled, Err(Error::Unsettled(message))
+                if message == "process-group ownership could not be confirmed, so the stop gave up"),
+            "{:?}",
+            ending.settled
+        );
+        assert!(ending.stopped);
+        assert!(elapsed >= UNKNOWN_GIVE_UP, "{elapsed:?}");
+        // Nothing could be proved, so `wineserver -k` never ran.
+        assert!(f.kills().is_empty());
+        assert!(notices.try_iter().any(|watched| matches!(
+            watched,
+            Watched::Notice(Notice::Warning(Error::Unsettled(message)))
+                if message == "process-group ownership could not be confirmed"
+        )));
+    }
+
+    /// Kills that reach the run keep going past the give-up for unknown
+    /// ones, since the run is still being stopped.
+    #[test]
+    fn a_stop_whose_kills_prove_ownership_never_gives_up() {
+        let f = HungKill::new();
+        f.release("kill-release");
+        let token = Token::new();
+        let (watching, _notices, _events) = f.watch(&token, None);
+        token.force();
+        let deadline = Instant::now() + UNKNOWN_GIVE_UP + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            assert!(!watching.is_finished(), "the stop gave up");
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(f.kills().len() > 1, "{:?}", f.kills());
+        f.release("idle-release");
+        let ending = bounded_join(watching, Duration::from_secs(10));
+        assert!(ending.settled.is_ok(), "{:?}", ending.settled);
+    }
+
+    /// Joins a watch, failing rather than hanging past `limit`.
+    fn bounded_join(watching: JoinHandle<Ending>, limit: Duration) -> Ending {
+        let deadline = Instant::now() + limit;
+        while !watching.is_finished() {
+            assert!(
+                Instant::now() < deadline,
+                "the watch didn't end within {limit:?}"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        watching.join().unwrap()
     }
 
     /// With no grace, the timeout's kill is due on the pass right after the
