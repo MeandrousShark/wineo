@@ -331,10 +331,22 @@ mod tests {
     use super::*;
     use crate::test_script::{KillOnDrop, ps};
 
+    /// A locale whose dates don't parse as the C locale's, and a zone that
+    /// is never a whole number of hours from UTC, for `ps` to override.
+    const FOREIGN: &[(&str, &str)] = &[
+        ("LANG", "fr_FR.UTF-8"),
+        ("LC_ALL", "fr_FR.UTF-8"),
+        ("LC_TIME", "fr_FR.UTF-8"),
+        ("TZ", "Pacific/Chatham"),
+    ];
+
     /// `ps`'s pid, state letter, group, and start time (to the second) for
     /// `pid`, with `lstart` in the C locale and UTC, as `ps::run` asks.
+    /// Run from a foreign locale and zone, so dropping either setting fails
+    /// the offset test even where the runner's own are C and UTC.
     fn from_ps(pid: u32) -> (u32, char, u32, i64) {
-        let line = ps::one(pid, &["-o", "pid=,stat=,pgid=,lstart="]).expect("ps lists it");
+        let line = ps::one_over(pid, &["-o", "pid=,stat=,pgid=,lstart="], FOREIGN)
+            .expect("ps lists it");
         let words: Vec<&str> = line.split_whitespace().collect();
         let [pid, stat, pgid, _weekday, month, day, time, year] = words[..] else {
             panic!("unexpected ps line {line:?}");

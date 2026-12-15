@@ -715,8 +715,15 @@ pub mod ps {
     /// In the C locale and UTC, so a date column like `lstart` reads the
     /// same on every machine and never falls in a daylight saving overlap.
     pub fn run(args: &[&str]) -> Output {
+        run_over(args, &[])
+    }
+
+    /// `run` from an environment that also has `inherited`, for a test
+    /// that checks the locale and zone `run` sets win over whatever it got.
+    pub fn run_over(args: &[&str], inherited: &[(&str, &str)]) -> Output {
         Command::new("ps")
             .args(args)
+            .envs(inherited.iter().copied())
             .env("LC_ALL", "C")
             .env("TZ", "UTC")
             .stdin(Stdio::null())
@@ -757,10 +764,15 @@ pub mod ps {
     }
 
     pub fn one(pid: u32, columns: &[&str]) -> Option<String> {
+        one_over(pid, columns, &[])
+    }
+
+    /// `one`, through `run_over`.
+    pub fn one_over(pid: u32, columns: &[&str], inherited: &[(&str, &str)]) -> Option<String> {
         let pid = pid.to_string();
         let mut args = columns.to_vec();
         args.extend(["-p", &pid]);
-        let output = run(&args);
+        let output = run_over(&args, inherited);
         judge_one(&args, &output)
     }
 
