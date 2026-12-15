@@ -852,6 +852,97 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
     });
 }
 
+/// A probe for `group`'s live members that starts a `sleep` in the group
+/// the first time it's asked, after the stop's first kill, as macOS can
+/// finish forking a member after a group kill went by. The `sleep` lands in
+/// `joiner`.
+fn joins_after_the_kill(
+    group: u32,
+    joiner: Arc<Mutex<Option<KillOnDrop>>>,
+) -> impl Fn(u32) -> Option<bool> {
+    move |leader| {
+        let mut joiner = joiner.lock().unwrap();
+        if joiner.is_none() {
+            let child = process_group(&mut Command::new("sleep"))
+                .arg("30")
+                .process_group(group as i32)
+                .spawn()
+                .unwrap();
+            *joiner = Some(KillOnDrop::new(child));
+        }
+        group_has_live_members(leader)
+    }
+}
+
+/// How the late joiner ended, waiting a moment for the kill to land.
+fn joiner_signal(joiner: &Mutex<Option<KillOnDrop>>) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    let mut joiner = joiner.lock().unwrap();
+    let joiner = joiner.as_mut()?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(status) = joiner.try_wait().unwrap() {
+            return status.signal();
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_failing_callback_kills_a_member_that_joins_after_the_kill() {
+    let child = ready_group("echo ready; sleep 30");
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        token.force();
+        let mut escalation = Escalation::new(Duration::from_secs(30), None);
+        let joiner = Arc::new(Mutex::new(None));
+        let started = Instant::now();
+        let answer = stop_group_probed(
+            child.child(),
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |step| step.map_or(Ok(()), |_| Err("cleanup failed")),
+            joins_after_the_kill(group, joiner.clone()),
+        );
+        let elapsed = started.elapsed();
+        assert_eq!(answer.unwrap(), Err(("cleanup failed", Ended::Stopped)));
+        assert!(elapsed < CLEANUP_BOUND, "took {elapsed:?}");
+        assert_eq!(joiner_signal(&joiner), Some(9));
+    });
+}
+
+#[test]
+fn a_stop_kills_a_member_that_joins_after_the_kill() {
+    let child = ready_group("echo ready; sleep 30");
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let token = Token::new();
+        token.force();
+        let mut escalation = Escalation::new(Duration::from_secs(30), None);
+        let joiner = Arc::new(Mutex::new(None));
+        let started = Instant::now();
+        let answer = stop_group_probed(
+            child.child(),
+            Signal::TERM,
+            &mut escalation,
+            &token,
+            None,
+            |_| Ok::<(), ()>(()),
+            joins_after_the_kill(group, joiner.clone()),
+        );
+        let elapsed = started.elapsed();
+        assert_eq!(answer.unwrap(), Ok(Ended::Stopped));
+        assert!(elapsed < CLEANUP_BOUND, "took {elapsed:?}");
+        assert_eq!(joiner_signal(&joiner), Some(9));
+    });
+}
+
 #[test]
 fn a_reused_group_number_is_never_signaled() {
     let mut child = process_group(&mut Command::new("sleep"))

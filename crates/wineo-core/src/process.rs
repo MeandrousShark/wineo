@@ -521,6 +521,12 @@ pub(crate) fn stop_group_with<E>(
                 // A delivered SIGKILL doesn't prove a member in uninterruptible
                 // sleep is gone, so the caller decides what that means.
                 None if escalation.killed_at().is_some() => return Ok(Ok(Ended::Unconfirmed)),
+                // A group kill can miss a member that joins after it, such as
+                // one macOS was still forking, so a kill goes on until none is
+                // left. What the next read finds decides the end, not this.
+                Some(true) if escalation.killed_at().is_some() => {
+                    let _ = signal_led_group(leader, Signal::KILL);
+                }
                 _ => {}
             }
             shorten(settle_poll);
@@ -537,7 +543,8 @@ pub(crate) fn stop_group_with<E>(
 }
 
 /// Ends a stop whose caller failed: kills the whole group and waits, up to
-/// `bound`, until nothing in it is left running. Returns the error with how
+/// `bound`, until nothing in it is left running, killing it again each time
+/// round for a member that joined after a kill. Returns the error with how
 /// the group ended, `Unconfirmed` if that couldn't be seen in time, since a
 /// process in uninterruptible sleep can outlast SIGKILL. The leader stays
 /// unreaped.
@@ -558,6 +565,9 @@ fn abandon<E>(
                 Some(true) => {}
             }
         }
+        // The first kill landed, so a failed repeat only means the next read
+        // decides, the same as when nothing joined.
+        let _ = signal_led_group(leader, Signal::KILL);
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Ok(Err((err, Ended::Unconfirmed)));
