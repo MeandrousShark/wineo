@@ -38,9 +38,10 @@ while :; do sleep 0.1; done
 "#;
 
 /// Closes when asked, but leaves a child behind that ignores the request,
-/// the way a launcher can exit during a stop while its game runs on.
+/// the way a launcher can exit during a stop while its game runs on. The
+/// child gives up after a minute, so a failed stop can't leave it for good.
 const LEAVES_A_CHILD: &str = r#"#!/bin/sh
-sh -c 'trap "" TERM; touch "$1.running"; while :; do sleep 0.1; done' sh "$0" &
+sh -c 'trap "" TERM; touch "$1.running"; i=0; while [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done' sh "$0" &
 trap 'exit 0' TERM
 while :; do sleep 0.1; done
 "#;
