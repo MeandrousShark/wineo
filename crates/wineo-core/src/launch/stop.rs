@@ -11,7 +11,7 @@ use crate::installer::{self, Cleaned};
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
 use crate::process::Identity;
-use crate::runtime::{LostRunCleanup, Runtime};
+use crate::runtime::{LostRunCleanup, RunState, RunStatus, Runtime};
 use crate::steam;
 use crate::supervisor;
 
@@ -163,6 +163,7 @@ pub fn stop_run_with(
 
     let (stop_timeout, mut messages) = stop_timeout(paths);
     let runtime = Runtime::new(paths, name);
+    let stopping = runtime.read_state().ok().flatten();
     // Stop must still work with a broken config or state file, even one
     // that other commands refuse (an unknown key or newer version): that is
     // deliberate under plan 0053, so it stops on the default timeout with the
@@ -189,7 +190,7 @@ pub fn stop_run_with(
     let timeout = Duration::from_secs(u64::from(grace) + u64::from(hook_grace) + 10);
     if supervisor::stop_with_after(&runtime, force, timeout, has_after)
         .with_context(|| format!("failed to stop {name}"))?
-        && !left_live(&runtime)?
+        && !left_live(&runtime, stopping.as_ref())?
     {
         // A finished state precedes the Hook handoff, which still holds the
         // run lock. Wait through it before checking the Hook lock.
@@ -281,16 +282,24 @@ pub fn stop_run_with(
     }
 }
 
-/// Whether a supervisor that let go of the run left it marked running,
+/// Whether a supervisor that let go of `stopping` left it marked running,
 /// which it does when it couldn't confirm the run ended. That's a lost run
-/// now, to clean up as one rather than call stopped.
-fn left_live(runtime: &Runtime) -> Result<bool> {
-    let marked = runtime
+/// now, to clean up as one rather than call stopped. Told apart by the run,
+/// not the lock: another stop may already hold the lock to clean it up, and
+/// a run that started since is a different one.
+fn left_live(runtime: &Runtime, stopping: Option<&RunState>) -> Result<bool> {
+    let Some(run) = runtime
         .read_state()
         .ok()
         .flatten()
-        .is_some_and(|run| run.status == crate::runtime::RunStatus::Running);
-    Ok(marked && !runtime.is_running()?)
+        .filter(|run| run.status == RunStatus::Running)
+    else {
+        return Ok(false);
+    };
+    match stopping {
+        Some(stopping) => Ok(run.pid == stopping.pid && run.started_at == stopping.started_at),
+        None => Ok(!runtime.is_running()?),
+    }
 }
 
 fn wait_hook(
@@ -461,7 +470,7 @@ mod tests {
     use crate::paths::Paths;
     use crate::process;
     use crate::runners::Runners;
-    use crate::runtime::{RunMode, RunState, RunStatus};
+    use crate::runtime::RunMode;
     use crate::test_script::write_script;
 
     #[test]
@@ -638,5 +647,36 @@ mod tests {
         let guidance = runtime.unresolved_run_message("app");
         assert!(guidance.contains("Verify its processes have stopped"));
         assert!(guidance.contains("state.toml"));
+    }
+
+    fn running(pid: u32) -> RunState {
+        RunState::running(
+            RunMode::Detached,
+            "app".to_owned(),
+            pid,
+            None,
+            &crate::launch::Overrides::default(),
+        )
+    }
+
+    #[test]
+    fn a_run_left_marked_running_is_live_whoever_holds_the_lock_now() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        let stopping = running(4242);
+        runtime.write_state(&stopping).unwrap();
+        assert!(left_live(&runtime, Some(&stopping)).unwrap());
+        // A second stop cleaning it up as lost holds the lock.
+        let cleanup = runtime.try_lock().unwrap().unwrap();
+        assert!(left_live(&runtime, Some(&stopping)).unwrap());
+
+        // A run that started since is another one.
+        runtime.write_state(&running(4343)).unwrap();
+        assert!(!left_live(&runtime, Some(&stopping)).unwrap());
+        drop(cleanup);
+        let mut ended = stopping.clone();
+        ended.finish(RunStatus::Stopped);
+        runtime.write_state(&ended).unwrap();
+        assert!(!left_live(&runtime, Some(&stopping)).unwrap());
     }
 }
