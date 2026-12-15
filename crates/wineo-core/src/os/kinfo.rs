@@ -122,6 +122,27 @@ impl<'a> Table<'a> {
     }
 }
 
+/// How many times in all a table read that outgrew its buffer is tried.
+pub(crate) const READ_TRIES: usize = 4;
+
+/// Runs `read` again when it fails with `ENOMEM`. The kernel sizes the
+/// table's buffer with room for only a few more processes, so a burst of
+/// new ones between sizing and reading fails a read that fits on a retry.
+pub(crate) fn read_retrying<T>(mut read: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut tries = 1;
+    loop {
+        match read() {
+            Err(err)
+                if err.raw_os_error() == Some(rustix::io::Errno::NOMEM.raw_os_error())
+                    && tries < READ_TRIES =>
+            {
+                tries += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
 /// A `kinfo_proc` for tests, stopped (`SSTOP`) or running (`SRUN`) unless
 /// it's a zombie. The bytes core doesn't read are filler.
 #[cfg(test)]
@@ -262,5 +283,36 @@ mod tests {
         let doubled = [encode(own, false), encode(LIVE, false), encode(LIVE, false)].concat();
         let table = Table::new(&doubled, own.pid).expect("a whole table");
         assert_eq!(table.process(LIVE.pid), None);
+    }
+
+    #[test]
+    fn a_table_read_that_outgrew_its_buffer_is_tried_again() {
+        let outgrown = || std::io::Error::from(rustix::io::Errno::NOMEM);
+        let mut calls = 0;
+        let read = read_retrying(|| {
+            calls += 1;
+            if calls < READ_TRIES {
+                Err(outgrown())
+            } else {
+                Ok(calls)
+            }
+        });
+        assert_eq!(read.unwrap(), READ_TRIES);
+
+        let mut calls = 0;
+        let read: std::io::Result<()> = read_retrying(|| {
+            calls += 1;
+            Err(outgrown())
+        });
+        assert!(read.is_err());
+        assert_eq!(calls, READ_TRIES);
+
+        let mut calls = 0;
+        let read: std::io::Result<()> = read_retrying(|| {
+            calls += 1;
+            Err(std::io::Error::from(rustix::io::Errno::PERM))
+        });
+        assert!(read.is_err());
+        assert_eq!(calls, 1);
     }
 }

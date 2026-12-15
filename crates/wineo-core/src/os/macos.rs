@@ -36,15 +36,20 @@ pub(crate) fn boot_id() -> io::Result<String> {
 /// the handful of reads a stop's checks and polls make. Each check reads the
 /// table once and answers from that copy.
 fn table_bytes() -> io::Result<Vec<u8>> {
-    use sysctl::{CtlType, CtlValue, Sysctl};
-    match sysctl::Ctl::new_with_type("kern.proc.all", CtlType::Node, "").and_then(|ctl| ctl.value())
-    {
-        Ok(CtlValue::Node(bytes) | CtlValue::Struct(bytes)) => Ok(bytes),
-        Ok(other) => Err(io::Error::other(format!(
-            "sysctl kern.proc.all gave a {other:?}"
-        ))),
-        Err(err) => Err(io::Error::other(err)),
-    }
+    use sysctl::{CtlType, CtlValue, Sysctl, SysctlError};
+    kinfo::read_retrying(|| {
+        match sysctl::Ctl::new_with_type("kern.proc.all", CtlType::Node, "")
+            .and_then(|ctl| ctl.value())
+        {
+            Ok(CtlValue::Node(bytes) | CtlValue::Struct(bytes)) => Ok(bytes),
+            Ok(other) => Err(io::Error::other(format!(
+                "sysctl kern.proc.all gave a {other:?}"
+            ))),
+            // Kept whole so `read_retrying` sees the errno.
+            Err(SysctlError::IoError(err)) => Err(err),
+            Err(err) => Err(io::Error::other(err)),
+        }
+    })
 }
 
 /// Answers `read` from one fresh copy of the process table, or None when the
