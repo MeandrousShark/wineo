@@ -768,6 +768,23 @@ fn on_its_own(command: &mut Command) -> &mut Command {
     quietly(command).process_group(0)
 }
 
+/// The test-only switch that lets Linux runners (Wine, Proton, umu) run on
+/// macOS. Unpromised, like every `WINEO_TEST_*` variable.
+const LINUX_RUNNERS_SWITCH: &str = "WINEO_TEST_LINUX_RUNNERS";
+
+/// Whether a Linux runner may run here: always on Linux, and on macOS only
+/// with `WINEO_TEST_LINUX_RUNNERS=1`. Nothing refuses on it yet. The macOS
+/// refusals (plan 0078 step 9) gate on this, so the suite of fake Wine and
+/// umu runners keeps covering the Darwin process layer, while their own
+/// tests leave it unset.
+pub fn linux_runners_allowed() -> bool {
+    linux_runners_allowed_by(std::env::var_os(LINUX_RUNNERS_SWITCH).as_deref())
+}
+
+fn linux_runners_allowed_by(switch: Option<&OsStr>) -> bool {
+    cfg!(target_os = "linux") || switch == Some(OsStr::new("1"))
+}
+
 /// Looks `program` up on the current PATH.
 pub fn find_on_path(program: &str) -> Option<PathBuf> {
     find_in_path(&std::env::var_os("PATH").unwrap_or_default(), program)
@@ -805,6 +822,15 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn linux_runners_run_on_linux_and_on_macos_only_with_the_switch() {
+        let linux = cfg!(target_os = "linux");
+        assert_eq!(linux_runners_allowed_by(None), linux);
+        assert_eq!(linux_runners_allowed_by(Some(OsStr::new("0"))), linux);
+        assert_eq!(linux_runners_allowed_by(Some(OsStr::new(""))), linux);
+        assert!(linux_runners_allowed_by(Some(OsStr::new("1"))));
+    }
 
     #[test]
     fn group_polling_backs_off_to_the_cap() {
