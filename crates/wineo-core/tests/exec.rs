@@ -61,7 +61,9 @@ held)
     exit 0
     ;;
 forest)
-    sleep 60 &
+    # In the prefix, as the shared fakes start theirs, so macOS fixtures can
+    # tell it from a stranger.
+    (cd "$WINEPREFIX" 2>/dev/null; exec sleep 60) &
     printf '%s %s\n' "$$" "$!" >"$WINEPREFIX/forest-pids"
     wait
     ;;
