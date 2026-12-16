@@ -176,12 +176,14 @@ impl Set {
     }
 
     /// Steam games can't be scanned off Linux, so status and list report an
-    /// error for them there. The sets' Steam environments go, and the
+    /// error for them there, and builds from Steam's folder aren't found. The
+    /// sets' Steam environments and the ones on Steam's builds go, and the
     /// listings and edits still cover everything else.
     fn drop_steam_environments(&self) {
         if cfg!(target_os = "linux") {
             return;
         }
+        let steam_builds = self.home().join(".local/share/Steam/compatibilitytools.d");
         for root in ROOTS {
             let dir = self.config_dir(root).join("environments");
             let Ok(entries) = fs::read_dir(&dir) else {
@@ -189,8 +191,15 @@ impl Set {
             };
             for entry in entries {
                 let path = entry.unwrap().path();
-                let is_steam = fs::read_to_string(&path)
-                    .is_ok_and(|text| text.lines().any(|line| line == "launcher = \"steam\""));
+                let is_steam = fs::read_to_string(&path).is_ok_and(|text| {
+                    text.lines().any(|line| {
+                        line == "launcher = \"steam\""
+                            || line
+                                .strip_prefix("runner = \"")
+                                .and_then(|rest| rest.strip_suffix('"'))
+                                .is_some_and(|runner| steam_builds.join(runner).is_dir())
+                    })
+                });
                 if is_steam {
                     fs::remove_file(path).unwrap();
                 }
