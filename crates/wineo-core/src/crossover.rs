@@ -137,10 +137,12 @@ pub fn find(name: &str) -> Found {
     }
 }
 
-/// `/Applications`, then `~/Applications`. Core's own unit tests search
-/// nothing, so they can't find a real app on the machine running them.
-fn search_roots(home: Option<&Path>) -> Vec<PathBuf> {
-    if cfg!(test) {
+/// `/Applications`, then `~/Applications`. Tests search nothing, so they
+/// can't find a real app on the machine running them: core's unit tests by
+/// `cfg(test)`, and every test target, in-process or a `wineo` it runs, by
+/// `test-support`, which only dev-dependencies turn on.
+pub(crate) fn search_roots(home: Option<&Path>) -> Vec<PathBuf> {
+    if cfg!(any(test, feature = "test-support")) {
         return Vec::new();
     }
     std::iter::once(PathBuf::from("/Applications"))

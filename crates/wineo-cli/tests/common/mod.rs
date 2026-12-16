@@ -65,7 +65,13 @@ pub struct Fixture {
     /// Nothing else is on it, so neither gamemoderun nor winetricks can be
     /// found however the machine running the tests is set up.
     pub sandbox: OsString,
+    /// Whether `wineo` inherits `WINEO_TEST_CROSSOVER`, so a real-program
+    /// test can name a real CrossOver. Only `real` does.
+    inherit_crossover: bool,
 }
+
+/// The variable that points both CrossOver names at one app folder.
+pub const CROSSOVER_SWITCH: &str = "WINEO_TEST_CROSSOVER";
 
 impl Fixture {
     pub fn new() -> Self {
@@ -118,6 +124,7 @@ impl Fixture {
             .unwrap(),
             sandbox: sandbox.into_os_string(),
             root,
+            inherit_crossover: false,
         }
     }
 
@@ -132,6 +139,7 @@ impl Fixture {
             root,
             path_var: inherited.clone(),
             sandbox: inherited,
+            inherit_crossover: true,
         }
     }
 
@@ -156,15 +164,20 @@ impl Fixture {
             )
             .env("PATH", &self.path_var)
             .stdin(Stdio::null());
-        // On macOS the real CrossOver in /Applications would be found, so a
-        // folder that isn't there stands in; tests hand over the fake
-        // (`crossover_app`) themselves. CI and osaka set it for the whole
-        // run, and wineo's programs inherit it, so an inherited value is kept
-        // as it is rather than replaced.
-        if cfg!(target_os = "macos") && std::env::var_os("WINEO_TEST_CROSSOVER").is_none() {
-            command.env("WINEO_TEST_CROSSOVER", root.join("no-crossover"));
+        // A folder that isn't there, on every OS and whatever the harness
+        // exported, so no test reaches a real CrossOver in /Applications and
+        // both names behave alike everywhere; tests hand over the fake
+        // (`crossover_app`) themselves.
+        if !self.inherit_crossover {
+            command.env(CROSSOVER_SWITCH, self.no_crossover());
         }
         command
+    }
+
+    /// What `wineo` gets as `WINEO_TEST_CROSSOVER` unless a test hands it
+    /// the fake: a folder that isn't there.
+    pub fn no_crossover(&self) -> PathBuf {
+        wineo_dirs::no_crossover(self.root.path()).1
     }
 
     /// A fake CrossOver app in the fixture, for `WINEO_TEST_CROSSOVER`.

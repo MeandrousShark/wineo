@@ -44,6 +44,9 @@ sysctl = "0.7.1"
 # A test shows how a socket bound without listening treats a connection.
 rustix = { workspace = true, features = ["net"] }
 wineo-gog = { workspace = true, features = ["test-server"] }
+# Its own integration tests get `test-support`, which keeps them off a real
+# CrossOver in /Applications, as the other crates' tests are.
+wineo-core = { path = ".", features = ["test-support"] }
 
 [lints]
 workspace = true

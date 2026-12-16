@@ -5865,6 +5865,7 @@ dependencies = [
  "tokio",
  "toml",
  "toml_edit",
+ "wineo-core",
  "wineo-gog",
  "xz2",
  "zbus",

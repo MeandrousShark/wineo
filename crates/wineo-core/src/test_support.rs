@@ -52,3 +52,9 @@ pub fn identity(paths: &Paths, name: &str) -> EnvironmentIdentity {
 pub fn on_hook(at: &'static str, hook: impl FnOnce() + 'static) {
     crate::art::on_test_hook(at, hook);
 }
+
+/// Where this build looks for the CrossOver apps, so a test can show it
+/// never reaches the real `/Applications`.
+pub fn crossover_search_roots() -> Vec<std::path::PathBuf> {
+    crate::crossover::search_roots(Some(std::path::Path::new("/Users/someone")))
+}
