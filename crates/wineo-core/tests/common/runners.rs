@@ -552,3 +552,208 @@ wait
 rm -f "$pids"
 "#
 );
+
+/// CrossOver's `bin/wine` wrapper: parses `--bottle`, `--dll`, `--workdir`,
+/// `--no-convert`, `--debugmsg`, and the `--` that ends them, as the real
+/// one does, and refuses a folder without `cxbottle.conf` by exiting 1
+/// silently. It appends each call to `BOTTLE/fake-crossover.log`, one
+/// `key=value` per line and a blank line after. With `--no-convert` a Unix
+/// path as the program fails, as for real, and a `Z:` path maps back to the
+/// Unix one. An executable there runs detached in a new session, as
+/// CrossOver reparents the Windows program, with `WINEDLLOVERRIDES` and
+/// `WINEDEBUG` set from the flags, and the wrapper returns its exit code.
+/// `wineboot --end-session` asks the recorded program to close, `exit-N`
+/// exits with N, and any other name exits 0. `DETACH` is replaced by a
+/// command that runs its arguments in a new session and waits for them.
+const FAKE_CROSSOVER_WINE: &str = r#"#!/bin/sh
+bottle= dll= workdir= debugmsg= convert=1
+while [ $# -gt 0 ]; do
+    case $1 in
+    --bottle | --dll | --workdir | --debugmsg)
+        [ $# -ge 2 ] || exit 64
+        case $1 in
+        --bottle) bottle=$2 ;;
+        --dll) dll=$2 ;;
+        --workdir) workdir=$2 ;;
+        --debugmsg) debugmsg=$2 ;;
+        esac
+        shift 2
+        ;;
+    --no-convert) convert= && shift ;;
+    --no-gui) shift ;;
+    --) shift && break ;;
+    *)
+        echo "fake crossover wine: unknown option $1" >&2
+        exit 64
+        ;;
+    esac
+done
+[ -n "$bottle" ] && [ -f "$bottle/cxbottle.conf" ] || exit 1
+log="$bottle/fake-crossover.log"
+{
+    printf 'dll=%s\ndebugmsg=%s\nworkdir=%s\nconvert=%s\n' "$dll" "$debugmsg" "$workdir" "$convert"
+    for arg; do printf 'arg=%s\n' "$arg"; done
+    printf 'env WINEPREFIX=%s CX_ROOT=%s FAKE_VAR=%s\n\n' "${WINEPREFIX-unset}" "${CX_ROOT-unset}" "${FAKE_VAR-}"
+} >>"$log"
+program=$1
+shift
+case $program in
+/*)
+    if [ -z "$convert" ]; then
+        echo "fake crossover wine: a Unix path with --no-convert: $program" >&2
+        exit 1
+    fi
+    unix=$program
+    ;;
+[Zz]:*) unix=$(printf '%s' "${program#??}" | tr '\\' '/') ;;
+wineboot)
+    if [ "${1-}" = --end-session ] && read -r pid _ 2>/dev/null <"$bottle/fake-pids"; then
+        kill "$pid" 2>/dev/null
+    fi
+    exit 0
+    ;;
+exit-*) exit "${program#exit-}" ;;
+*) exit 0 ;;
+esac
+if [ ! -x "$unix" ] || [ -d "$unix" ]; then
+    echo "fake crossover wine: no program at $unix" >&2
+    exit 1
+fi
+[ -z "$workdir" ] || cd "$workdir" || exit 1
+# WINEPREFIX lets the fixtures' cleanup tell the program as the bottle's.
+WINEPREFIX=$bottle WINEDLLOVERRIDES=$dll WINEDEBUG=${debugmsg:--all} FAKE_PIDS="$bottle/fake-pids" \
+    exec DETACH "$unix" "$@"
+"#;
+
+/// Perl, since macOS has no `setsid` command: forks, starts the program in a
+/// new session, records its pid twice in `$FAKE_PIDS` the way the fake
+/// wineserver reads it, waits, and exits with its code (128 plus a signal's
+/// number when one ended it).
+const FAKE_CROSSOVER_DETACH: &str = r#"-MPOSIX -e '
+my $pid = fork;
+die "fork: $!" unless defined $pid;
+if (!$pid) {
+    POSIX::setsid();
+    exec { $ARGV[0] } @ARGV or exit 127;
+}
+if (open my $out, ">", "$ENV{FAKE_PIDS}.$$") {
+    print $out "$pid $pid\n";
+    close $out;
+    rename "$ENV{FAKE_PIDS}.$$", $ENV{FAKE_PIDS};
+}
+waitpid $pid, 0;
+exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+'"#;
+
+/// CrossOver's `bin/cxbottle`: `--bottle PATH --create` refuses a folder
+/// that exists and writes `cxbottle.conf`, a stub `system.reg`, and
+/// `drive_c`; `--bottle PATH --restored --new-uuid` gives an existing bottle
+/// a new `BottleID` and sets `MenuMode` and `AssocMode` to `ignore`. Each
+/// call is appended to `PATH/fake-cxbottle.log`.
+const FAKE_CXBOTTLE: &str = r#"#!/bin/sh
+bottle= action= arch=arm64 description=
+while [ $# -gt 0 ]; do
+    case $1 in
+    --bottle | --template | --winearch | --description)
+        [ $# -ge 2 ] || exit 64
+        case $1 in
+        --bottle) bottle=$2 ;;
+        --winearch) arch=$2 ;;
+        --description) description=$2 ;;
+        esac
+        shift 2
+        ;;
+    --create) action=create && shift ;;
+    --restored) action=restored && shift ;;
+    --new-uuid) shift ;;
+    *)
+        echo "fake cxbottle: unknown option $1" >&2
+        exit 64
+        ;;
+    esac
+done
+case $bottle in
+/*) ;;
+*)
+    echo "fake cxbottle: not an absolute bottle path: $bottle" >&2
+    exit 1
+    ;;
+esac
+conf() {
+    printf '[Bottle]\n"BottleID" = "fake-%s"\n"Description" = "%s"\n"WineArch" = "%s"\n"Preview" = "1"\n"MenuMode" = "ignore"\n"AssocMode" = "ignore"\n' \
+        "$$" "$description" "$arch" >"$bottle/cxbottle.conf"
+}
+case $action in
+create)
+    if [ -e "$bottle" ]; then
+        echo "fake cxbottle: $bottle already exists" >&2
+        exit 1
+    fi
+    mkdir -p "$bottle/drive_c" || exit 1
+    conf
+    printf 'WINE REGISTRY Version 2\n\n#arch=win64\n' >"$bottle/system.reg"
+    ;;
+restored)
+    [ -f "$bottle/cxbottle.conf" ] || exit 1
+    conf
+    ;;
+*) exit 64 ;;
+esac
+printf '%s %s\n' "$action" "$description" >>"$bottle/fake-cxbottle.log"
+"#;
+
+/// CrossOver's `bin/wineserver-arm64`: `-k0` exits 0 while the bottle's
+/// recorded program runs and 1 when nothing does, killing nothing. `-w` and
+/// `-k` are the fake wineserver's, which sits beside it.
+const FAKE_CROSSOVER_WINESERVER: &str = concat!(
+    "#!/bin/sh\n",
+    state_of!(),
+    r#"if [ "${1-}" = -k0 ]; then
+    read -r program _ 2>/dev/null <"$WINEPREFIX/fake-pids" || exit 1
+    state_of "$program" >/dev/null
+    case $? in
+    0) exit 0 ;;
+    1) exit 1 ;;
+    *) exit 2 ;;
+    esac
+fi
+exec "${0%/*}/fake-wineserver" "$@"
+"#
+);
+
+/// Writes a fake CrossOver app at `app`, shaped like the real one: the
+/// wrapper, `cxbottle`, the arm64 wineserver, the arm64 loader, and an
+/// `Info.plist` with `version` as `CFBundleVersion`. Tests point
+/// `WINEO_TEST_CROSSOVER` at it. Its scripts need only the tools the
+/// sandboxed fixtures link, plus Perl, found now by its absolute path.
+pub fn write_fake_crossover(app: &std::path::Path, version: &str) {
+    use super::test_script::write_script;
+
+    let perl = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .chain([std::path::PathBuf::from("/usr/bin")])
+        .map(|dir| dir.join("perl"))
+        .find(|perl| perl.is_file())
+        .expect("the fake CrossOver needs perl");
+    let detach = format!("'{}' {FAKE_CROSSOVER_DETACH}", perl.display());
+    let bin = app.join("Contents/SharedSupport/CrossOver/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    write_script(
+        bin.join("wine"),
+        FAKE_CROSSOVER_WINE.replace("DETACH", &detach),
+    );
+    write_script(bin.join("cxbottle"), FAKE_CXBOTTLE);
+    write_script(bin.join("wineserver-arm64"), FAKE_CROSSOVER_WINESERVER);
+    write_script(bin.join("fake-wineserver"), FAKE_WINESERVER);
+    let loader = app.join(
+        "Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine",
+    );
+    std::fs::create_dir_all(loader.parent().unwrap()).unwrap();
+    std::fs::write(&loader, "").unwrap();
+    std::fs::write(
+        app.join("Contents/Info.plist"),
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>20261111</string>\n\t<key>CFBundleVersion</key>\n\t<string>{version}</string>\n</dict>\n</plist>\n"
+        ),
+    )
+    .unwrap();
+}
