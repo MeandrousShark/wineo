@@ -1,3 +1,7 @@
+// Most of these test discovery, which is Linux-only, so their helpers go
+// unused elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 use crate::test_script::write_executable;
 use std::ffi::OsString;
 use std::os::unix::fs::symlink;
@@ -6,6 +10,7 @@ use super::*;
 use crate::config::GlobalConfig;
 use crate::error::Error;
 use crate::runners::Runners;
+use crate::steam;
 
 const STEAM: &str = ".local/share/Steam/compatibilitytools.d";
 const HEROIC: &str = ".config/heroic/tools/proton";
@@ -165,6 +170,8 @@ fn a_portable_folder_means_nothing_external() {
     assert!(runners.resolve("GE-Proton11-3").is_err());
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn wineo_then_steam_then_heroic_then_lutris() {
     let home = tempfile::tempdir().unwrap();
@@ -219,6 +226,8 @@ fn wineo_then_steam_then_heroic_then_lutris() {
     }
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn within_a_source_the_first_folder_wins() {
     let home = tempfile::tempdir().unwrap();
@@ -257,6 +266,8 @@ fn within_a_source_the_first_folder_wins() {
     assert_eq!(runner.version().as_deref(), Some("GE-Proton10-3"));
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_broken_wineo_build_is_not_replaced_by_steams() {
     let home = tempfile::tempdir().unwrap();
@@ -283,6 +294,8 @@ fn a_broken_wineo_build_is_not_replaced_by_steams() {
     assert_eq!(listing.hidden[0].comparison, Comparison::Unknown);
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_broken_first_folder_owns_the_name_within_a_source() {
     let home = tempfile::tempdir().unwrap();
@@ -308,6 +321,8 @@ fn a_broken_first_folder_owns_the_name_within_a_source() {
     assert_eq!(listing.hidden[0].comparison, Comparison::Unknown);
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn only_proton_counts_in_a_steam_library() {
     let home = tempfile::tempdir().unwrap();
@@ -326,6 +341,8 @@ fn only_proton_counts_in_a_steam_library() {
     ));
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn symlinked_folders_count_once() {
     let home = tempfile::tempdir().unwrap();
@@ -365,6 +382,8 @@ fn symlinked_folders_count_once() {
     assert_eq!(listing.hidden[0].comparison, Comparison::Same);
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn valve_proton_in_steam_libraries_gets_a_derived_name() {
     let home = tempfile::tempdir().unwrap();
@@ -410,6 +429,8 @@ fn valve_proton_in_steam_libraries_gets_a_derived_name() {
     assert!(runners.resolve("Hades").is_err());
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn unusable_external_folders_are_reported() {
     let home = tempfile::tempdir().unwrap();
@@ -450,6 +471,8 @@ fn unusable_external_folders_are_reported() {
     );
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn identity_tells_same_different_and_unknown_apart() {
     let home = tempfile::tempdir().unwrap();
@@ -548,6 +571,8 @@ fn aliases_ignore_external_builds() {
     assert_eq!(alias.source(), Source::Wineo);
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_newest_proton_comes_from_any_source() {
     let home = tempfile::tempdir().unwrap();
@@ -566,6 +591,8 @@ fn the_newest_proton_comes_from_any_source() {
     assert_eq!(newest.source(), Source::Heroic);
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn external_builds_lock_by_name_and_are_never_removed() {
     let home = tempfile::tempdir().unwrap();
@@ -614,6 +641,8 @@ fn root_at(paths: &Paths, root: &Path, setting: Option<bool>) {
     file(&paths.global_config(), &text, false);
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_root_that_is_a_launcher_folder_refuses_removal_whatever_the_setting() {
     for setting in [None, Some(false), Some(true)] {
@@ -646,6 +675,8 @@ fn a_root_that_is_a_launcher_folder_refuses_removal_whatever_the_setting() {
     }
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_root_reached_through_a_symlink_into_a_launcher_folder_is_still_theirs() {
     let home = tempfile::tempdir().unwrap();
@@ -700,6 +731,8 @@ fn an_unrelated_root_still_removes_and_one_above_a_launcher_folder_is_unaffected
     assert!(home.join(HEROIC).join("GE-Proton11-1/proton").is_file());
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_display_owner_is_the_launcher_for_a_root_inside_its_folder() {
     let home = tempfile::tempdir().unwrap();
@@ -731,6 +764,8 @@ fn the_display_owner_is_the_launcher_for_a_root_inside_its_folder() {
     assert_eq!(runner.owner(&paths), Source::Wineo);
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn both_steam_installs_are_scanned_whichever_is_active() {
     const FLATPAK: &str = ".var/app/com.valvesoftware.Steam/.local/share/Steam";

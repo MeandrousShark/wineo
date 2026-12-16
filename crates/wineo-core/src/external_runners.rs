@@ -1,6 +1,7 @@
 //! Proton and Wine builds that Steam, Heroic, and Lutris installed. wineo
 //! reads them in place and never changes or deletes them.
 
+#[cfg(target_os = "linux")]
 use std::collections::HashSet;
 use std::fmt;
 use std::fs;
@@ -8,12 +9,15 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+#[cfg(target_os = "linux")]
 use crate::heroic::{HeroicOrigin, HeroicSource};
 use crate::name;
 use crate::paths::Paths;
 use crate::runner::Runner;
+#[cfg(target_os = "linux")]
 use crate::steam;
 
+#[cfg(target_os = "linux")]
 const LUTRIS_FLATPAK: &str = "net.lutris.Lutris";
 
 /// Where a runner lives. The order is the priority when names collide.
@@ -56,6 +60,16 @@ pub struct Folder {
 
 /// Every existing folder that may hold builds, in priority order, with
 /// repeats dropped by canonical path since launchers symlink into each other.
+/// None on macOS: the launchers it looks for are Linux ones, and Heroic's
+/// and Lutris's folders hang off the XDG folders, which macOS doesn't use.
+#[cfg(not(target_os = "linux"))]
+pub fn folders(_paths: &Paths) -> Vec<Folder> {
+    Vec::new()
+}
+
+/// Every existing folder that may hold builds, in priority order, with
+/// repeats dropped by canonical path since launchers symlink into each other.
+#[cfg(target_os = "linux")]
 pub fn folders(paths: &Paths) -> Vec<Folder> {
     let home = paths.home();
     let mut candidates = Vec::new();

@@ -15,26 +15,26 @@ pub const PORTABLE_VAR: &str = "WINEO_PORTABLE_DIR";
 pub enum Root<'a> {
     Default,
     Portable(&'a Path),
-    /// A custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, or both. The library and
-    /// environments live under the config dir and the rest under the data
-    /// dir, so either one makes it a different root.
+    /// A custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, or both, on Linux. The
+    /// library and environments live under the config dir and the rest under
+    /// the data dir, so either one makes it a different root.
     Dirs {
         config: &'a Path,
         data: &'a Path,
     },
 }
 
-/// Where wineo keeps its files, following the XDG base directory spec unless a
-/// portable folder is selected.
+/// Where wineo keeps its files: the XDG base directories on Linux and Apple's
+/// folders on macOS, unless a portable folder is selected.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Paths {
     home: PathBuf,
     config: PathBuf,
     data: PathBuf,
     state: PathBuf,
-    /// The XDG state dir, shared by every root, for locks that have to be.
+    /// The host's state dir, shared by every root, for locks that have to be.
     host_state: PathBuf,
-    /// The XDG cache dir, which belongs to the host even in a portable folder.
+    /// The host's cache dir, which belongs to it even in a portable folder.
     cache: PathBuf,
     portable: Option<PathBuf>,
 }
@@ -60,19 +60,16 @@ impl Paths {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .ok_or(Error::NoHome)?;
-        // The spec says relative values are invalid and must be ignored.
-        let base = |var: &str, fallback: &str| {
-            lookup(var)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .unwrap_or_else(|| home.join(fallback))
-                .join("wineo")
-        };
-        let state = base("XDG_STATE_HOME", ".local/state");
+        let Dirs {
+            config,
+            data,
+            state,
+            cache,
+        } = Dirs::select(&lookup, &home);
         let mut paths = Self {
-            config: base("XDG_CONFIG_HOME", ".config"),
-            data: base("XDG_DATA_HOME", ".local/share"),
-            cache: base("XDG_CACHE_HOME", ".cache"),
+            config,
+            data,
+            cache,
             host_state: state.clone(),
             state,
             home,
@@ -117,14 +114,12 @@ impl Paths {
     }
 
     /// Which root this is, for telling two roots apart: a portable folder,
-    /// custom config or data dirs, or the default `~/.config/wineo` with
-    /// `~/.local/share/wineo`.
+    /// custom config or data dirs, or the platform's default ones.
     pub fn root(&self) -> Root<'_> {
+        let defaults = Dirs::defaults(&self.home);
         if let Some(root) = &self.portable {
             Root::Portable(root)
-        } else if self.config == self.home.join(".config/wineo")
-            && self.data == self.home.join(".local/share/wineo")
-        {
+        } else if self.config == defaults.config && self.data == defaults.data {
             Root::Default
         } else {
             Root::Dirs {
@@ -178,6 +173,7 @@ impl Paths {
 
     /// The XDG applications directory. Desktop entries have to sit in the
     /// standard location, not under wineo's own data dir, or nothing reads them.
+    #[cfg(target_os = "linux")]
     pub fn applications_dir(&self) -> PathBuf {
         self.xdg_data().join("applications")
     }
@@ -189,6 +185,7 @@ impl Paths {
     }
 
     /// The XDG icon theme root, for the same reason.
+    #[cfg(target_os = "linux")]
     pub fn icons_dir(&self) -> PathBuf {
         self.xdg_data().join("icons")
     }
@@ -199,6 +196,7 @@ impl Paths {
 
     /// `$XDG_CONFIG_HOME` itself. None in a portable folder, whose config dir
     /// is its own rather than the host's.
+    #[cfg(target_os = "linux")]
     pub(crate) fn xdg_config(&self) -> Option<&Path> {
         if self.portable.is_some() {
             return None;
@@ -207,6 +205,7 @@ impl Paths {
     }
 
     /// `$XDG_DATA_HOME` itself, which every wineo data path hangs off.
+    #[cfg(target_os = "linux")]
     pub(crate) fn xdg_data(&self) -> &Path {
         self.data
             .parent()
@@ -226,7 +225,7 @@ impl Paths {
         self.home.join("Games")
     }
 
-    /// The XDG data dir, even in a portable folder, for what belongs to this
+    /// The host's data dir, even in a portable folder, for what belongs to this
     /// machine rather than the folder, like the SteamGridDB key.
     pub fn host_data(&self) -> &Path {
         &self.data
@@ -658,6 +657,60 @@ impl Paths {
     pub fn store_prefix(&self, prefix: &Path) -> Result<String> {
         self.check_prefix(prefix)?;
         self.store(prefix)
+    }
+}
+
+/// wineo's own folders on the host, before a portable folder is applied.
+struct Dirs {
+    config: PathBuf,
+    data: PathBuf,
+    state: PathBuf,
+    cache: PathBuf,
+}
+
+impl Dirs {
+    /// The XDG folders, when set, or their fallbacks under home.
+    #[cfg(target_os = "linux")]
+    fn select(lookup: &impl Fn(&str) -> Option<OsString>, home: &Path) -> Self {
+        // The spec says relative values are invalid and must be ignored.
+        let base = |var: &str, fallback: &str| {
+            lookup(var)
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| home.join(fallback))
+                .join("wineo")
+        };
+        Self {
+            config: base("XDG_CONFIG_HOME", ".config"),
+            data: base("XDG_DATA_HOME", ".local/share"),
+            state: base("XDG_STATE_HOME", ".local/state"),
+            cache: base("XDG_CACHE_HOME", ".cache"),
+        }
+    }
+
+    /// Apple's folders under home. `XDG_*` is ignored: an app opened from
+    /// the Dock or Finder never sees variables from shell startup files, so
+    /// honoring them would give the terminal and the app different
+    /// libraries and different run locks.
+    #[cfg(target_os = "macos")]
+    fn select(_lookup: &impl Fn(&str) -> Option<OsString>, home: &Path) -> Self {
+        Self::defaults(home)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn defaults(home: &Path) -> Self {
+        Self::select(&|_: &str| None, home)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn defaults(home: &Path) -> Self {
+        let support = home.join("Library/Application Support/wineo");
+        Self {
+            config: support.join("config"),
+            data: support.join("data"),
+            state: support.join("state"),
+            cache: home.join("Library/Caches/wineo"),
+        }
     }
 }
 

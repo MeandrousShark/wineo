@@ -727,6 +727,7 @@ fn art_fetch_fails_when_the_environment_is_replaced() {
 }
 
 /// An environment with a desktop target, so reconciling it writes an entry.
+#[cfg(target_os = "linux")]
 fn desktop_environment(paths: &Paths) {
     fs::write(
         paths.environment_config("hades"),
@@ -735,10 +736,13 @@ fn desktop_environment(paths: &Paths) {
     .unwrap();
 }
 
+#[cfg(target_os = "linux")]
 fn entry(paths: &Paths) -> std::path::PathBuf {
     paths.applications_dir().join("wineo-hades-game.desktop")
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_environment_replaced_after_the_icon_gets_no_desktop_update() {
     for replaced in [false, true] {
@@ -784,6 +788,8 @@ fn an_environment_replaced_after_the_icon_gets_no_desktop_update() {
     }
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn art_fetch_leaves_a_replacement_environments_entry_alone() {
     for replaced in [false, true] {
@@ -1005,6 +1011,7 @@ fn art_fetch_gives_an_old_environment_an_id_only_once_a_game_is_picked() {
     assert!(library_id(&paths).is_some());
 }
 
+#[cfg(target_os = "linux")]
 const ENTRIES_SKIPPED: &str =
     "warning: library.toml can't be read. The desktop entries for `hades` weren't updated.\n";
 const NOT_STORED: &str = "library.toml can't be read. Artwork for `hades` wasn't stored.";
@@ -1020,6 +1027,8 @@ fn library_breaks_after_the_icon(paths: &Paths) -> At {
     })
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn entries_skipped_because_the_library_cant_be_read_are_warned_about() {
     let (_root, paths) = paths();
@@ -1048,6 +1057,8 @@ fn entries_skipped_because_the_library_cant_be_read_are_warned_about() {
     );
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn art_fetch_warns_about_entries_skipped_because_the_library_cant_be_read() {
     let (_root, paths) = paths();
@@ -1130,6 +1141,8 @@ fn a_portable_fetch_says_nothing_about_entries() {
     assert_eq!(String::from_utf8(err).unwrap(), "");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn no_icon_stored_means_nothing_said_about_entries() {
     let (_root, paths) = paths();
@@ -1256,6 +1269,8 @@ fn a_fetch_without_a_creation_identity_writes_nothing_until_a_game_is_picked() {
     assert!(!paths.library_file().exists());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn set_and_rm_update_entries_only_for_the_environment_they_wrote_to() {
     // `art set` and `art rm` hand their identity here once the icon changed.

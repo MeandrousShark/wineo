@@ -514,10 +514,13 @@ fn canceling_removal_during_the_wine_wait_leaves_everything_untouched() {
             f.paths.snapshot_root(&prefix, "game").join("snapshot"),
             "snapshot",
         ),
+        // Desktop entries are Linux-only.
+        #[cfg(target_os = "linux")]
         (
             f.paths.applications_dir().join("wineo-game-game.desktop"),
             "[Desktop Entry]\nX-Wineo-Environment=game\nX-Wineo-Target=game\n",
         ),
+        #[cfg(target_os = "linux")]
         (
             f.paths
                 .icons_dir()
@@ -2116,6 +2119,8 @@ fn missing_retained_storage_never_counts_as_a_successful_prune() {
     assert!(prune_reviewed(&f.paths, &reviewed)[0].1.is_ok());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_unrelated_desktop_shortcut_is_not_overwritten_on_restore() {
     let f = Fixture::new();

@@ -20,6 +20,29 @@ fn contract_text_contracts_whole_paths_under_home() {
     );
 }
 
+/// wineo's default folders for a home of `/home/me`, spelled out rather
+/// than taken from the code under test.
+#[cfg(target_os = "linux")]
+const CONFIG: &str = "/home/me/.config/wineo";
+#[cfg(target_os = "linux")]
+const DATA: &str = "/home/me/.local/share/wineo";
+#[cfg(target_os = "linux")]
+const STATE: &str = "/home/me/.local/state/wineo";
+#[cfg(target_os = "linux")]
+const CACHE: &str = "/home/me/.cache/wineo";
+#[cfg(target_os = "macos")]
+const CONFIG: &str = "/home/me/Library/Application Support/wineo/config";
+#[cfg(target_os = "macos")]
+const DATA: &str = "/home/me/Library/Application Support/wineo/data";
+#[cfg(target_os = "macos")]
+const STATE: &str = "/home/me/Library/Application Support/wineo/state";
+#[cfg(target_os = "macos")]
+const CACHE: &str = "/home/me/Library/Caches/wineo";
+
+fn at(base: &str, rest: &str) -> PathBuf {
+    Path::new(base).join(rest)
+}
+
 fn paths(vars: &[(&str, &str)]) -> Result<Paths> {
     let vars: HashMap<String, OsString> = vars
         .iter()
@@ -31,41 +54,20 @@ fn paths(vars: &[(&str, &str)]) -> Result<Paths> {
 #[test]
 fn defaults_follow_xdg_fallbacks() {
     let paths = paths(&[("HOME", "/home/me")]).unwrap();
-    assert_eq!(
-        paths.global_config(),
-        Path::new("/home/me/.config/wineo/config.toml")
-    );
-    assert_eq!(
-        paths.library_file(),
-        Path::new("/home/me/.config/wineo/library.toml")
-    );
+    assert_eq!(paths.global_config(), at(CONFIG, "config.toml"));
+    assert_eq!(paths.library_file(), at(CONFIG, "library.toml"));
     assert_eq!(
         paths.environment_config("notepad"),
-        Path::new("/home/me/.config/wineo/environments/notepad.toml")
+        at(CONFIG, "environments/notepad.toml")
     );
-    assert_eq!(
-        paths.default_prefix_root(),
-        Path::new("/home/me/.local/share/wineo/prefixes")
-    );
-    assert_eq!(
-        paths.art_dir("notepad"),
-        Path::new("/home/me/.local/share/wineo/art/notepad")
-    );
-    assert_eq!(
-        paths.art_cache_dir(),
-        Path::new("/home/me/.cache/wineo/art")
-    );
-    assert_eq!(
-        paths.stats_log("notepad"),
-        Path::new("/home/me/.local/share/wineo/stats/notepad.jsonl")
-    );
-    assert_eq!(
-        paths.runtime_dir("notepad"),
-        Path::new("/home/me/.local/state/wineo/notepad")
-    );
+    assert_eq!(paths.default_prefix_root(), at(DATA, "prefixes"));
+    assert_eq!(paths.art_dir("notepad"), at(DATA, "art/notepad"));
+    assert_eq!(paths.art_cache_dir(), at(CACHE, "art"));
+    assert_eq!(paths.stats_log("notepad"), at(DATA, "stats/notepad.jsonl"));
+    assert_eq!(paths.runtime_dir("notepad"), at(STATE, "notepad"));
     assert_eq!(
         paths.import_log("palworld"),
-        Path::new("/home/me/.local/state/wineo/.imports/palworld.log")
+        at(STATE, ".imports/palworld.log")
     );
     // Removing an environment named imports must not take every log with it.
     assert!(
@@ -75,6 +77,8 @@ fn defaults_follow_xdg_fallbacks() {
     );
 }
 
+// macOS ignores `XDG_*`.
+#[cfg(target_os = "linux")]
 #[test]
 fn xdg_variables_override_defaults() {
     let paths = paths(&[
@@ -95,38 +99,35 @@ fn xdg_variables_override_defaults() {
     assert_eq!(paths.host_data(), Path::new("/data/wineo"));
 }
 
+// macOS ignores `XDG_*`.
+#[cfg(target_os = "linux")]
 #[test]
 fn art_cache_follows_xdg_cache_home_and_ignores_relative_values() {
     let paths = paths(&[("HOME", "/home/me"), ("XDG_CACHE_HOME", "/cache")]).unwrap();
     assert_eq!(paths.art_cache_dir(), Path::new("/cache/wineo/art"));
     let paths = self::paths(&[("HOME", "/home/me"), ("XDG_CACHE_HOME", "relative")]).unwrap();
-    assert_eq!(
-        paths.art_cache_dir(),
-        Path::new("/home/me/.cache/wineo/art")
-    );
+    assert_eq!(paths.art_cache_dir(), at(CACHE, "art"));
 }
 
+// macOS ignores `XDG_*`.
+#[cfg(target_os = "linux")]
 #[test]
 fn gog_covers_follow_xdg_cache_home_beside_the_art_cache() {
     let paths = paths(&[("HOME", "/home/me"), ("XDG_CACHE_HOME", "/cache")]).unwrap();
     assert_eq!(paths.gog_covers_dir(), Path::new("/cache/wineo/gog-covers"));
     let paths = self::paths(&[("HOME", "/home/me"), ("XDG_CACHE_HOME", "relative")]).unwrap();
-    assert_eq!(
-        paths.gog_covers_dir(),
-        Path::new("/home/me/.cache/wineo/gog-covers")
-    );
+    assert_eq!(paths.gog_covers_dir(), at(CACHE, "gog-covers"));
     assert!(!paths.gog_covers_dir().starts_with(paths.art_cache_dir()));
 }
 
 #[test]
 fn gog_covers_stay_on_the_host_in_a_portable_folder() {
     let paths = portable(&[("HOME", "/home/me")], Some("/mnt/usb/wineo")).unwrap();
-    assert_eq!(
-        paths.gog_covers_dir(),
-        Path::new("/home/me/.cache/wineo/gog-covers")
-    );
+    assert_eq!(paths.gog_covers_dir(), at(CACHE, "gog-covers"));
 }
 
+// macOS ignores `XDG_*`.
+#[cfg(target_os = "linux")]
 #[test]
 fn relative_and_empty_xdg_values_are_ignored() {
     let paths = paths(&[
@@ -135,14 +136,8 @@ fn relative_and_empty_xdg_values_are_ignored() {
         ("XDG_STATE_HOME", ""),
     ])
     .unwrap();
-    assert_eq!(
-        paths.global_config(),
-        Path::new("/home/me/.config/wineo/config.toml")
-    );
-    assert_eq!(
-        paths.runtime_dir("x"),
-        Path::new("/home/me/.local/state/wineo/x")
-    );
+    assert_eq!(paths.global_config(), at(CONFIG, "config.toml"));
+    assert_eq!(paths.runtime_dir("x"), at(STATE, "x"));
 }
 
 #[test]
@@ -194,27 +189,27 @@ fn no_selector_keeps_xdg_and_an_empty_one_is_handled() {
     assert_eq!(paths.portable_root(), None);
     let paths = portable(&[("HOME", "/home/me"), (PORTABLE_VAR, "")], None).unwrap();
     assert_eq!(paths.portable_root(), None);
-    assert_eq!(
-        paths.global_config(),
-        Path::new("/home/me/.config/wineo/config.toml")
-    );
+    assert_eq!(paths.global_config(), at(CONFIG, "config.toml"));
     assert!(matches!(
         portable(&[("HOME", "/home/me")], Some("")),
         Err(Error::EmptyPortable)
     ));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 5: path defaults")]
 #[test]
 fn selected_roots_become_absolute() {
     let cwd = std::env::current_dir().unwrap();
     let paths = portable(&[("HOME", "/home/me")], Some("rel/folder")).unwrap();
+    // Resolved, since a root goes through symlinks like macOS's `/home`.
     assert_eq!(
         paths.portable_root(),
-        Some(cwd.join("rel/folder").as_path())
+        Some(resolve(&cwd.join("rel/folder")).as_path())
     );
     let paths = portable(&[("HOME", "/home/me"), (PORTABLE_VAR, "~/folder")], None).unwrap();
-    assert_eq!(paths.portable_root(), Some(Path::new("/home/me/folder")));
+    assert_eq!(
+        paths.portable_root(),
+        Some(resolve(Path::new("/home/me/folder")).as_path())
+    );
 }
 
 #[test]
@@ -248,15 +243,15 @@ fn portable_layout_keeps_host_data_and_runtime_on_the_host() {
         paths.snapshot_root(&paths.default_prefix_root().join("hades"), "hades"),
         Path::new("/mnt/usb/wineo/prefixes/.wineo-snapshots/hades")
     );
-    assert_eq!(
-        paths.default_runner_root(),
-        Path::new("/home/me/.local/share/wineo/runners")
-    );
-    assert_eq!(
-        paths.applications_dir(),
-        Path::new("/home/me/.local/share/applications")
-    );
-    assert_eq!(paths.icons_dir(), Path::new("/home/me/.local/share/icons"));
+    assert_eq!(paths.default_runner_root(), at(DATA, "runners"));
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(
+            paths.applications_dir(),
+            Path::new("/home/me/.local/share/applications")
+        );
+        assert_eq!(paths.icons_dir(), Path::new("/home/me/.local/share/icons"));
+    }
     assert_eq!(
         paths.art_dir("hades"),
         Path::new("/mnt/usb/wineo/art/hades")
@@ -265,19 +260,13 @@ fn portable_layout_keeps_host_data_and_runtime_on_the_host() {
         paths.stats_log("hades"),
         Path::new("/mnt/usb/wineo/stats/hades.jsonl")
     );
-    assert_eq!(paths.host_data(), Path::new("/home/me/.local/share/wineo"));
-    assert_eq!(
-        paths.art_cache_dir(),
-        Path::new("/home/me/.cache/wineo/art")
-    );
-    assert_eq!(
-        paths.gog_download_cache(),
-        Path::new("/home/me/.cache/wineo/gog-downloads")
-    );
-    let state = Path::new("/home/me/.local/state/wineo/.portable");
-    assert!(paths.runtime_dir("hades").starts_with(state));
-    assert!(paths.locks_dir().starts_with(state));
-    assert!(paths.import_log("hades").starts_with(state));
+    assert_eq!(paths.host_data(), Path::new(DATA));
+    assert_eq!(paths.art_cache_dir(), at(CACHE, "art"));
+    assert_eq!(paths.gog_download_cache(), at(CACHE, "gog-downloads"));
+    let state = at(STATE, ".portable");
+    assert!(paths.runtime_dir("hades").starts_with(&state));
+    assert!(paths.locks_dir().starts_with(&state));
+    assert!(paths.import_log("hades").starts_with(&state));
 }
 
 #[test]
@@ -363,14 +352,11 @@ fn prefix_locks_are_host_wide() {
     assert_eq!(one.prefix_locks_dir(), xdg.prefix_locks_dir());
     assert_eq!(one.gog_credentials_lock(), xdg.gog_credentials_lock());
     assert_eq!(one.gog_folders_dir(), xdg.gog_folders_dir());
-    assert_eq!(
-        xdg.gog_folders_dir(),
-        Path::new("/home/me/.local/share/wineo/gog/folders")
-    );
+    assert_eq!(xdg.gog_folders_dir(), at(DATA, "gog/folders"));
     assert_eq!(one.gog_folder_lock("ab"), xdg.gog_folder_lock("ab"));
     assert_eq!(
         xdg.gog_folder_lock("ab"),
-        Path::new("/home/me/.local/state/wineo/.locks/gog-folder-ab.lock")
+        at(STATE, ".locks/gog-folder-ab.lock")
     );
     assert_eq!(
         one.gog_folder_in_use_lock("ab"),
@@ -378,26 +364,23 @@ fn prefix_locks_are_host_wide() {
     );
     assert_eq!(
         xdg.gog_folder_in_use_lock("ab"),
-        Path::new("/home/me/.local/state/wineo/.locks/gog-folder-ab.in-use.lock")
+        at(STATE, ".locks/gog-folder-ab.in-use.lock")
     );
     assert_eq!(one.gog_folder_holders("ab"), xdg.gog_folder_holders("ab"));
     assert_eq!(
         xdg.gog_folder_holders("ab"),
-        Path::new("/home/me/.local/state/wineo/.locks/gog-folder-ab.holders")
+        at(STATE, ".locks/gog-folder-ab.holders")
     );
     assert_eq!(
         xdg.gog_credentials_lock(),
-        Path::new("/home/me/.local/state/wineo/.locks/gog-credentials.lock")
+        at(STATE, ".locks/gog-credentials.lock")
     );
     assert_eq!(one.epic_games_dir(), xdg.epic_games_dir());
-    assert_eq!(
-        xdg.epic_games_dir(),
-        Path::new("/home/me/.local/share/wineo/epic/games")
-    );
+    assert_eq!(xdg.epic_games_dir(), at(DATA, "epic/games"));
     assert_eq!(one.epic_game_lock("ab"), xdg.epic_game_lock("ab"));
     assert_eq!(
         xdg.epic_game_lock("ab"),
-        Path::new("/home/me/.local/state/wineo/.locks/epic-game-ab.lock")
+        at(STATE, ".locks/epic-game-ab.lock")
     );
     assert_eq!(
         one.epic_folder_in_use_lock("ab"),
@@ -405,16 +388,16 @@ fn prefix_locks_are_host_wide() {
     );
     assert_eq!(
         xdg.epic_folder_in_use_lock("ab"),
-        Path::new("/home/me/.local/state/wineo/.locks/epic-folder-ab.in-use.lock")
+        at(STATE, ".locks/epic-folder-ab.in-use.lock")
     );
     assert_eq!(one.epic_folder_holders("ab"), xdg.epic_folder_holders("ab"));
     assert_eq!(
         xdg.epic_folder_holders("ab"),
-        Path::new("/home/me/.local/state/wineo/.locks/epic-folder-ab.holders")
+        at(STATE, ".locks/epic-folder-ab.holders")
     );
     assert_eq!(
         xdg.restore_marker("hades"),
-        Path::new("/home/me/.local/state/wineo/.locks/snapshot-restore-hades-restore.json")
+        at(STATE, ".locks/snapshot-restore-hades-restore.json")
     );
     assert_eq!(
         one.restore_marker("hades"),
@@ -512,6 +495,26 @@ fn absolute_resolves_relative_paths() {
 fn root_tells_the_default_apart_from_custom_dirs_and_a_portable_folder() {
     let default = paths(&[("HOME", "/home/me")]).unwrap();
     assert_eq!(default.root(), Root::Default);
+    #[cfg(target_os = "linux")]
+    custom_xdg_dirs_are_another_root();
+    // macOS ignores them, so the folders stay Apple's.
+    #[cfg(target_os = "macos")]
+    for var in ["XDG_CONFIG_HOME", "XDG_DATA_HOME"] {
+        let custom = paths(&[("HOME", "/home/me"), (var, "/conf")]).unwrap();
+        assert_eq!(custom.root(), Root::Default, "{var}");
+    }
+    let portable = paths(&[
+        ("HOME", "/home/me"),
+        ("XDG_CONFIG_HOME", "/conf"),
+        ("XDG_DATA_HOME", "/data"),
+        (PORTABLE_VAR, "/opt/folder"),
+    ])
+    .unwrap();
+    assert_eq!(portable.root(), Root::Portable(Path::new("/opt/folder")));
+}
+
+#[cfg(target_os = "linux")]
+fn custom_xdg_dirs_are_another_root() {
     // Naming the defaults explicitly is still the default.
     let named = paths(&[
         ("HOME", "/home/me"),
@@ -525,14 +528,14 @@ fn root_tells_the_default_apart_from_custom_dirs_and_a_portable_folder() {
         config.root(),
         Root::Dirs {
             config: Path::new("/conf/wineo"),
-            data: Path::new("/home/me/.local/share/wineo"),
+            data: Path::new(DATA),
         }
     );
     let data = paths(&[("HOME", "/home/me"), ("XDG_DATA_HOME", "/data")]).unwrap();
     assert_eq!(
         data.root(),
         Root::Dirs {
-            config: Path::new("/home/me/.config/wineo"),
+            config: Path::new(CONFIG),
             data: Path::new("/data/wineo"),
         }
     );
@@ -549,12 +552,34 @@ fn root_tells_the_default_apart_from_custom_dirs_and_a_portable_folder() {
             data: Path::new("/data/wineo"),
         }
     );
-    let portable = paths(&[
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_uses_apples_folders_and_ignores_xdg() {
+    let paths = paths(&[
         ("HOME", "/home/me"),
-        ("XDG_CONFIG_HOME", "/conf"),
+        ("XDG_CONFIG_HOME", "/cfg"),
         ("XDG_DATA_HOME", "/data"),
-        (PORTABLE_VAR, "/opt/folder"),
+        ("XDG_STATE_HOME", "/state"),
+        ("XDG_CACHE_HOME", "/cache"),
     ])
     .unwrap();
-    assert_eq!(portable.root(), Root::Portable(Path::new("/opt/folder")));
+    assert_eq!(
+        paths.global_config(),
+        Path::new("/home/me/Library/Application Support/wineo/config/config.toml")
+    );
+    assert_eq!(
+        paths.default_prefix_root(),
+        Path::new("/home/me/Library/Application Support/wineo/data/prefixes")
+    );
+    assert_eq!(
+        paths.runtime_dir("x"),
+        Path::new("/home/me/Library/Application Support/wineo/state/x")
+    );
+    assert_eq!(
+        paths.art_cache_dir(),
+        Path::new("/home/me/Library/Caches/wineo/art")
+    );
+    assert_eq!(paths.root(), Root::Default);
 }

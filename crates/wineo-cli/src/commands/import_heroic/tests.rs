@@ -1586,12 +1586,16 @@ fn bulk_art_uses_the_heroic_title_before_the_desktop_entry() {
     );
     assert_eq!(err, "");
     assert!(paths.art_dir("alpha").join("icon.png").exists());
-    let entries: Vec<String> = fs::read_dir(paths.applications_dir())
-        .unwrap()
-        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
-        .collect();
-    assert_eq!(entries.len(), 1);
-    assert!(entries[0].contains("\nX-Wineo-Icon=art:"), "{}", entries[0]);
+    // Desktop entries are Linux-only.
+    #[cfg(target_os = "linux")]
+    {
+        let entries: Vec<String> = fs::read_dir(paths.applications_dir())
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].contains("\nX-Wineo-Icon=art:"), "{}", entries[0]);
+    }
 }
 
 #[test]

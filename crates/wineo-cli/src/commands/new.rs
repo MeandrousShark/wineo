@@ -1001,6 +1001,8 @@ mod tests {
         }
     }
 
+    // Desktop entries are Linux-only.
+    #[cfg(target_os = "linux")]
     impl Run {
         fn entry(&self) -> String {
             fs::read_to_string(
@@ -1030,8 +1032,11 @@ mod tests {
             Some(7)
         );
         assert!(run.paths.art_dir("hades").join("icon.png").is_file());
-        let entry = run.entry();
-        assert!(entry.contains("\nIcon=wineo-hades-hades\n"), "{entry}");
+        #[cfg(target_os = "linux")]
+        {
+            let entry = run.entry();
+            assert!(entry.contains("\nIcon=wineo-hades-hades\n"), "{entry}");
+        }
         assert!(
             run.out.starts_with(&format!(
                 "{TOP_PICK}icon: fetched SteamGridDB 1\ngrid: nothing found\n"
@@ -1055,8 +1060,11 @@ mod tests {
             wineo_core::art::saved_game(&run.paths, "hades").unwrap(),
             None
         );
-        let entry = run.entry();
-        assert!(!entry.contains("Icon="), "{entry}");
+        #[cfg(target_os = "linux")]
+        {
+            let entry = run.entry();
+            assert!(!entry.contains("Icon="), "{entry}");
+        }
         assert_eq!(run.out, "");
     }
 

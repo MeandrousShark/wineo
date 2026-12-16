@@ -41,9 +41,9 @@ fn reconcile(paths: &Paths, name: &str) -> Result<Option<String>> {
     if desktop::supported(paths).is_ok() {
         let owned = desktop::list(paths)?;
         for target in desktop::requested_targets(&environment) {
-            let shortcut = paths
-                .applications_dir()
-                .join(format!("wineo-{name}-{target}.desktop"));
+            let Some(shortcut) = desktop::entry_path(paths, name, &target) else {
+                continue;
+            };
             if fs::symlink_metadata(&shortcut).is_ok()
                 && !owned.iter().any(|entry| {
                     entry.path == shortcut && entry.environment == name && entry.target == *target
