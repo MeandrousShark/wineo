@@ -4,7 +4,18 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.13.3 - 2026-12-16
+
+1.13.2 was tagged but never published, because its release build couldn't download its build images. Its fix ships here.
+
+Fixes:
+
+- GOG updates and installs of RimWorld 1.7 and its DLC work again: wineo reads the new setup script GOG ships with them.
+- Release builds download their build images from each publisher's registry instead of Docker Hub, whose download limits stopped the 1.13.2 build.
+
 ## 1.13.2 - 2026-12-16
+
+Not published; its fix ships in 1.13.3.
 
 Fixes:
 
