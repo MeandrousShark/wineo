@@ -6,7 +6,6 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::*;
-#[cfg(target_os = "linux")]
 use wineo_core::operation::{Locks, Operation};
 
 fn art_toml(f: &Fixture, name: &str) -> PathBuf {
@@ -251,13 +250,11 @@ fn errors_left_after_fixing_still_exit_1() {
     );
 }
 
-// The fix that goes on is a stray desktop entry's, which is Linux-only.
-#[cfg(target_os = "linux")]
 #[test]
 fn a_fix_for_a_busy_environment_fails_the_rest_go_on_and_it_exits_1() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let _busy = Locks::new(&f.paths())
         .acquire(Operation::Snapshot, "oldgame", &[])
         .unwrap();
@@ -277,7 +274,7 @@ fn a_fix_for_a_busy_environment_fails_the_rest_go_on_and_it_exits_1() {
         stdout(&output)
     );
     assert!(state.exists());
-    assert!(!entry.exists());
+    assert!(!other.exists());
 }
 
 #[test]
@@ -381,13 +378,11 @@ fn portable_mode_checks_only_the_portable_folder() {
     );
 }
 
-// The fix that goes on is a stray desktop entry's, which is Linux-only.
-#[cfg(target_os = "linux")]
 #[test]
 fn json_fix_lists_failed_fixes_under_errors_and_exits_1() {
     let f = Fixture::new();
     f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let _busy = Locks::new(&f.paths())
         .acquire(Operation::Snapshot, "oldgame", &[])
         .unwrap();
@@ -396,7 +391,7 @@ fn json_fix_lists_failed_fixes_under_errors_and_exits_1() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         json["fixed"],
-        serde_json::json!(["Remove gone's desktop entry"])
+        serde_json::json!(["Remove retired's leftover state"])
     );
     assert_eq!(
         json["errors"],
@@ -406,7 +401,7 @@ fn json_fix_lists_failed_fixes_under_errors_and_exits_1() {
         }])
     );
     assert_eq!(json["problems"][0]["code"], "state_dir_stray");
-    assert!(!entry.exists());
+    assert!(!other.exists());
 }
 
 #[test]

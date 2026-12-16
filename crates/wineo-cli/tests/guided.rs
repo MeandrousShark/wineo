@@ -1471,14 +1471,17 @@ fn guided_existing_executable_keeps_external_paths_and_argument_boundaries() {
     assert_eq!(target.args, ["--profile", "two words"]);
     assert_eq!(target.cwd.as_deref(), Some(f.shown(&directory).as_str()));
     assert_eq!(fs::read(&exe).unwrap(), b"existing executable");
+    #[cfg(target_os = "linux")]
     let desktop = f
         .root
         .path()
         .join("data/applications/wineo-external-my-game.desktop");
-    // Desktop entries are Linux-only.
-    assert_eq!(desktop.exists(), cfg!(target_os = "linux"));
+    #[cfg(target_os = "linux")]
+    let desktop_before = fs::read(&desktop).unwrap();
+    // Desktop entries are Linux-only, so on macOS none appears anywhere.
+    #[cfg(not(target_os = "linux"))]
+    assert_no_desktop_entries(f.root.path());
     let before = f.config("external");
-    let desktop_before = fs::read(&desktop).ok();
     for _ in 0..2 {
         let mut pty = f.setup("external");
         pty.expect("Choice [5]: ");
@@ -1486,7 +1489,29 @@ fn guided_existing_executable_keeps_external_paths_and_argument_boundaries() {
         let (status, output) = pty.finish();
         assert!(status.success(), "{output}");
         assert_eq!(f.config("external"), before);
-        assert_eq!(fs::read(&desktop).ok(), desktop_before);
+        #[cfg(target_os = "linux")]
+        assert_eq!(fs::read(&desktop).unwrap(), desktop_before);
+        #[cfg(not(target_os = "linux"))]
+        assert_no_desktop_entries(f.root.path());
+    }
+}
+
+/// Fails on any `.desktop` file under `dir`.
+#[cfg(not(target_os = "linux"))]
+fn assert_no_desktop_entries(dir: &std::path::Path) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if entry.file_type().unwrap().is_dir() {
+            assert_no_desktop_entries(&path);
+        } else {
+            assert!(
+                path.extension()
+                    .is_none_or(|extension| extension != "desktop"),
+                "{}",
+                path.display()
+            );
+        }
     }
 }
 
@@ -2362,24 +2387,21 @@ fn validate(f: &Fixture, args: &[&str]) -> Pty {
     Pty::spawn(command)
 }
 
-/// Waits for the review of the fixes a stray state dir and entry offer.
-#[cfg(target_os = "linux")]
+/// Waits for the review of the fixes two stray state dirs offer.
 fn validate_review(pty: &mut Pty) {
     pty.expect("2 warnings.\n");
     pty.expect("  1) Remove oldgame's leftover state\n");
-    pty.expect("  2) Remove gone's desktop entry\n");
+    pty.expect("  2) Remove retired's leftover state\n");
     pty.expect("Numbers skip those fixes, like 1 3 4.\n");
     pty.expect("Press Enter to fix them, or pick numbers. Ctrl+C to cancel.");
     pty.expect("Choice: ");
 }
 
-// The review offers to remove a stray desktop entry, which is Linux-only.
-#[cfg(target_os = "linux")]
 #[test]
 fn validate_fixes_everything_on_enter() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let mut pty = validate(&f, &[]);
     validate_review(&mut pty);
     pty.send("");
@@ -2387,36 +2409,32 @@ fn validate_fixes_everything_on_enter() {
     let (status, _) = pty.finish();
     assert_eq!(status.code(), Some(0));
     assert!(!state.exists());
-    assert!(!entry.exists());
+    assert!(!other.exists());
 }
 
-// The review offers to remove a stray desktop entry, which is Linux-only.
-#[cfg(target_os = "linux")]
 #[test]
 fn validate_skips_a_fix_picked_by_number() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let mut pty = validate(&f, &[]);
     validate_review(&mut pty);
     pty.send("1");
-    pty.expect("  1) Remove gone's desktop entry\n");
+    pty.expect("  1) Remove retired's leftover state\n");
     pty.expect("Choice: ");
     pty.send("");
     pty.expect("Fixed 1 problem. 1 warning left.");
     let (status, _) = pty.finish();
     assert_eq!(status.code(), Some(0));
     assert!(state.exists());
-    assert!(!entry.exists());
+    assert!(!other.exists());
 }
 
-// The review offers to remove a stray desktop entry, which is Linux-only.
-#[cfg(target_os = "linux")]
 #[test]
 fn ctrl_c_at_the_validate_review_fixes_nothing() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let mut pty = validate(&f, &[]);
     validate_review(&mut pty);
     pty.ctrl_c();
@@ -2424,7 +2442,7 @@ fn ctrl_c_at_the_validate_review_fixes_nothing() {
     let (status, _) = pty.finish();
     assert_eq!(status.code(), Some(130));
     assert!(state.exists());
-    assert!(entry.exists());
+    assert!(other.exists());
 }
 
 #[test]
@@ -2458,13 +2476,11 @@ fn validate_skips_every_fix_numbered_on_one_line() {
     assert_eq!(left, [true, false, true, true]);
 }
 
-// The review offers to remove a stray desktop entry, which is Linux-only.
-#[cfg(target_os = "linux")]
 #[test]
 fn a_bad_token_at_the_validate_review_asks_again_without_skipping() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let mut pty = validate(&f, &[]);
     validate_review(&mut pty);
     pty.send("1 x");
@@ -2478,7 +2494,7 @@ fn a_bad_token_at_the_validate_review_asks_again_without_skipping() {
     let (status, _) = pty.finish();
     assert_eq!(status.code(), Some(0));
     assert!(!state.exists());
-    assert!(!entry.exists());
+    assert!(!other.exists());
 }
 
 const OFFER: &str = "Use Proton and Wine builds from Steam, Heroic, and Lutris too? [Y/n]: ";
