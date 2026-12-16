@@ -61,16 +61,26 @@ pub mod text {
         format!("runner `{name}` needs {app}, which isn't in /Applications or ~/Applications")
     }
 
+    /// Why an environment's app can't be used, for `use_other`.
+    pub enum Unusable<'a> {
+        Missing,
+        NoLoader,
+        /// Any other skip reason, as `runners` words it.
+        Other(&'a str),
+    }
+
     /// An environment names an app that isn't usable while the other one is.
-    pub fn use_other(name: &str, app: &str, missing: bool, other: &str, other_app: &str) -> String {
-        let state = if missing {
-            "isn't installed"
-        } else {
-            "isn't installed with its arm64 loader"
-        };
-        format!(
-            "runner `{name}`: {app} {state}, but `{other}` ({other_app}) is. Move environments to it with `wineo runners switch {name} {other}`."
-        )
+    pub fn use_other(name: &str, app: &str, why: Unusable, other: &str, other_app: &str) -> String {
+        let switch = format!(
+            "but `{other}` ({other_app}) is. Move environments to it with `wineo runners switch {name} {other}`."
+        );
+        match why {
+            Unusable::Missing => format!("runner `{name}`: {app} isn't installed, {switch}"),
+            Unusable::NoLoader => {
+                format!("runner `{name}`: {app} isn't installed with its arm64 loader, {switch}")
+            }
+            Unusable::Other(reason) => format!("{app} can't be used ({reason}), {switch}"),
+        }
     }
 
     pub fn not_yet(what: &str) -> String {
@@ -190,10 +200,10 @@ pub(crate) fn resolve(name: &str) -> Result<Runner> {
 
 fn resolve_by(name: &str, find: impl Fn(&str) -> Found) -> Result<Runner> {
     let app = app_name(name).expect("a CrossOver name");
-    let (missing, reason) = match find(name) {
+    let reason = match find(name) {
         Found::Usable(runner) => return Ok(runner),
-        Found::Skipped(_, reason) => (false, Some(reason)),
-        Found::Missing => (true, None),
+        Found::Skipped(_, reason) => Some(reason),
+        Found::Missing => None,
     };
     let other = NAMES
         .into_iter()
@@ -203,7 +213,11 @@ fn resolve_by(name: &str, find: impl Fn(&str) -> Found) -> Result<Runner> {
         return Err(Error::CrossOver(text::use_other(
             name,
             app,
-            missing,
+            match reason {
+                None => text::Unusable::Missing,
+                Some(Skipped::NoArm64Loader) => text::Unusable::NoLoader,
+                Some(reason) => text::Unusable::Other(reason.as_str()),
+            },
             other,
             app_name(other).expect("a CrossOver name"),
         )));

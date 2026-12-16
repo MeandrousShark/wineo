@@ -8,13 +8,16 @@ use std::fs;
 
 use common::*;
 
-const SWITCH: &str = "WINEO_TEST_CROSSOVER";
-
 #[test]
 fn runners_lists_both_names_as_crossover_with_the_bundle_version() {
     let f = Fixture::new();
     let app = f.crossover_app();
-    let output = f.wineo().env(SWITCH, &app).arg("runners").output().unwrap();
+    let output = f
+        .wineo()
+        .env(CROSSOVER_SWITCH, &app)
+        .arg("runners")
+        .output()
+        .unwrap();
     assert_success(&output);
     let out = stdout(&output);
     let app = fs::canonicalize(&app).unwrap();
@@ -28,6 +31,8 @@ fn runners_lists_both_names_as_crossover_with_the_bundle_version() {
         assert_eq!(words[2], "27.0.0.41303", "{line}");
         assert!(line.ends_with(&app.display().to_string()), "{line}");
     }
+    // A usable app is a runner, so nothing says none are installed.
+    assert_eq!(stderr(&output), "");
 }
 
 #[test]
@@ -38,7 +43,12 @@ fn an_app_without_the_arm64_loader_is_listed_with_why() {
         "Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine",
     ))
     .unwrap();
-    let output = f.wineo().env(SWITCH, &app).arg("runners").output().unwrap();
+    let output = f
+        .wineo()
+        .env(CROSSOVER_SWITCH, &app)
+        .arg("runners")
+        .output()
+        .unwrap();
     assert_success(&output);
     let out = stdout(&output);
     assert!(
@@ -46,6 +56,12 @@ fn an_app_without_the_arm64_loader_is_listed_with_why() {
             "no arm64 loader (lib/wine/aarch64-unix/wine.app), so it can't run arm64 bottles"
         ),
         "{out}"
+    );
+    // An app that can't be used isn't a runner.
+    assert!(
+        stderr(&output).contains("No runners installed"),
+        "{}",
+        stderr(&output)
     );
 }
 
@@ -55,7 +71,7 @@ fn runners_leaves_out_an_app_that_is_not_there() {
     let f = Fixture::new();
     let output = f
         .wineo()
-        .env(SWITCH, f.root.path().join("nothing.app"))
+        .env(CROSSOVER_SWITCH, f.root.path().join("nothing.app"))
         .arg("runners")
         .output()
         .unwrap();
@@ -76,7 +92,7 @@ fn a_runners_root_folder_named_crossover_is_reserved() {
     f.install_runner("crossover");
     let output = f
         .wineo()
-        .env(SWITCH, &app)
+        .env(CROSSOVER_SWITCH, &app)
         .args(["runners", "--all"])
         .output()
         .unwrap();
@@ -97,7 +113,7 @@ fn neither_app_can_be_removed_as_a_managed_build() {
     for name in ["crossover", "crossover-preview"] {
         let output = f
             .wineo()
-            .env(SWITCH, &app)
+            .env(CROSSOVER_SWITCH, &app)
             .args(["runners", "remove", name, "--yes"])
             .output()
             .unwrap();
@@ -117,7 +133,7 @@ fn win32_is_refused_on_crossover() {
     let app = f.crossover_app();
     let output = f
         .wineo()
-        .env(SWITCH, &app)
+        .env(CROSSOVER_SWITCH, &app)
         .args([
             "new",
             "-n",
@@ -148,7 +164,7 @@ fn new_on_crossover_waits_for_bottles() {
     let app = f.crossover_app();
     let output = f
         .wineo()
-        .env(SWITCH, &app)
+        .env(CROSSOVER_SWITCH, &app)
         .args(["new", "-n", "game", "--runner", "crossover-preview"])
         .output()
         .unwrap();
@@ -159,10 +175,8 @@ fn new_on_crossover_waits_for_bottles() {
         stderr(&output)
     );
     assert!(!f.config_dir().join("environments/game.toml").exists());
-    assert!(
-        !app.join("Contents/SharedSupport/CrossOver/bin/fake-cxbottle.log")
-            .exists()
-    );
+    // No bottle was made, by cxbottle or anything else.
+    assert!(!f.data_dir().join("prefixes/game").exists());
 }
 
 /// Off macOS, without the test switch, the names are plain folder names, and
@@ -173,7 +187,7 @@ fn off_macos_a_missing_crossover_runner_says_where_crossover_runs() {
     let f = Fixture::new();
     let output = f
         .wineo()
-        .env_remove(SWITCH)
+        .env_remove(CROSSOVER_SWITCH)
         .args(["new", "-n", "game", "--runner", "crossover"])
         .output()
         .unwrap();
@@ -188,7 +202,7 @@ fn off_macos_a_missing_crossover_runner_says_where_crossover_runs() {
     f.install_runner("crossover");
     let output = f
         .wineo()
-        .env_remove(SWITCH)
+        .env_remove(CROSSOVER_SWITCH)
         .args(["new", "-n", "game", "--runner", "crossover"])
         .output()
         .unwrap();
@@ -207,12 +221,17 @@ fn the_default_runner_is_never_written_back() {
     let config = f.config_dir().join("config.toml");
 
     for args in [&["runners"][..], &["config"], &["validate"]] {
-        let _ = f.wineo().env(SWITCH, &app).args(args).output().unwrap();
+        let _ = f
+            .wineo()
+            .env(CROSSOVER_SWITCH, &app)
+            .args(args)
+            .output()
+            .unwrap();
         assert_eq!(fs::read_to_string(&config).unwrap(), text, "{args:?}");
     }
     let set = f
         .wineo()
-        .env(SWITCH, &app)
+        .env(CROSSOVER_SWITCH, &app)
         .args(["set", "--global", "stop_timeout=7"])
         .output()
         .unwrap();
@@ -226,7 +245,7 @@ fn the_default_runner_is_never_written_back() {
     // bottles aren't here yet, and the system wine elsewhere.
     let new = f
         .wineo()
-        .env(SWITCH, &app)
+        .env(CROSSOVER_SWITCH, &app)
         .args(["new", "-n", "game"])
         .output()
         .unwrap();
@@ -257,7 +276,12 @@ fn starting_on_crossover_waits_for_runs() {
         "[targets.game]\nexe = \"C:\\\\game.exe\"\ndefault = true\n",
     );
     for args in [&["start", "game"][..], &["exec", "game", "winecfg"]] {
-        let output = f.wineo().env(SWITCH, &app).args(args).output().unwrap();
+        let output = f
+            .wineo()
+            .env(CROSSOVER_SWITCH, &app)
+            .args(args)
+            .output()
+            .unwrap();
         assert!(!output.status.success(), "{args:?}");
         assert!(
             stderr(&output).contains("isn't supported with CrossOver yet."),
@@ -269,4 +293,69 @@ fn starting_on_crossover_waits_for_runs() {
     assert!(!prefix.join("fake-crossover.log").exists());
     assert!(!prefix.join("fake-pids").exists());
     assert!(!prefix.join("reg.log").exists());
+}
+
+/// In-process callers here, like `pseudo.rs`'s `Runners::candidates`, never
+/// search the real `/Applications`, and every `wineo` the fixture starts
+/// has the switch pinned to a folder that isn't there, whatever the harness
+/// exported.
+#[test]
+fn tests_never_reach_a_real_crossover() {
+    assert!(wineo_core::test_support::crossover_search_roots().is_empty());
+    let f = Fixture::new();
+    let pinned: Vec<_> = f
+        .wineo()
+        .get_envs()
+        .filter(|(key, _)| *key == CROSSOVER_SWITCH)
+        .map(|(_, value)| value.map(std::path::PathBuf::from))
+        .collect();
+    assert_eq!(pinned, [Some(f.no_crossover())]);
+    assert!(!f.no_crossover().exists());
+}
+
+/// A Wine prefix or a Proton one can't become a bottle by a runner switch,
+/// while the two CrossOver names share a layout and may swap.
+#[test]
+fn set_runner_refuses_other_kinds_and_allows_the_other_crossover() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.install_proton("GE-Proton10-1");
+    f.environment("wined", "");
+    f.proton_environment("protoned", "GE-Proton10-1", "");
+    for (name, current) in [("wined", "wine"), ("protoned", "GE-Proton10-1")] {
+        let output = f
+            .wineo()
+            .env(CROSSOVER_SWITCH, &app)
+            .args(["set", name, "runner=crossover"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{name}");
+        assert!(
+            stderr(&output).contains(&format!(
+                "`{name}` runs on {current} and `crossover` is a crossover runner."
+            )),
+            "{name}: {}",
+            stderr(&output)
+        );
+        let config =
+            fs::read_to_string(f.config_dir().join(format!("environments/{name}.toml"))).unwrap();
+        assert!(
+            config.contains(&format!("runner = \"{current}\"")),
+            "{config}"
+        );
+    }
+
+    f.environment_with_runner("bottled", "crossover", "");
+    let output = f
+        .wineo()
+        .env(CROSSOVER_SWITCH, &app)
+        .args(["set", "bottled", "runner=crossover-preview"])
+        .output()
+        .unwrap();
+    assert_success(&output);
+    let config = fs::read_to_string(f.config_dir().join("environments/bottled.toml")).unwrap();
+    assert!(
+        config.contains("runner = \"crossover-preview\""),
+        "{config}"
+    );
 }

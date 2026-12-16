@@ -1197,12 +1197,15 @@ fn a_crossover_launch_puts_the_program_on_the_z_drive_after_the_flags() {
         ("FAKE_VAR".to_owned(), "kept".to_owned()),
     ]);
     let args = ["/games/My Game/game.exe", "/private/tmp", "--", "-windowed"].map(str::to_owned);
-    let command = crossover_command(
+    // What wineo inherited loses to the env table.
+    let inherited = |key: &str| Some(format!("inherited-{key}"));
+    let command = crossover_command_by(
         &runner,
         Path::new("/bottles/game"),
         Path::new("/games/My Game"),
         &env,
         &args,
+        inherited,
     );
     assert_eq!(
         command.get_program(),
@@ -1248,16 +1251,50 @@ fn a_crossover_launch_puts_the_program_on_the_z_drive_after_the_flags() {
     assert_eq!(command.get_current_dir(), Some(Path::new("/games/My Game")));
 
     // A built-in name passes as it is, and the menu builder stays off.
-    let command = crossover_command(
-        &runner,
-        Path::new("/bottles/game"),
-        Path::new("/bottles/game/drive_c"),
-        &BTreeMap::new(),
-        &["winecfg".to_owned()],
+    let winecfg = |inherited: &dyn Fn(&str) -> Option<String>| {
+        let command = crossover_command_by(
+            &runner,
+            Path::new("/bottles/game"),
+            Path::new("/bottles/game/drive_c"),
+            &BTreeMap::new(),
+            &["winecfg".to_owned()],
+            inherited,
+        );
+        command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        winecfg(&|_| None),
+        [
+            "--bottle",
+            "/bottles/game",
+            "--no-gui",
+            "--no-convert",
+            "--dll",
+            "winemenubuilder.exe=d",
+            "--workdir",
+            "/bottles/game/drive_c",
+            "--",
+            "winecfg",
+        ]
     );
-    let got: Vec<_> = command.get_args().collect();
-    assert_eq!(got.last().unwrap(), &"winecfg");
-    assert!(got.contains(&std::ffi::OsStr::new("winemenubuilder.exe=d")));
+    // With no env table, what wineo inherited becomes the flags.
+    let got = winecfg(&|key| match key {
+        "WINEDLLOVERRIDES" => Some("d3d11=n".to_owned()),
+        "WINEDEBUG" => Some("-all".to_owned()),
+        _ => None,
+    });
+    assert_eq!(
+        got[4..8],
+        [
+            "--dll",
+            "d3d11=n;winemenubuilder.exe=d",
+            "--debugmsg",
+            "-all"
+        ]
+    );
 }
 
 /// Runs on CrossOver arrive with plan 0078 step 8; until then starting one

@@ -85,9 +85,13 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
     let runners = Runners::new(paths, &global)?;
     let listing = runners.list()?;
 
+    let candidates = runners.candidates(&listing);
+    // A usable CrossOver app is a runner a Mac can use without extracting one.
+    let crossover = candidates
+        .iter()
+        .any(|candidate| candidate.kind == CandidateKind::CrossOver && candidate.runner.is_ok());
     // The system wine leads, since that is what every config starts out using.
-    let mut rows: Vec<_> = runners
-        .candidates(&listing)
+    let mut rows: Vec<_> = candidates
         .into_iter()
         .map(|candidate| match (candidate.kind, candidate.runner) {
             (CandidateKind::System, Ok(runner)) => Row {
@@ -189,7 +193,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         println!("{}", line.trim_end());
     }
 
-    if listing.runners.is_empty() {
+    if listing.runners.is_empty() && !crossover {
         eprintln!(
             "{}",
             tr!("runners-none", dir = runners.root().display().to_string())

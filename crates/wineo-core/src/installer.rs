@@ -577,12 +577,14 @@ fn clean_up_with(
     let Some(target) = cleanup_target(&runtime)? else {
         return Ok(None);
     };
-    let _runner_guard = if target.runner.name() == crate::runner::Runner::SYSTEM {
-        None
-    } else {
-        // Cleanup uses the recorded runner even after its build directory is gone.
-        build_lock::shared(paths, build_lock::Kind::Runner, target.runner.name()).ok()
-    };
+    // Neither the system wine nor a CrossOver app is a managed build.
+    let _runner_guard =
+        if target.runner.name() == crate::runner::Runner::SYSTEM || target.runner.is_crossover() {
+            None
+        } else {
+            // Cleanup uses the recorded runner even after its build directory is gone.
+            build_lock::shared(paths, build_lock::Kind::Runner, target.runner.name()).ok()
+        };
     // Build discovery must not prevent cleanup of the recorded operation.
     let environment = Environment::load(paths, name).ok();
     let wine = environment
@@ -649,7 +651,7 @@ pub fn unresolved_builds(paths: &Paths) -> Result<Vec<(String, build_lock::Kind,
         if record.operation != Operation::Install {
             continue;
         }
-        if record.runner.name() != crate::runner::Runner::SYSTEM {
+        if record.runner.name() != crate::runner::Runner::SYSTEM && !record.runner.is_crossover() {
             references.push((
                 name.clone(),
                 build_lock::Kind::Runner,

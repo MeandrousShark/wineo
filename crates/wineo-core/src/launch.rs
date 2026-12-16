@@ -774,7 +774,21 @@ fn crossover_command(
     env: &BTreeMap<String, String>,
     args: &[String],
 ) -> Command {
-    let from_env = |key: &str| env.get(key).cloned().or_else(|| std::env::var(key).ok());
+    crossover_command_by(runner, prefix, cwd, env, args, |key| {
+        std::env::var(key).ok()
+    })
+}
+
+/// `crossover_command`, with `inherited` reading wineo's own environment.
+fn crossover_command_by(
+    runner: &Runner,
+    prefix: &Path,
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+    args: &[String],
+    inherited: impl Fn(&str) -> Option<String>,
+) -> Command {
+    let from_env = |key: &str| env.get(key).cloned().or_else(|| inherited(key));
     let dll = with_menu_builder_disabled(from_env("WINEDLLOVERRIDES").as_deref());
     let debugmsg = from_env("WINEDEBUG");
     let mut command = runner

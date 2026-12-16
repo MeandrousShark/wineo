@@ -1006,6 +1006,48 @@ mod tests {
 
     use super::*;
 
+    /// A CrossOver command is the wrapper on the bottle with the menu builder
+    /// off, and a launch wrapper in front of it is refused until runs arrive.
+    #[test]
+    fn a_crossover_command_runs_the_wrapper_and_refuses_launch_wrappers() {
+        let runner = Runner::fake_crossover("crossover");
+        let command = runner.command(Path::new("/bottles/game"), &[]).unwrap();
+        assert_eq!(
+            command.get_program(),
+            "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine"
+        );
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap())
+            .collect();
+        assert_eq!(
+            args[..5],
+            [
+                "--bottle",
+                "/bottles/game",
+                "--no-gui",
+                "--no-convert",
+                "--dll"
+            ]
+        );
+        // Whatever the shell running the tests inherited comes first.
+        assert!(args[5].ends_with("winemenubuilder.exe=d"), "{args:?}");
+        assert_eq!(args.last(), Some(&"--"));
+        let prefix = command
+            .get_envs()
+            .find(|(key, _)| *key == "WINEPREFIX")
+            .map(|(_, value)| value);
+        assert_eq!(prefix, Some(None), "the wrapper sets the bottle itself");
+
+        let err = runner
+            .command(Path::new("/bottles/game"), &[OsString::from("gamemoderun")])
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Running through a launch wrapper isn't supported with CrossOver yet."
+        );
+    }
+
     #[test]
     fn linux_runners_run_on_linux_and_on_macos_only_with_the_switch() {
         let linux = cfg!(target_os = "linux");
