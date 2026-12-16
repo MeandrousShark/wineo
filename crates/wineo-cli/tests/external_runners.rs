@@ -1,6 +1,10 @@
 //! `wineo runners` with builds from Steam, Heroic, and Lutris, and refusing
 //! to remove what isn't wineo's. The one-time question is in `guided.rs`.
 
+// Most of these test discovery, which is Linux-only, so their helpers go
+// unused elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 mod common;
 
 use std::fs;
@@ -21,6 +25,8 @@ fn on() -> &'static str {
     "external_runners = true\n"
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_source_column_names_wineo_and_each_launcher() {
     let f = Fixture::new();
@@ -81,6 +87,8 @@ fn nothing_external_is_listed_until_scanning_is_on() {
     }
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_hidden_build_that_differs_gets_a_note_and_a_same_one_stays_quiet() {
     let f = Fixture::new();
@@ -110,6 +118,8 @@ fn a_hidden_build_that_differs_gets_a_note_and_a_same_one_stays_quiet() {
     assert_eq!(row(&text, "GE-Proton9-20")[2], "wineo", "{text}");
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn all_lists_unusable_builds_from_other_launchers_with_their_source() {
     let f = Fixture::new();
@@ -134,6 +144,8 @@ fn all_lists_unusable_builds_from_other_launchers_with_their_source() {
     );
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn wide_folder_names_keep_the_columns_lined_up_by_display_width() {
     use unicode_width::UnicodeWidthStr;
@@ -158,6 +170,8 @@ fn wide_folder_names_keep_the_columns_lined_up_by_display_width() {
     assert_eq!(source_at(wide), source_at("GE-Proton11-3"), "{text}");
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_root_inside_a_launcher_folder_is_labeled_with_that_launcher() {
     let f = Fixture::new();
@@ -173,6 +187,8 @@ fn a_root_inside_a_launcher_folder_is_labeled_with_that_launcher() {
     assert_eq!(row(&text, "GE-Proton11-3")[2], "Steam", "{text}");
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_import_review_names_a_launchers_build() {
     let f = Fixture::new();
@@ -207,6 +223,8 @@ fn the_import_review_names_a_launchers_build() {
     }
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn removing_a_launchers_build_says_whose_it_is_without_asking() {
     let f = Fixture::new();

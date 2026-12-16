@@ -452,7 +452,7 @@ fn steam_status_uses_steam_copy_and_never_says_from_heroic() {
 
 /// A minimal Heroic install with `game_id`'s playtime in `store/timestamp.json`.
 fn heroic_config(f: &Fixture, game_id: &str, total_played_minutes: u64, last_played: &str) {
-    let heroic = f.config_dir().join("../heroic");
+    let heroic = f.root.path().join("config/heroic");
     fs::create_dir_all(heroic.join("sideload_apps")).unwrap();
     fs::create_dir_all(heroic.join("store")).unwrap();
     fs::write(heroic.join("config.json"), "{}").unwrap();
@@ -524,7 +524,7 @@ fn import_heroic_is_fail_soft_and_exits_1_if_any_environment_failed() {
     }
     heroic_config(&f, "good-id", 60, "2026-09-20T19:02:11.000Z");
     // Both games have playtime, so both try to write their imported line.
-    let heroic = f.config_dir().join("../heroic");
+    let heroic = f.root.path().join("config/heroic");
     fs::write(
         heroic.join("store/timestamp.json"),
         r#"{"good-id":{"firstPlayed":"2026-01-01T00:00:00.000Z","lastPlayed":"2026-09-20T19:02:11.000Z","totalPlayed":60},"bad-id":{"firstPlayed":"2026-01-01T00:00:00.000Z","lastPlayed":"2026-09-20T19:02:11.000Z","totalPlayed":90}}"#,

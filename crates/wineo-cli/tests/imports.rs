@@ -185,11 +185,13 @@ fn heroic_bulk_copy_and_adopt_register_all_games_with_explicit_desktop_entries()
             let target = config.targets.get(name).unwrap();
             assert!(target.desktop);
             assert!(target.default);
-            assert!(
+            // Desktop entries are Linux-only.
+            assert_eq!(
                 f.root
                     .path()
                     .join(format!("data/applications/wineo-{name}-{name}.desktop"))
-                    .exists()
+                    .exists(),
+                cfg!(target_os = "linux")
             );
             if adopt {
                 assert_eq!(config.wine().unwrap().prefix, prefix.to_str().unwrap());
@@ -229,11 +231,13 @@ fn heroic_import_dash_d_is_the_same_as_desktop() {
             .unwrap();
     let target = config.targets.get("alpha").unwrap();
     assert!(target.desktop);
-    assert!(
+    // Desktop entries are Linux-only.
+    assert_eq!(
         f.root
             .path()
             .join("data/applications/wineo-alpha-alpha.desktop")
-            .is_file()
+            .is_file(),
+        cfg!(target_os = "linux")
     );
 }
 
@@ -884,10 +888,7 @@ fn adopted_wine_and_proton_prefixes_can_be_deleted_without_following_external_li
         } else {
             &prefix
         };
-        assert!(
-            config.contains(configured_root.to_str().unwrap()),
-            "{config}"
-        );
+        assert!(config.contains(&f.shown(configured_root)), "{config}");
         assert_success(&f.run(&["rm", "adopted", "--include-prefix"]));
         assert!(!configured_root.exists());
         assert!(!config_path.exists());
@@ -1072,7 +1073,7 @@ fn a_native_heroic_game_imports_as_a_native_environment() {
             .unwrap_or_default()
     };
     assert_eq!(row("kind"), "native", "{out}");
-    assert_eq!(row("exe"), exe.display().to_string(), "{out}");
+    assert_eq!(row("exe"), f.shown(&exe), "{out}");
     assert_eq!(row("gamemode"), "on", "{out}");
     assert!(
         out.contains("wrapperOptions: Heroic wrappers require manual setup"),
@@ -1508,7 +1509,7 @@ fn a_scripted_prefix_import_is_software_unless_told_otherwise() {
         plain,
         format!(
             "schema_version = 1\nprefix = \"{}\"\nrunner = \"wine\"\narch = \"win64\"\n",
-            prefix.display()
+            f.shown(&prefix)
         )
     );
     assert_eq!(config("soft"), plain.replace("plain", "soft"));

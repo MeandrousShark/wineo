@@ -629,6 +629,8 @@ fn set_works_for_native_and_checks_the_exes_it_writes() {
 /// A 1x1 PNG that decodes.
 const REAL_PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDAT\x78\x9c\x63\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99\x3d\x1d\0\0\0\0IEND\xae\x42\x60\x82";
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn desktop_entries_work_for_native_with_icons_from_art_only() {
     let f = Fixture::new();
@@ -816,6 +818,8 @@ fn new_native_refuses_a_value_the_old_syntax_gave_it() {
     assert!(f.created_config("dusk").is_empty());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn new_native_with_desktop_writes_an_entry_for_the_exe_target() {
     let f = Fixture::new();

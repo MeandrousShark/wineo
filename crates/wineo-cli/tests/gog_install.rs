@@ -195,9 +195,10 @@ fn a_native_game_installs_with_its_owned_dlc() {
         "{}",
         stderr(&out)
     );
-    // New environments get desktop entries, as migrated ones do.
-    assert!(
+    // New environments get desktop entries, as migrated ones do, on Linux.
+    assert_eq!(
         stderr(&out).contains("Added a desktop entry for game in rimworld"),
+        cfg!(target_os = "linux"),
         "{}",
         stderr(&out)
     );
@@ -316,8 +317,10 @@ fn a_windows_game_installs_from_its_installer() {
     let creating = err.find("Creating a wine prefix").expect(&err);
     let running = err.find("Running Disco Elysium's installer").expect(&err);
     assert!(creating < running, "{err}");
-    assert!(
+    // Desktop entries are Linux-only.
+    assert_eq!(
         err.contains("Added a desktop entry for game in disco-elysium"),
+        cfg!(target_os = "linux"),
         "{err}"
     );
     let folder = games(&f).join("Disco Elysium");

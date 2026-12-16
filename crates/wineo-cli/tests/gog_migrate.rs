@@ -46,6 +46,8 @@ fn desktop_entries(f: &Fixture) -> Vec<String> {
     names
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_new_environment_gets_desktop_entries_and_a_portable_root_refuses_the_game() {
     let f = fixture();

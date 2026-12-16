@@ -172,7 +172,9 @@ fn emulators_json_has_its_documented_keys() {
     r.emulator("dolphin-emu");
     r.emulator("retroarch");
     r.core("snes9x", "Nintendo - SNES / SFC (Snes9x)", "smc|sfc");
-    // A user Flatpak install of PCSX2, by its export script.
+    // A user Flatpak install of PCSX2, by its export script. Flatpak is
+    // Linux-only.
+    let linux = cfg!(target_os = "linux");
     let exports = r.root().join("data/flatpak/exports/bin");
     fs::create_dir_all(&exports).unwrap();
     write_script(exports.join("net.pcsx2.PCSX2"), FAKE_EMULATOR);
@@ -185,7 +187,12 @@ fn emulators_json_has_its_documented_keys() {
         .iter()
         .map(|emulator| emulator["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["dolphin", "retroarch", "pcsx2"]);
+    let expected: &[&str] = if linux {
+        &["dolphin", "retroarch", "pcsx2"]
+    } else {
+        &["dolphin", "retroarch"]
+    };
+    assert_eq!(ids, expected);
     assert_eq!(keys(&emulators[0]), ["id", "installs", "name"]);
     let dolphin = &emulators[0]["installs"][0];
     assert_eq!(keys(dolphin), ["app", "exe", "kind", "path"]);
@@ -198,10 +205,12 @@ fn emulators_json_has_its_documented_keys() {
     assert_eq!(core["id"], "snes9x");
     assert_eq!(core["system"], "snes");
     assert_eq!(core["extensions"], serde_json::json!(["smc", "sfc"]));
-    let pcsx2 = &emulators[2]["installs"][0];
-    assert_eq!(pcsx2["kind"], "flatpak");
-    assert_eq!(pcsx2["app"], "net.pcsx2.PCSX2");
-    assert_eq!(pcsx2["exe"], Value::Null);
+    if linux {
+        let pcsx2 = &emulators[2]["installs"][0];
+        assert_eq!(pcsx2["kind"], "flatpak");
+        assert_eq!(pcsx2["app"], "net.pcsx2.PCSX2");
+        assert_eq!(pcsx2["exe"], Value::Null);
+    }
 }
 
 #[test]
@@ -907,7 +916,14 @@ fn completion_offers_emulators_systems_and_cores() {
 fn twin_cores(r: &Roms) -> (PathBuf, PathBuf) {
     r.emulator("retroarch");
     r.core("snes9x", "Nintendo - SNES / SFC (Snes9x)", "smc|sfc");
-    let user = r.root().join("config/retroarch/cores");
+    // Off Linux, RetroArch's own folder falls back to `~/.config` rather
+    // than `XDG_CONFIG_HOME`.
+    let config = if cfg!(target_os = "linux") {
+        "config"
+    } else {
+        ".config"
+    };
+    let user = r.root().join(config).join("retroarch/cores");
     r.core_in(&user, "snes9x", "Nintendo - SNES / SFC (Snes9x)", "smc|sfc");
     (
         user.join("snes9x_libretro.so"),

@@ -83,6 +83,8 @@ fn new_desktop_without_exe_is_refused() {
     assert!(f.created_config("app").is_empty());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn new_exe_with_desktop_writes_an_entry_for_wine() {
     let f = Fixture::new();

@@ -196,6 +196,8 @@ fn start_then_stop() {
     assert_eq!(stderr(&not_running), "app is not running\n");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn start_reconciles_a_desktop_setting_added_by_hand() {
     let f = Fixture::new();
@@ -3258,6 +3260,7 @@ fn restart_is_refused_rather_than_cleaning_up() {
 }
 
 /// A `.lnk` pointing at `target`, with the one field a scan reads.
+#[cfg(target_os = "linux")]
 fn lnk(target: &str) -> Vec<u8> {
     fn set(bytes: &mut [u8], at: usize, value: u32) {
         bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -3285,6 +3288,8 @@ fn lnk(target: &str) -> Vec<u8> {
     out
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn set_leaves_icons_for_later_while_an_installer_is_unresolved() {
     let f = Fixture::new();

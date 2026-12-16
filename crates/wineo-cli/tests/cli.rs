@@ -1527,6 +1527,7 @@ fn environment_with_prefix(root: &Path, name: &str, prefix: &Path) {
     );
 }
 
+#[cfg(target_os = "linux")]
 fn desktop_entry(root: &Path, environment: &str, target: &str, name: &str) -> PathBuf {
     let path = root
         .join("data/applications")
@@ -2038,6 +2039,8 @@ fn winetricks_runs_with_the_environments_prefix_and_runner() {
     assert!(printed.contains("winemenubuilder.exe=d"), "{printed}");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn winetricks_reconciles_desktop_entries_after_it_finishes() {
     let root = tempfile::tempdir().unwrap();
@@ -2932,6 +2935,8 @@ fn programs_finds_a_proton_prefix() {
     assert_eq!(stdout(&out), "shortcut  Game  C:\\Game\\game.exe\n");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn set_desktop_writes_and_unset_removes_an_entry() {
     let root = tempfile::tempdir().unwrap();
@@ -3016,6 +3021,8 @@ fn set_desktop_rejects_a_missing_windows_executable() {
     );
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn unsetting_a_target_removes_its_desktop_entry() {
     let root = tempfile::tempdir().unwrap();
@@ -3052,6 +3059,8 @@ fn unsetting_a_target_removes_its_desktop_entry() {
     assert!(!config.contains("targets.app"), "{config}");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn unsetting_desktop_removes_an_entry_when_the_prefix_is_missing() {
     let root = tempfile::tempdir().unwrap();
@@ -3075,6 +3084,8 @@ fn unsetting_desktop_removes_an_entry_when_the_prefix_is_missing() {
     assert!(!path.exists());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn desktop_lists_entries_and_marks_strays() {
     let root = tempfile::tempdir().unwrap();
@@ -3104,6 +3115,8 @@ fn desktop_lists_entries_and_marks_strays() {
     assert!(stderr(&out).contains(&stray.display().to_string()));
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn status_lists_targets_with_desktop_entries() {
     let root = tempfile::tempdir().unwrap();
@@ -3119,6 +3132,8 @@ fn status_lists_targets_with_desktop_entries() {
     );
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn rm_removes_desktop_entries_with_the_environment() {
     let root = tempfile::tempdir().unwrap();

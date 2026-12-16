@@ -2,13 +2,12 @@
 
 mod common;
 
-use std::ffi::OsString;
 use std::fs;
 use std::path::PathBuf;
 
 use common::*;
+#[cfg(target_os = "linux")]
 use wineo_core::operation::{Locks, Operation};
-use wineo_core::paths::Paths;
 
 fn art_toml(f: &Fixture, name: &str) -> PathBuf {
     f.data_dir().join("art").join(name).join("art.toml")
@@ -23,22 +22,6 @@ fn missing_icon(f: &Fixture, name: &str) {
         "# picked by hand\nschema_version = 1\n\n[icon]\nfile = \"icon.png\"\nmanual = \"cover.png\"\n",
     )
     .unwrap();
-}
-
-/// The same locations the fixture's wineo uses, for taking its locks.
-fn paths(f: &Fixture) -> Paths {
-    let root = f.root.path().to_owned();
-    Paths::from_lookup(move |key| {
-        let path = match key {
-            "HOME" => root.clone(),
-            "XDG_CONFIG_HOME" => root.join("config"),
-            "XDG_DATA_HOME" => root.join("data"),
-            "XDG_STATE_HOME" => root.join("state"),
-            _ => return None,
-        };
-        Some(OsString::from(path.as_os_str()))
-    })
-    .unwrap()
 }
 
 fn user_configs(f: &Fixture) -> Vec<(PathBuf, Vec<u8>)> {
@@ -234,11 +217,13 @@ fn fix_applies_everything_without_a_terminal_and_leaves_user_configs_alone() {
 
     let output = f.run(&["validate", "--fix"]);
     assert_success(&output);
-    assert!(
-        stdout(&output).ends_with("\n3 warnings.\nFixed 3 problems.\n"),
-        "{}",
-        stdout(&output)
-    );
+    // Stray desktop entries are Linux-only.
+    let ending = if cfg!(target_os = "linux") {
+        "\n3 warnings.\nFixed 3 problems.\n"
+    } else {
+        "\n2 warnings.\nFixed 2 problems.\n"
+    };
+    assert!(stdout(&output).ends_with(ending), "{}", stdout(&output));
     assert!(!state.exists());
     assert!(!entry.exists());
     assert_eq!(
@@ -266,12 +251,14 @@ fn errors_left_after_fixing_still_exit_1() {
     );
 }
 
+// The fix that goes on is a stray desktop entry's, which is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_fix_for_a_busy_environment_fails_the_rest_go_on_and_it_exits_1() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
     let entry = f.stray_entry("gone");
-    let _busy = Locks::new(&paths(&f))
+    let _busy = Locks::new(&f.paths())
         .acquire(Operation::Snapshot, "oldgame", &[])
         .unwrap();
 
@@ -394,12 +381,14 @@ fn portable_mode_checks_only_the_portable_folder() {
     );
 }
 
+// The fix that goes on is a stray desktop entry's, which is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn json_fix_lists_failed_fixes_under_errors_and_exits_1() {
     let f = Fixture::new();
     f.stray_state("oldgame");
     let entry = f.stray_entry("gone");
-    let _busy = Locks::new(&paths(&f))
+    let _busy = Locks::new(&f.paths())
         .acquire(Operation::Snapshot, "oldgame", &[])
         .unwrap();
     let output = f.run(&["validate", "--json", "--fix"]);
@@ -448,7 +437,7 @@ fn batch_fix_leaves_a_well_formed_restore_marker_in_place() {
 
     let f = Fixture::new();
     f.environment("game", "");
-    let paths = paths(&f);
+    let paths = f.paths();
     let config = f.created_config("game");
     let environment = wineo_core::environment::Environment::load(&paths, "game").unwrap();
     let prefix = environment.prefix(&paths).unwrap();
@@ -588,10 +577,10 @@ fn library_wide_problems_are_listed_under_library_toml_after_the_global_config()
 
     let output = f.run(&["validate"]);
     let text = stdout(&output);
-    let global = format!("{}\n  error", f.config_dir().join("config.toml").display());
+    let global = format!("{}\n  error", f.shown(&f.config_dir().join("config.toml")));
     let heading = format!(
         "{}\n  error    library.toml can't be read (line 2: key with no value, expected `=`)\n",
-        library.display()
+        f.shown(&library)
     );
     let global = text.find(&global).unwrap_or_else(|| panic!("{text}"));
     let heading = text.find(&heading).unwrap_or_else(|| panic!("{text}"));
@@ -616,7 +605,7 @@ fn a_view_warning_is_under_library_toml_and_an_entry_warning_under_its_environme
         stdout(&output),
         format!(
             "{}\n  warning  library.toml: view.future_view: unknown key, ignored\nhades\n  warning  library.toml: environments.hades.favorite: expected true or false, found \"yes\"\n\n2 warnings.\n",
-            library.display()
+            f.shown(&library)
         )
     );
 }

@@ -509,6 +509,15 @@ impl Fixture {
         wineo_dirs::config_dir(self.root.path())
     }
 
+    /// `path` as `wineo` prints it. On macOS its HOME is the fixture's root,
+    /// so a path under the root reads from `~`.
+    pub fn shown(&self, path: &Path) -> String {
+        match path.strip_prefix(self.root.path()) {
+            Ok(rest) if cfg!(target_os = "macos") => format!("~/{}", rest.display()),
+            _ => path.display().to_string(),
+        }
+    }
+
     pub fn data_dir(&self) -> PathBuf {
         wineo_dirs::data_dir(self.root.path())
     }

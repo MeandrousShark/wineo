@@ -36,10 +36,10 @@ impl Fixture {
     }
 }
 
-fn wine_note(name: &str, prefix: &Path) -> String {
+fn wine_note(f: &Fixture, name: &str, prefix: &Path) -> String {
     format!(
         "Creating a wine prefix for {name} in {}, this takes a few seconds\n",
-        prefix.display()
+        f.shown(prefix)
     )
 }
 
@@ -84,7 +84,7 @@ fn ctrl_c_during_new_wineboot_removes_the_prefix_and_config() {
         stderr(&output),
         format!(
             "Creating a wine prefix in {}, this takes a few seconds\nCanceled. Nothing was created.\n",
-            prefix.display()
+            f.shown(&prefix)
         )
     );
     assert!(!prefix.exists());
@@ -135,7 +135,7 @@ fn ctrl_c_during_start_wineboot_keeps_the_config() {
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(130), "{}", stderr(&output));
     assert!(stdout(&output).is_empty());
-    assert_eq!(stderr(&output), wine_note("app", &prefix));
+    assert_eq!(stderr(&output), wine_note(&f, "app", &prefix));
     assert!(!prefix.exists());
     assert_eq!(f.config_text("app"), text);
 }
@@ -149,7 +149,7 @@ fn start_builds_a_missing_prefix_once() {
     let started = f.run(&["start", "app"]);
     assert_success(&started);
     assert_eq!(stdout(&started), "Started app\n");
-    assert_eq!(stderr(&started), wine_note("app", &prefix));
+    assert_eq!(stderr(&started), wine_note(&f, "app", &prefix));
     assert!(prefix.join("system.reg").is_file());
     assert_eq!(f.config_text("app"), text);
     wait_for("the program's output in the log", || {
@@ -173,7 +173,7 @@ fn run_builds_a_missing_prefix() {
     let ran = f.run(&["run", "app"]);
     assert_success(&ran);
     assert!(
-        stderr(&ran).starts_with(&wine_note("app", &prefix)),
+        stderr(&ran).starts_with(&wine_note(&f, "app", &prefix)),
         "{}",
         stderr(&ran)
     );
@@ -189,7 +189,7 @@ fn exec_builds_a_missing_prefix_and_keeps_the_note_off_stdout() {
 
     let ran = f.run(&["exec", "app", "exit-0"]);
     assert_success(&ran);
-    assert_eq!(stderr(&ran), wine_note("app", &prefix));
+    assert_eq!(stderr(&ran), wine_note(&f, "app", &prefix));
     assert!(!stdout(&ran).contains("Creating"), "{}", stdout(&ran));
     assert!(prefix.join("system.reg").is_file());
     assert_eq!(f.config_text("app"), text);
@@ -215,7 +215,7 @@ fn winetricks_builds_a_missing_prefix() {
         .unwrap();
     assert_success(&ran);
     assert!(
-        stderr(&ran).starts_with(&wine_note("app", &prefix)),
+        stderr(&ran).starts_with(&wine_note(&f, "app", &prefix)),
         "{}",
         stderr(&ran)
     );
@@ -241,7 +241,7 @@ fn a_proton_prefix_is_built_through_umu() {
         stderr(&ran),
         format!(
             "Creating a Proton prefix for hades in {}, this takes a while\n",
-            prefix.display()
+            f.shown(&prefix)
         )
     );
     assert!(prefix.join("pfx/system.reg").is_file());
@@ -351,7 +351,7 @@ fn restart_builds_a_missing_prefix() {
     assert_success(&restarted);
     assert_eq!(stdout(&restarted), "Started app\n");
     assert!(
-        stderr(&restarted).starts_with(&wine_note("app", &prefix)),
+        stderr(&restarted).starts_with(&wine_note(&f, "app", &prefix)),
         "{}",
         stderr(&restarted)
     );
@@ -431,7 +431,7 @@ fn exec_builds_a_real_wine_prefix_from_a_hand_written_config() {
     let ran = f.run(&["exec", "real", "cmd", "/c", "exit", "0"]);
     assert_success(&ran);
     assert!(
-        stderr(&ran).contains(&wine_note("real", &prefix)),
+        stderr(&ran).contains(&wine_note(&f, "real", &prefix)),
         "{}",
         stderr(&ran)
     );

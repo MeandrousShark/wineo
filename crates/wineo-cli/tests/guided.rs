@@ -323,7 +323,8 @@ fn heroic_bulk_asks_once_for_desktop_entries_and_confirmation() {
                     .path()
                     .join(format!("data/applications/wineo-{name}-{name}.desktop"))
                     .exists(),
-                accept
+                // Desktop entries are Linux-only.
+                accept && cfg!(target_os = "linux")
             );
         }
         assert_eq!(
@@ -515,9 +516,11 @@ fn setup_adds_targets_from_what_is_installed() {
     assert!(!output.contains("Save these changes?"), "{output}");
     assert!(!output.contains("Changes to app:"), "{output}");
     assert!(!output.contains("done adding"), "{output}");
+    // Desktop entries are Linux-only.
     let entries = f.root.path().join("data/applications");
-    assert!(entries.join("wineo-app-hades.desktop").exists());
-    assert!(entries.join("wineo-app-config.desktop").exists());
+    let linux = cfg!(target_os = "linux");
+    assert_eq!(entries.join("wineo-app-hades.desktop").exists(), linux);
+    assert_eq!(entries.join("wineo-app-config.desktop").exists(), linux);
 }
 
 #[test]
@@ -1464,9 +1467,9 @@ fn guided_existing_executable_keeps_external_paths_and_argument_boundaries() {
     let config =
         wineo_core::config::EnvironmentConfig::parse(&config_path, &f.config("external")).unwrap();
     let target = config.targets.get("my-game").unwrap();
-    assert_eq!(target.exe, exe.to_str().unwrap());
+    assert_eq!(target.exe, f.shown(&exe));
     assert_eq!(target.args, ["--profile", "two words"]);
-    assert_eq!(target.cwd.as_deref(), directory.to_str());
+    assert_eq!(target.cwd.as_deref(), Some(f.shown(&directory).as_str()));
     assert_eq!(fs::read(&exe).unwrap(), b"existing executable");
     let desktop = f
         .root
@@ -1792,11 +1795,13 @@ fn canceling_after_creation_keeps_the_environment() {
         installer_log
     );
     assert_eq!(f.config("unrelated"), unrelated);
-    assert!(
+    // Desktop entries are Linux-only.
+    assert_eq!(
         f.root
             .path()
             .join("data/applications/wineo-game-game.desktop")
-            .exists()
+            .exists(),
+        cfg!(target_os = "linux")
     );
 }
 
@@ -1940,7 +1945,7 @@ fn setup_builds_a_missing_prefix_and_picks_from_it() {
     pty.send("");
     pty.expect(&format!(
         "Creating a wine prefix for app in {}, this takes a few seconds",
-        prefix.display()
+        f.shown(&prefix)
     ));
     pty.expect("No targets yet.");
     pty.expect("Choice [1]: ");
@@ -2058,7 +2063,7 @@ fn guided_new_makes_a_native_environment_asking_only_what_it_needs() {
     pty.expect("note: run `wineo art key` to fetch art from SteamGridDB");
     pty.expect("Ready to create dusk:");
     pty.expect("  kind      native");
-    pty.expect(&format!("  program   use {}", exe.display()));
+    pty.expect(&format!("  program   use {}", f.shown(&exe)));
     pty.expect("  art       none");
     pty.expect("Create it? [Y/n]: ");
     pty.send("");
@@ -2174,7 +2179,7 @@ fn guided_new_with_exe_prefills_and_picks_the_wine_existing_target() {
     pty.expect(&format!("Executable [{}]: ", exe.display()));
     pty.send("");
     pty.expect("Ready to create palworld:");
-    pty.expect(&format!("program   use {}", exe.display()));
+    pty.expect(&format!("program   use {}", f.shown(&exe)));
     pty.expect("Create it? [Y/n]: ");
     pty.send("");
     pty.expect("Created palworld.");
@@ -2353,6 +2358,7 @@ fn validate(f: &Fixture, args: &[&str]) -> Pty {
 }
 
 /// Waits for the review of the fixes a stray state dir and entry offer.
+#[cfg(target_os = "linux")]
 fn validate_review(pty: &mut Pty) {
     pty.expect("2 warnings.\n");
     pty.expect("  1) Remove oldgame's leftover state\n");
@@ -2362,6 +2368,8 @@ fn validate_review(pty: &mut Pty) {
     pty.expect("Choice: ");
 }
 
+// The review offers to remove a stray desktop entry, which is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn validate_fixes_everything_on_enter() {
     let f = Fixture::new();
@@ -2377,6 +2385,8 @@ fn validate_fixes_everything_on_enter() {
     assert!(!entry.exists());
 }
 
+// The review offers to remove a stray desktop entry, which is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn validate_skips_a_fix_picked_by_number() {
     let f = Fixture::new();
@@ -2395,6 +2405,8 @@ fn validate_skips_a_fix_picked_by_number() {
     assert!(!entry.exists());
 }
 
+// The review offers to remove a stray desktop entry, which is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn ctrl_c_at_the_validate_review_fixes_nothing() {
     let f = Fixture::new();
@@ -2441,6 +2453,8 @@ fn validate_skips_every_fix_numbered_on_one_line() {
     assert_eq!(left, [true, false, true, true]);
 }
 
+// The review offers to remove a stray desktop entry, which is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_bad_token_at_the_validate_review_asks_again_without_skipping() {
     let f = Fixture::new();
@@ -2485,6 +2499,8 @@ fn pick_gaming(pty: &mut Pty) {
     pty.send("2");
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn picking_the_gaming_template_asks_once_and_the_runner_choice_sees_a_yes() {
     let f = Fixture::new();
@@ -2697,6 +2713,8 @@ fn pick_heroic_game_and_name(pty: &mut Pty) {
     pty.send("");
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn heroic_import_asks_before_the_runner_and_a_yes_uses_heroics_build_in_place() {
     let f = Fixture::new();
@@ -2737,6 +2755,8 @@ fn heroic_import_with_a_no_still_copies_the_runner() {
     );
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn heroic_import_skips_the_question_when_answered_flagged_or_all() {
     // Already answered.
@@ -2819,6 +2839,8 @@ fn heroic_import_skips_the_question_when_answered_flagged_or_all() {
     assert_eq!(f.global_text(), "");
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn removing_a_launchers_build_at_a_terminal_refuses_before_any_prompt() {
     let f = Fixture::new();
