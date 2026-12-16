@@ -354,6 +354,16 @@ impl Runner {
     /// the `--` that closes the wrapper's options, so the program has to be a
     /// Windows path (`crossover::windows_path`) or a built-in name.
     pub fn command(&self, prefix: &Path, wrappers: &[OsString]) -> Result<Command> {
+        self.command_with(prefix, wrappers, |key| std::env::var(key).ok())
+    }
+
+    /// `command`, with `inherited` reading wineo's own environment.
+    fn command_with(
+        &self,
+        prefix: &Path,
+        wrappers: &[OsString],
+        inherited: impl Fn(&str) -> Option<String>,
+    ) -> Result<Command> {
         let mut command = match &self.kind {
             Kind::CrossOver { wine, .. } => {
                 if !wrappers.is_empty() {
@@ -361,9 +371,8 @@ impl Runner {
                         "Running through a launch wrapper",
                     ));
                 }
-                let dll =
-                    with_menu_builder_disabled(std::env::var("WINEDLLOVERRIDES").ok().as_deref());
-                let debugmsg = std::env::var("WINEDEBUG").ok();
+                let dll = with_menu_builder_disabled(inherited("WINEDLLOVERRIDES").as_deref());
+                let debugmsg = inherited("WINEDEBUG");
                 return Ok(crate::crossover::command(
                     wine,
                     prefix,
@@ -380,8 +389,7 @@ impl Runner {
                 command
             }
         };
-        let overrides =
-            with_menu_builder_disabled(std::env::var("WINEDLLOVERRIDES").ok().as_deref());
+        let overrides = with_menu_builder_disabled(inherited("WINEDLLOVERRIDES").as_deref());
         command
             .env("WINEPREFIX", prefix)
             .env("WINEDLLOVERRIDES", overrides);
@@ -1011,28 +1019,44 @@ mod tests {
     #[test]
     fn a_crossover_command_runs_the_wrapper_and_refuses_launch_wrappers() {
         let runner = Runner::fake_crossover("crossover");
-        let command = runner.command(Path::new("/bottles/game"), &[]).unwrap();
+        let command = runner
+            .command_with(Path::new("/bottles/game"), &[], |_| None)
+            .unwrap();
         assert_eq!(
             command.get_program(),
             "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine"
         );
-        let args: Vec<_> = command
-            .get_args()
-            .map(|arg| arg.to_str().unwrap())
-            .collect();
+        let args = |command: &Command| -> Vec<String> {
+            command
+                .get_args()
+                .map(|arg| arg.to_str().unwrap().to_owned())
+                .collect()
+        };
         assert_eq!(
-            args[..5],
+            args(&command),
             [
                 "--bottle",
                 "/bottles/game",
                 "--no-gui",
                 "--no-convert",
-                "--dll"
+                "--dll",
+                "winemenubuilder.exe=d",
+                "--"
             ]
         );
-        // Whatever the shell running the tests inherited comes first.
-        assert!(args[5].ends_with("winemenubuilder.exe=d"), "{args:?}");
-        assert_eq!(args.last(), Some(&"--"));
+        // What wineo inherited becomes the flags, and a menu builder
+        // override of its own is kept.
+        let inherited = runner
+            .command_with(Path::new("/bottles/game"), &[], |key| match key {
+                "WINEDLLOVERRIDES" => Some("winemenubuilder.exe=n".to_owned()),
+                "WINEDEBUG" => Some("-all".to_owned()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            args(&inherited)[4..],
+            ["--dll", "winemenubuilder.exe=n", "--debugmsg", "-all", "--"]
+        );
         let prefix = command
             .get_envs()
             .find(|(key, _)| *key == "WINEPREFIX")

@@ -441,6 +441,16 @@ fn the_fake_cxbottle_creates_once_and_restores_with_a_new_id() {
         .status()
         .unwrap();
     assert!(created.success());
+    // Values the fake never writes, so a restore that writes its own shows.
+    let conf_path = described.join("cxbottle.conf");
+    let made = std::fs::read_to_string(&conf_path).unwrap();
+    std::fs::write(
+        &conf_path,
+        made.replace("\"Preview\" = \"1\"", "\"Preview\" = \"0\"")
+            .replace("\"MenuMode\" = \"ignore\"", "\"MenuMode\" = \"install\"")
+            .replace("\"AssocMode\" = \"ignore\"", "\"AssocMode\" = \"install\""),
+    )
+    .unwrap();
     let restored = std::process::Command::new(&cxbottle)
         .arg("--bottle")
         .arg(&described)
@@ -449,14 +459,16 @@ fn the_fake_cxbottle_creates_once_and_restores_with_a_new_id() {
         .unwrap();
     assert!(restored.success());
     let after = std::fs::read_to_string(described.join("cxbottle.conf")).unwrap();
-    for line in [
-        "\"Description\" = \"Ünïcode game\"",
-        "\"WineArch\" = \"win64\"",
-        "\"Preview\" = \"1\"",
-        "\"MenuMode\" = \"ignore\"",
-        "\"AssocMode\" = \"ignore\"",
+    // Each key once, with the value it should have now.
+    for (key, line) in [
+        ("\"Description\"", "\"Description\" = \"Ünïcode game\""),
+        ("\"WineArch\"", "\"WineArch\" = \"win64\""),
+        ("\"Preview\"", "\"Preview\" = \"0\""),
+        ("\"MenuMode\"", "\"MenuMode\" = \"ignore\""),
+        ("\"AssocMode\"", "\"AssocMode\" = \"ignore\""),
     ] {
-        assert_eq!(after.lines().filter(|l| *l == line).count(), 1, "{after}");
+        let found: Vec<_> = after.lines().filter(|l| l.starts_with(key)).collect();
+        assert_eq!(found, [line], "{after}");
     }
 }
 
