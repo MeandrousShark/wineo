@@ -1283,6 +1283,36 @@ fn kill_and_reap_report_doesnt_count_members_it_cant_read_at_the_bound() {
     );
 }
 
+/// The read at the bound comes before the reap: the unreaped leader is what
+/// keeps the group number from being reused meanwhile.
+#[test]
+fn kill_and_reap_report_reads_at_the_bound_before_the_reap() {
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    let pid = Pid::from_raw(leader.child.id() as i32).unwrap();
+    bounded(TEST_BOUND, None, move || {
+        let (alive, reads) = alive_then(SLOW_BOUND, Some(true));
+        let unreaped = Arc::new(Mutex::new(Vec::new()));
+        let seen = unreaped.clone();
+        let members = move |group| {
+            let read = alive(group);
+            // A reaped leader answers ECHILD; an exited one still answers.
+            let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+            seen.lock()
+                .unwrap()
+                .push(waitid(WaitId::Pid(pid), options).is_ok());
+            read
+        };
+        let cleaned = kill_and_reap_report(&mut leader.child, SLOW_BOUND, members);
+        if cleaned.reaped {
+            leader.reaped_by_hand();
+        }
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        // Both reads, the one at the bound last, found the leader unreaped.
+        assert_eq!(*unreaped.lock().unwrap(), [true, true]);
+        assert!(cleaned.reaped);
+    });
+}
+
 /// The report's extra read is the hook's alone: `kill_and_reap_with` runs out
 /// of time on the same reader and never reads at the bound.
 #[test]

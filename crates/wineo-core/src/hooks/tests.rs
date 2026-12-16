@@ -858,24 +858,32 @@ fn a_started_hook_that_gave_up_doesnt_warn() {
 /// A stderr that can't be written to must not panic the drop.
 #[test]
 fn a_warning_that_cant_be_written_is_dropped_quietly() {
-    struct Closed;
+    #[derive(Default)]
+    struct Closed {
+        writes: usize,
+    }
     impl Write for Closed {
         fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            self.writes += 1;
             Err(std::io::ErrorKind::BrokenPipe.into())
         }
         fn flush(&mut self) -> std::io::Result<()> {
             Err(std::io::ErrorKind::BrokenPipe.into())
         }
     }
-    with_held(|child| {
+    let writes = with_held(|child| {
+        let mut closed = Closed::default();
         end_started_and_warn(
             child,
             false,
             OUTLIVE_BOUND,
             always_a_member_left,
-            &mut Closed,
+            &mut closed,
         );
+        closed.writes
     });
+    // The warning was really attempted, so the quiet drop isn't vacuous.
+    assert!(writes > 0);
 }
 
 /// Alive for a read that runs past the bound, so it is out of time by the
