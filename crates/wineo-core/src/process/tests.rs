@@ -3,6 +3,7 @@ use rustix::process::{WaitId, WaitIdOptions, waitid};
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -1203,6 +1204,190 @@ fn kill_and_reap_gives_up_on_a_stuck_leader_at_the_bound() {
         assert!(
             elapsed < SHORT_BOUND + SHORT_BOUND_MARGIN,
             "took {elapsed:?}"
+        );
+    });
+}
+
+/// The bound for the tests that run one read past it.
+const SLOW_BOUND: Duration = Duration::from_secs(1);
+
+/// A members reader whose first read runs past `bound`, answering alive, so
+/// the wait is out of time at its next step and what it reads then is
+/// `at_bound`. The counter lets a test tell the wait really read alive inside
+/// the bound and then read at it, however the scheduler ran.
+fn alive_then(
+    bound: Duration,
+    at_bound: Option<bool>,
+) -> (impl Fn(u32) -> Option<bool>, Arc<AtomicUsize>) {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counted = reads.clone();
+    let members = move |_| {
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            thread::sleep(bound + Duration::from_millis(200));
+            Some(true)
+        } else {
+            at_bound
+        }
+    };
+    (members, reads)
+}
+
+/// `kill_and_reap_report` on a fresh leader whose members read alive inside
+/// the bound, then `at_bound` at it.
+fn report_after_an_alive_read(at_bound: Option<bool>) -> Cleaned {
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    bounded_value(TEST_BOUND, None, move || {
+        let (members, reads) = alive_then(SLOW_BOUND, at_bound);
+        let cleaned = kill_and_reap_report(&mut leader.child, SLOW_BOUND, members);
+        if cleaned.reaped {
+            leader.reaped_by_hand();
+        }
+        // One read inside the bound, which answered alive, and one at it.
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        cleaned
+    })
+}
+
+#[test]
+fn kill_and_reap_report_says_a_member_alive_at_the_bound_is_left() {
+    assert_eq!(
+        report_after_an_alive_read(Some(true)),
+        Cleaned {
+            reaped: true,
+            member_left: true
+        }
+    );
+}
+
+/// The last read inside the bound was alive, but the group is empty by the
+/// bound: only a read at it can tell.
+#[test]
+fn kill_and_reap_report_says_nothing_is_left_when_the_bound_read_finds_none() {
+    assert_eq!(
+        report_after_an_alive_read(Some(false)),
+        Cleaned {
+            reaped: true,
+            member_left: false
+        }
+    );
+}
+
+#[test]
+fn kill_and_reap_report_doesnt_count_members_it_cant_read_at_the_bound() {
+    assert_eq!(
+        report_after_an_alive_read(None),
+        Cleaned {
+            reaped: true,
+            member_left: false
+        }
+    );
+}
+
+/// The read at the bound comes before the reap: the unreaped leader is what
+/// keeps the group number from being reused meanwhile.
+#[test]
+fn kill_and_reap_report_reads_at_the_bound_before_the_reap() {
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    let pid = Pid::from_raw(leader.child.id() as i32).unwrap();
+    bounded(TEST_BOUND, None, move || {
+        let (alive, reads) = alive_then(SLOW_BOUND, Some(true));
+        let unreaped = Arc::new(Mutex::new(Vec::new()));
+        let seen = unreaped.clone();
+        let members = move |group| {
+            let read = alive(group);
+            // A reaped leader answers ECHILD; an exited one still answers.
+            let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+            seen.lock()
+                .unwrap()
+                .push(waitid(WaitId::Pid(pid), options).is_ok());
+            read
+        };
+        let cleaned = kill_and_reap_report(&mut leader.child, SLOW_BOUND, members);
+        if cleaned.reaped {
+            leader.reaped_by_hand();
+        }
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        // Both reads, the one at the bound last, found the leader unreaped.
+        assert_eq!(*unreaped.lock().unwrap(), [true, true]);
+        assert!(cleaned.reaped);
+    });
+}
+
+/// The report's extra read is the hook's alone: `kill_and_reap_with` runs out
+/// of time on the same reader and never reads at the bound.
+#[test]
+fn kill_and_reap_with_never_reads_at_the_bound() {
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    bounded(TEST_BOUND, None, move || {
+        let (members, reads) = alive_then(SLOW_BOUND, Some(true));
+        assert!(leader.kill_and_reap_with(SLOW_BOUND, members));
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+    });
+}
+
+/// A wait that ends before the bound has nothing to report, and reads
+/// nothing more: a second read would find a member alive, to catch one that
+/// reads again anyway.
+#[test]
+fn kill_and_reap_report_leaves_a_wait_that_ended_early_alone() {
+    for early in [Some(false), None] {
+        let mut leader = Leader::new(Command::new("sleep").arg("30"));
+        bounded(TEST_BOUND, None, move || {
+            let reads = Arc::new(AtomicUsize::new(0));
+            let counted = reads.clone();
+            let cleaned =
+                kill_and_reap_report(&mut leader.child, SLOW_BOUND, move |_| {
+                    match counted.fetch_add(1, Ordering::SeqCst) {
+                        0 => early,
+                        _ => Some(true),
+                    }
+                });
+            if cleaned.reaped {
+                leader.reaped_by_hand();
+            }
+            assert_eq!(reads.load(Ordering::SeqCst), 1);
+            assert_eq!(
+                cleaned,
+                Cleaned {
+                    reaped: true,
+                    member_left: false
+                }
+            );
+        });
+    }
+}
+
+/// Kills and reaps its child, which leads no group of its own, when dropped,
+/// so a failed assertion can't leave it running.
+struct Ungrouped(Child);
+
+impl Drop for Ungrouped {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A leader the kill never reaches is itself still alive at the bound, even
+/// though the wait never got to read the members.
+#[test]
+fn kill_and_reap_report_counts_a_stuck_leader_as_left() {
+    let mut leader = Ungrouped(
+        Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    bounded(TEST_BOUND, None, move || {
+        // Not a group leader, so the group kill can't end it.
+        let cleaned = kill_and_reap_report(&mut leader.0, SHORT_BOUND, |_| Some(true));
+        assert_eq!(
+            cleaned,
+            Cleaned {
+                reaped: false,
+                member_left: true
+            }
         );
     });
 }

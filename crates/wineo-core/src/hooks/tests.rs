@@ -730,3 +730,179 @@ fn a_started_hook_that_gave_up_is_dropped_without_another_wait() {
     let limit = process::CLEANUP_BOUND * 2 + Duration::from_secs(7);
     assert!(elapsed < limit, "took {elapsed:?}");
 }
+
+/// A short bound for the outlive tests, so nothing waits the real one.
+const OUTLIVE_BOUND: Duration = Duration::from_millis(300);
+
+/// A test's limit, wide enough that only a wait ignoring the bound reaches it.
+const OUTLIVE_LIMIT: Duration = Duration::from_secs(20);
+
+/// Whether the child was reaped, which `waitid` can only see by failing:
+/// an exited child nothing waited for still answers. Looked at this way so
+/// the test never reaps what the code under test should have.
+fn reaped(child: &Child) -> bool {
+    process::leader_exited(child).is_err()
+}
+
+/// A `sleep` leading its own group in `dir`, killed with its group when the
+/// guard drops unless it was already reaped, so a failed assertion leaves
+/// nothing behind.
+struct Held(Child);
+
+impl Held {
+    fn new(dir: &Path) -> Self {
+        Self(
+            Command::new("sleep")
+                .arg("60")
+                .current_dir(dir)
+                .process_group(0)
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if !reaped(&self.0)
+            && let Some(pid) = Pid::from_raw(self.0.id() as i32)
+        {
+            let _ = rustix::process::kill_process_group(pid, Signal::KILL);
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+/// Nothing is left running in `dir`, for up to 5 s.
+fn nothing_left_in(dir: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut left = crate::test_script::processes_in(dir);
+    while !left.is_empty() && Instant::now() < deadline {
+        thread::sleep(POLL);
+        left = crate::test_script::processes_in(dir);
+    }
+    assert!(left.is_empty(), "left {left:?} running");
+}
+
+/// Runs `body` with a held leader on another thread, failing if it outlasts
+/// the limit and killing the leader's group first, so a regression that
+/// ignores the bound fails instead of hanging the suite. Afterwards nothing
+/// of the leader is left.
+fn with_held<T: Send + 'static>(body: impl FnOnce(&mut Child) -> T + Send + 'static) -> T {
+    let dir = crate::test_script::tempdir();
+    let held = Held::new(dir.path());
+    let group = held.0.id();
+    let (sender, finished) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        let mut held = held;
+        let value = body(&mut held.0);
+        // The code under test must have reaped it, not this check.
+        assert!(reaped(&held.0), "the leader was left unreaped");
+        let _ = sender.send(value);
+    });
+    let value = match finished.recv_timeout(OUTLIVE_LIMIT) {
+        Ok(value) => value,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            if let Some(group) = Pid::from_raw(group as i32) {
+                let _ = rustix::process::kill_process_group(group, Signal::KILL);
+            }
+            panic!("the test didn't finish within {OUTLIVE_LIMIT:?}");
+        }
+        // Disconnected means the body panicked; join hands its panic on.
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match worker.join() {
+            Err(panic) => std::panic::resume_unwind(panic),
+            Ok(()) => unreachable!("the body ended without an answer or a panic"),
+        },
+    };
+    worker.join().unwrap();
+    nothing_left_in(dir.path());
+    value
+}
+
+/// The line the drop writes when a member outlived its cleanup.
+const OUTLIVED_LINE: &str =
+    "warning: the started hook's processes were still running after wineo stopped them.\n";
+
+/// What `end_started_and_warn` writes for a fresh held leader.
+fn written(gave_up: bool, members: impl Fn(u32) -> Option<bool> + Send + 'static) -> String {
+    with_held(move |child| {
+        let mut out = Vec::new();
+        end_started_and_warn(child, gave_up, OUTLIVE_BOUND, members, &mut out);
+        String::from_utf8(out).unwrap()
+    })
+}
+
+#[test]
+fn a_started_hook_with_a_member_alive_at_the_bound_warns() {
+    assert_eq!(written(false, always_a_member_left), OUTLIVED_LINE);
+}
+
+#[test]
+fn a_started_hook_with_no_member_left_doesnt_warn() {
+    assert_eq!(written(false, |_| Some(false)), "");
+}
+
+#[test]
+fn a_started_hook_whose_members_cant_be_read_doesnt_warn() {
+    assert_eq!(written(false, |_| None), "");
+}
+
+/// Its stop already returned an error, so the drop adds nothing.
+#[test]
+fn a_started_hook_that_gave_up_doesnt_warn() {
+    assert_eq!(written(true, always_a_member_left), "");
+}
+
+/// A stderr that can't be written to must not panic the drop.
+#[test]
+fn a_warning_that_cant_be_written_is_dropped_quietly() {
+    #[derive(Default)]
+    struct Closed {
+        writes: usize,
+    }
+    impl Write for Closed {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            self.writes += 1;
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+    let writes = with_held(|child| {
+        let mut closed = Closed::default();
+        end_started_and_warn(
+            child,
+            false,
+            OUTLIVE_BOUND,
+            always_a_member_left,
+            &mut closed,
+        );
+        closed.writes
+    });
+    // The warning was really attempted, so the quiet drop isn't vacuous.
+    assert!(writes > 0);
+}
+
+/// Alive for a read that runs past the bound, so it is out of time by the
+/// next step, and gone at the bound: the last read inside it is stale by
+/// then, so only a read at it can tell. Counted, so the wait can't have
+/// ended early and passed without ever reading at the bound.
+#[test]
+fn a_member_that_went_as_the_bound_ran_out_doesnt_warn() {
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = reads.clone();
+    let out = written(false, move |_| {
+        if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            thread::sleep(OUTLIVE_BOUND + Duration::from_millis(200));
+            Some(true)
+        } else {
+            Some(false)
+        }
+    });
+    assert_eq!(out, "");
+    // One alive read inside the bound, and one at it.
+    assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
