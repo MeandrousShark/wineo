@@ -289,15 +289,21 @@ pub(crate) fn wait_for_child(
             on_cancel()
         })
         .context(|| "failed to stop the prefix process group".to_owned());
+    // The third value: the stop gave up, so it already killed the group
+    // until none was left or its bound ran out.
     let failed = match stopped {
         Ok(Ok(ended)) => Ok(ended),
-        Ok(Err((err, ended))) => Err((err, ended == Ended::Stopped)),
-        Err(err) => Err((err, false)),
+        Ok(Err((err, ended))) => Err((err, ended == Ended::Stopped, true)),
+        Err(err) => Err((err, false, false)),
     };
     let ended = match failed {
         Ok(ended) => ended,
-        Err((err, settled)) => {
-            let reaped = crate::process::kill_and_reap(&mut child);
+        Err((err, settled, gave_up)) => {
+            let reaped = if gave_up {
+                crate::process::kill_once_and_reap(&mut child)
+            } else {
+                crate::process::kill_and_reap(&mut child)
+            };
             return Err(crate::process::failed_stop(
                 err,
                 settled && reaped,

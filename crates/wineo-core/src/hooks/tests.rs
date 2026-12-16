@@ -314,6 +314,7 @@ fn hooks_kill_now_rejects_stale_identity_and_leaves_live_child() {
     let mut spawned = Spawned {
         child,
         finished: false,
+        gave_up: false,
     };
     let running = Identity {
         group: spawned.child.id(),
@@ -348,6 +349,7 @@ fn hooks_cancel_escalates_when_process_inspection_is_unknown() {
     let mut spawned = Spawned {
         child,
         finished: false,
+        gave_up: false,
     };
     let running = Identity {
         group: spawned.child.id(),
@@ -691,4 +693,39 @@ fn dropping_the_started_hook_kills_its_group() {
     wait_gone(child);
     assert!(!root.path().join("termed").exists());
     sweep(root.path());
+}
+
+/// Stands in for reading a group with a member stuck in uninterruptible
+/// sleep, which no test can make: one is always left.
+fn always_a_member_left(_group: u32) -> Option<bool> {
+    Some(true)
+}
+
+/// A started hook whose stop gave up on a stuck member has spent its kill
+/// bound twice over, once waiting after its kill and once giving up, so the
+/// drop that ends `stop` kills once more and reaps without a third wait.
+#[test]
+fn a_started_hook_that_gave_up_is_dropped_without_another_wait() {
+    let child = Command::new("sleep")
+        .arg("60")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let running = Running {
+        identity: Identity::of(child.id()),
+        child,
+        finished: false,
+        gave_up: false,
+        members: always_a_member_left,
+    };
+    let started = Instant::now();
+    let stopped = running.stop(Duration::from_secs(30), true, || false);
+    let elapsed = started.elapsed();
+    assert!(
+        matches!(&stopped, Err(Error::Unsettled(message)) if message == STARTED_UNCONFIRMED),
+        "{stopped:?}"
+    );
+    // Two bounds and their polling; a third would take ten seconds more.
+    let limit = process::CLEANUP_BOUND * 2 + Duration::from_secs(3);
+    assert!(elapsed < limit, "took {elapsed:?}");
 }
