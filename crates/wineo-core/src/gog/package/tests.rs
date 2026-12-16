@@ -678,6 +678,132 @@ fn the_split_lists_script_still_checks_what_it_reads() {
 }
 
 #[test]
+fn a_listed_file_beneath_a_symlinked_folder_is_refused() {
+    for list in [&b"link/big.bin\n"[..], b"link/deep/big.bin\n"] {
+        let detail = lists_refusal(installer(|zip| {
+            file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+            file(zip, "data/noarch/support/split_files", list, 0o644);
+            dir(zip, "data/noarch/real/");
+            link(zip, "data/noarch/link", "real");
+        }));
+        assert!(detail.contains("beneath the symlink link"), "{detail}");
+    }
+}
+
+#[test]
+fn carriage_returns_are_refused_by_the_lists_script_only() {
+    let bytes = lists_package(b"base.bin\r\n", b"");
+    let detail = lists_refusal(bytes.clone());
+    assert!(detail.contains("carriage return"), "{detail}");
+
+    // The original script's behavior is unchanged: the \r is dropped.
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_bytes(temp.path(), &bytes).unwrap();
+    assert_eq!(package.splits().len(), 1);
+    assert_eq!(package.splits()[0].path, "base.bin");
+}
+
+#[test]
+fn other_whitespace_is_refused_by_the_lists_script_only() {
+    // Bash would join "\u{a0}big.bin"; trimming would look for plain pieces.
+    let bytes = installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(
+            zip,
+            "data/noarch/support/split_files",
+            "\u{a0}big.bin\n".as_bytes(),
+            0o644,
+        );
+        file(zip, "data/noarch/\u{a0}big.bin.split1", b"a", 0o644);
+        file(zip, "data/noarch/\u{a0}big.bin.split2", b"b", 0o644);
+    });
+    let detail = lists_refusal(bytes.clone());
+    assert!(detail.contains("odd space"), "{detail}");
+    // The original script looks for plain pieces and finds none.
+    let detail = refusal(bytes);
+    assert!(detail.contains("big.bin has no pieces"), "{detail}");
+
+    // Padding on either end, with plain pieces.
+    for list in ["\u{a0}base.bin\n", "base.bin\u{a0}\n", "\u{3000}\n"] {
+        let bytes = lists_package(list.as_bytes(), b"");
+        let detail = lists_refusal(bytes.clone());
+        assert!(detail.contains("odd space"), "{list:?}: {detail}");
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let bytes = lists_package("\u{a0}base.bin\n".as_bytes(), b"");
+    let package = open_bytes(temp.path(), &bytes).unwrap();
+    assert_eq!(package.splits()[0].path, "base.bin");
+
+    // Spaces and tabs are what bash strips, so they stay fine.
+    let bytes = lists_package(b" \t base.bin \t\n\t\n", b"");
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_lists(temp.path(), &bytes).unwrap();
+    assert_eq!(package.splits()[0].path, "base.bin");
+}
+
+#[test]
+fn lists_are_read_in_byte_order_whatever_the_zip_order() {
+    let bytes = installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        // Written in reverse byte order. "X" sorts before "_".
+        file(
+            zip,
+            "data/noarch/support/split_files_dlc",
+            b"c.bin\n",
+            0o644,
+        );
+        file(zip, "data/noarch/support/split_filesX", b"b.bin\n", 0o644);
+        file(zip, "data/noarch/support/split_files", b"a.bin\n", 0o644);
+        file(zip, "data/noarch/c.bin.split1", b"c", 0o644);
+        file(zip, "data/noarch/b.bin.split1", b"b", 0o644);
+        file(zip, "data/noarch/a.bin.split1", b"a", 0o644);
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_lists(temp.path(), &bytes).unwrap();
+    let paths: Vec<&str> = package
+        .splits()
+        .iter()
+        .map(|split| split.path.as_str())
+        .collect();
+    assert_eq!(paths, ["a.bin", "b.bin", "c.bin"]);
+}
+
+#[test]
+fn a_folder_named_like_a_list_is_refused_even_when_only_implied() {
+    let detail = lists_refusal(installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(
+            zip,
+            "data/noarch/support/split_files_dlc/inside",
+            b"x\n",
+            0o644,
+        );
+    }));
+    assert!(
+        detail.contains("support/split_files_dlc isn't a file"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn a_listed_piece_is_never_skipped_as_already_joined() {
+    // "a" joins both entries, so "a.split1" is also one of its pieces, and
+    // has pieces of its own.
+    let detail = lists_refusal(installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(
+            zip,
+            "data/noarch/support/split_files",
+            b"a\na.split1\n",
+            0o644,
+        );
+        file(zip, "data/noarch/a.split1", b"x", 0o644);
+        file(zip, "data/noarch/a.split1.split1", b"y", 0o644);
+    }));
+    assert!(detail.contains("a.split1 is listed twice"), "{detail}");
+}
+
+#[test]
 fn special_files_are_refused() {
     let detail = refusal(installer(|zip| {
         raw_mode_file(zip, "data/noarch/pipe", b"", 0o010_644);

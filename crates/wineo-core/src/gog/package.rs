@@ -493,6 +493,7 @@ fn list_paths(entries: &BTreeMap<String, Entry>, flavor: ScriptFlavor) -> Vec<&s
             .range(SPLIT_FILES.to_owned()..)
             .map(|(path, _)| path.as_str())
             .take_while(|path| path.starts_with(SPLIT_FILES))
+            .filter(|path| !path[SPLIT_FILES.len()..].contains('/'))
             .collect(),
     }
 }
@@ -517,8 +518,18 @@ fn split_files(
         let bytes = read_small(archive, index, list_path)?;
         let text =
             String::from_utf8(bytes).map_err(|_| invalid(format!("{list_path} isn't UTF-8")))?;
+        // The Lists flavor only skips a line when bash would read the same
+        // name. `read` strips just spaces and tabs and keeps `\r`, where
+        // `trim` and `lines` drop more, so a list whose names could differ
+        // is refused rather than skipped.
+        if flavor == ScriptFlavor::Lists && text.contains('\r') {
+            return Err(invalid(format!("{list_path} has a carriage return")).into());
+        }
         for line in text.lines() {
             let path = line.trim();
+            if flavor == ScriptFlavor::Lists && path != line.trim_matches([' ', '\t']) {
+                return Err(invalid(format!("{list_path} has an odd space in {line:?}")).into());
+            }
             if path.is_empty() {
                 continue;
             }
@@ -527,6 +538,19 @@ fn split_files(
                 && entry.kind != EntryType::File
             {
                 return Err(invalid(format!("{path} isn't a file")).into());
+            }
+            // Bash follows a symlinked folder to pieces wineo can't see
+            // through, so skipping the file would publish raw pieces.
+            if flavor == ScriptFlavor::Lists {
+                let mut current = path;
+                while let Some(parent) = parent_of(current) {
+                    if entries.get(parent).map(|entry| entry.kind) == Some(EntryType::Symlink) {
+                        return Err(
+                            invalid(format!("{path} is beneath the symlink {parent}")).into()
+                        );
+                    }
+                    current = parent;
+                }
             }
             if flavor == ScriptFlavor::Lists && joined.contains(path) {
                 continue;
