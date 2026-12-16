@@ -62,8 +62,11 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     # Built on Ubuntu 22.04 (glibc 2.35) so the binaries run there and on
-    # anything newer, whatever label GitHub's runners carry later.
-    container: ubuntu:22.04
+    # anything newer, whatever label GitHub's runners carry later. Images
+    # come from their publishers' registries or AWS's copy of Docker's
+    # official images, not Docker Hub, whose anonymous pull limit GitHub's
+    # shared runners can exhaust (it failed the v1.13.2 release).
+    container: public.ecr.aws/docker/library/ubuntu:22.04
     outputs:
       version: ${{ steps.version.outputs.version }}
     defaults:
@@ -182,7 +185,7 @@ jobs:
     runs-on: ubuntu-latest
     # A fresh image with only the documented runtime packages, so a library
     # the build machine had but a user won't is caught here.
-    container: ubuntu:22.04
+    container: public.ecr.aws/docker/library/ubuntu:22.04
     env:
       VERSION: ${{ needs.build.outputs.version }}
     defaults:
@@ -291,7 +294,7 @@ jobs:
   verify-deb:
     needs: build
     runs-on: ubuntu-latest
-    container: ${{ matrix.image }}
+    container: public.ecr.aws/docker/library/${{ matrix.image }}
     env:
       VERSION: ${{ needs.build.outputs.version }}
     strategy:
@@ -368,7 +371,7 @@ jobs:
   verify-rpm:
     needs: build
     runs-on: ubuntu-latest
-    container: fedora:latest
+    container: registry.fedoraproject.org/fedora:latest
     env:
       VERSION: ${{ needs.build.outputs.version }}
     defaults:
@@ -435,7 +438,7 @@ jobs:
   verify-deb-refusal:
     needs: build
     runs-on: ubuntu-latest
-    container: ubuntu:20.04
+    container: public.ecr.aws/docker/library/ubuntu:20.04
     env:
       VERSION: ${{ needs.build.outputs.version }}
     defaults:
@@ -467,7 +470,7 @@ jobs:
   verify-rpm-refusal:
     needs: build
     runs-on: ubuntu-latest
-    container: rockylinux/rockylinux:9
+    container: quay.io/rockylinux/rockylinux:9
     env:
       VERSION: ${{ needs.build.outputs.version }}
     defaults:
