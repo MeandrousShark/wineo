@@ -612,13 +612,13 @@ pub fn kill_once_and_reap(leader: &mut Child) -> bool {
 /// left, as [`abandon`] does, and only then reaps: the unreaped leader keeps
 /// the group number from being reused meanwhile. Members it can't read end
 /// the wait, as there. The bound counts from before the first kill, and no
-/// read starts after it, bar [`kill_and_reap_report`]'s one.
+/// read starts after it.
 pub(crate) fn kill_and_reap_with(
     leader: &mut Child,
     bound: Duration,
     members: impl Fn(u32) -> Option<bool>,
 ) -> bool {
-    kill_and_reap_report(leader, bound, members).reaped
+    kill_and_reap_inner(leader, bound, members, false).reaped
 }
 
 /// What [`kill_and_reap_report`] found.
@@ -631,14 +631,25 @@ pub(crate) struct Cleaned {
 }
 
 /// [`kill_and_reap_with`], also saying whether a member outlived the bound.
-/// Only a wait that ran out of time reads once more to tell: the last read
-/// may be older than the kill that followed it. Members that can't be read
-/// don't count as left, and the leader is still unreaped for that read, so
-/// the group number is still its own.
+/// Only a wait that ran out of time reads once more to tell, since the last
+/// read may be older than the kill that followed it, so this is the one
+/// variant that reads after the bound. Members that can't be read don't count
+/// as left, and the leader is still unreaped for that read, so the group
+/// number is still its own.
 pub(crate) fn kill_and_reap_report(
     leader: &mut Child,
     bound: Duration,
     members: impl Fn(u32) -> Option<bool>,
+) -> Cleaned {
+    kill_and_reap_inner(leader, bound, members, true)
+}
+
+/// The wait both variants share; only `report` reads at the bound.
+fn kill_and_reap_inner(
+    leader: &mut Child,
+    bound: Duration,
+    members: impl Fn(u32) -> Option<bool>,
+    report: bool,
 ) -> Cleaned {
     let deadline = Instant::now() + bound;
     let _ = signal_led_group(leader, Signal::KILL);
@@ -671,7 +682,7 @@ pub(crate) fn kill_and_reap_report(
         std::thread::sleep(poll.min(left));
         poll = (poll * 2).min(SETTLE_POLL_MAX);
     }
-    let member_left = out_of_time && members(leader.id()) == Some(true);
+    let member_left = report && out_of_time && members(leader.id()) == Some(true);
     let reaped = reap_within(
         leader,
         deadline.saturating_duration_since(Instant::now()),

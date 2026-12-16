@@ -1,6 +1,7 @@
 //! Shell hooks, separate from the program's environment and run state.
 
 use std::fs::File;
+use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -541,18 +542,31 @@ fn end_started(
     }
 }
 
+/// [`end_started`], writing the warning to `out` when a member outlived it.
+/// Write errors are ignored: a drop must never panic over a closed stderr.
+fn end_started_and_warn(
+    child: &mut Child,
+    gave_up: bool,
+    bound: Duration,
+    members: impl Fn(u32) -> Option<bool>,
+    out: &mut impl Write,
+) {
+    if end_started(child, gave_up, bound, members) {
+        let _ = writeln!(out, "warning: {STARTED_OUTLIVED}");
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         if !self.finished {
             // Still unreaped, so the group number is still the hook's.
-            if end_started(
+            end_started_and_warn(
                 &mut self.child,
                 self.gave_up,
                 process::CLEANUP_BOUND,
                 self.members,
-            ) {
-                eprintln!("warning: {STARTED_OUTLIVED}");
-            }
+                &mut std::io::stderr(),
+            );
         }
     }
 }
