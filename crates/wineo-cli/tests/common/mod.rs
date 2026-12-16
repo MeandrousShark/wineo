@@ -156,7 +156,20 @@ impl Fixture {
             )
             .env("PATH", &self.path_var)
             .stdin(Stdio::null());
+        // On macOS the real CrossOver in /Applications would be found, so a
+        // folder that isn't there stands in; tests hand over the fake
+        // (`crossover_app`) themselves.
+        if cfg!(target_os = "macos") {
+            command.env("WINEO_TEST_CROSSOVER", root.join("no-crossover"));
+        }
         command
+    }
+
+    /// A fake CrossOver app in the fixture, for `WINEO_TEST_CROSSOVER`.
+    pub fn crossover_app(&self) -> PathBuf {
+        let app = self.root.path().join("CrossOver.app");
+        runners::write_fake_crossover(&app, "27.0.0.41303");
+        app
     }
 
     /// `wineo` with HOME inside the fixture, so what Steam, Heroic, and Lutris

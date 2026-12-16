@@ -107,6 +107,18 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                 detail: version(&runner),
                 last: different_note(&listing.different_builds(runner.name())),
             },
+            // An app, not a folder in the runners root, so its path goes last
+            // like the system wine's.
+            (CandidateKind::CrossOver, Ok(runner)) => Row {
+                name: candidate.name,
+                kind: runner.kind_name().to_owned(),
+                source: String::new(),
+                detail: version(&runner),
+                last: runner
+                    .app()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default(),
+            },
             (CandidateKind::Alias, Ok(runner)) => Row {
                 name: candidate.name,
                 kind: tr!("runners-alias"),
