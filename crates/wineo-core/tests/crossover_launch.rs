@@ -13,7 +13,6 @@ use wineo_core::paths::Paths;
 #[allow(dead_code)]
 #[path = "common/runners.rs"]
 mod runners;
-#[allow(dead_code)]
 #[path = "common/test_script.rs"]
 mod test_script;
 
@@ -73,14 +72,14 @@ fn crossover_open_subprocess() {
     )
     .unwrap();
     let environment = Environment::load(&paths, "game").unwrap();
-    let err = Launch::target(
+    let Err(err) = Launch::target(
         &paths,
         &GlobalConfig::default(),
         &environment,
         &Overrides::default(),
-    )
-    .err()
-    .expect("starting on CrossOver is refused");
+    ) else {
+        panic!("starting on CrossOver went ahead");
+    };
     assert_eq!(
         err.to_string(),
         "Starting a program isn't supported with CrossOver yet."
