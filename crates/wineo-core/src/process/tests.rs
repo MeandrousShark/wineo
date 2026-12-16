@@ -1207,6 +1207,79 @@ fn kill_and_reap_gives_up_on_a_stuck_leader_at_the_bound() {
     });
 }
 
+/// The report says a member outlived the bound only when the wait ran out of
+/// time with one alive, and only the leader's reap is `kill_and_reap`'s answer.
+#[test]
+fn kill_and_reap_report_says_what_outlived_the_bound() {
+    let alive = |leader: &mut Leader, members: fn(u32) -> Option<bool>| {
+        let cleaned = kill_and_reap_report(&mut leader.child, SHORT_BOUND, members);
+        leader.reaped = cleaned.reaped;
+        cleaned
+    };
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    bounded(TEST_BOUND, None, move || {
+        let cleaned = alive(&mut leader, |_| Some(true));
+        assert_eq!(
+            cleaned,
+            Cleaned {
+                reaped: true,
+                member_left: true
+            }
+        );
+    });
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    bounded(TEST_BOUND, None, move || {
+        let cleaned = alive(&mut leader, |_| Some(false));
+        assert_eq!(
+            cleaned,
+            Cleaned {
+                reaped: true,
+                member_left: false
+            }
+        );
+    });
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    bounded(TEST_BOUND, None, move || {
+        let cleaned = alive(&mut leader, |_| None);
+        assert_eq!(
+            cleaned,
+            Cleaned {
+                reaped: true,
+                member_left: false
+            }
+        );
+    });
+}
+
+/// A leader the kill never reaches is itself still alive at the bound, even
+/// though the wait never got to read the members.
+#[test]
+fn kill_and_reap_report_counts_a_stuck_leader_as_left() {
+    let child = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut leader = Leader {
+        child,
+        reaped: false,
+    };
+    bounded(TEST_BOUND, None, move || {
+        let cleaned = kill_and_reap_report(&mut leader.child, SHORT_BOUND, |_| Some(true));
+        // Not a group leader, so the guard's group kill can't end it.
+        let _ = leader.child.kill();
+        let _ = leader.child.wait();
+        leader.reaped_by_hand();
+        assert_eq!(
+            cleaned,
+            Cleaned {
+                reaped: false,
+                member_left: true
+            }
+        );
+    });
+}
+
 #[test]
 fn a_reused_group_number_is_never_signaled() {
     let mut child = process_group(&mut Command::new("sleep"))

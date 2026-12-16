@@ -519,14 +519,39 @@ impl Running {
 
 const STARTED_UNCONFIRMED: &str = "the started hook's processes could not be confirmed stopped";
 
+/// What the drop says when a member outlived its kills. Dropping has no
+/// channel to return it on, like `launch/orchestration.rs`'s warnings.
+const STARTED_OUTLIVED: &str =
+    "the started hook's processes were still running after wineo stopped them.";
+
+/// Ends a started hook that was never reaped, within `bound`. True when it
+/// ran out of time with a member still alive. A stop that gave up already
+/// reported its own error, so it is never true then.
+fn end_started(
+    child: &mut Child,
+    gave_up: bool,
+    bound: Duration,
+    members: impl Fn(u32) -> Option<bool>,
+) -> bool {
+    if gave_up {
+        process::kill_once_and_reap(child);
+        false
+    } else {
+        process::kill_and_reap_report(child, bound, members).member_left
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         if !self.finished {
             // Still unreaped, so the group number is still the hook's.
-            if self.gave_up {
-                process::kill_once_and_reap(&mut self.child);
-            } else {
-                process::kill_and_reap_with(&mut self.child, process::CLEANUP_BOUND, self.members);
+            if end_started(
+                &mut self.child,
+                self.gave_up,
+                process::CLEANUP_BOUND,
+                self.members,
+            ) {
+                eprintln!("warning: {STARTED_OUTLIVED}");
             }
         }
     }

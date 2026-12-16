@@ -612,15 +612,38 @@ pub fn kill_once_and_reap(leader: &mut Child) -> bool {
 /// left, as [`abandon`] does, and only then reaps: the unreaped leader keeps
 /// the group number from being reused meanwhile. Members it can't read end
 /// the wait, as there. The bound counts from before the first kill, and no
-/// read starts after it.
+/// read starts after it, bar [`kill_and_reap_report`]'s one.
 pub(crate) fn kill_and_reap_with(
     leader: &mut Child,
     bound: Duration,
     members: impl Fn(u32) -> Option<bool>,
 ) -> bool {
+    kill_and_reap_report(leader, bound, members).reaped
+}
+
+/// What [`kill_and_reap_report`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Cleaned {
+    /// The leader was reaped, as [`kill_and_reap`] returns.
+    pub reaped: bool,
+    /// The bound ran out and the group still had a member alive.
+    pub member_left: bool,
+}
+
+/// [`kill_and_reap_with`], also saying whether a member outlived the bound.
+/// Only a wait that ran out of time reads once more to tell: the last read
+/// may be older than the kill that followed it. Members that can't be read
+/// don't count as left, and the leader is still unreaped for that read, so
+/// the group number is still its own.
+pub(crate) fn kill_and_reap_report(
+    leader: &mut Child,
+    bound: Duration,
+    members: impl Fn(u32) -> Option<bool>,
+) -> Cleaned {
     let deadline = Instant::now() + bound;
     let _ = signal_led_group(leader, Signal::KILL);
     let mut poll = SETTLE_POLL;
+    let mut out_of_time = false;
     loop {
         match leader_exited(leader) {
             // Reaping decides, as before.
@@ -628,7 +651,11 @@ pub(crate) fn kill_and_reap_with(
             // The kill is on its way; a repeat would add nothing yet.
             Ok(false) => {}
             Ok(true) => {
-                if Instant::now() >= deadline || members(leader.id()) != Some(true) {
+                if Instant::now() >= deadline {
+                    out_of_time = true;
+                    break;
+                }
+                if members(leader.id()) != Some(true) {
                     break;
                 }
                 // Like the first kill, a failed repeat only means the next
@@ -638,16 +665,22 @@ pub(crate) fn kill_and_reap_with(
         }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
+            out_of_time = true;
             break;
         }
         std::thread::sleep(poll.min(left));
         poll = (poll * 2).min(SETTLE_POLL_MAX);
     }
-    reap_within(
+    let member_left = out_of_time && members(leader.id()) == Some(true);
+    let reaped = reap_within(
         leader,
         deadline.saturating_duration_since(Instant::now()),
         |leader| leader.try_wait().map(|status| status.is_some()),
-    )
+    );
+    Cleaned {
+        reaped,
+        member_left,
+    }
 }
 
 /// A child run on one thread that another can end at any moment, for work

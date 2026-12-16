@@ -730,3 +730,102 @@ fn a_started_hook_that_gave_up_is_dropped_without_another_wait() {
     let limit = process::CLEANUP_BOUND * 2 + Duration::from_secs(7);
     assert!(elapsed < limit, "took {elapsed:?}");
 }
+
+/// A short bound for the outlive tests, so nothing waits the real one.
+const OUTLIVE_BOUND: Duration = Duration::from_millis(300);
+
+/// A `sleep` leading its own group in `dir`, killed with its group when the
+/// guard drops unless it was already reaped, so a failed assertion leaves
+/// nothing behind.
+struct Held(Child);
+
+impl Held {
+    fn new(dir: &Path) -> Self {
+        Self(
+            Command::new("sleep")
+                .arg("60")
+                .current_dir(dir)
+                .process_group(0)
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    fn reaped(&mut self) -> bool {
+        matches!(self.0.try_wait(), Ok(Some(_)))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if !self.reaped()
+            && let Some(pid) = Pid::from_raw(self.0.id() as i32)
+        {
+            let _ = rustix::process::kill_process_group(pid, Signal::KILL);
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+/// Nothing is left running in `dir`, for up to 5 s.
+fn nothing_left_in(dir: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut left = crate::test_script::processes_in(dir);
+    while !left.is_empty() && Instant::now() < deadline {
+        thread::sleep(POLL);
+        left = crate::test_script::processes_in(dir);
+    }
+    assert!(left.is_empty(), "left {left:?} running");
+}
+
+/// Runs `end_started` on a fresh held leader, checking it was reaped and
+/// nothing of it is left.
+fn ended(gave_up: bool, members: impl Fn(u32) -> Option<bool>) -> bool {
+    let dir = crate::test_script::tempdir();
+    let mut held = Held::new(dir.path());
+    let warned = end_started(&mut held.0, gave_up, OUTLIVE_BOUND, members);
+    assert!(held.reaped());
+    drop(held);
+    nothing_left_in(dir.path());
+    warned
+}
+
+#[test]
+fn a_started_hook_with_a_member_alive_at_the_bound_warns() {
+    assert!(ended(false, always_a_member_left));
+}
+
+#[test]
+fn a_started_hook_with_no_member_left_doesnt_warn() {
+    assert!(!ended(false, |_| Some(false)));
+}
+
+#[test]
+fn a_started_hook_whose_members_cant_be_read_doesnt_warn() {
+    assert!(!ended(false, |_| None));
+}
+
+/// Its stop already returned an error, so the drop adds nothing.
+#[test]
+fn a_started_hook_that_gave_up_doesnt_warn() {
+    assert!(!ended(true, always_a_member_left));
+}
+
+/// Alive through the wait and gone by the bound: the last read in the wait
+/// is stale by then, so only a read at the bound can tell. The clock starts
+/// just before the call, so the wait's own reads all come before it ends.
+#[test]
+fn a_member_that_went_as_the_bound_ran_out_doesnt_warn() {
+    let dir = crate::test_script::tempdir();
+    let mut held = Held::new(dir.path());
+    let gone_at = Instant::now() + OUTLIVE_BOUND;
+    let warned = end_started(&mut held.0, false, OUTLIVE_BOUND, |_| {
+        Some(Instant::now() < gone_at)
+    });
+    assert!(held.reaped());
+    drop(held);
+    nothing_left_in(dir.path());
+    assert!(!warned);
+}
