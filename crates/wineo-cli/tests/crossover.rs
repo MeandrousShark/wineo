@@ -242,3 +242,31 @@ fn the_default_runner_is_never_written_back() {
     }
     assert_eq!(fs::read_to_string(&config).unwrap(), after);
 }
+
+/// Runs on CrossOver arrive with plan 0078 step 8, and bottles with step 7.
+/// Until then starting or running something in an environment that names
+/// one says so, and runs nothing Wine's way. The bottle check comes first;
+/// `launch::open` refuses too, for when step 7 lifts it.
+#[test]
+fn starting_on_crossover_waits_for_runs() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.environment_with_runner(
+        "game",
+        "crossover",
+        "[targets.game]\nexe = \"C:\\\\game.exe\"\ndefault = true\n",
+    );
+    for args in [&["start", "game"][..], &["exec", "game", "winecfg"]] {
+        let output = f.wineo().env(SWITCH, &app).args(args).output().unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        assert!(
+            stderr(&output).contains("isn't supported with CrossOver yet."),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+    }
+    let prefix = f.root.path().join("prefixes/game");
+    assert!(!prefix.join("fake-crossover.log").exists());
+    assert!(!prefix.join("fake-pids").exists());
+    assert!(!prefix.join("reg.log").exists());
+}
