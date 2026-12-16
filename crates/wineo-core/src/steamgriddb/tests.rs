@@ -93,7 +93,7 @@ fn the_key_file_is_on_the_host_even_in_a_portable_folder() {
     assert!(paths.portable_root().is_some());
     assert_eq!(
         key_file(&paths),
-        root.path().join(".local/share/wineo/steamgriddb.key")
+        crate::test_dirs::home_data_dir(root.path()).join("steamgriddb.key")
     );
 }
 

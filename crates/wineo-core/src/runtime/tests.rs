@@ -215,7 +215,7 @@ fn state_round_trips() {
     assert_eq!(runtime.read_state().unwrap(), Some(state));
     assert_eq!(
         runtime.dir(),
-        root.path().join(".local/state/wineo/notepad")
+        crate::test_dirs::home_state_dir(root.path()).join("notepad")
     );
 }
 

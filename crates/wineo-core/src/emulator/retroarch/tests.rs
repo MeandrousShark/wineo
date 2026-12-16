@@ -517,7 +517,7 @@ fn the_quit_file_holds_the_two_settings_when_on_and_nothing_when_off() {
     let f = Fixture::new();
     assert_eq!(
         quit_file(&f.paths),
-        f.home(".local/share/wineo/retroarch-quit.cfg")
+        crate::test_dirs::home_data_dir(f.home.path()).join("retroarch-quit.cfg")
     );
 }
 
@@ -545,7 +545,7 @@ fn the_quit_file_is_rewritten_only_when_it_differs() {
 fn a_quit_file_that_cant_be_written_is_a_warning() {
     let f = Fixture::new();
     // wineo's data folder is a file, so nothing can go inside it.
-    write(&f.home(".local/share/wineo"), "");
+    write(&crate::test_dirs::home_data_dir(f.home.path()), "");
     let warning = refresh_quit_file(&f.paths, true).unwrap();
     assert!(
         warning.starts_with("Can't write RetroArch's quit file: "),

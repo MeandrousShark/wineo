@@ -67,9 +67,10 @@ fn started(command: &str) -> String {
 }
 
 /// `command` run from the fixture's state folder, so `leftovers` can find
-/// what a started hook leaves on macOS, where no environment shows.
+/// what a started hook leaves on macOS, where no environment shows. wineo
+/// ignores `XDG_STATE_HOME` there, so nothing else makes the folder.
 fn in_state(command: &str) -> String {
-    format!("cd \"$XDG_STATE_HOME\" || exit 1; {command}")
+    format!("mkdir -p \"$XDG_STATE_HOME\" && cd \"$XDG_STATE_HOME\" || exit 1; {command}")
 }
 
 fn stop_timeout(f: &Fixture, seconds: u32) {
@@ -1232,7 +1233,7 @@ fn a_started_only_environment_takes_no_locks_and_gets_the_wine_prefix() {
         fs::read_to_string(&prefix).unwrap(),
         f.root.path().join("prefixes/app").display().to_string()
     );
-    let lock_dir = f.root.path().join("state/wineo/.locks");
+    let lock_dir = f.state_dir().join(".locks");
     let files: Vec<_> = fs::read_dir(&lock_dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

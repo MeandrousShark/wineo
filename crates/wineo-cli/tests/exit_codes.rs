@@ -125,7 +125,7 @@ fn usage_error_closed_stderr_exits_141() {
 fn logs_closed_stdout_exits_141() {
     let fixture = common::Fixture::new();
     fixture.environment("app", "");
-    let log = fixture.root.path().join("state/wineo/app/output.log");
+    let log = fixture.state_dir().join("app/output.log");
     std::fs::create_dir_all(log.parent().unwrap()).unwrap();
     std::fs::write(log, "Wine output\n").unwrap();
     let output = closed_stdout(fixture.wineo().args(["logs", "app"]));

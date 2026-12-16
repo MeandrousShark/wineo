@@ -11,11 +11,7 @@ use wineo_core::operation::{Locks, Operation};
 use wineo_core::paths::Paths;
 
 fn art_toml(f: &Fixture, name: &str) -> PathBuf {
-    f.root
-        .path()
-        .join("data/wineo/art")
-        .join(name)
-        .join("art.toml")
+    f.data_dir().join("art").join(name).join("art.toml")
 }
 
 /// An `art.toml` recording an icon whose file is gone.

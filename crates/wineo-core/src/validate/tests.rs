@@ -416,6 +416,13 @@ fn a_bad_gog_language_is_a_global_config_error() {
     assert_eq!(f.codes(), []);
 }
 
+/// The config folder as messages show it, with the fixture's root as home.
+fn tilde_config() -> String {
+    crate::test_dirs::config_dir(Path::new("~"))
+        .display()
+        .to_string()
+}
+
 #[test]
 fn a_broken_global_config_is_an_error_and_the_rest_is_still_checked() {
     let f = Fixture::new();
@@ -426,7 +433,7 @@ fn a_broken_global_config_is_an_error_and_the_rest_is_still_checked() {
     assert!(
         problem
             .message
-            .starts_with("invalid config ~/config/wineo/config.toml: "),
+            .starts_with(&format!("invalid config {}/config.toml: ", tilde_config())),
         "{}",
         problem.message
     );
@@ -1281,7 +1288,10 @@ fn a_state_dir_without_an_environment_is_removed() {
     assert_eq!(f.codes(), [Code::StateDirStray]);
     assert_eq!(
         problem.message,
-        "state dir ~/state/wineo/oldgame has no environment"
+        format!(
+            "state dir {}/oldgame has no environment",
+            crate::test_dirs::state_dir(Path::new("~")).display()
+        )
     );
     assert_eq!(problem.environment, None);
     assert_eq!(problem.stray.as_deref(), Some("oldgame"));
@@ -2408,7 +2418,10 @@ fn deprecated_keys_are_reported_in_every_kind_of_config() {
     assert_eq!(global.environment, None);
     assert_eq!(
         global.message,
-        "~/config/wineo/config.toml: `test_old_stop_timeout` is deprecated since wineo 0.0.0; use `stop_timeout`"
+        format!(
+            "{}/config.toml: `test_old_stop_timeout` is deprecated since wineo 0.0.0; use `stop_timeout`",
+            tilde_config()
+        )
     );
     assert_eq!(
         global.fix,

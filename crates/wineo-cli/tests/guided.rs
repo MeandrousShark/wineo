@@ -450,8 +450,7 @@ fn heroic_runner_copy_preserves_dependencies_and_survives_later_cancellation() {
         assert!(output.contains(external.to_str().unwrap()), "{output}");
         assert!(output.contains("Beta"), "{output}");
         if !cancel {
-            let log =
-                fs::read_to_string(f.root.path().join("state/wineo/.imports/alpha.log")).unwrap();
+            let log = fs::read_to_string(f.state_dir().join(".imports/alpha.log")).unwrap();
             assert!(log.contains(external.to_str().unwrap()), "{log}");
             assert!(log.contains("Beta"), "{log}");
         }
@@ -460,7 +459,7 @@ fn heroic_runner_copy_preserves_dependencies_and_survives_later_cancellation() {
             "{output}"
         );
         assert_eq!(f.registered("alpha"), !cancel);
-        let copy = f.root.path().join("data/wineo/runners/heroic-wine");
+        let copy = f.data_dir().join("runners/heroic-wine");
         assert_eq!(fs::read(copy.join("bin/wine")).unwrap(), original);
         assert_eq!(fs::read(source.join("bin/wine")).unwrap(), original);
         assert!(copy.join("bin/wineserver").is_file());
@@ -924,12 +923,7 @@ fn guided_new_makes_an_empty_environment_with_nothing_switched_on() {
     for key in ["dxvk", "vkd3d", "gamemode", "gameid", "[targets"] {
         assert!(!config.contains(key), "{key} in {config}");
     }
-    assert!(
-        f.root
-            .path()
-            .join("data/wineo/prefixes/game/system.reg")
-            .exists()
-    );
+    assert!(f.data_dir().join("prefixes/game/system.reg").exists());
 }
 
 #[test]
@@ -1547,7 +1541,7 @@ fn a_missing_build_is_explained_with_a_way_back() {
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
     assert!(!f.registered("game"));
-    assert!(!f.root.path().join("data/wineo/prefixes/game").exists());
+    assert!(!f.data_dir().join("prefixes/game").exists());
 }
 
 #[test]
@@ -1684,7 +1678,7 @@ fn guided_new_skips_the_programs_after_a_canceled_installer() {
     pty.expect("Create it? [Y/n]: ");
     pty.send("");
     pty.expect("Running it now. Ctrl+C asks it to close.");
-    let pids = f.root.path().join("data/wineo/prefixes/game/fake-pids");
+    let pids = f.data_dir().join("prefixes/game/fake-pids");
     wait_for("the installer to start", || pids.exists());
     pty.interrupt();
     pty.expect("The installer was canceled.");
@@ -1719,12 +1713,7 @@ fn guided_new_reports_recovery_when_the_installer_disappears_after_creation() {
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(1), "{output}");
     assert!(f.registered("game"));
-    assert!(
-        f.root
-            .path()
-            .join("data/wineo/prefixes/game/system.reg")
-            .is_file()
-    );
+    assert!(f.data_dir().join("prefixes/game/system.reg").is_file());
     assert!(!f.runtime("game").operation_path().exists());
 }
 
@@ -1754,12 +1743,7 @@ fn guided_new_reports_recovery_when_the_installer_cannot_spawn_after_creation() 
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(1), "{output}");
     assert!(f.registered("game"));
-    assert!(
-        f.root
-            .path()
-            .join("data/wineo/prefixes/game/system.reg")
-            .is_file()
-    );
+    assert!(f.data_dir().join("prefixes/game/system.reg").is_file());
     assert!(!f.runtime("game").operation_path().exists());
 }
 
@@ -1784,7 +1768,7 @@ fn canceling_after_creation_keeps_the_environment() {
     assert_eq!(status.code(), Some(130), "{output}");
     assert!(f.registered("game"));
     let installer_log = fs::read(f.runtime("game").install_log_path()).unwrap();
-    let prefix = f.root.path().join("data/wineo/prefixes/game");
+    let prefix = f.data_dir().join("prefixes/game");
     fs::create_dir_all(prefix.join("dosdevices")).unwrap();
     symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
     let mut pty = f.setup("game");
@@ -1842,7 +1826,7 @@ fn a_registered_name_offers_setup_instead() {
 #[test]
 fn a_failed_creation_says_nothing_was_registered() {
     let f = Fixture::new();
-    let bin = f.root.path().join("data/wineo/runners/broken/bin");
+    let bin = f.data_dir().join("runners/broken/bin");
     fs::create_dir_all(&bin).unwrap();
     for (file, script) in [
         (
@@ -1865,7 +1849,7 @@ fn a_failed_creation_says_nothing_was_registered() {
     assert!(!output.contains("Kept game"), "{output}");
     assert!(!output.contains("wineo setup game"), "{output}");
     assert!(!f.registered("game"));
-    assert!(!f.root.path().join("data/wineo/prefixes/game").exists());
+    assert!(!f.data_dir().join("prefixes/game").exists());
 }
 
 #[test]
@@ -1949,7 +1933,7 @@ fn hand_written(f: &Fixture, prefix: &std::path::Path) -> String {
 #[test]
 fn setup_builds_a_missing_prefix_and_picks_from_it() {
     let f = Fixture::new();
-    let prefix = f.root.path().join("data/wineo/prefixes/app");
+    let prefix = f.data_dir().join("prefixes/app");
     let text = hand_written(&f, &prefix);
     let mut pty = f.setup("app");
     pty.expect("Its prefix doesn't exist yet.\n  1) Skip for now\n\nPress Enter to create it, or pick a number. Esc or Ctrl+C to cancel.\nChoice: ");
@@ -1989,7 +1973,7 @@ fn setup_builds_a_missing_prefix_and_picks_from_it() {
 #[test]
 fn setup_can_skip_building_a_missing_prefix() {
     let f = Fixture::new();
-    let prefix = f.root.path().join("data/wineo/prefixes/app");
+    let prefix = f.data_dir().join("prefixes/app");
     let text = hand_written(&f, &prefix);
     let mut pty = f.setup("app");
     pty.expect("Its prefix doesn't exist yet.");
@@ -2108,7 +2092,7 @@ fn guided_new_makes_a_native_environment_asking_only_what_it_needs() {
         text.contains("Exec=wineo start dusk --target dusklight"),
         "{text}"
     );
-    assert!(!f.root.path().join("data/wineo/prefixes/dusk").exists());
+    assert!(!f.data_dir().join("prefixes/dusk").exists());
 }
 
 #[test]
@@ -2731,12 +2715,7 @@ fn heroic_import_asks_before_the_runner_and_a_yes_uses_heroics_build_in_place() 
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
     assert!(!output.contains("Runner ["), "{output}");
-    assert!(
-        !f.root
-            .path()
-            .join("data/wineo/runners/heroic-wine")
-            .exists()
-    );
+    assert!(!f.data_dir().join("runners/heroic-wine").exists());
 }
 
 #[test]

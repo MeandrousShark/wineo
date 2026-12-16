@@ -204,7 +204,7 @@ fn a_standard_clone_keeps_absolute_links() {
         source.to_str().unwrap(),
     );
     assert_success(&f.run(&["clone", "game", "copy"]));
-    let copy = f.root.path().join("data/wineo/prefixes/copy");
+    let copy = f.data_dir().join("prefixes/copy");
     assert_eq!(fs::read_link(copy.join("pfx")).unwrap(), copy);
     assert_eq!(
         fs::read_link(copy.join("drive_c/link.exe")).unwrap(),

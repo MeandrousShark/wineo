@@ -250,7 +250,7 @@ fn create_refuses_duplicate_label_without_changing_the_first_snapshot() {
 fn interrupted_restore_blocks_config_edits_and_removal() {
     let Some(f) = fixture() else { return };
     let (prefix, config) = environment(&f);
-    let lock_dir = f.root.path().join("state/wineo/.locks");
+    let lock_dir = f.state_dir().join(".locks");
     fs::create_dir_all(&lock_dir).unwrap();
     fs::write(lock_dir.join("snapshot-restore-game-restore.json"), "{}").unwrap();
 
@@ -323,7 +323,7 @@ fn a_restore_that_drops_a_target_keeps_its_art() {
     assert_success(&f.run(&["art", "set", "game.server", "icon", icon.to_str().unwrap()]));
 
     assert_success(&f.run(&["snapshot", "restore", "game", "one", "--yes"]));
-    let art = f.root.path().join("data/wineo/art/game");
+    let art = f.data_dir().join("art/game");
     assert_eq!(fs::read(art.join("server/icon.svg")).unwrap(), b"<svg/>");
     let listed = f.run(&["art", "list", "game"]);
     assert_success(&listed);

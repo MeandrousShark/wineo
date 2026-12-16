@@ -580,7 +580,7 @@ mod tests {
     fn a_lost_run_that_does_not_settle_keeps_its_state() {
         let root = tempfile::tempdir().unwrap();
         let paths = paths(root.path());
-        let runner_root = root.path().join("data/wineo/runners");
+        let runner_root = crate::test_dirs::data_dir(root.path()).join("runners");
         let bin = runner_root.join("fake/bin");
         fs::create_dir_all(&bin).unwrap();
         let release = root.path().join("release");

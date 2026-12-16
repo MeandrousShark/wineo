@@ -75,10 +75,7 @@ fn prune_older_than_only_selects_entries_past_the_frozen_cutoff() {
     let f = Fixture::new();
     let recent = remove(&f, "recent");
     let old = remove(&f, "old");
-    let manifest = f
-        .root
-        .path()
-        .join(format!("data/wineo/trash/{old}/manifest.toml"));
+    let manifest = f.data_dir().join(format!("trash/{old}/manifest.toml"));
     let text = fs::read_to_string(&manifest).unwrap();
     let line = text
         .lines()
@@ -126,10 +123,7 @@ fn broken_config_restores_byte_for_byte_with_a_warning() {
 fn bare_trash_lists_entries_with_relative_removal_time() {
     let f = Fixture::new();
     let id = remove(&f, "game");
-    let manifest = f
-        .root
-        .path()
-        .join(format!("data/wineo/trash/{id}/manifest.toml"));
+    let manifest = f.data_dir().join(format!("trash/{id}/manifest.toml"));
     let text = fs::read_to_string(&manifest).unwrap();
     let line = text
         .lines()
@@ -242,9 +236,7 @@ fn interactive_prune_defaults_to_no_and_y_deletes() {
 }
 
 fn manifest_path(f: &Fixture, id: &str) -> std::path::PathBuf {
-    f.root
-        .path()
-        .join(format!("data/wineo/trash/{id}/manifest.toml"))
+    f.data_dir().join(format!("trash/{id}/manifest.toml"))
 }
 
 fn unsupported(f: &Fixture, name: &str) -> String {

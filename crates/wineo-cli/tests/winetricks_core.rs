@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
 
-use common::{Fixture, write_script};
+use common::{Fixture, wineo_dirs, write_script};
 use wineo_core::cancel::Token;
 use wineo_core::installer::Output;
 use wineo_core::runners::Runners;
@@ -55,7 +55,7 @@ fn unattended_child() {
     let root = PathBuf::from(root);
     let runner_name = std::env::var("WINEO_WINETRICKS_TEST_RUNNER").unwrap();
     let app = std::env::var("WINEO_WINETRICKS_TEST_APP").unwrap();
-    let runner = Runners::at(root.join("data/wineo/runners"))
+    let runner = Runners::at(wineo_dirs::data_dir(&root).join("runners"))
         .resolve(&runner_name)
         .unwrap();
     let prefix = root.join("prefixes").join(&app);

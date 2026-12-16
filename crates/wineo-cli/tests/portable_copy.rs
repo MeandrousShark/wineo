@@ -248,7 +248,7 @@ fn collisions_overlaps_and_busy_sources_are_refused() {
     assert!(!from_portable.status.success());
     assert!(stderr(&from_portable).contains("drop --portable"));
 
-    let locks = f.root.path().join("state/wineo/.locks");
+    let locks = f.state_dir().join(".locks");
     fs::create_dir_all(&locks).unwrap();
     let marker = locks.join("snapshot-restore-game-restore.json");
     fs::write(&marker, "{}").unwrap();
@@ -409,7 +409,7 @@ fn links_in_snapshots_follow_the_copied_prefix() {
 #[test]
 fn art_follows_the_copy_and_a_move() {
     let (f, _, _) = fixture();
-    let source = f.root.path().join("data/wineo/art/game");
+    let source = f.data_dir().join("art/game");
     fs::create_dir_all(source.join("game")).unwrap();
     fs::write(source.join("hero.png"), b"hero").unwrap();
     fs::write(source.join("game/icon.svg"), b"<svg/>").unwrap();

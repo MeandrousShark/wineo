@@ -90,7 +90,7 @@ fn the_epic_folder_is_the_hosts_in_a_portable_root() {
         Some(&portable),
     )
     .unwrap();
-    let data = root.path().join(".local/share/wineo");
+    let data = crate::test_dirs::home_data_dir(root.path());
     assert_eq!(paths.epic_dir(), data.join("epic"));
     assert_eq!(state_dir(&paths), data.join("epic/legendary"));
     assert_eq!(

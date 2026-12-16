@@ -67,7 +67,7 @@ fn update(f: &Fixture, api: &ReleasesApi, args: &[&str]) -> Output {
 }
 
 fn runner_root(f: &Fixture) -> std::path::PathBuf {
-    f.root.path().join("data/wineo/runners")
+    f.data_dir().join("runners")
 }
 
 /// A GE-Proton build and a DXVK build, each with a newer release ready to
@@ -213,7 +213,7 @@ fn check_exits_0_with_updates_waiting_and_changes_nothing() {
     assert!(stdout(&output).contains("->"), "{}", stdout(&output));
     assert!(api.downloads().is_empty());
     assert!(!runner_root(&f).join("GE-Proton10-27").exists());
-    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+    assert!(!f.data_dir().join("dxvk/dxvk-2.7.1").exists());
 }
 
 // Runner and graphics tool downloads are only supported on Linux x86_64.
@@ -310,7 +310,7 @@ fn an_update_installs_the_newer_builds_beside_the_old_ones() {
             .is_file()
     );
     assert!(runner_root(&f).join("GE-Proton10-20/proton").is_file());
-    let dxvk = f.root.path().join("data/wineo/dxvk");
+    let dxvk = f.data_dir().join("dxvk");
     assert!(dxvk.join("dxvk-2.7.1/x64/dxgi.dll").is_file());
     assert!(dxvk.join("dxvk-2.6/x64/dxgi.dll").is_file());
 
@@ -437,7 +437,7 @@ fn one_family_failing_leaves_the_rest_running_and_exits_1() {
         "{text}"
     );
     assert!(runner_root(&f).join("GE-Proton10-27/proton").is_file());
-    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+    assert!(!f.data_dir().join("dxvk/dxvk-2.7.1").exists());
 }
 
 // Runner and graphics tool downloads are only supported on Linux x86_64.
@@ -587,7 +587,7 @@ fn a_download_that_fails_after_ctrl_c_is_part_of_the_cancel_not_an_error() {
     assert!(!text.contains("error:"), "{text}");
     assert!(!text.contains("Couldn't"), "{text}");
     assert!(runner_root(&f).join("GE-Proton10-27/proton").is_file());
-    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+    assert!(!f.data_dir().join("dxvk/dxvk-2.7.1").exists());
     assert_eq!(leftovers(f.root.path()), Vec::<String>::new());
 }
 
@@ -712,9 +712,7 @@ fn a_family_update_downloads_its_family_alone_and_says_what_runners_update_says(
             stderr(&own)
         );
         assert!(
-            f.root
-                .path()
-                .join("data/wineo")
+            f.data_dir()
                 .join(family.command)
                 .join(family.newer)
                 .is_dir()

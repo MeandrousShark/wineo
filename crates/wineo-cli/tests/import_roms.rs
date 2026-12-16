@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use common::pty::Pty;
-use common::{Fixture, assert_success, stderr, stdout, write_script};
+use common::{Fixture, assert_success, stderr, stdout, wineo_dirs, write_script};
 use serde_json::Value;
 
 struct Roms {
@@ -103,7 +103,7 @@ impl Roms {
     }
 
     fn environments(&self) -> BTreeSet<String> {
-        let dir = self.root().join("config/wineo/environments");
+        let dir = wineo_dirs::config_dir(self.root()).join("environments");
         fs::read_dir(dir)
             .map(|entries| {
                 entries
@@ -640,8 +640,16 @@ fn dry_run_writes_nothing() {
     let output = r.run(&[rom.to_str().unwrap(), "--emulator", "dolphin", "--dry-run"]);
     assert_success(&output);
     assert!(stdout(&output).contains("Ready to import zelda:"));
-    assert!(!r.root().join("config/wineo/environments").exists());
-    assert!(!r.root().join("config/wineo/library.toml").exists());
+    assert!(
+        !wineo_dirs::config_dir(r.root())
+            .join("environments")
+            .exists()
+    );
+    assert!(
+        !wineo_dirs::config_dir(r.root())
+            .join("library.toml")
+            .exists()
+    );
 }
 
 #[test]
@@ -1374,7 +1382,11 @@ fn a_retroarch_dry_run_writes_no_quit_file() {
         "{}",
         stdout(&output)
     );
-    assert!(!r.root().join("data/wineo/retroarch-quit.cfg").exists());
+    assert!(
+        !wineo_dirs::data_dir(r.root())
+            .join("retroarch-quit.cfg")
+            .exists()
+    );
     assert!(r.environments().is_empty());
 }
 

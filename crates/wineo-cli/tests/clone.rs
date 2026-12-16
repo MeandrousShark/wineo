@@ -34,7 +34,7 @@ fn clone_uses_default_destination_and_keeps_source_independent() {
     let output = f.run(&["clone", "zomboid", "zomboid_modded"]);
     assert_success(&output);
 
-    let destination = f.root.path().join("data/wineo/prefixes/zomboid_modded");
+    let destination = f.data_dir().join("prefixes/zomboid_modded");
     assert_eq!(
         fs::read(destination.join("drive_c/Games/save.dat")).unwrap(),
         b"original save"
@@ -98,7 +98,7 @@ fn clone_accepts_an_explicit_destination() {
         destination.to_str().unwrap(),
     ]));
     assert!(destination.join("system.reg").exists());
-    assert!(!f.root.path().join("data/wineo/prefixes/custom").exists());
+    assert!(!f.data_dir().join("prefixes/custom").exists());
     assert_success(&f.run(&["rm", "custom", "--include-prefix"]));
     assert!(!destination.exists());
 }
@@ -130,7 +130,7 @@ fn clone_review_summarizes_external_links_unless_verbose() {
 fn clone_copies_art_and_rm_removes_only_the_clones() {
     let f = Fixture::new();
     source(&f);
-    let art = f.root.path().join("data/wineo/art");
+    let art = f.data_dir().join("art");
     let original = art.join("zomboid");
     fs::create_dir_all(original.join("game")).unwrap();
     let record = "# mine\nschema_version = 1\n[icon]\nfile = \"icon.png\"\nmanual = \"a.png\"\n";
@@ -195,19 +195,14 @@ fn clone_does_not_copy_play_stats() {
 fn clone_refuses_leftover_art_under_the_new_name() {
     let f = Fixture::new();
     source(&f);
-    let leftover = f.root.path().join("data/wineo/art/zomboid_modded");
+    let leftover = f.data_dir().join("art/zomboid_modded");
     fs::create_dir_all(&leftover).unwrap();
     fs::write(leftover.join("icon.png"), b"old").unwrap();
     let output = f.run(&["clone", "zomboid", "zomboid_modded"]);
     assert!(!output.status.success());
     let error = stderr(&output);
     assert!(error.contains("move it aside"), "{error}");
-    assert!(
-        !f.root
-            .path()
-            .join("data/wineo/prefixes/zomboid_modded")
-            .exists()
-    );
+    assert!(!f.data_dir().join("prefixes/zomboid_modded").exists());
     assert!(
         !f.config_dir()
             .join("environments/zomboid_modded.toml")

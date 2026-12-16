@@ -15,7 +15,7 @@ const EXITS: &str = "[targets.app]\nexe = \"exit-0\"\n";
 impl Fixture {
     /// Where wineo puts prefixes by default, which doesn't exist yet.
     fn prefix_root(&self) -> PathBuf {
-        self.root.path().join("data/wineo/prefixes")
+        self.data_dir().join("prefixes")
     }
 
     /// Writes a config by hand, pointing at `prefix` whatever is there, and

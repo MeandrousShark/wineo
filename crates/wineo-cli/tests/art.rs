@@ -10,7 +10,7 @@ use common::*;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
 fn art(f: &Fixture) -> PathBuf {
-    f.root.path().join("data/wineo/art/hades")
+    f.data_dir().join("art/hades")
 }
 
 fn image(f: &Fixture, name: &str, bytes: &[u8]) -> String {
@@ -79,7 +79,7 @@ fn set_refuses_bad_files_kinds_and_spots() {
     );
     let refused = f.run(&["art", "set", "nope", "icon", &png]);
     assert!(!refused.status.success());
-    assert!(!f.root.path().join("data/wineo/art").exists());
+    assert!(!f.data_dir().join("art").exists());
 }
 
 #[test]
@@ -164,7 +164,7 @@ warning: art for unknown target `old`
 #[test]
 fn key_removal_and_empty_input_never_reach_the_network() {
     let f = Fixture::new();
-    let file = f.root.path().join("data/wineo/steamgriddb.key");
+    let file = f.data_dir().join("steamgriddb.key");
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, "abc\n").unwrap();
 

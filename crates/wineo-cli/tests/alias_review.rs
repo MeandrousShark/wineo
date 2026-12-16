@@ -20,7 +20,7 @@ use wineo_core::runners::Runners;
 use wineo_core::runtime::{OperationState, Runtime};
 
 fn runner_root(f: &Fixture) -> PathBuf {
-    f.root.path().join("data/wineo/runners")
+    f.data_dir().join("runners")
 }
 fn complete_proton(f: &Fixture, name: &str) {
     f.install_proton(name);

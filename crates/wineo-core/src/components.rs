@@ -669,7 +669,7 @@ mod tests {
             let builds = Builds::new(&paths, &GlobalConfig::default(), component).unwrap();
             assert_eq!(
                 builds.root(),
-                Path::new("/home/me/.local/share/wineo").join(default)
+                crate::test_dirs::home_data_dir(Path::new("/home/me")).join(default)
             );
         }
 
@@ -679,6 +679,9 @@ mod tests {
         assert_eq!(moved.root(), root.path().join("elsewhere"));
         // Moving one root leaves the other where it was.
         let other = Builds::new(&paths, &global, Component::Vkd3d).unwrap();
-        assert_eq!(other.root(), Path::new("/home/me/.local/share/wineo/vkd3d"));
+        assert_eq!(
+            other.root(),
+            crate::test_dirs::home_data_dir(Path::new("/home/me")).join("vkd3d")
+        );
     }
 }

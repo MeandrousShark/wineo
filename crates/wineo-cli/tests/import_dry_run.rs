@@ -13,7 +13,7 @@ fn install_guarded_wine(f: &Fixture) {
     f.install_runner("test-wine");
     for wine in [
         f.root.path().join("bin/wine"),
-        f.root.path().join("data/wineo/runners/test-wine/bin/wine"),
+        f.data_dir().join("runners/test-wine/bin/wine"),
     ] {
         write_executable(
             &wine,
@@ -22,9 +22,7 @@ fn install_guarded_wine(f: &Fixture) {
     }
     for server in [
         f.root.path().join("bin/wineserver"),
-        f.root
-            .path()
-            .join("data/wineo/runners/test-wine/bin/wineserver"),
+        f.data_dir().join("runners/test-wine/bin/wineserver"),
     ] {
         write_executable(
             &server,
@@ -658,7 +656,7 @@ fn heroic_art_with_a_saved_key_warns_on_search_failure_without_writing() {
     install_guarded_wine(&f);
     let prefix = source(f.root.path());
     let heroic = heroic_windows(&f, &prefix, &[("a", "Alpha", "")]);
-    let key = f.root.path().join("data/wineo/steamgriddb.key");
+    let key = f.data_dir().join("steamgriddb.key");
     fs::create_dir_all(key.parent().unwrap()).unwrap();
     fs::write(&key, "test-key\n").unwrap();
 
@@ -696,7 +694,7 @@ fn heroic_art_with_a_saved_key_warns_on_search_failure_without_writing() {
     );
     assert!(stdout(&output).contains("Dry run, nothing was imported."));
     assert!(key.is_file());
-    assert!(!f.root.path().join("data/wineo/art").exists());
+    assert!(!f.data_dir().join("art").exists());
 }
 
 #[test]
@@ -842,7 +840,7 @@ fn heroic_all_conflicting_destination_is_fail_soft_with_and_without_yes() {
         install_guarded_wine(&f);
         let prefix = source(f.root.path());
         let heroic = heroic_windows(&f, &prefix, &[("a", "Alpha", ""), ("b", "Beta", "")]);
-        let destination = f.root.path().join("data/wineo/prefixes/alpha");
+        let destination = f.data_dir().join("prefixes/alpha");
         fs::create_dir_all(&destination).unwrap();
         let mut args = vec![
             "import",

@@ -44,9 +44,7 @@ fn installed(f: &Fixture, app_id: &str, title: &str) {
 }
 
 fn cache_path(f: &Fixture) -> PathBuf {
-    f.root
-        .path()
-        .join("cache/wineo/steam-owned-76561197960265729.json")
+    f.cache_dir().join("steam-owned-76561197960265729.json")
 }
 
 fn config_path(f: &Fixture, name: &str) -> PathBuf {
@@ -466,7 +464,7 @@ fn key_is_checked_online_then_saved_and_never_printed() {
     let output = child.wait_with_output().unwrap();
 
     assert_success(&output);
-    let saved = f.root.path().join("data/wineo/steam.key");
+    let saved = f.data_dir().join("steam.key");
     assert_eq!(fs::read_to_string(&saved).unwrap(), format!("{KEY}\n"));
     assert!(
         stderr(&output).contains("stored in plain text"),
@@ -513,7 +511,7 @@ fn key_is_not_saved_when_steam_refuses_it() {
             format!("error: Couldn't check the key: {reason}\n")
         );
         assert_no_key(&output);
-        assert!(!f.root.path().join("data/wineo/steam.key").exists());
+        assert!(!f.data_dir().join("steam.key").exists());
     }
 }
 
@@ -533,7 +531,7 @@ fn key_with_nothing_entered_never_reaches_steam() {
 #[test]
 fn remove_key_deletes_the_saved_key() {
     let f = Fixture::new();
-    let file = f.root.path().join("data/wineo/steam.key");
+    let file = f.data_dir().join("steam.key");
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, format!("{KEY}\n")).unwrap();
 

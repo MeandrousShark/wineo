@@ -230,6 +230,10 @@ impl Set {
     fn config_dir(&self, root: &str) -> PathBuf {
         match root {
             "portable" => self.portable().join("config"),
+            // macOS ignores the XDG variables `home_command` sets.
+            _ if cfg!(target_os = "macos") => {
+                self.home().join("Library/Application Support/wineo/config")
+            }
             _ => self.home().join(".config/wineo"),
         }
     }

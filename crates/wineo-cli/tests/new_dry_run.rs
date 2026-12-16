@@ -78,8 +78,8 @@ fn dry_run_reviews_a_fresh_wine_prefix_without_writing() {
     assert_review(
         &result,
         &format!(
-            "Would create environment fresh\n  prefix: {}/data/wineo/prefixes/fresh (new)\n  runner: wine\n  arch: win64\nDry run, nothing was created.\n",
-            f.root.path().display()
+            "Would create environment fresh\n  prefix: {} (new)\n  runner: wine\n  arch: win64\nDry run, nothing was created.\n",
+            f.data_dir().join("prefixes/fresh").display()
         ),
     );
 }
@@ -87,7 +87,7 @@ fn dry_run_reviews_a_fresh_wine_prefix_without_writing() {
 #[test]
 fn dry_run_reviews_an_adopted_prefix_without_writing() {
     let f = Fixture::new();
-    let prefix = f.root.path().join("data/wineo/prefixes/adopted");
+    let prefix = f.data_dir().join("prefixes/adopted");
     fs::create_dir_all(&prefix).unwrap();
     fs::write(
         prefix.join("system.reg"),
@@ -100,8 +100,8 @@ fn dry_run_reviews_an_adopted_prefix_without_writing() {
     assert_review(
         &result,
         &format!(
-            "Would create environment adopted\n  prefix: {}/data/wineo/prefixes/adopted (existing prefix, adopted)\n  runner: wine\n  arch: win64\nDry run, nothing was created.\n",
-            f.root.path().display()
+            "Would create environment adopted\n  prefix: {} (existing prefix, adopted)\n  runner: wine\n  arch: win64\nDry run, nothing was created.\n",
+            f.data_dir().join("prefixes/adopted").display()
         ),
     );
 }
@@ -499,10 +499,5 @@ fn dry_run_art_search_failure_warns_without_changing_the_exit_code() {
         "{}",
         text(&result)
     );
-    assert!(
-        !f.root
-            .path()
-            .join("data/wineo/art/art-search-failed")
-            .exists()
-    );
+    assert!(!f.data_dir().join("art/art-search-failed").exists());
 }

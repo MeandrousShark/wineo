@@ -899,9 +899,8 @@ fn clone_copies_a_native_config_and_art_with_desktop_entries_off() {
     assert!(config.contains("desktop = false"), "{config}");
     assert!(!config.contains("heroic_id"), "{config}");
     assert!(
-        f.root
-            .path()
-            .join("data/wineo/art/copy")
+        f.data_dir()
+            .join("art/copy")
             .read_dir()
             .unwrap()
             .next()

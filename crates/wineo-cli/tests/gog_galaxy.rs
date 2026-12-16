@@ -956,7 +956,7 @@ fn a_setup_step_that_fails_keeps_the_journal_and_update_finishes_it() {
     assert!(state(&f).journal.is_some());
     // The runtime is fixed where setup reads it from, and updating carries
     // on from that step without downloading again.
-    let redist = f.root.path().join("data/wineo/gog/redist/MSVC2017");
+    let redist = f.data_dir().join("gog/redist/MSVC2017");
     let code = fs::read_dir(&redist)
         .unwrap()
         .map(|entry| entry.unwrap().path().join("__redist/MSVC2017/vc2.exe.exit"))
@@ -1094,6 +1094,7 @@ fn start_and_rm_name_the_install_command_for_an_interrupted_galaxy_install() {
 
 /// `wineo` with its run state in a folder whose name setup's batch files
 /// can't carry, so a Galaxy setup step fails without an exit code.
+#[cfg(target_os = "linux")]
 fn with_odd_state(f: &Fixture, api: &GogApi, args: &[&str]) -> Output {
     gog_api::checked(
         f.gog_command(api)
@@ -1105,6 +1106,9 @@ fn with_odd_state(f: &Fixture, api: &GogApi, args: &[&str]) -> Output {
     )
 }
 
+// The failure comes from moving the state folder with `XDG_STATE_HOME`,
+// which macOS ignores.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_install_that_fails_after_its_journal_says_how_to_finish_it() {
     let (f, api) = world();
@@ -1141,6 +1145,9 @@ fn an_install_that_fails_after_its_journal_says_how_to_finish_it() {
     assert!(state(&f).journal.is_none());
 }
 
+// The failure comes from moving the state folder with `XDG_STATE_HOME`,
+// which macOS ignores.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_repair_that_fails_after_its_journal_says_how_to_finish_it() {
     let (f, api) = installed();
@@ -1259,7 +1266,7 @@ mod private;
 fn a_galaxy_install_downloads_missing_dxvk_and_vkd3d_first() {
     let (f, api) = world();
     for component in ["dxvk", "vkd3d"] {
-        fs::remove_dir_all(f.root.path().join("data/wineo").join(component)).unwrap();
+        fs::remove_dir_all(f.data_dir().join(component)).unwrap();
     }
     let releases = ReleasesApi::start();
     releases.publish(
@@ -1315,7 +1322,7 @@ fn a_galaxy_install_downloads_missing_dxvk_and_vkd3d_first() {
 /// No DXVK or vkd3d-proton installed, and a catalog with one of each.
 fn without_builds(f: &Fixture) -> ReleasesApi {
     for component in ["dxvk", "vkd3d"] {
-        fs::remove_dir_all(f.root.path().join("data/wineo").join(component)).unwrap();
+        fs::remove_dir_all(f.data_dir().join(component)).unwrap();
     }
     let releases = ReleasesApi::start();
     releases.publish(
@@ -1418,5 +1425,5 @@ fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
             .join(format!("environments/{NAME}.toml"))
             .exists()
     );
-    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+    assert!(!f.data_dir().join("dxvk/dxvk-2.7.1").exists());
 }

@@ -23,7 +23,6 @@ const NOISY: &str = "[targets.noisy]\nexe = \"noisy\"\n";
 #[test]
 fn detached_launch_holds_build_locks_until_the_run_ends() {
     use wineo_core::build_lock::{Kind, try_exclusive};
-    use wineo_core::paths::Paths;
 
     let f = Fixture::new();
     f.install_runner("wine-tkg");
@@ -37,11 +36,7 @@ fn detached_launch_holds_build_locks_until_the_run_ends() {
         "dxvk=latest",
         "vkd3d=latest",
     ]));
-    let paths = Paths::from_lookup(|key| match key {
-        "XDG_STATE_HOME" => Some(f.root.path().join("state").into_os_string()),
-        other => std::env::var_os(other),
-    })
-    .unwrap();
+    let paths = f.paths();
     assert_success(&f.run(&["start", "app"]));
     for (kind, name) in [
         (Kind::Runner, "wine-tkg"),
@@ -135,8 +130,7 @@ fn prefix_creation_gets_a_soft_core_limit_of_one() {
         .output()
         .unwrap();
     assert_success(&output);
-    let recorded =
-        fs::read_to_string(f.root.path().join("data/wineo/prefixes/game/core-limit")).unwrap();
+    let recorded = fs::read_to_string(f.data_dir().join("prefixes/game/core-limit")).unwrap();
     assert_eq!(core_limits(&recorded), ("1".to_owned(), hard));
 }
 
@@ -1224,7 +1218,7 @@ fn runners_lists_the_system_wine_and_what_is_installed() {
     assert!(stdout(&listed).starts_with("wine"), "{}", stdout(&listed));
 
     f.install_runner("wine-tkg");
-    fs::create_dir_all(f.root.path().join("data/wineo/runners/broken/bin")).unwrap();
+    fs::create_dir_all(f.data_dir().join("runners/broken/bin")).unwrap();
 
     let listed = f.run(&["runners"]);
     assert_success(&listed);
@@ -1248,7 +1242,7 @@ fn new_checks_the_runner_before_creating_anything() {
         stderr(&created)
     );
     assert!(!f.config_dir().join("environments/app.toml").exists());
-    assert!(!f.root.path().join("data/wineo/prefixes/app").exists());
+    assert!(!f.data_dir().join("prefixes/app").exists());
 }
 
 #[test]
@@ -1452,9 +1446,8 @@ fn wayland_x11_fallback_is_noted_once_for_each_launch_command() {
     let f = Fixture::new();
     f.install_runner("wayland-wine");
     let driver = f
-        .root
-        .path()
-        .join("data/wineo/runners/wayland-wine/lib/wine/x86_64-unix/winewayland.so");
+        .data_dir()
+        .join("runners/wayland-wine/lib/wine/x86_64-unix/winewayland.so");
     fs::create_dir_all(driver.parent().unwrap()).unwrap();
     fs::write(driver, b"").unwrap();
     f.environment_with_runner(
@@ -1552,7 +1545,7 @@ fn new_creates_a_proton_prefix_through_umu() {
     );
 
     // The configured prefix is the compatdata dir, with the wine prefix inside.
-    let prefix = f.root.path().join("data/wineo/prefixes/hades");
+    let prefix = f.data_dir().join("prefixes/hades");
     assert!(prefix.join("pfx/system.reg").is_file());
     assert!(!prefix.join("system.reg").exists());
 
@@ -1568,10 +1561,7 @@ fn new_creates_a_proton_prefix_through_umu() {
     assert!(
         log.contains(&format!(
             "PROTONPATH={}",
-            f.root
-                .path()
-                .join("data/wineo/runners/GE-Proton9-20")
-                .display()
+            f.data_dir().join("runners/GE-Proton9-20").display()
         )),
         "{log}"
     );
@@ -1583,7 +1573,7 @@ fn a_proton_prefix_is_removed_whole() {
     f.install_proton("GE-Proton9-20");
     assert_success(&f.run(&["new", "-n", "hades", "--runner", "GE-Proton9-20"]));
 
-    let prefix = f.root.path().join("data/wineo/prefixes/hades");
+    let prefix = f.data_dir().join("prefixes/hades");
     let removed = f.run(&["rm", "hades", "--include-prefix"]);
     assert_success(&removed);
     assert!(!prefix.exists());
@@ -1793,7 +1783,7 @@ fn real_proton(f: &Fixture) -> String {
         .and_then(|name| name.to_str())
         .expect("a Proton build directory has a name")
         .to_owned();
-    let runners = f.root.path().join("data/wineo/runners");
+    let runners = f.data_dir().join("runners");
     fs::create_dir_all(&runners).unwrap();
     symlink(&source, runners.join(&name)).unwrap();
     name
@@ -1807,7 +1797,7 @@ fn a_real_proton_environment_is_created_used_and_removed() {
     assert!(stdout(&f.run(&["runners"])).contains("proton"));
 
     assert_success(&f.run(&["new", "-n", "hades", "--runner", &runner]));
-    let prefix = f.root.path().join("data/wineo/prefixes/hades");
+    let prefix = f.data_dir().join("prefixes/hades");
     assert!(prefix.join("pfx/system.reg").is_file());
 
     // umu ships its own winetricks, so this needs none installed.
@@ -1835,7 +1825,7 @@ fn tools_on_proton_run_inside_umu() {
     f.install_proton("GE-Proton9-20");
     f.proton_environment("hades", "GE-Proton9-20", HADES);
     let prefix = f.root.path().join("prefixes/hades");
-    let proton = f.root.path().join("data/wineo/runners/GE-Proton9-20");
+    let proton = f.data_dir().join("runners/GE-Proton9-20");
 
     // Sandboxed, so neither tool can be reaching a winetricks or a wine that
     // happens to be installed on the machine running this.
@@ -1910,10 +1900,7 @@ fn a_proton_target_launches_through_umu() {
     assert!(
         log.contains(&format!(
             "PROTONPATH={}",
-            f.root
-                .path()
-                .join("data/wineo/runners/GE-Proton9-20")
-                .display()
+            f.data_dir().join("runners/GE-Proton9-20").display()
         )),
         "{log}"
     );
@@ -2272,13 +2259,7 @@ fn swapping_a_build_removes_the_old_files_first() {
     f.install_build("dxvk", "dxvk-2.7", &["x64", "x32"]);
     f.install_build("dxvk", "dxvk-2.10", &["x64", "x32"]);
     // A DLL only the old build ships, so a leftover would be visible.
-    fs::write(
-        f.root
-            .path()
-            .join("data/wineo/dxvk/dxvk-2.7/x64/d3d10core.dll"),
-        "old",
-    )
-    .unwrap();
+    fs::write(f.data_dir().join("dxvk/dxvk-2.7/x64/d3d10core.dll"), "old").unwrap();
 
     assert_success(&f.run(&["set", "app", "dxvk=dxvk-2.7"]));
     assert!(f.system32("app").join("d3d10core.dll").is_file());
@@ -2361,7 +2342,7 @@ fn a_prefix_that_already_matches_is_left_alone() {
 
     // Removing the build it came from changes nothing: the DLLs were copied,
     // not linked, so the prefix still has what the config asks for.
-    fs::remove_dir_all(f.root.path().join("data/wineo/dxvk/dxvk-2.7")).unwrap();
+    fs::remove_dir_all(f.data_dir().join("dxvk/dxvk-2.7")).unwrap();
     let started = f.run(&["start", "app"]);
     assert_success(&started);
     assert!(
@@ -2487,12 +2468,12 @@ fn a_real_dxvk_build_installs_and_comes_back_out() {
         "{} has no x64/dxgi.dll",
         source.display()
     );
-    let root = f.root.path().join("data/wineo/dxvk");
+    let root = f.data_dir().join("dxvk");
     fs::create_dir_all(&root).unwrap();
     symlink(&source, root.join("under-test")).unwrap();
 
     assert_success(&f.run(&["new", "-n", "d3d"]));
-    let prefix = f.root.path().join("data/wineo/prefixes/d3d");
+    let prefix = f.data_dir().join("prefixes/d3d");
     let system32 = prefix.join("drive_c/windows/system32");
     let before = fs::read(system32.join("d3d11.dll")).unwrap();
 
@@ -2544,7 +2525,7 @@ fn the_built_in_gaming_template_sets_up_a_whole_environment() {
     assert!(config.contains("dxvk = \"latest\""), "{config}");
     assert!(config.contains("vkd3d = \"latest\""), "{config}");
 
-    let prefix = f.root.path().join("data/wineo/prefixes/hades");
+    let prefix = f.data_dir().join("prefixes/hades");
     assert!(prefix.join("drive_c/windows/system32/dxgi.dll").is_file());
     assert!(prefix.join("drive_c/windows/system32/d3d12.dll").is_file());
     let shown = stdout(&f.run(&["status", "hades"]));
@@ -2564,7 +2545,7 @@ fn the_built_in_fails_clearly_with_no_builds_installed() {
     assert!(message.contains("dxvk"), "{message}");
     // Nothing was created, so a retry after extracting a build is clean.
     assert!(!f.config_dir().join("environments/hades.toml").exists());
-    assert!(!f.root.path().join("data/wineo/prefixes/hades").exists());
+    assert!(!f.data_dir().join("prefixes/hades").exists());
 }
 
 #[test]
@@ -2651,7 +2632,7 @@ fn a_template_that_cannot_be_used_fails_before_anything_is_created() {
             "{template} left a config behind"
         );
         assert!(
-            !f.root.path().join("data/wineo/prefixes/app").exists(),
+            !f.data_dir().join("prefixes/app").exists(),
             "{template} left a prefix behind"
         );
     }
