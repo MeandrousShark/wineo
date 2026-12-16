@@ -88,8 +88,11 @@ pub(in crate::gog::update) fn before_journal() {
     }
 }
 
-pub(in crate::gog::update) fn known_scripts() -> Vec<[u8; 32]> {
-    vec![Sha256::digest(SCRIPT).into()]
+pub(in crate::gog::update) fn known_scripts() -> Vec<package::KnownScript> {
+    vec![package::KnownScript {
+        hash: Sha256::digest(SCRIPT).into(),
+        flavor: package::ScriptFlavor::Single,
+    }]
 }
 
 pub(in crate::gog::update) fn free_space() -> Option<u64> {
