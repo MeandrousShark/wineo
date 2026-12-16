@@ -46,6 +46,8 @@ fn desktop_entries(f: &Fixture) -> Vec<String> {
     names
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_new_environment_gets_desktop_entries_and_a_portable_root_refuses_the_game() {
     let f = fixture();
@@ -701,7 +703,7 @@ fn declining_the_runner_copy_and_canceling_leaves_no_runner_behind() {
     f.install_proton("GE-Proton10-4");
     let runner = copyable_proton(&f);
     f.heroic_disco(runner);
-    let runners = f.root.path().join("data/wineo/runners");
+    let runners = f.data_dir().join("runners");
     let before = Snapshot::capture(&runners).unwrap();
 
     let mut command = f.gog_offline_command();

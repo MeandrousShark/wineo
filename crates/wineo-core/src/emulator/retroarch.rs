@@ -35,6 +35,7 @@ pub fn core_folders(paths: &Paths, install: &Install, system_root: &Path) -> Cor
                 cores: vec![flatpak_cores_dir(paths)],
                 info: vec![
                     system("var/lib/flatpak/app").join(app).join(info),
+                    #[cfg(target_os = "linux")]
                     paths.xdg_data().join("flatpak/app").join(app).join(info),
                 ],
             }
@@ -42,9 +43,14 @@ pub fn core_folders(paths: &Paths, install: &Install, system_root: &Path) -> Cor
         Install::Path { .. } | Install::File(_) => {
             // RetroArch reads the host's config folder, so a portable root
             // doesn't move it. Portable imports are refused anyway.
+            #[cfg(target_os = "linux")]
             let config = paths
                 .xdg_config()
                 .map_or_else(|| paths.home().join(".config"), Path::to_path_buf);
+            // Step 9 decides what macOS does with RetroArch; until then this
+            // is the same fallback a portable folder gets.
+            #[cfg(not(target_os = "linux"))]
+            let config = paths.home().join(".config");
             CoreFolders {
                 cores: vec![
                     system("usr/lib/libretro"),

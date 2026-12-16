@@ -22,7 +22,7 @@ fn library(f: &Fixture) -> String {
 }
 
 fn edit_dir(f: &Fixture) -> PathBuf {
-    f.root.path().join("state/wineo/.notes-edit")
+    f.state_dir().join(".notes-edit")
 }
 
 /// The files left in the edit folder.
@@ -373,7 +373,7 @@ fn an_environment_named_notes_edit_is_its_own() {
     assert_eq!(notes(&f, "notes-edit"), "hello");
     let file = PathBuf::from(&opened(&f)[0]);
     assert_eq!(file.parent().unwrap(), edit_dir(&f));
-    assert!(!f.root.path().join("state/wineo/notes-edit").exists());
+    assert!(!f.state_dir().join("notes-edit").exists());
 }
 
 #[test]
@@ -501,7 +501,7 @@ fn a_portable_folder_keeps_the_file_on_the_host() {
     assert_failed(status, &seen);
     let file = kept(&seen);
     assert!(
-        file.starts_with(f.root.path().join("state/wineo/.portable")),
+        file.starts_with(f.state_dir().join(".portable")),
         "{}",
         file.display()
     );

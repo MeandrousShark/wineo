@@ -1,5 +1,5 @@
 //! The fake wine, wineserver, gamemoderun, and umu scripts, and a fixture
-//! that points every XDG directory into a temporary root, shared by the test
+//! that points wineo's folders into a temporary root, shared by the test
 //! files that drive wineo against them.
 
 #![allow(dead_code)]
@@ -18,6 +18,8 @@ use wineo_core::runtime::Runtime;
 mod runners;
 #[path = "../../../wineo-core/tests/common/test_script.rs"]
 mod test_script;
+#[path = "../../../wineo-core/tests/common/wineo_dirs.rs"]
+pub mod wineo_dirs;
 pub use runners::{FAKE_CMD, FAKE_GAMEMODERUN, FAKE_UMU, FAKE_WINE, FAKE_WINESERVER};
 pub use test_script::{kill_fake_programs, write_script};
 // Only some test files guard a spawned process or look at one.
@@ -137,10 +139,7 @@ impl Fixture {
         let root = self.root.path();
         let mut command = Command::new(env!("CARGO_BIN_EXE_wineo"));
         command
-            .env("XDG_CONFIG_HOME", root.join("config"))
-            .env("XDG_DATA_HOME", root.join("data"))
-            .env("XDG_STATE_HOME", root.join("state"))
-            .env("XDG_CACHE_HOME", root.join("cache"))
+            .envs(wineo_dirs::vars(root))
             .env_remove("WINEO_PORTABLE_DIR")
             // Assertions read en-US whatever the system locale says; tests of
             // another language remove the pin.
@@ -284,12 +283,7 @@ impl Fixture {
     /// Installs the same fakes as a drop-in runner instead of putting them on
     /// PATH, so a test can prove resolution reaches the supervisor.
     pub fn install_runner(&self, name: &str) {
-        let bin = self
-            .root
-            .path()
-            .join("data/wineo/runners")
-            .join(name)
-            .join("bin");
+        let bin = self.data_dir().join("runners").join(name).join("bin");
         fs::create_dir_all(&bin).unwrap();
         for (file, script) in [("wine", FAKE_WINE), ("wineserver", FAKE_WINESERVER)] {
             let path = bin.join(file);
@@ -306,12 +300,7 @@ impl Fixture {
         } else {
             "d3d12.dll"
         };
-        let dir = self
-            .root
-            .path()
-            .join("data/wineo")
-            .join(component)
-            .join(name);
+        let dir = self.data_dir().join(component).join(name);
         for arch in dirs {
             let arch = dir.join(arch);
             fs::create_dir_all(&arch).unwrap();
@@ -359,7 +348,7 @@ impl Fixture {
     /// A Proton runner: umu only needs the `proton` script to be there, and
     /// wineo reads the name out of the `version` file beside it.
     pub fn install_proton(&self, name: &str) {
-        let dir = self.root.path().join("data/wineo/runners").join(name);
+        let dir = self.data_dir().join("runners").join(name);
         fs::create_dir_all(&dir).unwrap();
         let proton = dir.join("proton");
         write_script(&proton, "#!/bin/sh\nexit 0\n");
@@ -462,19 +451,8 @@ impl Fixture {
     /// Where wineo looks for files in this fixture, for writing what only
     /// core can, like GOG folder state.
     pub fn paths(&self) -> wineo_core::paths::Paths {
-        let root = self.root.path().to_owned();
-        wineo_core::paths::Paths::from_lookup(move |key| {
-            let dir = match key {
-                "HOME" => "home",
-                "XDG_CONFIG_HOME" => "config",
-                "XDG_DATA_HOME" => "data",
-                "XDG_STATE_HOME" => "state",
-                "XDG_CACHE_HOME" => "cache",
-                _ => return None,
-            };
-            Some(root.join(dir).into_os_string())
-        })
-        .unwrap()
+        let root = self.root.path();
+        wineo_core::paths::Paths::from_lookup(wineo_dirs::lookup(root, &root.join("home"))).unwrap()
     }
 
     /// Writes a GOG folder state for `folder` with a committed game, owned
@@ -528,11 +506,32 @@ impl Fixture {
     }
 
     pub fn config_dir(&self) -> PathBuf {
-        self.root.path().join("config/wineo")
+        wineo_dirs::config_dir(self.root.path())
+    }
+
+    /// `path` as `wineo` prints it. On macOS its HOME is the fixture's root,
+    /// so a path under the root reads from `~`.
+    pub fn shown(&self, path: &Path) -> String {
+        match path.strip_prefix(self.root.path()) {
+            Ok(rest) if cfg!(target_os = "macos") => format!("~/{}", rest.display()),
+            _ => path.display().to_string(),
+        }
+    }
+
+    pub fn data_dir(&self) -> PathBuf {
+        wineo_dirs::data_dir(self.root.path())
+    }
+
+    pub fn state_dir(&self) -> PathBuf {
+        wineo_dirs::state_dir(self.root.path())
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        wineo_dirs::cache_dir(self.root.path())
     }
 
     pub fn runtime(&self, name: &str) -> Runtime {
-        Runtime::at(self.root.path().join("state/wineo").join(name))
+        Runtime::at(self.state_dir().join(name))
     }
 
     pub fn state(&self, name: &str) -> String {
@@ -562,10 +561,7 @@ impl Fixture {
     }
 
     pub fn stats_log(&self, name: &str) -> PathBuf {
-        self.root
-            .path()
-            .join("data/wineo/stats")
-            .join(format!("{name}.jsonl"))
+        self.data_dir().join("stats").join(format!("{name}.jsonl"))
     }
 
     pub fn write_stats_log(&self, name: &str, text: &str) {
@@ -604,7 +600,7 @@ impl Fixture {
 impl Fixture {
     /// A state dir left behind by an environment that no longer exists.
     pub fn stray_state(&self, name: &str) -> PathBuf {
-        let dir = self.root.path().join("state/wineo").join(name);
+        let dir = self.state_dir().join(name);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("output.log"), "old run\n").unwrap();
         dir

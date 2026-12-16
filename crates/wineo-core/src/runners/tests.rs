@@ -257,7 +257,7 @@ fn the_runner_root_follows_the_global_config() {
     let default = Runners::new(&paths, &GlobalConfig::default()).unwrap();
     assert_eq!(
         default.root(),
-        Path::new("/home/me/.local/share/wineo/runners")
+        crate::test_dirs::home_data_dir(Path::new("/home/me")).join("runners")
     );
 
     let mut global = GlobalConfig::default();

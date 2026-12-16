@@ -922,7 +922,7 @@ fn hookless_launch_creates_only_the_existing_operation_lock_files() {
     assert_success(&f.run(&["start", "app"]));
     wait_for("stubborn game to run", || f.fake_program_running("app"));
 
-    let lock_dir = f.root.path().join("state/wineo/.locks");
+    let lock_dir = f.state_dir().join(".locks");
     let mut files: Vec<_> = fs::read_dir(&lock_dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -947,7 +947,7 @@ fn hookless_launch_creates_only_the_existing_operation_lock_files() {
             .any(|file| file.starts_with("admit-") || file.starts_with("launch-")),
         "hook-less launch made reservation locks: {files:?}"
     );
-    assert!(f.root.path().join("state/wineo/app/lock").is_file());
+    assert!(f.state_dir().join("app/lock").is_file());
     assert_success(&f.run(&["stop", "app"]));
 }
 

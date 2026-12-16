@@ -405,8 +405,9 @@ fn extreme_future_and_invalid_timestamps_are_stale() {
 fn a_cache_that_cannot_be_written_is_a_warning() {
     let (root, paths) = setup();
     // A file where the cache dir should be.
-    fs::create_dir_all(root.path().join(".cache")).unwrap();
-    fs::write(root.path().join(".cache/wineo"), "in the way").unwrap();
+    let cache = crate::test_dirs::home_cache_dir(root.path());
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::write(cache, "in the way").unwrap();
     let server = Server::start(vec![library(&[(1, "Alpha")])]);
     let (found, warning) = games(run(&server, &paths, false, T));
     assert_eq!(found, [game("1", "Alpha")]);

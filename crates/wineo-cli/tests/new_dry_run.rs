@@ -3,6 +3,7 @@
 mod common;
 
 use std::fs;
+use std::path::Path;
 use std::process::Output;
 
 use common::*;
@@ -78,8 +79,8 @@ fn dry_run_reviews_a_fresh_wine_prefix_without_writing() {
     assert_review(
         &result,
         &format!(
-            "Would create environment fresh\n  prefix: {}/data/wineo/prefixes/fresh (new)\n  runner: wine\n  arch: win64\nDry run, nothing was created.\n",
-            f.root.path().display()
+            "Would create environment fresh\n  prefix: {} (new)\n  runner: wine\n  arch: win64\nDry run, nothing was created.\n",
+            f.shown(&f.data_dir().join("prefixes/fresh"))
         ),
     );
 }
@@ -87,7 +88,7 @@ fn dry_run_reviews_a_fresh_wine_prefix_without_writing() {
 #[test]
 fn dry_run_reviews_an_adopted_prefix_without_writing() {
     let f = Fixture::new();
-    let prefix = f.root.path().join("data/wineo/prefixes/adopted");
+    let prefix = f.data_dir().join("prefixes/adopted");
     fs::create_dir_all(&prefix).unwrap();
     fs::write(
         prefix.join("system.reg"),
@@ -100,8 +101,8 @@ fn dry_run_reviews_an_adopted_prefix_without_writing() {
     assert_review(
         &result,
         &format!(
-            "Would create environment adopted\n  prefix: {}/data/wineo/prefixes/adopted (existing prefix, adopted)\n  runner: wine\n  arch: win64\nDry run, nothing was created.\n",
-            f.root.path().display()
+            "Would create environment adopted\n  prefix: {} (existing prefix, adopted)\n  runner: wine\n  arch: win64\nDry run, nothing was created.\n",
+            f.shown(&f.data_dir().join("prefixes/adopted"))
         ),
     );
 }
@@ -182,7 +183,10 @@ fn dry_run_reviews_a_found_exe_and_desktop_entry() {
     assert_success(&result);
     let output = text(&result);
     assert!(
-        output.contains(&format!("  target: targeted -> {exe}\n")),
+        output.contains(&format!(
+            "  target: targeted -> {}\n",
+            f.shown(Path::new(&exe))
+        )),
         "{output}"
     );
     assert!(output.contains("  desktop entry: targeted\n"), "{output}");
@@ -260,7 +264,10 @@ fn dry_run_checks_an_installer_and_shows_it_in_the_review() {
     );
     assert_success(&result);
     assert!(
-        text(&result).contains(&format!("  installer: {installer}\n")),
+        text(&result).contains(&format!(
+            "  installer: {}\n",
+            f.shown(Path::new(&installer))
+        )),
         "{}",
         text(&result)
     );
@@ -320,7 +327,8 @@ fn dry_run_reviews_native_environments_with_and_without_an_exe() {
     assert_review(
         &with_exe,
         &format!(
-            "Would create native environment native-game\n  target: native-game -> {exe}\n  desktop entry: native-game\nDry run, nothing was created.\n"
+            "Would create native environment native-game\n  target: native-game -> {}\n  desktop entry: native-game\nDry run, nothing was created.\n",
+            f.shown(Path::new(&exe))
         ),
     );
 }
@@ -354,6 +362,8 @@ fn dry_run_failures_match_the_real_run_for_taken_names_and_unknown_runners() {
     assert_eq!(stderr(&dry_runner), stderr(&real_runner));
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn dry_run_shows_an_external_runner_owner() {
     let f = Fixture::new();
@@ -499,10 +509,5 @@ fn dry_run_art_search_failure_warns_without_changing_the_exit_code() {
         "{}",
         text(&result)
     );
-    assert!(
-        !f.root
-            .path()
-            .join("data/wineo/art/art-search-failed")
-            .exists()
-    );
+    assert!(!f.data_dir().join("art/art-search-failed").exists());
 }

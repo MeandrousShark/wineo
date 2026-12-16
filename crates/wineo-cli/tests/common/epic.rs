@@ -205,18 +205,15 @@ impl Epic {
     }
 
     pub fn own_copy(&self) -> PathBuf {
-        self.f
-            .root
-            .path()
-            .join("data/wineo/epic/bin/legendary-0.21.1")
+        self.f.data_dir().join("epic/bin/legendary-0.21.1")
     }
 
     pub fn state(&self) -> PathBuf {
-        self.f.root.path().join("data/wineo/epic/legendary")
+        self.f.data_dir().join("epic/legendary")
     }
 
     pub fn cache(&self) -> PathBuf {
-        self.f.root.path().join("cache/wineo/epic-owned.json")
+        self.f.cache_dir().join("epic-owned.json")
     }
 
     /// A saved login, as Legendary leaves it.
@@ -302,7 +299,7 @@ impl Epic {
     }
 
     pub fn config(&self) -> PathBuf {
-        self.f.root.path().join("config/wineo/config.toml")
+        self.f.config_dir().join("config.toml")
     }
 
     /// Kills every live process that carries this test's mark, and returns

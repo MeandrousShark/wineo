@@ -103,9 +103,13 @@ impl Emulator {
 
 /// Where Flatpak puts the scripts that run its apps, system-wide first.
 /// `system_root` is `/` outside tests: the system-wide folder hangs off it.
+/// The per-user folder hangs off the XDG data folder, which macOS doesn't use.
 pub fn flatpak_exports(paths: &Paths, system_root: &Path) -> Vec<PathBuf> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = paths;
     vec![
         system_root.join("var/lib/flatpak/exports/bin"),
+        #[cfg(target_os = "linux")]
         paths.xdg_data().join("flatpak/exports/bin"),
     ]
 }

@@ -607,7 +607,10 @@ fn locks_live_outside_the_runtime_dirs() {
         Paths::from_lookup(|key| (key == "HOME").then(|| std::ffi::OsString::from("/home/me")))
             .unwrap();
     let locks = Locks::new(&paths);
-    assert_eq!(locks.dir, Path::new("/home/me/.local/state/wineo/.locks"));
+    assert_eq!(
+        locks.dir,
+        crate::test_dirs::home_state_dir(Path::new("/home/me")).join(".locks")
+    );
     // `.locks` is not a valid environment name, so it can never be one.
     assert!(!crate::name::is_valid(".locks"));
 }

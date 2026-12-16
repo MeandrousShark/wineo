@@ -47,6 +47,9 @@ mod words;
 #[path = "../tests/common/snapshot.rs"]
 mod snapshot;
 #[cfg(test)]
+#[path = "../../wineo-core/tests/common/wineo_dirs.rs"]
+mod test_dirs;
+#[cfg(test)]
 #[path = "../../wineo-core/tests/common/test_script.rs"]
 mod test_script;
 

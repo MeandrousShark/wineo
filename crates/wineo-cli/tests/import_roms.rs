@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use common::pty::Pty;
-use common::{Fixture, assert_success, stderr, stdout, write_script};
+use common::{Fixture, assert_success, stderr, stdout, wineo_dirs, write_script};
 use serde_json::Value;
 
 struct Roms {
@@ -103,7 +103,7 @@ impl Roms {
     }
 
     fn environments(&self) -> BTreeSet<String> {
-        let dir = self.root().join("config/wineo/environments");
+        let dir = wineo_dirs::config_dir(self.root()).join("environments");
         fs::read_dir(dir)
             .map(|entries| {
                 entries
@@ -172,7 +172,9 @@ fn emulators_json_has_its_documented_keys() {
     r.emulator("dolphin-emu");
     r.emulator("retroarch");
     r.core("snes9x", "Nintendo - SNES / SFC (Snes9x)", "smc|sfc");
-    // A user Flatpak install of PCSX2, by its export script.
+    // A user Flatpak install of PCSX2, by its export script. Flatpak is
+    // Linux-only.
+    let linux = cfg!(target_os = "linux");
     let exports = r.root().join("data/flatpak/exports/bin");
     fs::create_dir_all(&exports).unwrap();
     write_script(exports.join("net.pcsx2.PCSX2"), FAKE_EMULATOR);
@@ -185,7 +187,12 @@ fn emulators_json_has_its_documented_keys() {
         .iter()
         .map(|emulator| emulator["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["dolphin", "retroarch", "pcsx2"]);
+    let expected: &[&str] = if linux {
+        &["dolphin", "retroarch", "pcsx2"]
+    } else {
+        &["dolphin", "retroarch"]
+    };
+    assert_eq!(ids, expected);
     assert_eq!(keys(&emulators[0]), ["id", "installs", "name"]);
     let dolphin = &emulators[0]["installs"][0];
     assert_eq!(keys(dolphin), ["app", "exe", "kind", "path"]);
@@ -198,10 +205,12 @@ fn emulators_json_has_its_documented_keys() {
     assert_eq!(core["id"], "snes9x");
     assert_eq!(core["system"], "snes");
     assert_eq!(core["extensions"], serde_json::json!(["smc", "sfc"]));
-    let pcsx2 = &emulators[2]["installs"][0];
-    assert_eq!(pcsx2["kind"], "flatpak");
-    assert_eq!(pcsx2["app"], "net.pcsx2.PCSX2");
-    assert_eq!(pcsx2["exe"], Value::Null);
+    if linux {
+        let pcsx2 = &emulators[2]["installs"][0];
+        assert_eq!(pcsx2["kind"], "flatpak");
+        assert_eq!(pcsx2["app"], "net.pcsx2.PCSX2");
+        assert_eq!(pcsx2["exe"], Value::Null);
+    }
 }
 
 #[test]
@@ -640,8 +649,16 @@ fn dry_run_writes_nothing() {
     let output = r.run(&[rom.to_str().unwrap(), "--emulator", "dolphin", "--dry-run"]);
     assert_success(&output);
     assert!(stdout(&output).contains("Ready to import zelda:"));
-    assert!(!r.root().join("config/wineo/environments").exists());
-    assert!(!r.root().join("config/wineo/library.toml").exists());
+    assert!(
+        !wineo_dirs::config_dir(r.root())
+            .join("environments")
+            .exists()
+    );
+    assert!(
+        !wineo_dirs::config_dir(r.root())
+            .join("library.toml")
+            .exists()
+    );
 }
 
 #[test]
@@ -899,7 +916,14 @@ fn completion_offers_emulators_systems_and_cores() {
 fn twin_cores(r: &Roms) -> (PathBuf, PathBuf) {
     r.emulator("retroarch");
     r.core("snes9x", "Nintendo - SNES / SFC (Snes9x)", "smc|sfc");
-    let user = r.root().join("config/retroarch/cores");
+    // Off Linux, RetroArch's own folder falls back to `~/.config` rather
+    // than `XDG_CONFIG_HOME`.
+    let config = if cfg!(target_os = "linux") {
+        "config"
+    } else {
+        ".config"
+    };
+    let user = r.root().join(config).join("retroarch/cores");
     r.core_in(&user, "snes9x", "Nintendo - SNES / SFC (Snes9x)", "smc|sfc");
     (
         user.join("snes9x_libretro.so"),
@@ -1034,12 +1058,13 @@ fn twin_cores_need_a_path_without_a_terminal() {
     assert_success(&output);
     let config = r.config("super-metroid");
     assert!(config.contains(&distro.display().to_string()), "{config}");
+    let from_home = format!("~/{}", user.strip_prefix(r.root()).unwrap().display());
     let output = r.run(&[
         &folder,
         "--emulator",
         "retroarch",
         "--core",
-        "~/config/retroarch/cores/snes9x_libretro.so",
+        &from_home,
         "--list",
         "--json",
     ]);
@@ -1374,7 +1399,11 @@ fn a_retroarch_dry_run_writes_no_quit_file() {
         "{}",
         stdout(&output)
     );
-    assert!(!r.root().join("data/wineo/retroarch-quit.cfg").exists());
+    assert!(
+        !wineo_dirs::data_dir(r.root())
+            .join("retroarch-quit.cfg")
+            .exists()
+    );
     assert!(r.environments().is_empty());
 }
 

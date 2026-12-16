@@ -105,12 +105,13 @@ fn apply_registers_the_plan_and_carries_playtime() {
     let log = fs::read_to_string(paths.stats_log("alpha")).unwrap();
     assert!(log.contains("5400"), "{log}");
 
-    // The desktop entry is written by the second call.
+    // The desktop entry is written by the second call, on Linux.
     let changes = registered.finish(&paths, &global).unwrap();
-    assert!(
+    assert_eq!(
         changes
             .iter()
             .any(|change| matches!(change, Change::Wrote { .. })),
+        cfg!(target_os = "linux"),
         "{changes:?}"
     );
 }

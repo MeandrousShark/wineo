@@ -74,6 +74,9 @@ pub mod themes;
 // Shared with the other crates and the integration tests, which include the
 // same file.
 #[cfg(test)]
+#[path = "../tests/common/wineo_dirs.rs"]
+pub(crate) mod test_dirs;
+#[cfg(test)]
 #[allow(dead_code)]
 #[path = "../tests/common/runners.rs"]
 pub(crate) mod test_runners;

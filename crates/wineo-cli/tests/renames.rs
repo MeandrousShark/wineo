@@ -25,7 +25,7 @@ fn rm_delete_prefix_still_works_and_warns_once() {
     let f = Fixture::new();
     created(&f, "old");
     created(&f, "new");
-    let prefix = |name: &str| f.root.path().join("data/wineo/prefixes").join(name);
+    let prefix = |name: &str| f.data_dir().join("prefixes").join(name);
     assert!(prefix("old").exists());
 
     let old = f.run(&["rm", "old", "--delete-prefix"]);
@@ -103,12 +103,7 @@ fn build_and_runner_removal_accept_rm_and_remove() {
             assert_success(&removed);
             assert!(stderr(&removed).is_empty(), "{}", stderr(&removed));
             assert!(
-                !f.root
-                    .path()
-                    .join("data/wineo")
-                    .join(component)
-                    .join(name)
-                    .exists(),
+                !f.data_dir().join(component).join(name).exists(),
                 "{component} {verb}"
             );
         }
@@ -118,7 +113,7 @@ fn build_and_runner_removal_accept_rm_and_remove() {
         let removed = f.run(&["runners", verb, name, "--yes"]);
         assert_success(&removed);
         assert!(stderr(&removed).is_empty(), "{}", stderr(&removed));
-        assert!(!f.root.path().join("data/wineo/runners").join(name).exists());
+        assert!(!f.data_dir().join("runners").join(name).exists());
     }
 }
 
@@ -259,7 +254,7 @@ impl Kind {
     }
 
     fn installed(&self, f: &Fixture) -> bool {
-        f.root.path().join("data/wineo").join(self.folder).is_dir()
+        f.data_dir().join(self.folder).is_dir()
     }
 }
 
@@ -608,7 +603,7 @@ fn every_spelling_installs_the_release_a_version_names_and_not_the_newest() {
     for kind in &KINDS {
         let (tag, asset) = kind.release(2);
         let folder = format!(
-            "data/wineo/{}/{}",
+            "{}/{}",
             kind.folder.split('/').next().unwrap(),
             asset.trim_end_matches(".tar.gz")
         );
@@ -622,7 +617,7 @@ fn every_spelling_installs_the_release_a_version_names_and_not_the_newest() {
             api.publish_tag(kind.repo, &tag, &asset, kind.archive_of(&asset));
             let out = fetch(&f, &api, &args);
             assert_success(&out);
-            assert!(f.root.path().join(&folder).is_dir(), "{args:?}");
+            assert!(f.data_dir().join(&folder).is_dir(), "{args:?}");
             assert!(!kind.installed(&f), "{args:?} fetched the newest");
         }
     }

@@ -1157,6 +1157,66 @@ fn concurrent_runner_copies_publish_only_one_complete_build() {
 }
 
 #[test]
+fn runners_copy_into_a_root_reached_through_a_symlink() {
+    // Like macOS's `/var`, which is a link to `/private/var`: a link above
+    // the runner root is not a link inside the copied tree.
+    let root = crate::test_script::tempdir();
+    let real = root.path().join("real");
+    fs::create_dir(&real).unwrap();
+    let linked = root.path().join("linked");
+    symlink(&real, &linked).unwrap();
+    wine_runner(root.path(), "wine-build");
+    proton_runner(root.path(), "GE-Proton9-20");
+    let source = root.path().join("GE-Proton9-20");
+    // An absolute link inside the tree, which the copy points at the
+    // destination through the linked root.
+    fs::rename(source.join("proton"), source.join("proton-real")).unwrap();
+    symlink(source.join("proton-real"), source.join("proton")).unwrap();
+    for name in ["wine-build", "GE-Proton9-20"] {
+        let receipt = copy_runner(
+            root.path().join(name),
+            linked.join("runners"),
+            name,
+            &Token::new(),
+            |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error:#}"));
+        assert_eq!(receipt.path, linked.join("runners").join(name));
+        assert!(real.join("runners").join(name).is_dir(), "{name}");
+    }
+}
+
+#[test]
+fn a_chain_of_internal_links_under_a_symlinked_root_counts_each_link_once() {
+    let root = crate::test_script::tempdir();
+    let real = root.path().join("real");
+    fs::create_dir(&real).unwrap();
+    let linked = root.path().join("linked");
+    symlink(&real, &linked).unwrap();
+    let staging = linked.join("staging");
+    fs::create_dir(&staging).unwrap();
+    let destination = linked.join("destination");
+    // 25 absolute links through the destination, as a copy writes them:
+    // within the 40-link limit only if each hop lands in the real staging
+    // folder rather than walking the linked root above it again.
+    let hops = 25;
+    for hop in 0..hops {
+        symlink(
+            destination.join(format!("hop-{}", hop + 1)),
+            staging.join(format!("hop-{hop}")),
+        )
+        .unwrap();
+    }
+    fs::write(staging.join(format!("hop-{hops}")), "end").unwrap();
+    let resolved = staged_path(&staging.join("hop-0"), &staging, &destination)
+        .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(
+        resolved,
+        fs::canonicalize(staging.join(format!("hop-{hops}"))).unwrap()
+    );
+}
+
+#[test]
 fn proton_runner_copy_preserves_executable_modes_and_internal_links() {
     let root = crate::test_script::tempdir();
     proton_runner(root.path(), "GE-Proton9-20");

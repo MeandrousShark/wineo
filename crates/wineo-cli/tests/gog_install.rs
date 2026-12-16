@@ -195,9 +195,10 @@ fn a_native_game_installs_with_its_owned_dlc() {
         "{}",
         stderr(&out)
     );
-    // New environments get desktop entries, as migrated ones do.
-    assert!(
+    // New environments get desktop entries, as migrated ones do, on Linux.
+    assert_eq!(
         stderr(&out).contains("Added a desktop entry for game in rimworld"),
+        cfg!(target_os = "linux"),
         "{}",
         stderr(&out)
     );
@@ -316,8 +317,10 @@ fn a_windows_game_installs_from_its_installer() {
     let creating = err.find("Creating a wine prefix").expect(&err);
     let running = err.find("Running Disco Elysium's installer").expect(&err);
     assert!(creating < running, "{err}");
-    assert!(
+    // Desktop entries are Linux-only.
+    assert_eq!(
         err.contains("Added a desktop entry for game in disco-elysium"),
+        cfg!(target_os = "linux"),
         "{err}"
     );
     let folder = games(&f).join("Disco Elysium");
@@ -924,7 +927,7 @@ fn a_setup_window_that_also_fails_is_reported_once() {
 fn a_windows_install_downloads_missing_dxvk_and_vkd3d_first() {
     let (f, api) = world();
     for component in ["dxvk", "vkd3d"] {
-        fs::remove_dir_all(f.root.path().join("data/wineo").join(component)).unwrap();
+        fs::remove_dir_all(f.data_dir().join(component)).unwrap();
     }
     let releases = ReleasesApi::start();
     releases.publish(
@@ -977,7 +980,7 @@ fn a_windows_install_downloads_missing_dxvk_and_vkd3d_first() {
 fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
     let (f, api) = world();
     for component in ["dxvk", "vkd3d"] {
-        fs::remove_dir_all(f.root.path().join("data/wineo").join(component)).unwrap();
+        fs::remove_dir_all(f.data_dir().join(component)).unwrap();
     }
     let releases = ReleasesApi::start();
     releases.drip(Repo::Dxvk, "v2.7.1", "dxvk-2.7.1.tar.gz", 64 * 1024 * 1024);
@@ -1027,6 +1030,6 @@ fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
             .join("environments/disco-elysium.toml")
             .exists()
     );
-    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+    assert!(!f.data_dir().join("dxvk/dxvk-2.7.1").exists());
     assert_eq!(api.downloads(), 0);
 }

@@ -2,6 +2,11 @@ use super::*;
 use std::ffi::OsString;
 use std::os::unix::fs::symlink;
 
+/// Where an entry goes, which tests always have, being Linux-only.
+fn entry_path(paths: &Paths, environment: &str, target: &str) -> PathBuf {
+    super::entry_path(paths, environment, target).unwrap()
+}
+
 /// An XDG root, an environment config, and a prefix holding its executable.
 struct Fixture {
     _root: tempfile::TempDir,

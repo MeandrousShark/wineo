@@ -502,7 +502,7 @@ fn remove_runner(answer: &str) -> (Fixture, std::process::ExitStatus, String) {
 }
 
 fn runner_kept(f: &Fixture) -> bool {
-    f.root.path().join("data/wineo/runners/wine-tkg").exists()
+    f.data_dir().join("runners/wine-tkg").exists()
 }
 
 #[test]

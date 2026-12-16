@@ -26,7 +26,7 @@ fn broken_library_warnings_reach_cli_for_new_clone_remove_and_restore() {
         );
         assert_eq!(fs::read_to_string(&library).unwrap(), broken);
     }
-    let trash = f.root.path().join("data/wineo/trash");
+    let trash = f.data_dir().join("trash");
     let id = fs::read_dir(&trash)
         .unwrap()
         .next()
@@ -98,7 +98,7 @@ fn restore_warning_names_library_values_on_cli() {
     )
     .unwrap();
     assert_success(&f.run(&["rm", "game"]));
-    let trash = f.root.path().join("data/wineo/trash");
+    let trash = f.data_dir().join("trash");
     let id = fs::read_dir(trash)
         .unwrap()
         .next()
@@ -131,7 +131,7 @@ fn restore_over_a_stray_entry_saves_its_notes_and_warns_once_on_cli() {
     )
     .unwrap();
     assert_success(&f.run(&["rm", "game"]));
-    let trash = f.root.path().join("data/wineo/trash");
+    let trash = f.data_dir().join("trash");
     let id = fs::read_dir(trash)
         .unwrap()
         .next()
@@ -147,7 +147,7 @@ fn restore_over_a_stray_entry_saves_its_notes_and_warns_once_on_cli() {
     let restored = f.run(&["restore", id.to_str().unwrap()]);
     assert_success(&restored);
 
-    let dir = f.root.path().join("state/wineo/.restore-notes");
+    let dir = f.state_dir().join(".restore-notes");
     let files: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())

@@ -320,8 +320,9 @@ fn a_cache_that_cannot_be_written_is_a_warning() {
     let (root, paths) = setup();
     let keyring = FakeKeyring::default();
     seed(&paths, &keyring, USER);
-    fs::create_dir_all(root.path().join(".cache")).unwrap();
-    fs::write(root.path().join(".cache/wineo"), "in the way").unwrap();
+    let cache = crate::test_dirs::home_cache_dir(root.path());
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::write(cache, "in the way").unwrap();
     let (_, owned) = run(
         &paths,
         &keyring,

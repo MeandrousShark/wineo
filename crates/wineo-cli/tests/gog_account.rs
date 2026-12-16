@@ -214,10 +214,7 @@ fn logout_removes_the_login_and_the_owned_list() {
     let api = library();
     logged_in(&f, &api);
     assert_success(&f.gog(&api, &["import", "gog", "--list"]));
-    let cache = f
-        .root
-        .path()
-        .join(format!("cache/wineo/gog-owned-{USER}.json"));
+    let cache = f.cache_dir().join(format!("gog-owned-{USER}.json"));
     assert!(cache.exists(), "the owned list is cached");
 
     let out = f.gog(&api, &["import", "gog", "--logout"]);
@@ -541,7 +538,7 @@ fn modes_that_dont_go_together_are_usage_errors() {
 }
 
 fn saved_login(f: &Fixture) -> String {
-    fs::read_to_string(f.root.path().join("data/wineo/gog.key")).unwrap_or_default()
+    fs::read_to_string(f.data_dir().join("gog.key")).unwrap_or_default()
 }
 
 #[test]

@@ -81,7 +81,10 @@ fn built_in_ids_and_kinds_are_in_the_plans_order() {
 #[test]
 fn the_themes_folder_follows_the_selected_root() {
     let fixture = Fixture::new();
-    assert!(fixture.paths.themes_dir().ends_with(".config/wineo/themes"));
+    assert_eq!(
+        fixture.paths.themes_dir(),
+        crate::test_dirs::home_config_dir(&fixture._root.path().join("home")).join("themes")
+    );
 
     let portable = crate::test_script::tempdir();
     let home = portable.path().join("home");

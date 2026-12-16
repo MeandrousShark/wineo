@@ -466,8 +466,13 @@ mod tests {
         );
         assert_eq!(String::from_utf8(err).unwrap(), "");
         assert!(paths.art_dir("alpha").join("icon.png").exists());
-        let entry =
-            fs::read_to_string(paths.applications_dir().join("wineo-alpha-game.desktop")).unwrap();
-        assert!(entry.contains("\nX-Wineo-Icon=art:"), "{entry}");
+        // Desktop entries are Linux-only.
+        #[cfg(target_os = "linux")]
+        {
+            let entry =
+                fs::read_to_string(paths.applications_dir().join("wineo-alpha-game.desktop"))
+                    .unwrap();
+            assert!(entry.contains("\nX-Wineo-Icon=art:"), "{entry}");
+        }
     }
 }

@@ -259,8 +259,10 @@ fn plain_rm_moves_a_proxied_environment_to_trash() {
         .root
         .path()
         .join("data/applications/wineo-bg3-steam.desktop");
+    // Desktop entries are Linux-only.
+    let linux = cfg!(target_os = "linux");
     assert_success(&f.run_at_home(&["set", "bg3", "desktop=true"]));
-    assert!(entry.is_file());
+    assert_eq!(entry.is_file(), linux);
     let removed = f.run_at_home(&["rm", "bg3"]);
     assert_success(&removed);
     assert!(
@@ -280,7 +282,7 @@ fn plain_rm_moves_a_proxied_environment_to_trash() {
         .unwrap()
         .to_owned();
     assert_success(&f.run_at_home(&["restore", &id]));
-    assert!(entry.is_file());
+    assert_eq!(entry.is_file(), linux);
 }
 
 #[test]
@@ -300,17 +302,21 @@ fn set_changes_only_what_a_proxied_environment_has() {
         .root
         .path()
         .join("data/applications/wineo-bg3-steam.desktop");
-    assert!(entry.is_file());
-    assert!(
-        fs::read_to_string(&entry)
-            .unwrap()
-            .contains("Exec=wineo start bg3\n")
-    );
-    let desktop = f.run_at_home(&["desktop"]);
-    assert_success(&desktop);
-    let listed = stdout(&desktop);
-    assert!(listed.contains("steam"), "{listed}");
-    assert!(listed.contains("Baldur's Gate 3"), "{listed}");
+    // Desktop entries are Linux-only.
+    #[cfg(target_os = "linux")]
+    {
+        assert!(entry.is_file());
+        assert!(
+            fs::read_to_string(&entry)
+                .unwrap()
+                .contains("Exec=wineo start bg3\n")
+        );
+        let desktop = f.run_at_home(&["desktop"]);
+        assert_success(&desktop);
+        let listed = stdout(&desktop);
+        assert!(listed.contains("steam"), "{listed}");
+        assert!(listed.contains("Baldur's Gate 3"), "{listed}");
+    }
     assert!(text.starts_with("# mine\n"), "{text}");
     for line in [
         "tags = ['game']",

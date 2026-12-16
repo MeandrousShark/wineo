@@ -81,7 +81,7 @@ fn en_us_help_reads_exactly_as_clap_derives_it() {
     let differ: Vec<_> = texts(&Cli::command())
         .into_iter()
         .filter_map(|(id, derived)| {
-            let message = with_language("en-US", || wineo_l10n::message_named(&id));
+            let message = with_language("en-US", || message(&id));
             (message.as_deref() != Some(derived.as_str()))
                 .then(|| format!("{id}: the code says {derived:?}, en-US says {message:?}"))
         })
@@ -132,7 +132,7 @@ fn pirate_help_comes_from_the_catalog_and_the_command_still_checks_out() {
     assert_eq!(pirate.len(), english.len());
     for ((id, english), (pirate_id, pirate)) in english.iter().zip(&pirate) {
         assert_eq!(id, pirate_id);
-        let message = with_language("en-x-pirate", || wineo_l10n::message_named(id));
+        let message = with_language("en-x-pirate", || message(id));
         assert_eq!(Some(pirate), message.as_ref(), "{id}");
         assert_ne!(pirate, english, "{id} reads the same in Pirate English");
     }
@@ -146,7 +146,7 @@ fn a_message_the_catalogs_lack_keeps_the_derived_english() {
         .about("Demo about")
         .arg(Arg::new("no_such_flag").long("flag").help("Demo flag"));
     let command = with_language("en-x-pirate", || translate(command, "help-rm"));
-    let rm = with_language("en-x-pirate", || wineo_l10n::message_named("help-rm"));
+    let rm = with_language("en-x-pirate", || message("help-rm"));
     assert_eq!(command.get_about().map(ToString::to_string), rm);
     let flag = command.get_arguments().next().unwrap();
     assert_eq!(flag.get_help().unwrap().to_string(), "Demo flag");

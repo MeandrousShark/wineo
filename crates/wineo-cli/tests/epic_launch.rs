@@ -105,10 +105,7 @@ fn launch_calls(epic: &Epic) -> usize {
 }
 
 fn pids_file(epic: &Epic) -> PathBuf {
-    epic.f
-        .root
-        .path()
-        .join(format!("data/wineo/prefixes/{NAME}/fake-pids"))
+    epic.f.data_dir().join(format!("prefixes/{NAME}/fake-pids"))
 }
 
 /// The running game's arguments, read from its process, waiting for a game

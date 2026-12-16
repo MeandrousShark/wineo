@@ -276,7 +276,7 @@ impl Fixture {
     pub fn inno_runner(&self) {
         let runs = self.inno_runs();
         fs::create_dir_all(&runs).unwrap();
-        let bin = self.root.path().join("data/wineo/runners/inno/bin");
+        let bin = self.data_dir().join("runners/inno/bin");
         fs::create_dir_all(&bin).unwrap();
         write_script(bin.join("wineserver"), "#!/bin/sh\nexit 0\n");
         self.store_builds();
@@ -313,7 +313,7 @@ done
     pub fn galaxy_runner(&self) {
         let runs = self.inno_runs();
         fs::create_dir_all(&runs).unwrap();
-        let bin = self.root.path().join("data/wineo/runners/galaxy/bin");
+        let bin = self.data_dir().join("runners/galaxy/bin");
         fs::create_dir_all(&bin).unwrap();
         write_script(bin.join("wineserver"), "#!/bin/sh\nexit 0\n");
         self.store_builds();

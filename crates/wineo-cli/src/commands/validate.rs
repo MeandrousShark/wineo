@@ -510,21 +510,32 @@ mod tests {
             .replace(&root.path().display().to_string(), "~")
     }
 
+    /// The config folder as the report shows it.
+    fn config() -> String {
+        crate::test_dirs::home_config_dir(Path::new("~"))
+            .display()
+            .to_string()
+    }
+
     #[test]
     fn problems_are_grouped_under_what_they_are_in() {
+        let config = config();
         assert_eq!(
             printed(&broken(), false),
-            concat!(
-                "~/.config/wineo/config.toml\n",
-                "  error    invalid config\n",
-                "           line two\n",
-                "~/.config/wineo/templates/mine.toml\n",
-                "  error    invalid config t.toml\n",
-                "zomboid\n",
-                "  error    target zomboid: C:\\Z.exe not found\n",
-                "  warning  art: icon.png is recorded but missing\n",
-                "oldgame\n",
-                "  warning  state dir /s/oldgame has no environment\n",
+            format!(
+                concat!(
+                    "{config}/config.toml\n",
+                    "  error    invalid config\n",
+                    "           line two\n",
+                    "{config}/templates/mine.toml\n",
+                    "  error    invalid config t.toml\n",
+                    "zomboid\n",
+                    "  error    target zomboid: C:\\Z.exe not found\n",
+                    "  warning  art: icon.png is recorded but missing\n",
+                    "oldgame\n",
+                    "  warning  state dir /s/oldgame has no environment\n",
+                ),
+                config = config
             )
         );
     }
@@ -532,7 +543,7 @@ mod tests {
     #[test]
     fn verbose_lists_everything_checked() {
         let listed = printed(&broken(), true);
-        assert!(listed.contains("~/.config/wineo/templates/mine.toml\n  error"));
+        assert!(listed.contains(&format!("{}/templates/mine.toml\n  error", config())));
         assert!(listed.contains("\nclean  ok\nzomboid\n"), "{listed}");
 
         let report = Report {
@@ -542,7 +553,7 @@ mod tests {
         assert_eq!(printed_as(&report, true, true), "zomboid  ok\n");
         assert_eq!(
             printed(&report, true),
-            "~/.config/wineo/config.toml  ok\nzomboid  ok\n"
+            format!("{}/config.toml  ok\nzomboid  ok\n", config())
         );
     }
 

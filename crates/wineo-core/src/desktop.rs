@@ -90,6 +90,11 @@ pub fn apply_with(
     held: bool,
     global: &GlobalConfig,
 ) -> Result<Vec<Change>> {
+    // Without a desktop, nothing here is worth a lock or a runner. A portable
+    // root still goes on to report what it skipped.
+    if supported(paths).is_ok() && applications_dir(paths).is_none() {
+        return Ok(Vec::new());
+    }
     let Ok(environment) = Environment::load(paths, name) else {
         return Ok(Vec::new());
     };
@@ -238,6 +243,9 @@ pub(crate) fn pending_in(
     prefix: Option<&Path>,
     listed: &[Entry],
 ) -> Result<Vec<Pending>> {
+    if applications_dir(paths).is_none() {
+        return Ok(Vec::new());
+    }
     let plan = plan(paths, global, environment, runner, prefix, listed)?;
     let mut pending = Vec::new();
     for (target, draft) in plan.wanted {
@@ -270,6 +278,11 @@ fn reconcile_with(
                 reason: Error::PortableDesktop.to_string(),
             })
             .collect());
+    }
+    // Checked before any draft, so a broken target isn't reported as a
+    // skipped entry on a system that has no entries.
+    if applications_dir(paths).is_none() {
+        return Ok(Vec::new());
     }
     let plan = plan(paths, global, environment, runner, prefix, &list(paths)?)?;
     let mut changes = Vec::new();
@@ -383,6 +396,9 @@ pub fn remove_all(paths: &Paths, environment: &str) -> Result<Vec<String>> {
 /// The file is left alone if it is no longer that entry.
 pub fn remove_entry(paths: &Paths, entry: &Entry) -> Result<()> {
     supported(paths)?;
+    if applications_dir(paths).is_none() {
+        return Ok(());
+    }
     // The names come from a file anyone could have written, and end up in
     // icon paths.
     for name in [&entry.environment, &entry.target] {
@@ -434,7 +450,9 @@ thread_local! {
 pub fn list(paths: &Paths) -> Result<Vec<Entry>> {
     #[cfg(test)]
     LISTS.set(LISTS.get() + 1);
-    let dir = paths.applications_dir();
+    let Some(dir) = applications_dir(paths) else {
+        return Ok(Vec::new());
+    };
     let mut entries = Vec::new();
     for found in fs::read_dir(&dir).into_iter().flatten().flatten() {
         let path = found.path();
@@ -498,6 +516,14 @@ struct Drafted {
     /// Why the target's art couldn't be read. The entry's icon is left as it
     /// is, and the caller says so.
     art_warning: Option<String>,
+}
+
+impl Drafted {
+    /// Nothing to write, as on a system without desktop entries.
+    const NOTHING: Self = Self {
+        draft: None,
+        art_warning: None,
+    };
 }
 
 /// Everything about a target's entry that is known without writing it.
@@ -571,7 +597,9 @@ fn draft(
         }
     }
 
-    let path = entry_path(paths, &environment.name, target_name);
+    let Some(path) = entry_path(paths, &environment.name, target_name) else {
+        return Ok(Drafted::NOTHING);
+    };
     let existing = fs::read_to_string(&path).ok();
     let existing_stamp = existing.as_deref().and_then(stamp_of).map(str::to_owned);
     let name = target
@@ -645,7 +673,9 @@ fn draft_proxied(
     let name = live_title
         .or_else(|| proxied.title.clone())
         .unwrap_or_else(|| environment.name.clone());
-    let path = entry_path(paths, &environment.name, target_name);
+    let Some(path) = entry_path(paths, &environment.name, target_name) else {
+        return Ok(Drafted::NOTHING);
+    };
     ensure_entry_available(&path, &environment.name, target_name)?;
     let existing = fs::read_to_string(&path).ok();
     let existing_stamp = existing.as_deref().and_then(stamp_of).map(str::to_owned);
@@ -699,6 +729,9 @@ fn write(
     target_name: &str,
     draft: Draft,
 ) -> Result<Vec<Change>> {
+    let Some(icons) = icons_dir(paths) else {
+        return Ok(Vec::new());
+    };
     if matches!(&environment.config.kind, Kind::Proxied(_)) {
         ensure_entry_available(&draft.path, &environment.name, target_name)?;
     }
@@ -726,7 +759,7 @@ fn write(
                 match art_icon::install(
                     &art.path,
                     art.format,
-                    &paths.icons_dir(),
+                    &icons,
                     &icon_name(&environment.name, target_name),
                 ) {
                     Ok(written) => {
@@ -946,10 +979,33 @@ fn wm_class(exe: &str) -> Option<String> {
     })
 }
 
-fn entry_path(paths: &Paths, environment: &str, target: &str) -> PathBuf {
-    paths
-        .applications_dir()
-        .join(format!("{FILE_PREFIX}{environment}-{target}.desktop"))
+pub(crate) fn entry_path(paths: &Paths, environment: &str, target: &str) -> Option<PathBuf> {
+    applications_dir(paths)
+        .map(|dir| dir.join(format!("{FILE_PREFIX}{environment}-{target}.desktop")))
+}
+
+/// The applications folder entries go in. Desktop entries are a Linux
+/// feature: macOS has no such folder, so there `list` finds no entries and
+/// nothing is drafted, written, or removed.
+#[cfg(target_os = "linux")]
+fn applications_dir(paths: &Paths) -> Option<PathBuf> {
+    Some(paths.applications_dir())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn applications_dir(_paths: &Paths) -> Option<PathBuf> {
+    None
+}
+
+/// The icon theme root entries' icons go in, Linux only like the entries.
+#[cfg(target_os = "linux")]
+fn icons_dir(paths: &Paths) -> Option<PathBuf> {
+    Some(paths.icons_dir())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn icons_dir(_paths: &Paths) -> Option<PathBuf> {
+    None
 }
 
 /// Named after the environment and target rather than the executable, so the
@@ -967,7 +1023,10 @@ fn remove_file(path: &Path) -> Result<()> {
 /// The icon theme directories wineo may have put an icon in. Which sizes exist
 /// depends on what the executable carried, so they are discovered, not assumed.
 fn icon_files(paths: &Paths, environment: &str, target: &str) -> Vec<PathBuf> {
-    let hicolor = paths.icons_dir().join("hicolor");
+    let Some(icons) = icons_dir(paths) else {
+        return Vec::new();
+    };
+    let hicolor = icons.join("hicolor");
     let name = icon_name(environment, target);
     let mut found = Vec::new();
     for size in fs::read_dir(&hicolor).into_iter().flatten().flatten() {
@@ -1030,6 +1089,7 @@ fn extract_icon(
     target: &str,
     exe: &str,
 ) -> Option<()> {
+    let icons = icons_dir(paths)?;
     let _build_guard = crate::build_lock::runner(paths, runner).ok()?;
     let wine_prefix = runner.wine_prefix(prefix);
     let shortcut = shortcut_for(&wine_prefix, exe)?;
@@ -1064,8 +1124,7 @@ fn extract_icon(
         if !from.is_file() {
             continue;
         }
-        let to = paths
-            .icons_dir()
+        let to = icons
             .join("hicolor")
             .join(size.file_name())
             .join("apps")
@@ -1147,5 +1206,10 @@ fn shortcut_for(wine_prefix: &Path, exe: &str) -> Option<String> {
         .and_then(|program| program.lnk)
 }
 
-#[cfg(test)]
+// Desktop entries are Linux-only.
+#[cfg(all(test, target_os = "linux"))]
 mod tests;
+
+// The gate itself, on every OS.
+#[cfg(test)]
+mod gate_tests;

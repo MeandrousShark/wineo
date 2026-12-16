@@ -185,16 +185,18 @@ fn heroic_bulk_copy_and_adopt_register_all_games_with_explicit_desktop_entries()
             let target = config.targets.get(name).unwrap();
             assert!(target.desktop);
             assert!(target.default);
-            assert!(
+            // Desktop entries are Linux-only.
+            assert_eq!(
                 f.root
                     .path()
                     .join(format!("data/applications/wineo-{name}-{name}.desktop"))
-                    .exists()
+                    .exists(),
+                cfg!(target_os = "linux")
             );
             if adopt {
-                assert_eq!(config.wine().unwrap().prefix, prefix.to_str().unwrap());
+                assert_eq!(config.wine().unwrap().prefix, f.shown(&prefix));
             } else {
-                let copied = f.root.path().join("data/wineo/prefixes").join(name);
+                let copied = f.data_dir().join("prefixes").join(name);
                 assert_eq!(
                     fs::read(copied.join("drive_c/Games/save.dat")).unwrap(),
                     b"save data"
@@ -229,11 +231,13 @@ fn heroic_import_dash_d_is_the_same_as_desktop() {
             .unwrap();
     let target = config.targets.get("alpha").unwrap();
     assert!(target.desktop);
-    assert!(
+    // Desktop entries are Linux-only.
+    assert_eq!(
         f.root
             .path()
             .join("data/applications/wineo-alpha-alpha.desktop")
-            .is_file()
+            .is_file(),
+        cfg!(target_os = "linux")
     );
 }
 
@@ -377,7 +381,7 @@ fn heroic_bulk_imports_absolute_pfx_self_links_and_recognizes_completed_games() 
                 .join(format!("environments/{name}.toml"))
                 .exists()
         );
-        let copied = f.root.path().join(format!("data/wineo/prefixes/{name}"));
+        let copied = f.data_dir().join(format!("prefixes/{name}"));
         assert!(copied.join("pfx/system.reg").is_file());
         if id != "c" {
             assert_eq!(fs::read_link(copied.join("pfx")).unwrap(), copied);
@@ -403,7 +407,7 @@ fn heroic_bulk_continues_after_a_destination_failure_and_reports_counts() {
     let f = Fixture::new();
     let prefix = source(f.root.path());
     let heroic = heroic_library(&f, &prefix);
-    let collision = f.root.path().join("data/wineo/prefixes/beta");
+    let collision = f.data_dir().join("prefixes/beta");
     fs::create_dir_all(&collision).unwrap();
     fs::write(collision.join("keep.txt"), b"unrelated destination").unwrap();
     let output = bulk_heroic(&f, &heroic);
@@ -451,7 +455,7 @@ fn heroic_bulk_yes_skips_missing_components_without_downloading() {
     );
     assert!(!f.config_dir().join("environments/alpha.toml").exists());
     assert!(!f.config_dir().join("environments/beta.toml").exists());
-    assert!(!f.root.path().join("data/wineo/dxvk").exists());
+    assert!(!f.data_dir().join("dxvk").exists());
     assert_eq!(
         fs::read(prefix.join("drive_c/Games/save.dat")).unwrap(),
         b"save data"
@@ -488,7 +492,7 @@ fn heroic_bulk_preserves_omission_evidence_in_verbose_output_and_plain_logs() {
         .unwrap();
     assert_success(&output);
     let printed = stdout(&output);
-    let log = fs::read_to_string(f.root.path().join("state/wineo/.imports/alpha.log")).unwrap();
+    let log = fs::read_to_string(f.state_dir().join(".imports/alpha.log")).unwrap();
     for text in [&printed, &log] {
         assert!(text.contains("WINEPREFIX"), "{text}");
         assert!(text.contains("wrapperOptions"), "{text}");
@@ -512,7 +516,7 @@ fn heroic_bulk_imports_gamescope_mangohud_and_supported_wine_wayland_hdr() {
     let prefix = source(f.root.path());
     let heroic = heroic_library(&f, &prefix);
     f.install_runner("wine-test");
-    let root = f.root.path().join("data/wineo/runners/wine-test");
+    let root = f.data_dir().join("runners/wine-test");
     fs::create_dir_all(root.join("lib/wine/x86_64-unix")).unwrap();
     fs::write(root.join("lib/wine/x86_64-unix/winewayland.so"), "").unwrap();
     fs::write(heroic.join("GamesConfig/a.json"), r#"{"a":{"enableWineWayland":true,"enableHDR":true,"showMangohud":true,"gamescope":{"enableUpscaling":true,"enableLimiter":true,"gameWidth":"1920","upscaleMethod":"fsr","fpsLimiter":"60","additionalOptions":"--label 'two words'"},"enviromentOptions":[{"key":"DXVK_HDR","value":"custom"}]}}"#).unwrap();
@@ -539,7 +543,7 @@ fn heroic_bulk_imports_gamescope_mangohud_and_supported_wine_wayland_hdr() {
     assert_eq!((game.width, game.fps_limit), (Some(1920), Some(60)));
     assert_eq!(game.args, ["--label", "two words"]);
     assert!(text.contains("[gamescope]"), "{text}");
-    let log = fs::read_to_string(f.root.path().join("state/wineo/.imports/alpha.log")).unwrap();
+    let log = fs::read_to_string(f.state_dir().join(".imports/alpha.log")).unwrap();
     for field in [
         "wayland: Some(true)",
         "mangohud: Some(true)",
@@ -619,7 +623,7 @@ fn heroic_proton_import_adds_hdr_only_with_supported_wayland() {
     let heroic = heroic_library(&f, &prefix);
     f.install_proton("proton-test");
     symlink(".", prefix.join("pfx")).unwrap();
-    let proton = f.root.path().join("data/wineo/runners/proton-test/proton");
+    let proton = f.data_dir().join("runners/proton-test/proton");
     write_script(&proton, "#!/bin/sh\n# PROTON_ENABLE_WAYLAND\nexit 0\n");
     let settings = fs::read_to_string(heroic.join("config.json"))
         .unwrap()
@@ -684,10 +688,7 @@ fn heroic_disable_umu_disclosure_follows_runner_and_per_game_setting() {
                         "\"type\":\"wine\",\"name\":\"System\",\"bin\":\"wine\"",
                         &format!(
                             "\"type\":\"proton\",\"name\":\"GE-Proton11-7\",\"bin\":\"{}\"",
-                            f.root
-                                .path()
-                                .join("data/wineo/runners/GE-Proton11-7/proton")
-                                .display()
+                            f.data_dir().join("runners/GE-Proton11-7/proton").display()
                         ),
                     );
                 }
@@ -735,7 +736,7 @@ fn heroic_disable_umu_disclosure_follows_runner_and_per_game_setting() {
                 } else {
                     assert_success(&output);
                     if verbose {
-                        let log = fs::read_to_string(f.root.path().join("state/wineo/.imports/alpha.log"))
+                        let log = fs::read_to_string(f.state_dir().join(".imports/alpha.log"))
                     .unwrap_or_else(|error| panic!("proton={proton}, per_game={per_game:?}, global_only={global_only}, bulk={bulk}: {error}\n{}\n{}", stdout(&output), stderr(&output)));
                         assert_eq!(
                             log.contains("Heroic disabled umu; wineo uses umu for Proton"),
@@ -887,10 +888,7 @@ fn adopted_wine_and_proton_prefixes_can_be_deleted_without_following_external_li
         } else {
             &prefix
         };
-        assert!(
-            config.contains(configured_root.to_str().unwrap()),
-            "{config}"
-        );
+        assert!(config.contains(&f.shown(configured_root)), "{config}");
         assert_success(&f.run(&["rm", "adopted", "--include-prefix"]));
         assert!(!configured_root.exists());
         assert!(!config_path.exists());
@@ -1075,7 +1073,7 @@ fn a_native_heroic_game_imports_as_a_native_environment() {
             .unwrap_or_default()
     };
     assert_eq!(row("kind"), "native", "{out}");
-    assert_eq!(row("exe"), exe.display().to_string(), "{out}");
+    assert_eq!(row("exe"), f.shown(&exe), "{out}");
     assert_eq!(row("gamemode"), "on", "{out}");
     assert!(
         out.contains("wrapperOptions: Heroic wrappers require manual setup"),
@@ -1086,7 +1084,7 @@ fn a_native_heroic_game_imports_as_a_native_environment() {
     }
     assert!(out.contains("Imported dusk."), "{out}");
 
-    let path = f.root.path().join("config/wineo/environments/dusk.toml");
+    let path = f.config_dir().join("environments/dusk.toml");
     let text = fs::read_to_string(&path).unwrap();
     let config = wineo_core::config::EnvironmentConfig::parse(&path, &text).unwrap();
     assert!(config.wine().is_none(), "{text}");
@@ -1174,18 +1172,8 @@ fn a_native_heroic_game_refuses_wine_flags_and_a_missing_exe() {
         "{}",
         stderr(&missing)
     );
-    assert!(
-        !f.root
-            .path()
-            .join("config/wineo/environments/dusk.toml")
-            .exists()
-    );
-    assert!(
-        !f.root
-            .path()
-            .join("config/wineo/environments/soh.toml")
-            .exists()
-    );
+    assert!(!f.config_dir().join("environments/dusk.toml").exists());
+    assert!(!f.config_dir().join("environments/soh.toml").exists());
 
     let listed = heroic_native(&f, &heroic, &["--list"]);
     assert_success(&listed);
@@ -1213,12 +1201,7 @@ fn heroic_all_imports_native_games_and_recognizes_them_again() {
         "{out}"
     );
     assert!(out.contains("Imported 1 of 1 game."), "{out}");
-    let text = fs::read_to_string(
-        f.root
-            .path()
-            .join("config/wineo/environments/dusklight.toml"),
-    )
-    .unwrap();
+    let text = fs::read_to_string(f.config_dir().join("environments/dusklight.toml")).unwrap();
     assert!(text.contains("kind = \"native\""), "{text}");
     assert!(text.contains("heroic_id = \"dusk\""), "{text}");
 
@@ -1235,7 +1218,7 @@ fn heroic_all_imports_native_games_and_recognizes_them_again() {
 fn heroic_all_backfills_a_native_environment_matched_by_its_exe() {
     let f = Fixture::new();
     let (heroic, exe) = native_heroic(&f);
-    let path = f.root.path().join("config/wineo/environments/mine.toml");
+    let path = f.config_dir().join("environments/mine.toml");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(
         &path,
@@ -1258,12 +1241,7 @@ fn heroic_all_backfills_a_native_environment_matched_by_its_exe() {
             .unwrap()
             .contains("heroic_id = \"dusk\"")
     );
-    assert!(
-        !f.root
-            .path()
-            .join("config/wineo/environments/dusklight.toml")
-            .exists()
-    );
+    assert!(!f.config_dir().join("environments/dusklight.toml").exists());
 }
 
 #[test]
@@ -1291,12 +1269,7 @@ fn heroic_all_imports_windows_and_native_games_together() {
     assert_success(&output);
     let out = stdout(&output);
     assert!(out.contains("Imported 3 of 3 games."), "{out}");
-    let dusk = fs::read_to_string(
-        f.root
-            .path()
-            .join("config/wineo/environments/dusklight.toml"),
-    )
-    .unwrap();
+    let dusk = fs::read_to_string(f.config_dir().join("environments/dusklight.toml")).unwrap();
     assert!(
         dusk.contains(&format!("exe = \"{}\"", exe.display())),
         "{dusk}"
@@ -1318,7 +1291,7 @@ fn a_native_heroic_import_keeps_wine_variables_and_carries_nvidia_prime() {
         &heroic,
         &["--game", "dusk", "-n", "dusk"],
     ));
-    let path = f.root.path().join("config/wineo/environments/dusk.toml");
+    let path = f.config_dir().join("environments/dusk.toml");
     let text = fs::read_to_string(&path).unwrap();
     let config = wineo_core::config::EnvironmentConfig::parse(&path, &text).unwrap();
     assert_eq!(config.env["WINEPREFIX"], "/mine");
@@ -1411,7 +1384,7 @@ fn heroic_direct_copy_interrupt_exits_130_and_removes_partial_import() {
         stderr(&output)
     );
     assert!(!f.config_dir().join("environments/canceled.toml").exists());
-    assert!(!f.root.path().join("data/wineo/prefixes/canceled").exists());
+    assert!(!f.data_dir().join("prefixes/canceled").exists());
     assert!(prefix.join("drive_c/Games/file-9999").exists());
 }
 
@@ -1469,12 +1442,11 @@ fn heroic_bulk_copy_interrupt_keeps_completed_games_and_cancels_the_rest() {
     assert!(!f.config_dir().join("environments/beta.toml").exists());
     assert!(!f.config_dir().join("environments/gamma.toml").exists());
     assert!(
-        f.root
-            .path()
-            .join("data/wineo/prefixes/alpha/drive_c/Games/save.dat")
+        f.data_dir()
+            .join("prefixes/alpha/drive_c/Games/save.dat")
             .exists()
     );
-    assert!(!f.root.path().join("data/wineo/prefixes/beta").exists());
+    assert!(!f.data_dir().join("prefixes/beta").exists());
 }
 
 #[test]
@@ -1537,7 +1509,7 @@ fn a_scripted_prefix_import_is_software_unless_told_otherwise() {
         plain,
         format!(
             "schema_version = 1\nprefix = \"{}\"\nrunner = \"wine\"\narch = \"win64\"\n",
-            prefix.display()
+            f.shown(&prefix)
         )
     );
     assert_eq!(config("soft"), plain.replace("plain", "soft"));
