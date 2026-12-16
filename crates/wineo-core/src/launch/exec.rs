@@ -313,18 +313,25 @@ fn run(
             Ok(())
         },
     );
+    // The third value: the stop gave up, so it already killed the group
+    // until none was left or its bound ran out.
     let failed = match stopped {
         Ok(Ok(ended)) => Ok(ended),
-        Ok(Err((err, ended))) => Err((anyhow::Error::from(err), ended == Ended::Stopped)),
+        Ok(Err((err, ended))) => Err((anyhow::Error::from(err), ended == Ended::Stopped, true)),
         Err(err) => Err((
             anyhow::Error::from(err).context("failed to stop exec process group"),
+            false,
             false,
         )),
     };
     let ended = match failed {
         Ok(ended) => ended,
-        Err((err, settled)) => {
-            let reaped = crate::process::kill_and_reap(&mut child);
+        Err((err, settled, gave_up)) => {
+            let reaped = if gave_up {
+                crate::process::kill_once_and_reap(&mut child)
+            } else {
+                crate::process::kill_and_reap(&mut child)
+            };
             return Err(if settled && reaped {
                 err
             } else {

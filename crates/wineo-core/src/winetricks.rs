@@ -662,18 +662,25 @@ fn run_with_output(
         }
         anyhow::Ok(())
     });
+    // The third value: the stop gave up, so it already killed the group
+    // until none was left or its bound ran out.
     let failed = match stopped {
         Ok(Ok(ended)) => Ok(ended),
-        Ok(Err((err, ended))) => Err((err, ended == process::Ended::Stopped)),
+        Ok(Err((err, ended))) => Err((err, ended == process::Ended::Stopped, true)),
         Err(err) => Err((
             anyhow::Error::from(err).context("failed to stop the winetricks process group"),
+            false,
             false,
         )),
     };
     let ended = match failed {
         Ok(ended) => ended,
-        Err((err, settled)) => {
-            let reaped = process::kill_and_reap(&mut child);
+        Err((err, settled, gave_up)) => {
+            let reaped = if gave_up {
+                process::kill_once_and_reap(&mut child)
+            } else {
+                process::kill_and_reap(&mut child)
+            };
             return Err(if settled && reaped {
                 err
             } else {

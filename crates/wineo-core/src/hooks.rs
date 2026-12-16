@@ -254,6 +254,7 @@ pub fn run(
     let mut spawned = Spawned {
         child,
         finished: false,
+        gave_up: false,
     };
     let group = spawned.child.id();
     let running = Identity {
@@ -270,6 +271,7 @@ pub fn run(
         stop_timeout,
         process::group_has_live_members,
         || guard.hook_request(token),
+        &mut spawned.gave_up,
     )?;
     let status = spawned
         .child
@@ -291,7 +293,14 @@ fn wait_for_exit(
     stop_timeout: Duration,
     group_members: impl Fn(u32) -> Option<bool>,
 ) -> Result<bool> {
-    wait_for_exit_requested(child, token, stop_timeout, group_members, || Ok(()))
+    wait_for_exit_requested(
+        child,
+        token,
+        stop_timeout,
+        group_members,
+        || Ok(()),
+        &mut false,
+    )
 }
 
 const REQUEST_POLL: Duration = Duration::from_millis(20);
@@ -305,6 +314,7 @@ fn wait_for_exit_requested(
     stop_timeout: Duration,
     group_members: impl Fn(u32) -> Option<bool>,
     mut request: impl FnMut() -> Result<()>,
+    gave_up: &mut bool,
 ) -> Result<bool> {
     let mut escalation = process::Escalation::new(stop_timeout, None);
     let ended = process::stop_group_probed(
@@ -320,6 +330,7 @@ fn wait_for_exit_requested(
     .context(|| "failed to stop the hook process group".to_owned())?
     // `Spawned` kills and reaps the group as `run` returns an error.
     .map_err(|(err, ended)| {
+        *gave_up = true;
         process::failed_stop(err, ended == process::Ended::Stopped, UNCONFIRMED)
     })?;
     match ended {
@@ -334,6 +345,9 @@ fn wait_for_exit_requested(
 struct Spawned {
     child: Child,
     finished: bool,
+    /// The stop gave up, having killed the group until none was left or its
+    /// bound ran out.
+    gave_up: bool,
 }
 
 impl Drop for Spawned {
@@ -342,7 +356,11 @@ impl Drop for Spawned {
             // This child is never reaped before cleanup, so its group number
             // cannot have been reused even if saving its identity failed.
             // Bounded, so a leader stuck in uninterruptible sleep can't hang.
-            process::kill_and_reap(&mut self.child);
+            if self.gave_up {
+                process::kill_once_and_reap(&mut self.child);
+            } else {
+                process::kill_and_reap(&mut self.child);
+            }
         }
     }
 }
@@ -386,6 +404,8 @@ pub fn spawn_started(
         child,
         identity: None,
         finished: false,
+        gave_up: false,
+        members: process::group_has_live_members,
     };
     // Read while the shell is unreaped, so the identity can't be a stranger's.
     running.identity = Identity::of(running.child.id());
@@ -406,6 +426,11 @@ pub struct Running {
     child: Child,
     identity: Option<Identity>,
     finished: bool,
+    /// The stop gave up, having killed the group until none was left or its
+    /// bound ran out.
+    gave_up: bool,
+    /// Reads the group's live members; tests stand in for it.
+    members: fn(u32) -> Option<bool>,
 }
 
 impl Running {
@@ -463,13 +488,16 @@ impl Running {
                 }
                 Ok(())
             },
-            process::group_has_live_members,
+            self.members,
         )
         .context(|| "failed to stop the started hook's process group".to_owned())?;
         let ended = match ended {
             Ok(ended) => ended,
-            // The drop kills the group again and reaps what it can.
-            Err((err, _)) => return Err(err),
+            // The drop kills the group once more and reaps what it can.
+            Err((err, _)) => {
+                self.gave_up = true;
+                return Err(err);
+            }
         };
         let status = self
             .child
@@ -495,7 +523,11 @@ impl Drop for Running {
     fn drop(&mut self) {
         if !self.finished {
             // Still unreaped, so the group number is still the hook's.
-            process::kill_and_reap(&mut self.child);
+            if self.gave_up {
+                process::kill_once_and_reap(&mut self.child);
+            } else {
+                process::kill_and_reap_with(&mut self.child, process::CLEANUP_BOUND, self.members);
+            }
         }
     }
 }

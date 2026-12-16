@@ -806,6 +806,14 @@ fn try_cwd(pid: u32) -> Result<Option<std::path::PathBuf>, String> {
 /// elsewhere is still found through its group, which only the group's own
 /// members can put a process in.
 pub fn processes_in(folder: &Path) -> Vec<u32> {
+    processes_in_explained(folder)
+        .into_iter()
+        .map(|(pid, _)| pid)
+        .collect()
+}
+
+/// [`processes_in`], each with how it was found, for a failure to show.
+pub fn processes_in_explained(folder: &Path) -> Vec<(u32, String)> {
     let folders = spellings(folder);
     let args = ["-A", "-o", "pid=,stat=,pgid=,uid="];
     let output = ps::run(&args);
@@ -817,26 +825,49 @@ pub fn processes_in(folder: &Path) -> Vec<u32> {
         .filter(|row| row.columns[1] == uid && row.state() != 'Z')
         .collect();
     let cwds = working_folders(&rows);
-    let inside: Vec<&ps::Row> = rows
+    let inside: Vec<(&ps::Row, &std::path::PathBuf)> = rows
         .iter()
-        .copied()
-        .filter(|row| {
-            cwds.iter().any(|(pid, cwd)| {
+        .filter_map(|row| {
+            let (_, cwd) = cwds.iter().find(|(pid, cwd)| {
                 *pid == row.pid && folders.iter().any(|folder| inside(cwd, folder))
-            })
+            })?;
+            Some((*row, cwd))
         })
         .collect();
     // The test's own group would take in everything it started.
     let own_group = own_group().to_string();
     rows.iter()
-        .filter(|row| {
-            inside.iter().any(|found| {
-                found.pid == row.pid
-                    || (found.columns[0] == row.columns[0] && row.columns[0] != own_group)
-            })
+        .filter_map(|row| {
+            if let Some((_, cwd)) = inside.iter().find(|(found, _)| found.pid == row.pid) {
+                return Some((row.pid, format!("works in {}", cwd.display())));
+            }
+            let (found, cwd) = inside.iter().find(|(found, _)| {
+                found.columns[0] == row.columns[0] && row.columns[0] != own_group
+            })?;
+            Some((
+                row.pid,
+                format!(
+                    "in group {} of {}, which works in {}",
+                    row.columns[0],
+                    found.pid,
+                    cwd.display()
+                ),
+            ))
         })
-        .map(|row| row.pid)
         .collect()
+}
+
+/// `pid`'s `ps` row with its group, parent, state, start, and command line,
+/// for a failure to show. Never panics.
+pub fn describe(pid: u32) -> String {
+    match ps::try_one(
+        pid,
+        &["-ww", "-o", "pid=,pgid=,ppid=,stat=,lstart=,command="],
+    ) {
+        Ok(Some(row)) => row,
+        Ok(None) => format!("{pid} is gone"),
+        Err(why) => format!("{pid}: {why}"),
+    }
 }
 
 #[cfg(target_os = "linux")]
