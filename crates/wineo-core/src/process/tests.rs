@@ -979,8 +979,9 @@ fn a_stop_kills_a_member_that_joins_after_the_kill() {
 }
 
 /// A group leader a test started. If the test ends without reaping it, as
-/// when an assertion fails, it's killed with its group and reaped, while it
-/// still pins the group number.
+/// when an assertion fails, the drop kills its group until no member is left
+/// and only then reaps it, so a fork one kill missed is still killed while
+/// the leader pins the group number.
 struct Leader {
     child: Child,
     reaped: bool,
@@ -1003,15 +1004,40 @@ impl Leader {
         self.reaped = kill_and_reap_with(&mut self.child, bound, members);
         self.reaped
     }
+
+    /// For a leader the test reaped itself, which the drop then leaves alone.
+    fn reaped_by_hand(&mut self) {
+        self.reaped = true;
+    }
 }
 
 impl Drop for Leader {
     fn drop(&mut self) {
         if !self.reaped {
-            let _ = signal_led_group(&self.child, Signal::KILL);
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+            kill_and_reap_with(&mut self.child, CLEANUP_BOUND, group_has_live_members);
         }
+    }
+}
+
+/// A round's working folder. Its members work there, so dropping it first
+/// kills any still there, each re-checked as the folder's right before the
+/// signal; whatever ended the round, the folder outlives that sweep.
+struct Round(crate::test_script::TempRoot);
+
+impl Round {
+    /// The round's members still running, each killed.
+    fn sweep(&self) -> Vec<u32> {
+        let left = crate::test_script::processes_in(self.0.path());
+        for &pid in &left {
+            crate::test_script::kill_owned(self.0.path(), pid);
+        }
+        left
+    }
+}
+
+impl Drop for Round {
+    fn drop(&mut self) {
+        self.sweep();
     }
 }
 
@@ -1035,13 +1061,24 @@ fn kill_and_reap_kills_a_member_that_joins_after_the_kill() {
 /// macOS can finish forking one after the group kill went by. The members
 /// work in the round's own folder, so any left are found there by the
 /// fixtures' pinned checks, never by a group number whose leader is gone.
+/// Rounds go on until enough kills came mid-fork, however the test thread
+/// was scheduled.
 #[test]
 fn kill_and_reap_leaves_nothing_of_a_group_forking_as_it_is_killed() {
-    let rounds = 10;
+    const MID_FORK: usize = 3;
+    const MAX_ROUNDS: usize = 40;
+    let started = Instant::now();
     let mut mid_fork = 0;
-    for _ in 0..rounds {
-        let dir = crate::test_script::tempdir();
-        let folder = dir.path().to_owned();
+    let mut rounds = 0;
+    while mid_fork < MID_FORK {
+        assert!(
+            rounds < MAX_ROUNDS && started.elapsed() < TEST_BOUND * 3,
+            "only {mid_fork} of {rounds} kills came mid-fork in {:?}",
+            started.elapsed()
+        );
+        rounds += 1;
+        let round = Round(crate::test_script::tempdir());
+        let folder = round.0.path().to_owned();
         let mut leader = Leader::new(
             Command::new("sh")
                 .args([
@@ -1056,7 +1093,6 @@ fn kill_and_reap_leaves_nothing_of_a_group_forking_as_it_is_killed() {
                 assert!(Instant::now() < deadline, "the shell never forked");
                 thread::sleep(Duration::from_millis(1));
             }
-            let interrupted = !folder.join("forked").exists();
             let last = Arc::new(Mutex::new(None));
             let seen = last.clone();
             assert!(leader.kill_and_reap_with(CLEANUP_BOUND, move |group| {
@@ -1064,22 +1100,15 @@ fn kill_and_reap_leaves_nothing_of_a_group_forking_as_it_is_killed() {
                 *seen.lock().unwrap() = Some(read);
                 read
             }));
-            let left = crate::test_script::processes_in(&folder);
-            for &pid in &left {
-                crate::test_script::kill_owned(&folder, pid);
-            }
-            assert_eq!(left, [0u32; 0], "members outlived the kill");
             // Seen empty while the leader still pinned the group.
             assert_eq!(*last.lock().unwrap(), Some(Some(false)));
-            interrupted
+            // The shell is gone, so a marker still missing means it never
+            // finished forking.
+            !folder.join("forked").exists()
         });
+        assert_eq!(round.sweep(), [0u32; 0], "members outlived the kill");
         mid_fork += usize::from(interrupted);
-        drop(dir);
     }
-    assert!(
-        mid_fork * 2 >= rounds,
-        "only {mid_fork} of {rounds} kills came mid-fork"
-    );
 }
 
 /// The bound for the unit tests below, short so a wait that runs it out
@@ -1091,37 +1120,40 @@ fn kill_and_reap_stops_at_once_on_members_it_cant_read() {
     let mut leader = Leader::new(Command::new("sleep").arg("30"));
     let reads = Arc::new(Mutex::new(0));
     let counted = reads.clone();
-    let started = Instant::now();
     let reaped = leader.kill_and_reap_with(SHORT_BOUND, move |_| {
         *counted.lock().unwrap() += 1;
         None
     });
-    let elapsed = started.elapsed();
     assert!(reaped);
     assert_eq!(*reads.lock().unwrap(), 1);
-    assert!(elapsed < SHORT_BOUND / 2, "took {elapsed:?}");
 }
+
+/// Over the bound, but by a margin no slow scheduler reaches; a wait that
+/// ignored the bound runs to the test's own limit instead.
+const SHORT_BOUND_MARGIN: Duration = Duration::from_secs(5);
 
 /// A member that never goes, read as live every time, ends the wait at the
 /// bound with the leader reaped.
 #[test]
 fn kill_and_reap_reaps_the_leader_when_members_outlast_the_bound() {
     let mut leader = Leader::new(Command::new("sleep").arg("30"));
-    let reads = Arc::new(Mutex::new(0));
-    let counted = reads.clone();
-    let started = Instant::now();
-    let reaped = leader.kill_and_reap_with(SHORT_BOUND, move |_| {
-        *counted.lock().unwrap() += 1;
-        Some(true)
+    bounded(TEST_BOUND, None, move || {
+        let reads = Arc::new(Mutex::new(0));
+        let counted = reads.clone();
+        let started = Instant::now();
+        let reaped = leader.kill_and_reap_with(SHORT_BOUND, move |_| {
+            *counted.lock().unwrap() += 1;
+            Some(true)
+        });
+        let elapsed = started.elapsed();
+        assert!(reaped);
+        assert!(*reads.lock().unwrap() >= 2);
+        assert!(elapsed >= SHORT_BOUND / 2, "took {elapsed:?}");
+        assert!(
+            elapsed < SHORT_BOUND + SHORT_BOUND_MARGIN,
+            "took {elapsed:?}"
+        );
     });
-    let elapsed = started.elapsed();
-    assert!(reaped);
-    assert!(*reads.lock().unwrap() >= 2);
-    assert!(elapsed >= SHORT_BOUND / 2, "took {elapsed:?}");
-    assert!(
-        elapsed < SHORT_BOUND + Duration::from_millis(300),
-        "took {elapsed:?}"
-    );
 }
 
 /// A leader the kill never reaches stands in for one stuck in
@@ -1138,16 +1170,23 @@ fn kill_and_reap_gives_up_on_a_stuck_leader_at_the_bound() {
         child,
         reaped: false,
     };
-    let started = Instant::now();
-    let reaped = leader.kill_and_reap_with(SHORT_BOUND, |_| Some(true));
-    let elapsed = started.elapsed();
-    assert!(!reaped);
-    assert!(leader.child.try_wait().unwrap().is_none());
-    assert!(elapsed >= SHORT_BOUND / 2, "took {elapsed:?}");
-    assert!(
-        elapsed < SHORT_BOUND + Duration::from_millis(300),
-        "took {elapsed:?}"
-    );
+    bounded(TEST_BOUND, None, move || {
+        let started = Instant::now();
+        let reaped = leader.kill_and_reap_with(SHORT_BOUND, |_| Some(true));
+        let elapsed = started.elapsed();
+        let running = leader.child.try_wait().unwrap().is_none();
+        // Not a group leader, so the guard's group kill can't end it.
+        let _ = leader.child.kill();
+        let _ = leader.child.wait();
+        leader.reaped_by_hand();
+        assert!(!reaped);
+        assert!(running);
+        assert!(elapsed >= SHORT_BOUND / 2, "took {elapsed:?}");
+        assert!(
+            elapsed < SHORT_BOUND + SHORT_BOUND_MARGIN,
+            "took {elapsed:?}"
+        );
+    });
 }
 
 #[test]

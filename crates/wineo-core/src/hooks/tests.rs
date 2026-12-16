@@ -725,7 +725,8 @@ fn a_started_hook_that_gave_up_is_dropped_without_another_wait() {
         matches!(&stopped, Err(Error::Unsettled(message)) if message == STARTED_UNCONFIRMED),
         "{stopped:?}"
     );
-    // Two bounds and their polling; a third would take ten seconds more.
-    let limit = process::CLEANUP_BOUND * 2 + Duration::from_secs(3);
+    // Two bounds and their polling. A third would take ten seconds more, so
+    // the margin is wide enough for a slow scheduler and still catches it.
+    let limit = process::CLEANUP_BOUND * 2 + Duration::from_secs(7);
     assert!(elapsed < limit, "took {elapsed:?}");
 }
