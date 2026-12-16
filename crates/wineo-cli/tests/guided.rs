@@ -1475,9 +1475,10 @@ fn guided_existing_executable_keeps_external_paths_and_argument_boundaries() {
         .root
         .path()
         .join("data/applications/wineo-external-my-game.desktop");
-    assert!(desktop.exists());
+    // Desktop entries are Linux-only.
+    assert_eq!(desktop.exists(), cfg!(target_os = "linux"));
     let before = f.config("external");
-    let desktop_before = fs::read(&desktop).unwrap();
+    let desktop_before = fs::read(&desktop).ok();
     for _ in 0..2 {
         let mut pty = f.setup("external");
         pty.expect("Choice [5]: ");
@@ -1485,7 +1486,7 @@ fn guided_existing_executable_keeps_external_paths_and_argument_boundaries() {
         let (status, output) = pty.finish();
         assert!(status.success(), "{output}");
         assert_eq!(f.config("external"), before);
-        assert_eq!(fs::read(&desktop).unwrap(), desktop_before);
+        assert_eq!(fs::read(&desktop).ok(), desktop_before);
     }
 }
 
@@ -2085,18 +2086,22 @@ fn guided_new_makes_a_native_environment_asking_only_what_it_needs() {
     assert!(config.contains("kind = \"native\""), "{config}");
     assert!(!config.contains("prefix"), "{config}");
     assert!(
-        config.contains(&format!("exe = \"{}\"", exe.display())),
+        config.contains(&format!("exe = \"{}\"", f.shown(&exe))),
         "{config}"
     );
-    let entry = f
-        .root
-        .path()
-        .join("data/applications/wineo-dusk-dusklight.desktop");
-    let text = fs::read_to_string(entry).unwrap();
-    assert!(
-        text.contains("Exec=wineo start dusk --target dusklight"),
-        "{text}"
-    );
+    // Desktop entries are Linux-only.
+    #[cfg(target_os = "linux")]
+    {
+        let entry = f
+            .root
+            .path()
+            .join("data/applications/wineo-dusk-dusklight.desktop");
+        let text = fs::read_to_string(entry).unwrap();
+        assert!(
+            text.contains("Exec=wineo start dusk --target dusklight"),
+            "{text}"
+        );
+    }
     assert!(!f.data_dir().join("prefixes/dusk").exists());
 }
 
@@ -2193,7 +2198,7 @@ fn guided_new_with_exe_prefills_and_picks_the_wine_existing_target() {
     assert!(status.success(), "{output}");
     assert!(
         f.config("palworld")
-            .contains(&format!("exe = \"{}\"", exe.display())),
+            .contains(&format!("exe = \"{}\"", f.shown(&exe))),
         "{}",
         f.config("palworld")
     );

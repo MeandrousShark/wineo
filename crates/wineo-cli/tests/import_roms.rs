@@ -1058,12 +1058,13 @@ fn twin_cores_need_a_path_without_a_terminal() {
     assert_success(&output);
     let config = r.config("super-metroid");
     assert!(config.contains(&distro.display().to_string()), "{config}");
+    let from_home = format!("~/{}", user.strip_prefix(r.root()).unwrap().display());
     let output = r.run(&[
         &folder,
         "--emulator",
         "retroarch",
         "--core",
-        "~/config/retroarch/cores/snes9x_libretro.so",
+        &from_home,
         "--list",
         "--json",
     ]);

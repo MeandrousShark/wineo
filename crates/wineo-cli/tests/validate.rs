@@ -225,7 +225,7 @@ fn fix_applies_everything_without_a_terminal_and_leaves_user_configs_alone() {
     };
     assert!(stdout(&output).ends_with(ending), "{}", stdout(&output));
     assert!(!state.exists());
-    assert!(!entry.exists());
+    assert_eq!(entry.exists(), !cfg!(target_os = "linux"));
     assert_eq!(
         fs::read_to_string(art_toml(&f, "hades")).unwrap(),
         "# picked by hand\nschema_version = 1\n"

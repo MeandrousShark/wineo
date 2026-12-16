@@ -194,7 +194,7 @@ fn heroic_bulk_copy_and_adopt_register_all_games_with_explicit_desktop_entries()
                 cfg!(target_os = "linux")
             );
             if adopt {
-                assert_eq!(config.wine().unwrap().prefix, prefix.to_str().unwrap());
+                assert_eq!(config.wine().unwrap().prefix, f.shown(&prefix));
             } else {
                 let copied = f.data_dir().join("prefixes").join(name);
                 assert_eq!(
