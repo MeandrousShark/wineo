@@ -135,9 +135,44 @@ impl Set {
             name: name.to_owned(),
             f,
         };
+        set.move_to_apple_folders();
         set.drop_steam_environments();
         set.rebind_trash();
         set
+    }
+
+    /// The sets were written on Linux, in the XDG folders. macOS reads
+    /// Apple's, so there the copy is moved into them, and the upgrade runs on
+    /// the same files.
+    fn move_to_apple_folders(&self) {
+        if cfg!(target_os = "linux") {
+            return;
+        }
+        let home = self.home();
+        let support = home.join("Library/Application Support/wineo");
+        for (from, to) in [
+            (".config/wineo", support.join("config")),
+            (".local/share/wineo", support.join("data")),
+            (".local/state/wineo", support.join("state")),
+            (".cache/wineo", home.join("Library/Caches/wineo")),
+        ] {
+            let from = home.join(from);
+            if from.exists() {
+                fs::create_dir_all(to.parent().unwrap()).unwrap();
+                fs::rename(&from, &to).unwrap();
+            }
+        }
+    }
+
+    /// Fails when `root` has no environment, so a root the CLI can't find
+    /// can't pass every check by having nothing in it.
+    fn assert_has_environments(&self, root: &str) {
+        assert!(
+            !self.environments(root).is_empty(),
+            "{} {root}: no environments in {}",
+            self.name,
+            self.config_dir(root).display()
+        );
     }
 
     /// Steam games can't be scanned off Linux, so status and list report an
@@ -367,6 +402,7 @@ fn every_config_loads_and_validate_finds_no_errors() {
     for name in sets() {
         let set = Set::new(&name);
         for root in ROOTS {
+            set.assert_has_environments(root);
             let report = set.json(root, &["validate", "--json"]);
             let errors: Vec<_> = problems(&report)
                 .into_iter()
@@ -391,6 +427,7 @@ fn reading_changes_no_bytes_or_modification_times() {
     for name in sets() {
         let set = Set::new(&name);
         for root in ROOTS {
+            set.assert_has_environments(root);
             let tree = set.tree(root);
             let before = capture(&tree);
             let mut commands: Vec<Vec<String>> = [
@@ -477,6 +514,7 @@ fn a_real_edit_stamps_a_legacy_file_and_keeps_every_other_line() {
     for name in sets() {
         let set = Set::new(&name);
         for root in ROOTS {
+            set.assert_has_environments(root);
             let config = set.config_dir(root);
             let mut edits: Vec<(PathBuf, Vec<String>, &str)> = vec![(
                 config.join("config.toml"),
@@ -567,6 +605,7 @@ fn templates_are_listed_and_never_rewritten() {
     for name in sets() {
         let set = Set::new(&name);
         for root in ROOTS {
+            set.assert_has_environments(root);
             let dir = set.config_dir(root).join("templates");
             if !dir.is_dir() {
                 continue;
@@ -726,6 +765,7 @@ fn status_and_list_show_what_the_files_say() {
     for name in sets() {
         let set = Set::new(&name);
         for root in ROOTS {
+            set.assert_has_environments(root);
             let listed = set.json(root, &["list", "--json"]);
             let listed = listed["environments"].as_array().unwrap();
             let names: Vec<&str> = listed
@@ -835,6 +875,7 @@ fn the_first_art_write_gives_an_old_environment_an_id_without_touching_its_confi
     for name in sets() {
         let set = Set::new(&name);
         for root in ROOTS {
+            set.assert_has_environments(root);
             let paths = set.paths(root);
             let findings = library_findings(&set.json(root, &["validate", "--json"]));
             for environment in set.environments(root) {
