@@ -83,6 +83,9 @@ jobs:
       - name: Test
         env:
           TERM: xterm-256color
+          # Keeps every test off a real CrossOver in /Applications; the ones
+          # that need one hand over the fake.
+          WINEO_TEST_CROSSOVER: /nonexistent/CrossOver.app
         run: cargo test --locked -p wineo-core -p wineo-cli --no-fail-fast
 
   # The release guard only runs on tags, so its tests run here to keep it
