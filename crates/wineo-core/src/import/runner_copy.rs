@@ -335,7 +335,14 @@ fn resolve_staged_path(
     final_root: &Path,
     allow_missing: bool,
 ) -> Result<Option<PathBuf>> {
-    let mut current = path.to_owned();
+    // Walk from the real staging folder, so a link above it, like macOS's
+    // `/var`, isn't taken for a link inside the tree.
+    let real_staging = fs::canonicalize(staging)
+        .with_context(|| format!("failed to inspect {}", staging.display()))?;
+    let mut current = match path.strip_prefix(staging) {
+        Ok(rest) => real_staging.join(rest),
+        Err(_) => path.to_owned(),
+    };
     let mut links = 0;
     'resolve: loop {
         let mut resolved = PathBuf::new();
