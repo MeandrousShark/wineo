@@ -15,8 +15,15 @@ type Writer = ZipWriter<Cursor<Vec<u8>>>;
 
 const SCRIPT: &[u8] = b"#!/bin/bash\n# a stand-in for GOG's split file script\n";
 
-fn known() -> [u8; 32] {
-    Sha256::digest(SCRIPT).into()
+fn known() -> KnownScript {
+    known_as(ScriptFlavor::Single)
+}
+
+fn known_as(flavor: ScriptFlavor) -> KnownScript {
+    KnownScript {
+        hash: Sha256::digest(SCRIPT).into(),
+        flavor,
+    }
 }
 
 fn options(mode: u32) -> SimpleFileOptions {
@@ -85,6 +92,10 @@ fn open_bytes(dir: &Path, bytes: &[u8]) -> Result<Package> {
     open_with(&save(dir, bytes), &[known()])
 }
 
+fn open_lists(dir: &Path, bytes: &[u8]) -> Result<Package> {
+    open_with(&save(dir, bytes), &[known_as(ScriptFlavor::Lists)])
+}
+
 fn refusal(bytes: Vec<u8>) -> String {
     let temp = tempfile::tempdir().unwrap();
     let error = open_bytes(temp.path(), &bytes).unwrap_err();
@@ -110,8 +121,16 @@ struct Staged {
 }
 
 fn stage_bytes(bytes: &[u8]) -> Staged {
+    stage_opened(bytes, open_bytes)
+}
+
+fn stage_lists(bytes: &[u8]) -> Staged {
+    stage_opened(bytes, open_lists)
+}
+
+fn stage_opened(bytes: &[u8], open: fn(&Path, &[u8]) -> Result<Package>) -> Staged {
     let temp = tempfile::tempdir().unwrap();
-    let mut package = open_bytes(temp.path(), bytes).unwrap();
+    let mut package = open(temp.path(), bytes).unwrap();
     let folder = temp.path().join("Games/game");
     fs::create_dir_all(&folder).unwrap();
     let mut progress = Vec::new();
@@ -455,6 +474,335 @@ fn an_unknown_setup_script_is_refused() {
     ));
 }
 
+/// A package with a base list and a DLC list, each with its own pieces, and
+/// a whole file the lists never name.
+fn lists_package(base: &[u8], dlc: &[u8]) -> Vec<u8> {
+    installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(zip, "data/noarch/support/split_files", base, 0o644);
+        file(zip, "data/noarch/support/split_files_dlc", dlc, 0o644);
+        file(zip, "data/noarch/base.bin.split1", b"base-", 0o644);
+        file(zip, "data/noarch/base.bin.split2", b"game", 0o644);
+        file(zip, "data/noarch/dlc/more.bin.split1", b"dlc-", 0o644);
+        file(zip, "data/noarch/dlc/more.bin.split2", b"data", 0o644);
+        file(zip, "data/noarch/whole.bin", b"whole", 0o644);
+    })
+}
+
+fn lists_refusal(bytes: Vec<u8>) -> String {
+    let temp = tempfile::tempdir().unwrap();
+    let error = open_lists(temp.path(), &bytes).unwrap_err();
+    match error.downcast_ref::<PackageError>() {
+        Some(PackageError::Invalid(detail)) => detail.clone(),
+        other => panic!("expected an invalid package, got {other:?}: {error:#}"),
+    }
+}
+
+#[test]
+fn every_split_list_is_read() {
+    let bytes = lists_package(b"base.bin\n", b"dlc/more.bin\n");
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_lists(temp.path(), &bytes).unwrap();
+    let paths: Vec<&str> = package
+        .splits()
+        .iter()
+        .map(|split| split.path.as_str())
+        .collect();
+    // Byte-wise list order: split_files before split_files_dlc.
+    assert_eq!(paths, ["base.bin", "dlc/more.bin"]);
+    assert_eq!(package.assembled_size(), 9 + 8);
+
+    let staged = stage_lists(&bytes);
+    assert_eq!(
+        fs::read(staged.root.join("base.bin")).unwrap(),
+        b"base-game"
+    );
+    assert_eq!(
+        fs::read(staged.root.join("dlc/more.bin")).unwrap(),
+        b"dlc-data"
+    );
+    assert_eq!(fs::read(staged.root.join("whole.bin")).unwrap(), b"whole");
+    assert!(
+        staged
+            .entries
+            .iter()
+            .all(|entry| !entry.path.contains(".split")),
+        "{:#?}",
+        staged.entries
+    );
+}
+
+#[test]
+fn the_original_script_reads_only_the_one_list() {
+    let bytes = lists_package(b"base.bin\n", b"dlc/more.bin\n");
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_bytes(temp.path(), &bytes).unwrap();
+    assert_eq!(package.splits().len(), 1);
+    assert_eq!(package.splits()[0].path, "base.bin");
+}
+
+#[test]
+fn a_listed_file_with_no_pieces_is_skipped() {
+    // No whole file at the path, and a whole file at the path.
+    let bytes = lists_package(b"base.bin\nmissing.bin\nwhole.bin\n", b"dlc/more.bin\n");
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_lists(temp.path(), &bytes).unwrap();
+    assert_eq!(package.splits().len(), 2);
+
+    let staged = stage_lists(&bytes);
+    assert_eq!(fs::read(staged.root.join("whole.bin")).unwrap(), b"whole");
+    assert!(!staged.root.join("missing.bin").exists());
+    entry(&staged.entries, "whole.bin");
+    assert!(
+        staged
+            .entries
+            .iter()
+            .all(|entry| entry.path != "missing.bin"),
+        "{:#?}",
+        staged.entries
+    );
+}
+
+#[test]
+fn a_file_named_again_is_joined_once() {
+    // Twice in one list, and again in the other.
+    let bytes = lists_package(b"base.bin\nbase.bin\n", b"base.bin\ndlc/more.bin\n");
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_lists(temp.path(), &bytes).unwrap();
+    assert_eq!(package.splits().len(), 2);
+    assert_eq!(package.assembled_size(), 9 + 8);
+
+    let staged = stage_lists(&bytes);
+    assert_eq!(
+        fs::read(staged.root.join("base.bin")).unwrap(),
+        b"base-game"
+    );
+    assert_eq!(
+        fs::read(staged.root.join("dlc/more.bin")).unwrap(),
+        b"dlc-data"
+    );
+}
+
+#[test]
+fn only_lists_directly_in_support_are_read() {
+    let bytes = installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(
+            zip,
+            "data/noarch/support/sub/split_files",
+            b"a.bin\n",
+            0o644,
+        );
+        file(
+            zip,
+            "data/noarch/support/sub/split_files_x",
+            b"a.bin\n",
+            0o644,
+        );
+        file(
+            zip,
+            "data/noarch/other/support/split_files",
+            b"a.bin\n",
+            0o644,
+        );
+        file(
+            zip,
+            "data/noarch/support/not_split_files",
+            b"a.bin\n",
+            0o644,
+        );
+        file(zip, "data/noarch/a.bin.split1", b"a", 0o644);
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_lists(temp.path(), &bytes).unwrap();
+    assert!(package.splits().is_empty());
+}
+
+#[test]
+fn a_split_list_that_isnt_a_file_is_refused() {
+    let detail = lists_refusal(installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(zip, "data/noarch/support/split_files", b"", 0o644);
+        dir(zip, "data/noarch/support/split_files_dlc/");
+    }));
+    assert!(
+        detail.contains("support/split_files_dlc isn't a file"),
+        "{detail}"
+    );
+
+    let detail = lists_refusal(installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        link(zip, "data/noarch/support/split_files_dlc", "split_files");
+    }));
+    assert!(
+        detail.contains("support/split_files_dlc isn't a file"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn the_original_script_refuses_a_missing_or_repeated_file() {
+    let detail = refusal(split_package(b"game/missing.bin\n"));
+    assert!(
+        detail.contains("game/missing.bin has no pieces"),
+        "{detail}"
+    );
+    let detail = refusal(split_package(b"game/big.bin\ngame/big.bin\n"));
+    assert!(detail.contains("listed twice"), "{detail}");
+}
+
+#[test]
+fn the_split_lists_script_still_checks_what_it_reads() {
+    for (base, expected) in [
+        (&b"../outside\n"[..], "isn't a safe path"),
+        (b"/etc/passwd\n", "isn't a safe path"),
+        (b"dlc\n", "dlc isn't a file"),
+    ] {
+        let detail = lists_refusal(lists_package(base, b""));
+        assert!(detail.contains(expected), "{detail}");
+    }
+
+    // A piece can't also be a listed output.
+    let detail = lists_refusal(installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(
+            zip,
+            "data/noarch/support/split_files",
+            b"a.split1\na\n",
+            0o644,
+        );
+        file(zip, "data/noarch/a.split1", b"x", 0o644);
+        file(zip, "data/noarch/a.split1.split1", b"y", 0o644);
+    }));
+    assert!(detail.contains("a.split1 is used twice"), "{detail}");
+}
+
+#[test]
+fn a_listed_file_beneath_a_symlinked_folder_is_refused() {
+    for list in [&b"link/big.bin\n"[..], b"link/deep/big.bin\n"] {
+        let detail = lists_refusal(installer(|zip| {
+            file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+            file(zip, "data/noarch/support/split_files", list, 0o644);
+            dir(zip, "data/noarch/real/");
+            link(zip, "data/noarch/link", "real");
+        }));
+        assert!(detail.contains("beneath the symlink link"), "{detail}");
+    }
+}
+
+#[test]
+fn carriage_returns_are_refused_by_the_lists_script_only() {
+    let bytes = lists_package(b"base.bin\r\n", b"");
+    let detail = lists_refusal(bytes.clone());
+    assert!(detail.contains("carriage return"), "{detail}");
+
+    // The original script's behavior is unchanged: the \r is dropped.
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_bytes(temp.path(), &bytes).unwrap();
+    assert_eq!(package.splits().len(), 1);
+    assert_eq!(package.splits()[0].path, "base.bin");
+}
+
+#[test]
+fn other_whitespace_is_refused_by_the_lists_script_only() {
+    // Bash would join "\u{a0}big.bin"; trimming would look for plain pieces.
+    let bytes = installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(
+            zip,
+            "data/noarch/support/split_files",
+            "\u{a0}big.bin\n".as_bytes(),
+            0o644,
+        );
+        file(zip, "data/noarch/\u{a0}big.bin.split1", b"a", 0o644);
+        file(zip, "data/noarch/\u{a0}big.bin.split2", b"b", 0o644);
+    });
+    let detail = lists_refusal(bytes.clone());
+    assert!(detail.contains("odd space"), "{detail}");
+    // The original script looks for plain pieces and finds none.
+    let detail = refusal(bytes);
+    assert!(detail.contains("big.bin has no pieces"), "{detail}");
+
+    // Padding on either end, with plain pieces.
+    for list in ["\u{a0}base.bin\n", "base.bin\u{a0}\n", "\u{3000}\n"] {
+        let bytes = lists_package(list.as_bytes(), b"");
+        let detail = lists_refusal(bytes.clone());
+        assert!(detail.contains("odd space"), "{list:?}: {detail}");
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let bytes = lists_package("\u{a0}base.bin\n".as_bytes(), b"");
+    let package = open_bytes(temp.path(), &bytes).unwrap();
+    assert_eq!(package.splits()[0].path, "base.bin");
+
+    // Spaces and tabs are what bash strips, so they stay fine.
+    let bytes = lists_package(b" \t base.bin \t\n\t\n", b"");
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_lists(temp.path(), &bytes).unwrap();
+    assert_eq!(package.splits()[0].path, "base.bin");
+}
+
+#[test]
+fn lists_are_read_in_byte_order_whatever_the_zip_order() {
+    let bytes = installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        // Written in reverse byte order. "X" sorts before "_".
+        file(
+            zip,
+            "data/noarch/support/split_files_dlc",
+            b"c.bin\n",
+            0o644,
+        );
+        file(zip, "data/noarch/support/split_filesX", b"b.bin\n", 0o644);
+        file(zip, "data/noarch/support/split_files", b"a.bin\n", 0o644);
+        file(zip, "data/noarch/c.bin.split1", b"c", 0o644);
+        file(zip, "data/noarch/b.bin.split1", b"b", 0o644);
+        file(zip, "data/noarch/a.bin.split1", b"a", 0o644);
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let package = open_lists(temp.path(), &bytes).unwrap();
+    let paths: Vec<&str> = package
+        .splits()
+        .iter()
+        .map(|split| split.path.as_str())
+        .collect();
+    assert_eq!(paths, ["a.bin", "b.bin", "c.bin"]);
+}
+
+#[test]
+fn a_folder_named_like_a_list_is_refused_even_when_only_implied() {
+    let detail = lists_refusal(installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(
+            zip,
+            "data/noarch/support/split_files_dlc/inside",
+            b"x\n",
+            0o644,
+        );
+    }));
+    assert!(
+        detail.contains("support/split_files_dlc isn't a file"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn a_listed_piece_is_never_skipped_as_already_joined() {
+    // "a" joins both entries, so "a.split1" is also one of its pieces, and
+    // has pieces of its own.
+    let detail = lists_refusal(installer(|zip| {
+        file(zip, "data/noarch/support/postinst.sh", SCRIPT, 0o755);
+        file(
+            zip,
+            "data/noarch/support/split_files",
+            b"a\na.split1\n",
+            0o644,
+        );
+        file(zip, "data/noarch/a.split1", b"x", 0o644);
+        file(zip, "data/noarch/a.split1.split1", b"y", 0o644);
+    }));
+    assert!(detail.contains("a.split1 is listed twice"), "{detail}");
+}
+
 #[test]
 fn special_files_are_refused() {
     let detail = refusal(installer(|zip| {
@@ -676,9 +1024,19 @@ fn not_enough_space_names_the_sizes_and_place() {
 #[test]
 fn the_shipped_script_list_holds_rimworlds() {
     assert_eq!(
-        crate::units::hex(KNOWN_POSTINST[0]),
+        crate::units::hex(KNOWN_POSTINST[0].hash),
         "6f91f1bb9bdcc33da5ec5a6279b5e727146ebf2eb83ef9d1b206364a69829756"
     );
+    assert_eq!(KNOWN_POSTINST[0].flavor, ScriptFlavor::Single);
+}
+
+#[test]
+fn the_shipped_script_list_holds_the_split_lists_script() {
+    assert_eq!(
+        crate::units::hex(KNOWN_POSTINST[1].hash),
+        "0f8d042b09fe3cd14af2d7ac230fc22274144f1293ea5fe0772a7d1049e3f848"
+    );
+    assert_eq!(KNOWN_POSTINST[1].flavor, ScriptFlavor::Lists);
 }
 
 /// A ZIP64 package whose entries declare these uncompressed sizes in the
