@@ -158,8 +158,10 @@ impl Fixture {
             .stdin(Stdio::null());
         // On macOS the real CrossOver in /Applications would be found, so a
         // folder that isn't there stands in; tests hand over the fake
-        // (`crossover_app`) themselves.
-        if cfg!(target_os = "macos") {
+        // (`crossover_app`) themselves. CI and osaka set it for the whole
+        // run, and wineo's programs inherit it, so an inherited value is kept
+        // as it is rather than replaced.
+        if cfg!(target_os = "macos") && std::env::var_os("WINEO_TEST_CROSSOVER").is_none() {
             command.env("WINEO_TEST_CROSSOVER", root.join("no-crossover"));
         }
         command
