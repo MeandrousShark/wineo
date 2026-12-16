@@ -202,16 +202,19 @@ fn finish(child: KillOnDrop, limit: Duration) -> Output {
 /// Processes a started hook of this fixture left. Hooks and their children
 /// alone carry `WINEO_HOOK=started` with the fixture's state folder.
 #[cfg(target_os = "linux")]
-fn leftovers(root: &Path) -> Vec<u32> {
+fn leftovers(root: &Path) -> Vec<(u32, String)> {
     let state = format!("XDG_STATE_HOME={}", root.join("state").display());
     processes_with_environment(&["WINEO_HOOK=started", &state])
+        .into_iter()
+        .map(|pid| (pid, "has the hook's environment".to_owned()))
+        .collect()
 }
 
 /// Hooks and their children alone work in the fixture's state folder, which
 /// `started` moves them to.
 #[cfg(not(target_os = "linux"))]
-fn leftovers(root: &Path) -> Vec<u32> {
-    processes_in(&root.join("state"))
+fn leftovers(root: &Path) -> Vec<(u32, String)> {
+    processes_in_explained(&root.join("state"))
 }
 
 /// Every test that starts a long-lived hook ends here: nothing of the hook's
@@ -223,10 +226,19 @@ fn sweep(root: &Path) {
         thread::sleep(Duration::from_millis(50));
         left = leftovers(root);
     }
-    for &pid in &left {
-        kill_if(pid, || leftovers(root).contains(&pid));
+    // Read before the kills below take them away.
+    let found: Vec<String> = left
+        .iter()
+        .map(|(pid, how)| format!("{} ({how})", describe(*pid)))
+        .collect();
+    for &(pid, _) in &left {
+        kill_if(pid, || leftovers(root).iter().any(|(left, _)| *left == pid));
     }
-    assert!(left.is_empty(), "the started hook left {left:?} running");
+    assert!(
+        left.is_empty(),
+        "the started hook left these running:\n{}",
+        found.join("\n")
+    );
 }
 
 fn state_value<'a>(state: &'a str, key: &str) -> Option<&'a str> {
