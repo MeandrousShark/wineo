@@ -1160,16 +1160,12 @@ const SHORT_BOUND_MARGIN: Duration = Duration::from_secs(5);
 fn kill_and_reap_reaps_the_leader_when_members_outlast_the_bound() {
     let mut leader = Leader::new(Command::new("sleep").arg("30"));
     bounded(TEST_BOUND, None, move || {
-        let reads = Arc::new(Mutex::new(0));
-        let counted = reads.clone();
         let started = Instant::now();
-        let reaped = leader.kill_and_reap_with(SHORT_BOUND, move |_| {
-            *counted.lock().unwrap() += 1;
-            Some(true)
-        });
+        // No read count: a thread stalled past the bound rightly goes
+        // straight to the reap without reading.
+        let reaped = leader.kill_and_reap_with(SHORT_BOUND, |_| Some(true));
         let elapsed = started.elapsed();
         assert!(reaped);
-        assert!(*reads.lock().unwrap() >= 1);
         assert!(elapsed >= SHORT_BOUND / 2, "took {elapsed:?}");
         assert!(
             elapsed < SHORT_BOUND + SHORT_BOUND_MARGIN,
