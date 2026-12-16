@@ -285,6 +285,8 @@ fn a_pinned_build_that_isnt_installed_still_refuses() {
     );
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_steam_proton_is_picked_and_nothing_is_downloaded() {
     let root = tempfile::tempdir().unwrap();

@@ -359,6 +359,8 @@ fn vkd3d_proton_compares_folder_names_not_tags() {
     );
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn another_launchers_build_is_ignored() {
     let mut home = Home::new();
@@ -968,6 +970,8 @@ fn older_builds_are_the_family_below_its_newest() {
     assert!(older(Provider::Vkd3d).is_empty());
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn older_builds_leave_out_what_remove_would_refuse() {
     let mut home = Home::new();

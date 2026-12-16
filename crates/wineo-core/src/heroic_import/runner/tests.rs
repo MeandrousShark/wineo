@@ -1,3 +1,4 @@
+#[cfg(target_os = "linux")]
 use crate::test_script::write_script;
 use std::fs;
 use std::path::Path;
@@ -233,6 +234,8 @@ fn heroic_game(root: &Path, name: &str) -> HeroicImport {
     imported
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn heroics_build_is_used_in_place_when_scanning_is_on() {
     let root = tempdir();
@@ -279,6 +282,8 @@ fn heroics_build_is_still_copied_in_a_portable_folder() {
     assert!(matches!(suggestion, RunnerSuggestion::Copy(_)));
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_same_named_build_in_wineos_root_wins_over_heroics() {
     let root = tempdir();
@@ -298,6 +303,8 @@ fn a_same_named_build_in_wineos_root_wins_over_heroics() {
     assert_eq!(fs::read_dir(&wineo).unwrap().count(), 1);
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_folder_name_wineo_cannot_use_is_known_by_its_derived_name() {
     let root = tempdir();
@@ -376,6 +383,8 @@ fn an_alias_named_folder_is_never_used_in_place() {
     }
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_wine_named_folder_is_never_used_in_place() {
     let root = tempdir();
@@ -405,6 +414,8 @@ fn a_wine_named_folder_is_never_used_in_place() {
     assert!(matches!(suggestion, RunnerSuggestion::Copy(_)));
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_build_reached_through_a_symlink_is_still_heroics() {
     use std::os::unix::fs::symlink;
@@ -443,6 +454,8 @@ fn a_broken_same_named_build_in_wineos_root_is_not_used() {
     assert!(matches!(suggestion, RunnerSuggestion::Copy(_)));
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_scanning_import_registers_heroics_name_and_copies_nothing() {
     use crate::cancel::Token;

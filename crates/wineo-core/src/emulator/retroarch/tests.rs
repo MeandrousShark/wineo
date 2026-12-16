@@ -179,6 +179,8 @@ fn a_core_linked_from_two_folders_counts_once() {
     );
 }
 
+// Flatpak is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_flatpak_finds_its_own_cores_with_info_from_inside_the_app() {
     let f = Fixture::new();

@@ -821,18 +821,13 @@ fn steps_a_leftover_record_shows_done_still_run_for_a_new_install() {
     assert_eq!(fx.record().unwrap().setup, leftover.setup);
 }
 
+// The odd state folder comes from `XDG_STATE_HOME`, which macOS ignores.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_run_directory_cmd_cant_be_given_is_refused_clearly() {
     let mut fx = Fixture::new();
     let home = fx._root.path().to_owned();
     let state = home.join("Zoë's state");
-    // macOS ignores `XDG_STATE_HOME`, so there the state folder comes from
-    // a home with the same name.
-    let home = if cfg!(target_os = "macos") {
-        state.clone()
-    } else {
-        home
-    };
     fx.paths = Paths::select(
         move |key| match key {
             "HOME" => Some(home.clone().into_os_string()),

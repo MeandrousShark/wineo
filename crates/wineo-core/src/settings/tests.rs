@@ -1138,6 +1138,8 @@ fn apply_reports_what_it_did() {
     assert_eq!(config.env["WINEDEBUG"], "-all");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn apply_returns_desktop_changes() {
     let (root, paths) = setup();

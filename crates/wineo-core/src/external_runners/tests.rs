@@ -124,6 +124,8 @@ fn library_paths_come_from_the_vdf() {
     );
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn unset_or_off_means_nothing_external() {
     let home = tempfile::tempdir().unwrap();
@@ -703,6 +705,8 @@ fn a_root_reached_through_a_symlink_into_a_launcher_folder_is_still_theirs() {
     assert!(nested.join("GE-Proton11-2/proton").is_file());
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_unrelated_root_still_removes_and_one_above_a_launcher_folder_is_unaffected() {
     let home = tempfile::tempdir().unwrap();
