@@ -342,6 +342,40 @@ fn native_restore_with_malformed_global_config_completes() {
 }
 
 #[test]
+fn a_desktop_target_whose_exe_is_gone_restores_without_a_desktop() {
+    let f = Fixture::new();
+    let text = "kind = 'native'\n[targets.game]\nexe = '/nonexistent/game'\ndesktop = true\n";
+    f.config("game", text);
+    let entry = remove(&f.paths, "game", false).unwrap();
+
+    let restored = restore(&f.paths, &entry.id);
+    // Linux says which entry it couldn't make; macOS has none to make.
+    if cfg!(target_os = "linux") {
+        let error = restored.unwrap_err().to_string();
+        assert!(
+            error.contains("desktop entry game was not created"),
+            "{error}"
+        );
+    } else {
+        restored.unwrap();
+    }
+    assert_eq!(
+        fs::read_to_string(f.paths.environment_config("game")).unwrap(),
+        text
+    );
+    // The missing exe is still validate's to report.
+    let report = crate::validate::check_environment(&f.paths, "game").unwrap();
+    assert!(
+        report.problems.iter().any(|problem| {
+            problem.code == crate::validate::Code::NativeExeInvalid
+                && problem.message.contains("/nonexistent/game")
+        }),
+        "{:?}",
+        report.problems
+    );
+}
+
+#[test]
 fn wine_restore_with_malformed_global_config_completes() {
     let f = Fixture::new();
     let prefix = f.wine("game");

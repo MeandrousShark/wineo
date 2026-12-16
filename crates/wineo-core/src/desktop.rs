@@ -90,6 +90,11 @@ pub fn apply_with(
     held: bool,
     global: &GlobalConfig,
 ) -> Result<Vec<Change>> {
+    // Without a desktop, nothing here is worth a lock or a runner. A portable
+    // root still goes on to report what it skipped.
+    if supported(paths).is_ok() && applications_dir(paths).is_none() {
+        return Ok(Vec::new());
+    }
     let Ok(environment) = Environment::load(paths, name) else {
         return Ok(Vec::new());
     };
@@ -238,6 +243,9 @@ pub(crate) fn pending_in(
     prefix: Option<&Path>,
     listed: &[Entry],
 ) -> Result<Vec<Pending>> {
+    if applications_dir(paths).is_none() {
+        return Ok(Vec::new());
+    }
     let plan = plan(paths, global, environment, runner, prefix, listed)?;
     let mut pending = Vec::new();
     for (target, draft) in plan.wanted {
@@ -270,6 +278,11 @@ fn reconcile_with(
                 reason: Error::PortableDesktop.to_string(),
             })
             .collect());
+    }
+    // Checked before any draft, so a broken target isn't reported as a
+    // skipped entry on a system that has no entries.
+    if applications_dir(paths).is_none() {
+        return Ok(Vec::new());
     }
     let plan = plan(paths, global, environment, runner, prefix, &list(paths)?)?;
     let mut changes = Vec::new();
@@ -383,6 +396,9 @@ pub fn remove_all(paths: &Paths, environment: &str) -> Result<Vec<String>> {
 /// The file is left alone if it is no longer that entry.
 pub fn remove_entry(paths: &Paths, entry: &Entry) -> Result<()> {
     supported(paths)?;
+    if applications_dir(paths).is_none() {
+        return Ok(());
+    }
     // The names come from a file anyone could have written, and end up in
     // icon paths.
     for name in [&entry.environment, &entry.target] {
@@ -1193,3 +1209,7 @@ fn shortcut_for(wine_prefix: &Path, exe: &str) -> Option<String> {
 // Desktop entries are Linux-only.
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+
+// The gate itself, on every OS.
+#[cfg(test)]
+mod gate_tests;
