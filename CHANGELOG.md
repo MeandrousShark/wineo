@@ -4,6 +4,12 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.13.2 - 2026-12-16
+
+Fixes:
+
+- GOG updates and installs of RimWorld 1.7 and its DLC work again: wineo reads the new setup script GOG ships with them.
+
 ## 1.13.1 - 2026-12-13
 
 Two small additions to the desktop app, and fixes.
