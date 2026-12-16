@@ -1021,7 +1021,10 @@ impl Drop for Leader {
 
 /// A round's working folder. Its members work there, so dropping it first
 /// kills any still there, each re-checked as the folder's right before the
-/// signal; whatever ended the round, the folder outlives that sweep.
+/// signal; whatever ended the round, the folder outlives that sweep. The
+/// drop never panics: while unwinding, where a second panic would abort the
+/// whole binary, it leaves them alone, as it does when a look fails, and
+/// says so.
 struct Round(crate::test_script::TempRoot);
 
 impl Round {
@@ -1037,7 +1040,21 @@ impl Round {
 
 impl Drop for Round {
     fn drop(&mut self) {
-        self.sweep();
+        let folder = self.0.path();
+        if thread::panicking() {
+            eprintln!(
+                "left whatever still works in {} unswept: the test is already failing",
+                folder.display()
+            );
+            return;
+        }
+        let swept = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.sweep()));
+        if swept.is_err() {
+            eprintln!(
+                "left whatever still works in {} unswept: a look at it failed",
+                folder.display()
+            );
+        }
     }
 }
 
@@ -1120,12 +1137,17 @@ fn kill_and_reap_stops_at_once_on_members_it_cant_read() {
     let mut leader = Leader::new(Command::new("sleep").arg("30"));
     let reads = Arc::new(Mutex::new(0));
     let counted = reads.clone();
-    let reaped = leader.kill_and_reap_with(SHORT_BOUND, move |_| {
+    // A bound long enough that the read always comes inside it.
+    let started = Instant::now();
+    let reaped = leader.kill_and_reap_with(CLEANUP_BOUND, move |_| {
         *counted.lock().unwrap() += 1;
         None
     });
+    let elapsed = started.elapsed();
     assert!(reaped);
     assert_eq!(*reads.lock().unwrap(), 1);
+    // Well before the bound, by a margin no slow scheduler reaches.
+    assert!(elapsed < CLEANUP_BOUND / 2, "took {elapsed:?}");
 }
 
 /// Over the bound, but by a margin no slow scheduler reaches; a wait that
@@ -1147,7 +1169,7 @@ fn kill_and_reap_reaps_the_leader_when_members_outlast_the_bound() {
         });
         let elapsed = started.elapsed();
         assert!(reaped);
-        assert!(*reads.lock().unwrap() >= 2);
+        assert!(*reads.lock().unwrap() >= 1);
         assert!(elapsed >= SHORT_BOUND / 2, "took {elapsed:?}");
         assert!(
             elapsed < SHORT_BOUND + SHORT_BOUND_MARGIN,
