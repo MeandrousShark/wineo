@@ -978,21 +978,52 @@ fn a_stop_kills_a_member_that_joins_after_the_kill() {
     });
 }
 
+/// A group leader a test started. If the test ends without reaping it, as
+/// when an assertion fails, it's killed with its group and reaped, while it
+/// still pins the group number.
+struct Leader {
+    child: Child,
+    reaped: bool,
+}
+
+impl Leader {
+    fn new(command: &mut Command) -> Self {
+        Self {
+            child: process_group(command).spawn().unwrap(),
+            reaped: false,
+        }
+    }
+
+    /// `kill_and_reap_with` on the leader, noting a reap.
+    fn kill_and_reap_with(
+        &mut self,
+        bound: Duration,
+        members: impl Fn(u32) -> Option<bool>,
+    ) -> bool {
+        self.reaped = kill_and_reap_with(&mut self.child, bound, members);
+        self.reaped
+    }
+}
+
+impl Drop for Leader {
+    fn drop(&mut self) {
+        if !self.reaped {
+            let _ = signal_led_group(&self.child, Signal::KILL);
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
 #[test]
 fn kill_and_reap_kills_a_member_that_joins_after_the_kill() {
-    let mut child = process_group(&mut Command::new("sleep"))
-        .arg("30")
-        .spawn()
-        .unwrap();
-    let group = child.id();
-    bounded(TEST_BOUND, Some(group), move || {
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    let group = leader.child.id();
+    bounded(TEST_BOUND, None, move || {
         let joiner = Arc::new(Mutex::new(None));
         let started = Instant::now();
-        let reaped = kill_and_reap_with(
-            &mut child,
-            CLEANUP_BOUND,
-            joins_after_the_kill(group, joiner.clone()),
-        );
+        let reaped =
+            leader.kill_and_reap_with(CLEANUP_BOUND, joins_after_the_kill(group, joiner.clone()));
         let elapsed = started.elapsed();
         assert!(reaped);
         assert!(elapsed < CLEANUP_BOUND, "took {elapsed:?}");
@@ -1001,31 +1032,122 @@ fn kill_and_reap_kills_a_member_that_joins_after_the_kill() {
 }
 
 /// A shell forking members as fast as it can when the kill comes, where
-/// macOS can finish forking one after the group kill went by.
+/// macOS can finish forking one after the group kill went by. The members
+/// work in the round's own folder, so any left are found there by the
+/// fixtures' pinned checks, never by a group number whose leader is gone.
 #[test]
 fn kill_and_reap_leaves_nothing_of_a_group_forking_as_it_is_killed() {
-    for _ in 0..10 {
-        let mut child = process_group(&mut Command::new("sh"))
-            .args([
-                "-c",
-                "i=0; while [ \"$i\" -lt 300 ]; do sleep 30 & i=$((i + 1)); done; wait",
-            ])
-            .spawn()
-            .unwrap();
-        let group = child.id();
-        bounded(TEST_BOUND, Some(group), move || {
-            thread::sleep(Duration::from_millis(20));
-            assert!(kill_and_reap(&mut child));
-            let left = group_has_live_members(group);
-            if left != Some(false) {
-                // Survivors keep the group, so its number is still theirs.
-                if let Some(group) = Pid::from_raw(group as i32) {
-                    let _ = rustix::process::kill_process_group(group, Signal::KILL);
-                }
+    let rounds = 10;
+    let mut mid_fork = 0;
+    for _ in 0..rounds {
+        let dir = crate::test_script::tempdir();
+        let folder = dir.path().to_owned();
+        let mut leader = Leader::new(
+            Command::new("sh")
+                .args([
+                    "-c",
+                    "sleep 30 & : >forking; i=1; while [ \"$i\" -lt 300 ]; do sleep 30 & i=$((i + 1)); done; : >forked; wait",
+                ])
+                .current_dir(&folder),
+        );
+        let interrupted = bounded_value(TEST_BOUND, None, move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !folder.join("forking").exists() {
+                assert!(Instant::now() < deadline, "the shell never forked");
+                thread::sleep(Duration::from_millis(1));
             }
-            assert_eq!(left, Some(false));
+            let interrupted = !folder.join("forked").exists();
+            let last = Arc::new(Mutex::new(None));
+            let seen = last.clone();
+            assert!(leader.kill_and_reap_with(CLEANUP_BOUND, move |group| {
+                let read = group_has_live_members(group);
+                *seen.lock().unwrap() = Some(read);
+                read
+            }));
+            let left = crate::test_script::processes_in(&folder);
+            for &pid in &left {
+                crate::test_script::kill_owned(&folder, pid);
+            }
+            assert_eq!(left, [0u32; 0], "members outlived the kill");
+            // Seen empty while the leader still pinned the group.
+            assert_eq!(*last.lock().unwrap(), Some(Some(false)));
+            interrupted
         });
+        mid_fork += usize::from(interrupted);
+        drop(dir);
     }
+    assert!(
+        mid_fork * 2 >= rounds,
+        "only {mid_fork} of {rounds} kills came mid-fork"
+    );
+}
+
+/// The bound for the unit tests below, short so a wait that runs it out
+/// shows.
+const SHORT_BOUND: Duration = Duration::from_millis(500);
+
+#[test]
+fn kill_and_reap_stops_at_once_on_members_it_cant_read() {
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    let reads = Arc::new(Mutex::new(0));
+    let counted = reads.clone();
+    let started = Instant::now();
+    let reaped = leader.kill_and_reap_with(SHORT_BOUND, move |_| {
+        *counted.lock().unwrap() += 1;
+        None
+    });
+    let elapsed = started.elapsed();
+    assert!(reaped);
+    assert_eq!(*reads.lock().unwrap(), 1);
+    assert!(elapsed < SHORT_BOUND / 2, "took {elapsed:?}");
+}
+
+/// A member that never goes, read as live every time, ends the wait at the
+/// bound with the leader reaped.
+#[test]
+fn kill_and_reap_reaps_the_leader_when_members_outlast_the_bound() {
+    let mut leader = Leader::new(Command::new("sleep").arg("30"));
+    let reads = Arc::new(Mutex::new(0));
+    let counted = reads.clone();
+    let started = Instant::now();
+    let reaped = leader.kill_and_reap_with(SHORT_BOUND, move |_| {
+        *counted.lock().unwrap() += 1;
+        Some(true)
+    });
+    let elapsed = started.elapsed();
+    assert!(reaped);
+    assert!(*reads.lock().unwrap() >= 2);
+    assert!(elapsed >= SHORT_BOUND / 2, "took {elapsed:?}");
+    assert!(
+        elapsed < SHORT_BOUND + Duration::from_millis(300),
+        "took {elapsed:?}"
+    );
+}
+
+/// A leader the kill never reaches stands in for one stuck in
+/// uninterruptible sleep: it isn't a group leader, so the group signal
+/// finds no group.
+#[test]
+fn kill_and_reap_gives_up_on_a_stuck_leader_at_the_bound() {
+    let child = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut leader = Leader {
+        child,
+        reaped: false,
+    };
+    let started = Instant::now();
+    let reaped = leader.kill_and_reap_with(SHORT_BOUND, |_| Some(true));
+    let elapsed = started.elapsed();
+    assert!(!reaped);
+    assert!(leader.child.try_wait().unwrap().is_none());
+    assert!(elapsed >= SHORT_BOUND / 2, "took {elapsed:?}");
+    assert!(
+        elapsed < SHORT_BOUND + Duration::from_millis(300),
+        "took {elapsed:?}"
+    );
 }
 
 #[test]

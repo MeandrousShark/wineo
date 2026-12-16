@@ -588,40 +588,58 @@ fn abandon<E>(
 }
 
 /// Kills the group `leader` leads and reaps the leader, for a caller giving
-/// up on a stop. Only for a child nothing has reaped yet. Gives up after
+/// up on a run. Only for a child nothing has reaped yet. Gives up after
 /// `CLEANUP_BOUND`, leaving a leader stuck in uninterruptible sleep unreaped
 /// rather than hanging; false then, and true once the leader is reaped.
 pub fn kill_and_reap(leader: &mut Child) -> bool {
     kill_and_reap_with(leader, CLEANUP_BOUND, group_has_live_members)
 }
 
+/// [`kill_and_reap`] for a caller whose stop already killed the group until
+/// none was left or its bound ran out, as [`abandon`] does: one more kill and
+/// the leader's reap, without waiting on the members a second time, so a
+/// member stuck in uninterruptible sleep costs one bound, not two.
+pub fn kill_once_and_reap(leader: &mut Child) -> bool {
+    let _ = signal_led_group(leader, Signal::KILL);
+    reap_within(leader, CLEANUP_BOUND, |leader| {
+        leader.try_wait().map(|status| status.is_some())
+    })
+}
+
 /// [`kill_and_reap`] with the group's members read by `members`. A group
 /// kill can miss a member that joins after it, such as one macOS was still
-/// forking, so it kills again until none is left, as [`abandon`] does, and
-/// only then reaps: the unreaped leader keeps the group number from being
-/// reused meanwhile. Members it can't read end the wait, as there.
-fn kill_and_reap_with(
+/// forking, so once the leader has exited it kills again while a member is
+/// left, as [`abandon`] does, and only then reaps: the unreaped leader keeps
+/// the group number from being reused meanwhile. Members it can't read end
+/// the wait, as there. The bound counts from before the first kill, and no
+/// read starts after it.
+pub(crate) fn kill_and_reap_with(
     leader: &mut Child,
     bound: Duration,
     members: impl Fn(u32) -> Option<bool>,
 ) -> bool {
-    let _ = signal_led_group(leader, Signal::KILL);
     let deadline = Instant::now() + bound;
+    let _ = signal_led_group(leader, Signal::KILL);
     let mut poll = SETTLE_POLL;
     loop {
         match leader_exited(leader) {
-            Ok(true) if members(leader.id()) != Some(true) => break,
-            Ok(_) => {}
             // Reaping decides, as before.
             Err(_) => break,
+            // The kill is on its way; a repeat would add nothing yet.
+            Ok(false) => {}
+            Ok(true) => {
+                if Instant::now() >= deadline || members(leader.id()) != Some(true) {
+                    break;
+                }
+                // Like the first kill, a failed repeat only means the next
+                // read decides.
+                let _ = signal_led_group(leader, Signal::KILL);
+            }
         }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             break;
         }
-        // The first kill landed, so a failed repeat only means the next read
-        // decides.
-        let _ = signal_led_group(leader, Signal::KILL);
         std::thread::sleep(poll.min(left));
         poll = (poll * 2).min(SETTLE_POLL_MAX);
     }
