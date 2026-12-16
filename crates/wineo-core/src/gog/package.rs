@@ -23,21 +23,51 @@ mod stage;
 pub use stage::{StageProgress, remove_staging, stage, staging_name};
 pub(crate) use stage::{open_dir_at, open_folder, open_parent, remove_at};
 
-/// SHA-256 of every GOG `support/postinst.sh` wineo knows how to stand in
-/// for. Each only assembles split files.
-pub const KNOWN_POSTINST: &[[u8; 32]] = &[
-    // RimWorld
-    [
-        0x6f, 0x91, 0xf1, 0xbb, 0x9b, 0xdc, 0xc3, 0x3d, 0xa5, 0xec, 0x5a, 0x62, 0x79, 0xb5, 0xe7,
-        0x27, 0x14, 0x6e, 0xbf, 0x2e, 0xb8, 0x3e, 0xf9, 0xd1, 0xb2, 0x06, 0x36, 0x4a, 0x69, 0x82,
-        0x97, 0x56,
-    ],
+/// How a known setup script treats split files, which the stand-in follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptFlavor {
+    /// Reads only `support/split_files`. A listed file with no pieces, or
+    /// listed twice, is an invalid package.
+    Single,
+    /// Reads every `support/split_files*` list, base game and one per DLC. A
+    /// listed file with no pieces is skipped, and one already joined by an
+    /// earlier mention is left alone.
+    Lists,
+}
+
+/// A GOG `support/postinst.sh` wineo knows how to stand in for, by SHA-256.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KnownScript {
+    pub hash: [u8; 32],
+    pub flavor: ScriptFlavor,
+}
+
+/// Every known script only assembles split files.
+pub const KNOWN_POSTINST: &[KnownScript] = &[
+    // RimWorld, before 1.7 rev1065
+    KnownScript {
+        hash: [
+            0x6f, 0x91, 0xf1, 0xbb, 0x9b, 0xdc, 0xc3, 0x3d, 0xa5, 0xec, 0x5a, 0x62, 0x79, 0xb5,
+            0xe7, 0x27, 0x14, 0x6e, 0xbf, 0x2e, 0xb8, 0x3e, 0xf9, 0xd1, 0xb2, 0x06, 0x36, 0x4a,
+            0x69, 0x82, 0x97, 0x56,
+        ],
+        flavor: ScriptFlavor::Single,
+    },
+    // RimWorld 1.7 rev1065 and its DLC packages
+    KnownScript {
+        hash: [
+            0x0f, 0x8d, 0x04, 0x2b, 0x09, 0xfe, 0x3c, 0xd1, 0x4a, 0xf2, 0xd7, 0xac, 0x23, 0x0f,
+            0xc2, 0x22, 0x74, 0x14, 0x4f, 0x12, 0x93, 0xea, 0x5f, 0xe0, 0x77, 0x2a, 0x7d, 0x10,
+            0x49, 0xe3, 0xf8, 0x48,
+        ],
+        flavor: ScriptFlavor::Lists,
+    },
 ];
 
 const GAME_PREFIX: &[u8] = b"data/noarch/";
 const POSTINST: &str = "support/postinst.sh";
 const SPLIT_FILES: &str = "support/split_files";
-/// Small files read whole while opening: the setup script, the split list,
+/// Small files read whole while opening: the setup script, the split lists,
 /// and symlink targets.
 const SMALL_LIMIT: u64 = 1024 * 1024;
 /// Like Linux's limit on symlinks followed in one lookup.
@@ -157,7 +187,7 @@ pub fn open(path: &Path) -> Result<Package> {
 
 /// `open` with the list of known setup scripts supplied, so tests can use
 /// their own.
-pub(crate) fn open_with(path: &Path, known: &[[u8; 32]]) -> Result<Package> {
+pub(crate) fn open_with(path: &Path, known: &[KnownScript]) -> Result<Package> {
     let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
     let walk = file
         .try_clone()
@@ -245,10 +275,10 @@ pub(crate) fn open_with(path: &Path, known: &[[u8; 32]]) -> Result<Package> {
             }
             let bytes = read_small(&mut archive, index, POSTINST)?;
             let hash: [u8; 32] = Sha256::digest(&bytes).into();
-            if !known.contains(&hash) {
+            let Some(script) = known.iter().find(|script| script.hash == hash) else {
                 return Err(PackageError::UnsupportedScript.into());
-            }
-            split_files(&mut archive, &entries)?
+            };
+            split_files(&mut archive, &entries, script.flavor)?
         }
     };
 
@@ -449,76 +479,105 @@ fn read_small(archive: &mut ZipArchive<File>, index: usize, path: &str) -> Resul
     Ok(bytes)
 }
 
-/// Reads `support/split_files` the way the known script does, plus a last
-/// line with no trailing newline.
+/// The split lists the known script reads: just `support/split_files`, or
+/// every entry directly in `support/` named `split_files*`, in byte-wise name
+/// order like the shell glob.
+fn list_paths(entries: &BTreeMap<String, Entry>, flavor: ScriptFlavor) -> Vec<&str> {
+    match flavor {
+        ScriptFlavor::Single => entries
+            .get_key_value(SPLIT_FILES)
+            .map(|(path, _)| path.as_str())
+            .into_iter()
+            .collect(),
+        ScriptFlavor::Lists => entries
+            .range(SPLIT_FILES.to_owned()..)
+            .map(|(path, _)| path.as_str())
+            .take_while(|path| path.starts_with(SPLIT_FILES))
+            .collect(),
+    }
+}
+
+/// Reads the split lists the way the known script does, plus a last line
+/// with no trailing newline.
 fn split_files(
     archive: &mut ZipArchive<File>,
     entries: &BTreeMap<String, Entry>,
+    flavor: ScriptFlavor,
 ) -> Result<Vec<Split>> {
-    let Some(list) = entries.get(SPLIT_FILES) else {
-        return Ok(Vec::new());
-    };
-    let index = match (list.kind, list.index) {
-        (EntryType::File, Some(index)) => index,
-        _ => return Err(invalid(format!("{SPLIT_FILES} isn't a file")).into()),
-    };
-    let bytes = read_small(archive, index, SPLIT_FILES)?;
-    let text =
-        String::from_utf8(bytes).map_err(|_| invalid(format!("{SPLIT_FILES} isn't UTF-8")))?;
-
     let mut splits = Vec::new();
     let mut claimed = BTreeSet::new();
-    for line in text.lines() {
-        let path = line.trim();
-        if path.is_empty() {
-            continue;
-        }
-        check_path(path)?;
-        if let Some(entry) = entries.get(path)
-            && entry.kind != EntryType::File
-        {
-            return Err(invalid(format!("{path} isn't a file")).into());
-        }
-        let (dir, name) = match path.rsplit_once('/') {
-            Some((dir, name)) => (Some(dir), name),
-            None => (None, path),
+    // Files already joined, which a later mention leaves alone.
+    let mut joined = BTreeSet::new();
+    for list_path in list_paths(entries, flavor) {
+        let list = &entries[list_path];
+        let index = match (list.kind, list.index) {
+            (EntryType::File, Some(index)) => index,
+            _ => return Err(invalid(format!("{list_path} isn't a file")).into()),
         };
-        let prefix = format!("{name}.split");
-        let mut pieces = Vec::new();
-        let mut size = 0;
-        for entry in entries.values() {
-            let (entry_dir, entry_name) = match entry.path.rsplit_once('/') {
-                Some((dir, name)) => (Some(dir), name),
-                None => (None, entry.path.as_str()),
-            };
-            if entry_dir != dir || !entry_name.starts_with(&prefix) {
+        let bytes = read_small(archive, index, list_path)?;
+        let text =
+            String::from_utf8(bytes).map_err(|_| invalid(format!("{list_path} isn't UTF-8")))?;
+        for line in text.lines() {
+            let path = line.trim();
+            if path.is_empty() {
                 continue;
             }
-            if entry.kind != EntryType::File {
-                return Err(invalid(format!("{} isn't a file", entry.path)).into());
+            check_path(path)?;
+            if let Some(entry) = entries.get(path)
+                && entry.kind != EntryType::File
+            {
+                return Err(invalid(format!("{path} isn't a file")).into());
             }
-            pieces.push(entry.path.clone());
-            size = checked_sum([size, entry.size])?;
-        }
-        if pieces.is_empty() {
-            return Err(invalid(format!("{path} has no pieces")).into());
-        }
-        // BTreeMap order is already byte-wise; sort anyway so it never
-        // depends on that.
-        pieces.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-        if !claimed.insert(path.to_owned()) {
-            return Err(invalid(format!("{path} is listed twice")).into());
-        }
-        for piece in &pieces {
-            if !claimed.insert(piece.clone()) {
-                return Err(invalid(format!("{piece} is used twice")).into());
+            if flavor == ScriptFlavor::Lists && joined.contains(path) {
+                continue;
             }
+            let (dir, name) = match path.rsplit_once('/') {
+                Some((dir, name)) => (Some(dir), name),
+                None => (None, path),
+            };
+            let prefix = format!("{name}.split");
+            let mut pieces = Vec::new();
+            let mut size = 0;
+            for entry in entries.values() {
+                let (entry_dir, entry_name) = match entry.path.rsplit_once('/') {
+                    Some((dir, name)) => (Some(dir), name),
+                    None => (None, entry.path.as_str()),
+                };
+                if entry_dir != dir || !entry_name.starts_with(&prefix) {
+                    continue;
+                }
+                if entry.kind != EntryType::File {
+                    return Err(invalid(format!("{} isn't a file", entry.path)).into());
+                }
+                pieces.push(entry.path.clone());
+                size = checked_sum([size, entry.size])?;
+            }
+            if pieces.is_empty() {
+                // The script leaves a file with no pieces alone: an earlier
+                // install already merged it.
+                if flavor == ScriptFlavor::Lists {
+                    continue;
+                }
+                return Err(invalid(format!("{path} has no pieces")).into());
+            }
+            // BTreeMap order is already byte-wise; sort anyway so it never
+            // depends on that.
+            pieces.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+            if !claimed.insert(path.to_owned()) {
+                return Err(invalid(format!("{path} is listed twice")).into());
+            }
+            for piece in &pieces {
+                if !claimed.insert(piece.clone()) {
+                    return Err(invalid(format!("{piece} is used twice")).into());
+                }
+            }
+            joined.insert(path.to_owned());
+            splits.push(Split {
+                path: path.to_owned(),
+                pieces,
+                size,
+            });
         }
-        splits.push(Split {
-            path: path.to_owned(),
-            pieces,
-            size,
-        });
     }
     Ok(splits)
 }
