@@ -383,7 +383,7 @@ fn resolve_staged_path(
             let target = if target.is_absolute() {
                 let target = lexical_normalize(&target);
                 if let Ok(relative) = target.strip_prefix(final_root) {
-                    staging.join(relative)
+                    real_staging.join(relative)
                 } else {
                     target
                 }

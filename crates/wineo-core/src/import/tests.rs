@@ -1187,6 +1187,36 @@ fn runners_copy_into_a_root_reached_through_a_symlink() {
 }
 
 #[test]
+fn a_chain_of_internal_links_under_a_symlinked_root_counts_each_link_once() {
+    let root = crate::test_script::tempdir();
+    let real = root.path().join("real");
+    fs::create_dir(&real).unwrap();
+    let linked = root.path().join("linked");
+    symlink(&real, &linked).unwrap();
+    let staging = linked.join("staging");
+    fs::create_dir(&staging).unwrap();
+    let destination = linked.join("destination");
+    // 25 absolute links through the destination, as a copy writes them:
+    // within the 40-link limit only if each hop lands in the real staging
+    // folder rather than walking the linked root above it again.
+    let hops = 25;
+    for hop in 0..hops {
+        symlink(
+            destination.join(format!("hop-{}", hop + 1)),
+            staging.join(format!("hop-{hop}")),
+        )
+        .unwrap();
+    }
+    fs::write(staging.join(format!("hop-{hops}")), "end").unwrap();
+    let resolved = staged_path(&staging.join("hop-0"), &staging, &destination)
+        .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(
+        resolved,
+        fs::canonicalize(staging.join(format!("hop-{hops}"))).unwrap()
+    );
+}
+
+#[test]
 fn proton_runner_copy_preserves_executable_modes_and_internal_links() {
     let root = crate::test_script::tempdir();
     proton_runner(root.path(), "GE-Proton9-20");
