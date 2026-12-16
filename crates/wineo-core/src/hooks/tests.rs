@@ -124,10 +124,10 @@ fn hooks_after_variables_and_portable_root() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_run_in_home_capture_output_and_report_nonzero_exit() {
-    let root = tempfile::tempdir().unwrap();
+    // Canonical, since `pwd` prints macOS's /private/var for /var.
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path(), false);
     let locks = Locks::new(&paths);
     let guard = locks
@@ -236,7 +236,6 @@ fn join_with_watchdog<T>(task: thread::JoinHandle<T>, running: &Identity) -> T {
     task.join().unwrap()
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_cancel_kills_background_sleep() {
     interrupted(
@@ -246,7 +245,6 @@ fn hooks_cancel_kills_background_sleep() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_cancel_escalates_after_timeout_for_term_trap() {
     let timeout = Duration::from_millis(200);
@@ -260,7 +258,6 @@ fn hooks_cancel_escalates_after_timeout_for_term_trap() {
     assert!(elapsed < Duration::from_secs(5));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_cancel_keeps_identity_when_leader_exits_before_child() {
     interrupted(
@@ -270,7 +267,6 @@ fn hooks_cancel_keeps_identity_when_leader_exits_before_child() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_force_token_kills_now() {
     let (status, elapsed) = interrupted(
@@ -282,7 +278,6 @@ fn hooks_force_token_kills_now() {
     assert!(elapsed < Duration::from_secs(5));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_recorded_group_can_be_killed_by_another_caller() {
     // The shell spins rather than waiting on `sleep`: members are killed
@@ -299,7 +294,6 @@ fn hooks_recorded_group_can_be_killed_by_another_caller() {
     assert!(elapsed < Duration::from_secs(5));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_cancel_term_trap_exiting_zero_is_canceled() {
     let (status, _) = interrupted(
@@ -310,7 +304,6 @@ fn hooks_cancel_term_trap_exiting_zero_is_canceled() {
     assert!(status.success());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_kill_now_rejects_stale_identity_and_leaves_live_child() {
     let child = Command::new("sleep")
@@ -343,7 +336,6 @@ fn hooks_kill_now_rejects_stale_identity_and_leaves_live_child() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_cancel_escalates_when_process_inspection_is_unknown() {
     let root = Arc::new(tempfile::tempdir().unwrap());
@@ -394,7 +386,6 @@ fn hooks_cancel_escalates_when_process_inspection_is_unknown() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_normal_exit_leaves_background_child_running() {
     let root = tempfile::tempdir().unwrap();
@@ -418,14 +409,13 @@ fn hooks_normal_exit_leaves_background_child_running() {
         .trim()
         .parse()
         .unwrap();
-    struct Cleanup(u32);
-    impl Drop for Cleanup {
+    struct Cleanup<'a>(&'a Path, u32);
+    impl Drop for Cleanup<'_> {
         fn drop(&mut self) {
-            let _ =
-                rustix::process::kill_process(Pid::from_raw(self.0 as i32).unwrap(), Signal::KILL);
+            crate::test_script::kill_owned(self.0, self.1);
         }
     }
-    let _cleanup = Cleanup(child);
+    let _cleanup = Cleanup(root.path(), child);
     assert!(matches!(outcome, Outcome::Finished(status) if status.success()));
     assert!(process::start_time(child).is_some());
     assert!(rustix::process::test_kill_process(Pid::from_raw(child as i32).unwrap()).is_ok());
@@ -525,12 +515,20 @@ fn wait_gone(pid: u32) {
 
 /// Live processes of a started hook run from `home`: they alone carry
 /// `WINEO_HOOK=started` with it as their working folder.
+#[cfg(target_os = "linux")]
 fn leftovers(home: &Path) -> Vec<u32> {
     let home = fs::canonicalize(home).unwrap();
     crate::test_script::processes_with_environment(&["WINEO_HOOK=started"])
         .into_iter()
         .filter(|&pid| crate::test_script::process_cwd(pid).is_some_and(|cwd| cwd == home))
         .collect()
+}
+
+/// macOS shows no environment while SIP is on, but `home` is the test's
+/// own folder, so only its hooks work there.
+#[cfg(not(target_os = "linux"))]
+fn leftovers(home: &Path) -> Vec<u32> {
+    crate::test_script::processes_in(home)
 }
 
 /// Every test that starts a long-lived hook ends here: nothing of the hook's
@@ -543,9 +541,7 @@ fn sweep(home: &Path) {
         left = leftovers(home);
     }
     for &pid in &left {
-        if let Some(pid) = Pid::from_raw(pid as i32) {
-            let _ = rustix::process::kill_process(pid, Signal::KILL);
-        }
+        crate::test_script::kill_if(pid, || leftovers(home).contains(&pid));
     }
     assert!(left.is_empty(), "the started hook left {left:?} running");
 }
@@ -559,7 +555,6 @@ fn stubborn_started(dir: &Path) -> String {
     )
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn the_started_hook_is_told_it_is_started_and_has_no_end_variables() {
     let root = tempfile::tempdir().unwrap();
@@ -591,7 +586,6 @@ fn the_started_hook_is_told_it_is_started_and_has_no_end_variables() {
     sweep(root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stopping_the_started_hook_gives_it_term_then_kills_the_whole_group() {
     let root = tempfile::tempdir().unwrap();
@@ -616,7 +610,6 @@ fn stopping_the_started_hook_gives_it_term_then_kills_the_whole_group() {
     sweep(root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_force_kills_the_started_hook_at_once_and_a_late_one_cuts_its_grace() {
     let root = tempfile::tempdir().unwrap();
@@ -656,7 +649,6 @@ fn a_force_kills_the_started_hook_at_once_and_a_late_one_cuts_its_grace() {
     sweep(paths.home());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_started_hook_that_failed_by_itself_is_a_warning_and_one_wineo_stopped_isnt() {
     let root = tempfile::tempdir().unwrap();
@@ -681,7 +673,6 @@ fn a_started_hook_that_failed_by_itself_is_a_warning_and_one_wineo_stopped_isnt(
     sweep(root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn dropping_the_started_hook_kills_its_group() {
     let root = tempfile::tempdir().unwrap();

@@ -650,7 +650,6 @@ fn proton_win32_is_typed_and_writes_nothing() {
     assert!(!paths.environment_config("game").exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn canceled_prefix_removes_partial_state() {
     let root = tempfile::tempdir().unwrap();
@@ -840,7 +839,6 @@ fn the_runner_build_stays_locked_until_released() {
     assert!(removable());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn create_and_install_runs_the_installer_under_the_create_lock() {
     let root = tempfile::tempdir().unwrap();
@@ -885,7 +883,6 @@ fn create_and_install_runs_the_installer_under_the_create_lock() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn create_and_install_keeps_the_environment_after_a_failed_installer() {
     let root = tempfile::tempdir().unwrap();
@@ -902,7 +899,6 @@ fn create_and_install_keeps_the_environment_after_a_failed_installer() {
     assert!(prefix_dir(&paths).join("system.reg").exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn create_and_install_canceled_while_building_leaves_nothing() {
     let root = tempfile::tempdir().unwrap();
@@ -921,7 +917,6 @@ fn create_and_install_canceled_while_building_leaves_nothing() {
     assert!(!prefix_dir(&paths).exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn create_and_install_canceled_during_the_installer_keeps_the_environment() {
     let root = tempfile::tempdir().unwrap();
@@ -962,7 +957,6 @@ fn create_and_install_canceled_during_the_installer_keeps_the_environment() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_gog_installer_step_gets_its_arguments_and_variables() {
     let root = tempfile::tempdir().unwrap();

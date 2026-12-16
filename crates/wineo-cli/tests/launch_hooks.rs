@@ -156,6 +156,7 @@ fn wait_for_forced_run(run: &mut Child) {
     assert_eq!(run.wait().unwrap().code(), Some(137));
 }
 
+#[cfg(target_os = "linux")]
 fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
     let expected_state = format!("XDG_STATE_HOME={}", f.root.path().join("state").display());
     processes_with_environment(&[&expected_state])
@@ -163,6 +164,16 @@ fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
         // As a whole word, since `ps` joins the arguments with spaces and the
         // executable's path may hold some.
         .find(|&pid| process_command_line(pid).is_some_and(|line| has_word(&line, "__supervise")))
+}
+
+/// macOS shows no environment while SIP is on, so the supervisor is the
+/// run lock's holder, checked to be one by its command line.
+#[cfg(not(target_os = "linux"))]
+fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
+    let pid = f.runtime("app").holder_pid().ok()??;
+    process_command_line(pid)
+        .is_some_and(|line| has_word(&line, "__supervise"))
+        .then_some(pid)
 }
 
 fn gate_hook(marker: &std::path::Path, release: &std::path::Path) -> String {
@@ -187,7 +198,6 @@ fn captured_failure(path: &std::path::Path) -> String {
     )
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn preparation_failures_run_after_once_in_the_launching_process() {
     for mode in ["start", "run"] {
@@ -245,7 +255,6 @@ fn preparation_failures_run_after_once_in_the_launching_process() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn failed_or_canceled_winetricks_runs_after_once_and_preserves_the_error() {
     for mode in ["start", "run"] {
@@ -304,7 +313,6 @@ fn failed_or_canceled_winetricks_runs_after_once_and_preserves_the_error() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn failed_launch_blocks_exclusive_operations_through_launcher_cleanup() {
     for mode in ["start", "run"] {
@@ -367,7 +375,6 @@ fn failed_launch_blocks_exclusive_operations_through_launcher_cleanup() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn launcher_cleanup_after_uses_the_two_signal_wait_then_kill_behavior() {
     let f = Fixture::new();
@@ -443,7 +450,6 @@ fn hook_group(f: &Fixture, name: &str) -> u32 {
         .group
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn before_program_after_order_for_detached_and_attached_launches() {
     for mode in ["start", "run"] {
@@ -476,7 +482,6 @@ fn before_program_after_order_for_detached_and_attached_launches() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn before_can_create_a_missing_executable_before_target_checks() {
     let f = Fixture::new();
@@ -505,7 +510,6 @@ fn before_can_create_a_missing_executable_before_target_checks() {
     assert_eq!(fs::read_to_string(order).unwrap(), "program\nafter\n");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failed_before_hook_cancels_the_launch_and_skips_after() {
     let f = Fixture::new();
@@ -529,7 +533,6 @@ fn a_failed_before_hook_cancels_the_launch_and_skips_after() {
     assert!(!f.runtime("app").is_running().unwrap());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_during_before_cancels_the_hook_and_skips_after() {
     let f = Fixture::new();
@@ -556,7 +559,6 @@ fn ctrl_c_during_before_cancels_the_hook_and_skips_after() {
     assert!(!after.exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_during_before_cancels_the_hook() {
     let f = Fixture::new();
@@ -585,7 +587,6 @@ fn stop_during_before_cancels_the_hook() {
     assert!(!after.exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn force_stop_during_before_kills_the_hook_group() {
     let f = Fixture::new();
@@ -620,7 +621,6 @@ fn force_stop_during_before_kills_the_hook_group() {
     assert!(!after.exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn confirmed_after_kill_requires_the_same_hook_run() {
     let f = Fixture::new();
@@ -679,7 +679,6 @@ fn confirmed_after_kill_requires_the_same_hook_run() {
     ));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn concurrent_run_lock_skips_after_when_before_finishes() {
     for mode in ["start", "run"] {
@@ -732,7 +731,6 @@ fn concurrent_run_lock_skips_after_when_before_finishes() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn native_hooks_keep_order_and_receive_native_environment_values() {
     let f = Fixture::new();
@@ -811,7 +809,6 @@ fn native_hooks_keep_order_and_receive_native_environment_values() {
     assert_eq!(fields[8], "UNSET", "{after_env}");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_during_attached_run_before_cancels_it() {
     let f = Fixture::new();
@@ -836,7 +833,6 @@ fn stop_during_attached_run_before_cancels_it() {
     assert!(!after.exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_during_attached_run_after_waits_for_the_hook() {
     let f = Fixture::new();
@@ -919,7 +915,6 @@ fn sigint_interrupts_a_slow_stop_without_hooks() {
     assert_success(&f.run(&["stop", "--force", "app"]));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hookless_launch_creates_only_the_existing_operation_lock_files() {
     let f = Fixture::new();
@@ -956,7 +951,6 @@ fn hookless_launch_creates_only_the_existing_operation_lock_files() {
     assert_success(&f.run(&["stop", "app"]));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hookless_launch_reports_runner_errors_before_target_errors() {
     let f = Fixture::new();
@@ -979,7 +973,6 @@ fn hookless_launch_reports_runner_errors_before_target_errors() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn hooks_do_not_block_another_environment_sharing_the_prefix() {
     for phase in ["before", "after"] {
@@ -1027,7 +1020,6 @@ fn hooks_do_not_block_another_environment_sharing_the_prefix() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_second_launch_is_busy_during_before_and_status_reports_it() {
     let f = Fixture::new();
@@ -1080,7 +1072,6 @@ fn a_second_launch_is_busy_during_before_and_status_reports_it() {
     assert_success(&child.wait_with_output().unwrap());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn status_and_launches_during_after_show_ended_but_busy() {
     let f = Fixture::new();
@@ -1149,7 +1140,6 @@ fn status_and_launches_during_after_show_ended_but_busy() {
     });
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn starting_an_already_running_game_does_not_run_before_again() {
     let f = Fixture::new();
@@ -1176,7 +1166,6 @@ fn starting_an_already_running_game_does_not_run_before_again() {
     assert_success(&f.run(&["stop", "app"]));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn after_receives_exit_values_and_runs_after_a_failed_spawn() {
     let f = Fixture::new();
@@ -1248,7 +1237,6 @@ fn after_receives_exit_values_and_runs_after_a_failed_spawn() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_runs_after_and_force_stop_kills_after_hook_children() {
     let f = Fixture::new();
@@ -1309,7 +1297,6 @@ fn stop_runs_after_and_force_stop_kills_after_hook_children() {
     assert!(f.state("app").contains("status = \"exited\""));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_while_stop_waits_leaves_the_after_hook_running() {
     let f = Fixture::new();
@@ -1346,7 +1333,6 @@ fn ctrl_c_while_stop_waits_leaves_the_after_hook_running() {
     });
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn restart_waits_for_after_before_starting_again() {
     let f = Fixture::new();
@@ -1390,7 +1376,6 @@ fn restart_waits_for_after_before_starting_again() {
     });
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn restart_during_before_reports_started() {
     let f = Fixture::new();
@@ -1416,7 +1401,6 @@ fn restart_during_before_reports_started() {
     fs::write(release, "").unwrap();
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_twice_during_after_waits_then_kills_the_hook_group() {
     let f = Fixture::new();
@@ -1454,7 +1438,6 @@ fn ctrl_c_twice_during_after_waits_then_kills_the_hook_group() {
     });
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_during_the_program_announces_after_so_the_next_one_kills_it() {
     let f = Fixture::new();
@@ -1497,7 +1480,6 @@ fn ctrl_c_during_the_program_announces_after_so_the_next_one_kills_it() {
     });
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn batched_stop_signals_are_polite_but_a_later_signal_forces_a_wine_run() {
     for signal_name in ["-HUP", "-TERM"] {
@@ -1527,7 +1509,6 @@ fn batched_stop_signals_are_polite_but_a_later_signal_forces_a_wine_run() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_second_stop_command_forces_a_wine_run() {
     let f = Fixture::new();
@@ -1547,7 +1528,6 @@ fn a_second_stop_command_forces_a_wine_run() {
     assert!(f.state("app").contains("status = \"stopped\""));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_second_ctrl_c_forces_a_wine_run() {
     let f = Fixture::new();
@@ -1575,7 +1555,6 @@ fn a_second_ctrl_c_forces_a_wine_run() {
     assert!(f.state("app").contains("status = \"stopped\""));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn batched_stop_signals_are_polite_but_a_later_signal_forces_a_detached_supervisor() {
     for signal_name in ["-HUP", "-TERM"] {
@@ -1616,7 +1595,6 @@ fn batched_stop_signals_are_polite_but_a_later_signal_forces_a_detached_supervis
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_second_stop_command_forces_a_detached_wine_supervisor() {
     let f = Fixture::new();
@@ -1645,7 +1623,6 @@ fn a_second_stop_command_forces_a_detached_wine_supervisor() {
     assert!(f.state("app").contains("status = \"stopped\""));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn batched_after_hook_signals_wait_but_a_later_signal_kills_the_hook() {
     for signal_name in ["-HUP", "-TERM"] {
@@ -1695,7 +1672,6 @@ fn batched_after_hook_signals_wait_but_a_later_signal_kills_the_hook() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_later_signal_kills_an_announced_after_hook() {
     for signal_name in ["-HUP", "-TERM"] {
@@ -1736,7 +1712,6 @@ fn a_later_signal_kills_an_announced_after_hook() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn force_stop_of_the_program_says_how_to_kill_the_after_hook() {
     let f = Fixture::new();
@@ -1768,7 +1743,6 @@ fn force_stop_of_the_program_says_how_to_kill_the_after_hook() {
     assert_eq!(stdout(&stopped), "Stopped app\n");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn after_uses_stopped_values_and_failed_after_is_only_a_warning() {
     let f = Fixture::new();
@@ -1825,7 +1799,6 @@ fn after_uses_stopped_values_and_failed_after_is_only_a_warning() {
     assert!(stderr(&run).contains("warning:"), "{}", stderr(&run));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn lost_run_does_not_run_after() {
     let f = Fixture::new();
@@ -1861,7 +1834,6 @@ fn lost_run_does_not_run_after() {
     assert_success(&f.run(&["stop", "app"]));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn failed_spawn_preserves_the_previous_real_run_record() {
     for mode in ["start", "run"] {
@@ -1902,7 +1874,6 @@ fn failed_spawn_preserves_the_previous_real_run_record() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn exec_winetricks_and_installers_do_not_run_hooks() {
     let f = Fixture::new();
@@ -1958,7 +1929,6 @@ fn exec_winetricks_and_installers_do_not_run_hooks() {
     assert_eq!(json["hooks"], serde_json::Value::Null);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_started_only_environment_reads_as_having_hooks() {
     let f = Fixture::new();

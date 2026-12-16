@@ -1057,7 +1057,6 @@ fn heroic_native(f: &Fixture, config: &Path, extra: &[&str]) -> std::process::Ou
     f.run(&args)
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_native_heroic_game_imports_as_a_native_environment() {
     let f = Fixture::new();

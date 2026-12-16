@@ -222,7 +222,6 @@ fn repair_restores_support_files_and_game_local_dependency_files() {
     assert!(updated.saved.is_empty());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn repair_reruns_every_setup_step_and_a_clean_one_still_journals() {
     let fx = Fixture::new();
@@ -400,7 +399,6 @@ fn an_unstarted_reinstall_of_the_current_selection_never_makes_a_file_tracked() 
     assert_whole(&fx, "100");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_interrupted_repair_is_finished_as_a_repair() {
     for point in [
@@ -608,7 +606,6 @@ fn a_reinstall_across_a_newer_build_hashes_everything() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_reinstall_on_the_current_build_still_runs_and_reruns_setup() {
     let fx = Fixture::new();
@@ -717,7 +714,6 @@ fn as_installer_game(fx: &Fixture) {
     lock.remove_galaxy_files().unwrap();
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_installer_game_moves_onto_galaxy_keeping_what_matches_and_deleting_nothing() {
     let fx = Fixture::new();
@@ -885,7 +881,6 @@ fn an_interrupted_move_onto_galaxy_is_finished_as_a_reinstall() {
 
 // A record left by a move off Galaxy.
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_sidecar_left_by_a_move_to_the_installer_track_pins_no_store_version() {
     let fx = Fixture::new();
@@ -911,7 +906,6 @@ fn a_sidecar_left_by_a_move_to_the_installer_track_pins_no_store_version() {
     assert!(!version.exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_galaxy_folders_sidecar_still_pins_its_versions() {
     let fx = Fixture::new();
@@ -966,7 +960,6 @@ fn with_field(bytes: &[u8], pointer: &str, key: &str, value: serde_json::Value) 
     serde_json::to_vec(&json).unwrap()
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_record_with_a_field_from_a_newer_release_still_pins_its_versions() {
     let fx = Fixture::new();
@@ -984,7 +977,6 @@ fn a_record_with_a_field_from_a_newer_release_still_pins_its_versions() {
     assert!(version.is_dir());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_record_with_a_newer_version_keeps_every_redistributable() {
     cleanup_keeps_the_store_when_the_record_is(
@@ -993,13 +985,11 @@ fn a_record_with_a_newer_version_keeps_every_redistributable() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_corrupt_record_keeps_every_redistributable() {
     cleanup_keeps_the_store_when_the_record_is(|_| b"garbage".to_vec(), "expected value");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_record_that_fails_validation_keeps_every_redistributable() {
     cleanup_keeps_the_store_when_the_record_is(
@@ -1014,7 +1004,6 @@ fn a_record_that_fails_validation_keeps_every_redistributable() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn installing_a_game_beside_an_unreadable_record_warns_and_removes_nothing() {
     let fx = Fixture::new();

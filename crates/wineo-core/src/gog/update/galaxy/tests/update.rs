@@ -978,7 +978,6 @@ fn a_dlc_only_update_interrupted_anywhere_finishes_once() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn setup_reruns_only_the_steps_whose_identity_changed() {
     let fx = Fixture::new();
@@ -1018,7 +1017,6 @@ fn setup_reruns_only_the_steps_whose_identity_changed() {
     ));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_stopped_in_setup_carries_on_from_the_step_without_downloading() {
     for (point, skip) in [
@@ -1055,7 +1053,6 @@ fn an_update_stopped_in_setup_carries_on_from_the_step_without_downloading() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failed_setup_step_blocks_launch_until_updating_again() {
     let fx = Fixture::new();
@@ -1101,7 +1098,6 @@ fn an_update_refuses_while_the_game_runs() {
     assert_updated(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_snapshot_restore_during_an_updates_setup_is_refused() {
     let fx = Fixture::new();

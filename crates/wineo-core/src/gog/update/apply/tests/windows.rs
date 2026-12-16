@@ -320,7 +320,6 @@ fn assert_installed(fx: &Fixture) {
     assert!(!fx.launch_refused());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_windows_install_creates_the_environment_runs_each_installer_and_commits() {
     let fx = offered();
@@ -399,7 +398,6 @@ fn a_windows_install_creates_the_environment_runs_each_installer_and_commits() {
     assert_eq!(cached(&fx, DLC), 0);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn broken_library_does_not_block_windows_gog_install() {
     let fx = offered();
@@ -447,7 +445,6 @@ fn a_game_with_only_windows_installers_defaults_to_windows_and_linux_can_be_aske
     assert_eq!(plan.platform(), Platform::Windows);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_play_task_with_no_file_or_no_info_gives_no_default_target() {
     for info_file in [
@@ -480,7 +477,6 @@ fn a_play_task_with_no_file_or_no_info_gives_no_default_target() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_language_the_installed_game_doesnt_report_is_said_without_guessing_why() {
     let fx = Fixture::windows();
@@ -508,7 +504,6 @@ fn a_language_the_installed_game_doesnt_report_is_said_without_guessing_why() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn another_language_picks_its_installer_inno_name_and_locale() {
     let fx = Fixture::windows();
@@ -578,7 +573,6 @@ fn the_space_check_is_twice_the_installers_and_says_its_an_estimate() {
     assert_eq!(fx.downloads(), 0);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_setup_that_never_started_offers_its_wizard_once() {
     for code in [1, 3, 7] {
@@ -626,7 +620,6 @@ fn a_setup_that_never_started_offers_its_wizard_once() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_setup_canceled_before_changing_anything_keeps_the_journal() {
     let fx = offered();
@@ -643,7 +636,6 @@ fn a_setup_canceled_before_changing_anything_keeps_the_journal() {
     assert_installed(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_setup_that_stopped_partway_keeps_every_file_until_update_finishes_it() {
     for code in [4, 5, 6, 8, 9] {
@@ -687,7 +679,6 @@ fn a_setup_that_stopped_partway_keeps_every_file_until_update_finishes_it() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_dlc_that_never_started_is_failed_and_one_partway_blocks_the_game() {
     let fx = offered();
@@ -731,7 +722,6 @@ fn a_dlc_that_never_started_is_failed_and_one_partway_blocks_the_game() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_dlc_with_no_windows_installer_is_unavailable() {
     let fx = offered();
@@ -753,7 +743,6 @@ fn a_dlc_with_no_windows_installer_is_unavailable() {
     assert!(!fx.launch_refused());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_canceled_installer_keeps_the_journal() {
     let fx = offered();
@@ -785,7 +774,6 @@ fn a_canceled_installer_keeps_the_journal() {
     assert_installed(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_install_interrupted_at_each_step_is_finished_by_update_or_installing_again() {
     for (at, by_update) in [
@@ -820,7 +808,6 @@ fn an_install_interrupted_at_each_step_is_finished_by_update_or_installing_again
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_install_resumed_without_its_cached_installers_downloads_them_again() {
     let fx = offered();
@@ -834,7 +821,6 @@ fn an_install_resumed_without_its_cached_installers_downloads_them_again() {
     assert_installed(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn the_environment_and_prefix_stay_reserved_between_installers() {
     let fx = offered();
@@ -872,7 +858,6 @@ fn the_environment_and_prefix_stay_reserved_between_installers() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn finishing_with_update_also_keeps_the_prefix_reserved() {
     let fx = offered();
@@ -898,7 +883,6 @@ fn finishing_with_update_also_keeps_the_prefix_reserved() {
     assert_installed(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_cancel_after_the_installers_stops_before_the_target_and_commit() {
     let fx = offered();
@@ -921,7 +905,6 @@ fn a_cancel_after_the_installers_stops_before_the_target_and_commit() {
     assert_installed(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_info_file_that_isnt_a_small_regular_file_isnt_read() {
     for make in [
@@ -1027,7 +1010,6 @@ fn prefix(fx: &Fixture) -> PathBuf {
         .join("rimworld")
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_check_finds_a_windows_update_and_the_update_runs_the_newer_installer() {
     let fx = installed_windows();
@@ -1093,7 +1075,6 @@ fn a_check_finds_a_windows_update_and_the_update_runs_the_newer_installer() {
     ));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn each_installed_dlc_with_a_newer_version_runs_after_the_game() {
     let fx = installed_windows();
@@ -1109,7 +1090,6 @@ fn each_installed_dlc_with_a_newer_version_runs_after_the_game() {
     assert_settled(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_dlc_only_update_runs_only_the_dlc() {
     let fx = installed_windows();
@@ -1122,7 +1102,6 @@ fn a_dlc_only_update_runs_only_the_dlc() {
     assert_settled(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_patch_gog_lists_is_never_used_and_the_full_installer_runs() {
     let fx = installed_windows();
@@ -1145,7 +1124,6 @@ fn a_patch_gog_lists_is_never_used_and_the_full_installer_runs() {
     assert_settled(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_reinstall_runs_every_current_installer_again() {
     let fx = installed_windows();
@@ -1171,7 +1149,6 @@ fn a_reinstall_runs_every_current_installer_again() {
     assert_settled(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn without_a_graphical_session_an_update_is_refused_before_anything() {
     let fx = installed_windows();
@@ -1196,7 +1173,6 @@ fn without_a_graphical_session_an_update_is_refused_before_anything() {
     assert_eq!(versions(&fx)[0], (RIMWORLD, v("1.0")));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_interrupted_at_each_step_is_finished_by_update() {
     for at in [
@@ -1243,7 +1219,6 @@ fn an_update_interrupted_at_each_step_is_finished_by_update() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_reinstall_interrupted_is_finished_as_a_reinstall() {
     let fx = installed_windows();
@@ -1271,7 +1246,6 @@ fn a_reinstall_interrupted_is_finished_as_a_reinstall() {
     assert_settled(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_dlc_only_update_interrupted_reruns_only_the_dlc() {
     let fx = installed_windows();
@@ -1298,7 +1272,6 @@ fn a_dlc_only_update_interrupted_reruns_only_the_dlc() {
     assert_settled(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failed_update_keeps_every_file_until_update_finishes_it() {
     for code in [4, 5, 6, 8, 9] {
@@ -1329,7 +1302,6 @@ fn a_failed_update_keeps_every_file_until_update_finishes_it() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_whose_installer_never_started_offers_its_wizard_once() {
     for code in [1, 3, 7] {
@@ -1379,7 +1351,6 @@ fn an_update_whose_installer_never_started_offers_its_wizard_once() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_canceled_by_its_installer_before_changing_anything_leaves_the_game() {
     let fx = installed_windows();
@@ -1395,7 +1366,6 @@ fn an_update_canceled_by_its_installer_before_changing_anything_leaves_the_game(
     assert!(!fx.launch_refused());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn finishing_an_update_whose_installer_never_started_keeps_the_journal() {
     let fx = installed_windows();
@@ -1414,7 +1384,6 @@ fn finishing_an_update_whose_installer_never_started_keeps_the_journal() {
     assert!(fx.launch_refused());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_dlc_whose_newer_installer_never_started_stays_as_it_was() {
     let fx = installed_windows();
@@ -1442,7 +1411,6 @@ fn a_dlc_whose_newer_installer_never_started_stays_as_it_was() {
     assert!(status.applicable);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn canceling_an_update_stops_at_its_checkpoints() {
     // While checking the downloaded installers, before anything changed.
@@ -1490,7 +1458,6 @@ fn canceling_an_update_stops_at_its_checkpoints() {
     assert_settled(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_keeps_the_prefix_reserved_to_its_commit() {
     let fx = installed_windows();
@@ -1515,7 +1482,6 @@ fn an_update_keeps_the_prefix_reserved_to_its_commit() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_names_the_language_asked_for_like_an_install() {
     let fx = installed_windows();
@@ -1556,7 +1522,6 @@ fn an_update_names_the_language_asked_for_like_an_install() {
 
 /// Finishing an update whose DLC installer stopped partway, when the retry
 /// never starts: the DLC may be half updated, so the journal stays.
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_dlc_that_never_starts_while_finishing_keeps_the_journal() {
     for (base_too, code) in [(true, 1), (false, 3), (true, 7), (false, 2)] {
@@ -1595,7 +1560,6 @@ fn a_dlc_that_never_starts_while_finishing_keeps_the_journal() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_dlc_that_never_starts_while_finishing_an_install_keeps_the_journal() {
     let fx = offered();
@@ -1614,7 +1578,6 @@ fn a_dlc_that_never_starts_while_finishing_an_install_keeps_the_journal() {
     assert_installed(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_or_reinstall_leaves_a_removed_default_target_removed() {
     let fx = installed_windows();
@@ -1654,7 +1617,6 @@ fn statuses_and_versions(fx: &Fixture) -> Vec<(u64, ProductStatus, Option<String
         .collect()
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn newly_owned_dlc_is_found_and_only_its_installer_runs() {
     let fx = installed_windows();
@@ -1686,7 +1648,6 @@ fn newly_owned_dlc_is_found_and_only_its_installer_runs() {
     assert_eq!(cached(&fx, IDEOLOGY), 0);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failed_windows_dlc_is_retried_and_failing_again_stays_failed() {
     let fx = offered();
@@ -1726,7 +1687,6 @@ fn a_failed_windows_dlc_is_retried_and_failing_again_stays_failed() {
     assert!(!fx.launch_refused());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_retried_dlc_stopping_partway_keeps_the_journal_until_update_finishes_it() {
     let fx = offered();
@@ -1760,7 +1720,6 @@ fn a_retried_dlc_stopping_partway_keeps_the_journal_until_update_finishes_it() {
     assert_eq!(fx.state().journal, None);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_unavailable_windows_dlc_installs_once_gog_offers_it() {
     let fx = offered();
@@ -1786,7 +1745,6 @@ fn an_unavailable_windows_dlc_installs_once_gog_offers_it() {
     assert_eq!(fx.read("Data/Royalty/r.dat"), "royalty v1");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_adding_a_windows_dlc_interrupted_is_finished_by_update() {
     for at in [
@@ -1813,7 +1771,6 @@ fn an_update_adding_a_windows_dlc_interrupted_is_finished_by_update() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_windows_reinstall_also_installs_newly_owned_dlc() {
     let fx = installed_windows();
@@ -1913,7 +1870,6 @@ fn assert_moved(fx: &Fixture) {
     assert_settled(fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_galaxy_game_moves_to_the_installer_track_and_drops_its_record() {
     let fx = installed_windows();
@@ -1934,7 +1890,6 @@ fn a_galaxy_game_moves_to_the_installer_track_and_drops_its_record() {
     assert_moved(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_dlc_that_never_started_while_moving_is_failed_not_kept_as_galaxys() {
     let fx = installed_windows();
@@ -1949,7 +1904,6 @@ fn a_dlc_that_never_started_while_moving_is_failed_not_kept_as_galaxys() {
     assert_eq!(products[1].build, None);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_interrupted_move_is_finished_on_the_installer_track_and_drops_the_record() {
     let fx = installed_windows();
@@ -1983,7 +1937,6 @@ fn an_interrupted_move_is_finished_on_the_installer_track_and_drops_the_record()
     assert_moved(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_crash_after_the_commit_leaves_a_record_that_the_next_installer_run_removes() {
     let fx = installed_windows();
@@ -2003,7 +1956,6 @@ fn a_crash_after_the_commit_leaves_a_record_that_the_next_installer_run_removes(
     assert_moved(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_move_off_galaxy_installs_newly_owned_dlc() {
     let fx = installed_windows();
@@ -2035,7 +1987,6 @@ fn a_move_off_galaxy_installs_newly_owned_dlc() {
     assert_moved_files(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_move_off_galaxy_retries_failed_dlc() {
     let fx = installed_windows();
@@ -2066,7 +2017,6 @@ fn assert_moved_files(fx: &Fixture) {
     assert_eq!(fx.read("galaxy-only.dat"), "stays");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_windows_install_returns_its_new_id_or_a_fingerprint_taken_after_its_target() {
     use crate::environment::Currency;
@@ -2105,7 +2055,6 @@ fn a_windows_install_returns_its_new_id_or_a_fingerprint_taken_after_its_target(
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_windows_install_creates_its_environment_from_the_gaming_template() {
     let fx = offered();

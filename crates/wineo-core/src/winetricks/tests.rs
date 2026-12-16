@@ -341,7 +341,6 @@ fn install_progress_child() {
     assert_eq!(steps, [step("corefonts", 1, 2), step("gdiplus", 2, 2)]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn token_cancels_from_another_thread_and_cleans_partial_work() {
     let root = tempfile::tempdir().unwrap();
@@ -359,11 +358,21 @@ fn token_cancels_from_another_thread_and_cleans_partial_work() {
     )))
     .unwrap();
     // A shell can't trap a signal it started with ignored, and a test run
-    // launched with `&` from a script ignores SIGINT. `env` puts it back to
-    // the default before the child test starts the fake.
-    let output = Command::new("env")
-        .arg("--default-signal=INT")
-        .arg(std::env::current_exe().unwrap())
+    // launched with `&` from a script ignores SIGINT. GNU `env` puts it back
+    // to the default before the child test starts the fake. BSD `env` and
+    // `ps` can neither reset nor show it, so on macOS this test needs SIGINT
+    // at its default from the start, or it fails with the partial file left.
+    #[cfg(target_os = "linux")]
+    let mut child = {
+        let mut command = Command::new("env");
+        command
+            .arg("--default-signal=INT")
+            .arg(std::env::current_exe().unwrap());
+        command
+    };
+    #[cfg(not(target_os = "linux"))]
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    let output = child
         .args([
             "--exact",
             "winetricks::tests::token_cancel_child",
@@ -473,7 +482,6 @@ fn wait_for_settle(prefix: &Path) {
     thread::sleep(Duration::from_millis(200));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn winetricks_waits_for_what_a_verb_left_under_proton() {
     with_fake_program(
@@ -511,7 +519,6 @@ fn proton_settle_child() {
     assert!(done, "winetricks returned with a child still running");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_during_settle_signals_the_group_under_proton() {
     let root = tempfile::tempdir().unwrap();
@@ -557,7 +564,6 @@ fn ctrl_c_during_settle_signals_the_group_under_proton() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn proton_settle_without_an_identity_has_nothing_to_wait_for() {
     let mut leader = Command::new("true").spawn().unwrap();

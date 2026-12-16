@@ -675,7 +675,10 @@ fn staged_removal_child() {
         .unwrap()
         .unwrap();
     let staged = move_out(&paths.default_runner_root().join("abandoned-build-1.0")).unwrap();
-    fs::write(Path::new(&root).join("staged"), staged.to_str().unwrap()).unwrap();
+    // Renamed into place, so the parent never reads it half written.
+    let note = Path::new(&root).join("staged");
+    fs::write(note.with_extension("partial"), staged.to_str().unwrap()).unwrap();
+    fs::rename(note.with_extension("partial"), note).unwrap();
     let mut bytes = [0];
     std::io::stdin().read_exact(&mut bytes).unwrap();
     fs::remove_dir_all(staged).unwrap();
@@ -693,7 +696,8 @@ fn later_removal_sweeps_staging_after_a_process_crashes() {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // Starting another copy of this test binary can be slow on a busy machine.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !f.root.path().join("staged").exists() {
         assert!(
             std::time::Instant::now() < deadline,

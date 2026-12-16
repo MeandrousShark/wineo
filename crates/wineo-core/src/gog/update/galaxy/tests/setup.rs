@@ -158,7 +158,6 @@ fn setup_failure(error: &anyhow::Error) -> String {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn progress_names_each_setup_step() {
     let fx = Fixture::new();
@@ -183,7 +182,6 @@ fn progress_names_each_setup_step() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_plan_lists_the_setup_steps_that_will_run() {
     let fx = Fixture::new();
@@ -226,7 +224,6 @@ fn a_plan_lists_the_setup_steps_that_will_run() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn isi_runs_for_the_game_then_each_redistributable_with_its_arguments() {
     let mut fx = Fixture::new();
@@ -309,7 +306,6 @@ fn isi_runs_for_the_game_then_each_redistributable_with_its_arguments() {
     assert!(!config.contains("WINEO_SETUP"), "{config}");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn isi_runs_for_the_game_then_each_dlc_from_its_own_support_folder() {
     let fx = Fixture::new();
@@ -349,7 +345,6 @@ fn isi_runs_for_the_game_then_each_dlc_from_its_own_support_folder() {
     assert_eq!(products, [GAME, DLC]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_setup_program_gets_heroics_arguments_then_its_own() {
     let fx = Fixture::new();
@@ -380,7 +375,6 @@ fn a_setup_program_gets_heroics_arguments_then_its_own() {
     ));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn nested_quotes_an_msi_and_percent_signs_reach_the_program_verbatim() {
     let fx = Fixture::new();
@@ -414,7 +408,6 @@ fn nested_quotes_an_msi_and_percent_signs_reach_the_program_verbatim() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn every_exit_code_class_is_read_from_the_code_file() {
     // (ISI's code, the runtime's code, the failure's detail, a restart)
@@ -453,7 +446,6 @@ fn every_exit_code_class_is_read_from_the_code_file() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn no_code_file_and_a_missing_program_are_failures() {
     let fx = Fixture::new();
@@ -507,7 +499,6 @@ fn no_code_file_and_a_missing_program_are_failures() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failed_step_blocks_launch_and_installing_again_carries_on_from_it() {
     let fx = Fixture::new();
@@ -546,7 +537,6 @@ fn a_failed_step_blocks_launch_and_installing_again_carries_on_from_it() {
     assert_eq!(fx.record().unwrap().setup.len(), 2);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_crash_between_a_step_and_its_record_runs_it_again() {
     let fx = Fixture::new();
@@ -574,7 +564,6 @@ fn a_crash_between_a_step_and_its_record_runs_it_again() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_changed_version_script_or_interpreter_reruns_only_its_step() {
     let fx = Fixture::new();
@@ -665,7 +654,6 @@ fn a_changed_version_script_or_interpreter_reruns_only_its_step() {
     assert_eq!(setup::remaining(&wanted, &record.setup, true), [0, 1]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn two_games_set_up_two_versions_of_one_redistributable_at_once() {
     let fx = Fixture::new();
@@ -716,7 +704,6 @@ fn two_games_set_up_two_versions_of_one_redistributable_at_once() {
     assert_eq!(programs, expected);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn cleanup_between_a_download_and_setup_keeps_the_version_setup_runs() {
     let fx = Fixture::new();
@@ -739,7 +726,6 @@ fn cleanup_between_a_download_and_setup_keeps_the_version_setup_runs() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_snapshot_restore_during_setup_is_refused() {
     let fx = Fixture::new();
@@ -763,7 +749,6 @@ fn a_snapshot_restore_during_setup_is_refused() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn canceling_during_setup_stops_and_leaves_the_journal() {
     let fx = Fixture::new();
@@ -814,7 +799,6 @@ fn a_galaxy_install_needs_a_graphical_session() {
     assert_installed(&fx);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn steps_a_leftover_record_shows_done_still_run_for_a_new_install() {
     let fx = Fixture::new();
@@ -866,7 +850,6 @@ fn a_run_directory_cmd_cant_be_given_is_refused_clearly() {
 /// current folder.
 const DECOY: &str = "WINEO_TEST_DECOY_CMD";
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_file_named_cmd_in_the_current_folder_is_never_run() {
     let dir = tempfile::tempdir().unwrap();

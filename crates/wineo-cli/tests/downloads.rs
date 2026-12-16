@@ -1,8 +1,11 @@
 mod common;
 
-use common::{Fixture, assert_success, stdout};
+#[cfg(target_os = "linux")]
+use common::stdout;
+use common::{Fixture, assert_success};
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
+// Runner aliases only resolve where runner downloads are supported, Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn new_keeps_an_alias_and_active_runs_keep_their_concrete_version() {
     let f = Fixture::new();

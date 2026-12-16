@@ -629,7 +629,6 @@ fn failed_create_removes_the_dir_it_made() {
     assert!(!paths.environment_config("fails").exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn canceling_prefix_creation_from_another_thread_removes_partial_state() {
     use std::thread;
@@ -704,7 +703,6 @@ fn empty_dir_keeps_going_after_a_failed_entry() {
     assert_eq!(left, ["stuck"]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn canceling_into_an_existing_empty_dir_empties_it_and_keeps_it() {
     use std::thread;

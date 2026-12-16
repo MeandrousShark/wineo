@@ -264,7 +264,6 @@ fn summary_lines(output: &std::process::Output) -> usize {
         .count()
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn commands_print_one_summary_line_for_deprecated_keys() {
     let f = Fixture::new();

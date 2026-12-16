@@ -34,9 +34,16 @@ fn toml_string(value: &str) -> String {
 const GAME: &str = "#!/bin/sh\ni=0\nwhile [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n";
 /// Exits by itself after a second.
 const QUICK: &str = "#!/bin/sh\nsleep 1\n";
-/// Ignores requests to close, so only a kill ends it.
-const STUBBORN: &str =
-    "#!/bin/sh\ntrap '' TERM\ni=0\nwhile [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n";
+/// Ignores requests to close, so only a kill ends it. Says so in
+/// `NAME-game.ready` once it does; see `ignoring_term`.
+const STUBBORN: &str = "#!/bin/sh\ntrap '' TERM\n: >\"$0.ready\"\ni=0\nwhile [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n";
+
+/// Waits for the stubborn game `name` to ignore TERM. The hook can start
+/// before the game's shell gets that far, so a stop sent then would end it.
+fn ignoring_term(f: &Fixture, name: &str) {
+    let ready = f.root.path().join("bin").join(format!("{name}-game.ready"));
+    wait_for("the game to ignore TERM", || ready.exists());
+}
 
 /// A native environment running `program`, with `hooks` as its config's
 /// hook lines.
@@ -56,7 +63,13 @@ fn native(f: &Fixture, name: &str, program: &str, hooks: &str) {
 }
 
 fn started(command: &str) -> String {
-    format!("[hooks]\nstarted = {}\n", toml_string(command))
+    format!("[hooks]\nstarted = {}\n", toml_string(&in_state(command)))
+}
+
+/// `command` run from the fixture's state folder, so `leftovers` can find
+/// what a started hook leaves on macOS, where no environment shows.
+fn in_state(command: &str) -> String {
+    format!("cd \"$XDG_STATE_HOME\" || exit 1; {command}")
 }
 
 fn stop_timeout(f: &Fixture, seconds: u32) {
@@ -188,9 +201,17 @@ fn finish(child: KillOnDrop, limit: Duration) -> Output {
 
 /// Processes a started hook of this fixture left. Hooks and their children
 /// alone carry `WINEO_HOOK=started` with the fixture's state folder.
+#[cfg(target_os = "linux")]
 fn leftovers(root: &Path) -> Vec<u32> {
     let state = format!("XDG_STATE_HOME={}", root.join("state").display());
     processes_with_environment(&["WINEO_HOOK=started", &state])
+}
+
+/// Hooks and their children alone work in the fixture's state folder, which
+/// `started` moves them to.
+#[cfg(not(target_os = "linux"))]
+fn leftovers(root: &Path) -> Vec<u32> {
+    processes_in(&root.join("state"))
 }
 
 /// Every test that starts a long-lived hook ends here: nothing of the hook's
@@ -203,7 +224,7 @@ fn sweep(root: &Path) {
         left = leftovers(root);
     }
     for &pid in &left {
-        kill(pid);
+        kill_if(pid, || leftovers(root).contains(&pid));
     }
     assert!(left.is_empty(), "the started hook left {left:?} running");
 }
@@ -221,7 +242,6 @@ fn assert_no_record(f: &Fixture, name: &str) {
     assert!(!state.contains("[started]"), "{state}");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn started_runs_once_the_program_is_recorded_and_is_gone_before_after() {
     for mode in ["start", "run"] {
@@ -233,13 +253,13 @@ fn started_runs_once_the_program_is_recorded_and_is_gone_before_after() {
         let state_file = f.runtime("app").dir().join("state.toml");
         let program = format!("#!/bin/sh\n{}\nsleep 1\n", append("program"));
         let before = append("before");
-        let started = format!(
+        let started = in_state(&format!(
             "cp {} {}; {}; {}",
             quoted(&state_file),
             quoted(&at_start),
             append("started"),
             hook.command(Term::End)
-        );
+        ));
         // Not knowing counts as alive, so it fails the test.
         let after = format!(
             "{STATE_OF}live() {{ s=$(state_of \"$1\"); case $?/$s in 0/Z*|1/*) return 1 ;; esac; }}; if live $(cat {}) || live $(cat {}); then {}; else {}; fi",
@@ -283,7 +303,6 @@ fn started_runs_once_the_program_is_recorded_and_is_gone_before_after() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn the_hook_is_recorded_while_it_runs_and_tells_its_variables() {
     let f = Fixture::new();
@@ -328,7 +347,6 @@ fn the_hook_is_recorded_while_it_runs_and_tells_its_variables() {
 /// `start` returns once the hook is in the run state, so a `stop` right
 /// after it always knows to wait for the hook. One that can't be started
 /// still lets `start` return.
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn start_returns_once_the_hook_is_recorded_or_failed_to_start() {
     let f = Fixture::new();
@@ -383,7 +401,6 @@ fn start_returns_once_the_hook_is_recorded_or_failed_to_start() {
     assert_no_record(&f, "app");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_hook_that_ends_or_fails_or_never_starts_leaves_the_game_running() {
     // Exits early and cleanly: nothing to say.
@@ -441,7 +458,6 @@ fn a_hook_that_ends_or_fails_or_never_starts_leaves_the_game_running() {
     assert_no_record(&f, "app");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_hook_and_what_it_left_in_the_background_end_with_the_game() {
     let f = Fixture::new();
@@ -472,7 +488,6 @@ fn a_hook_and_what_it_left_in_the_background_end_with_the_game() {
     sweep(f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_hook_that_ignores_term_adds_nothing_to_playtime() {
     let f = Fixture::new();
@@ -497,7 +512,6 @@ fn a_hook_that_ignores_term_adds_nothing_to_playtime() {
     sweep(f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn status_says_running_with_details_while_the_hook_is_stopped() {
     let f = Fixture::new();
@@ -523,7 +537,6 @@ fn status_says_running_with_details_while_the_hook_is_stopped() {
 
 /// Both take their whole `stop_timeout`, which is longer than the 10 s
 /// `stop` allows on top of the game's, so `stop` has to wait for the hook.
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn restart_waits_for_a_game_and_a_hook_that_take_their_whole_timeouts() {
     let f = Fixture::new();
@@ -532,6 +545,7 @@ fn restart_waits_for_a_game_and_a_hook_that_take_their_whole_timeouts() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     assert_success(&f.run(&["start", "app"]));
     let first = hook.pid();
+    ignoring_term(&f, "app");
     let restart = f.run(&["restart", "app"]);
     assert_success(&restart);
     assert!(
@@ -548,7 +562,6 @@ fn restart_waits_for_a_game_and_a_hook_that_take_their_whole_timeouts() {
     sweep(f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn one_ctrl_c_in_run_leaves_the_hook_its_term_and_full_grace() {
     let f = Fixture::new();
@@ -570,7 +583,6 @@ fn one_ctrl_c_in_run_leaves_the_hook_its_term_and_full_grace() {
     sweep(f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_game_killed_by_its_timeout_leaves_the_hook_its_term_and_full_grace() {
     let f = Fixture::new();
@@ -579,6 +591,7 @@ fn a_game_killed_by_its_timeout_leaves_the_hook_its_term_and_full_grace() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     assert_success(&f.run(&["start", "app"]));
     hook.pid();
+    ignoring_term(&f, "app");
     let stop = spawn(&f, &["stop", "app"]);
     wait_for("the hook's TERM", || hook.termed().exists());
     let termed = Instant::now();
@@ -589,7 +602,6 @@ fn a_game_killed_by_its_timeout_leaves_the_hook_its_term_and_full_grace() {
     sweep(f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_game_killed_by_its_timeout_in_run_leaves_the_hook_its_term_and_full_grace() {
     let f = Fixture::new();
@@ -598,6 +610,7 @@ fn a_game_killed_by_its_timeout_in_run_leaves_the_hook_its_term_and_full_grace()
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     let run = spawn(&f, &["run", "app"]);
     hook.pid();
+    ignoring_term(&f, "app");
     let stop = spawn(&f, &["stop", "app"]);
     wait_for("the hook's TERM", || hook.termed().exists());
     let termed = Instant::now();
@@ -612,7 +625,6 @@ fn a_game_killed_by_its_timeout_in_run_leaves_the_hook_its_term_and_full_grace()
     sweep(f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_force_kills_the_hook_at_once_before_and_after_the_game_ended() {
     // Before: the force carries over, and the hook never gets a TERM.
@@ -622,6 +634,7 @@ fn stop_force_kills_the_hook_at_once_before_and_after_the_game_ended() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     assert_success(&f.run(&["start", "app"]));
     hook.pid();
+    ignoring_term(&f, "app");
     hook.child();
     let begun = Instant::now();
     assert_success(&f.run(&["stop", "--force", "app"]));
@@ -645,7 +658,6 @@ fn stop_force_kills_the_hook_at_once_before_and_after_the_game_ended() {
     sweep(f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_first_stop_during_the_hooks_grace_waits_and_a_second_kills_it() {
     let f = Fixture::new();
@@ -665,7 +677,6 @@ fn a_first_stop_during_the_hooks_grace_waits_and_a_second_kills_it() {
     sweep(f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn ctrl_c_twice_in_run_kills_the_hook_at_once() {
     let f = Fixture::new();
@@ -674,21 +685,26 @@ fn ctrl_c_twice_in_run_kills_the_hook_at_once() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     let run = spawn(&f, &["run", "app"]);
     hook.pid();
+    ignoring_term(&f, "app");
     hook.child();
     interrupt(&run);
     thread::sleep(Duration::from_millis(500));
+    let termed_early = hook.termed().exists();
     interrupt(&run);
     let begun = Instant::now();
-    finish(run, Duration::from_secs(10));
+    let output = finish(run, Duration::from_secs(10));
     assert!(begun.elapsed() < Duration::from_secs(10));
     assert!(!hook.alive());
-    assert!(!hook.termed().exists());
+    assert!(
+        !hook.termed().exists(),
+        "the hook got a TERM (before the second Ctrl+C: {termed_early}): {}",
+        stderr(&output)
+    );
     sweep(f.root.path());
 }
 
 /// `stop` reads the hook from the run, so the extra wait holds whatever
 /// became of the config since the launch.
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn stop_waits_for_the_hook_when_the_config_broke_or_dropped_it() {
     let cases = [
@@ -705,6 +721,7 @@ fn stop_waits_for_the_hook_when_the_config_broke_or_dropped_it() {
                 native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
                 assert_success(&f.run(&["start", "app"]));
                 hook.pid();
+                ignoring_term(&f, "app");
                 fs::write(f.config_dir().join("environments/app.toml"), config).unwrap();
                 let stopped = f.run(&["stop", "app"]);
                 assert_success(&stopped);
@@ -720,7 +737,6 @@ fn stop_waits_for_the_hook_when_the_config_broke_or_dropped_it() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_hook_the_run_state_cant_record_is_killed_with_a_warning() {
     for wine in [false, true] {
@@ -806,7 +822,6 @@ fn a_steam_hook_the_run_state_cant_record_is_killed_with_a_warning() {
     sweep(s.f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_failed_settle_takes_the_hook_with_it() {
     let f = Fixture::new();
@@ -856,7 +871,6 @@ fn lose_the_run(f: &Fixture, name: &str) {
     });
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_lost_runs_hook_is_killed_by_stop_and_validate_fix() {
     for wine in [false, true] {
@@ -900,7 +914,6 @@ fn a_lost_runs_hook_is_killed_by_stop_and_validate_fix() {
     }
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_lost_hook_that_left_only_a_child_is_a_warning_and_nothing_is_signaled() {
     let f = Fixture::new();
@@ -922,7 +935,7 @@ fn a_lost_hook_that_left_only_a_child_is_a_warning_and_nothing_is_signaled() {
         alive(child),
         "a hook that couldn't be verified was signaled"
     );
-    kill(child);
+    kill_owned(&f.root.path().join("state"), child);
     assert_no_record(&f, "app");
     assert!(f.state("app").contains("status = \"stopped\""));
     let restarted = f.run(&["start", "app"]);
@@ -1127,7 +1140,7 @@ fn status_logs_a_lost_steam_hook_it_cant_verify() {
         alive(child),
         "a hook that couldn't be verified was signaled"
     );
-    kill(child);
+    kill_owned(&s.f.root.path().join("state"), child);
     assert_no_record(&s.f, "civ");
     assert_success(&s.run(&["stop", "civ"]));
     sweep(s.f.root.path());
@@ -1152,7 +1165,6 @@ fn a_second_launch_of_a_running_steam_game_leaves_its_hook_alone() {
     sweep(s.f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_targets_own_hooks_and_hooks_off_leave_started_out() {
     let f = Fixture::new();
@@ -1189,7 +1201,6 @@ fn a_targets_own_hooks_and_hooks_off_leave_started_out() {
     assert!(marker.exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_started_only_environment_takes_no_locks_and_gets_the_wine_prefix() {
     let f = Fixture::new();
@@ -1226,7 +1237,6 @@ fn a_started_only_environment_takes_no_locks_and_gets_the_wine_prefix() {
     sweep(f.root.path());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn exec_winetricks_and_installers_never_run_started() {
     let f = Fixture::new();
@@ -1253,7 +1263,6 @@ fn exec_winetricks_and_installers_never_run_started() {
     assert!(!marker.exists());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn without_a_started_hook_the_run_state_and_messages_are_as_before() {
     for mode in ["start", "run"] {

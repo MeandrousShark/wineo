@@ -552,7 +552,6 @@ mod tests {
         assert!(matches!(outcome, StopOutcome::NotRunning { messages } if messages.is_empty()));
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn confirmed_after_kill_ignores_a_before_hook() {
         let root = tempfile::tempdir().unwrap();
@@ -577,7 +576,6 @@ mod tests {
         );
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_lost_run_that_does_not_settle_keeps_its_state() {
         let root = tempfile::tempdir().unwrap();

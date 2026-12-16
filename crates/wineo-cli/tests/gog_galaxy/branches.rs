@@ -60,7 +60,6 @@ pub(super) fn words(row: &[&str]) -> Vec<String> {
     row.iter().map(|word| (*word).to_owned()).collect()
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn branch_flag_conflicts_are_usage_errors() {
     let (f, api) = installed();
@@ -146,7 +145,6 @@ fn branch_flag_conflicts_are_usage_errors() {
     assert_eq!(installed_build(&f), "100");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn builds_lists_what_gog_offers_with_marks() {
     let (f, api) = installed();
@@ -203,7 +201,6 @@ fn builds_lists_what_gog_offers_with_marks() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn builds_marks_the_pin_and_the_branch_followed_and_lists_only_generation_2() {
     let (f, api) = installed();
@@ -253,7 +250,6 @@ fn builds_marks_the_pin_and_the_branch_followed_and_lists_only_generation_2() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn builds_says_when_gog_has_private_branches() {
     let (f, api) = installed();
@@ -269,7 +265,6 @@ fn builds_says_when_gog_has_private_branches() {
     assert_eq!(json_of(&out)["private_branches"], true);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_installer_game_has_no_branches() {
     let (f, api) = world();
@@ -325,7 +320,6 @@ fn pin_note(build: &str, version: &str) -> String {
     )
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_game_installs_from_a_branch_and_follows_it() {
     let (f, api) = world();
@@ -360,7 +354,6 @@ fn a_game_installs_from_a_branch_and_follows_it() {
     assert_eq!(game["pinned"], Value::Null);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_game_installs_a_listed_build_and_stays_on_it() {
     let (f, api) = world();
@@ -425,7 +418,6 @@ fn an_install_names_no_command_for_a_branch_or_build_gog_does_not_list() {
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn rolling_back_pins_the_game_until_latest() {
     let (f, api) = installed();
@@ -525,7 +517,6 @@ fn rolling_back_pins_the_game_until_latest() {
     assert!(stdout(&out).contains("up to date"), "{}", stdout(&out));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_build_can_be_named_by_a_version_that_one_build_has() {
     let (f, api) = installed();
@@ -558,7 +549,6 @@ fn a_build_can_be_named_by_a_version_that_one_build_has() {
     assert_eq!(record(&f).follow.pinned.as_deref(), Some("100"));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_update_names_the_way_to_the_listing_for_a_branch_gog_does_not_list() {
     let (f, api) = installed();
@@ -576,7 +566,6 @@ fn an_update_names_the_way_to_the_listing_for_a_branch_gog_does_not_list() {
     assert_eq!(record(&f).follow, Default::default());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn switching_branch_reviews_the_change_and_going_back_returns_to_the_default() {
     let (f, api) = installed();
@@ -634,7 +623,6 @@ fn switching_branch_reviews_the_change_and_going_back_returns_to_the_default() {
     assert_eq!(record(&f).follow, Default::default());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_change_that_touches_no_file_only_changes_what_the_game_follows() {
     let (f, api) = installed();
@@ -705,7 +693,6 @@ fn a_change_that_touches_no_file_only_changes_what_the_game_follows() {
     assert!(state(&f).journal.is_none());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_branch_change_that_stopped_is_finished_with_its_branch() {
     let (f, api) = installed();
@@ -761,7 +748,6 @@ fn a_branch_change_that_stopped_is_finished_with_its_branch() {
     assert_eq!(done.pending, None);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_pin_to_a_build_gog_stopped_listing_is_dropped_when_the_operation_retargets() {
     let (f, api) = installed();
@@ -800,7 +786,6 @@ fn a_pin_to_a_build_gog_stopped_listing_is_dropped_when_the_operation_retargets(
     assert_eq!(record(&f).follow, Default::default());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_reinstall_of_a_pinned_game_whose_build_is_gone_says_how_to_unpin() {
     let (f, api) = installed();
@@ -819,7 +804,6 @@ fn a_reinstall_of_a_pinned_game_whose_build_is_gone_says_how_to_unpin() {
     assert_eq!(record(&f).follow.pinned.as_deref(), Some("100"));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_reinstall_of_a_pinned_game_rebuilds_the_pinned_build() {
     let (f, api) = installed();
@@ -834,7 +818,6 @@ fn a_reinstall_of_a_pinned_game_rebuilds_the_pinned_build() {
     assert!(has_no_row(&stdout(&out), "pin"), "{}", stdout(&out));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_pinned_build_picks_the_branch_it_is_listed_on() {
     let (f, api) = installed();
@@ -861,7 +844,6 @@ fn a_pinned_build_picks_the_branch_it_is_listed_on() {
     assert_eq!(follow.pinned.as_deref(), Some("150"));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_pinned_game_with_nothing_newer_still_shows_its_pin() {
     let (f, api) = installed();
@@ -890,7 +872,6 @@ fn a_pinned_game_with_nothing_newer_still_shows_its_pin() {
     assert_eq!(stdout(&out), "Nothing to update.\n");
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_branch_without_a_generation_2_build_keeps_its_own_note() {
     let (f, api) = installed();
@@ -933,7 +914,6 @@ fn a_branch_without_a_generation_2_build_keeps_its_own_note() {
     assert_eq!(record(&f).follow, Default::default());
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_move_onto_galaxy_can_land_on_a_branch() {
     let (f, api) = world();
@@ -960,7 +940,6 @@ fn a_move_onto_galaxy_can_land_on_a_branch() {
     assert_eq!(record(&f).follow.branch.as_deref(), Some("beta"));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_move_to_the_installer_track_drops_what_the_game_followed() {
     let (f, api) = installed();
@@ -983,7 +962,6 @@ fn a_move_to_the_installer_track_drops_what_the_game_followed() {
     assert_eq!(env["pinned"], Value::Null);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_change_of_pin_asks_before_it_writes() {
     let (f, api) = installed();
@@ -1004,7 +982,6 @@ fn a_change_of_pin_asks_before_it_writes() {
     assert_eq!(record(&f).follow.pinned.as_deref(), Some("100"));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn an_install_on_a_branch_that_stopped_finishes_on_it() {
     let (f, api) = world();
@@ -1062,7 +1039,6 @@ fn an_install_on_a_branch_that_stopped_finishes_on_it() {
     assert_eq!(record(&f).follow.branch.as_deref(), Some("beta"));
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn all_updates_a_pinned_game_that_has_dlc_to_install_and_skips_one_with_only_a_newer_build() {
     const DLC: u64 = 1207658925;
@@ -1134,7 +1110,6 @@ fn all_updates_a_pinned_game_that_has_dlc_to_install_and_skips_one_with_only_a_n
     );
 }
 
-#[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
 #[test]
 fn a_move_off_galaxy_planned_before_a_pin_is_refused_and_keeps_the_pin() {
     let (f, api) = installed();

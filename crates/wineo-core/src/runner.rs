@@ -1021,7 +1021,6 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn canceling_a_copy_idle_wait_does_not_kill_the_source_prefix() {
         let root = crate::test_script::tempdir();
@@ -1153,7 +1152,6 @@ mod tests {
         );
     }
 
-    #[cfg_attr(target_os = "macos", ignore = "plan 0078 step 4: process lifecycle")]
     #[test]
     fn a_killed_group_that_loses_its_leader_first_still_settles() {
         use std::os::unix::process::CommandExt;
