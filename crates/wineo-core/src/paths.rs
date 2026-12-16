@@ -660,6 +660,11 @@ impl Paths {
     }
 }
 
+/// wineo's default data folder as help text shows it, with `~` for home.
+pub fn default_data_shown() -> String {
+    Dirs::defaults(Path::new("~")).data.display().to_string()
+}
+
 /// wineo's own folders on the host, before a portable folder is applied.
 struct Dirs {
     config: PathBuf,

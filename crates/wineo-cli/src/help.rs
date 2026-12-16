@@ -25,12 +25,12 @@ pub(crate) fn command() -> Command {
 
 fn translate(mut command: Command, id: &str) -> Command {
     if command.get_about().is_some()
-        && let Some(text) = wineo_l10n::message_named(id)
+        && let Some(text) = message(id)
     {
         command = command.about(text);
     }
     if command.get_long_about().is_some()
-        && let Some(text) = wineo_l10n::message_named(&long(id))
+        && let Some(text) = message(&long(id))
     {
         command = command.long_about(text);
     }
@@ -42,12 +42,12 @@ fn translate(mut command: Command, id: &str) -> Command {
         command = command.mut_arg(arg, |mut arg| {
             let id = arg_id(id, &arg);
             if arg.get_help().is_some()
-                && let Some(text) = wineo_l10n::message_named(&id)
+                && let Some(text) = message(&id)
             {
                 arg = arg.help(text);
             }
             if arg.get_long_help().is_some()
-                && let Some(text) = wineo_l10n::message_named(&long(&id))
+                && let Some(text) = message(&long(&id))
             {
                 arg = arg.long_help(text);
             }
@@ -63,6 +63,14 @@ fn translate(mut command: Command, id: &str) -> Command {
         command = command.mut_subcommand(name, |sub| translate(sub, &sub_id));
     }
     command
+}
+
+/// The help message `id` in the active language, with what help texts may
+/// name filled in: `$data` is wineo's default data folder on this system.
+pub(crate) fn message(id: &str) -> Option<String> {
+    let mut args = wineo_l10n::FluentArgs::new();
+    args.set("data", wineo_core::paths::default_data_shown());
+    wineo_l10n::message_named(id, &args)
 }
 
 fn command_id(parent: &str, name: &str) -> String {

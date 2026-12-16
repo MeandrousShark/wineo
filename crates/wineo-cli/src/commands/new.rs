@@ -40,7 +40,14 @@ pub struct Args {
     #[arg(long, conflicts_with = "interactive")]
     dry_run: bool,
 
-    /// Prefix directory, defaults to ~/.local/share/wineo/prefixes/<name>, or DIR/prefixes/<name> with --portable
+    #[cfg_attr(
+        target_os = "linux",
+        doc = "Prefix directory, defaults to ~/.local/share/wineo/prefixes/<name>, or DIR/prefixes/<name> with --portable"
+    )]
+    #[cfg_attr(
+        target_os = "macos",
+        doc = "Prefix directory, defaults to ~/Library/Application Support/wineo/data/prefixes/<name>, or DIR/prefixes/<name> with --portable"
+    )]
     #[arg(long, value_name = "PATH", value_hint = clap::ValueHint::DirPath)]
     dir: Option<String>,
 
