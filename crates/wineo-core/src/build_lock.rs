@@ -136,7 +136,8 @@ pub fn try_exclusive(paths: &Paths, kind: Kind, name: &str) -> Result<Option<Gua
 }
 
 pub fn runner(paths: &Paths, runner: &Runner) -> Result<Option<Guard>> {
-    if runner.name() == Runner::SYSTEM {
+    // Neither is a managed build, so nothing wineo removes can take them away.
+    if runner.name() == Runner::SYSTEM || runner.is_crossover() {
         return Ok(None);
     }
     let guard = shared(paths, Kind::Runner, runner.name())?;
@@ -172,6 +173,7 @@ pub fn config(
             }
         } else if name != Runner::SYSTEM
             && !crate::runner_alias::is_alias(name)
+            && !(crate::crossover::is_name(name) && crate::crossover::reserved())
             && crate::name::is_valid_runner(name)
         {
             guards.push(shared(paths, Kind::Runner, name)?);

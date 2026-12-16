@@ -18,7 +18,7 @@ use crate::launch::Launch;
 use crate::operation::{Guard, Locks, Operation};
 use crate::paths::Paths;
 use crate::prefix::PrefixEvent;
-use crate::runner::Runner;
+use crate::runner::{Family, Runner};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
 use crate::supervisor::Watched;
@@ -199,10 +199,18 @@ pub struct Created {
 }
 
 pub fn check_arch(runner: &Runner, arch: Option<Arch>) -> crate::Result<()> {
-    if runner.is_proton() && arch == Some(Arch::Win32) {
-        return Err(Error::ProtonWin32(runner.name().to_owned()));
+    if arch != Some(Arch::Win32) {
+        return Ok(());
     }
-    Ok(())
+    match runner.family() {
+        Family::Wine => Ok(()),
+        Family::Proton => Err(Error::ProtonWin32(runner.name().to_owned())),
+        // CrossOver 27 dropped 32-bit bottles; win64 is an arm64 bottle that
+        // runs 32-bit programs too.
+        Family::CrossOver => Err(Error::CrossOver(crate::crossover::text::win32(
+            runner.name(),
+        ))),
+    }
 }
 
 pub fn plan(paths: &Paths, request: CreateRequest) -> anyhow::Result<CreatePlan> {

@@ -17,7 +17,7 @@ use crate::error::{Error, Result};
 use crate::files;
 use crate::name;
 use crate::paths::Paths;
-use crate::runner::Runner;
+use crate::runner::{Family, Runner};
 use crate::runners::Runners;
 
 /// Shipped templates, used when no file of the same name is installed. `latest`
@@ -79,10 +79,16 @@ impl Template {
 
     /// The template as it applies on `runner`. Proton bundles its own DXVK
     /// and vkd3d-proton, so a template's picks of those are left out for it.
-    /// The flag says whether anything was.
+    /// CrossOver picks its graphics backend in the bottle, so they're left
+    /// out there too (plan 0078 step 9 drops gamemode as well). The flag says
+    /// whether anything was.
     pub fn for_runner(&self, runner: &Runner) -> (Template, bool) {
         let mut fitted = self.clone();
-        if runner.is_proton() && (fitted.dxvk.is_some() || fitted.vkd3d.is_some()) {
+        let bundled = match runner.family() {
+            Family::Proton | Family::CrossOver => true,
+            Family::Wine => false,
+        };
+        if bundled && (fitted.dxvk.is_some() || fitted.vkd3d.is_some()) {
             fitted.dxvk = None;
             fitted.vkd3d = None;
             return (fitted, true);

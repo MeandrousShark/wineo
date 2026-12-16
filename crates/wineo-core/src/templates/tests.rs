@@ -377,3 +377,20 @@ fn a_file_without_deprecated_keys_errors_exactly_as_before() {
         assert_eq!(new, crate::error::chain(&plain), "{text}");
     }
 }
+
+/// CrossOver picks its graphics backend in the bottle, so a template's DXVK
+/// and vkd3d picks drop out, as they do for Proton.
+#[test]
+fn a_template_on_crossover_leaves_its_graphics_picks_out() {
+    let template = Template {
+        dxvk: Some("latest".to_owned()),
+        vkd3d: Some("latest".to_owned()),
+        ..Template::default()
+    };
+    let (fitted, dropped) = template.for_runner(&Runner::fake_crossover("crossover"));
+    assert!(dropped);
+    assert_eq!((fitted.dxvk, fitted.vkd3d), (None, None));
+    let (fitted, dropped) = template.for_runner(&Runner::fake("wine"));
+    assert!(!dropped);
+    assert!(fitted.dxvk.is_some());
+}

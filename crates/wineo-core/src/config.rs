@@ -843,7 +843,20 @@ fn default_log_limit_mb() -> u32 {
     DEFAULT_LOG_LIMIT_MB
 }
 
+/// The runner `new` uses when nothing names one. On macOS that's whichever
+/// CrossOver app qualifies, `crossover` first. It's only ever read: nothing
+/// writes it back, so installing or removing an app never changes a file.
 fn default_runner() -> String {
+    default_runner_by(cfg!(target_os = "macos"), crate::crossover::default_name)
+}
+
+fn default_runner_by(macos: bool, crossover: impl FnOnce() -> Option<&'static str>) -> String {
+    if macos && let Some(name) = crossover() {
+        return name.to_owned();
+    }
+    // Neither app qualifies, or this isn't macOS: `wine` (plan 0078 Q1,
+    // answered 2026-12-16), which plan 0078 step 9 refuses on macOS with its
+    // own message.
     DEFAULT_RUNNER.to_owned()
 }
 

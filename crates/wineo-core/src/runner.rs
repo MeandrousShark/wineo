@@ -73,11 +73,32 @@ impl Eq for Runner {}
 
 /// Proton is driven entirely through umu, so it shares no executables with a
 /// plain wine build rather than being another way to reach the same ones.
+/// CrossOver is reached through its own wrapper, which takes a bottle rather
+/// than `WINEPREFIX`; `wineserver` is its arm64 server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Kind {
-    Wine { wine: PathBuf, wineserver: PathBuf },
-    Proton { root: PathBuf },
+    Wine {
+        wine: PathBuf,
+        wineserver: PathBuf,
+    },
+    Proton {
+        root: PathBuf,
+    },
+    CrossOver {
+        app: PathBuf,
+        wine: PathBuf,
+        wineserver: PathBuf,
+    },
+}
+
+/// Which kind of runner a `Runner` is, for callers that act differently on
+/// each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    Wine,
+    Proton,
+    CrossOver,
 }
 
 impl Runner {
@@ -90,6 +111,7 @@ impl Runner {
         self.directory.as_deref().or_else(|| match &self.kind {
             Kind::Proton { root } => Some(root.as_path()),
             Kind::Wine { wine, .. } => wine.parent(),
+            Kind::CrossOver { app, .. } => Some(app.as_path()),
         })
     }
 
@@ -167,6 +189,23 @@ impl Runner {
         }
     }
 
+    /// A CrossOver app, by the runner name that found it. The caller has
+    /// checked the app's layout.
+    pub(crate) fn crossover(name: String, app: PathBuf) -> Self {
+        let bin = app.join("Contents/SharedSupport/CrossOver/bin");
+        Self {
+            name,
+            selection: None,
+            directory: None,
+            source: Source::Wineo,
+            kind: Kind::CrossOver {
+                wine: bin.join("wine"),
+                wineserver: bin.join("wineserver-arm64"),
+                app,
+            },
+        }
+    }
+
     /// A runner whose `wine` and `wineserver` both resolve to `true` on PATH,
     /// so tests can run real commands without wine installed.
     #[cfg(test)]
@@ -174,6 +213,16 @@ impl Runner {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let true_bin = find_in_path(&path, "true").expect("`true` must be on PATH");
         Self::wine_build(name.to_owned(), true_bin.clone(), true_bin)
+    }
+
+    /// A CrossOver runner whose app isn't there, for tests that only need its
+    /// kind or its command line.
+    #[cfg(test)]
+    pub(crate) fn fake_crossover(name: &str) -> Self {
+        Self::crossover(
+            name.to_owned(),
+            PathBuf::from("/Applications/CrossOver.app"),
+        )
     }
 
     /// A Proton runner pointing nowhere, for tests that only need its kind.
@@ -190,6 +239,15 @@ impl Runner {
         match self.kind {
             Kind::Wine { .. } => "wine",
             Kind::Proton { .. } => "proton",
+            Kind::CrossOver { .. } => "crossover",
+        }
+    }
+
+    pub fn family(&self) -> Family {
+        match self.kind {
+            Kind::Wine { .. } => Family::Wine,
+            Kind::Proton { .. } => Family::Proton,
+            Kind::CrossOver { .. } => Family::CrossOver,
         }
     }
 
@@ -197,10 +255,31 @@ impl Runner {
         matches!(self.kind, Kind::Proton { .. })
     }
 
+    /// The CrossOver app folder. None for any other kind.
+    pub fn app(&self) -> Option<&Path> {
+        match &self.kind {
+            Kind::CrossOver { app, .. } => Some(app),
+            Kind::Wine { .. } | Kind::Proton { .. } => None,
+        }
+    }
+
+    pub fn is_crossover(&self) -> bool {
+        matches!(self.kind, Kind::CrossOver { .. })
+    }
+
+    /// Refuses work on CrossOver that a later part of the macOS port brings
+    /// (`crossover::not_yet`).
+    pub(crate) fn not_on_crossover(&self, what: &str) -> Result<()> {
+        if self.is_crossover() {
+            return Err(crate::crossover::not_yet(what));
+        }
+        Ok(())
+    }
+
     /// What wineo actually spawns, for naming it in an error.
     pub fn launcher(&self) -> &'static str {
         match self.kind {
-            Kind::Wine { .. } => "wine",
+            Kind::Wine { .. } | Kind::CrossOver { .. } => "wine",
             Kind::Proton { .. } => UMU,
         }
     }
@@ -211,22 +290,28 @@ impl Runner {
     /// Proton that is decided at umu's exit by whether anything is still live
     /// in its process group (`Host::outlived_by`).
     pub fn outlives_program(&self) -> bool {
-        !self.is_proton()
+        match self.family() {
+            // CrossOver's wrapper returns when a launcher hands off, as Wine's does.
+            Family::Wine | Family::CrossOver => true,
+            Family::Proton => false,
+        }
     }
 
     /// The resolved executables, for handing to a program that runs wine
     /// itself. Absolute, so a different PATH can't select another build.
-    /// None for Proton, which has no wine wineo is meant to run directly.
+    /// None for Proton, which has no wine wineo is meant to run directly, and
+    /// for CrossOver, whose wrapper takes a bottle rather than `WINEPREFIX`.
     pub fn wine_path(&self) -> Option<&Path> {
         match &self.kind {
             Kind::Wine { wine, .. } => Some(wine),
-            Kind::Proton { .. } => None,
+            Kind::Proton { .. } | Kind::CrossOver { .. } => None,
         }
     }
 
+    /// CrossOver's arm64 wineserver takes `WINEPREFIX` the way Wine's does.
     pub fn wineserver_path(&self) -> Option<&Path> {
         match &self.kind {
-            Kind::Wine { wineserver, .. } => Some(wineserver),
+            Kind::Wine { wineserver, .. } | Kind::CrossOver { wineserver, .. } => Some(wineserver),
             Kind::Proton { .. } => None,
         }
     }
@@ -235,7 +320,8 @@ impl Runner {
     /// the compatdata directory and keeps its prefix in `pfx/` under it.
     pub fn wine_prefix(&self, prefix: &Path) -> PathBuf {
         match self.kind {
-            Kind::Wine { .. } => prefix.to_owned(),
+            // A CrossOver environment's prefix is the bottle itself.
+            Kind::Wine { .. } | Kind::CrossOver { .. } => prefix.to_owned(),
             Kind::Proton { .. } => prefix.join("pfx"),
         }
     }
@@ -256,6 +342,7 @@ impl Runner {
             }
             Kind::Proton { root } => std::fs::read(root.join("proton"))
                 .is_ok_and(|script| contains(&script, b"PROTON_ENABLE_WAYLAND")),
+            Kind::CrossOver { .. } => false,
         }
     }
 
@@ -263,9 +350,28 @@ impl Runner {
     /// through umu. The caller appends the program and its arguments. Also
     /// blocks wine's own menu builder, unless the inherited environment already
     /// opts back in. `prefix` is the configured directory, not `wine_prefix`:
-    /// umu makes `pfx/` underneath it itself.
+    /// umu makes `pfx/` underneath it itself. CrossOver's command ends in
+    /// the `--` that closes the wrapper's options, so the program has to be a
+    /// Windows path (`crossover::windows_path`) or a built-in name.
     pub fn command(&self, prefix: &Path, wrappers: &[OsString]) -> Result<Command> {
         let mut command = match &self.kind {
+            Kind::CrossOver { wine, .. } => {
+                if !wrappers.is_empty() {
+                    return Err(crate::crossover::not_yet(
+                        "Running through a launch wrapper",
+                    ));
+                }
+                let dll =
+                    with_menu_builder_disabled(std::env::var("WINEDLLOVERRIDES").ok().as_deref());
+                let debugmsg = std::env::var("WINEDEBUG").ok();
+                return Ok(crate::crossover::command(
+                    wine,
+                    prefix,
+                    &dll,
+                    debugmsg.as_deref(),
+                    None,
+                ));
+            }
             Kind::Wine { wine, .. } => wrapped(wine, wrappers),
             Kind::Proton { root } => {
                 let umu = find_umu().ok_or(Error::ProgramNotFound(UMU))?;
@@ -282,13 +388,34 @@ impl Runner {
         Ok(command)
     }
 
+    /// CrossOver's wrapper bound to the bottle `prefix`, up to the `--` before
+    /// the program (`crossover::command`). None for any other kind.
+    pub(crate) fn crossover_command(
+        &self,
+        prefix: &Path,
+        dll: &str,
+        debugmsg: Option<&str>,
+        workdir: Option<&Path>,
+    ) -> Option<Command> {
+        match &self.kind {
+            Kind::CrossOver { wine, .. } => Some(crate::crossover::command(
+                wine, prefix, dll, debugmsg, workdir,
+            )),
+            Kind::Wine { .. } | Kind::Proton { .. } => None,
+        }
+    }
+
     /// A `wineserver` invocation bound to `prefix`. Proton has no wineserver
     /// wineo can reach, so its runs are ended through the process group instead.
     fn wineserver(&self, prefix: &Path) -> Option<Command> {
-        let wineserver = self.wineserver_path()?;
-        let mut command = Command::new(wineserver);
-        command.env("WINEPREFIX", self.wine_prefix(prefix));
-        Some(command)
+        match &self.kind {
+            Kind::Proton { .. } => None,
+            Kind::Wine { wineserver, .. } | Kind::CrossOver { wineserver, .. } => {
+                let mut command = Command::new(wineserver);
+                command.env("WINEPREFIX", self.wine_prefix(prefix));
+                Some(command)
+            }
+        }
     }
 
     /// Blocks until every process in the prefix has exited and wineserver has
@@ -444,9 +571,13 @@ impl Runner {
     /// Asks running programs to close: a Windows logoff for wine, SIGTERM to
     /// umu's process group for Proton, which has no wineserver to talk to.
     pub fn end_session(&self, prefix: &Path, group: Option<u32>) -> Result<()> {
-        if self.is_proton() {
-            signal_group(group, Signal::TERM)?;
-            return Ok(());
+        match self.family() {
+            Family::Proton => {
+                signal_group(group, Signal::TERM)?;
+                return Ok(());
+            }
+            // CrossOver logs off through its wrapper, as the plan's stop does.
+            Family::Wine | Family::CrossOver => {}
         }
         on_its_own(
             self.command(prefix, &[])?
@@ -466,8 +597,9 @@ impl Runner {
         identity: Option<&Identity>,
         tracked: &TrackedChild,
     ) -> Result<GroupOwnership> {
-        if self.is_proton() {
-            return signal_tracked_group(identity, Signal::TERM, tracked);
+        match self.family() {
+            Family::Proton => return signal_tracked_group(identity, Signal::TERM, tracked),
+            Family::Wine | Family::CrossOver => {}
         }
         let ownership = crate::process::group_ownership(identity);
         if ownership != GroupOwnership::Owned {
@@ -484,8 +616,12 @@ impl Runner {
 
     /// Kills whatever is left without giving programs a chance to clean up.
     pub fn kill(&self, prefix: &Path, group: Option<u32>) -> Result<Killed> {
-        let Some(mut command) = self.wineserver(prefix) else {
-            return signal_group(group, Signal::KILL);
+        let mut command = match (self.family(), self.wineserver(prefix)) {
+            (Family::Proton, _) => return signal_group(group, Signal::KILL),
+            (Family::Wine | Family::CrossOver, Some(command)) => command,
+            (Family::Wine | Family::CrossOver, None) => {
+                unreachable!("Wine and CrossOver always have a wineserver")
+            }
         };
         on_its_own(command.arg("-k"))
             .status()
@@ -538,10 +674,13 @@ impl Runner {
         if ownership != GroupOwnership::Owned {
             return Ok(ownership);
         }
-        if self.is_proton() {
-            return identity
-                .signal_if_owned(Signal::KILL)
-                .context(|| "failed to signal tracked process group".to_owned());
+        match self.family() {
+            Family::Proton => {
+                return identity
+                    .signal_if_owned(Signal::KILL)
+                    .context(|| "failed to signal tracked process group".to_owned());
+            }
+            Family::Wine | Family::CrossOver => {}
         }
         self.kill(prefix, Some(identity.group))?;
         Ok(GroupOwnership::Owned)
@@ -556,8 +695,9 @@ impl Runner {
         identity: Option<&Identity>,
         tracked: &TrackedChild,
     ) -> Result<GroupOwnership> {
-        if self.is_proton() {
-            return signal_tracked_group(identity, Signal::KILL, tracked);
+        match self.family() {
+            Family::Proton => return signal_tracked_group(identity, Signal::KILL, tracked),
+            Family::Wine | Family::CrossOver => {}
         }
         let Some(identity) = identity else {
             return Ok(GroupOwnership::Unknown);
@@ -594,6 +734,7 @@ impl Runner {
                 let version = text.split_whitespace().next_back()?.to_owned();
                 (!version.is_empty()).then_some(version)
             }
+            Kind::CrossOver { app, .. } => crate::crossover::version(app),
         }
     }
 }

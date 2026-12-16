@@ -620,6 +620,10 @@ fn resolve_layout(
     source: &Path,
     runner: Option<&Runner>,
 ) -> Result<(PathBuf, PathBuf, ImportLayout)> {
+    // Plan 0078 step 7 imports bottles, as a third layout.
+    if let Some(runner) = runner {
+        runner.not_on_crossover("Importing into a bottle")?;
+    }
     let direct = is_prefix_shape(source);
     let nested = is_prefix_shape(&source.join("pfx"));
     let layout = match (direct, nested, runner.map(Runner::is_proton)) {

@@ -143,6 +143,9 @@ pub fn reconcile(
     prefix: &Path,
     wanted: &Wanted,
 ) -> Result<Vec<Change>> {
+    // DXVK and vkd3d-proton go in through Wine's registry; plan 0078 step 9
+    // decides them for CrossOver.
+    runner.not_on_crossover("Installing DXVK or vkd3d-proton")?;
     let _runner_guard = build_lock::runner(paths, runner)?;
     check(name, runner, wanted)?;
     // A prefix that already has what the config asks for is left alone, and
@@ -206,6 +209,9 @@ pub fn reconcile(
 /// The refusals that do not depend on what is installed, so `set` reports them
 /// before touching anything and a hand-edited config is caught at launch.
 pub fn check(name: &str, runner: &Runner, wanted: &Wanted) -> Result<()> {
+    if runner.is_crossover() && Component::ALL.into_iter().any(|c| wanted.get(c).is_some()) {
+        return Err(crate::crossover::not_yet("DXVK or vkd3d-proton"));
+    }
     if runner.is_proton()
         && let Some(component) = Component::ALL
             .into_iter()
@@ -584,6 +590,27 @@ mod tests {
                 Err(Error::ComponentOnProton { .. })
             ));
         }
+        assert!(check("hades", &runner, &Wanted::default()).is_ok());
+    }
+
+    /// Plan 0078 step 9 decides DXVK and vkd3d-proton on CrossOver; until
+    /// then asking for either says so rather than going in Wine's way.
+    #[test]
+    fn a_crossover_environment_refuses_dxvk_and_vkd3d_for_now() {
+        let runner = Runner::fake_crossover("crossover");
+        let err = check(
+            "hades",
+            &runner,
+            &Wanted {
+                dxvk: None,
+                vkd3d: Some("2.14".to_owned()),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "DXVK or vkd3d-proton isn't supported with CrossOver yet."
+        );
         assert!(check("hades", &runner, &Wanted::default()).is_ok());
     }
 

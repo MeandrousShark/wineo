@@ -1378,8 +1378,12 @@ fn check_template(
             None
         }
     };
-    // Proton bundles its own, so `new` leaves the template's picks out.
-    if runner.as_ref().is_some_and(Runner::is_proton) {
+    // Proton bundles its own, and CrossOver picks its graphics in the
+    // bottle, so `new` leaves the template's picks out (`for_runner`).
+    if runner.as_ref().is_some_and(|runner| match runner.family() {
+        runner::Family::Proton | runner::Family::CrossOver => true,
+        runner::Family::Wine => false,
+    }) {
         return;
     }
     for (component, asked) in [
@@ -1624,7 +1628,7 @@ fn check_wine(
     }
 
     if let Some(runner) = &runner
-        && !runner.is_proton()
+        && runner.family() == runner::Family::Wine
     {
         let wanted = Wanted::from_config(&environment.config);
         // A prefix that already has the pinned builds doesn't need them

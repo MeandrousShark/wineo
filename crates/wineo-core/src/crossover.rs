@@ -1,0 +1,289 @@
+//! CrossOver, the runner wineo uses on macOS: the two runner names, where
+//! their apps are, which one a new environment gets, and the parts of its
+//! command line that differ from Wine's.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::error::{Error, Result};
+use crate::runner::Runner;
+use crate::runners::Skipped;
+
+/// `CrossOver.app`.
+pub const CROSSOVER: &str = "crossover";
+/// `CrossOver Preview.app`, a separate app that can sit beside the other.
+pub const CROSSOVER_PREVIEW: &str = "crossover-preview";
+/// Both names, in the order a new environment prefers them.
+pub const NAMES: [&str; 2] = [CROSSOVER, CROSSOVER_PREVIEW];
+
+/// Points both names at one app folder, on any OS, so tests run against a
+/// fake and never the real app. Any value replaces the search of the
+/// Applications folders, even one naming nothing. Unpromised, like every
+/// `WINEO_TEST_*` variable.
+pub const TEST_SWITCH: &str = "WINEO_TEST_CROSSOVER";
+
+/// Where an app keeps its command-line tools.
+const BIN: &str = "Contents/SharedSupport/CrossOver/bin";
+/// The arm64 loader. Without it an app can only run Rosetta bottles, which
+/// wineo doesn't support.
+pub const LOADER: &str =
+    "Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine";
+
+/// Variables CrossOver's wrapper owns or overwrites, so an environment's
+/// `env` table can't send a launch to another bottle or loader. Inherited
+/// values are removed from the child too.
+pub(crate) const MANAGED: [&str; 9] = [
+    "CX_BOTTLE",
+    "CX_BOTTLE_PATH",
+    "CX_ROOT",
+    "CX_ENV",
+    "CX_DEBUGMSG",
+    "WINEPREFIX",
+    "WINELOADER",
+    "WINESERVER",
+    "WINEDLLPATH",
+];
+
+/// Everything CrossOver adds to what a person reads, in one place.
+pub mod text {
+    /// Added to "runner not found" for either name where they aren't
+    /// reserved.
+    pub const LINUX_NOTE: &str = "CrossOver runs on macOS only.";
+
+    /// Why an app without the arm64 loader isn't used.
+    pub const NO_LOADER: &str =
+        "no arm64 loader (lib/wine/aarch64-unix/wine.app), so it can't run arm64 bottles";
+
+    /// Why a folder in the runners root with one of the names isn't used.
+    pub const RESERVED: &str = "this name is reserved for CrossOver";
+
+    pub fn not_installed(name: &str, app: &str) -> String {
+        format!("runner `{name}` needs {app}, which isn't in /Applications or ~/Applications")
+    }
+
+    /// An environment names an app that isn't usable while the other one is.
+    pub fn use_other(name: &str, app: &str, missing: bool, other: &str, other_app: &str) -> String {
+        let state = if missing {
+            "isn't installed"
+        } else {
+            "isn't installed with its arm64 loader"
+        };
+        format!(
+            "runner `{name}`: {app} {state}, but `{other}` ({other_app}) is. Move environments to it with `wineo runners switch {name} {other}`."
+        )
+    }
+
+    pub fn not_yet(what: &str) -> String {
+        format!("{what} isn't supported with CrossOver yet.")
+    }
+
+    pub fn win32(name: &str) -> String {
+        format!("CrossOver has no 32-bit bottles, so --arch win32 can't be used with `{name}`")
+    }
+}
+
+/// An error for work on CrossOver that a later part of the macOS port
+/// brings, so it never falls through to a Wine path instead.
+pub(crate) fn not_yet(what: &str) -> Error {
+    Error::CrossOver(text::not_yet(what))
+}
+
+/// Whether `name` is one of the CrossOver runner names.
+pub fn is_name(name: &str) -> bool {
+    NAMES.contains(&name)
+}
+
+/// The app folder's name for a runner name.
+pub fn app_name(name: &str) -> Option<&'static str> {
+    match name {
+        CROSSOVER => Some("CrossOver.app"),
+        CROSSOVER_PREVIEW => Some("CrossOver Preview.app"),
+        _ => None,
+    }
+}
+
+/// Whether the names mean CrossOver here: on macOS, and on any OS while the
+/// test switch is set. Elsewhere each is just a folder in the runners root.
+pub fn reserved() -> bool {
+    reserved_by(std::env::var_os(TEST_SWITCH).is_some())
+}
+
+fn reserved_by(switch: bool) -> bool {
+    cfg!(target_os = "macos") || switch
+}
+
+/// What one of the names finds.
+#[derive(Debug)]
+pub enum Found {
+    Usable(Runner),
+    /// The app is there but can't be used, and why.
+    Skipped(PathBuf, Skipped),
+    Missing,
+}
+
+/// What `name` finds, in the test switch's folder or the Applications folders.
+pub fn find(name: &str) -> Found {
+    let Some(app) = app_name(name) else {
+        return Found::Missing;
+    };
+    let switch = std::env::var_os(TEST_SWITCH).map(PathBuf::from);
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    match locate(app, switch, &search_roots(home.as_deref())) {
+        Some(path) => match check_app(name, &path) {
+            Ok(runner) => Found::Usable(runner),
+            Err(reason) => Found::Skipped(path, reason),
+        },
+        None => Found::Missing,
+    }
+}
+
+/// `/Applications`, then `~/Applications`. Core's own unit tests search
+/// nothing, so they can't find a real app on the machine running them.
+fn search_roots(home: Option<&Path>) -> Vec<PathBuf> {
+    if cfg!(test) {
+        return Vec::new();
+    }
+    std::iter::once(PathBuf::from("/Applications"))
+        .chain(home.map(|home| home.join("Applications")))
+        .collect()
+}
+
+/// The app's folder: the test switch's when set, whatever it names, else the
+/// first root that has it.
+fn locate(app: &str, switch: Option<PathBuf>, roots: &[PathBuf]) -> Option<PathBuf> {
+    if let Some(switch) = switch {
+        return switch.is_dir().then_some(switch);
+    }
+    roots
+        .iter()
+        .map(|root| root.join(app))
+        .find(|path| path.is_dir())
+}
+
+/// Whether an app folder is usable as `name`: it has the arm64 loader, the
+/// wrapper, and the arm64 wineserver.
+pub(crate) fn check_app(name: &str, app: &Path) -> std::result::Result<Runner, Skipped> {
+    if !app.join(LOADER).is_file() {
+        return Err(Skipped::NoArm64Loader);
+    }
+    let bin = app.join(BIN);
+    let (wine, wineserver) = (bin.join("wine"), bin.join("wineserver-arm64"));
+    if !wine.exists() {
+        return Err(Skipped::NoWine);
+    }
+    if !wineserver.exists() {
+        return Err(Skipped::NoWineserver);
+    }
+    if !crate::runner::is_executable(&wine) || !crate::runner::is_executable(&wineserver) {
+        return Err(Skipped::NotExecutable);
+    }
+    let app = std::fs::canonicalize(app).map_err(|_| Skipped::NotExecutable)?;
+    Ok(Runner::crossover(name.to_owned(), app))
+}
+
+/// The runner `name` names, where the names are reserved.
+pub(crate) fn resolve(name: &str) -> Result<Runner> {
+    resolve_by(name, find)
+}
+
+fn resolve_by(name: &str, find: impl Fn(&str) -> Found) -> Result<Runner> {
+    let app = app_name(name).expect("a CrossOver name");
+    let (missing, reason) = match find(name) {
+        Found::Usable(runner) => return Ok(runner),
+        Found::Skipped(_, reason) => (false, Some(reason)),
+        Found::Missing => (true, None),
+    };
+    let other = NAMES
+        .into_iter()
+        .find(|other| *other != name)
+        .expect("two names");
+    if let Found::Usable(_) = find(other) {
+        return Err(Error::CrossOver(text::use_other(
+            name,
+            app,
+            missing,
+            other,
+            app_name(other).expect("a CrossOver name"),
+        )));
+    }
+    Err(match reason {
+        Some(reason) => Error::NotARunner {
+            name: name.to_owned(),
+            reason: reason.as_str(),
+        },
+        None => Error::CrossOver(text::not_installed(name, app)),
+    })
+}
+
+/// The runner a new environment gets on macOS when nothing names one.
+pub fn default_name() -> Option<&'static str> {
+    pick_default(|name| matches!(find(name), Found::Usable(_)))
+}
+
+/// `crossover` when it qualifies, then `crossover-preview`.
+fn pick_default(qualifies: impl Fn(&str) -> bool) -> Option<&'static str> {
+    NAMES.into_iter().find(|name| qualifies(name))
+}
+
+/// The app's version, from `CFBundleVersion` in its `Info.plist`. The Preview
+/// puts a build date in `CFBundleShortVersionString`, so that one isn't used.
+pub fn version(app: &Path) -> Option<String> {
+    let plist = std::fs::read_to_string(app.join("Contents/Info.plist")).ok()?;
+    plist_string(&plist, "CFBundleVersion")
+}
+
+/// The string value after `<key>KEY</key>` in an XML property list.
+fn plist_string(plist: &str, key: &str) -> Option<String> {
+    let after = &plist[plist.find(&format!("<key>{key}</key>"))?..];
+    let start = after.find("<string>")? + "<string>".len();
+    // The value has to be the key's own, not a later key's.
+    if after[..start].matches("<key>").count() != 1 {
+        return None;
+    }
+    let end = after[start..].find("</string>")?;
+    let value = after[start..start + end].trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+/// A program as CrossOver's wrapper takes it with `--no-convert`: an
+/// absolute Unix path becomes a path on Wine's `Z:` drive, which maps `/`.
+/// Anything else, like a built-in name or a Windows path, passes as written.
+pub fn windows_path(program: &str) -> String {
+    if program.starts_with('/') {
+        format!("Z:{}", program.replace('/', "\\"))
+    } else {
+        program.to_owned()
+    }
+}
+
+/// CrossOver's wrapper bound to `bottle`, up to and including the `--` that
+/// ends its own options. The caller appends the program, as `windows_path`
+/// gives it, and then its arguments.
+pub(crate) fn command(
+    wine: &Path,
+    bottle: &Path,
+    dll: &str,
+    debugmsg: Option<&str>,
+    workdir: Option<&Path>,
+) -> Command {
+    let mut command = Command::new(wine);
+    command
+        .arg("--bottle")
+        .arg(std::path::absolute(bottle).unwrap_or_else(|_| bottle.to_owned()))
+        .args(["--no-gui", "--no-convert", "--dll", dll]);
+    if let Some(debugmsg) = debugmsg {
+        command.args(["--debugmsg", debugmsg]);
+    }
+    if let Some(workdir) = workdir {
+        command.arg("--workdir").arg(workdir);
+    }
+    command.arg("--");
+    // The wrapper sets these from its flags, or drops them.
+    for key in MANAGED.iter().chain(&["WINEDLLOVERRIDES", "WINEDEBUG"]) {
+        command.env_remove(key);
+    }
+    command
+}
+
+#[cfg(test)]
+mod tests;

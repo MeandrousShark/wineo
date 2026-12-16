@@ -22,7 +22,7 @@ use crate::launch::{Host, Overrides};
 use crate::operation::Operation;
 use crate::paths::Paths;
 use crate::process::GroupOwnership;
-use crate::runner::{self, Killed, Runner};
+use crate::runner::{self, Family, Killed, Runner};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -756,7 +756,13 @@ impl Runtime {
             (RunKind::Proxied(_), ..) => unreachable!("handled above"),
             _ => return unresolved(None),
         };
-        let wineserver = wine.as_ref().is_some_and(|(runner, _)| !runner.is_proton());
+        // CrossOver's arm64 wineserver ends a lost run the way Wine's does.
+        let wineserver = wine
+            .as_ref()
+            .is_some_and(|(runner, _)| match runner.family() {
+                Family::Wine | Family::CrossOver => true,
+                Family::Proton => false,
+            });
         let Some(identity) = run.identity() else {
             return unresolved(None);
         };
