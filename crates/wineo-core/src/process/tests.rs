@@ -979,6 +979,56 @@ fn a_stop_kills_a_member_that_joins_after_the_kill() {
 }
 
 #[test]
+fn kill_and_reap_kills_a_member_that_joins_after_the_kill() {
+    let mut child = process_group(&mut Command::new("sleep"))
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let group = child.id();
+    bounded(TEST_BOUND, Some(group), move || {
+        let joiner = Arc::new(Mutex::new(None));
+        let started = Instant::now();
+        let reaped = kill_and_reap_with(
+            &mut child,
+            CLEANUP_BOUND,
+            joins_after_the_kill(group, joiner.clone()),
+        );
+        let elapsed = started.elapsed();
+        assert!(reaped);
+        assert!(elapsed < CLEANUP_BOUND, "took {elapsed:?}");
+        assert_eq!(joiner_signal(&joiner), Some(9));
+    });
+}
+
+/// A shell forking members as fast as it can when the kill comes, where
+/// macOS can finish forking one after the group kill went by.
+#[test]
+fn kill_and_reap_leaves_nothing_of_a_group_forking_as_it_is_killed() {
+    for _ in 0..10 {
+        let mut child = process_group(&mut Command::new("sh"))
+            .args([
+                "-c",
+                "i=0; while [ \"$i\" -lt 300 ]; do sleep 30 & i=$((i + 1)); done; wait",
+            ])
+            .spawn()
+            .unwrap();
+        let group = child.id();
+        bounded(TEST_BOUND, Some(group), move || {
+            thread::sleep(Duration::from_millis(20));
+            assert!(kill_and_reap(&mut child));
+            let left = group_has_live_members(group);
+            if left != Some(false) {
+                // Survivors keep the group, so its number is still theirs.
+                if let Some(group) = Pid::from_raw(group as i32) {
+                    let _ = rustix::process::kill_process_group(group, Signal::KILL);
+                }
+            }
+            assert_eq!(left, Some(false));
+        });
+    }
+}
+
+#[test]
 fn a_reused_group_number_is_never_signaled() {
     let mut child = process_group(&mut Command::new("sleep"))
         .arg("30")
