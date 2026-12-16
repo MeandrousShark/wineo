@@ -331,6 +331,8 @@ fn the_fake_runs_a_program_detached_and_returns_its_code() {
     let group: u32 = lines[7].strip_prefix("group=").unwrap().parse().unwrap();
     assert_ne!(group, child.id(), "the program left the wrapper's group");
     assert_ne!(group, crate::test_script::own_group());
+    // The record goes with the program, so nothing later reads its number.
+    assert!(!bottle.join("fake-pids").exists());
 
     drop(child);
     assert_nothing_left(root.path());
@@ -401,6 +403,39 @@ fn the_fake_cxbottle_creates_once_and_restores_with_a_new_id() {
     };
     assert_ne!(id(&conf), id(&after));
     assert!(after.contains("\"MenuMode\" = \"ignore\""));
+
+    // What the bottle was made as survives the restore.
+    let described = root.path().join("bottles/described");
+    let created = std::process::Command::new(&cxbottle)
+        .arg("--bottle")
+        .arg(&described)
+        .args([
+            "--create",
+            "--winearch",
+            "win64",
+            "--description",
+            "Ünïcode game",
+        ])
+        .status()
+        .unwrap();
+    assert!(created.success());
+    let restored = std::process::Command::new(&cxbottle)
+        .arg("--bottle")
+        .arg(&described)
+        .args(["--restored", "--new-uuid"])
+        .status()
+        .unwrap();
+    assert!(restored.success());
+    let after = std::fs::read_to_string(described.join("cxbottle.conf")).unwrap();
+    for line in [
+        "\"Description\" = \"Ünïcode game\"",
+        "\"WineArch\" = \"win64\"",
+        "\"Preview\" = \"1\"",
+        "\"MenuMode\" = \"ignore\"",
+        "\"AssocMode\" = \"ignore\"",
+    ] {
+        assert_eq!(after.lines().filter(|l| *l == line).count(), 1, "{after}");
+    }
 }
 
 /// `-k0` tells whether the bottle has anything running, and `-k` ends it.
@@ -445,5 +480,119 @@ fn the_fake_wineserver_probes_and_kills_the_bottle() {
     assert!(!status.success());
     assert_eq!(server("-k0"), Some(1));
     drop(child);
+    assert_nothing_left(root.path());
+}
+
+/// `wineboot --end-session` through the wrapper ends the recorded program.
+#[test]
+fn the_fake_ends_the_recorded_program_for_end_session() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let program = root.path().join("long.exe");
+    write_script(
+        &program,
+        "#!/bin/sh\ni=0\nwhile [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\n",
+    );
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let mut command = runner
+        .crossover_command(&bottle, "x=d", None, Some(root.path()))
+        .unwrap();
+    command
+        .arg(windows_path(program.to_str().unwrap()))
+        .stdin(Stdio::null())
+        .process_group(0);
+    let mut child = KillOnDrop::group(command.spawn().unwrap());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !bottle.join("fake-pids").exists() {
+        assert!(Instant::now() < deadline, "the program never showed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let ended = runner
+        .crossover_command(&bottle, "x=d", None, None)
+        .unwrap()
+        .args(["wineboot", "--end-session"])
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(ended.success());
+    let status = wait_for(&mut child, Duration::from_secs(10));
+    assert_eq!(status.code(), Some(128 + 15));
+    drop(child);
+    assert_nothing_left(root.path());
+}
+
+/// A recorded number that now names someone else, or a zombie, is nothing
+/// the fake may signal or call busy.
+#[test]
+fn the_fake_leaves_a_reused_number_and_a_zombie_alone() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let pids = bottle.join("fake-pids");
+    let record = |pid: u32, age: Duration| {
+        std::fs::write(&pids, format!("{pid} {pid}\n")).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&pids)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - age)
+            .unwrap();
+    };
+    let k0 = || {
+        std::process::Command::new(runner.wineserver_path().unwrap())
+            .arg("-k0")
+            .env("WINEPREFIX", &bottle)
+            .stdin(Stdio::null())
+            .status()
+            .unwrap()
+            .code()
+    };
+
+    // Younger than the record, so it took the number after the program.
+    let mut stranger = KillOnDrop::new(
+        std::process::Command::new("sleep")
+            .arg("30")
+            .current_dir(root.path())
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    record(stranger.id(), Duration::from_secs(100));
+    assert_eq!(k0(), Some(1));
+    let ended = runner
+        .crossover_command(&bottle, "x=d", None, None)
+        .unwrap()
+        .args(["wineboot", "--end-session"])
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(ended.success());
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        stranger.try_wait().unwrap().is_none(),
+        "the stranger was signalled"
+    );
+    // The same process, recorded as it started, is busy.
+    record(stranger.id(), Duration::ZERO);
+    assert_eq!(k0(), Some(0));
+    drop(stranger);
+
+    // Exits at once and stays a zombie until reaped below.
+    let mut zombie = std::process::Command::new("true")
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    record(zombie.id(), Duration::ZERO);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while k0() != Some(1) {
+        assert!(Instant::now() < deadline, "a zombie counted as busy");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    zombie.wait().unwrap();
     assert_nothing_left(root.path());
 }

@@ -292,16 +292,13 @@ macro_rules! state_of {
 /// a process still runs.
 pub const STATE_OF: &str = state_of!();
 
-/// Treats the fake wine program as the only process in the prefix.
-///
-/// `Runner::wait_idle` takes any exit of `wineserver -w` as settled, so when
-/// this can't tell, or gives up with the program still running, it ends
-/// itself with a signal instead.
-pub const FAKE_WINESERVER: &str = concat!(
-    "#!/bin/sh\n",
-    state_of!(),
-    r#"pids="$WINEPREFIX/fake-pids"
-# Whether process $1 is at least as old as the pids file, so it's the one
+/// Defines `recorded PID`, which tells whether a process is the one recorded
+/// in the file `$pids` names, by its age against the file's. Shared by the
+/// fake wineserver and the fake CrossOver, which must never signal a
+/// process that took a recorded number since.
+macro_rules! recorded {
+    () => {
+        r#"# Whether process $1 is at least as old as the pids file, so it's the one
 # recorded there and not one that took its number since: 0 if so, 1 if not
 # or it's gone, 2 when it can't tell. `stat` and `date` are found by their
 # own paths, since sandboxed tests give the fakes a PATH without them. The
@@ -369,7 +366,22 @@ recorded() {
     esac
     [ "$seconds" -ge $((now - written - 1)) ]
 }
-# Says why $1 can't be told and keeps the record, so the fixture's own
+"#
+    };
+}
+
+/// Treats the fake wine program as the only process in the prefix.
+///
+/// `Runner::wait_idle` takes any exit of `wineserver -w` as settled, so when
+/// this can't tell, or gives up with the program still running, it ends
+/// itself with a signal instead.
+pub const FAKE_WINESERVER: &str = concat!(
+    "#!/bin/sh\n",
+    state_of!(),
+    r#"pids="$WINEPREFIX/fake-pids"
+"#,
+    recorded!(),
+    r#"# Says why $1 can't be told and keeps the record, so the fixture's own
 # cleanup still has it.
 unclear() {
     echo "fake wineserver: can't tell whether $1 is the process recorded in $pids: $why" >&2
@@ -562,11 +574,15 @@ rm -f "$pids"
 /// Unix one. An executable there runs detached in a new session, as
 /// CrossOver reparents the Windows program, with `WINEDLLOVERRIDES` and
 /// `WINEDEBUG` set from the flags, and the wrapper returns its exit code.
-/// `wineboot --end-session` asks the recorded program to close, `exit-N`
-/// exits with N, and any other name exits 0. `DETACH` is replaced by a
-/// command that runs its arguments in a new session and waits for them.
-const FAKE_CROSSOVER_WINE: &str = r#"#!/bin/sh
-bottle= dll= workdir= debugmsg= convert=1
+/// `wineboot --end-session` asks the recorded program to close, if it's
+/// still the one recorded and not a zombie, `exit-N` exits with N, and any
+/// other name exits 0. `DETACH` is replaced by a command that runs its
+/// arguments in a new session and waits for them.
+const FAKE_CROSSOVER_WINE: &str = concat!(
+    "#!/bin/sh\n",
+    state_of!(),
+    recorded!(),
+    r#"bottle='' dll='' workdir='' debugmsg='' convert=1
 while [ $# -gt 0 ]; do
     case $1 in
     --bottle | --dll | --workdir | --debugmsg)
@@ -605,10 +621,25 @@ case $program in
     fi
     unix=$program
     ;;
-[Zz]:*) unix=$(printf '%s' "${program#??}" | tr '\\' '/') ;;
+[Zz]:*)
+    # tr reads the escaped backslash as one.
+    # shellcheck disable=SC1003
+    unix=$(printf '%s' "${program#??}" | tr '\\' '/')
+    ;;
 wineboot)
-    if [ "${1-}" = --end-session ] && read -r pid _ 2>/dev/null <"$bottle/fake-pids"; then
-        kill "$pid" 2>/dev/null
+    pids="$bottle/fake-pids"
+    if [ "${1-}" = --end-session ] && read -r pid _ 2>/dev/null <"$pids"; then
+        state=$(state_of "$pid") || exit 0
+        case $state in Z*) exit 0 ;; esac
+        recorded "$pid"
+        case $? in
+        0) kill "$pid" 2>/dev/null ;;
+        1) ;;
+        *)
+            echo "fake crossover wine: can't tell whether $pid is the program recorded in $pids: $why" >&2
+            exit 1
+            ;;
+        esac
     fi
     exit 0
     ;;
@@ -623,12 +654,13 @@ fi
 # WINEPREFIX lets the fixtures' cleanup tell the program as the bottle's.
 WINEPREFIX=$bottle WINEDLLOVERRIDES=$dll WINEDEBUG=${debugmsg:--all} FAKE_PIDS="$bottle/fake-pids" \
     exec DETACH "$unix" "$@"
-"#;
+"#
+);
 
 /// Perl, since macOS has no `setsid` command: forks, starts the program in a
 /// new session, records its pid twice in `$FAKE_PIDS` the way the fake
-/// wineserver reads it, waits, and exits with its code (128 plus a signal's
-/// number when one ended it).
+/// wineserver reads it, waits, removes the record as the fake wine does, and
+/// exits with its code (128 plus a signal's number when one ended it).
 const FAKE_CROSSOVER_DETACH: &str = r#"-MPOSIX -e '
 my $pid = fork;
 die "fork: $!" unless defined $pid;
@@ -642,16 +674,19 @@ if (open my $out, ">", "$ENV{FAKE_PIDS}.$$") {
     rename "$ENV{FAKE_PIDS}.$$", $ENV{FAKE_PIDS};
 }
 waitpid $pid, 0;
-exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+my $status = $?;
+unlink $ENV{FAKE_PIDS};
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
 '"#;
 
 /// CrossOver's `bin/cxbottle`: `--bottle PATH --create` refuses a folder
 /// that exists and writes `cxbottle.conf`, a stub `system.reg`, and
 /// `drive_c`; `--bottle PATH --restored --new-uuid` gives an existing bottle
-/// a new `BottleID` and sets `MenuMode` and `AssocMode` to `ignore`. Each
-/// call is appended to `PATH/fake-cxbottle.log`.
+/// a new `BottleID` and sets `MenuMode` and `AssocMode` to `ignore`, keeping
+/// the rest, `Description`, `WineArch`, and `Preview` among it, as the real
+/// one does. Each call is appended to `PATH/fake-cxbottle.log`.
 const FAKE_CXBOTTLE: &str = r#"#!/bin/sh
-bottle= action= arch=arm64 description=
+bottle='' action='' arch=arm64 description=''
 while [ $# -gt 0 ]; do
     case $1 in
     --bottle | --template | --winearch | --description)
@@ -695,7 +730,17 @@ create)
     ;;
 restored)
     [ -f "$bottle/cxbottle.conf" ] || exit 1
-    conf
+    kept=
+    while IFS= read -r line; do
+        case $line in
+        '"BottleID"'*) line="\"BottleID\" = \"fake-$$\"" ;;
+        '"MenuMode"'* | '"AssocMode"'*) continue ;;
+        esac
+        kept="$kept$line
+"
+    done <"$bottle/cxbottle.conf"
+    printf '%s"MenuMode" = "ignore"\n"AssocMode" = "ignore"\n' "$kept" >"$bottle/cxbottle.conf.$$" &&
+        mv -f "$bottle/cxbottle.conf.$$" "$bottle/cxbottle.conf" || exit 1
     ;;
 *) exit 64 ;;
 esac
@@ -703,18 +748,31 @@ printf '%s %s\n' "$action" "$description" >>"$bottle/fake-cxbottle.log"
 "#;
 
 /// CrossOver's `bin/wineserver-arm64`: `-k0` exits 0 while the bottle's
-/// recorded program runs and 1 when nothing does, killing nothing. `-w` and
+/// recorded program runs and 1 when nothing does, killing nothing. A zombie,
+/// or a process that took the recorded number since, is nothing. `-w` and
 /// `-k` are the fake wineserver's, which sits beside it.
 const FAKE_CROSSOVER_WINESERVER: &str = concat!(
     "#!/bin/sh\n",
     state_of!(),
+    recorded!(),
     r#"if [ "${1-}" = -k0 ]; then
-    read -r program _ 2>/dev/null <"$WINEPREFIX/fake-pids" || exit 1
-    state_of "$program" >/dev/null
+    pids="$WINEPREFIX/fake-pids"
+    read -r program _ 2>/dev/null <"$pids" || exit 1
+    state=$(state_of "$program")
+    case $? in
+    0) ;;
+    1) exit 1 ;;
+    *) exit 2 ;;
+    esac
+    case $state in Z*) exit 1 ;; esac
+    recorded "$program"
     case $? in
     0) exit 0 ;;
     1) exit 1 ;;
-    *) exit 2 ;;
+    *)
+        echo "fake wineserver-arm64: can't tell whether $program is the program recorded in $pids: $why" >&2
+        exit 2
+        ;;
     esac
 fi
 exec "${0%/*}/fake-wineserver" "$@"
