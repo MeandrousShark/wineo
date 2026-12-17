@@ -1353,6 +1353,7 @@ mod tests {
         wait_for_owned_group_by(1, GROUP_POLL, || GroupOwnership::Unknown, never, settled).unwrap();
     }
 
+    #[test]
     fn group_polling_backs_off_to_the_cap() {
         let sequence = |max| {
             let mut poll = GROUP_POLL;
