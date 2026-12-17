@@ -1129,6 +1129,79 @@ fn kill_and_reap_leaves_nothing_of_a_group_forking_as_it_is_killed() {
     }
 }
 
+/// A lost run's group, its leader forking members as fast as it can when
+/// `stop` kills it, and reaped the moment it dies, as whatever adopted it
+/// would be. A member born after the kill first read the group gets no
+/// signal from that read, and once the leader is reaped, a group left with a
+/// live member can't be told from one that reused the number, so the wait
+/// gives up. Rounds go on until enough kills came mid-fork; every one must
+/// settle and leave nothing in the round's folder.
+#[test]
+fn killing_a_lost_group_forking_as_it_is_killed_settles_it() {
+    const MID_FORK: usize = 5;
+    const MAX_ROUNDS: usize = 40;
+    let started = Instant::now();
+    let mut mid_fork = 0;
+    let mut rounds = 0;
+    let mut failed = Vec::new();
+    while mid_fork < MID_FORK {
+        assert!(
+            rounds < MAX_ROUNDS && started.elapsed() < TEST_BOUND * 3,
+            "only {mid_fork} of {rounds} kills came mid-fork in {:?}",
+            started.elapsed()
+        );
+        rounds += 1;
+        let round = Round(crate::test_script::tempdir());
+        let folder = round.0.path().to_owned();
+        let child = process_group(
+            Command::new("sh")
+                .args([
+                    "-c",
+                    "sleep 2 & : >forking; i=1; while [ \"$i\" -lt 300 ]; do sleep 2 & i=$((i + 1)); done; : >forked; wait",
+                ])
+                .current_dir(&folder),
+        )
+        .spawn()
+        .unwrap();
+        let identity = Identity::of(child.id()).unwrap();
+        let mut leader = KillOnDrop::group(child);
+        // The leader's script ends by itself, so this wait is bounded even
+        // when the kill never comes.
+        let reaper = thread::spawn(move || {
+            let _ = leader.wait();
+        });
+        let (killed, waited, interrupted) = bounded_value(TEST_BOUND, None, move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !folder.join("forking").exists() {
+                assert!(Instant::now() < deadline, "the shell never forked");
+                thread::sleep(Duration::from_millis(1));
+            }
+            let killed = identity
+                .signal_if_owned(Signal::KILL)
+                .map_err(|err| err.to_string());
+            // The shell is dead, so a marker still missing means it never
+            // finished forking.
+            let interrupted = !folder.join("forked").exists();
+            let waited = crate::runner::wait_for_recorded_group(Some(&identity))
+                .map_err(|err| err.to_string());
+            (killed, waited, interrupted)
+        });
+        reaper.join().unwrap();
+        let left = round.sweep();
+        if killed != Ok(GroupOwnership::Owned) || waited.is_err() || !left.is_empty() {
+            failed.push(format!(
+                "round {rounds}: kill {killed:?}, wait {waited:?}, left {left:?}"
+            ));
+        }
+        mid_fork += usize::from(interrupted);
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of {rounds} rounds failed ({mid_fork} mid-fork): {failed:#?}",
+        failed.len()
+    );
+}
+
 /// The bound for the unit tests below, short so a wait that runs it out
 /// shows.
 const SHORT_BOUND: Duration = Duration::from_millis(500);
