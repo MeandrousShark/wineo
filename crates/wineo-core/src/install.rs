@@ -143,6 +143,13 @@ pub fn reconcile(
     prefix: &Path,
     wanted: &Wanted,
 ) -> Result<Vec<Change>> {
+    // DXVK and vkd3d-proton go in through Wine's registry; plan 0078 step 9
+    // decides them for CrossOver. Until then a bottle that asks for neither
+    // is already what its config asks for, and nothing in it is touched.
+    if runner.is_crossover() {
+        check(name, runner, wanted)?;
+        return Ok(Vec::new());
+    }
     let _runner_guard = build_lock::runner(paths, runner)?;
     check(name, runner, wanted)?;
     // A prefix that already has what the config asks for is left alone, and
@@ -206,6 +213,9 @@ pub fn reconcile(
 /// The refusals that do not depend on what is installed, so `set` reports them
 /// before touching anything and a hand-edited config is caught at launch.
 pub fn check(name: &str, runner: &Runner, wanted: &Wanted) -> Result<()> {
+    if runner.is_crossover() && Component::ALL.into_iter().any(|c| wanted.get(c).is_some()) {
+        return Err(crate::crossover::not_yet("DXVK or vkd3d-proton"));
+    }
     if runner.is_proton()
         && let Some(component) = Component::ALL
             .into_iter()
@@ -585,6 +595,63 @@ mod tests {
             ));
         }
         assert!(check("hades", &runner, &Wanted::default()).is_ok());
+    }
+
+    /// Plan 0078 step 9 decides DXVK and vkd3d-proton on CrossOver; until
+    /// then asking for either says so rather than going in Wine's way.
+    #[test]
+    fn a_crossover_environment_refuses_dxvk_and_vkd3d_for_now() {
+        let runner = Runner::fake_crossover("crossover");
+        let err = check(
+            "hades",
+            &runner,
+            &Wanted {
+                dxvk: None,
+                vkd3d: Some("2.14".to_owned()),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "DXVK or vkd3d-proton isn't supported with CrossOver yet."
+        );
+        assert!(check("hades", &runner, &Wanted::default()).is_ok());
+    }
+
+    /// With nothing asked for, reconciling a bottle is a no-op, so creation
+    /// and launch can call it on CrossOver as they do on Wine. Asking for a
+    /// component is refused before anything is touched.
+    #[test]
+    fn reconciling_a_bottle_that_asks_for_nothing_changes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::from_lookup({
+            let home = root.path().to_owned();
+            move |key| (key == "HOME").then(|| home.clone().into_os_string())
+        })
+        .unwrap();
+        let global = GlobalConfig::default();
+        let runner = Runner::fake_crossover("crossover");
+        let bottle = root.path().join("bottle");
+        let changes = reconcile(
+            &paths,
+            &global,
+            "hades",
+            &runner,
+            &bottle,
+            &Wanted::default(),
+        )
+        .unwrap();
+        assert!(changes.is_empty());
+        let dxvk = Wanted {
+            dxvk: Some("2.7".to_owned()),
+            vkd3d: None,
+        };
+        let err = reconcile(&paths, &global, "hades", &runner, &bottle, &dxvk).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "DXVK or vkd3d-proton isn't supported with CrossOver yet."
+        );
+        assert!(!bottle.exists());
     }
 
     #[test]

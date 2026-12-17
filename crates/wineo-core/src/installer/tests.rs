@@ -124,6 +124,43 @@ fn unresolved_cleanup_holds_recorded_runner_and_component_locks() {
     );
 }
 
+/// A CrossOver app isn't a managed build, so an installer recorded on one
+/// neither locks it during cleanup nor counts as using a build.
+#[test]
+fn an_installer_on_crossover_holds_no_runner_lock() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let record = OperationState {
+        operation: Operation::Install,
+        program: "setup.exe".to_owned(),
+        runner: Runner::fake_crossover("crossover"),
+        prefix: root.path().join("prefix"),
+        pid: None,
+        group: None,
+        boot_id: None,
+        leader_start: None,
+        started_at: Timestamp::now(),
+    };
+    Runtime::new(&paths, "hades")
+        .write_operation(&record)
+        .unwrap();
+    assert_eq!(unresolved_builds(&paths).unwrap(), Vec::new());
+    let cleaned = clean_up_with(
+        &paths,
+        &GlobalConfig::default(),
+        "hades",
+        Duration::from_secs(1),
+        |_| {
+            assert!(
+                build_lock::try_exclusive(&paths, build_lock::Kind::Runner, "crossover")?.is_some()
+            );
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(cleaned, Some(Cleaned::Unresolved));
+}
+
 #[test]
 fn an_installer_that_cannot_start_leaves_no_record() {
     let root = tempfile::tempdir().unwrap();

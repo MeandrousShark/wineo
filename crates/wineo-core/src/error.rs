@@ -237,11 +237,16 @@ pub enum Error {
     },
 
     #[error(
-        "runner `{name}` is not installed{}",
+        "runner `{name}` is not installed{}{}",
         if .installed.is_empty() {
             format!(", and nothing is installed in {}", .root.display())
         } else {
             format!(", installed runners are: {}", .installed.join(", "))
+        },
+        if crate::crossover::is_name(.name) {
+            format!(". {}", crate::crossover::text::LINUX_NOTE)
+        } else {
+            String::new()
         }
     )]
     UnknownRunner {
@@ -249,6 +254,10 @@ pub enum Error {
         installed: Vec<String>,
         root: PathBuf,
     },
+
+    /// About a CrossOver runner, already worded by `crossover::text`.
+    #[error("{0}")]
+    CrossOver(String),
 
     #[error("cannot resolve runner alias `{name}`: {reason}")]
     RunnerAlias { name: String, reason: String },

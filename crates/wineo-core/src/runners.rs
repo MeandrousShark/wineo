@@ -23,6 +23,11 @@ pub enum Skipped {
     NoWine,
     NoWineserver,
     NotExecutable,
+    /// A CrossOver app without the arm64 loader.
+    NoArm64Loader,
+    /// A folder in the runners root named like a CrossOver runner, where
+    /// those names mean CrossOver.
+    CrossOverReserved,
 }
 
 impl Skipped {
@@ -34,6 +39,8 @@ impl Skipped {
             Skipped::NoWine => "no bin/wine and no proton script",
             Skipped::NoWineserver => "no bin/wineserver",
             Skipped::NotExecutable => "its wine or proton program is not executable",
+            Skipped::NoArm64Loader => crate::crossover::text::NO_LOADER,
+            Skipped::CrossOverReserved => crate::crossover::text::RESERVED,
         }
     }
 }
@@ -44,6 +51,8 @@ pub enum CandidateKind {
     System,
     Installed,
     Alias,
+    /// One of the CrossOver names, where they mean CrossOver.
+    CrossOver,
 }
 
 /// A runner a picker can offer, by the name a config stores for it.
@@ -143,6 +152,7 @@ impl Runners {
                 !entry.name.is_empty()
                     && !crate::runner_alias::is_alias(&entry.name)
                     && entry.name != Runner::SYSTEM
+                    && !reserved_for_crossover(&entry.name)
             })
             .filter(|entry| fs::canonicalize(&entry.directory).is_ok_and(|dir| dir == wanted))
             .map(|entry| entry.name)
@@ -157,6 +167,9 @@ impl Runners {
         }
         if name == Runner::SYSTEM {
             return Runner::system();
+        }
+        if reserved_for_crossover(name) {
+            return crate::crossover::resolve(name);
         }
         if !name::is_valid_runner(name) {
             return Err(Error::InvalidRunnerName(name.to_owned()));
@@ -206,7 +219,8 @@ impl Runners {
         name: &str,
         mut runner: Runner,
     ) -> Result<(Runner, Option<crate::build_lock::Guard>)> {
-        if runner.name() == Runner::SYSTEM {
+        // Neither is a managed build: nothing wineo removes can take them away.
+        if runner.name() == Runner::SYSTEM || runner.is_crossover() {
             return Ok((runner, None));
         }
         // A wineo build may come from another root than this one. Builds from
@@ -242,15 +256,19 @@ impl Runners {
         unreachable!("the second missing build returns an error")
     }
 
-    /// The system wine, then each runner in `listing`, then each alias, the
-    /// order every runner picker offers them in. Ones that don't resolve are
-    /// kept, so a caller can say why or leave them out.
+    /// The system wine, then each CrossOver app that's there, usable or not,
+    /// then each runner in `listing`, then each alias, the order every runner
+    /// picker offers them in. Ones that don't resolve are kept, so a caller
+    /// can say why or leave them out.
     pub fn candidates(&self, listing: &Listing) -> Vec<Candidate> {
         let mut candidates = vec![Candidate {
             kind: CandidateKind::System,
             name: Runner::SYSTEM.to_owned(),
             runner: Runner::system(),
         }];
+        if crate::crossover::reserved() {
+            candidates.extend(crossover_candidates(crate::crossover::find));
+        }
         candidates.extend(listing.runners.iter().map(|runner| Candidate {
             kind: CandidateKind::Installed,
             name: runner.name().to_owned(),
@@ -359,6 +377,10 @@ impl Runners {
                     .push((name.to_owned(), Skipped::AliasReserved));
             } else if name == Runner::SYSTEM {
                 listing.skipped.push((name.to_owned(), Skipped::Reserved));
+            } else if reserved_for_crossover(name) {
+                listing
+                    .skipped
+                    .push((name.to_owned(), Skipped::CrossOverReserved));
             } else if !name::is_valid_runner(name) {
                 listing
                     .skipped
@@ -483,6 +505,8 @@ fn check_entry(entry: &external_runners::Entry) -> Option<std::result::Result<Ru
         Err(Skipped::AliasReserved)
     } else if entry.name == Runner::SYSTEM {
         Err(Skipped::Reserved)
+    } else if reserved_for_crossover(&entry.name) {
+        Err(Skipped::CrossOverReserved)
     } else {
         check_named(&entry.directory, &entry.name)
     };
@@ -490,6 +514,35 @@ fn check_entry(entry: &external_runners::Entry) -> Option<std::result::Result<Ru
         return None;
     }
     Some(checked.map(|runner| runner.with_source(entry.source)))
+}
+
+/// Whether `name` means a CrossOver app rather than a folder in a runners root.
+fn reserved_for_crossover(name: &str) -> bool {
+    crate::crossover::is_name(name) && crate::crossover::reserved()
+}
+
+/// The CrossOver names whose app is there, as `find` sees them. A missing app
+/// isn't offered.
+fn crossover_candidates(find: impl Fn(&str) -> crate::crossover::Found) -> Vec<Candidate> {
+    use crate::crossover::Found;
+    crate::crossover::NAMES
+        .into_iter()
+        .filter_map(|name| {
+            let runner = match find(name) {
+                Found::Usable(runner) => Ok(runner),
+                Found::Skipped(_, reason) => Err(Error::NotARunner {
+                    name: name.to_owned(),
+                    reason: reason.as_str(),
+                }),
+                Found::Missing => return None,
+            };
+            Some(Candidate {
+                kind: CandidateKind::CrossOver,
+                name: name.to_owned(),
+                runner,
+            })
+        })
+        .collect()
 }
 
 fn check(dir: &Path) -> std::result::Result<Runner, Skipped> {
@@ -552,7 +605,8 @@ pub fn remove(paths: &Paths, name: &str) -> Result<crate::build_removal::Removed
 }
 
 fn removable_directory(paths: &Paths, name: &str) -> Result<PathBuf> {
-    if name == Runner::SYSTEM || crate::runner_alias::is_alias(name) {
+    if name == Runner::SYSTEM || crate::runner_alias::is_alias(name) || reserved_for_crossover(name)
+    {
         return Err(Error::UnmanagedBuild(name.to_owned()));
     }
     let global = GlobalConfig::load(paths)?;

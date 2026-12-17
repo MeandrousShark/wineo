@@ -428,3 +428,84 @@ fn candidates_are_system_then_installed_then_aliases_keeping_failures() {
             .to_string()
     );
 }
+
+/// Where the names aren't reserved, each is just a folder in the runners
+/// root, and a missing one says CrossOver is for macOS.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn off_macos_the_crossover_names_are_folders_in_the_runners_root() {
+    // Core's own tests never see the test switch, so the names aren't
+    // reserved here.
+    assert!(!crate::crossover::reserved());
+    let root = crate::test_script::tempdir();
+    let runners = runners(root.path());
+    let err = runners.resolve("crossover").unwrap_err();
+    assert!(matches!(err, Error::UnknownRunner { .. }), "{err:?}");
+    assert!(
+        err.to_string().ends_with(". CrossOver runs on macOS only."),
+        "{err}"
+    );
+    let other = runners.resolve("wine-tkg").unwrap_err().to_string();
+    assert!(!other.contains("CrossOver"), "{other}");
+
+    wine_build(root.path(), "crossover-preview");
+    let runner = runners.resolve("crossover-preview").unwrap();
+    assert_eq!(runner.kind_name(), "wine");
+    assert!(
+        runners
+            .list()
+            .unwrap()
+            .runners
+            .iter()
+            .any(|r| r.name() == "crossover-preview")
+    );
+}
+
+/// Pickers offer each CrossOver app that's there, usable or not, and never
+/// one that's missing.
+#[test]
+fn crossover_candidates_are_the_apps_that_are_there() {
+    use crate::crossover::Found;
+    let root = crate::test_script::tempdir();
+    let app = root.path().join("CrossOver.app");
+    crate::test_runners::write_fake_crossover(&app, "27.0.0.41303");
+    let found = |name: &str| match name {
+        "crossover" => Found::Usable(crate::crossover::check_app(name, &app).unwrap()),
+        _ => Found::Skipped(app.clone(), Skipped::NoArm64Loader),
+    };
+    let candidates = crossover_candidates(found);
+    let names: Vec<_> = candidates.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["crossover", "crossover-preview"]);
+    assert!(
+        candidates
+            .iter()
+            .all(|c| c.kind == CandidateKind::CrossOver)
+    );
+    assert!(candidates[0].runner.as_ref().unwrap().is_crossover());
+    let err = candidates[1].runner.as_ref().unwrap_err().to_string();
+    assert!(err.contains("no arm64 loader"), "{err}");
+
+    assert!(crossover_candidates(|_| Found::Missing).is_empty());
+}
+
+/// Neither app is a managed build, so locking one holds nothing.
+#[test]
+fn a_crossover_runner_is_never_locked_as_a_managed_build() {
+    let root = crate::test_script::tempdir();
+    let paths =
+        Paths::from_lookup(|key| (key == "HOME").then(|| root.path().as_os_str().to_owned()))
+            .unwrap();
+    let app = root.path().join("CrossOver.app");
+    crate::test_runners::write_fake_crossover(&app, "27.0.0.41303");
+    let runner = crate::crossover::check_app("crossover", &app).unwrap();
+    let (locked, guard) = runners(root.path())
+        .lock_resolved(&paths, "crossover", runner)
+        .unwrap();
+    assert!(locked.is_crossover());
+    assert!(guard.is_none());
+    assert!(
+        crate::build_lock::runner(&paths, &locked)
+            .unwrap()
+            .is_none()
+    );
+}

@@ -292,3 +292,10 @@ fn a_clone_over_a_stray_with_notes_saves_them() {
         Some("the original's")
     );
 }
+
+/// Core's integration tests run with `test-support`, which keeps the
+/// CrossOver search off the real `/Applications`.
+#[test]
+fn integration_tests_never_search_the_real_applications_folders() {
+    assert!(wineo_core::test_support::crossover_search_roots().is_empty());
+}

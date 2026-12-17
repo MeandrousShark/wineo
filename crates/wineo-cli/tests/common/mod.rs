@@ -65,7 +65,13 @@ pub struct Fixture {
     /// Nothing else is on it, so neither gamemoderun nor winetricks can be
     /// found however the machine running the tests is set up.
     pub sandbox: OsString,
+    /// Whether `wineo` inherits `WINEO_TEST_CROSSOVER`, so a real-program
+    /// test can name a real CrossOver. Only `real` does.
+    inherit_crossover: bool,
 }
+
+/// The variable that points both CrossOver names at one app folder.
+pub const CROSSOVER_SWITCH: &str = "WINEO_TEST_CROSSOVER";
 
 impl Fixture {
     pub fn new() -> Self {
@@ -118,6 +124,7 @@ impl Fixture {
             .unwrap(),
             sandbox: sandbox.into_os_string(),
             root,
+            inherit_crossover: false,
         }
     }
 
@@ -132,6 +139,7 @@ impl Fixture {
             root,
             path_var: inherited.clone(),
             sandbox: inherited,
+            inherit_crossover: true,
         }
     }
 
@@ -156,7 +164,27 @@ impl Fixture {
             )
             .env("PATH", &self.path_var)
             .stdin(Stdio::null());
+        // A folder that isn't there, on every OS and whatever the harness
+        // exported, so no test reaches a real CrossOver in /Applications and
+        // both names behave alike everywhere; tests hand over the fake
+        // (`crossover_app`) themselves.
+        if !self.inherit_crossover {
+            command.env(CROSSOVER_SWITCH, self.no_crossover());
+        }
         command
+    }
+
+    /// What `wineo` gets as `WINEO_TEST_CROSSOVER` unless a test hands it
+    /// the fake: a folder that isn't there.
+    pub fn no_crossover(&self) -> PathBuf {
+        wineo_dirs::no_crossover(self.root.path()).1
+    }
+
+    /// A fake CrossOver app in the fixture, for `WINEO_TEST_CROSSOVER`.
+    pub fn crossover_app(&self) -> PathBuf {
+        let app = self.root.path().join("CrossOver.app");
+        runners::write_fake_crossover(&app, "27.0.0.41303");
+        app
     }
 
     /// `wineo` with HOME inside the fixture, so what Steam, Heroic, and Lutris

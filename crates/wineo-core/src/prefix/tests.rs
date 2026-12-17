@@ -318,3 +318,20 @@ fn finds_last_loader_message() {
     fs::write(&log, "0054:fixme:ole:thing\n").unwrap();
     assert_eq!(last_wine_message(&log), None);
 }
+
+/// Bottles arrive with plan 0078 step 7. Until then a CrossOver runner never
+/// gets a Wine prefix built or adopted in their place.
+#[test]
+fn build_plan_refuses_crossover_until_bottles_arrive() {
+    let l = layout();
+    let runner = Runner::fake_crossover("crossover");
+    let ready = l.outside.join("wine");
+    fake_prefix(&ready);
+    for dir in [ready, l.root.join("missing")] {
+        let err = plan(&l, &runner, &dir, true).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Creating a bottle isn't supported with CrossOver yet."
+        );
+    }
+}

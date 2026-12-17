@@ -553,11 +553,11 @@ fn check_runner(
     let runner = match changed {
         Some(changed) => {
             let new = runners.resolve_locked(paths, changed)?;
-            // A wine prefix has no `pfx/`, and a Proton one keeps nothing where
-            // a plain wine looks for it, so crossing kinds is worse than not
-            // migrating.
+            // A wine prefix has no `pfx/`, a Proton one keeps nothing where
+            // a plain wine looks for it, and a CrossOver bottle is neither,
+            // so crossing kinds is worse than not migrating.
             if let Some(current) = &current
-                && current.0.is_proton() != new.0.is_proton()
+                && current.0.family() != new.0.family()
             {
                 bail!(CheckError::RunnerKindMismatch {
                     current: current.0.name().to_owned(),

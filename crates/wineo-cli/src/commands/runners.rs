@@ -85,9 +85,13 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
     let runners = Runners::new(paths, &global)?;
     let listing = runners.list()?;
 
+    let candidates = runners.candidates(&listing);
+    // A usable CrossOver app is a runner a Mac can use without extracting one.
+    let crossover = candidates
+        .iter()
+        .any(|candidate| candidate.kind == CandidateKind::CrossOver && candidate.runner.is_ok());
     // The system wine leads, since that is what every config starts out using.
-    let mut rows: Vec<_> = runners
-        .candidates(&listing)
+    let mut rows: Vec<_> = candidates
         .into_iter()
         .map(|candidate| match (candidate.kind, candidate.runner) {
             (CandidateKind::System, Ok(runner)) => Row {
@@ -106,6 +110,18 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                 source: runner.owner(paths).to_string(),
                 detail: version(&runner),
                 last: different_note(&listing.different_builds(runner.name())),
+            },
+            // An app, not a folder in the runners root, so its path goes last
+            // like the system wine's.
+            (CandidateKind::CrossOver, Ok(runner)) => Row {
+                name: candidate.name,
+                kind: runner.kind_name().to_owned(),
+                source: String::new(),
+                detail: version(&runner),
+                last: runner
+                    .app()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default(),
             },
             (CandidateKind::Alias, Ok(runner)) => Row {
                 name: candidate.name,
@@ -177,7 +193,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         println!("{}", line.trim_end());
     }
 
-    if listing.runners.is_empty() {
+    if listing.runners.is_empty() && !crossover {
         eprintln!(
             "{}",
             tr!("runners-none", dir = runners.root().display().to_string())

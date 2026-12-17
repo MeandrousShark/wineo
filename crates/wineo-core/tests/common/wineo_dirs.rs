@@ -120,6 +120,14 @@ pub fn macos_home(root: &Path) -> Option<(&'static str, PathBuf)> {
     cfg!(target_os = "macos").then(|| ("HOME", root.to_owned()))
 }
 
+/// `WINEO_TEST_CROSSOVER` naming a folder under `root` that isn't there, for
+/// every `wineo` a test starts, so none can reach a real CrossOver in
+/// `/Applications` whatever the machine or the harness exported. A test
+/// that wants the fake CrossOver sets the variable again after this.
+pub fn no_crossover(root: &Path) -> (&'static str, PathBuf) {
+    ("WINEO_TEST_CROSSOVER", root.join("no-crossover"))
+}
+
 /// Points `command`'s wineo folders under `root`, with `vars`.
 pub fn isolate<'a>(command: &'a mut Command, root: &Path) -> &'a mut Command {
     command.envs(vars(root))

@@ -843,3 +843,10 @@ fn guided_art_is_not_stored_in_an_environment_replaced_during_the_installer() {
     assert!(!world.paths.art_dir("hades").join("icon.png").exists());
     assert_eq!(saved_game(&world), None);
 }
+
+/// The CLI's unit tests build core with `test-support`, so a picker's
+/// in-process candidates never come from a real CrossOver in /Applications.
+#[test]
+fn unit_tests_never_search_the_real_applications_folders() {
+    assert!(wineo_core::test_support::crossover_search_roots().is_empty());
+}

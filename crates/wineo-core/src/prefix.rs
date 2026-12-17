@@ -13,7 +13,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::installer::Output;
 use crate::paths::{self, Paths};
 use crate::process::{Ended, Escalation};
-use crate::runner::Runner;
+use crate::runner::{Family, Runner};
 
 const CHILD_POLL: Duration = Duration::from_millis(25);
 const UNCONFIRMED: &str = "the prefix processes could not be confirmed stopped";
@@ -83,14 +83,19 @@ pub fn build_plan(
     dir: &Path,
     empty_confirmed: bool,
 ) -> Result<BuildPlan> {
+    // Plan 0078 step 7 brings bottles: their layout, creating, and adopting.
+    runner.not_on_crossover("Creating a bottle")?;
     if is_prefix(&runner.wine_prefix(dir)) {
         return Ok(BuildPlan::Ready);
     }
     if holds_prefix(dir) {
-        let (found, needed) = if runner.is_proton() {
-            ("Wine", "Proton")
-        } else {
-            ("Proton", "Wine")
+        let (found, needed) = match runner.family() {
+            Family::Proton => ("Wine", "Proton"),
+            Family::Wine => ("Proton", "Wine"),
+            // Plan 0078 step 7 adds the bottle layout to this check.
+            Family::CrossOver => {
+                return Err(crate::crossover::not_yet("Checking a bottle's layout"));
+            }
         };
         return Err(Error::PrefixLayout {
             path: dir.to_owned(),
@@ -181,6 +186,8 @@ pub fn create(
     output: Output<'_>,
     mut events: impl FnMut(PrefixEvent),
 ) -> Result<()> {
+    // CrossOver makes a bottle with cxbottle, not wineboot (plan 0078 step 7).
+    runner.not_on_crossover("Creating a bottle")?;
     if token.is_canceled() {
         return Err(Error::Canceled("prefix creation"));
     }
@@ -196,12 +203,16 @@ pub fn create(
         // umu creates the prefix when it is handed an empty program, and waits for
         // it. Proton prefixes are always win64, so WINEARCH means nothing there.
         let mut command = runner.command(dir, &[])?;
-        if runner.is_proton() {
-            command.arg("");
-        } else {
-            command
-                .env("WINEARCH", arch.as_str())
-                .args(["wineboot", "--init"]);
+        match runner.family() {
+            Family::Proton => {
+                command.arg("");
+            }
+            Family::Wine => {
+                command
+                    .env("WINEARCH", arch.as_str())
+                    .args(["wineboot", "--init"]);
+            }
+            Family::CrossOver => return Err(crate::crossover::not_yet("Creating a bottle")),
         }
         command.stdin(Stdio::null()).process_group(0);
         if let Output::Log(path) = output {
@@ -235,7 +246,11 @@ pub fn create(
         // running either way and must be allowed to shut down. umu makes the
         // prefix and then fails to run the empty program, so its exit code says
         // nothing and the prefix itself is checked instead.
-        let initialized = runner.is_proton() || status.success();
+        let initialized = match runner.family() {
+            Family::Proton => true,
+            Family::Wine => status.success(),
+            Family::CrossOver => return Err(crate::crossover::not_yet("Creating a bottle")),
+        };
         let menu_builder_disabled = if initialized {
             match disable_menu_builder(runner, dir, log, token, output) {
                 Ok(()) => true,
@@ -344,6 +359,8 @@ pub fn disable_menu_builder(
     token: &Token,
     output: Output<'_>,
 ) -> Result<()> {
+    // New bottles already ignore menus (plan 0078 step 7).
+    runner.not_on_crossover("Writing a bottle's menu override")?;
     if let Output::Inherit = output {
         OpenOptions::new()
             .create(true)

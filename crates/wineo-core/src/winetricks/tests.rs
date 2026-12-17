@@ -579,3 +579,31 @@ fn proton_settle_without_an_identity_has_nothing_to_wait_for() {
     .unwrap();
     leader.wait().unwrap();
 }
+
+/// Winetricks on CrossOver comes with plan 0078 step 9, so until then both
+/// the availability check and the environment merge refuse it, rather than
+/// looking for Wine's winetricks or passing Wine's managed keys.
+#[test]
+fn winetricks_on_crossover_is_refused_until_it_arrives() {
+    let runner = Runner::fake_crossover("crossover");
+    let not_yet = "Winetricks isn't supported with CrossOver yet.";
+    assert_eq!(check_available(&runner).unwrap_err().to_string(), not_yet);
+    let environment = crate::environment::Environment {
+        name: "app".to_owned(),
+        path: std::path::PathBuf::from("/app.toml"),
+        config: crate::config::EnvironmentConfig::parse(
+            std::path::Path::new("/app.toml"),
+            "prefix = \"/p\"\nrunner = \"crossover\"\narch = \"win64\"\n",
+        )
+        .unwrap(),
+    };
+    let err = merged_env(
+        &runner,
+        &GlobalConfig::default(),
+        &environment,
+        &BTreeMap::new(),
+    )
+    .unwrap_err();
+    assert_eq!(err.to_string(), not_yet);
+    assert!(check_available(&Runner::fake_proton("GE-Proton")).is_ok());
+}

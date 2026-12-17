@@ -9,6 +9,7 @@ pub mod clone;
 pub mod components;
 pub mod config;
 pub mod create;
+pub mod crossover;
 pub mod deprecated;
 pub mod desktop;
 pub mod download;
