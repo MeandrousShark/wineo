@@ -17,6 +17,7 @@ mod runners;
 mod test_script;
 
 const ROOT: &str = "WINEO_CROSSOVER_LAUNCH_TEST_ROOT";
+const DONE: &str = "crossover open refusal checked";
 
 fn paths(root: &Path) -> Paths {
     Paths::from_lookup(|key| (key == "HOME").then(|| root.as_os_str().to_owned())).unwrap()
@@ -38,11 +39,11 @@ fn starting_on_crossover_is_refused_at_open() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    // The child ran the check, not skipped it.
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
-        "{output:?}"
-    );
+    // The child reached its assertion rather than returning early or being
+    // filtered out.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("1 passed"), "{output:?}");
+    assert!(stdout.contains(DONE), "{output:?}");
 }
 
 /// The child half: does nothing unless the parent started it.
@@ -84,4 +85,5 @@ fn crossover_open_subprocess() {
         err.to_string(),
         "Starting a program isn't supported with CrossOver yet."
     );
+    println!("{DONE}");
 }
