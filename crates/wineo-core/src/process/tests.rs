@@ -1524,16 +1524,17 @@ fn lost_group_rounds(
     }
 }
 
-/// Members forking while a kill signals the others: their children are born
-/// after the kill's first read, and the leader, waiting on them, still
-/// proves the group, so the sweeps catch every one before the leader goes.
-/// The leader turns into a sleeper once its forkers are gone, without a
-/// fork that could come after the last sweep. A round qualifies when a
-/// member was born after the first read.
+/// A member forking while a kill signals the others: its children are born
+/// after the kill's first read, and the leader, waiting on it, still proves
+/// the group, so the sweeps catch every one before the leader goes. The
+/// leader turns into a sleeper once its forker is gone, without a fork that
+/// could come after the last sweep. One forker, as more fork fast enough on
+/// macOS to make other tests' process table reads fail. A round qualifies
+/// when a member was born after the first read.
 #[test]
 fn killing_a_lost_group_whose_members_fork_as_it_is_killed_settles_it() {
     lost_group_rounds(
-        "for n in 1 2 3; do ( i=0; while [ \"$i\" -lt 100 ]; do sleep 2 & i=$((i + 1)); done; wait ) & done; : >go; wait; exec sleep 5",
+        "( i=0; while [ \"$i\" -lt 300 ]; do sleep 2 & i=$((i + 1)); done; wait ) & : >go; wait; exec sleep 5",
         5,
         40,
         |round| round.born_after,
