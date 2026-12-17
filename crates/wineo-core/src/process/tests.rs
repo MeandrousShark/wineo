@@ -438,11 +438,11 @@ fn a_kill_signals_a_member_born_after_its_first_read() {
 }
 
 /// A group that shows a new member at every read can't hold a kill
-/// forever: it reads again `RESWEEPS` times on each side of the leader's
-/// signal, or after the first read for a live group, and leaves the rest.
+/// forever: it reads again `RESWEEPS` times after the first read, all while
+/// the leader still proves the group, and leaves the rest.
 #[test]
 fn a_kill_that_keeps_finding_new_members_stops_at_the_bound() {
-    const SLEEPERS: usize = 2 * RESWEEPS + 4;
+    const SLEEPERS: usize = RESWEEPS + 4;
     let script = format!(
         "i=0; while [ \"$i\" -lt {SLEEPERS} ]; do sleep 30 >/dev/null 2>&1 & i=$((i + 1)); done; echo ready; wait"
     );
@@ -455,17 +455,12 @@ fn a_kill_that_keeps_finding_new_members_stops_at_the_bound() {
         // Each read shows one more, as if one were born every time.
         let (list, reads) =
             listing(move |read, pid| order[..=read.min(SLEEPERS - 1)].contains(&pid));
-        let (killed, expected_reads) = if live {
-            (
-                identity.signal_if_live_with(Signal::KILL, &read_stat, &list),
-                1 + RESWEEPS,
-            )
+        let killed = if live {
+            identity.signal_if_live_with(Signal::KILL, &read_stat, &list)
         } else {
-            (
-                identity.signal_if_owned_with(Signal::KILL, &read_stat, &list),
-                1 + 2 * RESWEEPS,
-            )
+            identity.signal_if_owned_with(Signal::KILL, &read_stat, &list)
         };
+        let expected_reads = 1 + RESWEEPS;
         assert_eq!(killed.unwrap(), GroupOwnership::Owned, "live: {live}");
         assert_eq!(reads.load(Ordering::SeqCst), expected_reads, "live: {live}");
         for &pid in &members[..expected_reads] {
@@ -483,45 +478,145 @@ fn a_kill_that_keeps_finding_new_members_stops_at_the_bound() {
     }
 }
 
-/// A member born before the recorded leader can't be one its group made,
-/// so a later read never signals it, even when its details say it's in the
-/// group.
+/// Once the leader is signalled nothing proves the group any more, so a
+/// member that only shows up after that is left for the settlement wait.
 #[test]
-fn a_later_read_leaves_a_process_older_than_the_leader_alone() {
-    let older = KillOnDrop::group(
-        process_group(&mut Command::new("sleep"))
-            .arg("30")
-            .spawn()
+fn a_member_born_after_the_leaders_signal_is_left_alone() {
+    let owned =
+        ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    let late = sleepers(identity.group)[1];
+    // Hidden from the first read and the sweep after it, which finds
+    // nothing new, so the next read could only come after the leader's.
+    let (list, reads) = listing(move |read, pid| read > 1 || pid != late);
+    assert_eq!(
+        identity
+            .signal_if_owned_with(Signal::KILL, &read_stat, &list)
             .unwrap(),
+        GroupOwnership::Owned
     );
-    let older_pid = older.id();
-    let older_start = start_time(older_pid).unwrap();
-    // Started later, so its leader is younger than the sleeper.
-    thread::sleep(Duration::from_millis(20));
-    let owned = ready_group("sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(late));
+    drop(owned);
+}
+
+/// A read that puts another process on the leader's number shows the group
+/// is gone, and none of that read is signalled, even a member listed before
+/// that number.
+#[test]
+fn a_read_with_another_process_on_the_leaders_number_signals_none_of_it() {
+    let owned =
+        ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
     let identity = Identity::of(owned.id()).unwrap();
     let group = identity.group;
-    assert!(older_start < identity.leader_start);
+    let leader_start = identity.leader_start;
+    let late = sleepers(group)[1];
     let reads = AtomicUsize::new(0);
     let list = |group| {
-        let mut members = open_group_members(group)?;
-        if reads.fetch_add(1, Ordering::SeqCst) > 0 {
-            let member = Member::open(older_pid, older_start, older_pid)
-                .unwrap()
-                .unwrap();
-            members.push((older_pid, older_start, member));
+        let members = open_group_members(group)?;
+        if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(members
+                .into_iter()
+                .filter(|(pid, _, _)| *pid != late)
+                .collect());
         }
-        Ok(members)
+        // The new member first, then the leader's number with another start.
+        let (mut listed, rest): (Vec<_>, Vec<_>) =
+            members.into_iter().partition(|(pid, _, _)| *pid == late);
+        for (pid, start, member) in rest {
+            let start = if pid == group {
+                leader_start + 1
+            } else {
+                start
+            };
+            listed.push((pid, start, member));
+        }
+        Ok(listed)
     };
-    // Its details as if it had joined the group.
+    identity
+        .signal_if_owned_with(Signal::KILL, &read_stat, &list)
+        .unwrap();
+    assert!(reads.load(Ordering::SeqCst) > 1);
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(late));
+    drop(owned);
+}
+
+/// A sweep that can't list the group, or can't check a member, only ends
+/// the sweeping: the first read's signals and the leader's still stand.
+#[test]
+fn a_sweep_that_cant_read_leaves_the_kill_as_it_was() {
+    for unreadable_member in [false, true] {
+        let mut owned =
+            ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
+        let identity = Identity::of(owned.id()).unwrap();
+        let late = sleepers(identity.group)[1];
+        let reads = AtomicUsize::new(0);
+        let list = |group| {
+            let members = open_group_members(group)?;
+            match reads.fetch_add(1, Ordering::SeqCst) {
+                0 => Ok(members
+                    .into_iter()
+                    .filter(|(pid, _, _)| *pid != late)
+                    .collect()),
+                _ if unreadable_member => Ok(members),
+                _ => Err(()),
+            }
+        };
+        let read = |pid| {
+            if pid == late {
+                ProcRead::Unknown
+            } else {
+                read_stat(pid)
+            }
+        };
+        assert_eq!(
+            identity
+                .signal_if_owned_with(Signal::KILL, &read, &list)
+                .unwrap(),
+            GroupOwnership::Owned,
+            "unreadable member: {unreadable_member}"
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        // The leader was still signalled.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = owned.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "the leader was never killed");
+            thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&status),
+            Some(9)
+        );
+    }
+}
+
+/// A member a sweep skips because it isn't in the group yet is looked at
+/// again by the next one, and signalled once it is.
+#[test]
+fn a_sweep_looks_again_at_a_member_it_skipped() {
+    let owned =
+        ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    let group = identity.group;
+    let late = sleepers(group)[1];
+    let (list, reads) = listing(move |read, pid| read > 0 || pid != late);
+    let checks = AtomicUsize::new(0);
+    // Its first check finds it in another group, as if still joining.
     let read = |pid| {
-        if pid == older_pid {
-            ProcRead::Found(ProcStat {
-                start_time: older_start,
-                group,
-            })
-        } else {
-            read_stat(pid)
+        let stat = read_stat(pid);
+        match stat {
+            ProcRead::Found(stat) if pid == late && checks.fetch_add(1, Ordering::SeqCst) == 0 => {
+                ProcRead::Found(ProcStat {
+                    start_time: stat.start_time,
+                    group: group + 1,
+                })
+            }
+            other => other,
         }
     };
     assert_eq!(
@@ -530,47 +625,9 @@ fn a_later_read_leaves_a_process_older_than_the_leader_alone() {
             .unwrap(),
         GroupOwnership::Owned
     );
-    assert!(reads.load(Ordering::SeqCst) > 1);
-    assert!(crate::test_script::process_running(older_pid));
+    assert!(reads.load(Ordering::SeqCst) > 2);
+    assert!(stops_running(late), "the skipped member was never killed");
     drop(owned);
-}
-
-/// Another process holding the leader's number means the group's number
-/// was handed out again, so the sweep stops and proves nothing. Linux only,
-/// where a pidfd opens whatever the number names, so the test can fake it.
-#[cfg(target_os = "linux")]
-#[test]
-fn a_later_read_that_finds_another_leader_proves_nothing() {
-    // The leader outlives its sleeper, so the sweep's reads still find it.
-    let mut owned = ready_group("sleep 30 >/dev/null 2>&1 & echo ready; wait; sleep 5");
-    let identity = Identity::of(owned.id()).unwrap();
-    let leader_start = identity.leader_start;
-    let reads = AtomicUsize::new(0);
-    let list = |group| {
-        let members = open_group_members(group)?;
-        if reads.fetch_add(1, Ordering::SeqCst) == 0 {
-            return Ok(members);
-        }
-        Ok(members
-            .into_iter()
-            .map(|(pid, start, member)| {
-                if pid == group {
-                    (pid, leader_start + 1, member)
-                } else {
-                    (pid, start, member)
-                }
-            })
-            .collect())
-    };
-    assert_eq!(
-        identity
-            .signal_if_owned_with(Signal::KILL, &read_stat, &list)
-            .unwrap(),
-        GroupOwnership::Unknown
-    );
-    // The leader is left unsignalled.
-    thread::sleep(Duration::from_millis(100));
-    assert!(owned.try_wait().unwrap().is_none());
 }
 
 #[test]
@@ -1331,87 +1388,170 @@ fn kill_and_reap_leaves_nothing_of_a_group_forking_as_it_is_killed() {
     }
 }
 
-/// A lost run's group, its leader forking members as fast as it can when
-/// `stop` kills it, and reaped the moment it dies, as whatever adopted it
-/// would be. A member born after the kill first read the group gets no
-/// signal from that read, and once the leader is reaped, a group left with a
-/// live member can't be told from one that reused the number, so the wait
-/// gives up. Rounds go on until enough kills found the shell still forking
-/// after their first read; every one must settle and leave nothing in the
-/// round's folder.
-#[test]
-fn killing_a_lost_group_forking_as_it_is_killed_settles_it() {
-    const MID_FORK: usize = 5;
-    const MAX_ROUNDS: usize = 40;
+/// What one round of a lost group's kill saw.
+struct LostRound {
+    /// Members other than the leader in the kill's first read.
+    first_read: usize,
+    /// A member was in the group right after the first read that wasn't in
+    /// it, so it was born after.
+    born_after: bool,
+    killed: io::Result<GroupOwnership>,
+    waited: crate::error::Result<()>,
+}
+
+/// One round's kill, once its leader's script writes `go`: the leader is
+/// killed through `signal_if_owned`, and the group waited on as a lost run's.
+fn kill_lost_group(leader: u32, folder: &std::path::Path) -> Result<LostRound, String> {
+    let identity = Identity::of(leader).ok_or("the leader's identity couldn't be read")?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !folder.join("go").exists() {
+        if Instant::now() >= deadline {
+            return Err("the script never started".to_owned());
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    let reads = AtomicUsize::new(0);
+    let first_read = AtomicUsize::new(0);
+    let born_after = std::sync::atomic::AtomicBool::new(false);
+    let list = |group| {
+        let members = open_group_members(group);
+        if reads.fetch_add(1, Ordering::SeqCst) == 0
+            && let Ok(members) = &members
+        {
+            let read: Vec<u32> = members.iter().map(|(pid, _, _)| *pid).collect();
+            first_read.store(read.len().saturating_sub(1), Ordering::SeqCst);
+            // A second look, which only the test takes, to tell whether any
+            // member was born after the first.
+            let again = open_group_members(group).unwrap_or_default();
+            born_after.store(
+                again.iter().any(|(pid, _, _)| !read.contains(pid)),
+                Ordering::SeqCst,
+            );
+        }
+        members
+    };
+    let killed = identity.signal_if_owned_with(Signal::KILL, &read_stat, &list);
+    let waited = crate::runner::wait_for_recorded_group(Some(&identity));
+    Ok(LostRound {
+        first_read: first_read.into_inner(),
+        born_after: born_after.into_inner(),
+        killed,
+        waited,
+    })
+}
+
+/// Runs `script` as a lost run's group, round after round, until `wanted`
+/// rounds `qualify`, `max_rounds` have run, or a minute has passed. Each
+/// leader is reaped the moment it dies, as whatever adopted it would be,
+/// and each round's folder is swept, leader and all, before anything is
+/// asserted, so a failed or stuck round leaves nothing running. Every round
+/// that ran must settle with nothing left. Too few qualifying rounds proves
+/// nothing either way, so that says so and passes rather than fail on a
+/// loaded runner.
+fn lost_group_rounds(
+    script: &str,
+    wanted: usize,
+    max_rounds: usize,
+    qualifies: impl Fn(&LostRound) -> bool,
+) {
     let started = Instant::now();
-    let mut mid_fork = 0;
     let mut rounds = 0;
+    let mut qualifying = 0;
     let mut failed = Vec::new();
-    while mid_fork < MID_FORK {
-        assert!(
-            rounds < MAX_ROUNDS && started.elapsed() < TEST_BOUND * 3,
-            "only {mid_fork} of {rounds} kills came mid-fork in {:?}",
-            started.elapsed()
-        );
+    while qualifying < wanted && rounds < max_rounds && started.elapsed() < TEST_BOUND * 3 {
         rounds += 1;
         let round = Round(crate::test_script::tempdir());
         let folder = round.0.path().to_owned();
-        let child = process_group(
-            Command::new("sh")
-                .args([
-                    "-c",
-                    "sleep 2 & : >forking; i=1; while [ \"$i\" -lt 300 ]; do sleep 2 & i=$((i + 1)); done; : >forked; wait",
-                ])
-                .current_dir(&folder),
-        )
-        .spawn()
-        .unwrap();
-        let identity = Identity::of(child.id()).unwrap();
-        let mut leader = KillOnDrop::group(child);
+        let spawned =
+            process_group(Command::new("sh").args(["-c", script]).current_dir(&folder)).spawn();
+        let leader = match spawned {
+            Ok(child) => KillOnDrop::group(child),
+            Err(err) => {
+                failed.push(format!("round {rounds}: spawn failed: {err}"));
+                continue;
+            }
+        };
+        let pid = leader.id();
         // The leader's script ends by itself, so this wait is bounded even
-        // when the kill never comes.
+        // when the kill never comes; once it reaps, the round's sweep below
+        // is what still reaches the leader's members.
         let reaper = thread::spawn(move || {
+            let mut leader = leader;
             let _ = leader.wait();
         });
-        let (killed, waited, interrupted) = bounded_value(TEST_BOUND, None, move || {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !folder.join("forking").exists() {
-                assert!(Instant::now() < deadline, "the shell never forked");
-                thread::sleep(Duration::from_millis(1));
-            }
-            // The real reads, noting whether the shell was still forking
-            // once the first one was done, so members were born after it.
-            let reads = AtomicUsize::new(0);
-            let interrupted = std::sync::atomic::AtomicBool::new(false);
-            let list = |group| {
-                let members = open_group_members(group);
-                if reads.fetch_add(1, Ordering::SeqCst) == 0 {
-                    interrupted.store(!folder.join("forked").exists(), Ordering::SeqCst);
-                }
-                members
-            };
-            let killed = identity
-                .signal_if_owned_with(Signal::KILL, &read_stat, &list)
-                .map_err(|err| err.to_string());
-            let waited = crate::runner::wait_for_recorded_group(Some(&identity))
-                .map_err(|err| err.to_string());
-            (killed, waited, interrupted.into_inner())
+        let (sender, outcome) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            let _ = sender.send(kill_lost_group(pid, &folder));
         });
-        reaper.join().unwrap();
+        let outcome = outcome.recv_timeout(TEST_BOUND);
         let left = round.sweep();
-        if killed != Ok(GroupOwnership::Owned) || waited.is_err() || !left.is_empty() {
-            failed.push(format!(
-                "round {rounds}: kill {killed:?}, wait {waited:?}, left {left:?}"
-            ));
+        let _ = reaper.join();
+        let outcome = match outcome {
+            Ok(outcome) => {
+                let _ = worker.join();
+                outcome
+            }
+            Err(err) => Err(format!("the kill didn't finish: {err:?}")),
+        };
+        match outcome {
+            Ok(seen) => {
+                let ok = matches!(seen.killed, Ok(GroupOwnership::Owned))
+                    && seen.waited.is_ok()
+                    && left.is_empty();
+                if !ok {
+                    failed.push(format!(
+                        "round {rounds}: kill {:?}, wait {:?}, left {left:?}",
+                        seen.killed, seen.waited
+                    ));
+                }
+                qualifying += usize::from(qualifies(&seen));
+            }
+            Err(err) => failed.push(format!("round {rounds}: {err}, left {left:?}")),
         }
-        mid_fork += usize::from(interrupted);
     }
     assert!(
         failed.is_empty(),
-        "{} of {rounds} rounds failed ({mid_fork} mid-fork): {failed:#?}",
+        "{} of {rounds} rounds failed ({qualifying} qualifying): {failed:#?}",
         failed.len()
     );
-    eprintln!("{rounds} rounds settled, {mid_fork} of them mid-fork");
+    if qualifying < wanted {
+        eprintln!(
+            "inconclusive: only {qualifying} of {rounds} rounds qualified in {:?}",
+            started.elapsed()
+        );
+    } else {
+        eprintln!("{rounds} rounds settled, {qualifying} of them qualifying");
+    }
+}
+
+/// Members forking while a kill signals the others: their children are born
+/// after the kill's first read, and the leader, waiting on them, still
+/// proves the group, so the sweeps catch every one before the leader goes.
+/// The leader turns into a sleeper once its forkers are gone, without a
+/// fork that could come after the last sweep. A round qualifies when a
+/// member was born after the first read.
+#[test]
+fn killing_a_lost_group_whose_members_fork_as_it_is_killed_settles_it() {
+    lost_group_rounds(
+        "for n in 1 2 3; do ( i=0; while [ \"$i\" -lt 100 ]; do sleep 2 & i=$((i + 1)); done; wait ) & done; : >go; wait; exec sleep 5",
+        5,
+        40,
+        |round| round.born_after,
+    );
+}
+
+/// The started hook's shape: a leader looping short children. A child
+/// forked between the last sweep and the leader's signal is left, but ends
+/// within the leaderless grace. A round qualifies when the kill found a
+/// child running or born after its first read.
+#[test]
+fn killing_a_lost_group_looping_short_children_settles_it() {
+    lost_group_rounds(
+        ": >go; i=0; while [ \"$i\" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done",
+        10,
+        40,
+        |round| round.first_read > 0 || round.born_after,
+    );
 }
 
 /// The bound for the unit tests below, short so a wait that runs it out

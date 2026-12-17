@@ -197,10 +197,7 @@ impl Identity {
             });
         }
 
-        let mut seen: BTreeSet<_> = members
-            .iter()
-            .map(|(pid, start, _)| (*pid, *start))
-            .collect();
+        let mut seen = BTreeSet::new();
         let mut signaled = false;
         let mut leader = None;
         for (pid, start_time, member) in members {
@@ -218,18 +215,16 @@ impl Identity {
                 Some(false) => continue,
                 None => return Ok(GroupOwnership::Unknown),
             }
-            if member.exited()? {
-                continue;
+            if !member.exited()? {
+                signaled |= member.signal(signal)?;
             }
-            signaled |= member.signal(signal)?;
+            seen.insert((pid, start_time));
         }
         // A member can fork while the others are signalled, and its child
-        // was never read. The leader still proves the group for these reads.
-        let leader_proves = || self.leader_is_recorded();
-        match self.resweep(signal, read, list, &mut seen, &leader_proves)? {
-            Some(sent) => signaled |= sent,
-            None => return Ok(GroupOwnership::Unknown),
-        }
+        // was never read. Only the live leader proves the group, so these
+        // reads come before its signal; a member born after that is left to
+        // the settlement wait.
+        signaled |= self.resweep(signal, read, list, &mut seen, &|| self.leader_is_recorded());
         let Some((start_time, member)) = leader else {
             return Ok(GroupOwnership::Unknown);
         };
@@ -240,19 +235,6 @@ impl Identity {
                 signaled |= member.signal(signal)?;
             }
             Some(_) => {}
-            None => return Ok(GroupOwnership::Unknown),
-        }
-        // The leader can fork right up to its own signal, and once it's
-        // gone nothing proves the group any more. These reads still find
-        // only its members: a group's number isn't handed out again while
-        // anything is left in it, and the last read found members in it, so
-        // any member found now kept it from being reused. A group that
-        // emptied between two reads would have to see its number handed out
-        // again within that moment, which takes every other pid being used
-        // first; a process holding the leader's own number gives that away,
-        // and ends the sweep.
-        match self.resweep(signal, read, list, &mut seen, &|| true)? {
-            Some(sent) => signaled |= sent,
             None => return Ok(GroupOwnership::Unknown),
         }
 
@@ -299,10 +281,7 @@ impl Identity {
         if self.ownership() != GroupOwnership::Owned {
             return Ok(GroupOwnership::Unknown);
         }
-        let mut seen: BTreeSet<_> = members
-            .iter()
-            .map(|(pid, start, _)| (*pid, *start))
-            .collect();
+        let mut seen = BTreeSet::new();
         let mut signaled = false;
         for (pid, start_time, member) in members {
             if self.ownership() != GroupOwnership::Owned {
@@ -313,18 +292,16 @@ impl Identity {
                 Some(false) => continue,
                 None => return Ok(GroupOwnership::Unknown),
             }
-            if member.exited()? {
-                continue;
+            if !member.exited()? {
+                signaled |= member.signal(signal)?;
             }
-            signaled |= member.signal(signal)?;
+            seen.insert((pid, start_time));
         }
         // Members born while the others were signalled. The leader, live or
         // an unreaped zombie, still proves the group before each signal.
-        let owned = || self.ownership() == GroupOwnership::Owned;
-        match self.resweep(signal, read, list, &mut seen, &owned)? {
-            Some(sent) => signaled |= sent,
-            None => return Ok(GroupOwnership::Unknown),
-        }
+        signaled |= self.resweep(signal, read, list, &mut seen, &|| {
+            self.ownership() == GroupOwnership::Owned
+        });
         if signaled {
             Ok(GroupOwnership::Owned)
         } else {
@@ -333,12 +310,15 @@ impl Identity {
     }
 
     /// Reads the group again, up to `RESWEEPS` times, signalling each
-    /// member not in `seen` that passes the checks the first read's
-    /// members did, until a read finds nothing new. Only members born at or
-    /// after the recorded leader count, as only those can be its group's.
-    /// `proves` must hold just before each signal. Whether any signal was
-    /// sent; None when something couldn't be checked, or a process other
-    /// than the recorded leader holds its number.
+    /// member not in `seen` that passes the checks the first read's members
+    /// did, until a read finds nothing new. `proves` must hold just before
+    /// each signal. `seen` gains a member once it's signalled or found
+    /// exited, so one skipped as not yet in the group is looked at again.
+    /// Whether any signal was sent.
+    ///
+    /// Anything that can't be read or checked, or `proves` failing, only
+    /// ends the sweeping: what the first read's signals proved stands, and
+    /// the caller's settlement wait decides the rest.
     fn resweep(
         &self,
         signal: Signal,
@@ -346,46 +326,51 @@ impl Identity {
         list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
         seen: &mut BTreeSet<(u32, u64)>,
         proves: &impl Fn() -> bool,
-    ) -> io::Result<Option<bool>> {
+    ) -> bool {
         let mut signaled = false;
         for _ in 0..RESWEEPS {
             let Ok(members) = list(self.group) else {
-                return Ok(None);
+                break;
             };
+            // Another process holding the leader's number means the group is
+            // gone; checked before any of this read is signalled, as members
+            // come in pid order and one can sort before it.
+            if members
+                .iter()
+                .any(|(pid, start, _)| *pid == self.group && *start != self.leader_start)
+            {
+                break;
+            }
             let mut found = false;
             for (pid, start_time, member) in members {
-                if pid == self.group {
-                    // The leader is signalled on its own.
-                    if start_time != self.leader_start {
-                        return Ok(None);
-                    }
-                    continue;
-                }
-                if !seen.insert((pid, start_time)) {
+                // The leader is signalled on its own.
+                if pid == self.group || seen.contains(&(pid, start_time)) {
                     continue;
                 }
                 found = true;
-                if start_time < self.leader_start {
-                    continue;
-                }
                 if !proves() {
-                    return Ok(None);
+                    return signaled;
                 }
                 match member_is_recorded_by(read, pid, self.group, start_time) {
                     Some(true) => {}
                     Some(false) => continue,
-                    None => return Ok(None),
+                    None => return signaled,
                 }
-                if member.exited()? {
-                    continue;
+                match member.exited() {
+                    Ok(true) => {}
+                    Ok(false) => match member.signal(signal) {
+                        Ok(sent) => signaled |= sent,
+                        Err(_) => return signaled,
+                    },
+                    Err(_) => return signaled,
                 }
-                signaled |= member.signal(signal)?;
+                seen.insert((pid, start_time));
             }
             if !found {
                 break;
             }
         }
-        Ok(Some(signaled))
+        signaled
     }
 
     /// Kills the group if its leader still proves it, or, failing that, if it
