@@ -1,6 +1,6 @@
 //! Process and process-group identities for conservative recovery.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -24,6 +24,9 @@ const SETTLE_POLL_MAX: Duration = Duration::from_millis(250);
 pub const CLEANUP_BOUND: Duration = Duration::from_secs(10);
 /// How often a stop looks around when it has nothing to block on.
 const FALLBACK_POLL: Duration = Duration::from_millis(20);
+/// How many times a kill reads its group again for members born after the
+/// read before, so one that keeps forking can't hold the kill forever.
+const RESWEEPS: usize = 5;
 
 /// Telling a recorded process group apart from one that reused its number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,13 +159,23 @@ impl Identity {
         signal: Signal,
         read: &impl Fn(u32) -> ProcRead,
     ) -> io::Result<GroupOwnership> {
+        self.signal_if_owned_with(signal, read, &open_group_members)
+    }
+
+    /// `signal_if_owned_by`, with the group's members listed by `list`.
+    fn signal_if_owned_with(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+        list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
+    ) -> io::Result<GroupOwnership> {
         let group = self.group;
         match self.ownership() {
             GroupOwnership::Owned => {}
             other => return Ok(other),
         }
 
-        let members = match open_group_members(group) {
+        let members = match list(group) {
             Ok(members) => members,
             Err(()) => return Ok(GroupOwnership::Unknown),
         };
@@ -184,6 +197,10 @@ impl Identity {
             });
         }
 
+        let mut seen: BTreeSet<_> = members
+            .iter()
+            .map(|(pid, start, _)| (*pid, *start))
+            .collect();
         let mut signaled = false;
         let mut leader = None;
         for (pid, start_time, member) in members {
@@ -206,6 +223,13 @@ impl Identity {
             }
             signaled |= member.signal(signal)?;
         }
+        // A member can fork while the others are signalled, and its child
+        // was never read. The leader still proves the group for these reads.
+        let leader_proves = || self.leader_is_recorded();
+        match self.resweep(signal, read, list, &mut seen, &leader_proves)? {
+            Some(sent) => signaled |= sent,
+            None => return Ok(GroupOwnership::Unknown),
+        }
         let Some((start_time, member)) = leader else {
             return Ok(GroupOwnership::Unknown);
         };
@@ -216,6 +240,19 @@ impl Identity {
                 signaled |= member.signal(signal)?;
             }
             Some(_) => {}
+            None => return Ok(GroupOwnership::Unknown),
+        }
+        // The leader can fork right up to its own signal, and once it's
+        // gone nothing proves the group any more. These reads still find
+        // only its members: a group's number isn't handed out again while
+        // anything is left in it, and the last read found members in it, so
+        // any member found now kept it from being reused. A group that
+        // emptied between two reads would have to see its number handed out
+        // again within that moment, which takes every other pid being used
+        // first; a process holding the leader's own number gives that away,
+        // and ends the sweep.
+        match self.resweep(signal, read, list, &mut seen, &|| true)? {
+            Some(sent) => signaled |= sent,
             None => return Ok(GroupOwnership::Unknown),
         }
 
@@ -241,17 +278,31 @@ impl Identity {
         signal: Signal,
         read: &impl Fn(u32) -> ProcRead,
     ) -> io::Result<GroupOwnership> {
+        self.signal_if_live_with(signal, read, &open_group_members)
+    }
+
+    /// `signal_if_live_by`, with the group's members listed by `list`.
+    fn signal_if_live_with(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+        list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
+    ) -> io::Result<GroupOwnership> {
         let ownership = self.ownership();
         if ownership != GroupOwnership::Owned {
             return Ok(ownership);
         }
-        let members = match open_group_members(self.group) {
+        let members = match list(self.group) {
             Ok(members) => members,
             Err(()) => return Ok(GroupOwnership::Unknown),
         };
         if self.ownership() != GroupOwnership::Owned {
             return Ok(GroupOwnership::Unknown);
         }
+        let mut seen: BTreeSet<_> = members
+            .iter()
+            .map(|(pid, start, _)| (*pid, *start))
+            .collect();
         let mut signaled = false;
         for (pid, start_time, member) in members {
             if self.ownership() != GroupOwnership::Owned {
@@ -267,11 +318,74 @@ impl Identity {
             }
             signaled |= member.signal(signal)?;
         }
+        // Members born while the others were signalled. The leader, live or
+        // an unreaped zombie, still proves the group before each signal.
+        let owned = || self.ownership() == GroupOwnership::Owned;
+        match self.resweep(signal, read, list, &mut seen, &owned)? {
+            Some(sent) => signaled |= sent,
+            None => return Ok(GroupOwnership::Unknown),
+        }
         if signaled {
             Ok(GroupOwnership::Owned)
         } else {
             Ok(self.ownership())
         }
+    }
+
+    /// Reads the group again, up to `RESWEEPS` times, signalling each
+    /// member not in `seen` that passes the checks the first read's
+    /// members did, until a read finds nothing new. Only members born at or
+    /// after the recorded leader count, as only those can be its group's.
+    /// `proves` must hold just before each signal. Whether any signal was
+    /// sent; None when something couldn't be checked, or a process other
+    /// than the recorded leader holds its number.
+    fn resweep(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+        list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
+        seen: &mut BTreeSet<(u32, u64)>,
+        proves: &impl Fn() -> bool,
+    ) -> io::Result<Option<bool>> {
+        let mut signaled = false;
+        for _ in 0..RESWEEPS {
+            let Ok(members) = list(self.group) else {
+                return Ok(None);
+            };
+            let mut found = false;
+            for (pid, start_time, member) in members {
+                if pid == self.group {
+                    // The leader is signalled on its own.
+                    if start_time != self.leader_start {
+                        return Ok(None);
+                    }
+                    continue;
+                }
+                if !seen.insert((pid, start_time)) {
+                    continue;
+                }
+                found = true;
+                if start_time < self.leader_start {
+                    continue;
+                }
+                if !proves() {
+                    return Ok(None);
+                }
+                match member_is_recorded_by(read, pid, self.group, start_time) {
+                    Some(true) => {}
+                    Some(false) => continue,
+                    None => return Ok(None),
+                }
+                if member.exited()? {
+                    continue;
+                }
+                signaled |= member.signal(signal)?;
+            }
+            if !found {
+                break;
+            }
+        }
+        Ok(Some(signaled))
     }
 
     /// Kills the group if its leader still proves it, or, failing that, if it
