@@ -140,9 +140,23 @@ pub fn apply(
             // An installer that never confirmed it was done may still have
             // programs running in the prefix these settings reach into.
             Runtime::new(paths, name).check_resolved(name)?;
+            // Read by name, since the runner may not resolve.
+            let crossover = new_setting(pairs, "runner")
+                .map(str::to_owned)
+                .or_else(|| {
+                    Some(
+                        Environment::load(paths, name)
+                            .ok()?
+                            .wine()
+                            .ok()?
+                            .runner
+                            .clone(),
+                    )
+                })
+                .is_some_and(|runner| crate::crossover::names_crossover(&runner));
             for (_, raw) in pairs.iter().filter(|(key, _)| *key == "prefix") {
                 if let Some(prefix) = new_prefix(paths, raw) {
-                    crate::environment::check_nesting(paths, name, &prefix)?;
+                    crate::environment::check_prefix_for(paths, name, &prefix, crossover)?;
                 }
             }
             Some(guard)
@@ -544,7 +558,8 @@ fn check_runner(
 ) -> anyhow::Result<Option<(Runner, Option<build_lock::Guard>)>> {
     let changed = changed_runner(pairs);
     let runners = Runners::new(paths, global)?;
-    let current = Environment::load(paths, name).ok().and_then(|environment| {
+    let environment = Environment::load(paths, name).ok();
+    let current = environment.as_ref().and_then(|environment| {
         runners
             .resolve_locked(paths, &environment.wine().ok()?.runner)
             .ok()
@@ -553,17 +568,40 @@ fn check_runner(
     let runner = match changed {
         Some(changed) => {
             let new = runners.resolve_locked(paths, changed)?;
-            // A wine prefix has no `pfx/`, a Proton one keeps nothing where
-            // a plain wine looks for it, and a CrossOver bottle is neither,
-            // so crossing kinds is worse than not migrating.
+            let mismatch = || CheckError::RunnerKindMismatch {
+                current: match &current {
+                    Some(current) => current.0.name().to_owned(),
+                    None => environment
+                        .as_ref()
+                        .and_then(|environment| Some(environment.wine().ok()?.runner.clone()))
+                        .unwrap_or_default(),
+                },
+                changed: changed.to_owned(),
+                kind: new.0.kind_name().to_owned(),
+            };
+            // A wine prefix has no `pfx/`, and a Proton one keeps nothing
+            // where a plain wine looks for it, so crossing kinds is worse
+            // than not migrating.
             if let Some(current) = &current
-                && current.0.family() != new.0.family()
+                && !current.0.is_crossover()
+                && !new.0.is_crossover()
+                && current.0.is_proton() != new.0.is_proton()
             {
-                bail!(CheckError::RunnerKindMismatch {
-                    current: current.0.name().to_owned(),
-                    changed: changed.to_owned(),
-                    kind: new.0.kind_name().to_owned(),
-                });
+                bail!(mismatch());
+            }
+            // A bottle is neither, and is told by its folder, so this holds
+            // when the current runner doesn't resolve. A folder that isn't
+            // there yet is built by the next start, in the new layout.
+            let prefix = new_setting(pairs, "prefix")
+                .and_then(|raw| new_prefix(paths, raw))
+                .or_else(|| environment.as_ref()?.prefix(paths).ok());
+            if let Some(prefix) = prefix {
+                let bottle = crate::crossover::bottle::is_bottle(&prefix);
+                if (new.0.is_crossover() || bottle)
+                    && prefix::check_layout(&new.0, &prefix).is_err()
+                {
+                    bail!(mismatch());
+                }
             }
             new
         }

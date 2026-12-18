@@ -156,10 +156,10 @@ fn win32_is_refused_on_crossover() {
     assert!(!f.config_dir().join("environments/old.toml").exists());
 }
 
-/// Bottles arrive with plan 0078 step 7, so `new` on CrossOver says so and
-/// leaves nothing behind.
+/// `new` on CrossOver has cxbottle make an arm64 bottle in the prefix root,
+/// described with the environment's name, and writes a win64 config.
 #[test]
-fn new_on_crossover_waits_for_bottles() {
+fn new_on_crossover_makes_a_bottle() {
     let f = Fixture::new();
     let app = f.crossover_app();
     let output = f
@@ -168,15 +168,26 @@ fn new_on_crossover_waits_for_bottles() {
         .args(["new", "-n", "game", "--runner", "crossover-preview"])
         .output()
         .unwrap();
-    assert!(!output.status.success());
+    assert_success(&output);
+    let bottle = f.data_dir().join("prefixes/game");
     assert!(
-        stderr(&output).contains("Creating a bottle isn't supported with CrossOver yet."),
+        stderr(&output).contains("Creating a CrossOver bottle in"),
         "{}",
         stderr(&output)
     );
-    assert!(!f.config_dir().join("environments/game.toml").exists());
-    // No bottle was made, by cxbottle or anything else.
-    assert!(!f.data_dir().join("prefixes/game").exists());
+    let conf = fs::read_to_string(bottle.join("cxbottle.conf")).unwrap();
+    assert!(conf.contains("\"Description\" = \"wineo: game\""), "{conf}");
+    assert!(conf.contains("\"WineArch\" = \"arm64\""), "{conf}");
+    assert_eq!(
+        fs::read_to_string(bottle.join("fake-cxbottle.log")).unwrap(),
+        "create wineo: game\n"
+    );
+    let config = f.created_config("game");
+    assert!(
+        config.contains("runner = \"crossover-preview\""),
+        "{config}"
+    );
+    assert!(config.contains("arch = \"win64\""), "{config}");
 }
 
 /// Off macOS, without the test switch, the names are plain folder names, and
@@ -241,24 +252,23 @@ fn the_default_runner_is_never_written_back() {
     assert!(after.contains("stop_timeout = 7"), "{after}");
     assert!(!after.contains("runner"), "{after}");
 
-    // `new` with no runner gets the default: CrossOver on macOS, where
-    // bottles aren't here yet, and the system wine elsewhere.
+    // `new` with no runner gets the default: CrossOver on macOS, and the
+    // system wine elsewhere.
     let new = f
         .wineo()
         .env(CROSSOVER_SWITCH, &app)
         .args(["new", "-n", "game"])
         .output()
         .unwrap();
-    if cfg!(target_os = "macos") {
-        assert!(
-            stderr(&new).contains("Creating a bottle isn't supported with CrossOver yet."),
-            "{}",
-            stderr(&new)
-        );
-    } else {
-        assert_success(&new);
-        assert!(f.created_config("game").contains("runner = \"wine\""));
-    }
+    assert_success(&new);
+    assert!(
+        f.created_config("game")
+            .contains(if cfg!(target_os = "macos") {
+                "runner = \"crossover\""
+            } else {
+                "runner = \"wine\""
+            })
+    );
     assert_eq!(fs::read_to_string(&config).unwrap(), after);
 }
 

@@ -452,10 +452,12 @@ fn check_restored_prefix(paths: &Paths, manifest: &Manifest) -> Result<()> {
         .payloads
         .iter()
         .any(|payload| payload.kind == Kind::Prefix);
+    let bottle = crate::crossover::names_crossover(&wine.runner);
     if returning {
+        // A returning bottle may not be named by another environment either.
         environment::check_destination(paths, &manifest.name, &prefix)?;
     } else {
-        environment::check_nesting(paths, &manifest.name, &prefix)?;
+        environment::check_prefix_for(paths, &manifest.name, &prefix, bottle)?;
     }
     Ok(())
 }

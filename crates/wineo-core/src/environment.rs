@@ -531,7 +531,9 @@ impl Environment {
         let _runner_guard = build_lock::runner(paths, runner)?;
         let dir = new.prefix_dir(paths, global)?;
         let prefix_value = paths.store_prefix(&dir)?;
-        check_nesting(paths, &new.name, &dir)?;
+        check_prefix_for(paths, &new.name, &dir, runner.is_crossover())?;
+        // So the adopting below never sees a bottle, or another layout.
+        prefix::check_new(runner, &dir)?;
 
         // Proton keeps its prefix in `pfx/` under the directory it is given.
         let wine_prefix = runner.wine_prefix(&dir);
@@ -549,7 +551,12 @@ impl Environment {
             prefix::disable_menu_builder(runner, &dir, &runtime.join("create.log"), token, output)?;
             arch
         } else {
-            let arch = new.arch.unwrap_or(global.defaults.arch);
+            // An arm64 bottle runs both kinds of program.
+            let arch = if runner.is_crossover() {
+                Arch::Win64
+            } else {
+                new.arch.unwrap_or(global.defaults.arch)
+            };
             build_new_prefix(
                 paths,
                 &new.name,
@@ -1003,6 +1010,30 @@ pub fn checked_sharing(paths: &Paths, name: &str, prefix: &Path) -> Result<Shari
     Ok(sharing)
 }
 
+/// `check_nesting`, and for a CrossOver bottle (`bottle`, or a folder that
+/// is one) also another environment naming the same folder: bottles aren't
+/// shared, so `wineserver -k` for one can't end another's game (Q15).
+pub fn check_prefix_for(paths: &Paths, name: &str, prefix: &Path, bottle: bool) -> Result<()> {
+    if bottle || crate::crossover::bottle::is_bottle(prefix) {
+        check_bottle_unshared(paths, name, prefix)?;
+    }
+    check_nesting(paths, name, prefix)
+}
+
+fn check_bottle_unshared(paths: &Paths, name: &str, prefix: &Path) -> Result<()> {
+    let sharing = sharing_prefix(paths, name, prefix)?;
+    if let Some(owner) = sharing.names.first() {
+        return Err(Error::CrossOver(crate::crossover::text::bottle_taken(
+            &crate::paths::resolve(prefix),
+            owner,
+        )));
+    }
+    if !sharing.unreadable.is_empty() {
+        return Err(Error::UnreadableEnvironments(sharing.unreadable));
+    }
+    Ok(())
+}
+
 /// Refuses `prefix` for `name` when another environment's prefix contains it
 /// or sits inside it, since moving or replacing the outer one would take the
 /// inner one along. Equal prefixes are sharing, which `sharing_prefix`
@@ -1150,7 +1181,18 @@ fn build_new_prefix(
     output: Output<'_>,
     events: &mut impl FnMut(PrefixEvent),
 ) -> Result<()> {
-    let created = prefix::prepare_dir(dir)?;
+    // cxbottle makes the folder itself and refuses one that exists, so only
+    // its parent is made here, and the folder is always this call's.
+    let created = if runner.is_crossover() {
+        prefix::check_new(runner, dir)?;
+        if let Some(parent) = dir.parent() {
+            fs::create_dir_all(parent)
+                .context(|| format!("failed to create {}", parent.display()))?;
+        }
+        true
+    } else {
+        prefix::prepare_dir(dir)?
+    };
     let runtime = paths.runtime_dir(name);
     let result = fs::create_dir_all(&runtime)
         .context(|| format!("failed to create {}", runtime.display()))
@@ -1158,6 +1200,7 @@ fn build_new_prefix(
             prefix::create(
                 runner,
                 dir,
+                name,
                 arch,
                 &runtime.join("create.log"),
                 token,
@@ -1167,7 +1210,8 @@ fn build_new_prefix(
         });
     if let Err(err) = result {
         // Best effort, the error that got us here matters more.
-        if created {
+        // A folder cxbottle never got to make is left alone.
+        if created && dir.symlink_metadata().is_ok() {
             let _ = fs::remove_dir_all(dir);
         } else if matches!(err, Error::Canceled(_)) {
             // The user supplied the directory, so keep it but drop what wineboot wrote.

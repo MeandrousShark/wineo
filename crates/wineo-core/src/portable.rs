@@ -114,7 +114,12 @@ pub fn inspect_with(
     let config = EnvironmentConfig::parse(&source_path, &source_config)?;
     let wine = config.require_wine(name)?;
     let configured_root = from.config_path(&wine.prefix)?;
-    let (runner, _runner_guard) = if import::root_layout_ambiguous(&configured_root) {
+    // A bottle is checked against its runner, which has to be CrossOver,
+    // and so is an environment that names CrossOver.
+    let (runner, _runner_guard) = if import::root_layout_ambiguous(&configured_root)
+        || crate::crossover::bottle::is_bottle(&configured_root)
+        || crate::crossover::names_crossover(&wine.runner)
+    {
         let (runner, guard) = Runners::new(from, global)?.resolve_locked(from, &wine.runner)?;
         (Some(runner), guard)
     } else {
@@ -318,6 +323,12 @@ pub fn execute_reviewed_with(
     }
     Runtime::new(from, name).check_quiet(name)?;
     Runtime::new(to, name).check_quiet(name)?;
+    // Resolved before copying, since a copied bottle needs cxbottle after.
+    let bottle = if crate::crossover::bottle::is_bottle(&reviewed.source_root) {
+        Some(Runners::new(from, global)?.resolve_locked(from, &reviewed.runner)?)
+    } else {
+        None
+    };
     import::check_cancelled(cancel)?;
 
     if reviewed.destination.exists() {
@@ -471,6 +482,9 @@ pub fn execute_reviewed_with(
         );
     }
     staging.publish_part(&staged_prefix, &reviewed.destination)?;
+    if let Some((runner, _)) = &bottle {
+        import::restore_copied_bottle(runner, &reviewed.destination)?;
+    }
     published.push(reviewed.destination.clone());
     let result = (|| -> Result<()> {
         if !reviewed.snapshots.is_empty() {

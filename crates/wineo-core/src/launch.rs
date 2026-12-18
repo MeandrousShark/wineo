@@ -981,6 +981,7 @@ fn open(
     let wine = environment.wine()?;
     let prefix = crate::paths::resolve(&environment.prefix(paths)?);
     let (runner, guard) = Runners::new(paths, global)?.resolve_locked(paths, &wine.runner)?;
+    prefix::check_layout(&runner, &prefix)?;
     // Plan 0078 step 8 brings runs on CrossOver.
     runner.not_on_crossover("Starting a program")?;
     // Wine would silently create a fresh prefix here otherwise.
@@ -1082,6 +1083,14 @@ pub fn resolve_native_exe(
         return Err(Error::RelativeExe(exe.to_owned()));
     }
     let path = paths.config_path(exe)?;
+    // LaunchServices detaches an app it opens, so the run would end at once.
+    if path.is_dir()
+        && path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+    {
+        return Err(Error::AppBundle(exe.to_owned()));
+    }
     if !path.is_file() {
         return Err(Error::ExeNotFound(exe.to_owned()));
     }

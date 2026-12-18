@@ -291,9 +291,16 @@ pub fn plan(paths: &Paths, request: CreateRequest) -> anyhow::Result<CreatePlan>
     };
     let prefix = new.prefix_dir(paths, &global)?;
     crate::environment::check_new_name(paths, &new.name)?;
+    crate::prefix::check_new(&runner, &prefix)?;
+    if runner.is_crossover() {
+        crate::environment::check_prefix_for(paths, &new.name, &prefix, true)?;
+    }
     let wine_prefix = runner.wine_prefix(&prefix);
     let adopted = crate::prefix::is_prefix(&wine_prefix);
-    let arch = if adopted {
+    let arch = if runner.is_crossover() {
+        // An arm64 bottle runs both kinds of program.
+        Arch::Win64
+    } else if adopted {
         crate::environment::adopted_arch(
             &wine_prefix,
             new.arch.unwrap_or(global.defaults.arch),

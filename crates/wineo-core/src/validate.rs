@@ -172,6 +172,7 @@ codes! {
     PrefixMissing => "prefix_missing", Level::Warning, Area::Wine;
     PrefixRefused => "prefix_refused", Level::Error, Area::Wine;
     PrefixNested => "prefix_nested", Level::Error, Area::Wine;
+    BottleShared => "bottle_shared", Level::Error, Area::Wine;
     ExeMissing => "exe_missing", Level::Error, Area::Target;
     CwdMissing => "cwd_missing", Level::Error, Area::Target;
     GamemodeMissing => "gamemode_missing", Level::Error, Area::Target;
@@ -555,6 +556,7 @@ pub fn check_all(paths: &Paths) -> Result<Report> {
         }
     }
     check_nesting(paths, None, &names, &mut report);
+    check_bottles(paths, None, &names, &mut report);
     check_gog(
         paths,
         None,
@@ -619,6 +621,7 @@ pub fn check_environment(paths: &Paths, name: &str) -> Result<Report> {
     check_one(paths, &global, name, &entries, &exports, &mut report)?;
     let names = environment::names(paths)?;
     check_nesting(paths, Some(name), &names, &mut report);
+    check_bottles(paths, Some(name), &names, &mut report);
     check_gog(
         paths,
         Some(name),
@@ -672,6 +675,40 @@ fn check_nesting(paths: &Paths, selected: Option<&str>, names: &[String], report
             .to_string(),
             None,
         ));
+    }
+}
+
+/// Environments on one CrossOver bottle, which can't be shared (Q15), once
+/// per pair on the second name. A pair counts when the folder is a bottle or
+/// either names CrossOver, so it's found before the bottle is made too.
+fn check_bottles(paths: &Paths, selected: Option<&str>, names: &[String], report: &mut Report) {
+    let pending = crate::trash::PendingScan::new(paths);
+    let prefixes: Vec<(String, PathBuf, bool)> = names
+        .iter()
+        .filter_map(|name| {
+            let environment = Environment::load_with_pending(paths, name, &pending).ok()?;
+            let crossover = crate::crossover::names_crossover(&environment.config.wine()?.runner);
+            let prefix = environment.prefix(paths).ok()?;
+            Some((name.clone(), crate::paths::resolve(&prefix), crossover))
+        })
+        .collect();
+    for (index, (first, prefix, first_crossover)) in prefixes.iter().enumerate() {
+        for (second, other, second_crossover) in &prefixes[index + 1..] {
+            if prefix != other
+                || !(*first_crossover
+                    || *second_crossover
+                    || crate::crossover::bottle::is_bottle(prefix))
+                || selected.is_some_and(|selected| selected != first && selected != second)
+            {
+                continue;
+            }
+            report.push(Problem::new(
+                Code::BottleShared,
+                Some(second),
+                crate::crossover::text::bottle_shared(prefix, first),
+                None,
+            ));
+        }
     }
 }
 

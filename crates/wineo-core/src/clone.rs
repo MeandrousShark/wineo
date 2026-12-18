@@ -61,7 +61,12 @@ pub fn inspect(
     let config = EnvironmentConfig::parse(&source_path, &source_config)?;
     let wine = config.require_wine(source_name)?;
     let configured_root = paths.config_path(&wine.prefix)?;
-    let (runner, _runner_guard) = if import::root_layout_ambiguous(&configured_root) {
+    // A bottle is checked against its runner, which has to be CrossOver,
+    // and so is an environment that names CrossOver.
+    let (runner, _runner_guard) = if import::root_layout_ambiguous(&configured_root)
+        || crate::crossover::bottle::is_bottle(&configured_root)
+        || crate::crossover::names_crossover(&wine.runner)
+    {
         let (runner, guard) = Runners::new(paths, global)?.resolve_locked(paths, &wine.runner)?;
         (Some(runner), guard)
     } else {
@@ -172,6 +177,12 @@ pub fn execute_reviewed(
         Runtime::new(paths, &shared).check_quiet(&shared)?;
     }
     Runtime::new(paths, &reviewed.new_name).check_quiet(&reviewed.new_name)?;
+    // Resolved before copying, since a copied bottle needs cxbottle after.
+    let bottle = if crate::crossover::bottle::is_bottle(&reviewed.source_root) {
+        Some(Runners::new(paths, global)?.resolve_locked(paths, &reviewed.runner)?)
+    } else {
+        None
+    };
     import::check_cancelled(cancel)?;
     let _publish_lock = PrefixCopy {
         source: &reviewed.source_root,
@@ -196,6 +207,9 @@ pub fn execute_reviewed(
         }
         Ok(())
     })?;
+    if let Some((runner, _)) = &bottle {
+        import::restore_copied_bottle(runner, &reviewed.destination)?;
+    }
     progress(ImportProgress::Finished {
         entries: reviewed.prefix.fingerprint.entries,
     });

@@ -284,6 +284,22 @@ fn inspect_impl(
     }
     validate_prefix(&wine_prefix)?;
 
+    // A bottle says what it is in cxbottle.conf, and only arm64 ones,
+    // win64 to wineo, are taken.
+    if let Some(runner) = runner.filter(|runner| runner.is_crossover()) {
+        crate::create::check_arch(runner, arch)?;
+        crate::crossover::bottle::check_runs(runner.name(), &source_root)?;
+        let (external_dependencies, fingerprint) = scan(&source_root, kind, check)?;
+        return Ok(Inspection {
+            source_root,
+            wine_prefix,
+            layout,
+            arch: Arch::Win64,
+            external_dependencies,
+            fingerprint,
+        });
+    }
+
     let detected = registry_arch(&wine_prefix)?;
     let detected_arch = detected.or(arch).ok_or_else(|| {
         anyhow!(
@@ -337,6 +353,18 @@ pub fn preflight(
         }
     };
     paths.check_prefix(&destination)?;
+    let bottle = crate::crossover::bottle::is_bottle(source);
+    // Q2 keeps wineo's bottles where CrossOver's app never sees them. Inside
+    // the prefix root is where a copy left by a failed registration sits.
+    if request.adopt && bottle {
+        let root = paths::resolve(&global.prefix_root(paths)?);
+        if !paths::resolve(source)
+            .strip_prefix(&root)
+            .is_ok_and(|rest| !rest.as_os_str().is_empty())
+        {
+            bail!(crate::crossover::text::ADOPT_OUTSIDE_ROOT);
+        }
+    }
     if !request.adopt {
         reject_overlapping_paths(source, &destination)?;
         // Resolved as the copy will be, so `missing/../existing` or a
@@ -358,6 +386,9 @@ pub fn preflight(
     }
     check_shared_configs(paths, &request.name, [source, &destination])?;
     check_destination(paths, &request.name, request.adopt, &destination)?;
+    if request.adopt && bottle {
+        crate::environment::check_prefix_for(paths, &request.name, &destination, true)?;
+    }
     Ok(destination)
 }
 
@@ -440,6 +471,16 @@ pub fn execute_reviewed(
         Runtime::new(paths, &shared).check_quiet(&shared)?;
     }
     Runtime::new(paths, &request.name).check_quiet(&request.name)?;
+    let bottle = runner.is_crossover();
+    if bottle {
+        if request.adopt {
+            crate::environment::check_prefix_for(paths, &request.name, &destination, true)?;
+        }
+        // CrossOver's own copy shuts a bottle down first; wineo won't.
+        if crate::crossover::bottle::in_use(&runner, &source_root)? {
+            bail!(crate::crossover::text::busy(&source_root));
+        }
+    }
 
     // Validate Heroic settings before copying so a bad target or environment
     // variable cannot leave a published prefix with no registration.
@@ -482,6 +523,9 @@ pub fn execute_reviewed(
             Ok(())
         })?;
         published = true;
+        if bottle {
+            restore_copied_bottle(&runner, &destination)?;
+        }
         progress(ImportProgress::Finished {
             entries: locked.fingerprint.entries,
         });
@@ -565,6 +609,18 @@ pub fn execute_reviewed(
     Ok((environment, identity))
 }
 
+/// The restore step after wineo copies a bottle (`crossover::bottle::restore`),
+/// with the caller holding the copy's prefix and publish locks. A copy it
+/// fails on is removed: it's wineo's, unregistered, and still carries the
+/// source's `BottleID`.
+pub(crate) fn restore_copied_bottle(runner: &Runner, destination: &Path) -> Result<()> {
+    if let Err(err) = crate::crossover::bottle::restore(runner, destination) {
+        let _ = fs::remove_dir_all(destination);
+        return Err(err.into());
+    }
+    sync_filesystem(destination)
+}
+
 pub(crate) fn ensure_same_review(expected: &Inspection, actual: &Inspection) -> Result<()> {
     if expected.source_root != actual.source_root
         || expected.layout != actual.layout
@@ -620,9 +676,16 @@ fn resolve_layout(
     source: &Path,
     runner: Option<&Runner>,
 ) -> Result<(PathBuf, PathBuf, ImportLayout)> {
-    // Plan 0078 step 7 imports bottles, as a third layout.
-    if let Some(runner) = runner {
-        runner.not_on_crossover("Importing into a bottle")?;
+    // A bottle copies like a Wine prefix, the folder itself, but only
+    // CrossOver may have one, and CrossOver only a bottle.
+    let bottle = crate::crossover::bottle::is_bottle(source);
+    if let Some(runner) = runner
+        && (bottle || runner.is_crossover())
+    {
+        crate::prefix::check_layout(runner, source)?;
+        if !bottle {
+            bail!("{} is not a CrossOver bottle", source.display());
+        }
     }
     let direct = is_prefix_shape(source);
     let nested = is_prefix_shape(&source.join("pfx"));

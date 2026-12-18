@@ -6,6 +6,7 @@ use wineo_core::config::{Arch, GlobalConfig};
 use wineo_core::environment::Environment;
 use wineo_core::import::{self, ImportRequest, ImportedSettings, Inspection};
 use wineo_core::paths::Paths;
+use wineo_core::runner::Family;
 use wineo_core::runners::Runners;
 
 use super::transfer::{self, Cancellation};
@@ -443,10 +444,17 @@ fn guided_prefix<I: Input, W: Write>(
             }
             Step::Runner => {
                 let detected = import::inspect(&source, None, arch).ok();
-                let proton = detected
-                    .as_ref()
-                    .map(|i| i.layout == import::ImportLayout::Proton);
-                match choose_runner(prompt, paths, global, runner.as_deref(), proton, verbose)? {
+                // A bottle reads as a Wine prefix until a runner is chosen.
+                let family = detected.as_ref().map(|i| {
+                    if wineo_core::crossover::bottle::is_bottle(&i.source_root) {
+                        Family::CrossOver
+                    } else if i.layout == import::ImportLayout::Proton {
+                        Family::Proton
+                    } else {
+                        Family::Wine
+                    }
+                });
+                match choose_runner(prompt, paths, global, runner.as_deref(), family, verbose)? {
                     Reply::Value(value) => {
                         runner = Some(value);
                         step = Step::Review;
@@ -564,7 +572,7 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
     paths: &Paths,
     global: &GlobalConfig,
     current: Option<&str>,
-    proton: Option<bool>,
+    family: Option<Family>,
     verbose: bool,
 ) -> anyhow::Result<Reply<String>> {
     loop {
@@ -576,7 +584,7 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
             .into_iter()
             .filter_map(|candidate| candidate.runner.ok())
         {
-            if proton.is_some_and(|expected| expected != runner.is_proton()) {
+            if family.is_some_and(|expected| expected != runner.family()) {
                 continue;
             }
             entries.push((
@@ -593,7 +601,8 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
             .position(|(_, name)| name.as_deref() == current)
             .map(|i| (i + 1).to_string());
         let mut choices = numbered(entries);
-        if proton != Some(false) {
+        // Only Proton builds are downloaded.
+        if family.is_none_or(|family| family == Family::Proton) {
             choices.push(Choice::letter('d', tr!("import-download-proton"), None));
         }
         match prompt.choose(

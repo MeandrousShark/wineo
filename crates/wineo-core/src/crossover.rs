@@ -9,6 +9,8 @@ use crate::error::{Error, Result};
 use crate::runner::Runner;
 use crate::runners::Skipped;
 
+pub mod bottle;
+
 /// `CrossOver.app`.
 pub const CROSSOVER: &str = "crossover";
 /// `CrossOver Preview.app`, a separate app that can sit beside the other.
@@ -87,6 +89,95 @@ pub mod text {
         format!("{what} isn't supported with CrossOver yet.")
     }
 
+    fn shown(path: &std::path::Path) -> std::path::Display<'_> {
+        path.display()
+    }
+
+    pub fn bottle_failed(reason: Option<&str>, log: &std::path::Path) -> String {
+        format!(
+            "cxbottle failed to create the bottle{}, full output in {}",
+            reason
+                .map(|reason| format!(": {reason}"))
+                .unwrap_or_default(),
+            shown(log)
+        )
+    }
+
+    pub fn restore_failed(dir: &std::path::Path, reason: Option<&str>) -> String {
+        format!(
+            "cxbottle failed to prepare the copied bottle {}{}",
+            shown(dir),
+            reason
+                .map(|reason| format!(": {reason}"))
+                .unwrap_or_default()
+        )
+    }
+
+    pub fn wrong_arch(dir: &std::path::Path, arch: Option<&str>) -> String {
+        format!(
+            "{} is {} bottle, and wineo runs only arm64 bottles. Convert it in CrossOver first.",
+            shown(dir),
+            match arch {
+                Some(arch) => format!("a {arch}"),
+                None => "an unknown kind of".to_owned(),
+            }
+        )
+    }
+
+    pub fn not_preview(dir: &std::path::Path) -> String {
+        format!(
+            "{} isn't a CrossOver Preview bottle, so `crossover-preview` can't run it. Convert it in CrossOver Preview first.",
+            shown(dir)
+        )
+    }
+
+    pub fn menus_not_ignored(dir: &std::path::Path) -> String {
+        format!(
+            "{} lets CrossOver add menus or file associations: MenuMode and AssocMode aren't `ignore`.",
+            shown(dir)
+        )
+    }
+
+    pub fn folder_exists(dir: &std::path::Path) -> String {
+        format!(
+            "{} already exists, and CrossOver makes each bottle in a new folder. Pick one that isn't there yet.",
+            shown(dir)
+        )
+    }
+
+    pub fn use_import(dir: &std::path::Path) -> String {
+        format!(
+            "{} is already a CrossOver bottle. Bring it in with `wineo import` instead.",
+            shown(dir)
+        )
+    }
+
+    pub const ADOPT_OUTSIDE_ROOT: &str = "Bottles are imported as a copy; drop --adopt.";
+
+    pub fn busy(dir: &std::path::Path) -> String {
+        format!("{} is in use. Quit its programs and try again.", shown(dir))
+    }
+
+    pub fn busy_unknown(dir: &std::path::Path) -> String {
+        format!("Couldn't tell whether {} is in use.", shown(dir))
+    }
+
+    /// Refusing a second environment on a bottle (Q15).
+    pub fn bottle_taken(dir: &std::path::Path, owner: &str) -> String {
+        format!(
+            "{} is already {owner}'s bottle, and bottles can't be shared.",
+            shown(dir)
+        )
+    }
+
+    /// `validate`'s report of two environments on one bottle.
+    pub fn bottle_shared(dir: &std::path::Path, other: &str) -> String {
+        format!(
+            "{} is also {other}'s bottle, and bottles can't be shared.",
+            shown(dir)
+        )
+    }
+
     pub fn win32(name: &str) -> String {
         format!("CrossOver has no 32-bit bottles, so --arch win32 can't be used with `{name}`")
     }
@@ -101,6 +192,12 @@ pub(crate) fn not_yet(what: &str) -> Error {
 /// Whether `name` is one of the CrossOver runner names.
 pub fn is_name(name: &str) -> bool {
     NAMES.contains(&name)
+}
+
+/// Whether an environment's runner name means CrossOver here, without
+/// resolving it, for checks that must work when it doesn't resolve.
+pub fn names_crossover(name: &str) -> bool {
+    is_name(name) && reserved()
 }
 
 /// The app folder's name for a runner name.

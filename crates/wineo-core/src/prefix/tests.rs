@@ -319,19 +319,112 @@ fn finds_last_loader_message() {
     assert_eq!(last_wine_message(&log), None);
 }
 
-/// Bottles arrive with plan 0078 step 7. Until then a CrossOver runner never
-/// gets a Wine prefix built or adopted in their place.
+fn fake_bottle(dir: &Path) {
+    fake_prefix(dir);
+    fs::write(
+        dir.join("cxbottle.conf"),
+        "[Bottle]\n\"WineArch\" = \"arm64\"\n",
+    )
+    .unwrap();
+}
+
+/// A bottle is ready for CrossOver and nothing else, and CrossOver takes
+/// nothing but a bottle, whichever way round, read from the folder.
 #[test]
-fn build_plan_refuses_crossover_until_bottles_arrive() {
+fn build_plan_keeps_bottles_and_crossover_together() {
     let l = layout();
-    let runner = Runner::fake_crossover("crossover");
-    let ready = l.outside.join("wine");
-    fake_prefix(&ready);
-    for dir in [ready, l.root.join("missing")] {
-        let err = plan(&l, &runner, &dir, true).unwrap_err();
+    let crossover = Runner::fake_crossover("crossover");
+    let bottle = l.root.join("bottle");
+    fake_bottle(&bottle);
+    assert_eq!(
+        plan(&l, &crossover, &bottle, false).unwrap(),
+        BuildPlan::Ready
+    );
+    for runner in [Runner::fake("wine"), Runner::fake_proton("GE-Proton10-4")] {
+        let err = plan(&l, &runner, &bottle, true).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "Creating a bottle isn't supported with CrossOver yet."
+            format!(
+                "{} holds a CrossOver bottle, but runner {} needs a {}",
+                bottle.display(),
+                runner.name(),
+                if runner.is_proton() {
+                    "Proton prefix"
+                } else {
+                    "Wine prefix"
+                }
+            )
         );
     }
+
+    let wine = l.root.join("wine");
+    fake_prefix(&wine);
+    let proton = l.root.join("proton");
+    fake_prefix(&proton.join("pfx"));
+    for (dir, found) in [(&wine, "Wine prefix"), (&proton, "Proton prefix")] {
+        let err = plan(&l, &crossover, dir, true).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "{} holds a {found}, but runner crossover needs a CrossOver bottle",
+                dir.display()
+            )
+        );
+    }
+}
+
+/// cxbottle makes the bottle's folder itself, so CrossOver builds only
+/// where nothing is yet: an empty folder, which could be a mount point, is
+/// refused even when confirmed.
+#[test]
+fn build_plan_builds_a_bottle_only_where_nothing_is() {
+    let l = layout();
+    let crossover = Runner::fake_crossover("crossover");
+    assert_eq!(
+        plan(&l, &crossover, &l.root.join("missing"), false).unwrap(),
+        BuildPlan::Build
+    );
+    let empty = l.outside.join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    let err = plan(&l, &crossover, &empty, true).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "{} already exists, and CrossOver makes each bottle in a new folder. Pick one that isn't there yet.",
+            empty.display()
+        )
+    );
+}
+
+/// `new` never adopts a bottle, which is `import`'s, nor a folder that's
+/// already there for CrossOver; Wine still adopts its own prefix.
+#[test]
+fn check_new_points_a_bottle_at_import() {
+    let l = layout();
+    let crossover = Runner::fake_crossover("crossover-preview");
+    let bottle = l.root.join("bottle");
+    fake_bottle(&bottle);
+    assert_eq!(
+        check_new(&crossover, &bottle).unwrap_err().to_string(),
+        format!(
+            "{} is already a CrossOver bottle. Bring it in with `wineo import` instead.",
+            bottle.display()
+        )
+    );
+    let empty = l.root.join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    assert!(
+        check_new(&crossover, &empty)
+            .unwrap_err()
+            .to_string()
+            .contains("already exists, and CrossOver makes each bottle in a new folder")
+    );
+    check_new(&crossover, &l.root.join("missing")).unwrap();
+    assert!(matches!(
+        check_new(&Runner::fake("wine"), &bottle),
+        Err(Error::PrefixLayout { .. })
+    ));
+    let wine = l.root.join("wine");
+    fake_prefix(&wine);
+    check_new(&Runner::fake("wine"), &wine).unwrap();
 }
