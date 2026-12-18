@@ -665,6 +665,66 @@ mod tests {
         assert!(guidance.contains("state.toml"));
     }
 
+    /// A Wine game whose leader exited before its kill answers the kill with
+    /// `Unknown`, and the cleanup stops there: nothing proves the prefix is
+    /// still the run's, so its wineserver is never told to kill anything.
+    #[test]
+    fn a_lost_wine_game_whose_kill_answers_unknown_never_runs_wineserver() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        let runner_root = crate::test_dirs::data_dir(root.path()).join("runners");
+        let bin = runner_root.join("fake/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let calls = root.path().join("wineserver-calls");
+        write_script(bin.join("wine"), "#!/bin/sh\nexit 0\n");
+        write_script(
+            bin.join("wineserver"),
+            format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 0\n", calls.display()),
+        );
+        let runner = Runners::at(runner_root).resolve("fake").unwrap();
+        let prefix = root.path().join("prefix");
+        fs::create_dir_all(&prefix).unwrap();
+        let prefix = fs::canonicalize(prefix).unwrap();
+
+        // The leader waits on its stdin, so its identity is read while it
+        // lives; then it exits and stays unreaped, leaving its member.
+        let mut spawned = Command::new("sh")
+            .args(["-c", "sleep 30 & read -r _"])
+            .stdin(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let stdin = spawned.stdin.take().unwrap();
+        let leader = KillOnDrop::group(spawned);
+        let pid = leader.id();
+        let identity = Identity::of(pid).unwrap();
+        drop(stdin);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !process::leader_exited(leader.child()).unwrap() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the leader never exited"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        let mut run = running(pid);
+        run.group = Some(pid);
+        run.runner = Some(runner);
+        run.prefix = Some(prefix);
+        run.boot_id = Some(identity.boot_id.clone());
+        run.leader_start = Some(identity.leader_start);
+        let runtime = Runtime::new(&paths, "app");
+        runtime.write_state(&run).unwrap();
+        let outcome = clean_up_lost_run(&paths, "app", Duration::from_secs(5)).unwrap();
+        assert!(
+            matches!(outcome, LostRunOutcome::Unresolved { warning: None, .. }),
+            "{outcome:?}"
+        );
+        assert!(!calls.exists(), "{}", fs::read_to_string(&calls).unwrap());
+        assert!(runtime.status().unwrap().lost);
+    }
+
     fn running(pid: u32) -> RunState {
         RunState::running(
             RunMode::Detached,

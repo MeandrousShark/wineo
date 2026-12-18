@@ -580,6 +580,13 @@ impl Runner {
         identity: Option<&Identity>,
         graces: Graces,
     ) -> Result<()> {
+        self.wait_server_gone(prefix)?;
+        wait_for_recorded_group_within(identity, graces)
+    }
+
+    /// `wineserver -w` for a runner that has one: the part of
+    /// [`wait_settled_owned`](Self::wait_settled_owned) before the group's.
+    pub(crate) fn wait_server_gone(&self, prefix: &Path) -> Result<()> {
         if let Some(mut command) = self.wineserver(prefix) {
             let status = on_its_own(command.arg("-w"))
                 .status()
@@ -588,7 +595,7 @@ impl Runner {
                 return Err(Error::Unsettled(format!("wineserver -w failed ({status})")));
             }
         }
-        wait_for_recorded_group_within(identity, graces)
+        Ok(())
     }
 
     /// Settlement for the owner that still holds the live operation lock.

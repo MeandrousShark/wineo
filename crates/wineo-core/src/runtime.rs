@@ -740,9 +740,23 @@ impl Runtime {
 
     fn clean_up_lost_game(
         &self,
+        run: RunState,
+        settle_timeout: Duration,
+        stats_log: &Path,
+    ) -> Result<LostRunCleanup> {
+        self.clean_up_lost_game_with(run, settle_timeout, stats_log, |identity, graces| {
+            runner::wait_for_recorded_group_within(Some(identity), graces)
+        })
+    }
+
+    /// `clean_up_lost_game`, waiting for the group with `wait_group` once
+    /// any wineserver is gone.
+    fn clean_up_lost_game_with(
+        &self,
         mut run: RunState,
         settle_timeout: Duration,
         stats_log: &Path,
+        wait_group: impl Fn(&crate::process::Identity, runner::Graces) -> Result<()> + Send + 'static,
     ) -> Result<LostRunCleanup> {
         let unresolved = |warning: Option<String>| Ok(LostRunCleanup::Unresolved { warning });
         if matches!(run.kind(), RunKind::Proxied(_)) {
@@ -771,9 +785,6 @@ impl Runtime {
         let Some(identity) = run.identity() else {
             return unresolved(None);
         };
-        // A kill that answers `Unknown` came after a read that proved the
-        // group, so its leader exited in between and the settle wait below
-        // decides. Nothing is signaled while it waits.
         let group = match identity.ownership() {
             GroupOwnership::Unknown => return unresolved(None),
             GroupOwnership::Gone => GroupOwnership::Gone,
@@ -784,6 +795,9 @@ impl Runtime {
                 }
             }
         };
+        if group == GroupOwnership::Unknown {
+            return unresolved(None);
+        }
         if let Some((runner, prefix)) = &wine
             && wineserver
         {
@@ -797,12 +811,12 @@ impl Runtime {
         // reads as leaderless; the live stop's graces are too short for that
         // on a loaded Mac, so this waits out the cleanup's whole timeout.
         let graces = runner::Graces::lost(settle_timeout);
-        if (wineserver || group != GroupOwnership::Gone)
-            && let Err(err) = wait_settled_bounded(settle_timeout, move || match &wine {
-                Some((runner, prefix)) => {
-                    runner.wait_settled_owned(prefix, Some(&identity), graces)
+        if (wineserver || group == GroupOwnership::Owned)
+            && let Err(err) = wait_settled_bounded(settle_timeout, move || {
+                if let Some((runner, prefix)) = &wine {
+                    runner.wait_server_gone(prefix)?;
                 }
-                None => runner::wait_for_recorded_group_within(Some(&identity), graces),
+                wait_group(&identity, graces)
             })
         {
             return unresolved(Some(chain(&err)));

@@ -743,46 +743,64 @@ fn lost_steam_run_with_hook_identity(runtime: &Runtime, identity: &crate::proces
     runtime.write_state(&run).unwrap();
 }
 
-/// A lost game's leader that exits as its kill comes answers the kill with
-/// `Unknown`, and its group still settles in the wait that follows, so the
-/// run is cleaned up rather than left blocked.
-#[test]
-fn a_lost_game_whose_leader_exits_before_its_kill_settles_in_the_wait() {
-    let root = tempfile::tempdir().unwrap();
-    let runtime = runtime(root.path());
-    let (_leader, identity) = exited_leader_with("sleep 1");
-    lost_native_run(&runtime, &identity);
-    let cleaned = runtime
-        .clean_up_lost_run(Duration::from_secs(10), &root.path().join("stats.jsonl"))
-        .unwrap();
-    assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
-    assert_eq!(process::group_has_live_members(identity.group), Some(false));
-    assert_eq!(
-        runtime.read_state().unwrap().unwrap().status,
-        RunStatus::Stopped
-    );
-}
-
-/// A lost game's group whose leader goes while a member is still exiting
-/// reads as leaderless for longer than the live stop's grace; the cleanup
-/// waits it out within its own timeout.
+/// A lost game's group that its kill answered for, then read leaderless for
+/// longer than the live stop's grace, settles within the cleanup's own
+/// timeout. The kill is real; the wait's reads are given, so the group is
+/// leaderless for as long as the test says.
 #[test]
 fn a_lost_game_left_leaderless_past_the_live_grace_settles_within_its_timeout() {
     let root = tempfile::tempdir().unwrap();
     let runtime = runtime(root.path());
-    let (mut leader, identity) = exited_leader_with("sleep 2");
+    let leader = crate::test_script::KillOnDrop::group(
+        std::process::Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    let identity = crate::process::Identity::of(leader.id()).unwrap();
     lost_native_run(&runtime, &identity);
-    // Reaped once the cleanup has read the group as owned, as whatever
-    // adopted the leader would, which leaves the member leaderless.
+    let run = runtime.read_state().unwrap().unwrap();
+    // Reaped once it dies, as whatever adopted it would.
     let reaper = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(500));
-        leader.wait().unwrap();
-        leader
+        let mut leader = leader;
+        leader.wait().unwrap()
     });
+    let waits = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = waits.clone();
+    let late_reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let late = late_reads.clone();
     let cleaned = runtime
-        .clean_up_lost_run(Duration::from_secs(10), &root.path().join("stats.jsonl"))
+        .clean_up_lost_game_with(
+            run,
+            Duration::from_secs(10),
+            &root.path().join("stats.jsonl"),
+            move |identity, graces| {
+                seen.lock().unwrap().push(identity.group);
+                let first = std::sync::Mutex::new(None::<Instant>);
+                runner::wait_for_owned_group_within(
+                    identity.group,
+                    graces,
+                    || GroupOwnership::Unknown,
+                    |_| panic!("the group never reads as owned"),
+                    |_| {
+                        let now = Instant::now();
+                        let first = *first.lock().unwrap().get_or_insert(now);
+                        let past = now - first >= Duration::from_millis(500);
+                        late.fetch_add(usize::from(past), Ordering::SeqCst);
+                        Some(past)
+                    },
+                )
+            },
+        )
         .unwrap();
-    drop(reaper.join().unwrap());
+    let status = reaper.join().unwrap();
+    // The kill came before the wait, from the cleanup itself.
+    use std::os::unix::process::ExitStatusExt;
+    assert_eq!(status.signal(), Some(9));
+    assert_eq!(*waits.lock().unwrap(), [identity.group]);
+    // The wait was still reading past the live grace, and settled there.
+    assert_eq!(late_reads.load(Ordering::SeqCst), 1);
     assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
     assert_eq!(
         runtime.read_state().unwrap().unwrap().status,
