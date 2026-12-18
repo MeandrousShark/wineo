@@ -26,6 +26,9 @@ impl Bottle {
     fn new() -> Self {
         let f = Fixture::new();
         let app = f.crossover_app();
+        // The fake's programs ignore end-session unless a test says, so a
+        // stop mostly waits this long before its kill.
+        f.global_config("stop_timeout = 1\n");
         let b = Self { f, app };
         b.configure("");
         b
@@ -208,7 +211,6 @@ fn interrupt(child: &KillOnDrop) {
 #[test]
 fn a_crossover_run_outlives_its_launcher_and_stop_ends_what_it_left() {
     let b = Bottle::new();
-    b.f.global_config("stop_timeout = 1\n");
     b.launcher_with("game.exe", 300, "trap \"\" TERM; ");
     assert_success(&b.run(&["start", "game"]));
     let child = b.child("game.exe");
@@ -229,10 +231,13 @@ fn a_crossover_run_outlives_its_launcher_and_stop_ends_what_it_left() {
     b.assert_empty();
 }
 
-/// What ends on its own when asked needs no kill.
+/// What ends on its own when asked needs no kill. The fake's programs end
+/// for `wineboot --end-session` only in a bottle marked as holding ones
+/// that close when asked, as Windows programs with a window do.
 #[test]
 fn stopping_a_crossover_run_that_ends_when_asked_kills_nothing() {
     let b = Bottle::new();
+    fs::write(b.bottle().join("fake-ends-when-asked"), "").unwrap();
     b.launcher("game.exe", 300);
     assert_success(&b.run(&["start", "game"]));
     let child = b.child("game.exe");

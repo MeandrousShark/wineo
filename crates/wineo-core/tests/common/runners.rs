@@ -604,7 +604,8 @@ macro_rules! bottle_live {
 /// Unix one. An executable there runs detached through `fake-bottle run`,
 /// with `WINEDLLOVERRIDES` and `WINEDEBUG` set from the flags, and the
 /// wrapper returns its exit code. `wineboot --end-session` asks every
-/// program the bottle records to close (SIGTERM to its group), `exit-N`
+/// program the bottle records to close (SIGTERM to its group) only when the
+/// bottle holds `fake-ends-when-asked`, and otherwise leaves them, `exit-N`
 /// exits with N, and any other name exits 0.
 const FAKE_CROSSOVER_WINE: &str = concat!(
     "#!/bin/sh\n",
@@ -657,8 +658,13 @@ case $program in
     ;;
 wineboot)
     pids="$bottle/fake-pids"
-    if [ "${1-}" = --end-session ] && [ -e "$pids" ]; then
+    # Measured: end-session doesn't hurry a console program, so programs are
+    # left alone unless the test marks the bottle with `fake-ends-when-asked`,
+    # standing in for Windows programs that close when the session ends.
+    if [ "${1-}" = --end-session ] && [ -e "$bottle/fake-ends-when-asked" ] &&
+        list=$(cat "$pids" 2>/dev/null); then
         while read -r anchor _ written; do
+            [ -n "$anchor" ] || continue
             live "$anchor" "$written"
             case $? in
             0) "${0%/*}/fake-bottle" signal TERM "$anchor" ;;
@@ -668,7 +674,9 @@ wineboot)
                 exit 1
                 ;;
             esac
-        done <"$pids"
+        done <<EOF
+$list
+EOF
     fi
     exit 0
     ;;
@@ -691,8 +699,9 @@ WINEPREFIX=$bottle WINEDLLOVERRIDES=$dll WINEDEBUG=${debugmsg:--all} FAKE_PIDS="
 /// caller's pid and process group, as `winewrapper.exe` does: it forks an
 /// anchor, which leads a new session and group, as CrossOver reparents the
 /// Windows program, and starts the program in that group, where its
-/// children stay. The anchor records `ANCHOR PROGRAM t=SECONDS` in
-/// `$FAKE_PIDS`, one line per program in the bottle, and reports the
+/// children stay. The anchor records `ANCHOR - t=SECONDS` in `$FAKE_PIDS`
+/// before it starts the program, then `ANCHOR PROGRAM t=SECONDS`, one line
+/// per program in the bottle, and reports the
 /// program's exit code (128 plus a signal's number) back, which the wrapper
 /// exits with at once, even while the program's children run on. The anchor
 /// stays until nothing else is left in its group, or a minute at most, then
@@ -731,12 +740,13 @@ sub members {
 
 # Rewrites the record under its lock, keeping the lines `keep` says to.
 sub edit {
-    my ($file, $add, $keep) = @_;
+    my ($file, $add, $keep, $map) = @_;
     open(my $lock, '>>', "$file.lock") or die "fake-bottle: $file.lock: $!";
     flock($lock, LOCK_EX) or die "fake-bottle: lock: $!";
     my @lines;
     if (open(my $in, '<', $file)) {
         @lines = grep { $keep->($_) } <$in>;
+        @lines = map { $map->($_) } @lines if $map;
         close $in;
     }
     push @lines, $add if defined $add;
@@ -765,15 +775,26 @@ if ($command eq 'run') {
     if (!$anchor) {
         close $read;
         POSIX::setsid();
+        # Only the program and its children answer a stop; the anchor stays
+        # to report, and outlives the wrapper. It's recorded before the
+        # program starts, so nothing the program does goes unseen.
+        $SIG{$_} = 'IGNORE' for qw(TERM INT HUP PIPE);
+        my $t = time;
+        edit($file, "$$ - t=$t\n", sub { 1 });
         my $program = fork;
-        exit 127 unless defined $program;
+        if (!defined $program) {
+            forget($file, $$);
+            exit 127;
+        }
         if (!$program) {
+            $SIG{$_} = 'DEFAULT' for qw(TERM INT HUP PIPE);
             exec { $ARGV[0] } @ARGV or exit 127;
         }
-        # Only the program and its children answer a stop; the anchor stays
-        # to report, and outlives the wrapper.
-        $SIG{$_} = 'IGNORE' for qw(TERM INT HUP PIPE);
-        edit($file, "$$ $program t=" . time . "\n", sub { 1 });
+        # The program's own number too, for the fixtures' cleanup.
+        edit($file, undef, sub { 1 }, sub {
+            my ($anchor) = split ' ', $_[0];
+            defined $anchor && $anchor eq $$ ? "$$ $program t=$t\n" : $_[0];
+        });
         waitpid $program, 0;
         my $code = status_code($?);
         my $left = members($$, $$);
@@ -813,6 +834,11 @@ if ($command eq 'run') {
         exit 0;
     }
     my $target = -$anchor;
+    # A test's way to have a group outlive its kills.
+    if ($name eq 'KILL' && $ENV{FAKE_KILL_FAILS}) {
+        print STDERR "fake-bottle: group $anchor outlived its kills\n";
+        exit 1;
+    }
     if ($name ne 'KILL') {
         kill $name, $target;
         exit 0;
@@ -972,8 +998,20 @@ tool="${0%/*}/fake-bottle"
 scan() {
     running=
     ended=
-    [ -e "$pids" ] || return 0
+    # Read in one go: an anchor that forgets the last program removes the
+    # file, which may happen between a check and an open, and means empty.
+    # One that's back by the check was made again meanwhile, so read again.
+    tries=0
+    while ! list=$(cat "$pids" 2>/dev/null); do
+        [ -e "$pids" ] || return 0
+        tries=$((tries + 1))
+        if [ "$tries" -ge 5 ]; then
+            why="can't read $pids"
+            return 2
+        fi
+    done
     while read -r anchor _ written; do
+        [ -n "$anchor" ] || continue
         live "$anchor" "$written"
         case $? in
         0) running="$running $anchor" ;;
@@ -983,7 +1021,9 @@ scan() {
             return 2
             ;;
         esac
-    done <"$pids"
+    done <<EOF
+$list
+EOF
 }
 case "${1-}" in
 -k0)
@@ -1016,11 +1056,18 @@ case "${1-}" in
         exit 1
     fi
     status=0
+    killed=
+    # A group that outlived its kills stays recorded, so nothing reads the
+    # bottle as idle over it.
     for anchor in $running; do
-        "$tool" signal KILL "$anchor" || status=1
+        if "$tool" signal KILL "$anchor"; then
+            killed="$killed $anchor"
+        else
+            status=1
+        fi
     done
     # shellcheck disable=SC2086
-    [ -z "$running$ended" ] || "$tool" forget "$pids" $running $ended
+    [ -z "$killed$ended" ] || "$tool" forget "$pids" $killed $ended
     exit $status
     ;;
 esac

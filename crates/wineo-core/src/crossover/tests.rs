@@ -543,13 +543,15 @@ fn the_fake_wineserver_probes_and_kills_the_bottle() {
     assert_nothing_left(root.path());
 }
 
-/// `wineboot --end-session` through the wrapper ends the recorded program.
+/// `wineboot --end-session` through the wrapper ends the recorded program
+/// in a bottle marked as holding programs that close when asked.
 #[test]
 fn the_fake_ends_the_recorded_program_for_end_session() {
     let root = tempdir();
     let _sweep = Sweep(root.path());
     let app = fake_app(root.path());
     let bottle = bottle(root.path(), &app);
+    std::fs::write(bottle.join("fake-ends-when-asked"), "").unwrap();
     let program = root.path().join("long.exe");
     write_script(
         &program,
@@ -791,4 +793,140 @@ fn the_fake_waits_for_and_kills_every_program_in_the_bottle() {
     assert_eq!(server(&runner, &bottle, "-k0"), Some(1));
     drop((first, second, idle));
     assert_nothing_left(root.path());
+}
+
+/// `wineserver` for `bottle` with `flag` and `env` set.
+fn server_with(runner: &Runner, bottle: &Path, flag: &str, env: &[(&str, &str)]) -> Option<i32> {
+    std::process::Command::new(runner.wineserver_path().unwrap())
+        .arg(flag)
+        .env("WINEPREFIX", bottle)
+        .envs(env.iter().copied())
+        .stdin(Stdio::null())
+        .status()
+        .unwrap()
+        .code()
+}
+
+/// A bounded program that records its pid in `NAME.pid` first thing.
+fn recording_program(root: &Path, name: &str) -> PathBuf {
+    let program = root.join(name);
+    write_script(
+        &program,
+        "#!/bin/sh\necho $$ >\"$0.pid\"\ni=0\nwhile [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\n",
+    );
+    program
+}
+
+fn wait_for_file(path: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !path.exists() {
+        assert!(Instant::now() < deadline, "{} never showed", path.display());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Measured on CrossOver: `wineboot --end-session` doesn't hurry a console
+/// program, so in a bottle not marked otherwise the fake leaves it running.
+#[test]
+fn the_fake_leaves_programs_alone_for_end_session_by_default() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "long.exe");
+    let mut child = start_in(&runner, &bottle, &program);
+    wait_for_file(&root.path().join("long.exe.pid"));
+    let ended = runner
+        .crossover_command(&bottle, "x=d", None, None)
+        .unwrap()
+        .args(["wineboot", "--end-session"])
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(ended.success());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(child.try_wait().unwrap().is_none());
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
+    assert_eq!(server(&runner, &bottle, "-k"), Some(0));
+    wait_for(&mut child, Duration::from_secs(10));
+    drop(child);
+    assert_nothing_left(root.path());
+}
+
+/// A group that outlives its kills stays recorded: `-k` fails, `-k0` still
+/// says busy, and `-w` doesn't report the bottle idle.
+#[test]
+fn the_fake_keeps_a_group_that_outlived_its_kills() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "long.exe");
+    let mut child = start_in(&runner, &bottle, &program);
+    wait_for_file(&root.path().join("long.exe.pid"));
+    let fails = [("FAKE_KILL_FAILS", "1")];
+    assert_eq!(server_with(&runner, &bottle, "-k", &fails), Some(1));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
+    // Gives up at once, by a signal, rather than say idle.
+    let cap = [("FAKE_WINESERVER_CAP", "1")];
+    assert_eq!(server_with(&runner, &bottle, "-w", &cap), None);
+    assert_eq!(server(&runner, &bottle, "-k"), Some(0));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(1));
+    wait_for(&mut child, Duration::from_secs(10));
+    drop(child);
+    assert_nothing_left(root.path());
+}
+
+/// A program is recorded before it starts, so once it has done anything at
+/// all, the bottle reads busy. Repeated, since the gap it closes is short.
+#[test]
+fn the_fake_records_a_program_before_it_runs() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "quick.exe");
+    let pid = root.path().join("quick.exe.pid");
+    for round in 0..30 {
+        let _ = std::fs::remove_file(&pid);
+        let mut child = start_in(&runner, &bottle, &program);
+        wait_for_file(&pid);
+        assert_eq!(server(&runner, &bottle, "-k0"), Some(0), "round {round}");
+        assert_eq!(server(&runner, &bottle, "-k"), Some(0), "round {round}");
+        wait_for(&mut child, Duration::from_secs(10));
+    }
+    assert_nothing_left(root.path());
+}
+
+/// A record that goes away while the server reads it is an idle bottle, not
+/// one it can't tell about. The record comes and goes as fast as it can
+/// while `-k0` asks.
+#[test]
+fn the_fake_reads_a_record_that_vanishes_as_idle() {
+    let root = tempdir();
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let pids = bottle.join("fake-pids");
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let toggler = {
+        let (pids, stop) = (pids.clone(), stop.clone());
+        std::thread::spawn(move || {
+            // A record of something long gone, so present or not, idle.
+            // Renamed into place whole, as the anchors write it.
+            let next = pids.with_extension("next");
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = std::fs::write(&next, "2147483647 - t=0\n");
+                let _ = std::fs::rename(&next, &pids);
+                let _ = std::fs::remove_file(&pids);
+            }
+        })
+    };
+    let answers: Vec<Option<i32>> = (0..150).map(|_| server(&runner, &bottle, "-k0")).collect();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    toggler.join().unwrap();
+    assert!(answers.iter().all(|answer| *answer == Some(1)), "{answers:?}");
 }
