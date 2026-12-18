@@ -587,13 +587,43 @@ impl Escalation {
 /// left with only zombies has nothing to signal, which macOS reports as
 /// `EPERM`; that's a cancel racing the leader's exit, not a failure.
 pub fn signal_led_group(leader: &Child, signal: Signal) -> io::Result<()> {
-    let group = i32::try_from(leader.id())
+    signal_led_group_with(
+        leader.id(),
+        signal,
+        kill_process_group,
+        os::refused_for_zombies,
+        os::ZOMBIE_SETTLE,
+    )
+}
+
+/// `signal_led_group` for the group `leader` leads, signalled by `kill`.
+/// A refusal counts as a group of zombies once `only_zombies` says so,
+/// asked again for up to `settle`.
+fn signal_led_group_with(
+    leader: u32,
+    signal: Signal,
+    kill: impl Fn(Pid, Signal) -> Result<(), Errno>,
+    only_zombies: impl Fn(u32) -> bool,
+    settle: Duration,
+) -> io::Result<()> {
+    let group = i32::try_from(leader)
         .ok()
         .and_then(Pid::from_raw)
         .ok_or(Errno::INVAL)?;
-    match kill_process_group(group, signal) {
+    match kill(group, signal) {
         Ok(()) | Err(Errno::SRCH) => Ok(()),
-        Err(Errno::PERM) if os::refused_for_zombies(leader.id()) => Ok(()),
+        Err(Errno::PERM) => {
+            let deadline = Instant::now() + settle;
+            loop {
+                if only_zombies(leader) {
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    return Err(Errno::PERM.into());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
         Err(err) => Err(err.into()),
     }
 }

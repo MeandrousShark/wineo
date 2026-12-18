@@ -142,6 +142,10 @@ pub(crate) fn group_has_live_members(group: u32) -> Option<bool> {
     group_live_in(&proc_pids()?, &Probe::REAL, group)
 }
 
+/// How long a group signal refused with `EPERM` waits for its members to
+/// read as zombies. None here: Linux never refuses a group for its zombies.
+pub(crate) const ZOMBIE_SETTLE: Duration = Duration::ZERO;
+
 /// Linux signals a group of only zombies without complaint, so a group
 /// signal refused with `EPERM` there means a live member refused it.
 pub(crate) fn refused_for_zombies(_group: u32) -> bool {

@@ -1629,6 +1629,51 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
     });
 }
 
+/// A group signal refused with `EPERM` while a member still reads as live,
+/// as one macOS was still marking a zombie, counts as a group of zombies
+/// once that member reads as one. Members that stay live are a real
+/// refusal, and with no time to settle one look decides. Nothing here sends
+/// a real signal.
+#[test]
+fn a_refused_group_signal_waits_for_its_members_to_read_as_zombies() {
+    let refused = |_, _| Err(Errno::PERM);
+    let looks = AtomicUsize::new(0);
+    let only_zombies = |_| looks.fetch_add(1, Ordering::SeqCst) >= 2;
+    assert!(
+        signal_led_group_with(
+            4242,
+            Signal::KILL,
+            refused,
+            only_zombies,
+            Duration::from_secs(5)
+        )
+        .is_ok()
+    );
+    assert_eq!(looks.load(Ordering::SeqCst), 3);
+
+    let started = Instant::now();
+    let err = signal_led_group_with(
+        4242,
+        Signal::KILL,
+        refused,
+        |_| false,
+        Duration::from_millis(50),
+    )
+    .unwrap_err();
+    assert_eq!(err.raw_os_error(), Some(Errno::PERM.raw_os_error()));
+    assert!(started.elapsed() >= Duration::from_millis(50));
+
+    let looks = AtomicUsize::new(0);
+    let only_zombies = |_| {
+        looks.fetch_add(1, Ordering::SeqCst);
+        false
+    };
+    assert!(
+        signal_led_group_with(4242, Signal::KILL, refused, only_zombies, Duration::ZERO).is_err()
+    );
+    assert_eq!(looks.load(Ordering::SeqCst), 1);
+}
+
 /// A probe for `group`'s live members that starts a `sleep` in the group
 /// the first time it's asked, after the stop's first kill, as macOS can
 /// finish forking a member after a group kill went by. The `sleep` lands in

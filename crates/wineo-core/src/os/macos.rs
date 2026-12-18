@@ -178,6 +178,12 @@ pub(crate) fn pids_maybe_in(group: u32) -> Option<Vec<u32>> {
     )
 }
 
+/// How long a group signal refused with `EPERM` waits for its members to
+/// read as zombies. A member still exiting when the signal was refused can
+/// read as live for a moment after, and a table read can fail under a fork
+/// burst.
+pub(crate) const ZOMBIE_SETTLE: Duration = Duration::from_millis(50);
+
 /// Whether a group signal refused with `EPERM` found only zombies, which
 /// macOS refuses to signal where Linux quietly succeeds.
 pub(crate) fn refused_for_zombies(group: u32) -> bool {
