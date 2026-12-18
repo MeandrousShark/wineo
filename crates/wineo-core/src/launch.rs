@@ -879,6 +879,25 @@ pub(crate) fn check_crossover(environment: &Environment, target: Option<&Target>
     Ok(())
 }
 
+/// Refuses a variable wineo manages on CrossOver, from the global or the
+/// environment's `[env]` or an override, as a launch's merge would, so it
+/// can be refused before a `before` hook runs.
+pub(crate) fn check_crossover_env(
+    global: &GlobalConfig,
+    environment: &Environment,
+    overrides: &Overrides,
+) -> Result<()> {
+    let keys = (global.env.keys())
+        .chain(environment.config.env.keys())
+        .chain(overrides.env.keys());
+    for key in keys {
+        if crate::crossover::MANAGED.contains(&key.as_str()) {
+            return Err(managed(key));
+        }
+    }
+    Ok(())
+}
+
 /// Whether a launch runs under gamemode: the target's setting wins over the
 /// environment's, which wins over the global one, and unset everywhere is off.
 pub fn gamemode(global: &GlobalConfig, environment: &Environment, target: Option<&Target>) -> bool {

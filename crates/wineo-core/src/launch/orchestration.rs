@@ -383,6 +383,15 @@ pub fn prepare(
             steam: steam_hook.clone(),
         }
     });
+    // CrossOver's own refusals come before the hook too: a variable wineo
+    // manages there, and a folder where the bottle should be that isn't one.
+    if configured.is_some_and(|hooks| hooks.before.is_some())
+        && let Some((runner, prefix)) = &wine
+        && runner.is_crossover()
+    {
+        super::check_crossover_env(&global, &environment, overrides)?;
+        crate::prefix::build_plan(paths, &global.prefix_root(paths)?, runner, prefix, false)?;
+    }
     if let Some(before) = configured.and_then(|hooks| hooks.before.as_deref()) {
         let (target_name, target) = selected.expect("hooks have a selected target");
         let prefixes: Vec<&Path> = wine
