@@ -27,5 +27,47 @@ pub(crate) enum ProcRead {
     Unknown,
 }
 
+/// One look at the clocks a kill's cutoff after its leader's signal comes
+/// from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ClockRead {
+    /// A clock that only moves forward and keeps counting through sleep,
+    /// for how long passed between two looks.
+    pub(crate) elapsed: u64,
+    /// The clock processes' start times are stamped from.
+    pub(crate) start: u64,
+}
+
+/// Which side of a leader's signal a `ClockRead` is taken on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Look {
+    Before,
+    After,
+}
+
+/// A `ClockRead` from two clocks read one after the other. The gap between
+/// two looks is measured on `elapsed`, so its reads go on the outside: first
+/// before the signal, last after it. Then the gap covers both `start` reads,
+/// including the one after the signal that the cutoff comes from, and a
+/// stall between the two reads of one look can't hide from it.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn read_clocks(
+    look: Look,
+    elapsed: impl FnOnce() -> Option<u64>,
+    start: impl FnOnce() -> Option<u64>,
+) -> Option<ClockRead> {
+    let (elapsed, start) = match look {
+        Look::Before => {
+            let elapsed = elapsed()?;
+            (elapsed, start()?)
+        }
+        Look::After => {
+            let start = start()?;
+            (elapsed()?, start)
+        }
+    };
+    Some(ClockRead { elapsed, start })
+}
+
 /// A birth time as seconds and nanoseconds.
 pub(crate) type Birth = (i64, u32);

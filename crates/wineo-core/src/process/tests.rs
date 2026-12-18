@@ -371,6 +371,747 @@ fn a_leader_that_cant_be_checked_after_its_members_makes_the_kill_prove_nothing(
     assert!(status.success(), "{status:?}");
 }
 
+/// A group's members as a kill lists them.
+type Listed = Result<Vec<(u32, u64, Member)>, ()>;
+
+/// The group's members as a kill reads them, with `shown` deciding for each
+/// read, numbered from 0, which non-leaders it shows.
+fn listing(shown: impl Fn(usize, u32) -> bool) -> (impl Fn(u32) -> Listed, Arc<AtomicUsize>) {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counted = reads.clone();
+    let list = move |group| {
+        let read = counted.fetch_add(1, Ordering::SeqCst);
+        Ok(open_group_members(group)?
+            .into_iter()
+            .filter(|(pid, _, _)| *pid == group || shown(read, *pid))
+            .collect())
+    };
+    (list, reads)
+}
+
+/// The group's members other than its leader, as a kill would read them.
+fn sleepers(group: u32) -> Vec<u32> {
+    open_group_members(group)
+        .unwrap()
+        .into_iter()
+        .map(|(pid, _, _)| pid)
+        .filter(|&pid| pid != group)
+        .collect()
+}
+
+/// Whether `pid` stops running within a few seconds.
+fn stops_running(pid: u32) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while crate::test_script::process_running(pid) {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// A member born after a kill first read the group, as one a forking
+/// member starts while the others are signalled, still gets the signal.
+#[test]
+fn a_kill_signals_a_member_born_after_its_first_read() {
+    for live in [false, true] {
+        let owned =
+            ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
+        let identity = Identity::of(owned.id()).unwrap();
+        let members = sleepers(identity.group);
+        assert_eq!(members.len(), 2);
+        let late = members[1];
+        let (list, reads) = listing(move |read, pid| read > 0 || pid != late);
+        let killed = if live {
+            identity.signal_if_live_with(Signal::KILL, &read_stat, &list)
+        } else {
+            identity.signal_if_owned_clocked(Signal::KILL, &read_stat, &list, &steady_clock())
+        };
+        assert_eq!(killed.unwrap(), GroupOwnership::Owned, "live: {live}");
+        assert!(reads.load(Ordering::SeqCst) > 1, "live: {live}");
+        assert!(
+            stops_running(late),
+            "the member born after the first read was never killed (live: {live})"
+        );
+    }
+}
+
+/// A group that shows a new member at every read can't hold a kill
+/// forever: it reads again `RESWEEPS` times on each side of the leader's
+/// signal, or after the first read for a live group, and leaves the rest.
+#[test]
+fn a_kill_that_keeps_finding_new_members_stops_at_the_bound() {
+    const SLEEPERS: usize = 2 * RESWEEPS + 4;
+    let script = format!(
+        "i=0; while [ \"$i\" -lt {SLEEPERS} ]; do sleep 30 >/dev/null 2>&1 & i=$((i + 1)); done; echo ready; wait"
+    );
+    for live in [false, true] {
+        let owned = ready_group(&script);
+        let identity = Identity::of(owned.id()).unwrap();
+        let members = sleepers(identity.group);
+        assert_eq!(members.len(), SLEEPERS);
+        let order = members.clone();
+        // Each read shows one more, as if one were born every time.
+        let (list, reads) =
+            listing(move |read, pid| order[..=read.min(SLEEPERS - 1)].contains(&pid));
+        let killed = if live {
+            identity.signal_if_live_with(Signal::KILL, &read_stat, &list)
+        } else {
+            identity.signal_if_owned_clocked(Signal::KILL, &read_stat, &list, &steady_clock())
+        };
+        let expected_reads = if live { 1 + RESWEEPS } else { 1 + 2 * RESWEEPS };
+        assert_eq!(killed.unwrap(), GroupOwnership::Owned, "live: {live}");
+        assert_eq!(reads.load(Ordering::SeqCst), expected_reads, "live: {live}");
+        for &pid in &members[..expected_reads] {
+            assert!(
+                stops_running(pid),
+                "{pid} was shown but not killed (live: {live})"
+            );
+        }
+        for &pid in &members[expected_reads..] {
+            assert!(
+                crate::test_script::process_running(pid),
+                "{pid} was never shown but is gone (live: {live})"
+            );
+        }
+    }
+}
+
+/// Now, in start-time units, is never before a process started earlier nor
+/// after one started later.
+#[test]
+fn start_time_now_reads_in_the_units_of_start_times() {
+    let before = os::start_time_now().unwrap();
+    let child = KillOnDrop::new(
+        process_group(&mut Command::new("sleep"))
+            .arg("30")
+            .spawn()
+            .unwrap(),
+    );
+    let started = start_time(child.id()).unwrap();
+    let after = os::start_time_now().unwrap();
+    assert!(
+        before <= started && started <= after,
+        "{before} {started} {after}"
+    );
+}
+
+/// On Linux the cutoff is two ticks past the tick of the read after the
+/// leader's signal, however late in that tick the read lands, and nothing
+/// when the reads around the signal are more than two ticks apart or out
+/// of order.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_linux_cutoff_is_two_ticks_past_the_read_after_the_signal() {
+    let at = |nanos| ClockRead {
+        elapsed: nanos,
+        start: nanos,
+    };
+    let tick = 10_000_000;
+    let before = at(5 * tick);
+    assert_eq!(os::cutoff_for_tick(before, before, tick), Some(7));
+    assert_eq!(os::cutoff_for_tick(before, at(6 * tick - 1), tick), Some(7));
+    assert_eq!(os::cutoff_for_tick(before, at(6 * tick), tick), Some(8));
+    // A read after the signal that came late, but within the gap, still
+    // gives its own tick, not a later one.
+    assert_eq!(os::cutoff_for_tick(before, at(7 * tick), tick), Some(9));
+    assert_eq!(os::cutoff_for_tick(before, at(7 * tick + 1), tick), None);
+    assert_eq!(os::cutoff_for_tick(before, at(5 * tick - 1), tick), None);
+    assert_eq!(
+        os::cutoff_for_tick(at(u64::MAX), at(u64::MAX), tick),
+        Some(u64::MAX / tick + 2)
+    );
+    assert_eq!(os::cutoff_for_tick(before, before, 0), None);
+}
+
+/// On macOS the cutoff is five milliseconds past the wall clock's read
+/// after the leader's signal, and a birth stamped at the end of them is
+/// still below it. Nothing when more than five milliseconds passed between
+/// the reads on the clock that counts them, even when the wall clock says
+/// less, or when the wall clock stepped back.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_macos_cutoff_is_five_milliseconds_past_the_read_after_the_signal() {
+    let at = |elapsed, start| ClockRead { elapsed, start };
+    let before = at(1_000_000, 50_000_000);
+    assert_eq!(os::cutoff_after(before, before), Some(50_005_001));
+    assert_eq!(
+        os::cutoff_after(before, at(1_005_000, 50_005_000)),
+        Some(50_010_001)
+    );
+    assert_eq!(os::cutoff_after(before, at(1_005_001, 50_005_001)), None);
+    assert_eq!(os::cutoff_after(before, at(1_005_001, 50_000_001)), None);
+    assert_eq!(os::cutoff_after(before, at(1_000_001, 49_999_999)), None);
+    assert_eq!(os::cutoff_after(before, at(999_999, 50_000_001)), None);
+    assert_eq!(os::cutoff_after(before, at(1_000_001, u64::MAX)), None);
+}
+
+/// A pid space far larger than the smallest a sweep after the leader trusts.
+const ROOMY_PID_MAX: Option<u64> = Some(4_194_304);
+
+/// Looks around the leader's signal that read the clock the same every
+/// time, so a kill's reads around its leader's signal are never too far
+/// apart, however late the test runs.
+fn steady_clock()
+-> AroundLeader<impl Fn(Look) -> Option<ClockRead>, impl Fn() -> Option<u64>, impl Fn(bool)> {
+    let now = os::start_clock_now(Look::Before);
+    AroundLeader {
+        clock: move |_| now,
+        pid_max: || ROOMY_PID_MAX,
+        sent: |_| {},
+    }
+}
+
+/// How a test's kill sees the clock and the pid space around its leader's
+/// signal: the clock reads `gap` apart, or can't be read at all, and pids
+/// go up to `pid_max`.
+struct Looks {
+    gap: u64,
+    clock: bool,
+    pid_max: Option<u64>,
+}
+
+impl Looks {
+    fn usual() -> Self {
+        Self {
+            gap: 1,
+            clock: true,
+            pid_max: ROOMY_PID_MAX,
+        }
+    }
+}
+
+/// What a test's kill did: its answer, how many times it listed the group,
+/// and in what order it listed, read the clock, and sent the leader's
+/// signal or found it not sent.
+struct Swept {
+    killed: GroupOwnership,
+    reads: usize,
+    events: Vec<&'static str>,
+}
+
+/// A kill's reads after the leader's signal, which come once it has shown
+/// nothing new before it, find a member that was hidden until then, with
+/// the clock and pid space as `looks` has them. `start` gives the start time
+/// the member is listed and read with, from its real one and the cutoff the
+/// clock's reads give.
+fn after_the_leaders_signal(
+    identity: &Identity,
+    late: u32,
+    looks: Looks,
+    start: impl Fn(u64, u64) -> u64,
+) -> Swept {
+    let group = identity.group;
+    let before = os::start_clock_now(Look::Before).unwrap();
+    let after = ClockRead {
+        elapsed: before.elapsed + looks.gap,
+        start: before.start + looks.gap,
+    };
+    let cutoff = os::cutoff_after(before, after).unwrap_or(u64::MAX);
+    let events = std::sync::Mutex::new(Vec::new());
+    let around = AroundLeader {
+        clock: |look| {
+            events.lock().unwrap().push(match look {
+                Look::Before => "clock",
+                Look::After => "clock after",
+            });
+            match look {
+                _ if !looks.clock => None,
+                Look::Before => Some(before),
+                Look::After => Some(after),
+            }
+        },
+        pid_max: || looks.pid_max,
+        sent: |sent| {
+            events
+                .lock()
+                .unwrap()
+                .push(if sent { "signal" } else { "unsent" });
+        },
+    };
+    let reads = AtomicUsize::new(0);
+    let list = |group| {
+        events.lock().unwrap().push("list");
+        let read = reads.fetch_add(1, Ordering::SeqCst);
+        Ok(open_group_members(group)?
+            .into_iter()
+            .filter(|(pid, _, _)| read > 1 || *pid != late)
+            .map(|(pid, real, member)| {
+                let listed = if pid == late {
+                    start(real, cutoff)
+                } else {
+                    real
+                };
+                (pid, listed, member)
+            })
+            .collect())
+    };
+    let read = |pid| match read_stat(pid) {
+        ProcRead::Found(stat) if pid == late => ProcRead::Found(ProcStat {
+            start_time: start(stat.start_time, cutoff),
+            group,
+        }),
+        other => other,
+    };
+    let killed = identity
+        .signal_if_owned_clocked(Signal::KILL, &read, &list, &around)
+        .unwrap();
+    Swept {
+        killed,
+        reads: reads.load(Ordering::SeqCst),
+        events: events.into_inner().unwrap(),
+    }
+}
+
+/// The first read and the sweep before the leader's signal, the clock just
+/// before the signal, the signal, and the clock just after it, then `lists`
+/// more reads.
+fn in_order(lists: usize) -> Vec<&'static str> {
+    let mut events = vec!["list", "list", "clock", "signal", "clock after"];
+    events.extend(std::iter::repeat_n("list", lists));
+    events
+}
+
+/// A group of a leader and two sleepers.
+fn two_sleepers() -> KillOnDrop {
+    ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait")
+}
+
+/// A member born at the cutoff is left for the settlement wait, even in the
+/// group: nothing tells it from a group that got the number back once the
+/// original emptied.
+#[test]
+fn a_member_born_at_the_cutoff_is_left_alone() {
+    let owned = two_sleepers();
+    let identity = Identity::of(owned.id()).unwrap();
+    let late = sleepers(identity.group)[1];
+    let swept = after_the_leaders_signal(&identity, late, Looks::usual(), |_, cutoff| cutoff);
+    assert_eq!(swept.killed, GroupOwnership::Owned);
+    // One read after the signal, which finds nothing it may signal.
+    assert_eq!(swept.events, in_order(1));
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(late));
+    drop(owned);
+}
+
+/// A member born just before the cutoff, as one forked as the leader's
+/// SIGKILL landed, is signalled.
+#[test]
+fn a_member_born_just_before_the_cutoff_is_signalled() {
+    let owned = two_sleepers();
+    let identity = Identity::of(owned.id()).unwrap();
+    let late = sleepers(identity.group)[1];
+    let swept = after_the_leaders_signal(&identity, late, Looks::usual(), |_, cutoff| cutoff - 1);
+    assert_eq!(swept.killed, GroupOwnership::Owned);
+    assert_eq!(swept.events, in_order(2));
+    assert!(stops_running(late), "the straggler was never killed");
+    drop(owned);
+}
+
+/// A member born before the leader's signal but found only after it, as one
+/// the leader forked just before, is still signalled.
+#[test]
+fn a_member_found_only_after_the_leaders_signal_is_signalled() {
+    let owned = two_sleepers();
+    let identity = Identity::of(owned.id()).unwrap();
+    let late = sleepers(identity.group)[1];
+    let swept = after_the_leaders_signal(&identity, late, Looks::usual(), |real, _| real);
+    assert_eq!(swept.killed, GroupOwnership::Owned);
+    assert_eq!(swept.reads, 4);
+    assert_eq!(swept.events, in_order(2));
+    assert!(stops_running(late), "the straggler was never killed");
+    drop(owned);
+}
+
+/// A kill held up at its leader's signal, past what the cutoff allows,
+/// still signals the leader but sweeps nothing after it, even a member born
+/// long before: the settlement wait takes those.
+#[test]
+fn a_kill_stalled_at_the_leaders_signal_sweeps_nothing_after_it() {
+    let owned = two_sleepers();
+    let identity = Identity::of(owned.id()).unwrap();
+    let late = sleepers(identity.group)[1];
+    // A thousand seconds on Linux, more on macOS.
+    let looks = Looks {
+        gap: 1_000_000_000_000,
+        ..Looks::usual()
+    };
+    let swept = after_the_leaders_signal(&identity, late, looks, |real, _| real);
+    assert_eq!(swept.killed, GroupOwnership::Owned);
+    assert_eq!(swept.events, in_order(0));
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(late));
+    drop(owned);
+}
+
+/// A kill that can't read the clock before its leader's signal signals the
+/// leader and sweeps nothing after it.
+#[test]
+fn a_kill_that_cant_read_the_clock_sweeps_nothing_after_the_leader() {
+    let owned = two_sleepers();
+    let identity = Identity::of(owned.id()).unwrap();
+    let late = sleepers(identity.group)[1];
+    let looks = Looks {
+        clock: false,
+        ..Looks::usual()
+    };
+    let swept = after_the_leaders_signal(&identity, late, looks, |real, _| real);
+    assert_eq!(swept.killed, GroupOwnership::Owned);
+    assert_eq!(swept.events, ["list", "list", "clock", "signal"]);
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(late));
+    drop(owned);
+}
+
+/// A pid space below the smallest a sweep after the leader trusts, or one
+/// that can't be read, leaves the straggler; one at it sweeps.
+#[test]
+fn a_small_pid_space_sweeps_nothing_after_the_leader() {
+    for (pid_max, swept_late) in [(Some(32_767), false), (None, false), (Some(32_768), true)] {
+        let owned = two_sleepers();
+        let identity = Identity::of(owned.id()).unwrap();
+        let late = sleepers(identity.group)[1];
+        let looks = Looks {
+            pid_max,
+            ..Looks::usual()
+        };
+        let swept = after_the_leaders_signal(&identity, late, looks, |real, _| real);
+        assert_eq!(swept.killed, GroupOwnership::Owned, "{pid_max:?}");
+        if swept_late {
+            assert_eq!(swept.events, in_order(2));
+            assert!(stops_running(late), "the straggler was never killed");
+        } else {
+            assert_eq!(swept.events, in_order(0), "{pid_max:?}");
+            thread::sleep(Duration::from_millis(100));
+            assert!(crate::test_script::process_running(late), "{pid_max:?}");
+        }
+        drop(owned);
+    }
+}
+
+/// A leader that dies between the kill's check of it and its signal gets
+/// no signal from this kill, and then nothing after it is swept: the group
+/// could have emptied and its number been handed out again in between.
+#[test]
+fn a_leader_that_dies_before_its_signal_has_nothing_swept_after_it() {
+    let owned = two_sleepers();
+    let identity = Identity::of(owned.id()).unwrap();
+    let group = identity.group;
+    let late = sleepers(group)[1];
+    let events = std::sync::Mutex::new(Vec::new());
+    let around = AroundLeader {
+        clock: |look| {
+            events.lock().unwrap().push("clock");
+            os::start_clock_now(look)
+        },
+        pid_max: || ROOMY_PID_MAX,
+        sent: |sent| {
+            events
+                .lock()
+                .unwrap()
+                .push(if sent { "signal" } else { "unsent" });
+        },
+    };
+    let reads = AtomicUsize::new(0);
+    let list = |group| {
+        events.lock().unwrap().push("list");
+        let read = reads.fetch_add(1, Ordering::SeqCst);
+        Ok(open_group_members(group)?
+            .into_iter()
+            .filter(|(pid, _, _)| read > 1 || *pid != late)
+            .collect())
+    };
+    // The second look at the leader's number is the check just before its
+    // signal; the leader dies right after it.
+    let leader_reads = AtomicUsize::new(0);
+    let read = |pid| {
+        let stat = read_stat(pid);
+        if pid == group && leader_reads.fetch_add(1, Ordering::SeqCst) == 1 {
+            rustix::process::kill_process(
+                rustix::process::Pid::from_raw(group as i32).unwrap(),
+                Signal::KILL,
+            )
+            .unwrap();
+            assert!(stops_running(group), "the leader never died");
+        }
+        stat
+    };
+    identity
+        .signal_if_owned_clocked(Signal::KILL, &read, &list, &around)
+        .unwrap();
+    assert_eq!(leader_reads.load(Ordering::SeqCst), 2);
+    assert_eq!(events.into_inner().unwrap(), ["list", "list"]);
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(late));
+    drop(owned);
+}
+
+/// After the leader's signal, a read whose leader's number another process
+/// holds, here a zombie the list leaves out, signals none of it, even a
+/// member listed first.
+#[test]
+fn a_read_after_the_leaders_signal_with_another_holder_signals_none_of_it() {
+    after_the_leaders_signal_the_number_reads(|group, leader_start| ProcStat {
+        start_time: leader_start + 1,
+        group,
+    });
+}
+
+/// After the leader's signal, a read that finds the leader's number with
+/// its start time but in another group signals none of it either.
+#[test]
+fn a_read_after_the_leaders_signal_with_the_leader_in_another_group_signals_none_of_it() {
+    after_the_leaders_signal_the_number_reads(|group, leader_start| ProcStat {
+        start_time: leader_start,
+        group: group + 1,
+    });
+}
+
+/// A kill whose reads after the leader's signal find the leader's number
+/// as `holder` gives, from the group and the leader's start time, while
+/// listing only a straggler, leaves that straggler alone.
+fn after_the_leaders_signal_the_number_reads(holder: impl Fn(u32, u64) -> ProcStat) {
+    let owned =
+        ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    let group = identity.group;
+    let leader_start = identity.leader_start;
+    let late = sleepers(group)[1];
+    let reads = AtomicUsize::new(0);
+    let list = |group| {
+        let read = reads.fetch_add(1, Ordering::SeqCst);
+        let members = open_group_members(group)?;
+        if read < 2 {
+            return Ok(members
+                .into_iter()
+                .filter(|(pid, _, _)| *pid != late)
+                .collect());
+        }
+        // Only the straggler: the holder is a zombie, which lists skip.
+        Ok(members
+            .into_iter()
+            .filter(|(pid, _, _)| *pid == late)
+            .collect())
+    };
+    let read = |pid| {
+        if pid == group && reads.load(Ordering::SeqCst) > 2 {
+            return ProcRead::Found(holder(group, leader_start));
+        }
+        read_stat(pid)
+    };
+    assert_eq!(
+        identity
+            .signal_if_owned_clocked(Signal::KILL, &read, &list, &steady_clock())
+            .unwrap(),
+        GroupOwnership::Owned
+    );
+    assert_eq!(reads.load(Ordering::SeqCst), 3);
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(late));
+    drop(owned);
+}
+
+/// A read that puts another process on the leader's number shows the group
+/// is gone, and none of that read is signalled, even a member listed before
+/// that number.
+#[test]
+fn a_read_with_another_process_on_the_leaders_number_signals_none_of_it() {
+    let owned =
+        ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    let group = identity.group;
+    let leader_start = identity.leader_start;
+    let late = sleepers(group)[1];
+    let reads = AtomicUsize::new(0);
+    let list = |group| {
+        let members = open_group_members(group)?;
+        // Only the read before the leader's signal shows the new member.
+        if reads.fetch_add(1, Ordering::SeqCst) != 1 {
+            return Ok(members
+                .into_iter()
+                .filter(|(pid, _, _)| *pid != late)
+                .collect());
+        }
+        // The new member first, then the leader's number with another start.
+        let (mut listed, rest): (Vec<_>, Vec<_>) =
+            members.into_iter().partition(|(pid, _, _)| *pid == late);
+        for (pid, start, member) in rest {
+            let start = if pid == group {
+                leader_start + 1
+            } else {
+                start
+            };
+            listed.push((pid, start, member));
+        }
+        Ok(listed)
+    };
+    identity
+        .signal_if_owned_clocked(Signal::KILL, &read_stat, &list, &steady_clock())
+        .unwrap();
+    assert_eq!(reads.load(Ordering::SeqCst), 3);
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(late));
+    drop(owned);
+}
+
+/// A sweep that can't list the group, or can't check a member, only ends
+/// the sweeping: the first read's signals and the leader's still stand.
+#[test]
+fn a_sweep_that_cant_read_leaves_the_kill_as_it_was() {
+    for unreadable_member in [false, true] {
+        let mut owned =
+            ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
+        let identity = Identity::of(owned.id()).unwrap();
+        let late = sleepers(identity.group)[1];
+        // Never signalled, and out of the guard's reach once the leader is
+        // reaped below.
+        let _late = KillPidOnDrop(Pid::from_raw(late as i32).unwrap());
+        let reads = AtomicUsize::new(0);
+        let list = |group| {
+            let members = open_group_members(group)?;
+            match reads.fetch_add(1, Ordering::SeqCst) {
+                0 => Ok(members
+                    .into_iter()
+                    .filter(|(pid, _, _)| *pid != late)
+                    .collect()),
+                _ if unreadable_member => Ok(members),
+                _ => Err(()),
+            }
+        };
+        let read = |pid| {
+            if pid == late {
+                ProcRead::Unknown
+            } else {
+                read_stat(pid)
+            }
+        };
+        assert_eq!(
+            identity
+                .signal_if_owned_clocked(Signal::KILL, &read, &list, &steady_clock())
+                .unwrap(),
+            GroupOwnership::Owned,
+            "unreadable member: {unreadable_member}"
+        );
+        // The failed read before the leader's signal, and one after it.
+        assert_eq!(reads.load(Ordering::SeqCst), 3);
+        // The leader was still signalled.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = owned.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "the leader was never killed");
+            thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&status),
+            Some(9)
+        );
+    }
+}
+
+/// Only a SIGKILL sweeps. A program asked to close with anything else may
+/// fork a helper from its handler to shut down, and that helper is left to
+/// finish, even when a later read could find it.
+#[test]
+fn a_term_leaves_a_helper_its_handler_forks_alone() {
+    let folder = crate::test_script::tempdir();
+    let helper_file = folder.path().join("helper");
+    let member = folder.path().join("member");
+    crate::test_script::write_script(
+        &member,
+        format!(
+            "#!/bin/sh\ntrap 'sleep 30 >/dev/null 2>&1 & echo $! >\"{}\"; wait; exit 0' TERM\nsleep 30 >/dev/null 2>&1 &\nwait\n",
+            helper_file.display()
+        ),
+    );
+    let owned = ready_group(&format!(
+        "\"{}\" >/dev/null 2>&1 & echo ready; wait",
+        member.display()
+    ));
+    let identity = Identity::of(owned.id()).unwrap();
+    // The member and its sleeper, once both run.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while sleepers(identity.group).len() < 2 {
+        assert!(Instant::now() < deadline, "the member never started");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let helper = || {
+        std::fs::read_to_string(&helper_file)
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+    };
+    // A later read waits for the helper, so it would find it.
+    let reads = AtomicUsize::new(0);
+    let list = |group| {
+        if reads.fetch_add(1, Ordering::SeqCst) > 0 {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while helper().is_none() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        open_group_members(group)
+    };
+    assert_eq!(
+        identity
+            .signal_if_owned_clocked(Signal::TERM, &read_stat, &list, &steady_clock())
+            .unwrap(),
+        GroupOwnership::Owned
+    );
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let helper = loop {
+        if let Some(pid) = helper() {
+            break pid;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the handler never forked its helper"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(helper));
+    // The leader is unreaped, so its guard still ends the helper.
+    drop(owned);
+}
+
+/// A member a sweep skips because it isn't in the group yet is looked at
+/// again by the next one, and signalled once it is.
+#[test]
+fn a_sweep_looks_again_at_a_member_it_skipped() {
+    let owned =
+        ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    let group = identity.group;
+    let late = sleepers(group)[1];
+    let (list, reads) = listing(move |read, pid| read > 0 || pid != late);
+    let checks = AtomicUsize::new(0);
+    // Its first check finds it in another group, as if still joining.
+    let read = |pid| {
+        let stat = read_stat(pid);
+        match stat {
+            ProcRead::Found(stat) if pid == late && checks.fetch_add(1, Ordering::SeqCst) == 0 => {
+                ProcRead::Found(ProcStat {
+                    start_time: stat.start_time,
+                    group: group + 1,
+                })
+            }
+            other => other,
+        }
+    };
+    assert_eq!(
+        identity
+            .signal_if_owned_clocked(Signal::KILL, &read, &list, &steady_clock())
+            .unwrap(),
+        GroupOwnership::Owned
+    );
+    assert!(reads.load(Ordering::SeqCst) > 2);
+    assert!(stops_running(late), "the skipped member was never killed");
+    drop(owned);
+}
+
 #[test]
 fn a_leaderless_group_is_unknown_and_keeps_its_children_alive() {
     let mut leader = process_group(&mut Command::new("sh"))
@@ -888,6 +1629,103 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
     });
 }
 
+/// What one refused group signal's settle did on a clock that moves only
+/// when it sleeps: its answer, when it looked at the table, and how long it
+/// slept each time, both counted from its start. Each sleep moves the clock
+/// on by its length plus `oversleep`. The table reads as zombies from look
+/// `zombies_from` on. Nothing here sends a real signal.
+fn settled(
+    settle: Duration,
+    oversleep: Duration,
+    zombies_from: Option<usize>,
+) -> (io::Result<()>, Vec<Duration>, Vec<Duration>) {
+    let start = Instant::now();
+    let clock = std::cell::Cell::new(start);
+    let looks = std::cell::RefCell::new(Vec::new());
+    let sleeps = std::cell::RefCell::new(Vec::new());
+    let answer = signal_led_group_with(
+        4242,
+        Signal::KILL,
+        |_, _| Err(Errno::PERM),
+        |_| {
+            let mut looks = looks.borrow_mut();
+            looks.push(clock.get() - start);
+            zombies_from.is_some_and(|from| looks.len() > from)
+        },
+        settle,
+        || clock.get(),
+        |slept| {
+            sleeps.borrow_mut().push(slept);
+            clock.set(clock.get() + slept + oversleep);
+        },
+    );
+    (answer, looks.into_inner(), sleeps.into_inner())
+}
+
+/// A group signal refused with `EPERM` while a member still reads as live,
+/// as one macOS was still marking a zombie, counts as a group of zombies
+/// once that member reads as one.
+#[test]
+fn a_refused_group_signal_waits_for_its_members_to_read_as_zombies() {
+    let ms = Duration::from_millis;
+    let (answer, looks, _) = settled(ms(12), Duration::ZERO, Some(2));
+    assert!(answer.is_ok());
+    assert_eq!(looks, [ms(0), ms(5), ms(10)]);
+}
+
+/// A refusal whose members stay live is a real one, and the settle never
+/// looks at the table after its deadline: its last sleep is cut to what's
+/// left, a sleep that overran it ends the settle, and with no time to
+/// settle one look decides.
+#[test]
+fn a_refused_group_signal_never_looks_past_its_settle() {
+    let ms = Duration::from_millis;
+    let (answer, looks, sleeps) = settled(ms(12), Duration::ZERO, None);
+    assert_eq!(
+        answer.unwrap_err().raw_os_error(),
+        Some(Errno::PERM.raw_os_error())
+    );
+    assert_eq!(looks, [ms(0), ms(5), ms(10), ms(12)]);
+    assert_eq!(sleeps, [ms(5), ms(5), ms(2)]);
+
+    // Sleeps that each run 3 ms long: the one that ends past the deadline
+    // gets no look after it, even one that would have found zombies.
+    let (answer, looks, _) = settled(ms(12), ms(3), Some(2));
+    assert!(answer.is_err());
+    assert_eq!(looks, [ms(0), ms(8)]);
+
+    let (answer, looks, sleeps) = settled(Duration::ZERO, Duration::ZERO, None);
+    assert!(answer.is_err());
+    assert_eq!(looks, [ms(0)]);
+    assert!(sleeps.is_empty());
+}
+
+/// Before a leader's signal the clock that measures the gap is read first,
+/// and after it last, so the gap covers both reads of the clock start times
+/// come from.
+#[test]
+fn the_gap_clock_is_read_outside_the_start_time_clock() {
+    let order = std::cell::RefCell::new(Vec::new());
+    let read = |look| {
+        os::read_clocks(
+            look,
+            || {
+                order.borrow_mut().push("elapsed");
+                Some(1)
+            },
+            || {
+                order.borrow_mut().push("start");
+                Some(2)
+            },
+        )
+    };
+    let before = read(Look::Before).unwrap();
+    let after = read(Look::After).unwrap();
+    assert_eq!(order.into_inner(), ["elapsed", "start", "start", "elapsed"]);
+    assert_eq!((before.elapsed, before.start), (1, 2));
+    assert_eq!((after.elapsed, after.start), (1, 2));
+}
+
 /// A probe for `group`'s live members that starts a `sleep` in the group
 /// the first time it's asked, after the stop's first kill, as macOS can
 /// finish forking a member after a group kill went by. The `sleep` lands in
@@ -1127,6 +1965,222 @@ fn kill_and_reap_leaves_nothing_of_a_group_forking_as_it_is_killed() {
         assert_eq!(round.sweep(), [0u32; 0], "members outlived the kill");
         mid_fork += usize::from(interrupted);
     }
+}
+
+/// What one round of a lost group's kill saw.
+struct LostRound {
+    /// Members other than the leader in the kill's first read.
+    first_read: usize,
+    /// A member was in the group right after the first read that wasn't in
+    /// it, so it was born after.
+    born_after: bool,
+    /// A read after the leader's signal found a member no earlier read had,
+    /// so one born after the last read before the signal.
+    forked_up_to_signal: bool,
+    killed: io::Result<GroupOwnership>,
+    waited: crate::error::Result<()>,
+}
+
+/// One round's kill, once its leader's script writes `go`: the leader is
+/// killed through `signal_if_owned`, and the group waited on as a lost run's.
+fn kill_lost_group(leader: u32, folder: &std::path::Path) -> Result<LostRound, String> {
+    let identity = Identity::of(leader).ok_or("the leader's identity couldn't be read")?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !folder.join("go").exists() {
+        if Instant::now() >= deadline {
+            return Err("the script never started".to_owned());
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    let reads = AtomicUsize::new(0);
+    let first_read = AtomicUsize::new(0);
+    let born_after = std::sync::atomic::AtomicBool::new(false);
+    // How many reads came before the leader's signal, from the clock read
+    // just before it.
+    let reads_before_signal = std::sync::Mutex::new(None);
+    let around = AroundLeader {
+        clock: |look| {
+            reads_before_signal
+                .lock()
+                .unwrap()
+                .get_or_insert(reads.load(Ordering::SeqCst));
+            os::start_clock_now(look)
+        },
+        pid_max: os::pid_max,
+        sent: |_| {},
+    };
+    let listed = std::sync::Mutex::new(BTreeSet::new());
+    let forked_up_to_signal = std::sync::atomic::AtomicBool::new(false);
+    let list = |group| {
+        let members = open_group_members(group);
+        let read = reads.fetch_add(1, Ordering::SeqCst);
+        if let Ok(members) = &members {
+            let after_signal = reads_before_signal.lock().unwrap().is_some();
+            let mut listed = listed.lock().unwrap();
+            for (pid, start, _) in members {
+                if listed.insert((*pid, *start)) && after_signal {
+                    forked_up_to_signal.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+        if read == 0
+            && let Ok(members) = &members
+        {
+            let read: Vec<u32> = members.iter().map(|(pid, _, _)| *pid).collect();
+            first_read.store(read.len().saturating_sub(1), Ordering::SeqCst);
+            // A second look, which only the test takes, to tell whether any
+            // member was born after the first.
+            let again = open_group_members(group).unwrap_or_default();
+            born_after.store(
+                again.iter().any(|(pid, _, _)| !read.contains(pid)),
+                Ordering::SeqCst,
+            );
+        }
+        members
+    };
+    let killed = identity.signal_if_owned_clocked(Signal::KILL, &read_stat, &list, &around);
+    let waited = crate::runner::wait_for_recorded_group(Some(&identity));
+    Ok(LostRound {
+        first_read: first_read.into_inner(),
+        born_after: born_after.into_inner(),
+        forked_up_to_signal: forked_up_to_signal.into_inner(),
+        killed,
+        waited,
+    })
+}
+
+/// Runs `script` as a lost run's group, round after round, until `wanted`
+/// rounds `qualify`, `max_rounds` have run, or a minute has passed. Each
+/// leader is reaped the moment it dies, as whatever adopted it would be,
+/// and each round's folder is swept, leader and all, before anything is
+/// asserted, so a failed or stuck round leaves nothing running. Every round
+/// that ran must settle with nothing left. No qualifying round means
+/// nothing was tested, which fails; some but fewer than `wanted` says so and
+/// passes rather than fail on a loaded runner.
+fn lost_group_rounds(
+    script: &str,
+    wanted: usize,
+    max_rounds: usize,
+    qualifies: impl Fn(&LostRound) -> bool,
+) {
+    let started = Instant::now();
+    let mut rounds = 0;
+    let mut qualifying = 0;
+    let mut failed = Vec::new();
+    while qualifying < wanted && rounds < max_rounds && started.elapsed() < TEST_BOUND * 3 {
+        rounds += 1;
+        let round = Round(crate::test_script::tempdir());
+        let folder = round.0.path().to_owned();
+        let spawned =
+            process_group(Command::new("sh").args(["-c", script]).current_dir(&folder)).spawn();
+        let leader = match spawned {
+            Ok(child) => KillOnDrop::group(child),
+            Err(err) => {
+                failed.push(format!("round {rounds}: spawn failed: {err}"));
+                continue;
+            }
+        };
+        let pid = leader.id();
+        // The leader's script ends by itself, so this wait is bounded even
+        // when the kill never comes; once it reaps, the round's sweep below
+        // is what still reaches the leader's members.
+        let reaper = thread::spawn(move || {
+            let mut leader = leader;
+            let _ = leader.wait();
+        });
+        let (sender, outcome) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            let _ = sender.send(kill_lost_group(pid, &folder));
+        });
+        let outcome = outcome.recv_timeout(TEST_BOUND);
+        let left = round.sweep();
+        let _ = reaper.join();
+        let outcome = match outcome {
+            Ok(outcome) => {
+                let _ = worker.join();
+                outcome
+            }
+            Err(err) => Err(format!("the kill didn't finish: {err:?}")),
+        };
+        match outcome {
+            Ok(seen) => {
+                let ok = matches!(seen.killed, Ok(GroupOwnership::Owned))
+                    && seen.waited.is_ok()
+                    && left.is_empty();
+                if !ok {
+                    failed.push(format!(
+                        "round {rounds}: kill {:?}, wait {:?}, left {left:?}",
+                        seen.killed, seen.waited
+                    ));
+                }
+                qualifying += usize::from(qualifies(&seen));
+            }
+            Err(err) => failed.push(format!("round {rounds}: {err}, left {left:?}")),
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of {rounds} rounds failed ({qualifying} qualifying): {failed:#?}",
+        failed.len()
+    );
+    assert!(
+        qualifying > 0,
+        "none of {rounds} rounds qualified in {:?}",
+        started.elapsed()
+    );
+    if qualifying < wanted {
+        eprintln!(
+            "inconclusive: only {qualifying} of {rounds} rounds qualified in {:?}",
+            started.elapsed()
+        );
+    } else {
+        eprintln!("{rounds} rounds settled, {qualifying} of them qualifying");
+    }
+}
+
+/// A member forking while a kill signals the others: its children are born
+/// after the kill's first read, and the leader, waiting on it, still proves
+/// the group, so the sweeps catch every one before the leader goes. The
+/// leader turns into a sleeper once its forker is gone, without a fork that
+/// could come after the last sweep. One forker, as more fork fast enough on
+/// macOS to make other tests' process table reads fail. A round qualifies
+/// when a member was born after the first read.
+#[test]
+fn killing_a_lost_group_whose_members_fork_as_it_is_killed_settles_it() {
+    lost_group_rounds(
+        "( i=0; while [ \"$i\" -lt 300 ]; do sleep 2 & i=$((i + 1)); done; wait ) & : >go; wait; exec sleep 5",
+        5,
+        40,
+        |round| round.born_after,
+    );
+}
+
+/// The started hook's shape: a leader looping short children, forking up to
+/// its own signal. A child forked before the cutoff is found after it, and
+/// one forked after it ends within the leaderless grace. A round qualifies
+/// when the kill found a child running or born after its first read.
+#[test]
+fn killing_a_lost_group_looping_short_children_settles_it() {
+    lost_group_rounds(
+        ": >go; i=0; while [ \"$i\" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done",
+        10,
+        40,
+        |round| round.first_read > 0 || round.born_after,
+    );
+}
+
+/// A leader forking long children, one every few milliseconds, right up to
+/// its own signal: those born before the cutoff are found after it. A round
+/// qualifies when a read after the leader's signal found a child no read
+/// before it had.
+#[test]
+fn killing_a_lost_group_whose_leader_forks_as_it_is_killed_settles_it() {
+    lost_group_rounds(
+        ": >go; i=0; while [ \"$i\" -lt 400 ]; do sleep 2 & sleep 0.01; i=$((i + 1)); done; wait",
+        5,
+        40,
+        |round| round.forked_up_to_signal,
+    );
 }
 
 /// The bound for the unit tests below, short so a wait that runs it out

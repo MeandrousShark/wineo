@@ -16,7 +16,7 @@ use rustix::process::{
     Pid, PidfdFlags, Resource, Rlimit, Signal, getrlimit, pidfd_open, pidfd_send_signal, prlimit,
 };
 
-use super::{Birth, ProcRead, ProcStat};
+use super::{Birth, ClockRead, Look, ProcRead, ProcStat};
 use crate::cancel::{Subscription, Token};
 
 pub(crate) fn boot_id() -> io::Result<String> {
@@ -28,6 +28,81 @@ pub(crate) fn boot_id() -> io::Result<String> {
 /// A process's start time in clock ticks since boot, and its group.
 pub(crate) fn read_stat(pid: u32) -> ProcRead {
     parse_stat_read(read_proc_stat(pid))
+}
+
+/// Now, in the units `read_stat` gives start times in: the kernel records a
+/// process's start on `CLOCK_BOOTTIME` and `/proc` shows it in whole
+/// `CLK_TCK` ticks, rounded down. A process started before this call has a
+/// start time at or below what it returns, so only an earlier tick proves a
+/// process older than now. None when the tick doesn't divide a second.
+#[cfg(test)]
+pub(crate) fn start_time_now() -> Option<u64> {
+    Some(boot_nanos()? / tick_nanos()?)
+}
+
+/// `CLOCK_BOOTTIME` in nanoseconds.
+fn boot_nanos() -> Option<u64> {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
+    u64::try_from(now.tv_sec)
+        .ok()?
+        .checked_mul(1_000_000_000)?
+        .checked_add(u64::try_from(now.tv_nsec).ok()?)
+}
+
+/// How long a start-time tick is, in nanoseconds.
+fn tick_nanos() -> Option<u64> {
+    let ticks = rustix::param::clock_ticks_per_second();
+    (ticks != 0 && 1_000_000_000 % ticks == 0).then(|| 1_000_000_000 / ticks)
+}
+
+/// The most ticks the clock may move between the reads just before and
+/// just after a leader's signal. More means the kill was stalled, suspended,
+/// or stopped there, and the cutoff would let in more than it's sound for.
+const SIGNAL_GAP_TICKS: u64 = 2;
+
+/// Ticks past the read after a leader's signal that still count as before
+/// it. SIGKILL lands asynchronously, so a fork in flight when it was sent can
+/// be stamped a tick after that read.
+const FORK_SLACK_TICKS: u64 = 1;
+
+/// The clocks a kill's cutoff comes from. `CLOCK_BOOTTIME` nanoseconds
+/// serve both: it only moves forward, counts through suspend, and is what
+/// start times are stamped from.
+pub(crate) fn start_clock_now(_look: Look) -> Option<ClockRead> {
+    let now = boot_nanos()?;
+    Some(ClockRead {
+        elapsed: now,
+        start: now,
+    })
+}
+
+/// The start time a kill's members must be below to count as born before
+/// its leader's signal, from `start_clock_now` read just before the signal
+/// (`before`) and just after it (`after`). None, so nothing is swept, when
+/// the reads are further apart than `SIGNAL_GAP_TICKS` or out of order.
+pub(crate) fn cutoff_after(before: ClockRead, after: ClockRead) -> Option<u64> {
+    cutoff_for_tick(before, after, tick_nanos()?)
+}
+
+/// `cutoff_after` with a tick of `tick` nanoseconds.
+pub(crate) fn cutoff_for_tick(before: ClockRead, after: ClockRead, tick: u64) -> Option<u64> {
+    let gap = after.elapsed.checked_sub(before.elapsed)?;
+    if gap > SIGNAL_GAP_TICKS.checked_mul(tick)? {
+        return None;
+    }
+    after
+        .start
+        .checked_div(tick)?
+        .checked_add(FORK_SLACK_TICKS + 1)
+}
+
+/// The highest pid the kernel hands out, from `kernel.pid_max`.
+pub(crate) fn pid_max() -> Option<u64> {
+    fs::read_to_string("/proc/sys/kernel/pid_max")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// Sets a child's soft core size limit to 1 byte, keeping its hard limit.
@@ -66,6 +141,10 @@ pub(crate) fn group_exists(group: u32) -> Option<bool> {
 pub(crate) fn group_has_live_members(group: u32) -> Option<bool> {
     group_live_in(&proc_pids()?, &Probe::REAL, group)
 }
+
+/// How long a group signal refused with `EPERM` waits for its members to
+/// read as zombies. None here: Linux never refuses a group for its zombies.
+pub(crate) const ZOMBIE_SETTLE: Duration = Duration::ZERO;
 
 /// Linux signals a group of only zombies without complaint, so a group
 /// signal refused with `EPERM` there means a live member refused it.

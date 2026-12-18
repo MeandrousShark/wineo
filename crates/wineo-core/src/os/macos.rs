@@ -13,7 +13,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal};
 
 use super::kinfo::{self, Kinfo, Lookup};
-use super::{Birth, ProcRead, ProcStat};
+use super::{Birth, ClockRead, Look, ProcRead, ProcStat};
 use crate::cancel::Token;
 
 /// A boot's id. A process recorded under another one is long gone.
@@ -87,6 +87,64 @@ pub(crate) fn read_stat(pid: u32) -> ProcRead {
     }
 }
 
+/// Now, in the units `read_stat` gives start times in: `p_starttime` is the
+/// wall clock at fork, in microseconds since the epoch. None when the clock
+/// reads before the epoch.
+pub(crate) fn start_time_now() -> Option<u64> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    u64::try_from(now.as_micros()).ok()
+}
+
+/// The most microseconds the clock may move between the reads just before
+/// and just after a leader's signal. More means the kill was stalled or
+/// stopped there, or the clock jumped, and the cutoff would let in more
+/// than it's sound for.
+const SIGNAL_GAP_MICROS: u64 = 5_000;
+
+/// Microseconds past the read after a leader's signal that still count as
+/// before it. SIGKILL lands asynchronously, so a fork in flight when it was
+/// sent can be stamped just after that read.
+const FORK_SLACK_MICROS: u64 = 5_000;
+
+/// The clocks a kill's cutoff comes from, in microseconds: start times are
+/// stamped from the wall clock, which can be stepped, so how long passed
+/// is measured on `CLOCK_MONOTONIC`, which only moves forward and, on
+/// macOS, keeps counting while the system sleeps.
+pub(crate) fn start_clock_now(look: Look) -> Option<ClockRead> {
+    super::read_clocks(look, monotonic_micros, start_time_now)
+}
+
+/// `CLOCK_MONOTONIC` in microseconds.
+fn monotonic_micros() -> Option<u64> {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    u64::try_from(now.tv_sec)
+        .ok()?
+        .checked_mul(1_000_000)?
+        .checked_add(u64::try_from(now.tv_nsec).ok()? / 1_000)
+}
+
+/// The start time a kill's members must be below to count as born before
+/// its leader's signal, from `start_clock_now` read just before the signal
+/// (`before`) and just after it (`after`). A birth stamped at the end of
+/// the slack still counts. None, so nothing is swept, when more than
+/// `SIGNAL_GAP_MICROS` passed between the reads, or the wall clock stepped
+/// back between them.
+pub(crate) fn cutoff_after(before: ClockRead, after: ClockRead) -> Option<u64> {
+    let gap = after.elapsed.checked_sub(before.elapsed)?;
+    if gap > SIGNAL_GAP_MICROS {
+        return None;
+    }
+    after.start.checked_sub(before.start)?;
+    after.start.checked_add(FORK_SLACK_MICROS + 1)
+}
+
+/// The highest pid macOS hands out: XNU's `PID_MAX`, which isn't tunable.
+pub(crate) fn pid_max() -> Option<u64> {
+    Some(99_999)
+}
+
 /// macOS doesn't write core files by default, and lowering a child's limit
 /// would need `prlimit`, which it lacks.
 pub(crate) fn quiet_core_dumps(_pid: u32) -> io::Result<()> {
@@ -120,6 +178,12 @@ pub(crate) fn pids_maybe_in(group: u32) -> Option<Vec<u32>> {
             .collect(),
     )
 }
+
+/// How long a group signal refused with `EPERM` waits for its members to
+/// read as zombies. A member still exiting when the signal was refused can
+/// read as live for a moment after, and a table read can fail under a fork
+/// burst.
+pub(crate) const ZOMBIE_SETTLE: Duration = Duration::from_millis(50);
 
 /// Whether a group signal refused with `EPERM` found only zombies, which
 /// macOS refuses to signal where Linux quietly succeeds.

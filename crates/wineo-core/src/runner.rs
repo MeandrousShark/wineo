@@ -835,7 +835,7 @@ fn backed_off(poll: Duration, max: Duration) -> Duration {
 
 /// Polls until an owned group has nothing live left. A killed group can lose
 /// its leader a moment before the rest, which leaves ownership unknown, so it
-/// gets `LEADERLESS_GRACE` to finish exiting.
+/// gets `LEADERLESS_GRACE` from then to finish exiting.
 fn wait_for_owned_group(identity: &Identity, max_poll: Duration) -> Result<()> {
     wait_for_owned_group_by(
         identity.group,
@@ -855,48 +855,74 @@ fn wait_for_owned_group_by(
     live: impl Fn(u32) -> Option<bool>,
     settled: impl Fn(u32) -> Option<bool>,
 ) -> Result<()> {
-    let leaderless_deadline = Instant::now() + LEADERLESS_GRACE;
+    // Counted from the read that finds the leader gone, since a wait can
+    // start long before its kill lands, and started over if the leader
+    // reads as present again.
+    let mut leaderless_deadline = None;
     let mut unreadable_since = None;
+    let mut last = None;
     let mut poll = GROUP_POLL;
     loop {
-        match ownership() {
+        let ownership = ownership();
+        // Reads that said nothing about one state don't count against the
+        // other.
+        if last.is_some_and(|last| last != ownership) {
+            unreadable_since = None;
+        }
+        last = Some(ownership);
+        match ownership {
             GroupOwnership::Gone => return Ok(()),
-            GroupOwnership::Owned => match live(group) {
-                Some(false) => return Ok(()),
-                Some(true) => {
-                    unreadable_since = None;
-                    std::thread::sleep(poll);
-                    poll = backed_off(poll, max_poll);
+            GroupOwnership::Owned => {
+                leaderless_deadline = None;
+                let read_at = Instant::now();
+                match live(group) {
+                    Some(false) => return Ok(()),
+                    Some(true) => {
+                        unreadable_since = None;
+                        std::thread::sleep(poll);
+                        poll = backed_off(poll, max_poll);
+                    }
+                    None => unreadable(
+                        &mut unreadable_since,
+                        read_at,
+                        "process-group members could not be inspected",
+                    )?,
                 }
-                None => unreadable(
-                    &mut unreadable_since,
-                    "process-group members could not be inspected",
-                )?,
-            },
-            GroupOwnership::Unknown => match settled(group) {
-                Some(true) => return Ok(()),
-                Some(false) if Instant::now() < leaderless_deadline => {
-                    unreadable_since = None;
-                    std::thread::sleep(GROUP_POLL);
+            }
+            GroupOwnership::Unknown => {
+                // Only a read begun before the deadline can be followed by
+                // another, so a slow one that runs past it gets one more, and
+                // the first is always in time.
+                let read_at = Instant::now();
+                let deadline = *leaderless_deadline.get_or_insert(read_at + LEADERLESS_GRACE);
+                match settled(group) {
+                    Some(true) => return Ok(()),
+                    Some(false) if read_at < deadline => {
+                        unreadable_since = None;
+                        std::thread::sleep(GROUP_POLL);
+                    }
+                    Some(false) => {
+                        return Err(Error::Unsettled(
+                            "process-group ownership could not be confirmed".to_owned(),
+                        ));
+                    }
+                    None => unreadable(
+                        &mut unreadable_since,
+                        read_at,
+                        "process-group ownership could not be confirmed",
+                    )?,
                 }
-                Some(false) => {
-                    return Err(Error::Unsettled(
-                        "process-group ownership could not be confirmed".to_owned(),
-                    ));
-                }
-                None => unreadable(
-                    &mut unreadable_since,
-                    "process-group ownership could not be confirmed",
-                )?,
-            },
+            }
         }
     }
 }
 
-/// Waits a moment after a read that said nothing, or fails with `message`
-/// once reads have said nothing since `since` for `UNREADABLE_GRACE`.
-fn unreadable(since: &mut Option<Instant>, message: &str) -> Result<()> {
-    if since.get_or_insert_with(Instant::now).elapsed() >= UNREADABLE_GRACE {
+/// Waits a moment after a read begun at `read_at` that said nothing, or
+/// fails with `message` once reads begun since `since` for
+/// `UNREADABLE_GRACE` have said nothing, so a slow read is judged by when it
+/// began.
+fn unreadable(since: &mut Option<Instant>, read_at: Instant, message: &str) -> Result<()> {
+    if read_at.saturating_duration_since(*since.get_or_insert(read_at)) >= UNREADABLE_GRACE {
         return Err(Error::Unsettled(message.to_owned()));
     }
     std::thread::sleep(GROUP_POLL);
@@ -1183,6 +1209,150 @@ mod tests {
                 "gave up {since_read:?} after it"
             );
         }
+    }
+
+    /// A wait that starts well before its kill lands still gives the group
+    /// the whole leaderless grace, from the first read that found the
+    /// leader gone.
+    #[test]
+    fn the_leaderless_grace_counts_from_the_first_read_without_the_leader() {
+        let reads = std::cell::Cell::new(0);
+        // Each owned read waits a poll, so the leader goes after more than
+        // the whole grace.
+        let ownership = || {
+            reads.set(reads.get() + 1);
+            if reads.get() <= 4 {
+                GroupOwnership::Owned
+            } else {
+                GroupOwnership::Unknown
+            }
+        };
+        let settled_reads = std::cell::Cell::new(0);
+        let settles_second = |_| {
+            settled_reads.set(settled_reads.get() + 1);
+            Some(settled_reads.get() > 1)
+        };
+        let began = Instant::now();
+        let waited =
+            wait_for_owned_group_by(1, GROUP_POLL, ownership, |_| Some(true), settles_second);
+        assert!(began.elapsed() > LEADERLESS_GRACE);
+        waited.unwrap();
+        assert_eq!(settled_reads.get(), 2);
+    }
+
+    /// A read begun before the deadline that only answers after it doesn't
+    /// end the wait: one more read follows, and finds a group that settled
+    /// right at the deadline. Timed from the first read, however late a
+    /// stalled runner makes it.
+    #[test]
+    fn a_group_settling_at_the_leaderless_deadline_gets_a_read_after_it() {
+        let starts = std::cell::RefCell::new(Vec::<Instant>::new());
+        let settled = |_| {
+            let start = Instant::now();
+            let first = *starts.borrow().first().unwrap_or(&start);
+            starts.borrow_mut().push(start);
+            let settles_at = first + LEADERLESS_GRACE;
+            if start >= settles_at {
+                return Some(true);
+            }
+            // A slow read, still saying what it saw when it began.
+            let answered = settles_at + Duration::from_millis(100);
+            std::thread::sleep(answered.saturating_duration_since(Instant::now()));
+            Some(false)
+        };
+        let never = |_| -> Option<bool> { panic!("the group was never owned") };
+        wait_for_owned_group_by(1, GROUP_POLL, || GroupOwnership::Unknown, never, settled).unwrap();
+        let starts = starts.into_inner();
+        assert_eq!(starts.len(), 2, "{starts:?}");
+        assert!(starts[1] >= starts[0] + LEADERLESS_GRACE);
+    }
+
+    /// A slow ownership read doesn't eat into the grace: it counts from the
+    /// settlement read that follows.
+    #[test]
+    fn the_leaderless_grace_starts_at_the_settlement_read() {
+        let ownership = || {
+            std::thread::sleep(LEADERLESS_GRACE + Duration::from_millis(100));
+            GroupOwnership::Unknown
+        };
+        let reads = std::cell::Cell::new(0);
+        let settles_second = |_| {
+            reads.set(reads.get() + 1);
+            Some(reads.get() > 1)
+        };
+        let never = |_| -> Option<bool> { panic!("the group was never owned") };
+        wait_for_owned_group_by(1, GROUP_POLL, ownership, never, settles_second).unwrap();
+        assert_eq!(reads.get(), 2);
+    }
+
+    /// The leader reading as present again starts the grace over, so an
+    /// earlier read that couldn't find it doesn't use up the grace its
+    /// real exit gets.
+    #[test]
+    fn the_leaderless_grace_starts_over_once_the_leader_reads_present() {
+        let reads = std::cell::Cell::new(0);
+        // Leaderless once, then owned for longer than the grace, then gone.
+        let ownership = || {
+            reads.set(reads.get() + 1);
+            match reads.get() {
+                1 => GroupOwnership::Unknown,
+                2..=5 => GroupOwnership::Owned,
+                _ => GroupOwnership::Unknown,
+            }
+        };
+        let settled_reads = std::cell::Cell::new(0);
+        let settles_third = |_| {
+            settled_reads.set(settled_reads.get() + 1);
+            Some(settled_reads.get() > 2)
+        };
+        wait_for_owned_group_by(1, GROUP_POLL, ownership, |_| Some(true), settles_third).unwrap();
+        assert_eq!(settled_reads.get(), 3);
+    }
+
+    /// Reads that said nothing while the group was owned don't count
+    /// against the leaderless one, nor the other way round.
+    #[test]
+    fn unreadable_time_starts_over_when_ownership_changes() {
+        for owned_first in [true, false] {
+            let began = Instant::now();
+            let switched = move || began.elapsed() >= Duration::from_millis(700);
+            let ownership = || match (owned_first, switched()) {
+                (true, false) | (false, true) => GroupOwnership::Owned,
+                _ => GroupOwnership::Unknown,
+            };
+            // Nothing readable until well after the first state's reads
+            // would have used up the grace.
+            let readable = move || began.elapsed() >= Duration::from_millis(1500);
+            let live = |_| readable().then_some(false);
+            let settled = |_| readable().then_some(true);
+            wait_for_owned_group_by(1, GROUP_POLL, ownership, live, settled)
+                .unwrap_or_else(|err| panic!("owned first: {owned_first}: {err:?}"));
+        }
+    }
+
+    /// A read that says nothing is judged by when it began, so one begun
+    /// inside the unreadable grace that answers after it gets one more.
+    #[test]
+    fn a_slow_settlement_read_that_says_nothing_is_judged_by_when_it_began() {
+        // The second read, begun a poll after the first, answers only once
+        // the grace has passed since the first; the third settles.
+        let starts = std::cell::RefCell::new(Vec::<Instant>::new());
+        let settled = |_| {
+            let mut starts = starts.borrow_mut();
+            starts.push(Instant::now());
+            match starts.len() {
+                1 => None,
+                2 => {
+                    let answered = starts[0] + UNREADABLE_GRACE + Duration::from_millis(100);
+                    drop(starts);
+                    std::thread::sleep(answered.saturating_duration_since(Instant::now()));
+                    None
+                }
+                _ => Some(true),
+            }
+        };
+        let never = |_| -> Option<bool> { panic!("the group was never owned") };
+        wait_for_owned_group_by(1, GROUP_POLL, || GroupOwnership::Unknown, never, settled).unwrap();
     }
 
     #[test]
