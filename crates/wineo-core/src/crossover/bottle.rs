@@ -184,6 +184,13 @@ pub(crate) fn in_use(runner: &Runner, dir: &Path) -> Result<bool> {
     }
 }
 
+/// Whether a bottle may still run something wineo is about to end, for
+/// saying what a cleanup did: a bottle `in_use` can't tell about counts as
+/// running, since the cleanup kills it either way.
+pub(crate) fn left_running(runner: &Runner, dir: &Path) -> bool {
+    runner.is_crossover() && in_use(runner, dir).unwrap_or(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

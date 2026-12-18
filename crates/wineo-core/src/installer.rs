@@ -601,6 +601,20 @@ fn clean_up_with(
     locked(&target)?;
     let cleaned = match target.group_ownership() {
         process::GroupOwnership::Unknown => return Ok(Some(Cleaned::Unresolved)),
+        process::GroupOwnership::Gone if target.runner.is_crossover() => {
+            // CrossOver runs the installer apart from the group it recorded,
+            // in a bottle nothing else shares, so a gone group says nothing
+            // about it: the bottle's wineserver ends it, as for a lost run.
+            let left_running =
+                crate::crossover::bottle::left_running(&target.runner, &target.prefix);
+            target.runner.kill(&target.prefix, None)?;
+            settle(&target, timeout)?;
+            if left_running {
+                Cleaned::Stopped
+            } else {
+                Cleaned::Gone
+            }
+        }
         process::GroupOwnership::Gone => {
             settle(&target, timeout)?;
             Cleaned::Gone

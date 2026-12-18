@@ -950,7 +950,8 @@ printf '%s %s\n' "$action" "$description" >>"$bottle/fake-cxbottle.log"
 /// CrossOver's `bin/wineserver-arm64`, over the programs `fake-bottle run`
 /// records in `WINEPREFIX/fake-pids`: `-k0` exits 0 while any of them runs
 /// and 1 when none does, killing nothing, `-w` waits until none runs, and
-/// `-k` kills each one's whole group. A zombie anchor, or a process that
+/// `-k` kills each one's whole group. `-k0` can't tell (exits 2) while the
+/// bottle holds `fake-k0-unclear`. A zombie anchor, or a process that
 /// took a recorded number since, runs nothing. When it can't tell, `-k0`
 /// exits 2, `-k` exits 1, and `-w` ends itself with a signal, since
 /// `Runner::wait_idle` takes any other exit as settled. `-w` gives up the
@@ -986,6 +987,8 @@ scan() {
 }
 case "${1-}" in
 -k0)
+    # A test's way to make the probe unable to tell.
+    [ -e "$WINEPREFIX/fake-k0-unclear" ] && exit 2
     scan
     case $? in 0) ;; *) exit 2 ;; esac
     [ -n "$running" ] && exit 0
