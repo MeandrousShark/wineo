@@ -898,6 +898,18 @@ fn wait_for_owned_group_by(
     wait_for_owned_group_graced(group, max_poll, Graces::LIVE, ownership, live, settled)
 }
 
+/// `wait_for_owned_group_by` at the steady cadence a bounded wait keeps,
+/// giving up after `graces`.
+pub(crate) fn wait_for_owned_group_within(
+    group: u32,
+    graces: Graces,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> Result<()> {
+    wait_for_owned_group_graced(group, GROUP_POLL, graces, ownership, live, settled)
+}
+
 /// `wait_for_owned_group_by`, giving up after `graces`.
 fn wait_for_owned_group_graced(
     group: u32,

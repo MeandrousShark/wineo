@@ -522,8 +522,8 @@ const STARTED_UNCONFIRMED: &str = "the started hook's processes could not be con
 
 /// What the drop says when a member outlived its kills. Dropping has no
 /// channel to return it on, like `launch/orchestration.rs`'s warnings.
-const STARTED_OUTLIVED: &str =
-    "the started hook's processes were still running after wineo stopped them.";
+pub(crate) const STARTED_OUTLIVED: &str =
+    "the started hook's processes were still running after wineo stopped them";
 
 /// Ends a started hook that was never reaped, within `bound`. True when it
 /// ran out of time with a member still alive. A stop that gave up already
@@ -552,7 +552,7 @@ fn end_started_and_warn(
     out: &mut impl Write,
 ) {
     if end_started(child, gave_up, bound, members) {
-        let _ = writeln!(out, "warning: {STARTED_OUTLIVED}");
+        let _ = writeln!(out, "warning: {STARTED_OUTLIVED}.");
     }
 }
 

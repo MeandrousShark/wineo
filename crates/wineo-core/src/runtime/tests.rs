@@ -733,6 +733,16 @@ fn lost_native_run(runtime: &Runtime, identity: &crate::process::Identity) {
     runtime.write_state(&run).unwrap();
 }
 
+/// A lost Steam run whose started hook is `identity`'s group.
+fn lost_steam_run_with_hook_identity(runtime: &Runtime, identity: &crate::process::Identity) {
+    let mut run = run_state(RunStatus::Running);
+    run.launcher = Some(Launcher::Steam);
+    run.group = None;
+    run.boot_id = Some(identity.boot_id.clone());
+    assert!(run.record_started(identity));
+    runtime.write_state(&run).unwrap();
+}
+
 /// A lost game's leader that exits as its kill comes answers the kill with
 /// `Unknown`, and its group still settles in the wait that follows, so the
 /// run is cleaned up rather than left blocked.
@@ -778,4 +788,88 @@ fn a_lost_game_left_leaderless_past_the_live_grace_settles_within_its_timeout() 
         runtime.read_state().unwrap().unwrap().status,
         RunStatus::Stopped
     );
+}
+
+/// A lost hook's leader that exits as its kill comes leaves the wait to
+/// find the group settled, which is a kill with nothing to warn about.
+#[test]
+fn a_lost_hook_whose_leader_exits_before_its_kill_settles_in_the_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (_leader, identity) = exited_leader_with("sleep 1");
+    lost_steam_run_with_hook_identity(&runtime, &identity);
+    let lost = runtime
+        .clean_up_lost(Duration::from_secs(10), &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(lost.hook, HookCleanup::Killed);
+    assert_eq!(lost.hook.warning(), None);
+    assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
+}
+
+/// A lost hook's member still running when the wait runs out gets the live
+/// stop's warning, and the run is released all the same.
+#[test]
+fn a_lost_hooks_member_that_outlives_the_wait_is_a_warning() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (_leader, identity) = exited_leader_with("sleep 30");
+    lost_steam_run_with_hook_identity(&runtime, &identity);
+    let lost = runtime
+        .clean_up_lost(Duration::from_millis(500), &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(lost.hook, HookCleanup::Outlived);
+    assert_eq!(
+        lost.hook.warning().as_deref(),
+        Some("the started hook's processes were still running after wineo stopped them")
+    );
+    assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
+    assert_eq!(runtime.read_state().unwrap().unwrap().started, None);
+}
+
+/// The hook's wait, with its reads given: a leaderless group that settles
+/// after the live grace is a kill, members live at the bound are a warning,
+/// and a group that can't be read at all stays unverified.
+#[test]
+fn a_lost_hooks_wait_rides_out_its_bound_and_tells_what_it_found() {
+    let leaderless = || GroupOwnership::Unknown;
+    let began = Instant::now();
+    let settles_late = move |_| Some(began.elapsed() >= Duration::from_millis(500));
+    let killed = settle_lost_hook(
+        7,
+        Duration::from_secs(5),
+        leaderless,
+        |_| Some(true),
+        settles_late,
+    );
+    assert_eq!(killed, HookCleanup::Killed);
+
+    // Reads that say nothing for longer than the live stop's grace.
+    let began = Instant::now();
+    let readable_late = move |_| (began.elapsed() >= Duration::from_millis(1500)).then_some(true);
+    let killed = settle_lost_hook(
+        7,
+        Duration::from_secs(5),
+        leaderless,
+        |_| Some(true),
+        readable_late,
+    );
+    assert_eq!(killed, HookCleanup::Killed);
+
+    let outlived = settle_lost_hook(
+        7,
+        Duration::from_millis(300),
+        leaderless,
+        |_| Some(true),
+        |_| Some(false),
+    );
+    assert_eq!(outlived, HookCleanup::Outlived);
+
+    let unreadable = settle_lost_hook(
+        7,
+        Duration::from_millis(300),
+        leaderless,
+        |_| None,
+        |_| None,
+    );
+    assert_eq!(unreadable, HookCleanup::Unverified { group: 7 });
 }
