@@ -17,14 +17,14 @@ use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 mod runners;
 #[path = "common/test_script.rs"]
 mod test_script;
-#[cfg(target_os = "linux")]
-use test_script::processes_with_environment;
 use test_script::{
     KillOnDrop, Look, group_running, has_word, inside, judge_cwd, judge_cwds, kill_fake_programs,
     kill_if, kill_owned, kill_recorded_with, process_arguments, process_command_line, process_cwd,
     process_exists, process_running, process_state, processes_in, ps, runs_program_under, tempdir,
     write_script,
 };
+#[cfg(target_os = "linux")]
+use test_script::{processes_with_environment, write_executable};
 
 #[track_caller]
 fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
@@ -844,6 +844,97 @@ fn a_recorded_process_is_looked_at_again_until_its_environment_shows() {
     kill_fake_programs(root.path());
     let status = finished_status(&mut child);
     assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+}
+
+/// An environment with entries but no `WINEPREFIX` yet is no stranger's
+/// either, since the fake's shell may have exported something before an `env`
+/// of its own added the prefix. Linux only, the one system whose fixtures read
+/// environments.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_recorded_process_is_looked_at_again_while_its_environment_names_no_prefix() {
+    let root = tempdir();
+    let prefix = root.path().join("pre fix");
+    fs::create_dir(&prefix).unwrap();
+    let script = root.path().join("staged");
+    // Half a second with only STAGE in its environment, then the prefix.
+    write_script(
+        &script,
+        "#!/bin/sh\nexec /usr/bin/env -i STAGE=one /bin/sh -c \
+         '/bin/sleep 0.5; exec /usr/bin/env \"WINEPREFIX=$0\" /bin/sleep 30' \"$1\"\n",
+    );
+    let mut child = KillOnDrop::group(
+        Command::new(&script)
+            .arg(&prefix)
+            .env_clear()
+            .stdin(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the first stage's environment", || {
+        fs::read(format!("/proc/{}/environ", child.id())).is_ok_and(|env| env == b"STAGE=one\0")
+    });
+    fs::write(prefix.join("fake-pids"), format!("{}\n", child.id())).unwrap();
+    kill_fake_programs(root.path());
+    let status = finished_status(&mut child);
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+}
+
+/// A program the system can't read runs as one nobody may look into, even its
+/// own user, so a fake running one reads as refused for as long as it does.
+/// That's no stranger's either: the same fake is readable again once it execs
+/// a program that is. Linux only, the one system whose fixtures read
+/// environments.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_recorded_process_is_looked_at_again_while_its_environment_is_refused() {
+    let root = tempdir();
+    let prefix = root.path().join("pre fix");
+    fs::create_dir(&prefix).unwrap();
+    // Execute-only, the way the kernel is told to treat a process as private.
+    let private = root.path().join("private-sh");
+    write_executable(&private, fs::read("/bin/sh").unwrap(), 0o111);
+    let script = root.path().join("private");
+    write_script(
+        &script,
+        "#!/bin/sh\nexec \"$2\" -c '/bin/sleep 0.5; exec /usr/bin/env \"WINEPREFIX=$0\" /bin/sleep 30' \"$1\"\n",
+    );
+    let mut child = KillOnDrop::group(
+        Command::new(&script)
+            .arg(&prefix)
+            .arg(&private)
+            .env_clear()
+            .stdin(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    fs::write(prefix.join("fake-pids"), format!("{}\n", child.id())).unwrap();
+    kill_fake_programs(root.path());
+    let status = finished_status(&mut child);
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+}
+
+/// Once it has had the wait and still names no prefix, a whole environment
+/// is a stranger's, so it's left alone without a panic.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_recorded_process_whose_environment_names_no_prefix_is_left_alone() {
+    let root = tempdir();
+    let mut stranger = KillOnDrop::new(sleeper().env_clear().env("STAGE", "one").spawn().unwrap());
+    wait_for("the environment", || {
+        fs::read(format!("/proc/{}/environ", stranger.id())).is_ok_and(|env| env == b"STAGE=one\0")
+    });
+    fs::write(
+        root.path().join("fake-pids"),
+        format!("{}\n", stranger.id()),
+    )
+    .unwrap();
+    kill_fake_programs(root.path());
+    // A signal takes a moment to land.
+    thread::sleep(Duration::from_millis(200));
+    assert!(stranger.try_wait().unwrap().is_none());
 }
 
 /// One that never shows an environment can't be told from a stranger, and
