@@ -1334,20 +1334,22 @@ mod tests {
     /// inside the unreadable grace that answers after it gets one more.
     #[test]
     fn a_slow_settlement_read_that_says_nothing_is_judged_by_when_it_began() {
-        let first = std::cell::Cell::new(None::<Instant>);
+        // The second read, begun a poll after the first, answers only once
+        // the grace has passed since the first; the third settles.
+        let starts = std::cell::RefCell::new(Vec::<Instant>::new());
         let settled = |_| {
-            let start = Instant::now();
-            let first_read = first.get().unwrap_or(start);
-            first.set(Some(first_read));
-            let since = start - first_read;
-            if since >= UNREADABLE_GRACE + Duration::from_millis(150) {
-                return Some(true);
+            let mut starts = starts.borrow_mut();
+            starts.push(Instant::now());
+            match starts.len() {
+                1 => None,
+                2 => {
+                    let answered = starts[0] + UNREADABLE_GRACE + Duration::from_millis(100);
+                    drop(starts);
+                    std::thread::sleep(answered.saturating_duration_since(Instant::now()));
+                    None
+                }
+                _ => Some(true),
             }
-            if since >= Duration::from_millis(700) {
-                let answered = first_read + UNREADABLE_GRACE + Duration::from_millis(100);
-                std::thread::sleep(answered.saturating_duration_since(Instant::now()));
-            }
-            None
         };
         let never = |_| -> Option<bool> { panic!("the group was never owned") };
         wait_for_owned_group_by(1, GROUP_POLL, || GroupOwnership::Unknown, never, settled).unwrap();
