@@ -898,7 +898,7 @@ fn a_recorded_process_is_looked_at_again_while_its_environment_is_refused() {
     let script = root.path().join("private");
     write_script(
         &script,
-        "#!/bin/sh\nexec \"$2\" -c '/bin/sleep 0.5; exec /usr/bin/env \"WINEPREFIX=$0\" /bin/sleep 30' \"$1\"\n",
+        "#!/bin/sh\nexec \"$2\" -c '/bin/sleep 2; exec /usr/bin/env \"WINEPREFIX=$0\" /bin/sleep 30' \"$1\"\n",
     );
     let mut child = KillOnDrop::group(
         Command::new(&script)
@@ -910,10 +910,71 @@ fn a_recorded_process_is_looked_at_again_while_its_environment_is_refused() {
             .spawn()
             .unwrap(),
     );
+    // Only a test that saw the refusal means anything; a user who may read
+    // any process, as root may, has none to see.
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while !fs::read(format!("/proc/{}/environ", child.id()))
+        .is_err_and(|error| error.kind() == ErrorKind::PermissionDenied)
+    {
+        if Instant::now() > deadline {
+            eprintln!("skipped: the private shell's environment was never refused");
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
     fs::write(prefix.join("fake-pids"), format!("{}\n", child.id())).unwrap();
     kill_fake_programs(root.path());
     let status = finished_status(&mut child);
     assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+}
+
+/// A relative `WINEPREFIX` is the process's own folder's, not the test's: `.`
+/// from the prefix is the prefix, and a path that would reach the prefix from
+/// the test's folder reaches something else from the stranger's.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_relative_prefix_is_taken_from_the_processs_own_folder() {
+    let root = tempdir();
+    let outside = tempdir();
+    let prefix = root.path().join("pre fix");
+    fs::create_dir(&prefix).unwrap();
+    let depth = std::env::current_dir().unwrap().components().count() - 1;
+    let from_here = (0..depth)
+        .map(|_| "..")
+        .collect::<std::path::PathBuf>()
+        .join(prefix.strip_prefix("/").unwrap());
+    // Deep enough that the same `..`s don't all land on the root, where they
+    // would reach the prefix from here too.
+    let deep = (0..=depth).fold(outside.path().to_owned(), |path, _| path.join("d"));
+    fs::create_dir_all(&deep).unwrap();
+    let mut ours = KillOnDrop::new(
+        sleeper()
+            .env("WINEPREFIX", ".")
+            .current_dir(&prefix)
+            .spawn()
+            .unwrap(),
+    );
+    let mut stranger = KillOnDrop::new(
+        sleeper()
+            .env("WINEPREFIX", &from_here)
+            .current_dir(&deep)
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("both to exec", || {
+        [ours.id(), stranger.id()]
+            .iter()
+            .all(|&pid| process_command_line(pid).as_deref() == Some("sleep 30"))
+    });
+    fs::write(
+        prefix.join("fake-pids"),
+        format!("{} {}\n", ours.id(), stranger.id()),
+    )
+    .unwrap();
+    kill_fake_programs(root.path());
+    let status = finished_status(&mut ours);
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+    assert!(stranger.try_wait().unwrap().is_none());
 }
 
 /// Once it has had the wait and still names no prefix, a whole environment
@@ -926,12 +987,16 @@ fn a_recorded_process_whose_environment_names_no_prefix_is_left_alone() {
     wait_for("the environment", || {
         fs::read(format!("/proc/{}/environ", stranger.id())).is_ok_and(|env| env == b"STAGE=one\0")
     });
+    // Recorded three times, which is still one wait of about five seconds.
+    let pid = stranger.id();
     fs::write(
         root.path().join("fake-pids"),
-        format!("{}\n", stranger.id()),
+        format!("{pid} {pid}\n{pid}\n"),
     )
     .unwrap();
+    let started = Instant::now();
     kill_fake_programs(root.path());
+    assert!(started.elapsed() < Duration::from_secs(8));
     // A signal takes a moment to land.
     thread::sleep(Duration::from_millis(200));
     assert!(stranger.try_wait().unwrap().is_none());

@@ -190,7 +190,14 @@ fn kill_recorded(_root: &Path, prefix: &Path, pids: &Path) {
     let Ok(text) = fs::read_to_string(pids) else {
         return;
     };
+    // Each process gets one wait, however often it's recorded.
+    let mut recorded: Vec<i32> = Vec::new();
     for pid in text.split_whitespace().filter_map(|pid| pid.parse().ok()) {
+        if !recorded.contains(&pid) {
+            recorded.push(pid);
+        }
+    }
+    for pid in recorded {
         let Some(pid) = Pid::from_raw(pid) else {
             continue;
         };
@@ -297,7 +304,15 @@ fn runs_in_prefix(pid: i32, prefix: &Path) -> bool {
         .split(|byte| *byte == 0)
         .filter_map(|var| var.strip_prefix(b"WINEPREFIX="))
         .any(|value| {
-            let value = PathBuf::from(std::ffi::OsStr::from_bytes(value));
+            let mut value = PathBuf::from(std::ffi::OsStr::from_bytes(value));
+            // A relative prefix means the process's own folder's, not the
+            // test's.
+            if value.is_relative() {
+                let Ok(cwd) = fs::read_link(format!("/proc/{pid}/cwd")) else {
+                    return false;
+                };
+                value = cwd.join(value);
+            }
             fs::canonicalize(&value).unwrap_or(value) == prefix
         })
 }
