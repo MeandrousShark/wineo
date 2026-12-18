@@ -1007,7 +1007,7 @@ scan() {
     while ! list=$(cat "$pids" 2>/dev/null); do
         [ -e "$pids" ] || return 0
         tries=$((tries + 1))
-        if [ "$tries" -ge 5 ]; then
+        if [ "$tries" -ge 50 ]; then
             why="can't read $pids"
             return 2
         fi

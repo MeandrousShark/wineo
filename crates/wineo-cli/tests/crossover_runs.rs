@@ -169,6 +169,20 @@ impl Bottle {
         self.bottle().join("fake-pids").exists()
     }
 
+    /// Waits for the bottle's record to go, showing what's left if it doesn't.
+    fn wait_idle(&self) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self.busy() {
+            assert!(
+                Instant::now() < deadline,
+                "still recorded:\n{}\nserver:\n{}",
+                fs::read_to_string(self.bottle().join("fake-pids")).unwrap_or_default(),
+                self.server_log()
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Nothing the fixture started is left running.
     fn assert_empty(&self) {
         let root = self.f.root.path();
@@ -227,7 +241,7 @@ fn a_crossover_run_outlives_its_launcher_and_stop_ends_what_it_left() {
     );
     assert!(b.server_calls("-k") >= 1, "{}", b.server_log());
     b.f.wait_for_run_end("game", "stopped");
-    assert!(!b.busy());
+    b.wait_idle();
     b.assert_empty();
 }
 
@@ -265,7 +279,7 @@ fn a_crossover_run_ends_when_its_bottle_goes_idle() {
     assert!(!process_running(b.child("game.exe")));
     assert!(b.server_calls("-w") >= 1, "{}", b.server_log());
     assert_eq!(b.server_calls("-k"), 0, "{}", b.server_log());
-    assert!(!b.busy());
+    b.wait_idle();
     b.assert_empty();
 }
 

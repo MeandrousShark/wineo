@@ -919,6 +919,10 @@ fn the_fake_reads_a_record_that_vanishes_as_idle() {
     let bottle = bottle(root.path(), &app);
     let runner = check_app(CROSSOVER, &app).unwrap();
     let pids = bottle.join("fake-pids");
+    // A number that ran and is gone, which `ps` answers for everywhere.
+    let mut gone = std::process::Command::new("true").spawn().unwrap();
+    let gone_pid = gone.id();
+    gone.wait().unwrap();
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let toggler = {
         let (pids, stop) = (pids.clone(), stop.clone());
@@ -927,7 +931,7 @@ fn the_fake_reads_a_record_that_vanishes_as_idle() {
             // Renamed into place whole, as the anchors write it.
             let next = pids.with_extension("next");
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                let _ = std::fs::write(&next, "2147483647 - t=0\n");
+                let _ = std::fs::write(&next, format!("{gone_pid} - t=0\n"));
                 let _ = std::fs::rename(&next, &pids);
                 let _ = std::fs::remove_file(&pids);
             }
