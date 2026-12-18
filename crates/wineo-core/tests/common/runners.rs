@@ -1043,7 +1043,14 @@ case "${1-}" in
             echo "fake wineserver-arm64: can't tell whether $pids still runs: $why" >&2
             kill -KILL $$
         fi
-        [ -n "$running" ] || exit 0
+        if [ -z "$running" ]; then
+            # What ended stays recorded when its `-k` was itself killed
+            # before it could forget it, as wineo does to one still out
+            # once the bottle settles; idle drops it.
+            # shellcheck disable=SC2086
+            [ -z "$ended" ] || "$tool" forget "$pids" $ended
+            exit 0
+        fi
         if [ "$i" -ge "${FAKE_WINESERVER_CAP:-600}" ]; then
             echo "fake wineserver-arm64:$running still run at the loop cap" >&2
             kill -KILL $$
