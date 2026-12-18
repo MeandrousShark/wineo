@@ -60,6 +60,14 @@ pub enum ExecEvent {
 /// the folder's in-use lock, so a launcher that hands off to the game keeps
 /// the folder in use until the game quits. Canceling then asks the
 /// prefix's programs to close, and forcing kills them, like `wineo stop`.
+///
+/// On CrossOver the program runs detached in the bottle, so a folder's exec
+/// waits for its wrapper and then for the bottle to be idle. A cancel at any
+/// point, including one raised from the `Exited` event, sees to the bottle
+/// as any CrossOver exec cancel does: with no run of the environment its
+/// wineserver ends the bottle, and with one, running or lost, only the wait
+/// stops and the program may still be open. The folder stays in use until
+/// then.
 pub fn exec(
     paths: &Paths,
     name: &str,
@@ -108,13 +116,16 @@ pub fn exec(
         paths,
         name,
         program,
+        seen_to: std::cell::Cell::new(false),
     };
     if folders.is_empty() {
         return run(&launch, global.stop_timeout, token, &bottle, &mut events);
     }
     if launch.host.runner().is_some_and(Runner::is_crossover) {
         let status = run(&launch, global.stop_timeout, token, &bottle, &mut events)?;
-        if !token.is_canceled() {
+        // A cancel after the wrapper exited, even one from its `Exited`
+        // event, still sees to the bottle: the wait takes it at once.
+        if !bottle.seen_to.get() {
             wait_for_bottle(&launch.host, token, &bottle, &mut events)?;
         }
         return Ok(status);
@@ -324,7 +335,10 @@ pub fn cancel_in_bottle(
     {
         return Ok(Some(BottleCancel::WrapperOnly));
     }
-    runner.kill(prefix, None)?;
+    // A `-k` that couldn't even run proves nothing ended.
+    if runner.kill(prefix, None).is_err() {
+        return Ok(Some(BottleCancel::Unconfirmed));
+    }
     Ok(Some(
         match crate::crossover::bottle::in_use(runner, prefix) {
             Ok(false) => BottleCancel::Ended,
@@ -338,6 +352,8 @@ struct Bottle<'a> {
     paths: &'a Paths,
     name: &'a str,
     program: &'a str,
+    /// Whether a cancel has seen to the bottle already.
+    seen_to: std::cell::Cell<bool>,
 }
 
 impl Bottle<'_> {
@@ -345,6 +361,7 @@ impl Bottle<'_> {
     /// program's output, the way the CLI prints them. False when the bottle
     /// still runs something after its kill.
     fn cancel(&self, host: &Host, events: &mut impl FnMut(ExecEvent)) -> bool {
+        self.seen_to.set(true);
         match cancel_in_bottle(self.paths, self.name, host) {
             Ok(Some(BottleCancel::WrapperOnly)) => events(ExecEvent::OutputLine(
                 crate::crossover::text::exec_left_open(self.program, self.name),

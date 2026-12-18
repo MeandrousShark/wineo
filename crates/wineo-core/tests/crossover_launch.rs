@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -31,22 +32,7 @@ fn paths(root: &Path) -> Paths {
 /// with the program on the `Z:` drive.
 #[test]
 fn starting_on_crossover_launches_through_the_wrapper() {
-    let root = test_script::tempdir();
-    let app = root.path().join("CrossOver.app");
-    runners::write_fake_crossover(&app, "27.0.0.41303");
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "crossover_open_subprocess", "--nocapture"])
-        .env(ROOT, root.path())
-        .env("WINEO_TEST_CROSSOVER", &app)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    // The child reached its assertion rather than returning early or being
-    // filtered out.
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("1 passed"), "{output:?}");
-    assert!(stdout.contains(DONE), "{output:?}");
+    run_child("crossover_open_subprocess", DONE);
 }
 
 /// Cancelling `launch::exec` on CrossOver, asked or forced, ends what it
@@ -54,21 +40,88 @@ fn starting_on_crossover_launches_through_the_wrapper() {
 /// environment going or lost there, leaves the bottle alone and says so.
 #[test]
 fn cancelling_an_exec_on_crossover_sees_to_the_bottle() {
+    run_child("crossover_exec_subprocess", EXEC_DONE);
+}
+
+/// Cancelling a CrossOver exec from a GOG game folder once its wrapper has
+/// exited, from the `Exited` event itself, still ends what the program left
+/// in the bottle, and the folder stays in use until then.
+#[test]
+fn cancelling_a_folder_exec_on_crossover_after_its_wrapper_sees_to_the_bottle() {
+    run_child("crossover_folder_exec_subprocess", FOLDER_DONE);
+}
+
+const FOLDER_DONE: &str = "crossover folder exec cancel checked";
+
+/// Runs the child half `test` with a fake CrossOver and checks it got as far
+/// as printing `done`. The child gets two minutes, and whatever it or its
+/// programs left is killed however it ends.
+fn run_child(test: &str, done: &str) {
+    struct Cleanup<'a>(&'a Path, &'a Path);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) {
+            // A program's own children aren't on record, but the bottle's
+            // `-k` ends them with its group.
+            let server = self.1.join("Contents/SharedSupport/CrossOver/bin/wineserver-arm64");
+            for entry in fs::read_dir(self.0).into_iter().flatten().flatten() {
+                if entry.path().join("cxbottle.conf").exists() {
+                    let _ = Command::new(&server)
+                        .arg("-k")
+                        .env("WINEPREFIX", entry.path())
+                        .stdin(Stdio::null())
+                        .status();
+                }
+            }
+            test_script::kill_fake_programs(self.0);
+        }
+    }
     let root = test_script::tempdir();
     let app = root.path().join("CrossOver.app");
+    let _cleanup = Cleanup(root.path(), &app);
     runners::write_fake_crossover(&app, "27.0.0.41303");
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "crossover_exec_subprocess", "--nocapture"])
-        .env(ROOT, root.path())
-        .env("WINEO_TEST_CROSSOVER", &app)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    test_script::kill_fake_programs(root.path());
-    assert!(output.status.success(), "{output:?}");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("1 passed"), "{output:?}");
-    assert!(stdout.contains(EXEC_DONE), "{output:?}");
+    // Files, not pipes: a program left in the bottle would hold a pipe open.
+    let (out, err) = (root.path().join("child.out"), root.path().join("child.err"));
+    let mut child = test_script::KillOnDrop::group(
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env(ROOT, root.path())
+            .env("WINEO_TEST_CROSSOVER", &app)
+            .stdin(Stdio::null())
+            .stdout(fs::File::create(&out).unwrap())
+            .stderr(fs::File::create(&err).unwrap())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{test} never finished:\n{}",
+            fs::read_to_string(&err).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let stdout = fs::read_to_string(&out).unwrap_or_default();
+    let stderr = fs::read_to_string(&err).unwrap_or_default();
+    assert!(status.success(), "{status}\n{stdout}\n{stderr}");
+    // The child reached its assertions rather than returning early or being
+    // filtered out.
+    assert!(stdout.contains("1 passed"), "{stdout}\n{stderr}");
+    assert!(stdout.contains(done), "{stdout}\n{stderr}");
+}
+
+/// Joins `worker`, failing after a minute rather than hanging the test.
+fn join_within<T>(worker: std::thread::JoinHandle<T>, what: &str) -> T {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !worker.is_finished() {
+        assert!(Instant::now() < deadline, "{what}: the exec never returned");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    worker.join().unwrap()
 }
 
 const EXEC_DONE: &str = "crossover exec cancel checked";
@@ -90,6 +143,7 @@ fn crossover_exec_subprocess() {
         ("forced", true, true),
         ("held", false, false),
         ("lost", false, true),
+        ("broken", false, false),
     ] {
         let bottle = ready_bottle(root, &paths, name);
         let tool = root.join(format!("{name}-tool.exe"));
@@ -147,12 +201,34 @@ fn crossover_exec_subprocess() {
         if name == "lost" {
             lose();
         }
+        // A wineserver gone by the cancel: its `-k` can't even start.
+        let server = bin.join("wineserver-arm64");
+        let moved = bin.join("wineserver-arm64.away");
+        if name == "broken" {
+            fs::rename(&server, &moved).unwrap();
+        }
         if forced {
             token.force();
         } else {
             token.cancel();
         }
-        let (result, lines) = worker.join().unwrap();
+        let (result, lines) = join_within(worker, name);
+        if name == "broken" {
+            fs::rename(&moved, &server).unwrap();
+            let error = result.unwrap_err();
+            assert!(
+                error.contains("could not be confirmed stopped"),
+                "{name}: {error}"
+            );
+            assert!(test_script::process_running(pid), "{name}");
+            let killed = Command::new(&server)
+                .arg("-k")
+                .env("WINEPREFIX", &bottle)
+                .status()
+                .unwrap();
+            assert!(killed.success());
+            continue;
+        }
         let kills = fs::read_to_string(bin.join("fake-wineserver-arm64.log"))
             .unwrap_or_default()
             .lines()
@@ -186,6 +262,101 @@ fn crossover_exec_subprocess() {
         }
     }
     println!("{EXEC_DONE}");
+}
+
+/// The child half of the folder exec cancel test.
+#[test]
+fn crossover_folder_exec_subprocess() {
+    use wineo_core::gog::folder::{Committed, FolderLock, FolderState, Platform, Track};
+    let Some(root) = std::env::var_os(ROOT) else {
+        return;
+    };
+    let root = Path::new(&root);
+    let paths = paths(root);
+    let bin = Path::new(&std::env::var_os("WINEO_TEST_CROSSOVER").unwrap())
+        .join("Contents/SharedSupport/CrossOver/bin");
+    let bottle = ready_bottle(root, &paths, "game");
+    let folder = fs::canonicalize(root).unwrap().join("Games/Game");
+    fs::create_dir_all(&folder).unwrap();
+    let state = FolderState {
+        committed: Some(Committed {
+            source: None,
+            gog_id: 1_207_658_924,
+            platform: Platform::Windows,
+            language: "en-US".to_owned(),
+            track: Track::Installer,
+            products: Vec::new(),
+            files: Vec::new(),
+        }),
+        ..FolderState::new(folder.clone(), Some("game".to_owned()))
+    };
+    FolderLock::exclusive(&paths, &folder, &|| false)
+        .unwrap()
+        .write(&state)
+        .unwrap();
+    // A launcher that hands off to a child and exits at once.
+    let launcher = folder.join("launcher.exe");
+    let pid_file = root.join("launcher.child");
+    test_script::write_script(
+        &launcher,
+        format!(
+            "#!/bin/sh\nsh -c 'echo $$ >\"$1\"; i=0; while [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done' child '{}' &\n",
+            pid_file.display()
+        ),
+    );
+    let read_pid = || {
+        fs::read_to_string(&pid_file)
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+    };
+    let token = Token::new();
+    let worker = {
+        let (paths, token, launcher) = (paths.clone(), token.clone(), launcher.clone());
+        let (pid_file, folder) = (pid_file.clone(), folder.clone());
+        std::thread::spawn(move || {
+            let mut in_use = None;
+            let mut child = None;
+            let result = launch::exec(
+                &paths,
+                "game",
+                launcher.to_str().unwrap(),
+                &[],
+                &BTreeMap::new(),
+                &token,
+                |event| {
+                    if let ExecEvent::Exited { .. } = event {
+                        // Once the child it handed off to has started.
+                        let deadline = Instant::now() + Duration::from_secs(10);
+                        while child.is_none() && Instant::now() < deadline {
+                            child = fs::read_to_string(&pid_file)
+                                .ok()
+                                .and_then(|text| text.trim().parse::<u32>().ok());
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        in_use = Some(
+                            wineo_core::gog::folder::lock_for_update(&paths, &folder, "game")
+                                .is_err(),
+                        );
+                        token.cancel();
+                    }
+                },
+            );
+            (result.map_err(|err| format!("{err:#}")), in_use, child)
+        })
+    };
+    let (result, in_use, child) = join_within(worker, "folder");
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(in_use, Some(true));
+    let child = child.or_else(read_pid).expect("the launcher's child never started");
+    let kills = fs::read_to_string(bin.join("fake-wineserver-arm64.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.starts_with("-k ") && line.ends_with(bottle.to_str().unwrap()))
+        .count();
+    assert_eq!(kills, 1);
+    assert!(!test_script::process_running(child), "the child outlived the cancel");
+    assert!(wineo_core::gog::folder::lock_for_update(&paths, &folder, "game").is_ok());
+    println!("{FOLDER_DONE}");
 }
 
 /// The child half: does nothing unless the parent started it.
