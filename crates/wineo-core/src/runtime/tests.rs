@@ -873,3 +873,145 @@ fn a_lost_hooks_wait_rides_out_its_bound_and_tells_what_it_found() {
     );
     assert_eq!(unreadable, HookCleanup::Unverified { group: 7 });
 }
+
+/// The started_hook tests' game, looping short children, so it forks every
+/// 100 ms right up to its kill.
+const LOOPING: &str = ": >go; i=0; while [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done";
+
+/// Starts `LOOPING` leading its own group, working in `folder`, and waits
+/// until it runs. A reaper thread reaps it the moment it dies, as whatever
+/// adopts a dead supervisor's children would, which can leave its group
+/// leaderless while a member is still exiting.
+fn looping_group(folder: &Path) -> (crate::process::Identity, std::thread::JoinHandle<()>) {
+    fs::create_dir_all(folder).unwrap();
+    let leader = crate::test_script::KillOnDrop::group(
+        std::process::Command::new("sh")
+            .args(["-c", LOOPING])
+            .current_dir(folder)
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !folder.join("go").exists() {
+        assert!(Instant::now() < deadline, "the script never started");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let identity = crate::process::Identity::of(leader.id()).unwrap();
+    let reaper = std::thread::spawn(move || {
+        let mut leader = leader;
+        let _ = leader.wait();
+    });
+    (identity, reaper)
+}
+
+/// Whether `identity`'s leader is gone while its group is still there,
+/// which sends a lost cleanup's wait through its leaderless grace.
+fn leaderless(identity: &crate::process::Identity) -> bool {
+    process::start_time(identity.group) != Some(identity.leader_start)
+        && process::group_exists(identity.group) == Some(true)
+}
+
+/// Lost runs whose game and started hook both loop short children, cleaned
+/// up round after round under pid churn, as the started_hook tests' lost
+/// runs are. Every round must clean up both with nothing left. A round
+/// qualifies when a look during the cleanup found either group leaderless and
+/// still there, which sends the wait through its leaderless grace; no
+/// qualifying round fails, since nothing was tested then.
+#[test]
+fn lost_runs_looping_short_children_under_pid_churn_are_cleaned_up() {
+    const WANTED: usize = 15;
+    const MAX_ROUNDS: usize = 40;
+    let churning = Arc::new(AtomicBool::new(true));
+    let burners: Vec<_> = (0..2)
+        .map(|_| {
+            let churning = churning.clone();
+            std::thread::spawn(move || {
+                let end = Instant::now() + Duration::from_secs(120);
+                while churning.load(Ordering::SeqCst) && Instant::now() < end {
+                    let _ = std::process::Command::new("true").status();
+                }
+            })
+        })
+        .collect();
+    let started = Instant::now();
+    // Rounds where a look also found a leaderless member still live, the
+    // shape the live grace was too short for on a loaded Mac.
+    let (mut rounds, mut qualifying, mut live_left) = (0, 0, 0);
+    let mut failed = Vec::new();
+    while qualifying < WANTED && rounds < MAX_ROUNDS && started.elapsed() < Duration::from_secs(60)
+    {
+        rounds += 1;
+        let root = crate::test_script::tempdir();
+        let runtime = runtime(&root.path().join("home"));
+        let (game, game_reaper) = looping_group(&root.path().join("game"));
+        let (hook, hook_reaper) = looping_group(&root.path().join("hook"));
+        lost_native_run(&runtime, &game);
+        let mut run = runtime.read_state().unwrap().unwrap();
+        assert!(run.record_started(&hook));
+        runtime.write_state(&run).unwrap();
+
+        let looking = Arc::new(AtomicBool::new(true));
+        let sampler = {
+            let (looking, game, hook) = (looking.clone(), game.clone(), hook.clone());
+            std::thread::spawn(move || {
+                let (mut seen, mut live) = (false, false);
+                while looking.load(Ordering::SeqCst) {
+                    for identity in [&game, &hook] {
+                        if leaderless(identity) {
+                            seen = true;
+                            live |= process::group_has_live_members(identity.group) == Some(true);
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                (seen, live)
+            })
+        };
+        let cleaned =
+            runtime.clean_up_lost(Duration::from_secs(10), &root.path().join("stats.jsonl"));
+        looking.store(false, Ordering::SeqCst);
+        let (seen, live) = sampler.join().unwrap();
+        let left = crate::test_script::processes_in(root.path());
+        for &pid in &left {
+            crate::test_script::kill_owned(root.path(), pid);
+        }
+        let _ = game_reaper.join();
+        let _ = hook_reaper.join();
+        let ok = matches!(
+            &cleaned,
+            Ok(LostRun {
+                run: LostRunCleanup::Killed { warning: None },
+                hook: HookCleanup::Killed,
+            })
+        ) && left.is_empty();
+        if !ok {
+            failed.push(format!("round {rounds}: {cleaned:?}, left {left:?}"));
+        }
+        qualifying += usize::from(seen);
+        live_left += usize::from(live);
+    }
+    churning.store(false, Ordering::SeqCst);
+    for burner in burners {
+        let _ = burner.join();
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of {rounds} rounds failed ({qualifying} qualifying): {failed:#?}",
+        failed.len()
+    );
+    assert!(
+        qualifying > 0,
+        "none of {rounds} rounds qualified in {:?}",
+        started.elapsed()
+    );
+    if qualifying < WANTED {
+        eprintln!(
+            "inconclusive: only {qualifying} of {rounds} rounds qualified in {:?}",
+            started.elapsed()
+        );
+    } else {
+        eprintln!("{rounds} rounds cleaned up, {qualifying} of them qualifying");
+    }
+    eprintln!("{live_left} rounds found a leaderless member still live");
+}
