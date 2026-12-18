@@ -97,10 +97,34 @@ pub(crate) fn start_time_now() -> Option<u64> {
     u64::try_from(now.as_micros()).ok()
 }
 
-/// A start time that processes born before this call are below. Start
-/// times here are microseconds, fine enough to take now as it is.
-pub(crate) fn start_time_cutoff() -> Option<u64> {
+/// The most microseconds the clock may move between the reads just before
+/// and just after a leader's signal. More means the kill was stalled or
+/// stopped there, or the clock jumped, and the cutoff would let in more
+/// than it's sound for.
+const SIGNAL_GAP_MICROS: u64 = 5_000;
+
+/// Microseconds past the read after a leader's signal that still count as
+/// before it. SIGKILL lands asynchronously, so a fork in flight when it was
+/// sent can be stamped just after that read.
+const FORK_SLACK_MICROS: u64 = 5_000;
+
+/// The clock start times come from, in their units: wall-clock
+/// microseconds.
+pub(crate) fn start_clock_now() -> Option<u64> {
     start_time_now()
+}
+
+/// The start time a kill's members must be below to count as born before
+/// its leader's signal, from `start_clock_now` read just before the signal
+/// (`before`) and just after it (`after`). A birth stamped at the end of
+/// the slack still counts. None, so nothing is swept, when the reads are
+/// further apart than `SIGNAL_GAP_MICROS` or the clock stepped back.
+pub(crate) fn cutoff_after(before: u64, after: u64) -> Option<u64> {
+    let gap = after.checked_sub(before)?;
+    if gap > SIGNAL_GAP_MICROS {
+        return None;
+    }
+    after.checked_add(FORK_SLACK_MICROS + 1)
 }
 
 /// macOS doesn't write core files by default, and lowering a child's limit

@@ -35,6 +35,7 @@ pub(crate) fn read_stat(pid: u32) -> ProcRead {
 /// `CLK_TCK` ticks, rounded down. A process started before this call has a
 /// start time at or below what it returns, so only an earlier tick proves a
 /// process older than now. None when the tick doesn't divide a second.
+#[cfg(test)]
 pub(crate) fn start_time_now() -> Option<u64> {
     Some(boot_nanos()? / tick_nanos()?)
 }
@@ -54,28 +55,37 @@ fn tick_nanos() -> Option<u64> {
     (ticks != 0 && 1_000_000_000 % ticks == 0).then(|| 1_000_000_000 / ticks)
 }
 
-/// A start time that every process born before this call is below, for a
-/// kill to take just after it signals a leader. A start time is a whole
-/// tick, so this waits for the tick to advance, sleeping to the boundary and
-/// then a millisecond at a time, and returns the new tick. If it hasn't
-/// advanced within two ticks it returns the tick read on entry, which only
-/// leaves out more of the processes born before the call.
-pub(crate) fn start_time_cutoff() -> Option<u64> {
-    let tick = tick_nanos()?;
-    let now = boot_nanos()?;
-    let first = now / tick;
-    let deadline = std::time::Instant::now() + Duration::from_nanos(2 * tick);
-    std::thread::sleep(Duration::from_nanos((first + 1) * tick - now));
-    loop {
-        let current = start_time_now()?;
-        if current > first {
-            return Some(current);
-        }
-        if std::time::Instant::now() >= deadline {
-            return Some(first);
-        }
-        std::thread::sleep(Duration::from_millis(1));
+/// The most ticks the clock may move between the reads just before and
+/// just after a leader's signal. More means the kill was stalled, suspended,
+/// or stopped there, and the cutoff would let in more than it's sound for.
+const SIGNAL_GAP_TICKS: u64 = 2;
+
+/// Ticks past the read after a leader's signal that still count as before
+/// it. SIGKILL lands asynchronously, so a fork in flight when it was sent can
+/// be stamped a tick after that read.
+const FORK_SLACK_TICKS: u64 = 1;
+
+/// The clock start times come from, in its own units: `CLOCK_BOOTTIME`
+/// nanoseconds.
+pub(crate) fn start_clock_now() -> Option<u64> {
+    boot_nanos()
+}
+
+/// The start time a kill's members must be below to count as born before
+/// its leader's signal, from `start_clock_now` read just before the signal
+/// (`before`) and just after it (`after`). None, so nothing is swept, when
+/// the reads are further apart than `SIGNAL_GAP_TICKS` or out of order.
+pub(crate) fn cutoff_after(before: u64, after: u64) -> Option<u64> {
+    cutoff_for_tick(before, after, tick_nanos()?)
+}
+
+/// `cutoff_after` with a tick of `tick` nanoseconds.
+pub(crate) fn cutoff_for_tick(before: u64, after: u64, tick: u64) -> Option<u64> {
+    let gap = after.checked_sub(before)?;
+    if gap > SIGNAL_GAP_TICKS.checked_mul(tick)? {
+        return None;
     }
+    (after / tick).checked_add(FORK_SLACK_TICKS + 1)
 }
 
 /// Sets a child's soft core size limit to 1 byte, keeping its hard limit.

@@ -169,6 +169,17 @@ impl Identity {
         read: &impl Fn(u32) -> ProcRead,
         list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
     ) -> io::Result<GroupOwnership> {
+        self.signal_if_owned_clocked(signal, read, list, &os::start_clock_now)
+    }
+
+    /// `signal_if_owned_with`, with the start-time clock read by `clock`.
+    fn signal_if_owned_clocked(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+        list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
+        clock: &impl Fn() -> Option<u64>,
+    ) -> io::Result<GroupOwnership> {
         let group = self.group;
         match self.ownership() {
             GroupOwnership::Owned => {}
@@ -233,20 +244,32 @@ impl Identity {
         let Some(leader_seen) = self.leader_recorded_by(read) else {
             return Ok(GroupOwnership::Unknown);
         };
+        let before = if signal == Signal::KILL {
+            clock()
+        } else {
+            None
+        };
         if leader_seen && start_time == self.leader_start && !member.exited()? {
             signaled |= member.signal(signal)?;
         }
         // The leader can fork right up to its signal, which leaves nothing to
         // prove the group by, so members are judged by when they were born.
-        // The cutoff is taken after the signal: everything the leader forked
+        // The cutoff comes from a clock read after the signal, plus slack for
+        // a fork in flight as the SIGKILL landed, so what the leader forked
         // before it died is below it. A group that reused the number would
-        // need it freed and handed out again between the signal and the
-        // cutoff, a full wrap of the pid space within one tick on Linux and
-        // within microseconds on macOS. Each read also checks who holds the
-        // leader's number. Only a KILL sweeps after the leader.
+        // need it freed and handed out again inside the window between the
+        // read before the signal and the cutoff: at most the allowed gap
+        // between the reads plus the slack (four ticks on Linux, ten
+        // milliseconds on macOS), and a full wrap of the pid space within
+        // it, at least 32768 forks at the smallest common `pid_max`. When
+        // the reads are further apart than that allows, nothing is swept and
+        // the settlement wait takes over. Each read also checks who holds
+        // the leader's number. Only a KILL sweeps after the leader.
         if signal == Signal::KILL
             && leader_seen
-            && let Some(cutoff) = os::start_time_cutoff()
+            && let Some(before) = before
+            && let Some(after) = clock()
+            && let Some(cutoff) = os::cutoff_after(before, after)
         {
             signaled |= self.resweep(signal, read, list, &mut seen, Some(cutoff), &|| true);
         }
@@ -332,8 +355,7 @@ impl Identity {
     /// are its own to finish; the KILL that follows a stop sweeps them.
     ///
     /// With `born_before`, a member that started at or after it is left
-    /// alone and doesn't count as new. Start times only tell ticks apart, so
-    /// one born in the cutoff's own tick is left too.
+    /// alone and doesn't count as new.
     ///
     /// Anything that can't be read or checked, or `proves` failing, only
     /// ends the sweeping: what the first read's signals proved stands, and
@@ -366,7 +388,11 @@ impl Identity {
                 break;
             }
             match read(self.group) {
-                ProcRead::Found(stat) if stat.start_time != self.leader_start => break,
+                ProcRead::Found(stat)
+                    if stat.start_time != self.leader_start || stat.group != self.group =>
+                {
+                    break;
+                }
                 ProcRead::Unknown => break,
                 ProcRead::Found(_) | ProcRead::Gone => {}
             }
