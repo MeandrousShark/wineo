@@ -766,6 +766,9 @@ impl Runtime {
         let Some(identity) = run.identity() else {
             return unresolved(None);
         };
+        // A kill that answers `Unknown` came after a read that proved the
+        // group, so its leader exited in between and the settle wait below
+        // decides. Nothing is signaled while it waits.
         let group = match identity.ownership() {
             GroupOwnership::Unknown => return unresolved(None),
             GroupOwnership::Gone => GroupOwnership::Gone,
@@ -776,9 +779,6 @@ impl Runtime {
                 }
             }
         };
-        if group == GroupOwnership::Unknown {
-            return unresolved(None);
-        }
         if let Some((runner, prefix)) = &wine
             && wineserver
         {
@@ -788,10 +788,16 @@ impl Runtime {
                 Err(err) => return unresolved(Some(chain(&err))),
             }
         }
-        if (wineserver || group == GroupOwnership::Owned)
+        // A lost group's leader is dead or dying, so a member still exiting
+        // reads as leaderless; the live stop's graces are too short for that
+        // on a loaded Mac, so this waits out the cleanup's whole timeout.
+        let graces = runner::Graces::lost(settle_timeout);
+        if (wineserver || group != GroupOwnership::Gone)
             && let Err(err) = wait_settled_bounded(settle_timeout, move || match &wine {
-                Some((runner, prefix)) => runner.wait_settled_owned(prefix, Some(&identity)),
-                None => runner::wait_for_recorded_group(Some(&identity)),
+                Some((runner, prefix)) => {
+                    runner.wait_settled_owned(prefix, Some(&identity), graces)
+                }
+                None => runner::wait_for_recorded_group_within(Some(&identity), graces),
             })
         {
             return unresolved(Some(chain(&err)));

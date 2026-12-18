@@ -699,3 +699,83 @@ fn a_hook_record_round_trips_and_is_absent_without_one() {
     runtime.write_state(&run).unwrap();
     assert_eq!(runtime.read_state().unwrap(), Some(run));
 }
+
+/// A group whose leader has just exited, unreaped as a dead supervisor's
+/// leader is until something adopts it, with `member` still running in it.
+/// The identity is read while the leader is live, as a run records it.
+fn exited_leader_with(member: &str) -> (crate::test_script::KillOnDrop, crate::process::Identity) {
+    let mut spawned = std::process::Command::new("sh")
+        .args(["-c", &format!("{member} & read -r _")])
+        .stdin(std::process::Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let stdin = spawned.stdin.take().unwrap();
+    let leader = crate::test_script::KillOnDrop::group(spawned);
+    let identity = crate::process::Identity::of(leader.id()).unwrap();
+    drop(stdin);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !process::leader_exited(leader.child()).unwrap() {
+        assert!(Instant::now() < deadline, "the leader never exited");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    (leader, identity)
+}
+
+/// A lost native run whose group is `identity`'s.
+fn lost_native_run(runtime: &Runtime, identity: &crate::process::Identity) {
+    let mut run = run_state(RunStatus::Running);
+    run.native = true;
+    run.pid = identity.group;
+    run.group = Some(identity.group);
+    run.boot_id = Some(identity.boot_id.clone());
+    run.leader_start = Some(identity.leader_start);
+    runtime.write_state(&run).unwrap();
+}
+
+/// A lost game's leader that exits as its kill comes answers the kill with
+/// `Unknown`, and its group still settles in the wait that follows, so the
+/// run is cleaned up rather than left blocked.
+#[test]
+fn a_lost_game_whose_leader_exits_before_its_kill_settles_in_the_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (_leader, identity) = exited_leader_with("sleep 1");
+    lost_native_run(&runtime, &identity);
+    let cleaned = runtime
+        .clean_up_lost_run(Duration::from_secs(10), &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
+    assert_eq!(process::group_has_live_members(identity.group), Some(false));
+    assert_eq!(
+        runtime.read_state().unwrap().unwrap().status,
+        RunStatus::Stopped
+    );
+}
+
+/// A lost game's group whose leader goes while a member is still exiting
+/// reads as leaderless for longer than the live stop's grace; the cleanup
+/// waits it out within its own timeout.
+#[test]
+fn a_lost_game_left_leaderless_past_the_live_grace_settles_within_its_timeout() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (mut leader, identity) = exited_leader_with("sleep 2");
+    lost_native_run(&runtime, &identity);
+    // Reaped once the cleanup has read the group as owned, as whatever
+    // adopted the leader would, which leaves the member leaderless.
+    let reaper = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        leader.wait().unwrap();
+        leader
+    });
+    let cleaned = runtime
+        .clean_up_lost_run(Duration::from_secs(10), &root.path().join("stats.jsonl"))
+        .unwrap();
+    drop(reaper.join().unwrap());
+    assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
+    assert_eq!(
+        runtime.read_state().unwrap().unwrap().status,
+        RunStatus::Stopped
+    );
+}
