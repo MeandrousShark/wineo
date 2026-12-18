@@ -717,11 +717,11 @@ mod tests {
         let runtime = Runtime::new(&paths, "app");
         runtime.write_state(&run).unwrap();
         let outcome = clean_up_lost_run(&paths, "app", Duration::from_secs(5)).unwrap();
+        assert!(!calls.exists(), "{}", fs::read_to_string(&calls).unwrap());
         assert!(
             matches!(outcome, LostRunOutcome::Unresolved { warning: None, .. }),
             "{outcome:?}"
         );
-        assert!(!calls.exists(), "{}", fs::read_to_string(&calls).unwrap());
         assert!(runtime.status().unwrap().lost);
     }
 
