@@ -1959,17 +1959,6 @@ impl Round {
         }
         left
     }
-
-    /// `sweep`, with each member's start time read just before it is killed,
-    /// so a survivor can be told from a later process that reused its number.
-    fn sweep_with_starts(&self) -> Vec<(u32, Option<u64>)> {
-        let left = crate::test_script::processes_in(self.0.path());
-        let starts: Vec<_> = left.iter().map(|&pid| (pid, start_time(pid))).collect();
-        for &pid in &left {
-            crate::test_script::kill_owned(self.0.path(), pid);
-        }
-        starts
-    }
 }
 
 impl Drop for Round {
@@ -2092,13 +2081,14 @@ enum LostVerdict {
 }
 
 /// Sorts a round by what it left. A survivor is unlisted only when no read
-/// listed a member with its number and, where its start time could be read,
-/// its start time; a survivor whose start time couldn't be read is judged
-/// by number alone, so it can't be excused by a gap in the data.
+/// listed a member with its number, whatever the start times: the sweep reads
+/// survivors after the fact, so a listed child that exited and had its number
+/// reused could otherwise pass for a new one. Judging by number alone can
+/// only cause a false failure, never a false pass.
 fn lost_verdict(
     killed: &io::Result<GroupOwnership>,
     waited: &crate::error::Result<()>,
-    left: &[(u32, Option<u64>)],
+    left: &[u32],
     listed: &BTreeSet<(u32, u64)>,
 ) -> LostVerdict {
     if !matches!(killed, Ok(GroupOwnership::Owned)) {
@@ -2108,15 +2098,32 @@ fn lost_verdict(
         return LostVerdict::Settled;
     }
     let unsettled = matches!(waited, Err(crate::error::Error::Unsettled(_)));
-    let unlisted = |&(pid, start): &(u32, Option<u64>)| {
-        !listed
-            .iter()
-            .any(|&(seen, seen_start)| seen == pid && start.is_none_or(|start| start == seen_start))
-    };
+    let unlisted = |pid: &u32| !listed.iter().any(|&(seen, _)| seen == *pid);
     if unsettled && !left.is_empty() && left.iter().all(unlisted) {
         LostVerdict::Limit
     } else {
         LostVerdict::Failed
+    }
+}
+
+/// What the rounds so far count.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct LostTally {
+    qualifying: usize,
+    limits: usize,
+}
+
+impl LostTally {
+    /// Counts a round by its verdict: a settled one qualifies when the test
+    /// says so, a limit round is counted apart and never qualifies, and a
+    /// failed one counts as neither. Returns whether the round failed.
+    fn add(&mut self, verdict: &LostVerdict, qualifies: bool) -> bool {
+        match verdict {
+            LostVerdict::Settled => self.qualifying += usize::from(qualifies),
+            LostVerdict::Limit => self.limits += 1,
+            LostVerdict::Failed => return true,
+        }
+        false
     }
 }
 
@@ -2207,10 +2214,9 @@ fn lost_group_rounds(
 ) {
     let started = Instant::now();
     let mut rounds = 0;
-    let mut qualifying = 0;
-    let mut limits = 0;
+    let mut tally = LostTally::default();
     let mut failed = Vec::new();
-    while qualifying < wanted && rounds < max_rounds && started.elapsed() < TEST_BOUND * 3 {
+    while tally.qualifying < wanted && rounds < max_rounds && started.elapsed() < TEST_BOUND * 3 {
         rounds += 1;
         let round = Round(crate::test_script::tempdir());
         let folder = round.0.path().to_owned();
@@ -2236,7 +2242,7 @@ fn lost_group_rounds(
             let _ = sender.send(kill_lost_group(pid, &folder));
         });
         let outcome = outcome.recv_timeout(TEST_BOUND);
-        let left = round.sweep_with_starts();
+        let left = round.sweep();
         let _ = reaper.join();
         let outcome = match outcome {
             Ok(outcome) => {
@@ -2246,17 +2252,19 @@ fn lost_group_rounds(
             Err(err) => Err(format!("the kill didn't finish: {err:?}")),
         };
         match outcome {
-            Ok(seen) => match lost_verdict(&seen.killed, &seen.waited, &left, &seen.listed) {
-                LostVerdict::Settled => qualifying += usize::from(qualifies(&seen)),
-                LostVerdict::Limit => limits += 1,
-                LostVerdict::Failed => failed.push(format!(
-                    "round {rounds}: kill {:?}, wait {:?}, left {left:?}, listed {:?}",
-                    seen.killed, seen.waited, seen.listed
-                )),
-            },
+            Ok(seen) => {
+                let verdict = lost_verdict(&seen.killed, &seen.waited, &left, &seen.listed);
+                if tally.add(&verdict, qualifies(&seen)) {
+                    failed.push(format!(
+                        "round {rounds}: kill {:?}, wait {:?}, left {left:?}, listed {:?}",
+                        seen.killed, seen.waited, seen.listed
+                    ));
+                }
+            }
             Err(err) => failed.push(format!("round {rounds}: {err}, left {left:?}")),
         }
     }
+    let LostTally { qualifying, limits } = tally;
     assert!(
         failed.is_empty(),
         "{} of {rounds} rounds failed ({qualifying} qualifying, {limits} at the limit): {failed:#?}",
@@ -2329,36 +2337,30 @@ fn a_lost_round_with_only_unlisted_survivors_is_a_limit() {
     let owned = || Ok(GroupOwnership::Owned);
     // A survivor no read listed.
     assert_eq!(
-        lost_verdict(&owned(), &unsettled(), &[(12, Some(120))], &listed),
-        LostVerdict::Limit
-    );
-    // A reused number: listed, but a different process.
-    assert_eq!(
-        lost_verdict(&owned(), &unsettled(), &[(10, Some(999))], &listed),
+        lost_verdict(&owned(), &unsettled(), &[12], &listed),
         LostVerdict::Limit
     );
     // A listed survivor, even beside an unlisted one.
     assert_eq!(
-        lost_verdict(&owned(), &unsettled(), &[(10, Some(100))], &listed),
+        lost_verdict(&owned(), &unsettled(), &[10], &listed),
         LostVerdict::Failed
     );
     assert_eq!(
-        lost_verdict(
-            &owned(),
-            &unsettled(),
-            &[(12, Some(120)), (11, Some(110))],
-            &listed
-        ),
+        lost_verdict(&owned(), &unsettled(), &[12, 11], &listed),
         LostVerdict::Failed
     );
-    // A start time that couldn't be read is judged by number alone.
+}
+
+#[test]
+fn a_lost_round_judges_survivors_by_number_alone() {
+    // Child 10 was listed, may have exited, and its number may have been
+    // reused since: it fails whatever the new process's start time, as a
+    // reused number can only cause a false failure, never a false pass.
+    let listed = BTreeSet::from([(10, 100)]);
+    let unsettled = Err(crate::error::Error::Unsettled("x".to_owned()));
     assert_eq!(
-        lost_verdict(&owned(), &unsettled(), &[(10, None)], &listed),
+        lost_verdict(&Ok(GroupOwnership::Owned), &unsettled, &[10], &listed),
         LostVerdict::Failed
-    );
-    assert_eq!(
-        lost_verdict(&owned(), &unsettled(), &[(12, None)], &listed),
-        LostVerdict::Limit
     );
 }
 
@@ -2367,7 +2369,7 @@ fn a_lost_round_is_a_limit_only_for_an_owned_unsettled_wait_with_survivors() {
     let listed = BTreeSet::new();
     let unsettled = || Err(crate::error::Error::Unsettled("x".to_owned()));
     let owned = || Ok(GroupOwnership::Owned);
-    let survivor = [(12, Some(120))];
+    let survivor = [12];
     assert_eq!(
         lost_verdict(&owned(), &Ok(()), &[], &listed),
         LostVerdict::Settled
@@ -2409,6 +2411,48 @@ fn a_lost_round_is_a_limit_only_for_an_owned_unsettled_wait_with_survivors() {
             &listed
         ),
         LostVerdict::Failed
+    );
+}
+
+#[test]
+fn the_lost_round_tally_counts_a_limit_apart_from_qualifying_and_failing() {
+    let mut tally = LostTally::default();
+    // A settled round qualifies only when the test says so.
+    assert!(!tally.add(&LostVerdict::Settled, false));
+    assert_eq!(
+        tally,
+        LostTally {
+            qualifying: 0,
+            limits: 0
+        }
+    );
+    assert!(!tally.add(&LostVerdict::Settled, true));
+    assert_eq!(
+        tally,
+        LostTally {
+            qualifying: 1,
+            limits: 0
+        }
+    );
+    // A limit round neither fails nor qualifies, even when the test would
+    // have it qualify.
+    assert!(!tally.add(&LostVerdict::Limit, true));
+    assert!(!tally.add(&LostVerdict::Limit, false));
+    assert_eq!(
+        tally,
+        LostTally {
+            qualifying: 1,
+            limits: 2
+        }
+    );
+    // A failed round fails and counts as neither.
+    assert!(tally.add(&LostVerdict::Failed, true));
+    assert_eq!(
+        tally,
+        LostTally {
+            qualifying: 1,
+            limits: 2
+        }
     );
 }
 
