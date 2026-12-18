@@ -104,7 +104,12 @@ pub fn exec(
     })?;
     check_cancel(token)?;
     if folders.is_empty() {
-        return run(&launch, global.stop_timeout, token, &mut events);
+        let bottle = Bottle {
+            paths,
+            name,
+            program,
+        };
+        return run(&launch, global.stop_timeout, token, &bottle, &mut events);
     }
     run_settled(
         &launch,
@@ -268,6 +273,60 @@ pub fn watch_settled(
     }
 }
 
+/// What cancelling an `exec` on CrossOver did besides stopping the wrapper,
+/// which is all of it the exec's process group holds: the program runs
+/// detached in the bottle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BottleCancel {
+    /// The environment had no run, so `wineserver -k` ended the bottle's
+    /// programs.
+    Ended,
+    /// A run holds the bottle, so ending its programs would end the run too.
+    /// Only the wrapper is stopped, and the program may still be open.
+    WrapperOnly,
+}
+
+/// The bottle half of cancelling an `exec` of `name` on `host`. None when
+/// the host isn't CrossOver. The run lock is held through the kill, so no
+/// run can start in the bottle in the meantime.
+pub fn cancel_in_bottle(paths: &Paths, name: &str, host: &Host) -> Result<Option<BottleCancel>, Error> {
+    let Host::Wine { runner, prefix } = host else {
+        return Ok(None);
+    };
+    if !runner.is_crossover() {
+        return Ok(None);
+    }
+    let Some(_lock) = Runtime::new(paths, name).try_lock()? else {
+        return Ok(Some(BottleCancel::WrapperOnly));
+    };
+    runner.kill(prefix, None)?;
+    Ok(Some(BottleCancel::Ended))
+}
+
+/// What a canceled exec needs to know to reach a CrossOver bottle.
+struct Bottle<'a> {
+    paths: &'a Paths,
+    name: &'a str,
+    program: &'a str,
+}
+
+impl Bottle<'_> {
+    /// Ends the bottle's programs or says why it didn't, as lines among the
+    /// program's output, the way the CLI prints them.
+    fn cancel(&self, host: &Host, events: &mut impl FnMut(ExecEvent)) {
+        match cancel_in_bottle(self.paths, self.name, host) {
+            Ok(Some(BottleCancel::WrapperOnly)) => events(ExecEvent::OutputLine(
+                crate::crossover::text::exec_left_open(self.program, self.name),
+            )),
+            Ok(Some(BottleCancel::Ended) | None) => {}
+            Err(err) => events(ExecEvent::OutputLine(format!(
+                "warning: {}",
+                crate::error::chain(&err)
+            ))),
+        }
+    }
+}
+
 fn check_cancel(token: &Token) -> anyhow::Result<()> {
     if token.is_canceled() {
         return Err(Error::Canceled("exec").into());
@@ -279,6 +338,7 @@ fn run(
     launch: &Launch,
     stop_timeout: u32,
     token: &Token,
+    bottle: &Bottle,
     events: &mut impl FnMut(ExecEvent),
 ) -> anyhow::Result<ExitStatus> {
     // Descendants can inherit output past the immediate child's exit. A file
@@ -306,7 +366,10 @@ fn run(
         |step| {
             match step {
                 None => return lines.pump(READ_BATCH, events),
-                Some(Step::Ask) => events(ExecEvent::Stopping),
+                Some(Step::Ask) => {
+                    events(ExecEvent::Stopping);
+                    bottle.cancel(&launch.host, events);
+                }
                 Some(Step::Kill) => events(ExecEvent::Killing),
                 Some(Step::Rekill) => {}
             }

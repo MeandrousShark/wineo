@@ -178,6 +178,14 @@ pub mod text {
         )
     }
 
+    /// An `exec` canceled while `name` runs in the same bottle, so only
+    /// CrossOver's wrapper was stopped.
+    pub fn exec_left_open(program: &str, name: &str) -> String {
+        format!(
+            "Stopped waiting for {program}. It may still be open, since {name} is running in the same bottle."
+        )
+    }
+
     pub fn win32(name: &str) -> String {
         format!("CrossOver has no 32-bit bottles, so --arch win32 can't be used with `{name}`")
     }

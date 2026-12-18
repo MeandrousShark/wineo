@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use signal_hook::consts::SIGINT;
 use wineo_core::config::GlobalConfig;
 use wineo_core::environment::Environment;
@@ -92,7 +92,16 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         build::print_event(paths, &environment.name, event)
     })?;
 
-    let code = if folders.is_empty() {
+    let crossover = launch.host.runner().is_some_and(|runner| runner.is_crossover());
+    let code = if folders.is_empty() && crossover {
+        run_in_bottle(
+            paths,
+            &environment.name,
+            &launch,
+            Duration::from_secs(global.stop_timeout.into()),
+            &args.program,
+        )?
+    } else if folders.is_empty() {
         run_attached(&launch)?
     } else {
         run_settled(
@@ -177,6 +186,73 @@ fn file_name(program: &str) -> &str {
 
 fn note(message: &str) {
     let _ = writeln!(crate::output::stderr(), "{message}");
+}
+
+/// Runs `launch` on CrossOver, whose wrapper is all of it in wineo's reach:
+/// the program runs detached in the bottle, so Ctrl+C can't reach it the way
+/// `run_attached` lets it. The wrapper gets a group of its own instead, and
+/// Ctrl+C stops it and ends the bottle's programs with `wineserver -k`, or,
+/// while the environment runs, stops only the wrapper and says the program
+/// may still be open, so the run isn't ended with it.
+fn run_in_bottle(
+    paths: &Paths,
+    name: &str,
+    launch: &Launch,
+    stop_timeout: Duration,
+    program: &str,
+) -> anyhow::Result<i32> {
+    let cancellation = Cancellation::new()?;
+    let mut child = launch
+        .command()
+        .stdin(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
+    process::quiet_core_dumps(&child);
+    let mut escalation = process::Escalation::new(stop_timeout, None);
+    let stopped = process::stop_group(
+        &child,
+        rustix::process::Signal::TERM,
+        &mut escalation,
+        &cancellation.token,
+        None,
+        |step| {
+            if step == Some(process::Step::Ask) {
+                match launch::cancel_in_bottle(paths, name, &launch.host) {
+                    Ok(Some(launch::BottleCancel::WrapperOnly)) => note(&tr!(
+                        "exec-crossover-left-open",
+                        program = file_name(program),
+                        name = name
+                    )),
+                    Ok(_) => {}
+                    Err(err) => note(&tr!(
+                        "warning-line",
+                        message = format!("{:#}", anyhow::Error::from(err))
+                    )),
+                }
+            }
+            Ok::<(), std::convert::Infallible>(())
+        },
+    );
+    let ended = match stopped {
+        Ok(Ok(ended)) => ended,
+        Ok(Err((never, _))) => match never {},
+        Err(err) => {
+            process::kill_and_reap(&mut child);
+            return Err(anyhow::Error::from(err).context(tr!("exec-crossover-stop-failed")));
+        }
+    };
+    let status = child
+        .wait()
+        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
+    drop(cancellation);
+    if ended == process::Ended::Unconfirmed {
+        bail!(tr!("exec-crossover-stop-failed"));
+    }
+    if ended == process::Ended::Stopped {
+        return Ok(i32::from(cancel::EXIT));
+    }
+    Ok(exit_code(status))
 }
 
 /// Runs `launch` attached to the terminal.
