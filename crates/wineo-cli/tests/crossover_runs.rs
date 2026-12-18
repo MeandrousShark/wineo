@@ -619,3 +619,43 @@ fn crossover_refusals_come_before_the_before_hook() {
         assert!(!mark.exists(), "{case}: the before hook ran");
     }
 }
+
+/// Scratch: the outlives test 30 times, failing at once on a record left.
+#[test]
+fn scratch_stress_outlives() {
+    let mut failures = Vec::new();
+    for round in 0..30 {
+        let b = Bottle::new();
+        b.launcher_with("game.exe", 300, "trap \"\" TERM; ");
+        assert_success(&b.run(&["start", "game"]));
+        let child = b.child("game.exe");
+        thread::sleep(Duration::from_millis(300));
+        assert_success(&b.run(&["stop", "game"]));
+        b.f.wait_for_run_end("game", "stopped");
+        if b.busy() {
+            let record = fs::read_to_string(b.bottle().join("fake-pids")).unwrap_or_default();
+            let described: Vec<String> = record
+                .split_whitespace()
+                .filter_map(|word| word.parse::<u32>().ok())
+                .map(describe)
+                .collect();
+            failures.push(format!(
+                "round {round}: child {} running={}\nrecord:\n{record}described:\n{}\nserver:\n{}\nwrapper:\n{}\nlog:\n{}",
+                child,
+                process_running(child),
+                described.join("\n"),
+                b.server_log(),
+                b.wrapper_log(),
+                b.f.log("game")
+            ));
+            thread::sleep(Duration::from_millis(500));
+            failures.push(format!(
+                "  after 500 ms busy={} record={:?}",
+                b.busy(),
+                fs::read_to_string(b.bottle().join("fake-pids")).unwrap_or_default()
+            ));
+        }
+        drop(b);
+    }
+    assert!(failures.is_empty(), "{} failed:\n{}", failures.len() / 2, failures.join("\n"));
+}
