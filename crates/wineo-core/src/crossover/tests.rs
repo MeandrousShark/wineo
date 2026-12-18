@@ -1017,3 +1017,59 @@ fn the_fake_drops_what_ended_when_it_waits_the_bottle_idle() {
     assert_eq!(server(&runner, &bottle, "-w"), Some(0));
     assert!(!bottle.join("fake-pids").exists());
 }
+
+/// An anchor gone while a member of its group runs on is no proof of
+/// anything: the bottle stays busy and on record, `-w` doesn't call it
+/// idle, and `-k` still reaches the member through the group.
+#[test]
+fn the_fake_keeps_a_group_whose_anchor_died_while_a_member_runs() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "long.exe");
+    let mut child = start_in(&runner, &bottle, &program);
+    wait_for_file(&root.path().join("long.exe.pid"));
+    let member: u32 = std::fs::read_to_string(root.path().join("long.exe.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    // Once the record names the program, the anchor has nothing left to
+    // write.
+    let record = bottle.join("fake-pids");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let anchor: i32 = loop {
+        let text = std::fs::read_to_string(&record).unwrap_or_default();
+        let fields: Vec<&str> = text.split_whitespace().collect();
+        if fields.get(1) == Some(&member.to_string().as_str()) {
+            break fields[0].parse().unwrap();
+        }
+        assert!(Instant::now() < deadline, "the record never named the program");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(anchor).unwrap(),
+        rustix::process::Signal::KILL,
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while crate::test_script::process_running(anchor as u32) {
+        assert!(Instant::now() < deadline, "the anchor never died");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(crate::test_script::process_running(member));
+
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
+    let cap = [("FAKE_WINESERVER_CAP", "1")];
+    assert_eq!(server_with(&runner, &bottle, "-w", &cap), None);
+    assert!(record.exists());
+    assert_eq!(server(&runner, &bottle, "-k"), Some(0));
+    assert!(!crate::test_script::process_running(member));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(1));
+    assert!(!record.exists());
+    wait_for(&mut child, Duration::from_secs(10));
+    drop(child);
+    assert_nothing_left(root.path());
+}

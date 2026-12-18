@@ -570,25 +570,51 @@ rm -f "$pids"
 );
 
 /// Defines `live ANCHOR [t=WRITTEN]`, which tells whether a bottle record's
-/// anchor still runs and is the one recorded: 0 if so, 1 if it's gone, a
-/// zombie, or a process that took its number since, and 2 when it can't
+/// program still runs: 0 if its anchor is the one recorded and runs, or is
+/// gone or a zombie while a member of its group runs on; 1 if the whole
+/// group is gone, or the number names a process that took it since (which
+/// the system allows only once the group is empty); and 2 when it can't
 /// tell, with `why` set. Needs `state_of`, `recorded`, and `$pids`.
 ///
 /// A macro, so the fake CrossOver's scripts can include it with `concat!`.
 macro_rules! bottle_live {
     () => {
-        r#"live() {
+        r#"# Whether anything still runs in group $1: 0 if a member that isn't a
+# zombie does, 1 if none, 2 when `ps` can't say.
+group_alive() {
+    if ! members=$(ps -A -o pgid= -o stat= 2>/dev/null); then
+        why="ps couldn't list the processes"
+        return 2
+    fi
+    while read -r pgid stat; do
+        [ "$pgid" = "$1" ] || continue
+        case $stat in Z*) ;; *) return 0 ;; esac
+    done <<EOF
+$members
+EOF
+    return 1
+}
+live() {
     why=
     state=$(state_of "$1")
     case $? in
     0) ;;
-    1) return 1 ;;
+    # A gone or zombie anchor ends nothing by itself: until no member is
+    # left, its group still runs, and no other process can have the number.
+    1)
+        group_alive "$1"
+        return
+        ;;
     *)
         why="its state can't be read"
         return 2
         ;;
     esac
-    case $state in Z*) return 1 ;; esac
+    case $state in Z*)
+        group_alive "$1"
+        return
+        ;;
+    esac
     recorded "$1" "${2#t=}"
 }
 "#
@@ -830,7 +856,13 @@ if ($command eq 'run') {
     # is then signalled alone.
     my $group = `'$PS' -o pgid= -p $anchor`;
     $group =~ s/\s+//g;
-    exit 0 if $group eq '';
+    if ($group eq '') {
+        # The anchor is gone, but a member left in its group pins the number.
+        my $left = members($anchor, undef);
+        exit 1 unless defined $left;
+        exit 0 if $left == 0;
+        $group = $anchor;
+    }
     if ($group ne $anchor) {
         kill $name, $anchor;
         exit 0;
