@@ -491,6 +491,73 @@ fn adopting_a_bottle_works_only_inside_the_prefix_root() {
     assert!(f.created_config("again").is_empty());
 }
 
+/// `set prefix=` follows `import --adopt`: on CrossOver, a bottle outside
+/// the prefix root is refused, whether the environment is on CrossOver
+/// already or switches in the same command. A folder not made yet, a bottle
+/// inside the root, and a Wine environment's prefix anywhere are fine.
+#[test]
+fn set_prefix_to_a_bottle_outside_the_prefix_root_is_refused() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let use_import = "is already a CrossOver bottle. Bring it in with `wineo import` instead.";
+    // Stand-ins for a portable folder's bottle and the CrossOver app's own.
+    let portable = f.root.path().join("Portable/prefixes/game");
+    let app_bottle = f
+        .root
+        .path()
+        .join("Library/Application Support/CrossOver/Bottles/game");
+    hand_written(&f, "game", "crossover", &prefixes(&f).join("game"));
+    f.environment("wined", "");
+    for outside in [&portable, &app_bottle] {
+        bottle(outside, ARM64);
+        let prefix = format!("prefix={}", outside.display());
+        refused(&run(&f, &app, &["set", "game", &prefix]), use_import);
+        refused(
+            &run(&f, &app, &["set", "wined", "runner=crossover", &prefix]),
+            use_import,
+        );
+        assert!(
+            !f.created_config("game")
+                .contains(&outside.display().to_string())
+        );
+        let wined = f.created_config("wined");
+        assert!(!wined.contains(&outside.display().to_string()), "{wined}");
+        assert!(!wined.contains("crossover"), "{wined}");
+        assert_eq!(conf(outside), ARM64);
+    }
+
+    let missing = f.root.path().join("Elsewhere/game");
+    assert_success(&run(
+        &f,
+        &app,
+        &["set", "game", &format!("prefix={}", missing.display())],
+    ));
+    assert!(!missing.exists());
+
+    let inside = prefixes(&f).join("kept");
+    bottle(&inside, ARM64);
+    assert_success(&run(
+        &f,
+        &app,
+        &["set", "game", &format!("prefix={}", inside.display())],
+    ));
+    assert!(
+        f.created_config("game")
+            .contains(&format!("prefix = \"{}\"", f.shown(&inside))),
+        "{}",
+        f.created_config("game")
+    );
+
+    let wine = f.root.path().join("Portable/prefixes/wine");
+    fs::create_dir_all(wine.join("drive_c")).unwrap();
+    fs::write(wine.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    assert_success(&run(
+        &f,
+        &app,
+        &["set", "wined", &format!("prefix={}", wine.display())],
+    ));
+}
+
 #[test]
 fn cloning_a_bottle_gives_the_copy_a_new_id() {
     let f = Fixture::new();
