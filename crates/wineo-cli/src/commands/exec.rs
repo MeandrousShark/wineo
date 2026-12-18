@@ -96,22 +96,26 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         .host
         .runner()
         .is_some_and(|runner| runner.is_crossover());
-    let code = if folders.is_empty() && crossover {
-        run_in_bottle(
-            paths,
-            &environment.name,
-            &launch,
-            Duration::from_secs(global.stop_timeout.into()),
-            &args.program,
-        )?
+    let stop_timeout = Duration::from_secs(global.stop_timeout.into());
+    let code = if crossover {
+        let name = &environment.name;
+        match run_in_bottle(paths, name, &launch, stop_timeout, &args.program)? {
+            // From a game folder, the folder stays in use until the bottle
+            // is idle, as for Wine.
+            Wrapped::Exited(code) if !folders.is_empty() => {
+                if wait_for_bottle(paths, name, &launch, &args.program)? {
+                    i32::from(cancel::EXIT)
+                } else {
+                    code
+                }
+            }
+            Wrapped::Exited(code) => code,
+            Wrapped::Stopped => i32::from(cancel::EXIT),
+        }
     } else if folders.is_empty() {
         run_attached(&launch)?
     } else {
-        run_settled(
-            &launch,
-            Duration::from_secs(global.stop_timeout.into()),
-            &args.program,
-        )?
+        run_settled(&launch, stop_timeout, &args.program)?
     };
     drop(folders);
     Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
@@ -203,7 +207,7 @@ fn run_in_bottle(
     launch: &Launch,
     stop_timeout: Duration,
     program: &str,
-) -> anyhow::Result<i32> {
+) -> anyhow::Result<Wrapped> {
     let cancellation = Cancellation::new()?;
     let mut child = launch
         .command()
@@ -213,6 +217,9 @@ fn run_in_bottle(
         .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
     process::quiet_core_dumps(&child);
     let mut escalation = process::Escalation::new(stop_timeout, None);
+    // A forced cancel starts at the kill, so the bottle is seen to on
+    // whichever step comes first.
+    let mut bottle: Option<anyhow::Result<()>> = None;
     let stopped = process::stop_group(
         &child,
         rustix::process::Signal::TERM,
@@ -220,19 +227,8 @@ fn run_in_bottle(
         &cancellation.token,
         None,
         |step| {
-            if step == Some(process::Step::Ask) {
-                match launch::cancel_in_bottle(paths, name, &launch.host) {
-                    Ok(Some(launch::BottleCancel::WrapperOnly)) => note(&tr!(
-                        "exec-crossover-left-open",
-                        program = file_name(program),
-                        name = name
-                    )),
-                    Ok(_) => {}
-                    Err(err) => note(&tr!(
-                        "warning-line",
-                        message = format!("{:#}", anyhow::Error::from(err))
-                    )),
-                }
+            if step.is_some() && bottle.is_none() {
+                bottle = Some(cancel_bottle(paths, name, launch, program));
             }
             Ok::<(), std::convert::Infallible>(())
         },
@@ -252,10 +248,64 @@ fn run_in_bottle(
     if ended == process::Ended::Unconfirmed {
         bail!(tr!("exec-crossover-stop-failed"));
     }
+    bottle.transpose()?;
     if ended == process::Ended::Stopped {
-        return Ok(i32::from(cancel::EXIT));
+        return Ok(Wrapped::Stopped);
     }
-    Ok(exit_code(status))
+    Ok(Wrapped::Exited(exit_code(status)))
+}
+
+/// How an exec's CrossOver wrapper ended.
+enum Wrapped {
+    Exited(i32),
+    /// Canceled, and its bottle seen to.
+    Stopped,
+}
+
+/// The bottle half of cancelling an exec on CrossOver: the program runs
+/// detached there, out of the wrapper's group. Notes when a run's game kept
+/// it from being ended, and fails when it couldn't be confirmed ended.
+fn cancel_bottle(paths: &Paths, name: &str, launch: &Launch, program: &str) -> anyhow::Result<()> {
+    match launch::cancel_in_bottle(paths, name, &launch.host) {
+        Ok(Some(launch::BottleCancel::WrapperOnly)) => note(&tr!(
+            "exec-crossover-left-open",
+            program = file_name(program),
+            name = name
+        )),
+        Ok(Some(launch::BottleCancel::Unconfirmed)) => bail!(tr!("exec-crossover-stop-failed")),
+        Ok(Some(launch::BottleCancel::Ended) | None) => {}
+        Err(err) => note(&tr!(
+            "warning-line",
+            message = format!("{:#}", anyhow::Error::from(err))
+        )),
+    }
+    Ok(())
+}
+
+/// Waits for the bottle to be idle after a CrossOver exec from a game folder
+/// returned. True when Ctrl+C ended the wait, after seeing to the bottle as
+/// a cancel during the wrapper does.
+fn wait_for_bottle(
+    paths: &Paths,
+    name: &str,
+    launch: &Launch,
+    program: &str,
+) -> anyhow::Result<bool> {
+    let Host::Wine { runner, prefix } = &launch.host else {
+        return Ok(false);
+    };
+    let cancellation = Cancellation::new()?;
+    match runner.wait_idle_for_copy(prefix, &cancellation.token) {
+        Err(wineo_core::error::Error::Canceled(_)) => {
+            drop(cancellation);
+            cancel_bottle(paths, name, launch, program)?;
+            Ok(true)
+        }
+        other => {
+            other?;
+            Ok(false)
+        }
+    }
 }
 
 /// Runs `launch` attached to the terminal.

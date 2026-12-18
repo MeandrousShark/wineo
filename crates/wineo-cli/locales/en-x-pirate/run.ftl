@@ -25,7 +25,7 @@ run-stopping = Bringin' { $name } to anchor, press Ctrl+C again to force it
 exec-waiting = Waitin' on programs { $program } started. Press Ctrl+C to stop 'em.
 exec-force-hint = Press Ctrl+C again to force 'em to stop.
 # Ctrl+C on an exec in a CrossOver bottle that a run of $name also uses.
-exec-crossover-left-open = Quit waitin' on { $program }. She may still be afloat, since { $name } be sailin' in the same bottle.
+exec-crossover-left-open = { $program } may still be afloat, since { $name } be sailin' in the same bottle.
 exec-crossover-stop-failed = CrossOver's wrapper couldn't be confirmed sunk
 
 ## logs. $path is a file.

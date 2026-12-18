@@ -298,7 +298,7 @@ fn cancelling_an_exec_beside_a_crossover_run_leaves_the_bottle_alone() {
     assert_eq!(code, Some(130), "{err}");
     assert!(
         err.contains(
-            "Stopped waiting for tool.exe. It may still be open, since game is running in the same bottle."
+            "tool.exe may still be open, since game is running in the same bottle."
         ),
         "{err}"
     );
