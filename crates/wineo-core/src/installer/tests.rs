@@ -541,3 +541,57 @@ fn cleanup_after_a_crossover_installer_whose_wrapper_is_gone_asks_the_bottle() {
         bottle.assert_empty();
     }
 }
+
+/// A CrossOver installer's wrapper read as owned, then gone by the time of
+/// its kill, as one handing off can be: cleanup still ends the bottle
+/// through its wineserver, as for a group gone from the start.
+#[test]
+fn cleanup_after_a_crossover_installer_whose_wrapper_exits_before_its_kill_ends_the_bottle() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let bottle = crate::runtime::tests::Bottle::new(root.path());
+    let (wrapper, identity) = bottle.hand_off();
+    let runtime = Runtime::new(&paths, "hades");
+    runtime
+        .write_operation(&OperationState {
+            operation: Operation::Install,
+            program: "setup.exe".to_owned(),
+            runner: bottle.runner.clone(),
+            prefix: bottle.bottle.clone(),
+            pid: Some(identity.group),
+            group: Some(identity.group),
+            boot_id: Some(identity.boot_id.clone()),
+            leader_start: Some(identity.leader_start),
+            started_at: Timestamp::now(),
+        })
+        .unwrap();
+    let wrapper = std::cell::RefCell::new(wrapper);
+
+    let cleaned = clean_up_killing(
+        &paths,
+        &GlobalConfig::default(),
+        "hades",
+        Duration::from_secs(10),
+        |_| Ok(()),
+        |target| {
+            // Read as owned a moment ago; the wrapper exits now.
+            wrapper.borrow_mut().wait().unwrap();
+            target
+                .runner
+                .kill_owned(&target.prefix, target.identity().as_ref())
+        },
+    )
+    .unwrap();
+    assert_eq!(cleaned, Some(Cleaned::Stopped));
+    assert!(
+        bottle
+            .server_calls()
+            .iter()
+            .any(|call| call.starts_with("-k ")),
+        "{:?}",
+        bottle.server_calls()
+    );
+    assert!(runtime.read_operation().unwrap().is_none());
+    drop(wrapper);
+    bottle.assert_empty();
+}
