@@ -1224,3 +1224,19 @@ fn a_clone_cant_take_another_spelling_of_a_named_folder() {
     );
     assert!(!prefixes(&f).join("copy").exists());
 }
+
+/// Nesting folds case too: a copy can't land on a missing `copy` while
+/// another environment names `Copy/child`.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_clone_cant_nest_with_another_spelling_of_a_named_folder() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.environment("game", "");
+    hand_written(&f, "inner", "wine", &prefixes(&f).join("Copy/child"));
+    refused(
+        &run(&f, &app, &["clone", "game", "copy"]),
+        "inner's prefix is inside copy's prefix.",
+    );
+    assert!(!prefixes(&f).join("copy").exists());
+}

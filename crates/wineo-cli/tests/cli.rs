@@ -3022,6 +3022,72 @@ fn set_desktop_rejects_a_missing_windows_executable() {
     );
 }
 
+/// A `prefix=` in the same `set` moves the targets, so a desktop entry's
+/// program is looked for in the new folder, not the old one.
+#[cfg(target_os = "linux")]
+#[test]
+fn set_desktop_with_a_new_prefix_looks_in_the_new_one() {
+    let root = tempfile::tempdir().unwrap();
+    let old = root.path().join("prefixes/old");
+    scannable_prefix(&old);
+    let new = root.path().join("prefixes/new");
+    scannable_prefix(&new);
+    put(&new, "drive_c/App/App.exe", b"MZ");
+    write_environment(
+        root.path(),
+        "app",
+        &format!(
+            "prefix = \"{}\"\nrunner = \"wine\"\narch = \"win64\"\n\n[targets.app]\nexe = 'C:\\App\\App.exe'\n",
+            old.display()
+        ),
+    );
+    let bin = fake_tools(root.path(), None);
+
+    let mut set = wineo(root.path());
+    set.env("PATH", path_ahead_of_system(&bin)).args([
+        "set",
+        "app",
+        &format!("prefix={}", new.display()),
+        "targets.app.desktop=true",
+    ]);
+    let out = output(&mut set);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let config =
+        fs::read_to_string(wineo_dirs::config_dir(root.path()).join("environments/app.toml"))
+            .unwrap();
+    assert!(config.contains("prefixes/new"), "{config}");
+}
+
+/// Quotes typed into a runner name are kept, as the writer keeps them, so
+/// the name is refused now rather than at the next start.
+#[test]
+fn set_refuses_a_runner_name_with_quotes_in_it() {
+    let root = tempfile::tempdir().unwrap();
+    let prefix = root.path().join("prefixes/app");
+    scannable_prefix(&prefix);
+    let path = write_environment(
+        root.path(),
+        "app",
+        &format!(
+            "prefix = \"{}\"\nrunner = \"wine\"\narch = \"win64\"\n",
+            prefix.display()
+        ),
+    );
+    let bin = fake_tools(root.path(), None);
+    let before = fs::read_to_string(&path).unwrap();
+
+    let mut set = wineo(root.path());
+    set.env("PATH", path_ahead_of_system(&bin))
+        .args(["set", "app", "runner=\"wine\""]);
+    let out = output(&mut set);
+    assert!(
+        !out.status.success(),
+        "{}",
+        fs::read_to_string(&path).unwrap()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+}
+
 // Desktop entries are Linux-only.
 #[cfg(target_os = "linux")]
 #[test]

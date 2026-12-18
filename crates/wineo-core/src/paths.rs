@@ -786,32 +786,55 @@ pub fn same_place(first: &Path, second: &Path) -> bool {
 }
 
 pub(crate) fn same_place_folding(first: &Path, second: &Path, fold: bool) -> bool {
-    if first == second {
-        return true;
-    }
-    if !fold {
-        return false;
-    }
-    let (first_base, first_tail) = split_missing(first);
-    let (second_base, second_tail) = split_missing(second);
-    first_base == second_base
-        && !first_tail.is_empty()
-        && first_tail.to_lowercase() == second_tail.to_lowercase()
+    nesting_folding(first, second, fold) == Some(std::cmp::Ordering::Equal)
 }
 
-/// The longest part of `path` that exists, and the rest as text.
-fn split_missing(path: &Path) -> (PathBuf, String) {
+/// How two `resolve`d paths sit, folding case as `same_place` does: `Equal`
+/// for one place, `Less` when `second` is inside `first`, `Greater` when
+/// `first` is inside `second`, and `None` when they're apart.
+pub fn nesting(first: &Path, second: &Path) -> Option<std::cmp::Ordering> {
+    nesting_folding(first, second, cfg!(target_os = "macos"))
+}
+
+pub(crate) fn nesting_folding(
+    first: &Path,
+    second: &Path,
+    fold: bool,
+) -> Option<std::cmp::Ordering> {
+    let first = parts(first, fold);
+    let second = parts(second, fold);
+    let alike = first
+        .iter()
+        .zip(&second)
+        .all(|(a, b)| a.0 == b.0 || (a.1 && b.1 && a.0.to_lowercase() == b.0.to_lowercase()));
+    alike.then(|| first.len().cmp(&second.len()))
+}
+
+/// Each component of `path`, and whether it's past what exists, which is
+/// only worked out when case is folded. Only two parts that are both past
+/// it fold: on APFS one that exists in any case exists in every case.
+fn parts(path: &Path, fold: bool) -> Vec<(String, bool)> {
+    let components: Vec<String> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let existing = if fold {
+        existing_len(path)
+    } else {
+        components.len()
+    };
+    components
+        .into_iter()
+        .enumerate()
+        .map(|(index, part)| (part, index >= existing))
+        .collect()
+}
+
+/// How many components of `path` lead to something that exists.
+fn existing_len(path: &Path) -> usize {
     let mut base = path.to_owned();
-    let mut tail = Vec::new();
-    while base.symlink_metadata().is_err() {
-        let Some(name) = base.file_name() else { break };
-        tail.push(name.to_string_lossy().into_owned());
-        if !base.pop() {
-            break;
-        }
-    }
-    tail.reverse();
-    (base, tail.join("/"))
+    while base.symlink_metadata().is_err() && base.pop() {}
+    base.components().count()
 }
 
 #[cfg(test)]

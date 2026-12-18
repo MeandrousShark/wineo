@@ -445,7 +445,18 @@ fn check_desktop(
         return Ok(());
     }
     let environment = Environment::load(paths, name).ok();
-    let Some(prefix) = environment.as_ref().and_then(|env| env.prefix(paths).ok()) else {
+    // The folder the targets will run in: a `prefix=` in the same command
+    // moves them.
+    let moved = pairs
+        .iter()
+        .rev()
+        .find(|(key, _)| *key == "prefix")
+        .map(|(_, raw)| new_prefix(paths, raw));
+    let prefix = match moved {
+        Some(moved) => moved,
+        None => environment.as_ref().and_then(|env| env.prefix(paths).ok()),
+    };
+    let Some(prefix) = prefix else {
         return Ok(());
     };
     // No prefix yet means nothing to resolve against, so the next launch,
@@ -535,7 +546,7 @@ pub fn changed_runner<'a>(pairs: &[(&'a str, &'a str)]) -> Option<&'a str> {
         .iter()
         .rev()
         .find(|(key, _)| *key == "runner")
-        .map(|(_, raw)| unquote(raw))
+        .map(|(_, raw)| *raw)
 }
 
 /// Quoting is optional on the command line, so both spellings mean the same.
@@ -549,11 +560,13 @@ fn unquote(raw: &str) -> &str {
         .unwrap_or(raw)
 }
 
+/// The value a string setting gets, as the writer stores it: quotes typed
+/// into it are part of the name, which the checks then refuse.
 fn new_setting<'a>(set: &[(&str, &'a str)], key: &str) -> Option<&'a str> {
     set.iter()
         .rev()
         .find(|(candidate, _)| *candidate == key)
-        .map(|(_, raw)| unquote(raw))
+        .map(|(_, raw)| *raw)
 }
 
 /// Settings only a Proton environment has anything to do with.

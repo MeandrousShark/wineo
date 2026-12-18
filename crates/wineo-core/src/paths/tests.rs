@@ -614,3 +614,48 @@ fn same_place_folds_case_only_past_what_exists() {
         true
     ));
 }
+
+/// Nesting folds case the same way, so a missing `copy` and `Copy/child`
+/// are one inside the other, either way round.
+#[test]
+fn nesting_folds_case_only_past_what_exists() {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    let root = crate::test_script::tempdir();
+    let base = std::fs::canonicalize(root.path()).unwrap();
+    let copy = base.join("copy");
+    let child = base.join("Copy/child");
+    assert_eq!(nesting_folding(&copy, &child, true), Some(Less));
+    assert_eq!(nesting_folding(&child, &copy, true), Some(Greater));
+    assert_eq!(
+        nesting_folding(&copy, &base.join("COPY"), true),
+        Some(Equal)
+    );
+    assert_eq!(nesting_folding(&copy, &child, false), None);
+    assert_eq!(
+        nesting_folding(&copy, &base.join("copy/child"), false),
+        Some(Less)
+    );
+    assert_eq!(
+        nesting_folding(&copy, &base.join("other/child"), true),
+        None
+    );
+    // Folders that exist keep their case.
+    std::fs::create_dir_all(base.join("Real")).unwrap();
+    std::fs::create_dir_all(base.join("real")).unwrap();
+    assert_eq!(
+        nesting_folding(&base.join("Real"), &base.join("real/x"), true),
+        None
+    );
+    // Nor does a folder that exists match a missing spelling of it, which
+    // only a case-sensitive volume can have.
+    std::fs::create_dir_all(base.join("Only")).unwrap();
+    assert_eq!(
+        nesting_folding(&base.join("Only/x"), &base.join("only/x"), true),
+        None
+    );
+    assert_eq!(
+        nesting_folding(&base.join("Real"), &base.join("Real/New/x"), true),
+        Some(Less)
+    );
+}

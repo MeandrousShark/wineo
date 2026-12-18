@@ -1100,6 +1100,17 @@ fn relate(first: &Path, second: &Path) -> Relation {
     }
 }
 
+/// `relate`, with the parts that don't exist yet compared the way
+/// `paths::same_place` does.
+fn place(first: &Path, second: &Path) -> Relation {
+    match crate::paths::nesting(first, second) {
+        Some(std::cmp::Ordering::Equal) => Relation::Equal,
+        Some(std::cmp::Ordering::Greater) => Relation::Inside,
+        Some(std::cmp::Ordering::Less) => Relation::Contains,
+        None => Relation::Apart,
+    }
+}
+
 /// Every pair of resolved prefixes where one is inside the other, as
 /// `(inner, outer)` names in the order of `prefixes`. Unlike `check_overlap`
 /// it doesn't stop at the first hit. Equal prefixes are sharing, not nesting.
@@ -1129,20 +1140,8 @@ fn check_overlap(paths: &Paths, name: &str, prefix: &Path, allow_equal: bool) ->
             continue;
         }
         match loaded.and_then(|env| env.prefix(paths)) {
-            Ok(other_prefix) => match relate(&wanted, &crate::paths::resolve(&other_prefix)) {
-                // Two spellings of a missing folder that APFS makes one.
-                Relation::Apart
-                    if !allow_equal
-                        && crate::paths::same_place(
-                            &wanted,
-                            &crate::paths::resolve(&other_prefix),
-                        ) =>
-                {
-                    return Err(Error::PrefixTaken {
-                        path: wanted,
-                        owner: other,
-                    });
-                }
+            // Folding case past what exists, as APFS will once it's made.
+            Ok(other_prefix) => match place(&wanted, &crate::paths::resolve(&other_prefix)) {
                 Relation::Equal if allow_equal => {}
                 Relation::Equal => {
                     return Err(Error::PrefixTaken {
