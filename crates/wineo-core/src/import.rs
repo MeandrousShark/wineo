@@ -381,8 +381,10 @@ pub fn preflight(
     }
     check_shared_configs(paths, &request.name, [source, &destination])?;
     check_destination(paths, &request.name, request.adopt, &destination)?;
-    if request.adopt && bottle {
-        crate::environment::check_prefix_for(paths, &request.name, &destination, true)?;
+    // Whatever the layout: an adopted Wine prefix can't take a folder a
+    // CrossOver environment names either.
+    if request.adopt {
+        crate::environment::check_prefix_for(paths, &request.name, &destination, bottle)?;
     }
     Ok(destination)
 }
@@ -475,10 +477,10 @@ pub fn execute_reviewed(
     }
     Runtime::new(paths, &request.name).check_quiet(&request.name)?;
     let bottle = runner.is_crossover();
+    if request.adopt {
+        crate::environment::check_prefix_for(paths, &request.name, &destination, bottle)?;
+    }
     if bottle {
-        if request.adopt {
-            crate::environment::check_prefix_for(paths, &request.name, &destination, true)?;
-        }
         // CrossOver's own copy shuts a bottle down first; wineo won't.
         if crate::crossover::bottle::in_use(&runner, &source_root)? {
             bail!(crate::crossover::text::busy(&source_root));
@@ -627,7 +629,10 @@ pub(crate) fn restore_copied_bottle(runner: &Runner, destination: &Path) -> Resu
         // The copier keeps modes, so a read-only folder in it has to be
         // opened up before it can go.
         copy::make_removable(destination);
-        if let Err(removing) = fs::remove_dir_all(destination) {
+        // A copy cxbottle already took away is as removed as it gets.
+        if let Err(removing) = fs::remove_dir_all(destination)
+            && removing.kind() != std::io::ErrorKind::NotFound
+        {
             bail!(
                 "{err}; the copy at {} couldn't be removed ({removing}), so remove it before trying again",
                 destination.display()

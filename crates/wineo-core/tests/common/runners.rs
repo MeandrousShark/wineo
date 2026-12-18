@@ -695,7 +695,8 @@ exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
 /// wait that many seconds first, with its pid in `fake-cxbottle.pid` beside
 /// it, `FAKE_CXBOTTLE_ARCH` replaces the
 /// `WineArch` written, `FAKE_CXBOTTLE_NO_PREVIEW` leaves `Preview` out,
-/// `FAKE_CXBOTTLE_RESTORE_FAIL` makes `--restored` fail, and
+/// `FAKE_CXBOTTLE_RESTORE_FAIL` makes `--restored` fail (`gone` removes
+/// the bottle first, `stuck` makes its parent read-only so it can't go), and
 /// `FAKE_CXBOTTLE_MENUS` is the `MenuMode` it leaves.
 const FAKE_CXBOTTLE: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >>"${0%/*}/fake-cxbottle.args"
@@ -767,6 +768,10 @@ create)
 restored)
     [ -f "$bottle/cxbottle.conf" ] || exit 1
     if [ -n "${FAKE_CXBOTTLE_RESTORE_FAIL-}" ]; then
+        case $FAKE_CXBOTTLE_RESTORE_FAIL in
+        gone) rm -rf "$bottle" ;;
+        stuck) chmod 555 "${bottle%/*}" ;;
+        esac
         echo "fake cxbottle: can't restore $bottle" >&2
         exit 1
     fi

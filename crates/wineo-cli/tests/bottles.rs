@@ -1065,3 +1065,162 @@ fn cxbottle_runs_with_wineos_flags_and_none_of_the_managed_variables() {
         )
     );
 }
+
+/// A config written by hand can name a folder another CrossOver config
+/// does. The start that would make the bottle refuses, so it's never both's.
+#[test]
+fn a_start_wont_build_a_bottle_another_environment_names() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let shared = f.root.path().join("shared");
+    for name in ["first", "second"] {
+        let path = f.config_dir().join(format!("environments/{name}.toml"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            format!(
+                "prefix = \"{}\"\nrunner = \"crossover\"\narch = \"win64\"\n\n[targets.game]\nexe = \"C:\\\\game.exe\"\ndefault = true\n",
+                shared.display()
+            ),
+        )
+        .unwrap();
+    }
+    refused(
+        &run(&f, &app, &["start", "first"]),
+        "is already second's bottle, and bottles can't be shared.",
+    );
+    assert!(!shared.exists());
+}
+
+/// Adopting a Wine prefix can't take a folder a CrossOver config names.
+#[test]
+fn a_wine_adopt_cant_take_a_planned_bottle() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let planned = f.root.path().join("planned");
+    hand_written(&f, "first", "crossover", &planned);
+    fs::create_dir_all(planned.join("drive_c")).unwrap();
+    fs::write(
+        planned.join("system.reg"),
+        "WINE REGISTRY Version 2\n\n#arch=win64\n",
+    )
+    .unwrap();
+    let output = wineo(&f, &app)
+        .args(["import", "prefix"])
+        .arg(&planned)
+        .args(["-n", "second", "--runner", "wine", "--adopt"])
+        .output()
+        .unwrap();
+    refused(
+        &output,
+        "is already first's bottle, and bottles can't be shared.",
+    );
+    assert!(f.created_config("second").is_empty());
+}
+
+/// A bottle in `pfx/` with only its `cxbottle.conf` is still a bottle to
+/// `rm --include-prefix`.
+#[test]
+fn rm_include_prefix_takes_a_bare_bottle_in_pfx() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let dir = f.root.path().join("compat");
+    fs::create_dir_all(dir.join("pfx")).unwrap();
+    write_bottle_conf(&dir.join("pfx"), "compat");
+    hand_written(&f, "compat", "crossover", &dir);
+    assert_success(&run(&f, &app, &["rm", "compat", "--include-prefix"]));
+    assert!(!dir.exists());
+}
+
+/// A runner-only switch to Wine reads a bottle in `pfx/` too, even when the
+/// current runner doesn't resolve.
+#[test]
+fn set_runner_to_wine_sees_a_bottle_in_pfx() {
+    let f = Fixture::new();
+    let dir = f.root.path().join("compat");
+    fs::create_dir_all(dir.join("pfx")).unwrap();
+    write_bottle_conf(&dir.join("pfx"), "compat");
+    hand_written(&f, "compat", "crossover", &dir);
+    refused(
+        &f.run(&["set", "compat", "runner=wine"]),
+        "`compat` runs on crossover and `wine` is a wine runner.",
+    );
+}
+
+/// Quotes typed into a `prefix=` value are kept in the path the config
+/// gets, so the checks look at that path, not the one without them.
+#[test]
+fn set_prefix_checks_the_path_it_stores() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let here = f.root.path().join("here");
+    fs::create_dir_all(&here).unwrap();
+    let quoted = here.join("\"game\"");
+    let path = f.config_dir().join("environments/first.toml");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        format!(
+            "prefix = '{}'\nrunner = \"crossover\"\narch = \"win64\"\n",
+            quoted.display()
+        ),
+    )
+    .unwrap();
+    f.environment("second", "");
+    let output = wineo(&f, &app)
+        .current_dir(&here)
+        .args(["set", "second", "prefix=\"game\""])
+        .output()
+        .unwrap();
+    refused(
+        &output,
+        "is already first's bottle, and bottles can't be shared.",
+    );
+}
+
+/// A copy cxbottle already took away counts as removed, and one that truly
+/// can't go is named in the error so it can be removed by hand.
+#[test]
+fn a_failed_restore_reports_only_a_copy_still_there() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for (how, left) in [("gone", false), ("stuck", true)] {
+        let f = Fixture::new();
+        let app = f.crossover_app();
+        let source = f.root.path().join("source");
+        bottle(&source, ARM64);
+        let output = wineo(&f, &app)
+            .env("FAKE_CXBOTTLE_RESTORE_FAIL", how)
+            .args(["import", "prefix"])
+            .arg(&source)
+            .args(["-n", "copy", "--runner", "crossover"])
+            .output()
+            .unwrap();
+        let copy = prefixes(&f).join("copy");
+        let _ = fs::set_permissions(prefixes(&f), fs::Permissions::from_mode(0o755));
+        refused(&output, "cxbottle failed to prepare the copied bottle");
+        let reported = stderr(&output).contains(&format!(
+            "the copy at {} couldn't be removed",
+            copy.display()
+        ));
+        assert_eq!(reported, left, "{how}: {}", stderr(&output));
+        assert_eq!(copy.exists(), left, "{how}");
+        assert!(f.created_config("copy").is_empty(), "{how}");
+    }
+}
+
+/// On APFS's default case-insensitive volumes, a copy can't land on a
+/// spelling of a folder another environment names before it exists.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_clone_cant_take_another_spelling_of_a_named_folder() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.environment("game", "");
+    hand_written(&f, "first", "wine", &prefixes(&f).join("Copy"));
+    refused(
+        &run(&f, &app, &["clone", "game", "copy"]),
+        "is already first's prefix. Pick another directory.",
+    );
+    assert!(!prefixes(&f).join("copy").exists());
+}

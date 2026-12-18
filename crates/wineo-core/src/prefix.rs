@@ -158,7 +158,7 @@ pub fn wine_prefix_in(dir: &Path) -> Option<PathBuf> {
     let proton = dir.join("pfx");
     if is_prefix(dir) || crate::crossover::bottle::is_bottle(dir) {
         Some(dir.to_owned())
-    } else if is_prefix(&proton) {
+    } else if is_prefix(&proton) || crate::crossover::bottle::is_bottle(&proton) {
         Some(proton)
     } else {
         None

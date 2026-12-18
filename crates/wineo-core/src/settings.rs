@@ -603,11 +603,14 @@ fn check_runner(
             // A bottle is neither, and is told by its folder, so this holds
             // when the current runner doesn't resolve. A folder that isn't
             // there yet is built by the next start, in the new layout.
-            let prefix = new_setting(pairs, "prefix")
-                .and_then(|raw| new_prefix(paths, raw))
+            let prefix = pairs
+                .iter()
+                .rev()
+                .find(|(key, _)| *key == "prefix")
+                .and_then(|(_, raw)| new_prefix(paths, raw))
                 .or_else(|| environment.as_ref()?.prefix(paths).ok());
             if let Some(prefix) = prefix {
-                let bottle = crate::crossover::bottle::is_bottle(&prefix);
+                let bottle = crate::crossover::bottle::marks(&prefix);
                 if (new.0.is_crossover() || bottle)
                     && prefix::check_layout(&new.0, &prefix).is_err()
                 {
@@ -640,7 +643,8 @@ fn check_runner(
 
 /// Where a `prefix=` setting would point.
 pub fn new_prefix(paths: &Paths, raw: &str) -> Option<PathBuf> {
-    paths.absolute(unquote(raw)).ok()
+    // As the writer stores it: quotes in the value are part of the path.
+    paths.absolute(raw).ok()
 }
 
 /// Applies `key=value` settings and removals to a config file, keeping its

@@ -796,6 +796,11 @@ impl Environment {
         if plan()? == BuildPlan::Ready {
             return Ok(false);
         }
+        // A config written by hand or before bottles could name a folder
+        // another environment does; the bottle cxbottle makes would be both's.
+        if runner.is_crossover() {
+            check_prefix_for(paths, &self.name, &dir, true)?;
+        }
         build_new_prefix(
             paths,
             &self.name,
@@ -1125,6 +1130,19 @@ fn check_overlap(paths: &Paths, name: &str, prefix: &Path, allow_equal: bool) ->
         }
         match loaded.and_then(|env| env.prefix(paths)) {
             Ok(other_prefix) => match relate(&wanted, &crate::paths::resolve(&other_prefix)) {
+                // Two spellings of a missing folder that APFS makes one.
+                Relation::Apart
+                    if !allow_equal
+                        && crate::paths::same_place(
+                            &wanted,
+                            &crate::paths::resolve(&other_prefix),
+                        ) =>
+                {
+                    return Err(Error::PrefixTaken {
+                        path: wanted,
+                        owner: other,
+                    });
+                }
                 Relation::Equal if allow_equal => {}
                 Relation::Equal => {
                     return Err(Error::PrefixTaken {
