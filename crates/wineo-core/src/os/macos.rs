@@ -87,6 +87,22 @@ pub(crate) fn read_stat(pid: u32) -> ProcRead {
     }
 }
 
+/// Now, in the units `read_stat` gives start times in: `p_starttime` is the
+/// wall clock at fork, in microseconds since the epoch. None when the clock
+/// reads before the epoch.
+pub(crate) fn start_time_now() -> Option<u64> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    u64::try_from(now.as_micros()).ok()
+}
+
+/// A start time that only processes born before this call are below.
+/// Start times here are microseconds, fine enough to take now as it is.
+pub(crate) fn start_time_cutoff() -> Option<u64> {
+    start_time_now()
+}
+
 /// macOS doesn't write core files by default, and lowering a child's limit
 /// would need `prlimit`, which it lacks.
 pub(crate) fn quiet_core_dumps(_pid: u32) -> io::Result<()> {

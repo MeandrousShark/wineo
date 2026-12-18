@@ -30,6 +30,59 @@ pub(crate) fn read_stat(pid: u32) -> ProcRead {
     parse_stat_read(read_proc_stat(pid))
 }
 
+/// Now, in the units `read_stat` gives start times in: the kernel records a
+/// process's start on `CLOCK_BOOTTIME` and `/proc` shows it in whole
+/// `CLK_TCK` ticks, rounded down. A process started before this call has a
+/// start time at or below what it returns, so only an earlier tick proves a
+/// process older than now. None when the tick doesn't divide a second.
+pub(crate) fn start_time_now() -> Option<u64> {
+    Some(boot_nanos()? / tick_nanos()?)
+}
+
+/// `CLOCK_BOOTTIME` in nanoseconds.
+fn boot_nanos() -> Option<u64> {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
+    u64::try_from(now.tv_sec)
+        .ok()?
+        .checked_mul(1_000_000_000)?
+        .checked_add(u64::try_from(now.tv_nsec).ok()?)
+}
+
+/// How long a start-time tick is, in nanoseconds.
+fn tick_nanos() -> Option<u64> {
+    let ticks = rustix::param::clock_ticks_per_second();
+    (ticks != 0 && 1_000_000_000 % ticks == 0).then(|| 1_000_000_000 / ticks)
+}
+
+/// A start time that only processes born before this call are below, for
+/// a kill to take just before it signals a leader. A start time is a whole
+/// tick, so this waits for the tick to advance, sleeping to the boundary and
+/// then a millisecond at a time, and returns the new one: a process born
+/// before that boundary has a start time below it, and one born after this
+/// returns, such as anything in a group that reused the leader's number once
+/// it emptied, is at or above it. Only one born between the boundary and
+/// this read is left out, which reading right at the boundary keeps short.
+/// If the tick hasn't advanced within two ticks it returns the old one,
+/// which still keeps out everything born after the call and only leaves
+/// more out.
+pub(crate) fn start_time_cutoff() -> Option<u64> {
+    let tick = tick_nanos()?;
+    let now = boot_nanos()?;
+    let first = now / tick;
+    let deadline = std::time::Instant::now() + Duration::from_nanos(2 * tick);
+    std::thread::sleep(Duration::from_nanos((first + 1) * tick - now));
+    loop {
+        let current = start_time_now()?;
+        if current > first {
+            return Some(current);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Some(first);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Sets a child's soft core size limit to 1 byte, keeping its hard limit.
 pub(crate) fn quiet_core_dumps(pid: u32) -> io::Result<()> {
     let pid = i32::try_from(pid)

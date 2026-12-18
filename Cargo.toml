@@ -35,7 +35,7 @@ clap_mangen = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico"] }
 md-5 = "0.10"
 jiff = { version = "0.2", features = ["serde"] }
-rustix = { version = "1.1", features = ["event", "fs", "param", "process", "stdio"] }
+rustix = { version = "1.1", features = ["event", "fs", "param", "process", "stdio", "time"] }
 rustyline = { version = "18", default-features = false, features = ["custom-bindings"] }
 secret-service = { version = "5.2", default-features = false, features = ["rt-tokio-crypto-rust"] }
 serde = { version = "1", features = ["derive"] }

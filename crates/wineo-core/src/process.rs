@@ -221,21 +221,37 @@ impl Identity {
             seen.insert((pid, start_time));
         }
         // A member can fork while the others are signalled, and its child
-        // was never read. Only the live leader proves the group, so these
-        // reads come before its signal; a member born after that is left to
-        // the settlement wait.
-        signaled |= self.resweep(signal, read, list, &mut seen, &|| self.leader_is_recorded());
+        // was never read. The live leader proves the group for these reads.
+        signaled |= self.resweep(signal, read, list, &mut seen, None, &|| {
+            self.leader_is_recorded()
+        });
         let Some((start_time, member)) = leader else {
             return Ok(GroupOwnership::Unknown);
         };
+        // The cutoff is a start-time boundary, taken before the leader's
+        // check below. A member below it was born before the boundary, so
+        // before the leader's signal. A group can only get the number back
+        // once it has emptied, which is after the check below saw the leader
+        // in it, so everything in such a group was born after the boundary
+        // and is at or above it. Only a KILL sweeps after the leader.
+        let cutoff = if signal == Signal::KILL {
+            os::start_time_cutoff()
+        } else {
+            None
+        };
         // Like a member's, a leader read that can't tell leaves it unsignalled,
         // and then the kills already sent prove nothing.
-        match self.leader_recorded_by(read) {
-            Some(true) if start_time == self.leader_start && !member.exited()? => {
-                signaled |= member.signal(signal)?;
-            }
-            Some(_) => {}
-            None => return Ok(GroupOwnership::Unknown),
+        let Some(leader_seen) = self.leader_recorded_by(read) else {
+            return Ok(GroupOwnership::Unknown);
+        };
+        if leader_seen && start_time == self.leader_start && !member.exited()? {
+            signaled |= member.signal(signal)?;
+        }
+        // The leader can fork right up to its signal, which leaves nothing to
+        // prove the group by. Members born before the cutoff are still its
+        // own, and are found by reads that each check the leader's number.
+        if leader_seen && let Some(cutoff) = cutoff {
+            signaled |= self.resweep(signal, read, list, &mut seen, Some(cutoff), &|| true);
         }
 
         if signaled {
@@ -299,7 +315,7 @@ impl Identity {
         }
         // Members born while the others were signalled. The leader, live or
         // an unreaped zombie, still proves the group before each signal.
-        signaled |= self.resweep(signal, read, list, &mut seen, &|| {
+        signaled |= self.resweep(signal, read, list, &mut seen, None, &|| {
             self.ownership() == GroupOwnership::Owned
         });
         if signaled {
@@ -318,6 +334,10 @@ impl Identity {
     /// to close with anything else may fork helpers to shut down, and those
     /// are its own to finish; the KILL that follows a stop sweeps them.
     ///
+    /// With `born_before`, a member that started at or after it is left
+    /// alone and doesn't count as new. Start times only tell ticks apart, so
+    /// one born in the cutoff's own tick is left too.
+    ///
     /// Anything that can't be read or checked, or `proves` failing, only
     /// ends the sweeping: what the first read's signals proved stands, and
     /// the caller's settlement wait decides the rest.
@@ -327,6 +347,7 @@ impl Identity {
         read: &impl Fn(u32) -> ProcRead,
         list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
         seen: &mut BTreeSet<(u32, u64)>,
+        born_before: Option<u64>,
         proves: &impl Fn() -> bool,
     ) -> bool {
         if signal != Signal::KILL {
@@ -339,17 +360,26 @@ impl Identity {
             };
             // Another process holding the leader's number means the group is
             // gone; checked before any of this read is signalled, as members
-            // come in pid order and one can sort before it.
+            // come in pid order and one can sort before it. Read directly
+            // too, since the list leaves out a zombie holding it.
             if members
                 .iter()
                 .any(|(pid, start, _)| *pid == self.group && *start != self.leader_start)
             {
                 break;
             }
+            match read(self.group) {
+                ProcRead::Found(stat) if stat.start_time != self.leader_start => break,
+                ProcRead::Unknown => break,
+                ProcRead::Found(_) | ProcRead::Gone => {}
+            }
             let mut found = false;
             for (pid, start_time, member) in members {
                 // The leader is signalled on its own.
-                if pid == self.group || seen.contains(&(pid, start_time)) {
+                if pid == self.group
+                    || seen.contains(&(pid, start_time))
+                    || born_before.is_some_and(|cutoff| start_time >= cutoff)
+                {
                     continue;
                 }
                 found = true;
