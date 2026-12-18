@@ -1054,19 +1054,22 @@ case "${1-}" in
     ;;
 -k)
     if ! scan; then
+        printf 'k-debug unclear why=%s\n' "$why" >>"${0%/*}/fake-wineserver-arm64.log"
         echo "fake wineserver-arm64: can't tell whether $pids still runs: $why" >&2
         exit 1
     fi
+    printf 'k-debug running=%s ended=%s\n' "$running" "$ended" >>"${0%/*}/fake-wineserver-arm64.log"
     status=0
     killed=
     # A group that outlived its kills stays recorded, so nothing reads the
     # bottle as idle over it.
     for anchor in $running; do
-        if "$tool" signal KILL "$anchor"; then
+        if "$tool" signal KILL "$anchor" 2>>"${0%/*}/fake-wineserver-arm64.log"; then
             killed="$killed $anchor"
         else
             status=1
         fi
+        printf 'k-debug signal %s -> killed=%s status=%s\n' "$anchor" "$killed" "$status" >>"${0%/*}/fake-wineserver-arm64.log"
     done
     # shellcheck disable=SC2086
     [ -z "$killed$ended" ] || "$tool" forget "$pids" $killed $ended
