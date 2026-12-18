@@ -451,12 +451,22 @@ fn check_restored_prefix(paths: &Paths, manifest: &Manifest) -> Result<()> {
     let returning = manifest
         .payloads
         .iter()
-        .any(|payload| payload.kind == Kind::Prefix);
-    if returning {
-        environment::check_destination(paths, &manifest.name, &prefix)?;
-    } else {
-        environment::check_nesting(paths, &manifest.name, &prefix)?;
-    }
+        .find(|payload| payload.kind == Kind::Prefix);
+    let bottle = crate::crossover::names_crossover(&wine.runner);
+    // The folder that will be the prefix: the one coming back from the
+    // trash, or the one already in place. Its layout has to suit the runner.
+    let folder = match returning {
+        Some(payload) => {
+            // A returning bottle may not be named by another environment either.
+            environment::check_destination(paths, &manifest.name, &prefix)?;
+            resolved(paths, &payload.retained)?
+        }
+        None => {
+            environment::check_prefix_for(paths, &manifest.name, &prefix, bottle)?;
+            prefix.clone()
+        }
+    };
+    crate::prefix::check_layout_named(&wine.runner, &folder)?;
     Ok(())
 }
 

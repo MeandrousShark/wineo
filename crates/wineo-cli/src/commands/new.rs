@@ -15,6 +15,7 @@ use wineo_core::launch::{self, Launch};
 use wineo_core::paths::Paths;
 use wineo_core::prefix;
 use wineo_core::programs::Listing;
+use wineo_core::runner::Family;
 use wineo_core::steamgriddb::Key;
 use wineo_core::supervisor::{Notice, Watched};
 
@@ -400,10 +401,10 @@ impl Hooks for WineHooks<'_> {
                 let dir = paths
                     .contract(&dir)
                     .unwrap_or_else(|_| dir.display().to_string());
-                if runner.is_proton() {
-                    eprintln!("{}", tr!("new-proton-prefix", dir = dir));
-                } else {
-                    eprintln!("{}", tr!("new-wine-prefix", dir = dir));
+                match runner.family() {
+                    Family::Proton => eprintln!("{}", tr!("new-proton-prefix", dir = dir)),
+                    Family::Wine => eprintln!("{}", tr!("new-wine-prefix", dir = dir)),
+                    Family::CrossOver => eprintln!("{}", tr!("new-bottle", dir = dir)),
                 }
             }
             CreateEvent::Saved => drop(self.cancellation.take()),

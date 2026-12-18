@@ -481,7 +481,7 @@ thread_local! {
 }
 
 /// Best effort, since cleanup reports nothing either.
-fn make_removable(path: &Path) {
+pub(crate) fn make_removable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
 
     let Ok(metadata) = fs::symlink_metadata(path) else {

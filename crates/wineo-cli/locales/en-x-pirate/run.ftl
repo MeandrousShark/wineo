@@ -42,6 +42,7 @@ winetricks-killing = Finishin' off everythin' left in the prefix
 
 build-proton-prefix = Buildin' a Proton prefix for { $name } in { $dir }, this takes a good while
 build-wine-prefix = Buildin' a wine prefix for { $name } in { $dir }, this takes a few seconds
+build-bottle = Buildin' a CrossOver bottle for { $name } in { $dir }, this takes about ten seconds
 
 ## install and uninstall, through Steam. $title is a game's title.
 

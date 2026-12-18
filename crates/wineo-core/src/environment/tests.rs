@@ -1021,3 +1021,21 @@ fn native_creation_writes_the_environment_title_only_when_given() {
     assert!(error.to_string().starts_with("Invalid title:"), "{error}");
     assert!(!paths.environment_config("bad").exists());
 }
+
+/// `validate`'s pair scan folds case the way `check_overlap` does, so a
+/// missing `copy` and another config's `Copy/child` are reported as nested
+/// on macOS, here with the folding forced on.
+#[test]
+fn nested_prefixes_fold_case_past_what_exists() {
+    let root = crate::test_script::tempdir();
+    let base = std::fs::canonicalize(root.path()).unwrap();
+    let prefixes = vec![
+        ("copy".to_owned(), base.join("copy")),
+        ("inner".to_owned(), base.join("Copy/child")),
+    ];
+    assert_eq!(
+        nested_prefixes_folding(&prefixes, true),
+        [("inner".to_owned(), "copy".to_owned())]
+    );
+    assert!(nested_prefixes_folding(&prefixes, false).is_empty());
+}

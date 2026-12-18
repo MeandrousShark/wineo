@@ -531,7 +531,9 @@ impl Environment {
         let _runner_guard = build_lock::runner(paths, runner)?;
         let dir = new.prefix_dir(paths, global)?;
         let prefix_value = paths.store_prefix(&dir)?;
-        check_nesting(paths, &new.name, &dir)?;
+        check_prefix_for(paths, &new.name, &dir, runner.is_crossover())?;
+        // So the adopting below never sees a bottle, or another layout.
+        prefix::check_new(runner, &dir)?;
 
         // Proton keeps its prefix in `pfx/` under the directory it is given.
         let wine_prefix = runner.wine_prefix(&dir);
@@ -549,7 +551,12 @@ impl Environment {
             prefix::disable_menu_builder(runner, &dir, &runtime.join("create.log"), token, output)?;
             arch
         } else {
-            let arch = new.arch.unwrap_or(global.defaults.arch);
+            // An arm64 bottle runs both kinds of program.
+            let arch = if runner.is_crossover() {
+                Arch::Win64
+            } else {
+                new.arch.unwrap_or(global.defaults.arch)
+            };
             build_new_prefix(
                 paths,
                 &new.name,
@@ -789,6 +796,11 @@ impl Environment {
         if plan()? == BuildPlan::Ready {
             return Ok(false);
         }
+        // A config written by hand or before bottles could name a folder
+        // another environment does; the bottle cxbottle makes would be both's.
+        if runner.is_crossover() {
+            check_prefix_for(paths, &self.name, &dir, true)?;
+        }
         build_new_prefix(
             paths,
             &self.name,
@@ -1003,6 +1015,54 @@ pub fn checked_sharing(paths: &Paths, name: &str, prefix: &Path) -> Result<Shari
     Ok(sharing)
 }
 
+/// `check_nesting`, plus the no-sharing rule for bottles (Q15): no other
+/// environment may name `prefix` when this one is CrossOver (`bottle`) or
+/// the folder is a bottle, nor when the other one counts as CrossOver
+/// (`crossover::bottle::claims`), so `wineserver -k` for one can't end
+/// another's game, even before the bottle is made.
+pub fn check_prefix_for(paths: &Paths, name: &str, prefix: &Path, bottle: bool) -> Result<()> {
+    check_bottle_unshared(
+        paths,
+        name,
+        prefix,
+        bottle || crate::crossover::bottle::marks(prefix),
+    )?;
+    check_nesting(paths, name, prefix)
+}
+
+fn check_bottle_unshared(paths: &Paths, name: &str, prefix: &Path, bottle: bool) -> Result<()> {
+    let wanted = crate::paths::resolve(prefix);
+    let mut unreadable = Vec::new();
+    for other in names(paths)? {
+        if other == name {
+            continue;
+        }
+        let loaded = Environment::load(paths, &other);
+        if loaded.as_ref().is_ok_and(|env| env.config.wine().is_none()) {
+            continue;
+        }
+        let named = loaded.and_then(|env| Ok((env.wine()?.runner.clone(), env.prefix(paths)?)));
+        match named {
+            Ok((runner, other_prefix)) => {
+                let other_prefix = crate::paths::resolve(&other_prefix);
+                if crate::paths::same_place(&wanted, &other_prefix)
+                    && (bottle || crate::crossover::bottle::claims(&runner, &other_prefix))
+                {
+                    return Err(Error::CrossOver(crate::crossover::text::bottle_taken(
+                        &wanted, &other,
+                    )));
+                }
+            }
+            Err(_) if bottle => unreadable.push(other),
+            Err(_) => {}
+        }
+    }
+    if !unreadable.is_empty() {
+        return Err(Error::UnreadableEnvironments(unreadable));
+    }
+    Ok(())
+}
+
 /// Refuses `prefix` for `name` when another environment's prefix contains it
 /// or sits inside it, since moving or replacing the outer one would take the
 /// inner one along. Equal prefixes are sharing, which `sharing_prefix`
@@ -1028,26 +1088,47 @@ enum Relation {
     Apart,
 }
 
-fn relate(first: &Path, second: &Path) -> Relation {
-    if first == second {
-        Relation::Equal
-    } else if first.starts_with(second) {
-        Relation::Inside
-    } else if second.starts_with(first) {
-        Relation::Contains
-    } else {
-        Relation::Apart
+/// How `first` sits against `second`, with the parts that don't exist yet
+/// compared the way `paths::same_place` does.
+fn place(first: &Path, second: &Path) -> Relation {
+    place_folding(first, second, cfg!(target_os = "macos"))
+}
+
+fn place_folding(first: &Path, second: &Path, fold: bool) -> Relation {
+    relation(crate::paths::nesting_folding(first, second, fold))
+}
+
+fn relation(ordering: Option<std::cmp::Ordering>) -> Relation {
+    match ordering {
+        Some(std::cmp::Ordering::Equal) => Relation::Equal,
+        Some(std::cmp::Ordering::Greater) => Relation::Inside,
+        Some(std::cmp::Ordering::Less) => Relation::Contains,
+        None => Relation::Apart,
     }
 }
 
 /// Every pair of resolved prefixes where one is inside the other, as
 /// `(inner, outer)` names in the order of `prefixes`. Unlike `check_overlap`
 /// it doesn't stop at the first hit. Equal prefixes are sharing, not nesting.
+/// Compared as `check_overlap` does, folding case past what exists on macOS.
 pub fn nested_prefixes(prefixes: &[(String, PathBuf)]) -> Vec<(String, String)> {
+    nested_prefixes_folding(prefixes, cfg!(target_os = "macos"))
+}
+
+pub(crate) fn nested_prefixes_folding(
+    prefixes: &[(String, PathBuf)],
+    fold: bool,
+) -> Vec<(String, String)> {
+    // Split once each, since splitting probes the disk when folding.
+    let parts: Vec<_> = prefixes
+        .iter()
+        .map(|(_, prefix)| crate::paths::parts(prefix, fold))
+        .collect();
     let mut nested = Vec::new();
-    for (index, (first, first_prefix)) in prefixes.iter().enumerate() {
-        for (second, second_prefix) in &prefixes[index + 1..] {
-            match relate(first_prefix, second_prefix) {
+    for (index, (first, _)) in prefixes.iter().enumerate() {
+        for (offset, (second, _)) in prefixes[index + 1..].iter().enumerate() {
+            let ordering = crate::paths::nesting_of(&parts[index], &parts[index + 1 + offset]);
+            match relation(ordering) {
                 Relation::Inside => nested.push((first.clone(), second.clone())),
                 Relation::Contains => nested.push((second.clone(), first.clone())),
                 Relation::Equal | Relation::Apart => {}
@@ -1069,7 +1150,8 @@ fn check_overlap(paths: &Paths, name: &str, prefix: &Path, allow_equal: bool) ->
             continue;
         }
         match loaded.and_then(|env| env.prefix(paths)) {
-            Ok(other_prefix) => match relate(&wanted, &crate::paths::resolve(&other_prefix)) {
+            // Folding case past what exists, as APFS will once it's made.
+            Ok(other_prefix) => match place(&wanted, &crate::paths::resolve(&other_prefix)) {
                 Relation::Equal if allow_equal => {}
                 Relation::Equal => {
                     return Err(Error::PrefixTaken {
@@ -1150,7 +1232,19 @@ fn build_new_prefix(
     output: Output<'_>,
     events: &mut impl FnMut(PrefixEvent),
 ) -> Result<()> {
-    let created = prefix::prepare_dir(dir)?;
+    // cxbottle makes the folder itself and refuses one that exists, so only
+    // its parent is made here. The bottle goes where the parent really is,
+    // which this checks is still empty right before cxbottle runs, so a
+    // failure only ever removes a folder cxbottle made.
+    let (dir, created) = if runner.is_crossover() {
+        prefix::check_new(runner, dir)?;
+        let bottle = bottle_path(dir)?;
+        prefix::check_new(runner, &bottle)?;
+        (bottle, true)
+    } else {
+        (dir.to_owned(), prefix::prepare_dir(dir)?)
+    };
+    let dir = dir.as_path();
     let runtime = paths.runtime_dir(name);
     let result = fs::create_dir_all(&runtime)
         .context(|| format!("failed to create {}", runtime.display()))
@@ -1158,6 +1252,7 @@ fn build_new_prefix(
             prefix::create(
                 runner,
                 dir,
+                name,
                 arch,
                 &runtime.join("create.log"),
                 token,
@@ -1167,7 +1262,8 @@ fn build_new_prefix(
         });
     if let Err(err) = result {
         // Best effort, the error that got us here matters more.
-        if created {
+        // A folder cxbottle never got to make is left alone.
+        if created && dir.symlink_metadata().is_ok() {
             let _ = fs::remove_dir_all(dir);
         } else if matches!(err, Error::Canceled(_)) {
             // The user supplied the directory, so keep it but drop what wineboot wrote.
@@ -1176,6 +1272,27 @@ fn build_new_prefix(
         return Err(err);
     }
     Ok(())
+}
+
+/// Where a new bottle at `dir` really lands: its parent, made and resolved,
+/// plus the last name, so `missing/../keep` or a symlinked parent can't
+/// make cleanup reach a folder that was already there.
+fn bottle_path(dir: &Path) -> Result<PathBuf> {
+    let (Some(parent), Some(leaf)) = (dir.parent(), dir.file_name()) else {
+        return Err(Error::NotAPrefix(dir.to_owned()));
+    };
+    if leaf == "." || leaf == ".." || leaf.as_encoded_bytes().contains(&b'/') {
+        return Err(Error::NotAPrefix(dir.to_owned()));
+    }
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    fs::create_dir_all(parent).context(|| format!("failed to create {}", parent.display()))?;
+    let parent =
+        fs::canonicalize(parent).context(|| format!("failed to resolve {}", parent.display()))?;
+    Ok(parent.join(leaf))
 }
 
 /// Removes everything inside `dir`. Symlinks are unlinked, never followed.

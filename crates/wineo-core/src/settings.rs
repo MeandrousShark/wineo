@@ -140,10 +140,35 @@ pub fn apply(
             // An installer that never confirmed it was done may still have
             // programs running in the prefix these settings reach into.
             Runtime::new(paths, name).check_resolved(name)?;
-            for (_, raw) in pairs.iter().filter(|(key, _)| *key == "prefix") {
-                if let Some(prefix) = new_prefix(paths, raw) {
-                    crate::environment::check_nesting(paths, name, &prefix)?;
+            // Read by name, since the runner may not resolve.
+            let current = Environment::load(paths, name).ok().and_then(|environment| {
+                let runner = environment.wine().ok()?.runner.clone();
+                Some((runner, environment.prefix(paths).ok()))
+            });
+            let runner = new_setting(pairs, "runner")
+                .map(str::to_owned)
+                .or_else(|| current.as_ref().map(|(runner, _)| runner.clone()));
+            let crossover = runner
+                .as_deref()
+                .is_some_and(crate::crossover::names_crossover);
+            let moved: Vec<PathBuf> = pairs
+                .iter()
+                .filter(|(key, _)| *key == "prefix")
+                .filter_map(|(_, raw)| new_prefix(paths, raw))
+                .collect();
+            for prefix in &moved {
+                crate::environment::check_prefix_for(paths, name, prefix, crossover)?;
+                if let Some(runner) = &runner {
+                    prefix::check_layout_named(runner, prefix)?;
                 }
+            }
+            // Switching to CrossOver makes the folder a bottle, built or not.
+            if moved.is_empty()
+                && crossover
+                && new_setting(pairs, "runner").is_some()
+                && let Some((_, Some(prefix))) = &current
+            {
+                crate::environment::check_prefix_for(paths, name, prefix, true)?;
             }
             Some(guard)
         }
@@ -339,6 +364,26 @@ fn value_after(
         .or_else(|| current.map(str::to_owned))
 }
 
+/// `value_after` for a build name, kept as the writer stores it: quotes typed
+/// into it are part of the name, so the install check refuses it before
+/// anything is installed under the unquoted one.
+fn build_after(
+    current: Option<&str>,
+    pairs: &[(&str, &str)],
+    unset: &[&str],
+    key: &str,
+) -> Option<String> {
+    if unset.contains(&key) {
+        return None;
+    }
+    pairs
+        .iter()
+        .rev()
+        .find(|(set, _)| *set == key)
+        .map(|(_, raw)| (*raw).to_owned())
+        .or_else(|| current.map(str::to_owned))
+}
+
 /// Applies `dxvk` and `vkd3d` before the config is written, so a failed
 /// install leaves the config saying what the prefix actually has.
 fn apply_components(
@@ -352,13 +397,13 @@ fn apply_components(
     let environment = Environment::load(paths, name).ok();
     let config = environment.as_ref().map(|env| &env.config);
     let wanted = Wanted {
-        dxvk: value_after(
+        dxvk: build_after(
             config.and_then(|config| config.wine()?.dxvk.as_deref()),
             pairs,
             unset,
             "dxvk",
         ),
-        vkd3d: value_after(
+        vkd3d: build_after(
             config.and_then(|config| config.wine()?.vkd3d.as_deref()),
             pairs,
             unset,
@@ -420,7 +465,18 @@ fn check_desktop(
         return Ok(());
     }
     let environment = Environment::load(paths, name).ok();
-    let Some(prefix) = environment.as_ref().and_then(|env| env.prefix(paths).ok()) else {
+    // The folder the targets will run in: a `prefix=` in the same command
+    // moves them.
+    let moved = pairs
+        .iter()
+        .rev()
+        .find(|(key, _)| *key == "prefix")
+        .map(|(_, raw)| new_prefix(paths, raw));
+    let prefix = match moved {
+        Some(moved) => moved,
+        None => environment.as_ref().and_then(|env| env.prefix(paths).ok()),
+    };
+    let Some(prefix) = prefix else {
         return Ok(());
     };
     // No prefix yet means nothing to resolve against, so the next launch,
@@ -510,7 +566,7 @@ pub fn changed_runner<'a>(pairs: &[(&'a str, &'a str)]) -> Option<&'a str> {
         .iter()
         .rev()
         .find(|(key, _)| *key == "runner")
-        .map(|(_, raw)| unquote(raw))
+        .map(|(_, raw)| *raw)
 }
 
 /// Quoting is optional on the command line, so both spellings mean the same.
@@ -524,11 +580,13 @@ fn unquote(raw: &str) -> &str {
         .unwrap_or(raw)
 }
 
+/// The value a string setting gets, as the writer stores it: quotes typed
+/// into it are part of the name, which the checks then refuse.
 fn new_setting<'a>(set: &[(&str, &'a str)], key: &str) -> Option<&'a str> {
     set.iter()
         .rev()
         .find(|(candidate, _)| *candidate == key)
-        .map(|(_, raw)| unquote(raw))
+        .map(|(_, raw)| *raw)
 }
 
 /// Settings only a Proton environment has anything to do with.
@@ -544,7 +602,8 @@ fn check_runner(
 ) -> anyhow::Result<Option<(Runner, Option<build_lock::Guard>)>> {
     let changed = changed_runner(pairs);
     let runners = Runners::new(paths, global)?;
-    let current = Environment::load(paths, name).ok().and_then(|environment| {
+    let environment = Environment::load(paths, name).ok();
+    let current = environment.as_ref().and_then(|environment| {
         runners
             .resolve_locked(paths, &environment.wine().ok()?.runner)
             .ok()
@@ -553,17 +612,43 @@ fn check_runner(
     let runner = match changed {
         Some(changed) => {
             let new = runners.resolve_locked(paths, changed)?;
-            // A wine prefix has no `pfx/`, a Proton one keeps nothing where
-            // a plain wine looks for it, and a CrossOver bottle is neither,
-            // so crossing kinds is worse than not migrating.
+            let mismatch = || CheckError::RunnerKindMismatch {
+                current: match &current {
+                    Some(current) => current.0.name().to_owned(),
+                    None => environment
+                        .as_ref()
+                        .and_then(|environment| Some(environment.wine().ok()?.runner.clone()))
+                        .unwrap_or_default(),
+                },
+                changed: changed.to_owned(),
+                kind: new.0.kind_name().to_owned(),
+            };
+            // A wine prefix has no `pfx/`, and a Proton one keeps nothing
+            // where a plain wine looks for it, so crossing kinds is worse
+            // than not migrating.
             if let Some(current) = &current
-                && current.0.family() != new.0.family()
+                && !current.0.is_crossover()
+                && !new.0.is_crossover()
+                && current.0.is_proton() != new.0.is_proton()
             {
-                bail!(CheckError::RunnerKindMismatch {
-                    current: current.0.name().to_owned(),
-                    changed: changed.to_owned(),
-                    kind: new.0.kind_name().to_owned(),
-                });
+                bail!(mismatch());
+            }
+            // A bottle is neither, and is told by its folder, so this holds
+            // when the current runner doesn't resolve. A folder that isn't
+            // there yet is built by the next start, in the new layout.
+            let prefix = pairs
+                .iter()
+                .rev()
+                .find(|(key, _)| *key == "prefix")
+                .and_then(|(_, raw)| new_prefix(paths, raw))
+                .or_else(|| environment.as_ref()?.prefix(paths).ok());
+            if let Some(prefix) = prefix {
+                let bottle = crate::crossover::bottle::marks(&prefix);
+                if (new.0.is_crossover() || bottle)
+                    && prefix::check_layout(&new.0, &prefix).is_err()
+                {
+                    bail!(mismatch());
+                }
             }
             new
         }
@@ -591,7 +676,8 @@ fn check_runner(
 
 /// Where a `prefix=` setting would point.
 pub fn new_prefix(paths: &Paths, raw: &str) -> Option<PathBuf> {
-    paths.absolute(unquote(raw)).ok()
+    // As the writer stores it: quotes in the value are part of the path.
+    paths.absolute(raw).ok()
 }
 
 /// Applies `key=value` settings and removals to a config file, keeping its

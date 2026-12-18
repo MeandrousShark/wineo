@@ -1132,6 +1132,85 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     assert!(!f.registered("prefix"));
 }
 
+/// A bottle is offered only CrossOver's runners, and no Proton download.
+#[test]
+fn guided_import_of_a_bottle_offers_only_crossover() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let source = f.root.path().join("bottle");
+    fs::create_dir_all(source.join("drive_c")).unwrap();
+    fs::write(
+        source.join("system.reg"),
+        "WINE REGISTRY Version 2\n\n#arch=win64\n",
+    )
+    .unwrap();
+    write_bottle_conf(&source, "bottle");
+    let mut command = f.wineo();
+    command
+        .env(CROSSOVER_SWITCH, &app)
+        .args(["import", "prefix"])
+        .arg(&source);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [bottle]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
+    pty.expect("Mode [1]: ");
+    pty.send("");
+    pty.expect("Copy destination [");
+    pty.send("");
+    pty.expect("Which runner?");
+    pty.expect("Runner");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    assert!(offered.contains("crossover-preview"), "{offered}");
+    assert!(!offered.contains(") wine"), "{offered}");
+    assert!(!offered.contains("Download a Proton runner"), "{offered}");
+    assert!(!f.registered("bottle"));
+}
+
+/// The bottle marker comes first, so a bottle whose registry says no
+/// architecture still offers only CrossOver.
+#[test]
+fn guided_import_of_a_bottle_without_an_arch_offers_only_crossover() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let source = f.root.path().join("bottle");
+    fs::create_dir_all(source.join("drive_c")).unwrap();
+    fs::write(source.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    write_bottle_conf(&source, "bottle");
+    let mut command = f.wineo();
+    command
+        .env(CROSSOVER_SWITCH, &app)
+        .args(["import", "prefix"])
+        .arg(&source);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [bottle]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
+    pty.expect("Mode [1]: ");
+    pty.send("");
+    pty.expect("Copy destination [");
+    pty.send("");
+    pty.expect("Which runner?");
+    pty.expect("Runner");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    assert!(offered.contains("crossover-preview"), "{offered}");
+    assert!(!offered.contains(") wine"), "{offered}");
+    assert!(!offered.contains("Download a Proton runner"), "{offered}");
+    assert!(!f.registered("bottle"));
+}
+
 /// A wine prefix for the guided import tests to point at.
 fn guided_prefix_source(f: &Fixture) -> PathBuf {
     let source = f.root.path().join("prefix");

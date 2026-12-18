@@ -583,3 +583,109 @@ fn macos_uses_apples_folders_and_ignores_xdg() {
     );
     assert_eq!(paths.root(), Root::Default);
 }
+
+/// APFS ignores case by default, so two spellings of a folder that isn't
+/// there yet name one place once either is made. Only the missing part is
+/// folded: folders that exist are compared as they resolved.
+#[test]
+fn same_place_folds_case_only_past_what_exists() {
+    let root = crate::test_script::tempdir();
+    let base = std::fs::canonicalize(root.path()).unwrap();
+    let upper = base.join("Games/Game");
+    let lower = base.join("games/game");
+    assert!(same_place_folding(&upper, &lower, true));
+    assert!(!same_place_folding(&upper, &lower, false));
+    assert!(!same_place_folding(&upper, &base.join("Games/Other"), true));
+    std::fs::create_dir_all(base.join("Real")).unwrap();
+    std::fs::create_dir_all(base.join("real")).unwrap();
+    assert!(!same_place_folding(
+        &base.join("Real"),
+        &base.join("real"),
+        true
+    ));
+    assert!(same_place_folding(
+        &base.join("Real/New"),
+        &base.join("Real/new"),
+        true
+    ));
+    assert!(!same_place_folding(
+        &base.join("Real/new"),
+        &base.join("real/new"),
+        true
+    ));
+}
+
+/// Nesting folds case the same way, so a missing `copy` and `Copy/child`
+/// are one inside the other, either way round.
+#[test]
+fn nesting_folds_case_only_past_what_exists() {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    let root = crate::test_script::tempdir();
+    let base = std::fs::canonicalize(root.path()).unwrap();
+    let copy = base.join("copy");
+    let child = base.join("Copy/child");
+    assert_eq!(nesting_folding(&copy, &child, true), Some(Less));
+    assert_eq!(nesting_folding(&child, &copy, true), Some(Greater));
+    assert_eq!(
+        nesting_folding(&copy, &base.join("COPY"), true),
+        Some(Equal)
+    );
+    assert_eq!(nesting_folding(&copy, &child, false), None);
+    assert_eq!(
+        nesting_folding(&copy, &base.join("copy/child"), false),
+        Some(Less)
+    );
+    assert_eq!(
+        nesting_folding(&copy, &base.join("other/child"), true),
+        None
+    );
+    // Folders that exist keep their case.
+    std::fs::create_dir_all(base.join("Real")).unwrap();
+    std::fs::create_dir_all(base.join("real")).unwrap();
+    assert_eq!(
+        nesting_folding(&base.join("Real"), &base.join("real/x"), true),
+        None
+    );
+    // Nor does a folder that exists match a missing spelling of it, which
+    // only a case-sensitive volume can have.
+    std::fs::create_dir_all(base.join("Only")).unwrap();
+    assert_eq!(
+        nesting_folding(&base.join("Only/x"), &base.join("only/x"), true),
+        None
+    );
+    assert_eq!(
+        nesting_folding(&base.join("only/x"), &base.join("Only/x"), true),
+        None
+    );
+    assert_eq!(
+        nesting_folding(&base.join("Real"), &base.join("Real/New/x"), true),
+        Some(Less)
+    );
+}
+
+/// Names that aren't UTF-8 are compared byte for byte, folded or not, so
+/// two different ones never pass as one.
+#[test]
+fn nesting_never_folds_names_that_arent_utf8() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let root = crate::test_script::tempdir();
+    let base = std::fs::canonicalize(root.path()).unwrap();
+    let first = base.join(OsStr::from_bytes(b"a\xff"));
+    let second = base.join(OsStr::from_bytes(b"a\xfe"));
+    for fold in [true, false] {
+        assert_eq!(nesting_folding(&first, &second, fold), None, "{fold}");
+        assert_eq!(
+            nesting_folding(&first.join("x"), &second, fold),
+            None,
+            "{fold}"
+        );
+        assert_eq!(
+            nesting_folding(&first, &first.join("x"), fold),
+            Some(std::cmp::Ordering::Less),
+            "{fold}"
+        );
+    }
+}

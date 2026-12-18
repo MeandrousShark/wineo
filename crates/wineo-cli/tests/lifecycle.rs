@@ -2375,6 +2375,36 @@ fn a_launch_is_refused_when_the_build_is_not_installed() {
     assert!(!f.system32("app").join("dxgi.dll").exists());
 }
 
+/// Quotes typed into a build name are part of it, as the writer keeps
+/// them, so it's refused before anything is installed under the name
+/// without them.
+#[test]
+fn a_build_name_with_quotes_in_it_is_refused_before_installing() {
+    let f = Fixture::new();
+    f.environment("app", APP);
+    f.install_build("dxvk", "dxvk-2.7", &["x64", "x32"]);
+    f.install_build("vkd3d", "2.14", &["x64", "x86"]);
+    // DXVK in place, so vkd3d reaches the name check rather than being
+    // refused for want of it.
+    assert_success(&f.run(&["set", "app", "dxvk=dxvk-2.7"]));
+    let config = f.config_dir().join("environments/app.toml");
+    let before = fs::read_to_string(&config).unwrap();
+    for (key, text) in [
+        ("dxvk=\"dxvk-2.7\"", "invalid dxvk name `\"dxvk-2.7\"`"),
+        ("vkd3d=\"2.14\"", "invalid vkd3d name `\"2.14\"`"),
+    ] {
+        let refused = f.run(&["set", "app", key]);
+        assert!(!refused.status.success(), "{key} was allowed");
+        assert!(
+            stderr(&refused).contains(text),
+            "{key}: {}",
+            stderr(&refused)
+        );
+        assert_eq!(fs::read_to_string(&config).unwrap(), before, "{key}");
+    }
+    assert!(!f.system32("app").join("d3d12.dll").exists());
+}
+
 #[test]
 fn dxvk_and_vkd3d_are_refused_on_a_proton_environment() {
     let f = Fixture::new();
