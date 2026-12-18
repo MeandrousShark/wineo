@@ -27,5 +27,16 @@ pub(crate) enum ProcRead {
     Unknown,
 }
 
+/// One look at the clocks a kill's cutoff after its leader's signal comes
+/// from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ClockRead {
+    /// A clock that only moves forward and keeps counting through sleep,
+    /// for how long passed between two looks.
+    pub(crate) elapsed: u64,
+    /// The clock processes' start times are stamped from.
+    pub(crate) start: u64,
+}
+
 /// A birth time as seconds and nanoseconds.
 pub(crate) type Birth = (i64, u32);

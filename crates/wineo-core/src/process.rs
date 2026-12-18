@@ -10,7 +10,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
 use crate::cancel::Token;
-use crate::os::{self, Member, ProcRead, Wake, read_stat};
+use crate::os::{self, ClockRead, Member, ProcRead, Wake, read_stat};
 
 #[cfg(target_os = "linux")]
 pub use crate::os::pidfd_exited;
@@ -27,6 +27,22 @@ const FALLBACK_POLL: Duration = Duration::from_millis(20);
 /// How many times a kill reads its group again for members born after the
 /// read before, so one that keeps forking can't hold the kill forever.
 const RESWEEPS: usize = 5;
+
+/// The smallest pid space a sweep after a leader's signal trusts: a group
+/// that reused the leader's number inside the sweep's short window would
+/// need the kernel to hand out this many pids first. It's Linux's default
+/// `pid_max` on the smallest systems.
+const MIN_PID_MAX: u64 = 32_768;
+
+/// The looks a kill takes around its leader's signal: `clock` just before
+/// and just after it, `pid_max` for how far pids go before they're reused,
+/// and `sent`, told right after whether the signal went out. A seam, so
+/// tests can order and time them.
+struct AroundLeader<C, P, S> {
+    clock: C,
+    pid_max: P,
+    sent: S,
+}
 
 /// Telling a recorded process group apart from one that reused its number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,16 +185,26 @@ impl Identity {
         read: &impl Fn(u32) -> ProcRead,
         list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
     ) -> io::Result<GroupOwnership> {
-        self.signal_if_owned_clocked(signal, read, list, &os::start_clock_now)
+        let around = AroundLeader {
+            clock: os::start_clock_now,
+            pid_max: os::pid_max,
+            sent: |_| {},
+        };
+        self.signal_if_owned_clocked(signal, read, list, &around)
     }
 
-    /// `signal_if_owned_with`, with the start-time clock read by `clock`.
+    /// `signal_if_owned_with`, with the looks around the leader's signal
+    /// taken through `around`.
     fn signal_if_owned_clocked(
         &self,
         signal: Signal,
         read: &impl Fn(u32) -> ProcRead,
         list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
-        clock: &impl Fn() -> Option<u64>,
+        around: &AroundLeader<
+            impl Fn() -> Option<ClockRead>,
+            impl Fn() -> Option<u64>,
+            impl Fn(bool),
+        >,
     ) -> io::Result<GroupOwnership> {
         let group = self.group;
         match self.ownership() {
@@ -244,31 +270,39 @@ impl Identity {
         let Some(leader_seen) = self.leader_recorded_by(read) else {
             return Ok(GroupOwnership::Unknown);
         };
-        let before = if signal == Signal::KILL {
-            clock()
-        } else {
-            None
-        };
+        // The clock is read right before the leader's signal and right
+        // after, so the gap between the reads covers only the signal.
+        let mut window = None;
         if leader_seen && start_time == self.leader_start && !member.exited()? {
-            signaled |= member.signal(signal)?;
+            let before = if signal == Signal::KILL {
+                (around.clock)()
+            } else {
+                None
+            };
+            let sent = member.signal(signal)?;
+            (around.sent)(sent);
+            let after = before.and_then(|_| (around.clock)());
+            signaled |= sent;
+            if sent {
+                window = before.zip(after);
+            }
         }
         // The leader can fork right up to its signal, which leaves nothing to
-        // prove the group by, so members are judged by when they were born.
-        // The cutoff comes from a clock read after the signal, plus slack for
-        // a fork in flight as the SIGKILL landed, so what the leader forked
-        // before it died is below it. A group that reused the number would
-        // need it freed and handed out again inside the window between the
-        // read before the signal and the cutoff: at most the allowed gap
-        // between the reads plus the slack (four ticks on Linux, ten
-        // milliseconds on macOS), and a full wrap of the pid space within
-        // it, at least 32768 forks at the smallest common `pid_max`. When
-        // the reads are further apart than that allows, nothing is swept and
-        // the settlement wait takes over. Each read also checks who holds
-        // the leader's number. Only a KILL sweeps after the leader.
-        if signal == Signal::KILL
-            && leader_seen
-            && let Some(before) = before
-            && let Some(after) = clock()
+        // prove the group by, so members are judged by when they were born,
+        // and only after a signal this kill sent the leader. The cutoff comes
+        // from the clock read after the signal, plus slack for a fork in
+        // flight as the SIGKILL landed, so what the leader forked before it
+        // died is below it. A group that reused the number would need it
+        // freed and handed out again between the read before the signal and
+        // the cutoff: at most the allowed gap between the reads plus the
+        // slack (four ticks on Linux, ten milliseconds on macOS), and a full
+        // wrap of the pid space within it, at least `MIN_PID_MAX` forks. When
+        // the reads are further apart than that, or the pid space is
+        // smaller, nothing is swept and the settlement wait takes over. Each
+        // read also checks who holds the leader's number. Only a KILL sweeps
+        // after the leader.
+        if let Some((before, after)) = window
+            && (around.pid_max)().is_some_and(|max| max >= MIN_PID_MAX)
             && let Some(cutoff) = os::cutoff_after(before, after)
         {
             signaled |= self.resweep(signal, read, list, &mut seen, Some(cutoff), &|| true);

@@ -16,7 +16,7 @@ use rustix::process::{
     Pid, PidfdFlags, Resource, Rlimit, Signal, getrlimit, pidfd_open, pidfd_send_signal, prlimit,
 };
 
-use super::{Birth, ProcRead, ProcStat};
+use super::{Birth, ClockRead, ProcRead, ProcStat};
 use crate::cancel::{Subscription, Token};
 
 pub(crate) fn boot_id() -> io::Result<String> {
@@ -65,27 +65,44 @@ const SIGNAL_GAP_TICKS: u64 = 2;
 /// be stamped a tick after that read.
 const FORK_SLACK_TICKS: u64 = 1;
 
-/// The clock start times come from, in its own units: `CLOCK_BOOTTIME`
-/// nanoseconds.
-pub(crate) fn start_clock_now() -> Option<u64> {
-    boot_nanos()
+/// The clocks a kill's cutoff comes from. `CLOCK_BOOTTIME` nanoseconds
+/// serve both: it only moves forward, counts through suspend, and is what
+/// start times are stamped from.
+pub(crate) fn start_clock_now() -> Option<ClockRead> {
+    let now = boot_nanos()?;
+    Some(ClockRead {
+        elapsed: now,
+        start: now,
+    })
 }
 
 /// The start time a kill's members must be below to count as born before
 /// its leader's signal, from `start_clock_now` read just before the signal
 /// (`before`) and just after it (`after`). None, so nothing is swept, when
 /// the reads are further apart than `SIGNAL_GAP_TICKS` or out of order.
-pub(crate) fn cutoff_after(before: u64, after: u64) -> Option<u64> {
+pub(crate) fn cutoff_after(before: ClockRead, after: ClockRead) -> Option<u64> {
     cutoff_for_tick(before, after, tick_nanos()?)
 }
 
 /// `cutoff_after` with a tick of `tick` nanoseconds.
-pub(crate) fn cutoff_for_tick(before: u64, after: u64, tick: u64) -> Option<u64> {
-    let gap = after.checked_sub(before)?;
+pub(crate) fn cutoff_for_tick(before: ClockRead, after: ClockRead, tick: u64) -> Option<u64> {
+    let gap = after.elapsed.checked_sub(before.elapsed)?;
     if gap > SIGNAL_GAP_TICKS.checked_mul(tick)? {
         return None;
     }
-    (after / tick).checked_add(FORK_SLACK_TICKS + 1)
+    after
+        .start
+        .checked_div(tick)?
+        .checked_add(FORK_SLACK_TICKS + 1)
+}
+
+/// The highest pid the kernel hands out, from `kernel.pid_max`.
+pub(crate) fn pid_max() -> Option<u64> {
+    fs::read_to_string("/proc/sys/kernel/pid_max")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// Sets a child's soft core size limit to 1 byte, keeping its hard limit.

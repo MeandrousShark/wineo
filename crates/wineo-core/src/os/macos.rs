@@ -13,7 +13,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal};
 
 use super::kinfo::{self, Kinfo, Lookup};
-use super::{Birth, ProcRead, ProcStat};
+use super::{Birth, ClockRead, ProcRead, ProcStat};
 use crate::cancel::Token;
 
 /// A boot's id. A process recorded under another one is long gone.
@@ -108,23 +108,40 @@ const SIGNAL_GAP_MICROS: u64 = 5_000;
 /// sent can be stamped just after that read.
 const FORK_SLACK_MICROS: u64 = 5_000;
 
-/// The clock start times come from, in their units: wall-clock
-/// microseconds.
-pub(crate) fn start_clock_now() -> Option<u64> {
-    start_time_now()
+/// The clocks a kill's cutoff comes from, in microseconds: start times are
+/// stamped from the wall clock, which can be stepped, so how long passed
+/// is measured on `CLOCK_MONOTONIC`, which only moves forward and, on
+/// macOS, keeps counting while the system sleeps.
+pub(crate) fn start_clock_now() -> Option<ClockRead> {
+    let elapsed = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    let elapsed = u64::try_from(elapsed.tv_sec)
+        .ok()?
+        .checked_mul(1_000_000)?
+        .checked_add(u64::try_from(elapsed.tv_nsec).ok()? / 1_000)?;
+    Some(ClockRead {
+        elapsed,
+        start: start_time_now()?,
+    })
 }
 
 /// The start time a kill's members must be below to count as born before
 /// its leader's signal, from `start_clock_now` read just before the signal
 /// (`before`) and just after it (`after`). A birth stamped at the end of
-/// the slack still counts. None, so nothing is swept, when the reads are
-/// further apart than `SIGNAL_GAP_MICROS` or the clock stepped back.
-pub(crate) fn cutoff_after(before: u64, after: u64) -> Option<u64> {
-    let gap = after.checked_sub(before)?;
+/// the slack still counts. None, so nothing is swept, when more than
+/// `SIGNAL_GAP_MICROS` passed between the reads, or the wall clock stepped
+/// back between them.
+pub(crate) fn cutoff_after(before: ClockRead, after: ClockRead) -> Option<u64> {
+    let gap = after.elapsed.checked_sub(before.elapsed)?;
     if gap > SIGNAL_GAP_MICROS {
         return None;
     }
-    after.checked_add(FORK_SLACK_MICROS + 1)
+    after.start.checked_sub(before.start)?;
+    after.start.checked_add(FORK_SLACK_MICROS + 1)
+}
+
+/// The highest pid macOS hands out: XNU's `PID_MAX`, which isn't tunable.
+pub(crate) fn pid_max() -> Option<u64> {
+    Some(99_999)
 }
 
 /// macOS doesn't write core files by default, and lowering a child's limit
