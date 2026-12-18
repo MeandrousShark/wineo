@@ -776,5 +776,43 @@ pub fn resolve(path: &Path) -> PathBuf {
     path.to_owned()
 }
 
+/// Whether two `resolve`d paths name one place. On macOS the part that
+/// doesn't exist yet is compared without case, as APFS ignores it by
+/// default: two spellings of a missing folder become one once either is
+/// made. That over-matches on a case-sensitive volume, which only refuses
+/// more.
+pub fn same_place(first: &Path, second: &Path) -> bool {
+    same_place_folding(first, second, cfg!(target_os = "macos"))
+}
+
+pub(crate) fn same_place_folding(first: &Path, second: &Path, fold: bool) -> bool {
+    if first == second {
+        return true;
+    }
+    if !fold {
+        return false;
+    }
+    let (first_base, first_tail) = split_missing(first);
+    let (second_base, second_tail) = split_missing(second);
+    first_base == second_base
+        && !first_tail.is_empty()
+        && first_tail.to_lowercase() == second_tail.to_lowercase()
+}
+
+/// The longest part of `path` that exists, and the rest as text.
+fn split_missing(path: &Path) -> (PathBuf, String) {
+    let mut base = path.to_owned();
+    let mut tail = Vec::new();
+    while base.symlink_metadata().is_err() {
+        let Some(name) = base.file_name() else { break };
+        tail.push(name.to_string_lossy().into_owned());
+        if !base.pop() {
+            break;
+        }
+    }
+    tail.reverse();
+    (base, tail.join("/"))
+}
+
 #[cfg(test)]
 mod tests;

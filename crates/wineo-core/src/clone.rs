@@ -64,8 +64,7 @@ pub fn inspect(
     // A bottle is checked against its runner, which has to be CrossOver,
     // and so is an environment that names CrossOver.
     let (runner, _runner_guard) = if import::root_layout_ambiguous(&configured_root)
-        || crate::crossover::bottle::is_bottle(&configured_root)
-        || crate::crossover::names_crossover(&wine.runner)
+        || crate::crossover::bottle::claims(&wine.runner, &configured_root)
     {
         let (runner, guard) = Runners::new(paths, global)?.resolve_locked(paths, &wine.runner)?;
         (Some(runner), guard)

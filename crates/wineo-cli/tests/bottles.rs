@@ -6,6 +6,7 @@
 mod common;
 
 use std::fs;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -114,6 +115,19 @@ fn a_bottle_new_makes_is_checked_for_arm64_and_preview() {
     assert_success(&output);
 }
 
+/// Kills the fake cxbottle's process group if a test ends while it still
+/// runs. wineo starts it in a group of its own, out of reach of the guard
+/// on wineo, so the fake's pid file is all there is to go on.
+struct CxbottleGroup(Option<Pid>);
+
+impl Drop for CxbottleGroup {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            let _ = rustix::process::kill_process_group(pid, Signal::KILL);
+        }
+    }
+}
+
 #[test]
 fn ctrl_c_while_cxbottle_runs_removes_the_bottle_and_stops_its_server() {
     let f = Fixture::new();
@@ -128,7 +142,28 @@ fn ctrl_c_while_cxbottle_runs_removes_the_bottle_and_stops_its_server() {
             .spawn()
             .unwrap(),
     );
-    wait_for("cxbottle to begin", || bottle.join("system.reg").exists());
+    let pid_file = app.join("Contents/SharedSupport/CrossOver/bin/fake-cxbottle.pid");
+    wait_for("cxbottle to begin", || {
+        bottle.join("system.reg").exists()
+            && fs::read_to_string(&pid_file).is_ok_and(|pid| pid.ends_with('\n'))
+    });
+    let cxbottle: i32 = fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let mut guard = CxbottleGroup(Pid::from_raw(cxbottle));
+    // A program in the bottle, recorded the way the fake wineserver finds it.
+    let mut server = KillOnDrop::group(
+        Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    let program = server.id();
+    fs::write(bottle.join("fake-pids"), format!("{program} {program}\n")).unwrap();
     kill_process(Pid::from_raw(child.id() as i32).unwrap(), Signal::INT).unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(130), "{}", stderr(&output));
@@ -139,6 +174,17 @@ fn ctrl_c_while_cxbottle_runs_removes_the_bottle_and_stops_its_server() {
     );
     assert!(!bottle.exists());
     assert!(killed(&app, &bottle), "{}", server_calls(&app));
+    let mut ended = None;
+    wait_for("the bottle's program to end", || {
+        ended = server.try_wait().unwrap();
+        ended.is_some()
+    });
+    assert_eq!(ended.unwrap().signal(), Some(9));
+    // wineo waited for cxbottle, so its group is gone.
+    assert_eq!(
+        rustix::process::test_kill_process_group(guard.0.take().unwrap()),
+        Err(rustix::io::Errno::SRCH)
+    );
     assert!(f.created_config("game").is_empty());
 }
 
@@ -683,4 +729,334 @@ fn a_bottle_is_win64_whatever_the_default_arch() {
     ));
     let config = f.created_config("game");
     assert!(config.contains("arch = \"win64\""), "{config}");
+}
+
+/// A failed `new` removes only the folder cxbottle made. `missing/../keep`
+/// reaches a folder that was already there once `missing` is made, through
+/// a symlinked parent too, and that folder is left alone.
+#[test]
+fn a_failed_new_never_removes_a_folder_that_was_there() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let real = f.root.path().join("real");
+    let keep = real.join("keep");
+    fs::create_dir_all(&keep).unwrap();
+    fs::write(keep.join("mine"), "mine").unwrap();
+    std::os::unix::fs::symlink(&real, f.root.path().join("link")).unwrap();
+    for dir in [
+        real.join("missing/../keep"),
+        f.root.path().join("link/gone/../keep"),
+    ] {
+        let output = wineo(&f, &app)
+            .env("FAKE_CXBOTTLE_FAIL", "1")
+            .args(["new", "-n", "game", "--runner", "crossover", "--dir"])
+            .arg(&dir)
+            .output()
+            .unwrap();
+        refused(
+            &output,
+            &format!(
+                "{} already exists, and CrossOver makes each bottle in a new folder.",
+                keep.display()
+            ),
+        );
+        assert_eq!(fs::read_to_string(keep.join("mine")).unwrap(), "mine");
+        assert!(!killed(&app, &keep), "{}", server_calls(&app));
+        assert!(f.created_config("game").is_empty());
+    }
+}
+
+/// A bottle in `pfx/`, or reached through a `pfx` symlink, is still a
+/// bottle: Proton can't import, clone, copy, or start it.
+#[test]
+fn a_bottle_in_pfx_never_passes_as_proton() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.install_proton("GE-Proton9-1");
+    let proton = "GE-Proton9-1";
+    let wrong = "holds a CrossOver bottle, but runner GE-Proton9-1 needs a Proton prefix";
+
+    let compat = f.root.path().join("compat");
+    bottle(&compat.join("pfx"), ARM64);
+    let linked = f.root.path().join("linked");
+    bottle(&f.root.path().join("elsewhere"), ARM64);
+    fs::create_dir_all(&linked).unwrap();
+    std::os::unix::fs::symlink(f.root.path().join("elsewhere"), linked.join("pfx")).unwrap();
+    for source in [compat.clone(), compat.join("pfx"), linked.clone()] {
+        refused(&import(&f, &app, &source, proton), "CrossOver bottle");
+        assert!(!prefixes(&f).join("copy").exists(), "{}", source.display());
+        assert!(f.created_config("copy").is_empty());
+    }
+
+    f.proton_environment(
+        "game",
+        proton,
+        "[targets.game]\nexe = \"C:\\\\game.exe\"\ndefault = true\n",
+    );
+    let pfx = f.root.path().join("prefixes/game/pfx");
+    write_bottle_conf(&pfx, "game");
+    refused(&run(&f, &app, &["clone", "game", "copy"]), wrong);
+    assert!(!prefixes(&f).join("copy").exists());
+    let folder = f.root.path().join("portable");
+    let output = wineo(&f, &app)
+        .args(["portable", "copy", "game", "--to"])
+        .arg(&folder)
+        .output()
+        .unwrap();
+    refused(&output, wrong);
+    assert!(!folder.join("prefixes/game").exists());
+    refused(&run(&f, &app, &["start", "game"]), wrong);
+    assert!(!pfx.join("fake-pids").exists());
+}
+
+/// The copier keeps modes, so a failed restore has to open up a read-only
+/// folder before the copy can go.
+#[test]
+fn a_copy_with_a_read_only_folder_is_still_removed() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let source = f.root.path().join("source");
+    bottle(&source, ARM64);
+    let locked = source.join("drive_c/locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(locked.join("file"), "kept").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let output = wineo(&f, &app)
+        .env("FAKE_CXBOTTLE_RESTORE_FAIL", "1")
+        .args(["import", "prefix"])
+        .arg(&source)
+        .args(["-n", "copy", "--runner", "crossover"])
+        .output()
+        .unwrap();
+    refused(&output, "cxbottle failed to prepare the copied bottle");
+    assert!(
+        !stderr(&output).contains("couldn't be removed"),
+        "{}",
+        stderr(&output)
+    );
+    let copy = prefixes(&f).join("copy");
+    let left = copy.exists();
+    if left {
+        fs::set_permissions(
+            copy.join("drive_c/locked"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!left);
+    assert!(f.created_config("copy").is_empty());
+}
+
+/// Switching a Wine environment to CrossOver makes its folder a bottle, so
+/// one another environment names is refused, built or not.
+#[test]
+fn set_runner_to_crossover_refuses_a_shared_folder() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let shared = f.root.path().join("not yet");
+    hand_written(&f, "one", "wine", &shared);
+    hand_written(&f, "two", "wine", &shared);
+    refused(
+        &run(&f, &app, &["set", "one", "runner=crossover"]),
+        "is already two's bottle, and bottles can't be shared.",
+    );
+    assert!(f.created_config("one").contains("runner = \"wine\""));
+}
+
+/// An environment that names CrossOver owns its folder before the bottle is
+/// made: Wine can't claim it through `new`, `set prefix=`, or a restore.
+#[test]
+fn a_planned_bottle_is_not_free_for_wine() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let planned = f.root.path().join("planned");
+    let taken = "is already first's bottle, and bottles can't be shared.";
+    hand_written(&f, "first", "crossover", &planned);
+    let output = wineo(&f, &app)
+        .args(["new", "-n", "second", "--dir"])
+        .arg(&planned)
+        .output()
+        .unwrap();
+    refused(&output, taken);
+    assert!(!planned.exists());
+
+    f.environment("wine_one", "");
+    let path = format!("prefix={}", planned.display());
+    refused(&run(&f, &app, &["set", "wine_one", &path]), taken);
+
+    // A config-only Wine environment comes back from the trash to find the
+    // folder planned as a bottle.
+    let elsewhere = f.root.path().join("later");
+    hand_written(&f, "returning", "wine", &elsewhere);
+    let removed = run(&f, &app, &["rm", "returning"]);
+    assert_success(&removed);
+    let id = trash_id(&removed);
+    hand_written(&f, "third", "crossover", &elsewhere);
+    refused(
+        &run(&f, &app, &["restore", &id]),
+        "is already third's bottle, and bottles can't be shared.",
+    );
+    assert!(f.created_config("returning").is_empty());
+}
+
+fn trash_id(removed: &Output) -> String {
+    stdout(removed)
+        .lines()
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .to_owned()
+}
+
+/// A restore and a `prefix=` edit read the folder too, so neither puts a
+/// runner on another kind of runner's layout.
+#[test]
+fn restore_and_set_prefix_check_the_folder() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.environment("game", "");
+    let prefix = f.root.path().join("prefixes/game");
+    let removed = run(&f, &app, &["rm", "game"]);
+    assert_success(&removed);
+    // Converted into a bottle in place while the config was in the trash.
+    write_bottle_conf(&prefix, "game");
+    refused(
+        &run(&f, &app, &["restore", &trash_id(&removed)]),
+        "holds a CrossOver bottle, but runner wine needs a Wine or Proton prefix",
+    );
+    assert!(f.created_config("game").is_empty());
+
+    f.environment_with_runner("bottled", "crossover", "");
+    let wine = f.root.path().join("loose");
+    fs::create_dir_all(wine.join("drive_c")).unwrap();
+    fs::write(
+        wine.join("system.reg"),
+        "WINE REGISTRY Version 2\n\n#arch=win64\n",
+    )
+    .unwrap();
+    refused(
+        &run(
+            &f,
+            &app,
+            &["set", "bottled", &format!("prefix={}", wine.display())],
+        ),
+        "holds a Wine prefix, but runner crossover needs a CrossOver bottle",
+    );
+    assert!(!f.created_config("bottled").contains("loose"));
+}
+
+/// A bottle is a bottle by its `cxbottle.conf` alone, so `rm` takes one
+/// with nothing else in it.
+#[test]
+fn rm_include_prefix_takes_a_bottle_with_only_its_conf() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let dir = f.root.path().join("bare");
+    fs::create_dir_all(&dir).unwrap();
+    write_bottle_conf(&dir, "bare");
+    hand_written(&f, "bare", "crossover", &dir);
+    assert_success(&run(&f, &app, &["rm", "bare", "--include-prefix"]));
+    assert!(!dir.exists());
+}
+
+/// A copy outside the prefix root can't be adopted, so the retry hint after
+/// a failed registration says to remove it instead.
+#[test]
+fn a_failed_registration_outside_the_root_says_to_remove_the_copy() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let source = f.root.path().join("source");
+    bottle(&source, ARM64);
+    let destination = f.root.path().join("custom");
+    let configs = f.config_dir().join("environments");
+    fs::create_dir_all(&configs).unwrap();
+    fs::set_permissions(&configs, fs::Permissions::from_mode(0o555)).unwrap();
+    let output = wineo(&f, &app)
+        .args(["import", "prefix"])
+        .arg(&source)
+        .args(["-n", "copy", "--runner", "crossover", "--dir"])
+        .arg(&destination)
+        .output()
+        .unwrap();
+    fs::set_permissions(&configs, fs::Permissions::from_mode(0o755)).unwrap();
+    refused(
+        &output,
+        &format!("remove {} and retry the import", destination.display()),
+    );
+    assert!(!stderr(&output).contains("--adopt"), "{}", stderr(&output));
+}
+
+/// In a portable folder, an outside bottle hears why adopting can't work
+/// before anything about the path.
+#[test]
+fn a_portable_adopt_of_an_outside_bottle_says_to_drop_adopt() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let source = f.root.path().join("Bottles/game");
+    bottle(&source, ARM64);
+    let output = wineo(&f, &app)
+        .arg("--portable")
+        .arg(f.root.path().join("portable"))
+        .args(["import", "prefix"])
+        .arg(&source)
+        .args(["-n", "game", "--runner", "crossover", "--adopt"])
+        .output()
+        .unwrap();
+    refused(&output, "Bottles are imported as a copy; drop --adopt.");
+}
+
+/// cxbottle gets none of the variables CrossOver's scripts would read to
+/// pick another bottle or app, and the flags that make an arm64 bottle from
+/// the Windows 11 template, then a new id for a copy.
+#[test]
+fn cxbottle_runs_with_wineos_flags_and_none_of_the_managed_variables() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let mut command = wineo(&f, &app);
+    for key in [
+        "CX_BOTTLE",
+        "CX_BOTTLE_PATH",
+        "CX_ROOT",
+        "CX_ENV",
+        "CX_DEBUGMSG",
+        "WINEPREFIX",
+        "WINELOADER",
+        "WINESERVER",
+        "WINEDLLPATH",
+        "WINEDLLOVERRIDES",
+        "WINEDEBUG",
+    ] {
+        command.env(key, "/elsewhere");
+    }
+    assert_success(
+        &command
+            .args(["new", "-n", "game", "--runner", "crossover"])
+            .output()
+            .unwrap(),
+    );
+    let mut command = wineo(&f, &app);
+    command
+        .env("CX_ROOT", "/elsewhere")
+        .env("WINEPREFIX", "/elsewhere");
+    assert_success(&command.args(["clone", "game", "copy"]).output().unwrap());
+    let args =
+        fs::read_to_string(app.join("Contents/SharedSupport/CrossOver/bin/fake-cxbottle.args"))
+            .unwrap();
+    let made = prefixes(&f).join("game");
+    let copy = prefixes(&f).join("copy");
+    assert_eq!(
+        args,
+        format!(
+            "--bottle {} --create --template win11_64 --winearch arm64 --description wineo: game\n--bottle {} --restored --new-uuid\n",
+            made.display(),
+            copy.display()
+        )
+    );
 }

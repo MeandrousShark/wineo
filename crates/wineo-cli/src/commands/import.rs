@@ -443,17 +443,20 @@ fn guided_prefix<I: Input, W: Write>(
                 }
             }
             Step::Runner => {
-                let detected = import::inspect(&source, None, arch).ok();
-                // A bottle reads as a Wine prefix until a runner is chosen.
-                let family = detected.as_ref().map(|i| {
-                    if wineo_core::crossover::bottle::is_bottle(&i.source_root) {
-                        Family::CrossOver
-                    } else if i.layout == import::ImportLayout::Proton {
-                        Family::Proton
-                    } else {
-                        Family::Wine
-                    }
-                });
+                // The bottle marker first: a bottle never offers Wine or
+                // Proton, even when inspecting it without a runner fails.
+                let family = if wineo_core::crossover::bottle::marks(std::path::Path::new(&source))
+                {
+                    Some(Family::CrossOver)
+                } else {
+                    import::inspect(&source, None, arch).ok().map(|i| {
+                        if i.layout == import::ImportLayout::Proton {
+                            Family::Proton
+                        } else {
+                            Family::Wine
+                        }
+                    })
+                };
                 match choose_runner(prompt, paths, global, runner.as_deref(), family, verbose)? {
                     Reply::Value(value) => {
                         runner = Some(value);

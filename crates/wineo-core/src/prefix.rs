@@ -29,9 +29,9 @@ pub fn is_prefix(dir: &Path) -> bool {
     dir.join("system.reg").is_file()
 }
 
-/// True when `dir` holds a wine prefix directly, or a Proton one in `pfx/`.
-/// A CrossOver bottle holds one directly. Used where the runner isn't known,
-/// such as removing a broken environment.
+/// True when `dir` holds a wine prefix directly, or a Proton one in `pfx/`,
+/// or is a CrossOver bottle, even one with only its `cxbottle.conf`. Used
+/// where the runner isn't known, such as removing a broken environment.
 pub fn holds_prefix(dir: &Path) -> bool {
     wine_prefix_in(dir).is_some()
 }
@@ -67,9 +67,10 @@ impl Layout {
 }
 
 /// What `dir` holds, read from the folder alone. A bottle also holds a wine
-/// prefix directly, so it is looked for first.
+/// prefix directly, so it is looked for first, and one in `pfx/`, even
+/// through a symlink, is still a bottle, never a Proton prefix.
 pub fn layout(dir: &Path) -> Option<Layout> {
-    if crate::crossover::bottle::is_bottle(dir) {
+    if crate::crossover::bottle::marks(dir) {
         Some(Layout::Bottle)
     } else if is_prefix(dir) {
         Some(Layout::Wine)
@@ -95,6 +96,25 @@ pub fn check_layout(runner: &Runner, dir: &Path) -> Result<()> {
         _ => return Ok(()),
     };
     Err(layout_error(dir, runner, found, needed))
+}
+
+/// `check_layout` for a runner known only by its configured name, such as
+/// a config coming back from the trash: only whether it's CrossOver can be
+/// told, so this refuses a bottle without CrossOver and anything else with
+/// it.
+pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
+    let crossover = crate::crossover::names_crossover(runner);
+    let (found, needed) = match layout(dir) {
+        Some(Layout::Bottle) if !crossover => (Layout::Bottle, "Wine or Proton prefix"),
+        Some(found) if crossover && found != Layout::Bottle => (found, Layout::Bottle.describe()),
+        _ => return Ok(()),
+    };
+    Err(Error::PrefixLayout {
+        path: dir.to_owned(),
+        runner: runner.to_owned(),
+        found: found.describe(),
+        needed,
+    })
 }
 
 /// `PrefixLayout`, worded "needs a Proton one" between two kinds of prefix
@@ -136,7 +156,7 @@ pub fn check_new(runner: &Runner, dir: &Path) -> Result<()> {
 /// when the configured runner has gone missing.
 pub fn wine_prefix_in(dir: &Path) -> Option<PathBuf> {
     let proton = dir.join("pfx");
-    if is_prefix(dir) {
+    if is_prefix(dir) || crate::crossover::bottle::is_bottle(dir) {
         Some(dir.to_owned())
     } else if is_prefix(&proton) {
         Some(proton)

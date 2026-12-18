@@ -1010,26 +1010,50 @@ pub fn checked_sharing(paths: &Paths, name: &str, prefix: &Path) -> Result<Shari
     Ok(sharing)
 }
 
-/// `check_nesting`, and for a CrossOver bottle (`bottle`, or a folder that
-/// is one) also another environment naming the same folder: bottles aren't
-/// shared, so `wineserver -k` for one can't end another's game (Q15).
+/// `check_nesting`, plus the no-sharing rule for bottles (Q15): no other
+/// environment may name `prefix` when this one is CrossOver (`bottle`) or
+/// the folder is a bottle, nor when the other one counts as CrossOver
+/// (`crossover::bottle::claims`), so `wineserver -k` for one can't end
+/// another's game, even before the bottle is made.
 pub fn check_prefix_for(paths: &Paths, name: &str, prefix: &Path, bottle: bool) -> Result<()> {
-    if bottle || crate::crossover::bottle::is_bottle(prefix) {
-        check_bottle_unshared(paths, name, prefix)?;
-    }
+    check_bottle_unshared(
+        paths,
+        name,
+        prefix,
+        bottle || crate::crossover::bottle::marks(prefix),
+    )?;
     check_nesting(paths, name, prefix)
 }
 
-fn check_bottle_unshared(paths: &Paths, name: &str, prefix: &Path) -> Result<()> {
-    let sharing = sharing_prefix(paths, name, prefix)?;
-    if let Some(owner) = sharing.names.first() {
-        return Err(Error::CrossOver(crate::crossover::text::bottle_taken(
-            &crate::paths::resolve(prefix),
-            owner,
-        )));
+fn check_bottle_unshared(paths: &Paths, name: &str, prefix: &Path, bottle: bool) -> Result<()> {
+    let wanted = crate::paths::resolve(prefix);
+    let mut unreadable = Vec::new();
+    for other in names(paths)? {
+        if other == name {
+            continue;
+        }
+        let loaded = Environment::load(paths, &other);
+        if loaded.as_ref().is_ok_and(|env| env.config.wine().is_none()) {
+            continue;
+        }
+        let named = loaded.and_then(|env| Ok((env.wine()?.runner.clone(), env.prefix(paths)?)));
+        match named {
+            Ok((runner, other_prefix)) => {
+                let other_prefix = crate::paths::resolve(&other_prefix);
+                if crate::paths::same_place(&wanted, &other_prefix)
+                    && (bottle || crate::crossover::bottle::claims(&runner, &other_prefix))
+                {
+                    return Err(Error::CrossOver(crate::crossover::text::bottle_taken(
+                        &wanted, &other,
+                    )));
+                }
+            }
+            Err(_) if bottle => unreadable.push(other),
+            Err(_) => {}
+        }
     }
-    if !sharing.unreadable.is_empty() {
-        return Err(Error::UnreadableEnvironments(sharing.unreadable));
+    if !unreadable.is_empty() {
+        return Err(Error::UnreadableEnvironments(unreadable));
     }
     Ok(())
 }
@@ -1182,17 +1206,18 @@ fn build_new_prefix(
     events: &mut impl FnMut(PrefixEvent),
 ) -> Result<()> {
     // cxbottle makes the folder itself and refuses one that exists, so only
-    // its parent is made here, and the folder is always this call's.
-    let created = if runner.is_crossover() {
+    // its parent is made here. The bottle goes where the parent really is,
+    // which this checks is still empty right before cxbottle runs, so a
+    // failure only ever removes a folder cxbottle made.
+    let (dir, created) = if runner.is_crossover() {
         prefix::check_new(runner, dir)?;
-        if let Some(parent) = dir.parent() {
-            fs::create_dir_all(parent)
-                .context(|| format!("failed to create {}", parent.display()))?;
-        }
-        true
+        let bottle = bottle_path(dir)?;
+        prefix::check_new(runner, &bottle)?;
+        (bottle, true)
     } else {
-        prefix::prepare_dir(dir)?
+        (dir.to_owned(), prefix::prepare_dir(dir)?)
     };
+    let dir = dir.as_path();
     let runtime = paths.runtime_dir(name);
     let result = fs::create_dir_all(&runtime)
         .context(|| format!("failed to create {}", runtime.display()))
@@ -1220,6 +1245,27 @@ fn build_new_prefix(
         return Err(err);
     }
     Ok(())
+}
+
+/// Where a new bottle at `dir` really lands: its parent, made and resolved,
+/// plus the last name, so `missing/../keep` or a symlinked parent can't
+/// make cleanup reach a folder that was already there.
+fn bottle_path(dir: &Path) -> Result<PathBuf> {
+    let (Some(parent), Some(leaf)) = (dir.parent(), dir.file_name()) else {
+        return Err(Error::NotAPrefix(dir.to_owned()));
+    };
+    if leaf == "." || leaf == ".." || leaf.as_encoded_bytes().contains(&b'/') {
+        return Err(Error::NotAPrefix(dir.to_owned()));
+    }
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    fs::create_dir_all(parent).context(|| format!("failed to create {}", parent.display()))?;
+    let parent =
+        fs::canonicalize(parent).context(|| format!("failed to resolve {}", parent.display()))?;
+    Ok(parent.join(leaf))
 }
 
 /// Removes everything inside `dir`. Symlinks are unlinked, never followed.

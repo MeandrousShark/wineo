@@ -23,6 +23,19 @@ pub fn is_bottle(dir: &Path) -> bool {
     dir.join(CONF).is_file()
 }
 
+/// Whether `dir` is a bottle, or holds one in `pfx/`, which must never pass
+/// as Proton's compatdata. The one answer for every layout check.
+pub fn marks(dir: &Path) -> bool {
+    is_bottle(dir) || is_bottle(&dir.join("pfx"))
+}
+
+/// Whether an environment counts as CrossOver for the no-sharing rule
+/// (Q15): its runner names CrossOver where the names are reserved, or its
+/// folder is a bottle, so one is found before its bottle is made.
+pub fn claims(runner: &str, prefix: &Path) -> bool {
+    crate::crossover::names_crossover(runner) || marks(prefix)
+}
+
 /// `cxbottle` beside the wrapper.
 pub(crate) fn cxbottle(app: &Path) -> PathBuf {
     app.join(super::BIN).join("cxbottle")
@@ -95,10 +108,24 @@ pub(crate) fn check_menus(dir: &Path) -> Result<()> {
     }
 }
 
+/// `cxbottle` with the variables CrossOver's scripts read to pick a bottle,
+/// an app, or a loader removed, as the wrapper's command has them, so an
+/// exported one can't send it elsewhere.
+fn cxbottle_command(app: &Path) -> Command {
+    let mut command = Command::new(cxbottle(app));
+    for key in super::MANAGED
+        .iter()
+        .chain(&["WINEDLLOVERRIDES", "WINEDEBUG"])
+    {
+        command.env_remove(key);
+    }
+    command
+}
+
 /// `cxbottle --create` for a new bottle at `dir`, which mustn't exist yet.
 pub(crate) fn create_command(runner: &Runner, dir: &Path, name: &str) -> Result<Command> {
     let app = runner.app().expect("a CrossOver runner");
-    let mut command = Command::new(cxbottle(app));
+    let mut command = cxbottle_command(app);
     command
         .arg("--bottle")
         .arg(std::path::absolute(dir).context(|| format!("failed to resolve {}", dir.display()))?)
@@ -121,7 +148,7 @@ pub(crate) fn restore(runner: &Runner, dir: &Path) -> Result<()> {
             crate::prefix::Layout::of(runner.family()),
         ));
     };
-    let output = Command::new(cxbottle(app))
+    let output = cxbottle_command(app)
         .arg("--bottle")
         .arg(std::path::absolute(dir).context(|| format!("failed to resolve {}", dir.display()))?)
         .args(["--restored", "--new-uuid"])

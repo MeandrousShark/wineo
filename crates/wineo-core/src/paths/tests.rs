@@ -583,3 +583,34 @@ fn macos_uses_apples_folders_and_ignores_xdg() {
     );
     assert_eq!(paths.root(), Root::Default);
 }
+
+/// APFS ignores case by default, so two spellings of a folder that isn't
+/// there yet name one place once either is made. Only the missing part is
+/// folded: folders that exist are compared as they resolved.
+#[test]
+fn same_place_folds_case_only_past_what_exists() {
+    let root = crate::test_script::tempdir();
+    let base = std::fs::canonicalize(root.path()).unwrap();
+    let upper = base.join("Games/Game");
+    let lower = base.join("games/game");
+    assert!(same_place_folding(&upper, &lower, true));
+    assert!(!same_place_folding(&upper, &lower, false));
+    assert!(!same_place_folding(&upper, &base.join("Games/Other"), true));
+    std::fs::create_dir_all(base.join("Real")).unwrap();
+    std::fs::create_dir_all(base.join("real")).unwrap();
+    assert!(!same_place_folding(
+        &base.join("Real"),
+        &base.join("real"),
+        true
+    ));
+    assert!(same_place_folding(
+        &base.join("Real/New"),
+        &base.join("Real/new"),
+        true
+    ));
+    assert!(!same_place_folding(
+        &base.join("Real/new"),
+        &base.join("real/new"),
+        true
+    ));
+}

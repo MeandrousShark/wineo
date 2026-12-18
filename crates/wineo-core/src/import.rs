@@ -352,19 +352,14 @@ pub fn preflight(
             None => global.prefix_root(paths)?.join(&request.name),
         }
     };
-    paths.check_prefix(&destination)?;
     let bottle = crate::crossover::bottle::is_bottle(source);
     // Q2 keeps wineo's bottles where CrossOver's app never sees them. Inside
     // the prefix root is where a copy left by a failed registration sits.
-    if request.adopt && bottle {
-        let root = paths::resolve(&global.prefix_root(paths)?);
-        if !paths::resolve(source)
-            .strip_prefix(&root)
-            .is_ok_and(|rest| !rest.as_os_str().is_empty())
-        {
-            bail!(crate::crossover::text::ADOPT_OUTSIDE_ROOT);
-        }
+    // Before the path check, which says less in a portable folder.
+    if request.adopt && bottle && !inside_prefix_root(paths, global, source)? {
+        bail!(crate::crossover::text::ADOPT_OUTSIDE_ROOT);
     }
+    paths.check_prefix(&destination)?;
     if !request.adopt {
         reject_overlapping_paths(source, &destination)?;
         // Resolved as the copy will be, so `missing/../existing` or a
@@ -390,6 +385,14 @@ pub fn preflight(
         crate::environment::check_prefix_for(paths, &request.name, &destination, true)?;
     }
     Ok(destination)
+}
+
+/// Whether `path` lies strictly inside the prefix root, both resolved.
+fn inside_prefix_root(paths: &Paths, global: &GlobalConfig, path: &Path) -> Result<bool> {
+    let root = paths::resolve(&global.prefix_root(paths)?);
+    Ok(paths::resolve(path)
+        .strip_prefix(&root)
+        .is_ok_and(|rest| !rest.as_os_str().is_empty()))
 }
 
 /// The flags a retry after a failed registration needs: the prefix is kept in
@@ -545,11 +548,17 @@ pub fn execute_reviewed(
     // Config writes happen after the prefix is complete. Keep the operation
     // lock while rechecking the name and writing the atomically-created file.
     let config_path = paths.environment_config(&request.name);
-    let retry = retry_flags(settings.as_ref());
+    // `--adopt` takes a bottle only inside the prefix root, so a copy
+    // elsewhere has to go before the import can run again.
+    let retry = if bottle && !inside_prefix_root(paths, global, &destination)? {
+        format!("remove {} and retry the import", destination.display())
+    } else {
+        format!("retry this import with {}", retry_flags(settings.as_ref()))
+    };
     let _config_lock = lock.config(&config_path).map_err(|err| {
         if published {
             anyhow!(
-                "prefix {} is ready but registration could not lock {}: {err}; retry this import with {retry}",
+                "prefix {} is ready but registration could not lock {}: {err}; {retry}",
                 destination.display(),
                 config_path.display()
             )
@@ -560,7 +569,7 @@ pub fn execute_reviewed(
     if config_path.exists() {
         if published {
             bail!(
-                "prefix {} is ready, but config {} appeared after publication; retry this import with {retry}",
+                "prefix {} is ready, but config {} appeared after publication; {retry}",
                 destination.display(),
                 config_path.display(),
             );
@@ -578,13 +587,13 @@ pub fn execute_reviewed(
         &Wanted::from_config(&config),
     ) {
         bail!(
-            "prefix {} is ready, but registration failed: {err}\nThen retry this import with {retry}.",
+            "prefix {} is ready, but registration failed: {err}\nThen {retry}.",
             destination.display(),
         );
     }
     if let Err(err) = write_config_once(&config_path, &config_text) {
         bail!(
-            "prefix {} is ready but registration failed: {err}; retry this import with {retry}",
+            "prefix {} is ready but registration failed: {err}; {retry}",
             destination.display(),
         );
     }
@@ -615,7 +624,15 @@ pub fn execute_reviewed(
 /// source's `BottleID`.
 pub(crate) fn restore_copied_bottle(runner: &Runner, destination: &Path) -> Result<()> {
     if let Err(err) = crate::crossover::bottle::restore(runner, destination) {
-        let _ = fs::remove_dir_all(destination);
+        // The copier keeps modes, so a read-only folder in it has to be
+        // opened up before it can go.
+        copy::make_removable(destination);
+        if let Err(removing) = fs::remove_dir_all(destination) {
+            bail!(
+                "{err}; the copy at {} couldn't be removed ({removing}), so remove it before trying again",
+                destination.display()
+            );
+        }
         return Err(err.into());
     }
     sync_filesystem(destination)
@@ -680,7 +697,7 @@ fn resolve_layout(
     // CrossOver may have one, and CrossOver only a bottle.
     let bottle = crate::crossover::bottle::is_bottle(source);
     if let Some(runner) = runner
-        && (bottle || runner.is_crossover())
+        && (crate::crossover::bottle::marks(source) || runner.is_crossover())
     {
         crate::prefix::check_layout(runner, source)?;
         if !bottle {
@@ -741,7 +758,9 @@ fn canonical_source(source: &Path) -> Result<PathBuf> {
 
 fn normalize_source(source: PathBuf, runner: Option<&Runner>) -> PathBuf {
     let is_pfx = source.file_name().and_then(|name| name.to_str()) == Some("pfx");
+    // A bottle named `pfx` stays itself, so it can't pass as compatdata.
     if is_pfx
+        && !crate::crossover::bottle::is_bottle(&source)
         && is_prefix_shape(&source)
         && source.parent().is_some_and(|parent| {
             parent.join("pfx") == source && runner.map(Runner::is_proton).unwrap_or(true)

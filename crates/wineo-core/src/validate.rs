@@ -679,25 +679,25 @@ fn check_nesting(paths: &Paths, selected: Option<&str>, names: &[String], report
 }
 
 /// Environments on one CrossOver bottle, which can't be shared (Q15), once
-/// per pair on the second name. A pair counts when the folder is a bottle or
-/// either names CrossOver, so it's found before the bottle is made too.
+/// per pair on the second name. A pair counts when either one claims it
+/// (`crossover::bottle::claims`), so it's found before the bottle is made.
 fn check_bottles(paths: &Paths, selected: Option<&str>, names: &[String], report: &mut Report) {
     let pending = crate::trash::PendingScan::new(paths);
     let prefixes: Vec<(String, PathBuf, bool)> = names
         .iter()
         .filter_map(|name| {
             let environment = Environment::load_with_pending(paths, name, &pending).ok()?;
-            let crossover = crate::crossover::names_crossover(&environment.config.wine()?.runner);
-            let prefix = environment.prefix(paths).ok()?;
-            Some((name.clone(), crate::paths::resolve(&prefix), crossover))
+            let runner = environment.config.wine()?.runner.clone();
+            let prefix = crate::paths::resolve(&environment.prefix(paths).ok()?);
+            let crossover = crate::crossover::bottle::claims(&runner, &prefix);
+            Some((name.clone(), prefix, crossover))
         })
         .collect();
     for (index, (first, prefix, first_crossover)) in prefixes.iter().enumerate() {
         for (second, other, second_crossover) in &prefixes[index + 1..] {
-            if prefix != other
-                || !(*first_crossover
-                    || *second_crossover
-                    || crate::crossover::bottle::is_bottle(prefix))
+            // The same rule `environment::check_prefix_for` refuses by.
+            if !crate::paths::same_place(prefix, other)
+                || !(*first_crossover || *second_crossover)
                 || selected.is_some_and(|selected| selected != first && selected != second)
             {
                 continue;

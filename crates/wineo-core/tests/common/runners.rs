@@ -684,22 +684,36 @@ exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
 /// `drive_c`; `--bottle PATH --restored --new-uuid` gives an existing bottle
 /// a new `BottleID` and sets `MenuMode` and `AssocMode` to `ignore`, keeping
 /// the rest, `Description`, `WineArch`, and `Preview` among it, as the real
-/// one does. Each call is appended to `PATH/fake-cxbottle.log`.
+/// one does. Each call is appended to `PATH/fake-cxbottle.log`, and its
+/// arguments to `fake-cxbottle.args` beside it. It refuses a template other
+/// than `win11_64` and an arch other than `arm64`, and keeps the `BottleID`
+/// unless told `--new-uuid`. It refuses to run with any variable wineo
+/// strips for CrossOver's scripts set.
 ///
 /// Tests steer it through its environment: `FAKE_CXBOTTLE_FAIL` makes a
 /// create fail once the folder is there, `FAKE_CXBOTTLE_SLEEP` makes one
-/// wait that many seconds first, `FAKE_CXBOTTLE_ARCH` replaces the
+/// wait that many seconds first, with its pid in `fake-cxbottle.pid` beside
+/// it, `FAKE_CXBOTTLE_ARCH` replaces the
 /// `WineArch` written, `FAKE_CXBOTTLE_NO_PREVIEW` leaves `Preview` out,
 /// `FAKE_CXBOTTLE_RESTORE_FAIL` makes `--restored` fail, and
 /// `FAKE_CXBOTTLE_MENUS` is the `MenuMode` it leaves.
 const FAKE_CXBOTTLE: &str = r#"#!/bin/sh
-bottle='' action='' arch=arm64 description=''
+printf '%s\n' "$*" >>"${0%/*}/fake-cxbottle.args"
+for key in CX_BOTTLE CX_BOTTLE_PATH CX_ROOT CX_ENV CX_DEBUGMSG WINEPREFIX WINELOADER \
+    WINESERVER WINEDLLPATH WINEDLLOVERRIDES WINEDEBUG; do
+    if eval "[ -n \"\${$key+set}\" ]"; then
+        echo "fake cxbottle: $key was passed on" >&2
+        exit 65
+    fi
+done
+bottle='' action='' arch='' template='' description='' new_uuid=
 while [ $# -gt 0 ]; do
     case $1 in
     --bottle | --template | --winearch | --description)
         [ $# -ge 2 ] || exit 64
         case $1 in
         --bottle) bottle=$2 ;;
+        --template) template=$2 ;;
         --winearch) arch=$2 ;;
         --description) description=$2 ;;
         esac
@@ -707,7 +721,7 @@ while [ $# -gt 0 ]; do
         ;;
     --create) action=create && shift ;;
     --restored) action=restored && shift ;;
-    --new-uuid) shift ;;
+    --new-uuid) new_uuid=1 && shift ;;
     *)
         echo "fake cxbottle: unknown option $1" >&2
         exit 64
@@ -730,6 +744,10 @@ conf() {
 }
 case $action in
 create)
+    if [ "$template" != win11_64 ] || [ "$arch" != arm64 ]; then
+        echo "fake cxbottle: wants --template win11_64 --winearch arm64" >&2
+        exit 64
+    fi
     if [ -e "$bottle" ]; then
         echo "fake cxbottle: $bottle already exists" >&2
         exit 1
@@ -737,7 +755,10 @@ create)
     mkdir -p "$bottle/drive_c" || exit 1
     conf
     printf 'WINE REGISTRY Version 2\n\n#arch=win64\n' >"$bottle/system.reg"
-    [ -z "${FAKE_CXBOTTLE_SLEEP-}" ] || sleep "$FAKE_CXBOTTLE_SLEEP"
+    if [ -n "${FAKE_CXBOTTLE_SLEEP-}" ]; then
+        echo $$ >"${0%/*}/fake-cxbottle.pid"
+        sleep "$FAKE_CXBOTTLE_SLEEP"
+    fi
     if [ -n "${FAKE_CXBOTTLE_FAIL-}" ]; then
         echo "fake cxbottle: the template failed" >&2
         exit 1
@@ -752,7 +773,7 @@ restored)
     kept=
     while IFS= read -r line; do
         case $line in
-        '"BottleID"'*) line="\"BottleID\" = \"fake-$$\"" ;;
+        '"BottleID"'*) [ -z "$new_uuid" ] || line="\"BottleID\" = \"fake-$$\"" ;;
         '"MenuMode"'* | '"AssocMode"'*) continue ;;
         esac
         kept="$kept$line

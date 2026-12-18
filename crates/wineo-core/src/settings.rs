@@ -141,23 +141,34 @@ pub fn apply(
             // programs running in the prefix these settings reach into.
             Runtime::new(paths, name).check_resolved(name)?;
             // Read by name, since the runner may not resolve.
-            let crossover = new_setting(pairs, "runner")
+            let current = Environment::load(paths, name).ok().and_then(|environment| {
+                let runner = environment.wine().ok()?.runner.clone();
+                Some((runner, environment.prefix(paths).ok()))
+            });
+            let runner = new_setting(pairs, "runner")
                 .map(str::to_owned)
-                .or_else(|| {
-                    Some(
-                        Environment::load(paths, name)
-                            .ok()?
-                            .wine()
-                            .ok()?
-                            .runner
-                            .clone(),
-                    )
-                })
-                .is_some_and(|runner| crate::crossover::names_crossover(&runner));
-            for (_, raw) in pairs.iter().filter(|(key, _)| *key == "prefix") {
-                if let Some(prefix) = new_prefix(paths, raw) {
-                    crate::environment::check_prefix_for(paths, name, &prefix, crossover)?;
+                .or_else(|| current.as_ref().map(|(runner, _)| runner.clone()));
+            let crossover = runner
+                .as_deref()
+                .is_some_and(crate::crossover::names_crossover);
+            let moved: Vec<PathBuf> = pairs
+                .iter()
+                .filter(|(key, _)| *key == "prefix")
+                .filter_map(|(_, raw)| new_prefix(paths, raw))
+                .collect();
+            for prefix in &moved {
+                crate::environment::check_prefix_for(paths, name, prefix, crossover)?;
+                if let Some(runner) = &runner {
+                    prefix::check_layout_named(runner, prefix)?;
                 }
+            }
+            // Switching to CrossOver makes the folder a bottle, built or not.
+            if moved.is_empty()
+                && crossover
+                && new_setting(pairs, "runner").is_some()
+                && let Some((_, Some(prefix))) = &current
+            {
+                crate::environment::check_prefix_for(paths, name, prefix, true)?;
             }
             Some(guard)
         }
