@@ -302,9 +302,7 @@ fn cancelling_an_exec_beside_a_crossover_run_leaves_the_bottle_alone() {
     let (code, err) = b.finish(exec);
     assert_eq!(code, Some(130), "{err}");
     assert!(
-        err.contains(
-            "tool.exe may still be open, since game is running in the same bottle."
-        ),
+        err.contains("tool.exe may still be open, since game is running in the same bottle."),
         "{err}"
     );
     assert_eq!(b.server_calls("-k"), 0, "{}", b.server_log());
@@ -417,5 +415,193 @@ fn what_crossover_cant_do_yet_is_refused_before_the_before_hook() {
         );
         assert!(!mark.exists(), "{what}: the before hook ran");
         assert!(!b.wrapper_log().contains("game.exe"), "{what}");
+    }
+}
+
+fn force(child: &KillOnDrop) {
+    kill_process(Pid::from_raw(child.id() as i32).unwrap(), Signal::USR1).unwrap();
+}
+
+/// A cancel forced from the start, which begins at the kill, still sees to
+/// the bottle: with no run it's ended, and with one it's left and said so.
+#[test]
+fn a_forced_exec_cancel_on_crossover_still_sees_to_the_bottle() {
+    let b = Bottle::new();
+    let tool = b.tool();
+    let exec = b.spawn(&["exec", "game", tool.to_str().unwrap()]);
+    let pid = b.child("tool.exe");
+    force(&exec);
+    let (code, err) = b.finish(exec);
+    assert_eq!(code, Some(130), "{err}");
+    assert!(b.server_calls("-k") >= 1, "{}", b.server_log());
+    wait_for("the tool to end", || !process_running(pid));
+
+    b.launcher("game.exe", 300);
+    assert_success(&b.run(&["start", "game"]));
+    let game = b.child("game.exe");
+    fs::remove_file(b.file("tool.exe.child")).unwrap();
+    let kills = b.server_calls("-k");
+    let exec = b.spawn(&["exec", "game", tool.to_str().unwrap()]);
+    let pid = b.child("tool.exe");
+    force(&exec);
+    let (code, err) = b.finish(exec);
+    assert_eq!(code, Some(130), "{err}");
+    assert!(
+        err.contains("tool.exe may still be open, since game is running in the same bottle."),
+        "{err}"
+    );
+    assert_eq!(b.server_calls("-k"), kills, "{}", b.server_log());
+    assert!(process_running(game) && process_running(pid));
+    assert_success(&b.run(&["stop", "game"]));
+    b.assert_empty();
+}
+
+/// A run lost while an exec runs beside it still holds the bottle: the
+/// cancel leaves the bottle alone and says so, whatever owns the game now.
+#[test]
+fn cancelling_an_exec_beside_a_lost_crossover_run_leaves_the_bottle_alone() {
+    let b = Bottle::new();
+    b.launcher("game.exe", 300);
+    assert_success(&b.run(&["start", "game"]));
+    let game = b.child("game.exe");
+    let tool = b.tool();
+    let exec = b.spawn(&["exec", "game", tool.to_str().unwrap()]);
+    let pid = b.child("tool.exe");
+    b.lose_the_run();
+    interrupt(&exec);
+    let (code, err) = b.finish(exec);
+    assert_eq!(code, Some(130), "{err}");
+    assert!(
+        err.contains("tool.exe may still be open, since game is running in the same bottle."),
+        "{err}"
+    );
+    assert_eq!(b.server_calls("-k"), 0, "{}", b.server_log());
+    assert!(process_running(game) && process_running(pid));
+    assert_success(&b.run(&["stop", "game"]));
+    b.assert_empty();
+}
+
+/// A cancel whose kill leaves the bottle running says it couldn't confirm
+/// the stop and fails, rather than claim it.
+#[test]
+fn an_exec_cancel_whose_kill_fails_says_so() {
+    let b = Bottle::new();
+    let tool = b.tool();
+    let exec = KillOnDrop::new(
+        b.wineo()
+            .args(["exec", "game", tool.to_str().unwrap()])
+            .env("FAKE_KILL_FAILS", "1")
+            .stdin(Stdio::null())
+            .stdout(fs::File::create(b.file("wineo.out")).unwrap())
+            .stderr(fs::File::create(b.file("wineo.err")).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let pid = b.child("tool.exe");
+    interrupt(&exec);
+    let (code, err) = b.finish(exec);
+    assert_ne!(code, Some(0), "{err}");
+    assert_ne!(code, Some(130), "{err}");
+    assert!(
+        err.contains("CrossOver's wrapper could not be confirmed stopped"),
+        "{err}"
+    );
+    assert!(process_running(pid));
+    let killed = std::process::Command::new(
+        b.app
+            .join("Contents/SharedSupport/CrossOver/bin/wineserver-arm64"),
+    )
+    .arg("-k")
+    .env("WINEPREFIX", b.bottle())
+    .status()
+    .unwrap();
+    assert!(killed.success());
+    b.assert_empty();
+}
+
+/// From a tracked game folder, an exec on CrossOver keeps the folder until
+/// the bottle is idle, and a Ctrl+C there sees to the bottle as any exec
+/// cancel does: a run's game is never asked to end or killed.
+#[test]
+fn cancelling_an_exec_from_a_game_folder_beside_a_crossover_run_leaves_the_bottle_alone() {
+    let b = Bottle::new();
+    let folder = fs::canonicalize(b.f.root.path())
+        .unwrap()
+        .join("Games/Tool");
+    fs::create_dir_all(&folder).unwrap();
+    b.f.gog_folder(&folder, Some("game"), 1_207_658_924, false);
+    b.launcher("game.exe", 300);
+    assert_success(&b.run(&["start", "game"]));
+    let game = b.child("game.exe");
+    // Hands off and exits, so the exec waits on the bottle.
+    let tool = b.launcher("tool.exe", 300);
+    let exec = b.spawn(&[
+        "exec",
+        "game",
+        tool.to_str().unwrap(),
+        folder.to_str().unwrap(),
+    ]);
+    let pid = b.child("tool.exe");
+    wait_for("the wrapper to return", || {
+        b.wrapper_log().matches("tool.exe").count() == 1 && b.server_calls("-w") >= 2
+    });
+    interrupt(&exec);
+    let (code, err) = b.finish(exec);
+    assert_eq!(code, Some(130), "{err}");
+    assert!(
+        err.contains("tool.exe may still be open, since game is running in the same bottle."),
+        "{err}"
+    );
+    assert!(
+        !b.wrapper_log().contains("--end-session"),
+        "{}",
+        b.wrapper_log()
+    );
+    assert_eq!(b.server_calls("-k"), 0, "{}", b.server_log());
+    assert!(process_running(game) && process_running(pid));
+    assert_success(&b.run(&["stop", "game"]));
+    b.assert_empty();
+}
+
+/// CrossOver's own refusals come before the `before` hook too: a variable
+/// wineo manages there, from any `[env]` or `-e`, and a folder where the
+/// bottle should be that isn't one.
+#[test]
+fn crossover_refusals_come_before_the_before_hook() {
+    for case in ["env", "global", "override", "empty folder"] {
+        let b = Bottle::new();
+        let mark = b.file("before-ran");
+        b.launcher("game.exe", 1);
+        let before = format!("[hooks]\nbefore = 'touch \"{}\"'\n", mark.display());
+        let mut args = vec!["run", "game"];
+        match case {
+            "env" => b.configure(&format!("{before}\n[env]\nCX_ROOT = '/tmp'\n")),
+            "global" => {
+                b.f.global_config("stop_timeout = 1\n\n[env]\nCX_BOTTLE = 'other'\n");
+                b.configure(&before);
+            }
+            "override" => {
+                b.configure(&before);
+                args.extend(["-e", "WINEPREFIX=/tmp/other"]);
+            }
+            _ => {
+                b.configure(&before);
+                fs::remove_dir_all(b.bottle()).unwrap();
+                fs::create_dir_all(b.bottle()).unwrap();
+            }
+        }
+        let output = b.run(&args);
+        assert!(!output.status.success(), "{case}");
+        let expected = if case == "empty folder" {
+            "already exists, and CrossOver makes each bottle in a new folder."
+        } else {
+            "is managed by wineo and can't be overridden"
+        };
+        assert!(
+            stderr(&output).contains(expected),
+            "{case}: {}",
+            stderr(&output)
+        );
+        assert!(!mark.exists(), "{case}: the before hook ran");
     }
 }
