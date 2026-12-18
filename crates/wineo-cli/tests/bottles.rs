@@ -256,22 +256,26 @@ fn a_wine_runner_on_a_bottle_is_refused_at_start() {
     assert!(!prefix.join("fake-pids").exists());
 }
 
-/// With the bottle check passed for a ready bottle, a start reaches
-/// `launch::open`, which waits for runs on CrossOver.
+/// With the bottle check passed for a ready bottle, a start runs its
+/// target through CrossOver's wrapper.
 #[test]
-fn a_ready_bottle_reaches_the_launch_guard() {
+fn a_ready_bottle_starts_through_the_wrapper() {
     let f = Fixture::new();
     let app = f.crossover_app();
+    let exe = f.root.path().join("bin/game.exe");
+    write_script(&exe, "#!/bin/sh\n");
     f.environment_with_runner(
         "game",
         "crossover",
-        "[targets.game]\nexe = \"C:\\\\game.exe\"\ndefault = true\n",
+        &format!(
+            "[targets.game]\nexe = \"{}\"\ndefault = true\n",
+            exe.display()
+        ),
     );
-    let output = run(&f, &app, &["start", "game"]);
-    refused(
-        &output,
-        "Starting a program isn't supported with CrossOver yet.",
-    );
+    assert_success(&run(&f, &app, &["start", "game"]));
+    f.wait_for_run_end("game", "exited");
+    let log = fs::read_to_string(f.root.path().join("prefixes/game/fake-crossover.log")).unwrap();
+    assert!(log.contains("arg=Z:"), "{log}");
 }
 
 #[test]
@@ -685,19 +689,22 @@ fn set_runner_reads_the_folder() {
 }
 
 /// A start whose bottle isn't there yet has cxbottle make it first, as a
-/// Wine start makes its prefix.
+/// Wine start makes its prefix, then runs its target there.
 #[test]
 fn a_start_makes_a_missing_bottle() {
     let f = Fixture::new();
     let app = f.crossover_app();
     let bottle = prefixes(&f).join("game");
+    let exe = f.root.path().join("bin/game.exe");
+    write_script(&exe, "#!/bin/sh\n");
     let path = f.config_dir().join("environments/game.toml");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(
         &path,
         format!(
-            "prefix = \"{}\"\nrunner = \"crossover\"\narch = \"win64\"\n\n[targets.game]\nexe = \"C:\\\\game.exe\"\ndefault = true\n",
-            bottle.display()
+            "prefix = \"{}\"\nrunner = \"crossover\"\narch = \"win64\"\n\n[targets.game]\nexe = \"{}\"\ndefault = true\n",
+            bottle.display(),
+            exe.display()
         ),
     )
     .unwrap();
@@ -710,10 +717,8 @@ fn a_start_makes_a_missing_bottle() {
         "{}",
         stderr(&output)
     );
-    refused(
-        &output,
-        "Starting a program isn't supported with CrossOver yet.",
-    );
+    assert_success(&output);
+    f.wait_for_run_end("game", "exited");
     assert_eq!(
         fs::read_to_string(bottle.join("fake-cxbottle.log")).unwrap(),
         "create wineo: game\n"

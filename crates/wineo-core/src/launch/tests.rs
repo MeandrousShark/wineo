@@ -1393,8 +1393,8 @@ fn a_crossover_installer_gets_its_package_on_the_z_drive() {
     );
 }
 
-/// Runs on CrossOver arrive with plan 0078 step 8; until then starting one
-/// says so instead of running Wine's way.
+/// What CrossOver can't do yet says so instead of running Wine's way. The
+/// name stays from before step 8 lifted the guard on starting a program.
 #[test]
 fn starting_on_crossover_is_refused_until_runs_arrive() {
     let err = Runner::fake_crossover("crossover")
