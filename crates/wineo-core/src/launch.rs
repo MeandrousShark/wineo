@@ -21,7 +21,9 @@ use crate::winpath;
 mod exec;
 mod orchestration;
 mod stop;
-pub use exec::{ExecEvent, Settled, Settling, exec, watch_settled};
+pub use exec::{
+    BottleCancel, ExecEvent, Settled, Settling, cancel_in_bottle, exec, watch_settled,
+};
 pub use orchestration::{
     AfterHook, LaunchEvent, PreparedLaunch, StartOutcome, StartedHook, ensure_prefix,
     install_winetricks, precheck, prepare, prepare_target, protect, reconcile, runner,
@@ -382,6 +384,7 @@ impl Launch {
             return steam_target(paths, global, environment, overrides);
         }
         let (name, target) = resolve_target(environment, overrides.target.as_deref())?;
+        check_crossover(environment, Some(target))?;
         let wine = match &environment.config.kind {
             Kind::Wine(wine) => wine,
             Kind::Native => {
@@ -409,15 +412,24 @@ impl Launch {
         args.extend(target.args.iter().cloned());
         args.extend(overrides.args.iter().cloned());
         // Resolved here rather than at spawn time, so `start` refuses before it
-        // hands anything to a supervisor.
-        let mut wrappers = resolve_wrappers(global, environment, target, &find)?;
+        // hands anything to a supervisor. CrossOver runs none: its own
+        // settings were refused above, and global defaults are left out.
+        let mut wrappers = if runner.is_crossover() {
+            Wrappers::default()
+        } else {
+            resolve_wrappers(global, environment, target, &find)?
+        };
         if wrappers.gamescope.is_some()
             && let Some(wineserver) = runner.wineserver_path()
         {
             wrappers.sh = Some(find("sh").unwrap_or_else(|| PathBuf::from("sh")));
             wrappers.wineserver = Some(wineserver.to_owned());
         }
-        let wayland = check_wayland(global, environment, target, &runner)?;
+        let wayland = if runner.is_crossover() {
+            Wayland::Off
+        } else {
+            check_wayland(global, environment, target, &runner)?
+        };
         // Only the session decides this, so an X11 login doesn't break every
         // game with the setting.
         let wayland = match wayland {
@@ -477,6 +489,7 @@ impl Launch {
             }
         }
         let (_, target) = resolve_target(environment, overrides.target.as_deref())?;
+        check_crossover(environment, Some(target))?;
         check_unix_program(paths, &target.exe, false)?;
         if let Some(cwd) = &target.cwd
             && !winpath::is_windows_path(cwd)
@@ -484,8 +497,10 @@ impl Launch {
         {
             return Err(Error::CwdNotFound(cwd.to_owned()));
         }
-        resolve_wrappers(global, environment, target, &runner::find_on_path)?;
-        check_wayland(global, environment, target, runner)?;
+        if !runner.is_crossover() {
+            resolve_wrappers(global, environment, target, &runner::find_on_path)?;
+            check_wayland(global, environment, target, runner)?;
+        }
         merge_env(runner, global, environment, &overrides.env)?;
         Ok(())
     }
@@ -795,6 +810,15 @@ fn crossover_command_by(
         .crossover_command(prefix, &dll, debugmsg.as_deref(), Some(cwd))
         .expect("a CrossOver runner");
     if let Some((program, rest)) = args.split_first() {
+        let mut rest = rest.to_vec();
+        // An installer is `msiexec /i PACKAGE`, and with `--no-convert` its
+        // package needs a Windows path as much as a program does.
+        if program.eq_ignore_ascii_case("msiexec")
+            && rest.first().is_some_and(|flag| flag.eq_ignore_ascii_case("/i"))
+            && let Some(package) = rest.get_mut(1)
+        {
+            *package = crate::crossover::windows_path(package);
+        }
         command
             .arg(crate::crossover::windows_path(program))
             .args(rest);
@@ -815,6 +839,44 @@ fn steam_client_command(install: &crate::steam::Install) -> Command {
             command
         }
     }
+}
+
+/// Refuses what a CrossOver launch can't do yet, from the config alone, so a
+/// `start` says so before its `before` hook runs or its bottle is made, and
+/// never fails on these grounds after either. Plan 0078 step 9 refuses each
+/// of them for good. `target` is the one being started, when it resolves.
+pub(crate) fn check_crossover(environment: &Environment, target: Option<&Target>) -> Result<()> {
+    let Some(wine) = environment.config.wine() else {
+        return Ok(());
+    };
+    if !crate::crossover::names_crossover(&wine.runner) {
+        return Ok(());
+    }
+    let not_yet = crate::crossover::not_yet;
+    if !environment.config.winetricks.is_empty() {
+        return Err(not_yet("Winetricks"));
+    }
+    if wine.dxvk.is_some() || wine.vkd3d.is_some() {
+        return Err(not_yet("DXVK or vkd3d-proton"));
+    }
+    // Only the environment's and the target's own settings: step 9 ignores
+    // global defaults on CrossOver, and a launch here leaves them out.
+    let own = |pick: fn(&Target) -> Option<bool>, environment: Option<bool>| {
+        target.and_then(pick).or(environment).unwrap_or(false)
+    };
+    if gamescope(environment, target).is_some() {
+        return Err(not_yet("gamescope"));
+    }
+    if own(|target| target.mangohud, environment.config.mangohud) {
+        return Err(not_yet("MangoHud"));
+    }
+    if own(|target| target.gamemode, environment.config.gamemode) {
+        return Err(not_yet("gamemode"));
+    }
+    if own(|target| target.wayland, environment.config.wayland) {
+        return Err(not_yet("Wayland"));
+    }
+    Ok(())
 }
 
 /// Whether a launch runs under gamemode: the target's setting wins over the
@@ -982,8 +1044,6 @@ fn open(
     let prefix = crate::paths::resolve(&environment.prefix(paths)?);
     let (runner, guard) = Runners::new(paths, global)?.resolve_locked(paths, &wine.runner)?;
     prefix::check_layout(&runner, &prefix)?;
-    // Plan 0078 step 8 brings runs on CrossOver.
-    runner.not_on_crossover("Starting a program")?;
     // Wine would silently create a fresh prefix here otherwise.
     if !prefix::is_prefix(&runner.wine_prefix(&prefix)) {
         return Err(Error::MissingPrefix(prefix));

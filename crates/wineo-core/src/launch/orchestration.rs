@@ -310,6 +310,14 @@ pub fn prepare(
         None
     };
     precheck(paths, &global, &environment, overrides)?;
+    // What CrossOver can't do yet is refused before any hook runs. A target
+    // that doesn't resolve has no hooks to run.
+    super::check_crossover(
+        &environment,
+        resolve_target(&environment, overrides.target.as_deref())
+            .ok()
+            .map(|(_, target)| target),
+    )?;
     // Leave ordinary target errors to preparation, which checks the runner first.
     let selected = if environment.config.hooks.is_some()
         || environment
