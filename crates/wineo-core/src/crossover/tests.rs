@@ -961,10 +961,7 @@ fn the_fake_reads_a_record_that_vanishes_as_idle() {
     // Gone between the check and the read: empty, so idle.
     assert_eq!(case(None), Some(1));
     // Made again by the check: read again, and what it names runs.
-    assert_eq!(
-        case(Some(format!("{} - t={now}", alive.id()))),
-        Some(0)
-    );
+    assert_eq!(case(Some(format!("{} - t={now}", alive.id()))), Some(0));
     alive.kill().unwrap();
 }
 
@@ -1058,7 +1055,10 @@ fn the_fake_keeps_a_group_whose_anchor_died_while_a_member_runs() {
         if fields.get(1) == Some(&member.to_string().as_str()) {
             break fields[0].parse().unwrap();
         }
-        assert!(Instant::now() < deadline, "the record never named the program");
+        assert!(
+            Instant::now() < deadline,
+            "the record never named the program"
+        );
         std::thread::sleep(Duration::from_millis(5));
     };
     rustix::process::kill_process(

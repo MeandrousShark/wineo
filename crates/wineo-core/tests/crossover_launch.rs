@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -62,7 +62,9 @@ fn run_child(test: &str, done: &str) {
         fn drop(&mut self) {
             // A program's own children aren't on record, but the bottle's
             // `-k` ends them with its group.
-            let server = self.1.join("Contents/SharedSupport/CrossOver/bin/wineserver-arm64");
+            let server = self
+                .1
+                .join("Contents/SharedSupport/CrossOver/bin/wineserver-arm64");
             for entry in fs::read_dir(self.0).into_iter().flatten().flatten() {
                 if entry.path().join("cxbottle.conf").exists() {
                     let _ = Command::new(&server)
@@ -347,14 +349,19 @@ fn crossover_folder_exec_subprocess() {
     let (result, in_use, child) = join_within(worker, "folder");
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(in_use, Some(true));
-    let child = child.or_else(read_pid).expect("the launcher's child never started");
+    let child = child
+        .or_else(read_pid)
+        .expect("the launcher's child never started");
     let kills = fs::read_to_string(bin.join("fake-wineserver-arm64.log"))
         .unwrap_or_default()
         .lines()
         .filter(|line| line.starts_with("-k ") && line.ends_with(bottle.to_str().unwrap()))
         .count();
     assert_eq!(kills, 1);
-    assert!(!test_script::process_running(child), "the child outlived the cancel");
+    assert!(
+        !test_script::process_running(child),
+        "the child outlived the cancel"
+    );
     assert!(wineo_core::gog::folder::lock_for_update(&paths, &folder, "game").is_ok());
     println!("{FOLDER_DONE}");
 }
