@@ -880,7 +880,7 @@ fn the_fake_keeps_a_group_that_outlived_its_kills() {
 }
 
 /// A program is recorded before it starts, so once it has done anything at
-/// all, the bottle reads busy. Repeated, since the gap it closes is short.
+/// all, the bottle reads busy, however long recording takes.
 #[test]
 fn the_fake_records_a_program_before_it_runs() {
     let root = tempdir();
@@ -890,9 +890,17 @@ fn the_fake_records_a_program_before_it_runs() {
     let runner = check_app(CROSSOVER, &app).unwrap();
     let program = recording_program(root.path(), "quick.exe");
     let pid = root.path().join("quick.exe.pid");
-    for round in 0..30 {
+    for round in 0..3 {
         let _ = std::fs::remove_file(&pid);
-        let mut child = start_in(&runner, &bottle, &program);
+        let mut command = runner
+            .crossover_command(&bottle, "x=d", None, Some(root.path()))
+            .unwrap();
+        command
+            .arg(windows_path(program.to_str().unwrap()))
+            .env("FAKE_RECORD_DELAY", "0.3")
+            .stdin(Stdio::null())
+            .process_group(0);
+        let mut child = KillOnDrop::group(command.spawn().unwrap());
         wait_for_file(&pid);
         assert_eq!(server(&runner, &bottle, "-k0"), Some(0), "round {round}");
         assert_eq!(server(&runner, &bottle, "-k"), Some(0), "round {round}");
@@ -932,4 +940,59 @@ fn the_fake_reads_a_record_that_vanishes_as_idle() {
         answers.iter().all(|answer| *answer == Some(1)),
         "{answers:?}"
     );
+}
+
+/// The anchor ignores a stop before it starts the program, so one sent
+/// while it is still recording reaches the program alone, as for one
+/// already running, and never loses it its record.
+#[test]
+fn the_fake_anchor_ignores_a_stop_before_the_program_starts() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "long.exe");
+    let mut command = runner
+        .crossover_command(&bottle, "x=d", None, Some(root.path()))
+        .unwrap();
+    command
+        .arg(windows_path(program.to_str().unwrap()))
+        .env("FAKE_RECORD_DELAY", "1")
+        .stdin(Stdio::null())
+        .process_group(0);
+    let mut child = KillOnDrop::group(command.spawn().unwrap());
+    // The wrapper's only child is the anchor, still waiting to record.
+    let wrapper = child.id().to_string();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let anchor = loop {
+        let listed = std::process::Command::new("ps")
+            .args(["-A", "-o", "pid=", "-o", "ppid="])
+            .output()
+            .unwrap();
+        let found = String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                let pid = fields.next()?;
+                (fields.next()? == wrapper).then(|| pid.parse::<i32>().ok())?
+            })
+            .next();
+        if let Some(anchor) = found {
+            break anchor;
+        }
+        assert!(Instant::now() < deadline, "the anchor never showed");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(anchor).unwrap(),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
+    wait_for_file(&root.path().join("long.exe.pid"));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
+    assert_eq!(server(&runner, &bottle, "-k"), Some(0));
+    wait_for(&mut child, Duration::from_secs(10));
+    drop(child);
+    assert_nothing_left(root.path());
 }

@@ -780,6 +780,8 @@ if ($command eq 'run') {
         # program starts, so nothing the program does goes unseen.
         $SIG{$_} = 'IGNORE' for qw(TERM INT HUP PIPE);
         my $t = time;
+        # A test's way to widen the time recording takes.
+        select(undef, undef, undef, $ENV{FAKE_RECORD_DELAY}) if $ENV{FAKE_RECORD_DELAY};
         edit($file, "$$ - t=$t\n", sub { 1 });
         my $program = fork;
         if (!defined $program) {
