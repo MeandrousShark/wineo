@@ -1106,3 +1106,368 @@ fn lost_runs_looping_short_children_under_pid_churn_are_cleaned_up() {
     }
     eprintln!("{live_left} rounds found a leaderless member still live");
 }
+
+/// A fake CrossOver app and an arm64 bottle under `root`, for lost runs
+/// and the installer's cleanup.
+pub(crate) struct Bottle {
+    root: PathBuf,
+    pub(crate) runner: crate::runner::Runner,
+    pub(crate) bottle: PathBuf,
+}
+
+impl Bottle {
+    pub(crate) fn new(root: &Path) -> Self {
+        let app = root.join("CrossOver.app");
+        crate::test_runners::write_fake_crossover(&app, "27.0.0.41303");
+        let runner = crate::crossover::check_app(crate::crossover::CROSSOVER, &app).unwrap();
+        let bottle = root.join("bottle");
+        let created = crate::crossover::bottle::create_command(&runner, &bottle, "game")
+            .unwrap()
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(created.success());
+        Self {
+            root: root.to_owned(),
+            runner,
+            bottle,
+        }
+    }
+
+    /// Starts a launcher that leaves a child running in the bottle, for 30
+    /// seconds at most, and exits. Returns the wrapper, leading its own
+    /// group as a run's does, once it has exited, unreaped, and the identity
+    /// it had while it lived.
+    pub(crate) fn hand_off(&self) -> (crate::test_script::KillOnDrop, crate::process::Identity) {
+        let handed = self.hand_off_for(300);
+        assert!(self.busy(), "the launcher's child isn't in the bottle");
+        handed
+    }
+
+    /// `hand_off`, with a child that runs `tenths` tenths of a second.
+    pub(crate) fn hand_off_for(
+        &self,
+        tenths: u32,
+    ) -> (crate::test_script::KillOnDrop, crate::process::Identity) {
+        let launcher = self.root.join("launcher.exe");
+        crate::test_script::write_script(
+            &launcher,
+            format!(
+                "#!/bin/sh\nsh -c 'i=0; while [ \"$i\" -lt {tenths} ]; do sleep 0.1; i=$((i + 1)); done' &\nread -r _ <\"$0.go\"\n"
+            ),
+        );
+        // The launcher waits on a FIFO, so the wrapper's identity is read
+        // while it lives.
+        let go = self.root.join("launcher.exe.go");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&go)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut command = self
+            .runner
+            .crossover_command(&self.bottle, "x=d", None, Some(&self.root))
+            .unwrap();
+        command
+            .arg(crate::crossover::windows_path(launcher.to_str().unwrap()))
+            .stdin(std::process::Stdio::null())
+            .process_group(0);
+        let wrapper = crate::test_script::KillOnDrop::group(command.spawn().unwrap());
+        let identity = crate::process::Identity::of(wrapper.id()).unwrap();
+        std::fs::write(&go, "go\n").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !process::leader_exited(wrapper.child()).unwrap() {
+            assert!(Instant::now() < deadline, "the wrapper never returned");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        (wrapper, identity)
+    }
+
+    /// Waits for the bottle to have nothing left running.
+    pub(crate) fn wait_idle(&self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.busy() {
+            assert!(Instant::now() < deadline, "the bottle never went idle");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Makes `-k0` unable to tell whether the bottle runs anything.
+    pub(crate) fn unclear(&self) {
+        std::fs::write(self.bottle.join("fake-k0-unclear"), "").unwrap();
+        assert!(crate::crossover::bottle::in_use(&self.runner, &self.bottle).is_err());
+    }
+
+    fn clear(&self) {
+        let _ = std::fs::remove_file(self.bottle.join("fake-k0-unclear"));
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        crate::crossover::bottle::in_use(&self.runner, &self.bottle).unwrap()
+    }
+
+    /// The `wineserver-arm64` calls so far, `-k0` probes left out.
+    pub(crate) fn server_calls(&self) -> Vec<String> {
+        std::fs::read_to_string(
+            self.root
+                .join("CrossOver.app/Contents/SharedSupport/CrossOver/bin/fake-wineserver-arm64.log"),
+        )
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| !line.starts_with("-k0 "))
+        .map(str::to_owned)
+        .collect()
+    }
+
+    /// A run of this bottle that wineo lost, recorded as `identity`.
+    fn lose(&self, runtime: &Runtime, identity: &crate::process::Identity) {
+        let mut run = run_state(RunStatus::Running);
+        run.runner = Some(self.runner.clone());
+        run.prefix = Some(self.bottle.clone());
+        run.pid = identity.group;
+        run.group = Some(identity.group);
+        run.boot_id = Some(identity.boot_id.clone());
+        run.leader_start = Some(identity.leader_start);
+        runtime.write_state(&run).unwrap();
+    }
+
+    /// Nothing the bottle ran is left, and its record is gone.
+    pub(crate) fn assert_empty(&self) {
+        self.clear();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let left = crate::test_script::processes_in(&self.root);
+            if left.is_empty() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "still running: {left:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!self.busy());
+        assert!(!self.bottle.join("fake-pids").exists());
+    }
+}
+
+impl Drop for Bottle {
+    fn drop(&mut self) {
+        crate::test_script::kill_fake_programs(&self.root);
+    }
+}
+
+fn lost_lines(stats_log: &Path) -> usize {
+    std::fs::read_to_string(stats_log)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains("\"end\":\"lost\""))
+        .count()
+}
+
+/// A lost CrossOver run whose wrapper is gone while what its launcher
+/// started runs on detached in the bottle: the bottle's wineserver ends it,
+/// the cleanup says it killed something, since `-k0` found the bottle busy,
+/// and the run is finished as lost, once.
+#[test]
+fn a_lost_crossover_run_whose_wrapper_is_gone_is_ended_through_its_bottle() {
+    let root = tempfile::tempdir().unwrap();
+    let bottle = Bottle::new(root.path());
+    let runtime = runtime(root.path());
+    let stats_log = root.path().join("stats.jsonl");
+    let (mut wrapper, identity) = bottle.hand_off();
+    wrapper.wait().unwrap();
+    assert_eq!(identity.ownership(), process::GroupOwnership::Gone);
+    bottle.lose(&runtime, &identity);
+
+    let cleaned = runtime
+        .clean_up_lost_run(Duration::from_secs(10), &stats_log)
+        .unwrap();
+    assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
+    assert!(
+        bottle.server_calls().iter().any(|call| call.starts_with("-k ")),
+        "{:?}",
+        bottle.server_calls()
+    );
+    assert_eq!(
+        runtime.read_state().unwrap().unwrap().status,
+        RunStatus::Stopped
+    );
+    assert_eq!(lost_lines(&stats_log), 1);
+    // Done once: a second cleanup finds nothing lost.
+    assert_eq!(
+        runtime
+            .clean_up_lost_run(Duration::from_secs(10), &stats_log)
+            .unwrap(),
+        LostRunCleanup::NotLost
+    );
+    assert_eq!(lost_lines(&stats_log), 1);
+    drop(wrapper);
+    bottle.assert_empty();
+}
+
+/// The same with the wrapper an unreaped zombie, as a supervisor holds a
+/// run's leader: the group is still the run's, so it's killed, and the
+/// bottle's wineserver ends the program.
+#[test]
+fn a_lost_crossover_run_whose_wrapper_is_a_held_zombie_is_killed_through_its_bottle() {
+    let root = tempfile::tempdir().unwrap();
+    let bottle = Bottle::new(root.path());
+    let runtime = runtime(root.path());
+    let stats_log = root.path().join("stats.jsonl");
+    let (mut wrapper, identity) = bottle.hand_off();
+    assert_eq!(identity.ownership(), process::GroupOwnership::Owned);
+    bottle.lose(&runtime, &identity);
+
+    let cleaned = runtime
+        .clean_up_lost_run(Duration::from_secs(10), &stats_log)
+        .unwrap();
+    assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
+    assert!(
+        bottle.server_calls().iter().any(|call| call.starts_with("-k ")),
+        "{:?}",
+        bottle.server_calls()
+    );
+    assert_eq!(lost_lines(&stats_log), 1);
+    wrapper.wait().unwrap();
+    bottle.assert_empty();
+}
+
+/// A recorded wrapper whose number another process took since reads as
+/// gone: that process is never signalled, and the bottle is still ended
+/// through its wineserver, which only its own programs share.
+#[test]
+fn a_lost_crossover_runs_reused_number_is_left_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let bottle = Bottle::new(root.path());
+    let runtime = runtime(root.path());
+    let stats_log = root.path().join("stats.jsonl");
+    let (mut wrapper, _) = bottle.hand_off();
+    wrapper.wait().unwrap();
+    // Leads its own group, as a reused number would, but started after the
+    // run did.
+    let mut stranger = sleeping_group();
+    let mut identity = process::Identity::of(stranger.id()).unwrap();
+    identity.leader_start -= 100;
+    assert_eq!(identity.ownership(), process::GroupOwnership::Gone);
+    bottle.lose(&runtime, &identity);
+
+    let cleaned = runtime
+        .clean_up_lost_run(Duration::from_secs(10), &stats_log)
+        .unwrap();
+    assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
+    assert!(stranger.try_wait().unwrap().is_none(), "the stranger was signalled");
+    assert_eq!(lost_lines(&stats_log), 1);
+    drop(stranger);
+    drop(wrapper);
+    bottle.assert_empty();
+}
+
+/// A lost CrossOver run whose ownership can't be told is left unresolved,
+/// and its bottle's wineserver is never told to kill anything.
+#[test]
+fn a_lost_crossover_run_of_unknown_ownership_never_runs_wineserver() {
+    let root = tempfile::tempdir().unwrap();
+    let bottle = Bottle::new(root.path());
+    let runtime = runtime(root.path());
+    let stats_log = root.path().join("stats.jsonl");
+    let (mut wrapper, identity) = bottle.hand_off();
+    wrapper.wait().unwrap();
+    bottle.lose(&runtime, &identity);
+    // No boot id, so nothing proves the group was the run's.
+    let mut run = runtime.read_state().unwrap().unwrap();
+    run.boot_id = None;
+    runtime.write_state(&run).unwrap();
+
+    let cleaned = runtime
+        .clean_up_lost_run(Duration::from_secs(10), &stats_log)
+        .unwrap();
+    assert!(
+        matches!(cleaned, LostRunCleanup::Unresolved { .. }),
+        "{cleaned:?}"
+    );
+    assert_eq!(bottle.server_calls(), Vec::<String>::new());
+    assert!(bottle.busy());
+    assert!(runtime.status().unwrap().lost);
+    assert_eq!(lost_lines(&stats_log), 0);
+    drop(wrapper);
+}
+
+/// A lost CrossOver run's started hook whose member outlives the wait gets
+/// the same warning as on Wine, and the game is still ended through the
+/// bottle.
+#[test]
+fn a_lost_crossover_runs_hook_that_outlives_the_wait_is_a_warning() {
+    let root = tempfile::tempdir().unwrap();
+    let bottle = Bottle::new(root.path());
+    let runtime = runtime(root.path());
+    let stats_log = root.path().join("stats.jsonl");
+    let (mut wrapper, identity) = bottle.hand_off();
+    wrapper.wait().unwrap();
+    bottle.lose(&runtime, &identity);
+    let (_hook, hook) = exited_leader_with("sleep 30");
+    let mut run = runtime.read_state().unwrap().unwrap();
+    assert!(run.record_started(&hook));
+    runtime.write_state(&run).unwrap();
+
+    let lost = runtime
+        .clean_up_lost(Duration::from_millis(500), &stats_log)
+        .unwrap();
+    assert_eq!(lost.hook, HookCleanup::Outlived);
+    assert_eq!(
+        lost.hook.warning().as_deref(),
+        Some("the started hook's processes were still running after wineo stopped them")
+    );
+    assert_eq!(lost.run, LostRunCleanup::Killed { warning: None });
+    assert_eq!(lost_lines(&stats_log), 1);
+    drop(wrapper);
+    bottle.assert_empty();
+}
+
+/// A lost CrossOver run whose wrapper is gone and whose bottle is idle by
+/// the time it's cleaned up reads as already exited, as on Wine.
+#[test]
+fn a_lost_crossover_run_with_an_idle_bottle_had_already_exited() {
+    let root = tempfile::tempdir().unwrap();
+    let bottle = Bottle::new(root.path());
+    let runtime = runtime(root.path());
+    let stats_log = root.path().join("stats.jsonl");
+    let (mut wrapper, identity) = bottle.hand_off_for(1);
+    wrapper.wait().unwrap();
+    bottle.wait_idle();
+    bottle.lose(&runtime, &identity);
+
+    let cleaned = runtime
+        .clean_up_lost_run(Duration::from_secs(10), &stats_log)
+        .unwrap();
+    assert_eq!(cleaned, LostRunCleanup::Gone { warning: None });
+    assert_eq!(lost_lines(&stats_log), 1);
+    drop(wrapper);
+    bottle.assert_empty();
+}
+
+/// When `-k0` can't tell, the bottle's wineserver still ends it, and the
+/// cleanup says it killed something rather than claim it had exited.
+#[test]
+fn a_lost_crossover_run_whose_bottle_cant_be_told_is_killed() {
+    let root = tempfile::tempdir().unwrap();
+    let bottle = Bottle::new(root.path());
+    let runtime = runtime(root.path());
+    let stats_log = root.path().join("stats.jsonl");
+    let (mut wrapper, identity) = bottle.hand_off();
+    wrapper.wait().unwrap();
+    bottle.lose(&runtime, &identity);
+    bottle.unclear();
+
+    let cleaned = runtime
+        .clean_up_lost_run(Duration::from_secs(10), &stats_log)
+        .unwrap();
+    assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
+    assert!(
+        bottle.server_calls().iter().any(|call| call.starts_with("-k ")),
+        "{:?}",
+        bottle.server_calls()
+    );
+    assert_eq!(lost_lines(&stats_log), 1);
+    drop(wrapper);
+    bottle.assert_empty();
+}
