@@ -224,7 +224,12 @@ fn new_dir_naming_a_bottle_is_refused() {
         &output,
         "is already a CrossOver bottle. Bring it in with `wineo import` instead.",
     );
-    let output = run(&f, &app, &["new", "-n", "game", "--dir", path]);
+    // Named, since CrossOver is the default runner on macOS.
+    let output = run(
+        &f,
+        &app,
+        &["new", "-n", "game", "--runner", "wine", "--dir", path],
+    );
     refused(
         &output,
         "holds a CrossOver bottle, but runner wine needs a Wine prefix",
@@ -467,7 +472,7 @@ fn adopting_a_bottle_works_only_inside_the_prefix_root() {
     assert_success(&adopt(&inside, "game"));
     assert!(
         f.created_config("game")
-            .contains(&format!("prefix = \"{}\"", inside.display())),
+            .contains(&format!("prefix = \"{}\"", f.shown(&inside))),
         "{}",
         f.created_config("game")
     );
