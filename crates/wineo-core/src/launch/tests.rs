@@ -1393,10 +1393,10 @@ fn a_crossover_installer_gets_its_package_on_the_z_drive() {
     );
 }
 
-/// What CrossOver can't do yet says so instead of running Wine's way. The
-/// name stays from before step 8 lifted the guard on starting a program.
+/// What CrossOver can't do yet says so, naming it, instead of running
+/// Wine's way, and nothing is refused on another runner.
 #[test]
-fn starting_on_crossover_is_refused_until_runs_arrive() {
+fn not_on_crossover_refuses_only_on_crossover() {
     let err = Runner::fake_crossover("crossover")
         .not_on_crossover("Starting a program")
         .unwrap_err();
