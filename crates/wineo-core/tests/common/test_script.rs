@@ -190,7 +190,14 @@ fn kill_recorded(_root: &Path, prefix: &Path, pids: &Path) {
     let Ok(text) = fs::read_to_string(pids) else {
         return;
     };
+    // Each process gets one wait, however often it's recorded.
+    let mut recorded: Vec<i32> = Vec::new();
     for pid in text.split_whitespace().filter_map(|pid| pid.parse().ok()) {
+        if !recorded.contains(&pid) {
+            recorded.push(pid);
+        }
+    }
+    for pid in recorded {
         let Some(pid) = Pid::from_raw(pid) else {
             continue;
         };
@@ -208,15 +215,28 @@ fn kill_recorded(_root: &Path, prefix: &Path, pids: &Path) {
 /// The environment of a process, or None once there is nothing left to kill.
 ///
 /// A process partway through exec reads as having an empty environment, and
-/// one a fake has only just started often is. Taking that for a stranger would
-/// leave it running, so this waits it out. The caller's pidfd pins the number,
-/// so a process that took it over meanwhile can't be signaled.
+/// one a fake has only just started often is. A fake that gets its
+/// `WINEPREFIX` from an `env` of its own also passes through an image whose
+/// environment holds only what its shell exported, and a read can catch an
+/// environment cut off mid-copy or be refused outright, since a process
+/// being exec'd isn't readable for a moment even to its own user. Taking any
+/// of those for a stranger would leave the fake running, so this waits until
+/// a whole environment names a `WINEPREFIX`, which a process of another
+/// prefix has from its start. One that still names none after the wait is a
+/// stranger, since it has had every chance to become the fake. The caller's
+/// pidfd pins the number, so a process that took it over meanwhile can't be
+/// signaled.
 #[cfg(target_os = "linux")]
 fn environment_of(pid: i32) -> Option<Vec<u8>> {
+    let mut seen = Vec::new();
     for attempt in 0..500 {
-        let environment = fs::read(format!("/proc/{pid}/environ")).ok()?;
-        if !environment.is_empty() {
-            return Some(environment);
+        match fs::read(format!("/proc/{pid}/environ")) {
+            Ok(environment) if names_a_prefix(&environment) => return Some(environment),
+            Ok(environment) => seen = environment,
+            Err(error) if vanished(&error) => return None,
+            // Another user's process never reads, and never will be ours.
+            Err(_) if owned_by_another_user(pid) => return None,
+            Err(_) => seen.clear(),
         }
         if matches!(process_state(pid as u32), None | Some('Z' | 'X')) {
             return None;
@@ -224,6 +244,9 @@ fn environment_of(pid: i32) -> Option<Vec<u8>> {
         if attempt < 499 {
             thread::sleep(Duration::from_millis(10));
         }
+    }
+    if is_whole(&seen) {
+        return Some(seen);
     }
     // Skipping it could leave a fake running. A second panic during an
     // unwind would abort the binary and cut off the rest of the cleanup.
@@ -234,6 +257,39 @@ fn environment_of(pid: i32) -> Option<Vec<u8>> {
     panic!(
         "recorded process {pid} still shows no environment, so it can't be told from a stranger"
     );
+}
+
+/// Whether `/proc/PID/status`, which anyone can read, says the process runs
+/// as another user. A process that has gone reads as this user's, so the
+/// caller keeps looking until its state says it's gone.
+#[cfg(target_os = "linux")]
+fn owned_by_another_user(pid: i32) -> bool {
+    let Ok(status) = fs::read_to_string(format!("/proc/{pid}/status")) else {
+        return false;
+    };
+    let real = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Uid:"))
+        .and_then(|ids| ids.split_whitespace().next())
+        .and_then(|id| id.parse::<u32>().ok());
+    real.is_some_and(|real| real != rustix::process::getuid().as_raw())
+}
+
+/// Whether a read of `/proc/PID/environ` is a whole environment: not empty,
+/// and ending in the NUL the kernel puts after every entry, which a read cut
+/// off mid-copy lacks.
+#[cfg(target_os = "linux")]
+fn is_whole(environment: &[u8]) -> bool {
+    environment.last() == Some(&0)
+}
+
+/// Whether a whole environment holds a `WINEPREFIX` entry.
+#[cfg(target_os = "linux")]
+fn names_a_prefix(environment: &[u8]) -> bool {
+    is_whole(environment)
+        && environment
+            .split(|byte| *byte == 0)
+            .any(|var| var.starts_with(b"WINEPREFIX="))
 }
 
 #[cfg(target_os = "linux")]
@@ -248,7 +304,15 @@ fn runs_in_prefix(pid: i32, prefix: &Path) -> bool {
         .split(|byte| *byte == 0)
         .filter_map(|var| var.strip_prefix(b"WINEPREFIX="))
         .any(|value| {
-            let value = PathBuf::from(std::ffi::OsStr::from_bytes(value));
+            let mut value = PathBuf::from(std::ffi::OsStr::from_bytes(value));
+            // A relative prefix means the process's own folder's, not the
+            // test's.
+            if value.is_relative() {
+                let Ok(cwd) = fs::read_link(format!("/proc/{pid}/cwd")) else {
+                    return false;
+                };
+                value = cwd.join(value);
+            }
             fs::canonicalize(&value).unwrap_or(value) == prefix
         })
 }
