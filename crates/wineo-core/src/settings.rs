@@ -364,6 +364,26 @@ fn value_after(
         .or_else(|| current.map(str::to_owned))
 }
 
+/// `value_after` for a build name, kept as the writer stores it: quotes typed
+/// into it are part of the name, so the install check refuses it before
+/// anything is installed under the unquoted one.
+fn build_after(
+    current: Option<&str>,
+    pairs: &[(&str, &str)],
+    unset: &[&str],
+    key: &str,
+) -> Option<String> {
+    if unset.contains(&key) {
+        return None;
+    }
+    pairs
+        .iter()
+        .rev()
+        .find(|(set, _)| *set == key)
+        .map(|(_, raw)| (*raw).to_owned())
+        .or_else(|| current.map(str::to_owned))
+}
+
 /// Applies `dxvk` and `vkd3d` before the config is written, so a failed
 /// install leaves the config saying what the prefix actually has.
 fn apply_components(
@@ -377,13 +397,13 @@ fn apply_components(
     let environment = Environment::load(paths, name).ok();
     let config = environment.as_ref().map(|env| &env.config);
     let wanted = Wanted {
-        dxvk: value_after(
+        dxvk: build_after(
             config.and_then(|config| config.wine()?.dxvk.as_deref()),
             pairs,
             unset,
             "dxvk",
         ),
-        vkd3d: value_after(
+        vkd3d: build_after(
             config.and_then(|config| config.wine()?.vkd3d.as_deref()),
             pairs,
             unset,

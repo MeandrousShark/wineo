@@ -1088,22 +1088,14 @@ enum Relation {
     Apart,
 }
 
-fn relate(first: &Path, second: &Path) -> Relation {
-    if first == second {
-        Relation::Equal
-    } else if first.starts_with(second) {
-        Relation::Inside
-    } else if second.starts_with(first) {
-        Relation::Contains
-    } else {
-        Relation::Apart
-    }
+/// How `first` sits against `second`, with the parts that don't exist yet
+/// compared the way `paths::same_place` does.
+fn place(first: &Path, second: &Path) -> Relation {
+    place_folding(first, second, cfg!(target_os = "macos"))
 }
 
-/// `relate`, with the parts that don't exist yet compared the way
-/// `paths::same_place` does.
-fn place(first: &Path, second: &Path) -> Relation {
-    match crate::paths::nesting(first, second) {
+fn place_folding(first: &Path, second: &Path, fold: bool) -> Relation {
+    match crate::paths::nesting_folding(first, second, fold) {
         Some(std::cmp::Ordering::Equal) => Relation::Equal,
         Some(std::cmp::Ordering::Greater) => Relation::Inside,
         Some(std::cmp::Ordering::Less) => Relation::Contains,
@@ -1114,11 +1106,19 @@ fn place(first: &Path, second: &Path) -> Relation {
 /// Every pair of resolved prefixes where one is inside the other, as
 /// `(inner, outer)` names in the order of `prefixes`. Unlike `check_overlap`
 /// it doesn't stop at the first hit. Equal prefixes are sharing, not nesting.
+/// Compared as `check_overlap` does, folding case past what exists on macOS.
 pub fn nested_prefixes(prefixes: &[(String, PathBuf)]) -> Vec<(String, String)> {
+    nested_prefixes_folding(prefixes, cfg!(target_os = "macos"))
+}
+
+pub(crate) fn nested_prefixes_folding(
+    prefixes: &[(String, PathBuf)],
+    fold: bool,
+) -> Vec<(String, String)> {
     let mut nested = Vec::new();
     for (index, (first, first_prefix)) in prefixes.iter().enumerate() {
         for (second, second_prefix) in &prefixes[index + 1..] {
-            match relate(first_prefix, second_prefix) {
+            match place_folding(first_prefix, second_prefix, fold) {
                 Relation::Inside => nested.push((first.clone(), second.clone())),
                 Relation::Contains => nested.push((second.clone(), first.clone())),
                 Relation::Equal | Relation::Apart => {}

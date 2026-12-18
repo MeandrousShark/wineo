@@ -663,3 +663,29 @@ fn nesting_folds_case_only_past_what_exists() {
         Some(Less)
     );
 }
+
+/// Names that aren't UTF-8 are compared byte for byte, folded or not, so
+/// two different ones never pass as one.
+#[test]
+fn nesting_never_folds_names_that_arent_utf8() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let root = crate::test_script::tempdir();
+    let base = std::fs::canonicalize(root.path()).unwrap();
+    let first = base.join(OsStr::from_bytes(b"a\xff"));
+    let second = base.join(OsStr::from_bytes(b"a\xfe"));
+    for fold in [true, false] {
+        assert_eq!(nesting_folding(&first, &second, fold), None, "{fold}");
+        assert_eq!(
+            nesting_folding(&first.join("x"), &second, fold),
+            None,
+            "{fold}"
+        );
+        assert_eq!(
+            nesting_folding(&first, &first.join("x"), fold),
+            Some(std::cmp::Ordering::Less),
+            "{fold}"
+        );
+    }
+}

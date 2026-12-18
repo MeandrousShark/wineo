@@ -789,13 +789,9 @@ pub(crate) fn same_place_folding(first: &Path, second: &Path, fold: bool) -> boo
     nesting_folding(first, second, fold) == Some(std::cmp::Ordering::Equal)
 }
 
-/// How two `resolve`d paths sit, folding case as `same_place` does: `Equal`
-/// for one place, `Less` when `second` is inside `first`, `Greater` when
-/// `first` is inside `second`, and `None` when they're apart.
-pub fn nesting(first: &Path, second: &Path) -> Option<std::cmp::Ordering> {
-    nesting_folding(first, second, cfg!(target_os = "macos"))
-}
-
+/// How two `resolve`d paths sit, folding case when `fold` as `same_place`
+/// does: `Equal` for one place, `Less` when `second` is inside `first`,
+/// `Greater` when `first` is inside `second`, and `None` when they're apart.
 pub(crate) fn nesting_folding(
     first: &Path,
     second: &Path,
@@ -803,21 +799,24 @@ pub(crate) fn nesting_folding(
 ) -> Option<std::cmp::Ordering> {
     let first = parts(first, fold);
     let second = parts(second, fold);
-    let alike = first
-        .iter()
-        .zip(&second)
-        .all(|(a, b)| a.0 == b.0 || (a.1 && b.1 && a.0.to_lowercase() == b.0.to_lowercase()));
+    let alike = first.iter().zip(&second).all(|(a, b)| {
+        a.0 == b.0 || (a.1 && b.1 && folded(a.0).is_some_and(|a| Some(a) == folded(b.0)))
+    });
     alike.then(|| first.len().cmp(&second.len()))
+}
+
+/// A name without case, or `None` when it isn't UTF-8, so a name that can't
+/// be read is only ever equal to itself, byte for byte.
+fn folded(part: &std::ffi::OsStr) -> Option<String> {
+    part.to_str().map(str::to_lowercase)
 }
 
 /// Each component of `path`, and whether it's past what exists, which is
 /// only worked out when case is folded. Only two parts that are both past
 /// it fold: on APFS one that exists in any case exists in every case.
-fn parts(path: &Path, fold: bool) -> Vec<(String, bool)> {
-    let components: Vec<String> = path
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy().into_owned())
-        .collect();
+fn parts(path: &Path, fold: bool) -> Vec<(&std::ffi::OsStr, bool)> {
+    let components: Vec<&std::ffi::OsStr> =
+        path.components().map(|part| part.as_os_str()).collect();
     let existing = if fold {
         existing_len(path)
     } else {
