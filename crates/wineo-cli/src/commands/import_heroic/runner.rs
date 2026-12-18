@@ -80,8 +80,12 @@ pub(crate) fn pick_runner<I: Input, W: Write>(
             }
         }
     }
-    let proton = Some(imported.runner.kind == HeroicRunnerKind::Proton);
-    match choose_runner(prompt, paths, global, requested, proton, verbose)? {
+    let family = Some(if imported.runner.kind == HeroicRunnerKind::Proton {
+        wineo_core::runner::Family::Proton
+    } else {
+        wineo_core::runner::Family::Wine
+    });
+    match choose_runner(prompt, paths, global, requested, family, verbose)? {
         Reply::Value(value) => Ok(ChosenRunner::named(value)),
         Reply::Back => Err(anyhow::anyhow!(Canceled)),
     }

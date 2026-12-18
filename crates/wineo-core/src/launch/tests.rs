@@ -68,6 +68,41 @@ fn launch_snapshots_the_concrete_prefix_while_environment_keeps_its_alias() {
     assert_eq!(launch_prefix, f.prefix.canonicalize().unwrap());
 }
 
+/// A launch reads the prefix folder itself, so a bottle never runs under a
+/// runner that isn't CrossOver, whatever got it there.
+#[test]
+fn opening_a_bottle_with_wine_is_refused() {
+    let f = fixture();
+    fs::write(f.prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    fs::write(f.prefix.join("cxbottle.conf"), "[Bottle]\n").unwrap();
+    let wine_dir = f.prefix.parent().unwrap().join("runners/fake/bin");
+    fs::create_dir_all(&wine_dir).unwrap();
+    for name in ["wine", "wineserver"] {
+        write_script(wine_dir.join(name), "#!/bin/sh\n");
+    }
+    let config_text = format!(
+        "prefix = \"{}\"\nrunner = \"fake\"\narch = \"win64\"\n",
+        f.prefix.display()
+    );
+    let environment = Environment {
+        name: "app".to_owned(),
+        path: PathBuf::from("/app.toml"),
+        config: EnvironmentConfig::parse(Path::new("/app.toml"), &config_text).unwrap(),
+    };
+    let mut global = GlobalConfig::default();
+    global.defaults.runner_root = Some("~/runners".to_owned());
+    let Err(err) = open(&f.paths, &global, &environment) else {
+        panic!("a bottle opened with wine");
+    };
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "{} holds a CrossOver bottle, but runner fake needs a Wine prefix",
+            f.prefix.display()
+        )
+    );
+}
+
 fn environment(text: &str) -> Environment {
     let text = format!("prefix = \"/p\"\nrunner = \"wine\"\narch = \"win64\"\n{text}");
     Environment {
@@ -425,6 +460,25 @@ fn a_native_exe_that_is_not_executable_is_refused() {
         err.to_string(),
         "~/Games/foo/start.sh is not executable. Run chmod +x on it."
     );
+}
+
+/// LaunchServices detaches a `.app` it opens, so the run would end at once;
+/// the program inside is what to name.
+#[test]
+fn a_native_target_cannot_be_an_app_bundle() {
+    let f = fixture();
+    let home = f.prefix.parent().unwrap();
+    script(&home.join("Dusk.app/Contents/MacOS/Dusk"), 0o755);
+    for exe in ["~/Dusk.app", "~/Dusk.app/"] {
+        let err = native_launch(&f.paths, exe).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "{exe} is a macOS app. Name the program inside it, in Contents/MacOS, instead."
+            ),
+        );
+    }
+    native_launch(&f.paths, "~/Dusk.app/Contents/MacOS/Dusk").unwrap();
 }
 
 #[test]

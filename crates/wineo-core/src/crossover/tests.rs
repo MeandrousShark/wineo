@@ -401,13 +401,52 @@ fn the_fake_cxbottle_creates_once_and_restores_with_a_new_id() {
     let conf = std::fs::read_to_string(bottle.join("cxbottle.conf")).unwrap();
     assert!(conf.contains("\"WineArch\" = \"arm64\""), "{conf}");
     let cxbottle = app.join(BIN).join("cxbottle");
-    let again = std::process::Command::new(&cxbottle)
+    let create = |dir: &Path| {
+        let mut command = std::process::Command::new(&cxbottle);
+        command.arg("--bottle").arg(dir).args([
+            "--create",
+            "--template",
+            "win11_64",
+            "--winearch",
+            "arm64",
+        ]);
+        command
+    };
+    let again = create(&bottle).output().unwrap();
+    assert!(!again.status.success());
+    assert!(String::from_utf8_lossy(&again.stderr).contains("already exists"));
+    // Only wineo's template and arch make a bottle.
+    let other = root.path().join("bottles/other");
+    for (flag, value) in [("--template", "win10_64"), ("--winearch", "win64")] {
+        let status = std::process::Command::new(&cxbottle)
+            .arg("--bottle")
+            .arg(&other)
+            .args(["--create", "--template", "win11_64", "--winearch", "arm64"])
+            .args([flag, value])
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(64), "{flag}");
+    }
+    assert!(!other.exists());
+
+    // Without `--new-uuid` the id stays.
+    let kept = std::process::Command::new(&cxbottle)
         .arg("--bottle")
         .arg(&bottle)
-        .arg("--create")
-        .output()
+        .arg("--restored")
+        .status()
         .unwrap();
-    assert!(!again.status.success());
+    assert!(kept.success());
+    let id = |conf: &str| {
+        conf.lines()
+            .find(|line| line.starts_with("\"BottleID\""))
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        id(&conf),
+        id(&std::fs::read_to_string(bottle.join("cxbottle.conf")).unwrap())
+    );
 
     let restored = std::process::Command::new(&cxbottle)
         .arg("--bottle")
@@ -417,27 +456,14 @@ fn the_fake_cxbottle_creates_once_and_restores_with_a_new_id() {
         .unwrap();
     assert!(restored.success());
     let after = std::fs::read_to_string(bottle.join("cxbottle.conf")).unwrap();
-    let id = |conf: &str| {
-        conf.lines()
-            .find(|line| line.starts_with("\"BottleID\""))
-            .unwrap()
-            .to_owned()
-    };
     assert_ne!(id(&conf), id(&after));
     assert!(after.contains("\"MenuMode\" = \"ignore\""));
 
     // What the bottle was made as survives the restore.
     let described = root.path().join("bottles/described");
-    let created = std::process::Command::new(&cxbottle)
-        .arg("--bottle")
-        .arg(&described)
-        .args([
-            "--create",
-            "--winearch",
-            "win64",
-            "--description",
-            "Ünïcode game",
-        ])
+    let created = create(&described)
+        .args(["--description", "Ünïcode game"])
+        .env("FAKE_CXBOTTLE_ARCH", "win64")
         .status()
         .unwrap();
     assert!(created.success());

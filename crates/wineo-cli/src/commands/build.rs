@@ -4,7 +4,7 @@ use std::path::Path;
 
 use wineo_core::launch::LaunchEvent;
 use wineo_core::paths::Paths;
-use wineo_core::runner::Runner;
+use wineo_core::runner::{Family, Runner};
 
 use super::{components, desktop, winetricks};
 use crate::language::tr;
@@ -13,10 +13,10 @@ pub fn creating_note(paths: &Paths, name: &str, runner: &Runner, dir: &Path) -> 
     let dir = paths
         .contract(dir)
         .unwrap_or_else(|_| dir.display().to_string());
-    if runner.is_proton() {
-        tr!("build-proton-prefix", name = name, dir = dir)
-    } else {
-        tr!("build-wine-prefix", name = name, dir = dir)
+    match runner.family() {
+        Family::Proton => tr!("build-proton-prefix", name = name, dir = dir),
+        Family::Wine => tr!("build-wine-prefix", name = name, dir = dir),
+        Family::CrossOver => tr!("build-bottle", name = name, dir = dir),
     }
 }
 

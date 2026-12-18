@@ -62,6 +62,11 @@ fn crossover_open_subprocess() {
         "WINE REGISTRY Version 2\n\n#arch=win64\n",
     )
     .unwrap();
+    fs::write(
+        bottle.join("cxbottle.conf"),
+        "[Bottle]\n\"WineArch\" = \"arm64\"\n\"Preview\" = \"1\"\n",
+    )
+    .unwrap();
     let config = paths.environment_config("game");
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(

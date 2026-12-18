@@ -408,7 +408,10 @@ pub enum Error {
     #[error("prefix {} is missing or is not a wine prefix", .0.display())]
     MissingPrefix(PathBuf),
 
-    #[error("{} holds a {found} prefix, but runner {runner} needs a {needed} one", .path.display())]
+    #[error("{0} is a macOS app. Name the program inside it, in Contents/MacOS, instead.")]
+    AppBundle(String),
+
+    #[error("{} holds a {found}, but runner {runner} needs a {needed}", .path.display())]
     PrefixLayout {
         path: PathBuf,
         runner: String,

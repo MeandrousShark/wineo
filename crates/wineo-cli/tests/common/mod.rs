@@ -433,6 +433,10 @@ impl Fixture {
             "WINE REGISTRY Version 2\n\n#arch=win64\n",
         )
         .unwrap();
+        // CrossOver's prefix is a bottle, as the fake cxbottle makes one.
+        if runner.starts_with("crossover") {
+            write_bottle_conf(&prefix, name);
+        }
         let config = self.config_dir().join(format!("environments/{name}.toml"));
         fs::create_dir_all(config.parent().unwrap()).unwrap();
         fs::write(
@@ -735,4 +739,16 @@ pub fn heroic_library(f: &Fixture, prefix: &std::path::Path) -> std::path::PathB
     )
     .unwrap();
     config
+}
+
+/// The `cxbottle.conf` CrossOver writes for a new arm64 bottle, for tests
+/// that make a bottle without the fake `cxbottle`.
+pub fn write_bottle_conf(bottle: &Path, name: &str) {
+    fs::write(
+        bottle.join("cxbottle.conf"),
+        format!(
+            "[Bottle]\n\"BottleID\" = \"test-{name}\"\n\"Description\" = \"wineo: {name}\"\n\"WineArch\" = \"arm64\"\n\"Preview\" = \"1\"\n\"MenuMode\" = \"ignore\"\n\"AssocMode\" = \"ignore\"\n"
+        ),
+    )
+    .unwrap();
 }
