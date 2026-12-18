@@ -955,6 +955,10 @@ fn end_lost_hook(run: &RunState, bound: Duration) -> HookCleanup {
         GroupOwnership::Unknown => unverified,
         GroupOwnership::Owned => match identity.signal_if_owned(rustix::process::Signal::KILL) {
             Ok(GroupOwnership::Gone) => HookCleanup::Gone,
+            // A zero bound, as `status` passes for its quick cleanup, waits
+            // for nothing, so nothing can be found still running either.
+            Ok(GroupOwnership::Owned) if bound.is_zero() => HookCleanup::Killed,
+            Ok(GroupOwnership::Unknown) if bound.is_zero() => unverified,
             // An `Unknown` here can be a leader that died a moment before
             // the rest of its group, which the wait rides out.
             Ok(GroupOwnership::Owned | GroupOwnership::Unknown) => {
@@ -975,27 +979,22 @@ fn end_lost_hook(run: &RunState, bound: Duration) -> HookCleanup {
 /// Waits up to `bound` for a lost hook's killed group to settle, with its
 /// reads given as for `runner::wait_for_owned_group_within`. Members still
 /// live once the bound runs out get the live stop's warning and don't fail
-/// the cleanup; only a group that can't be read stays unverified.
-fn settle_lost_hook<L>(
+/// the cleanup; only a group that can't be read stays unverified. The wait
+/// runs right here, with no thread that could poll on after it returns.
+fn settle_lost_hook(
     group: u32,
     bound: Duration,
-    ownership: impl Fn() -> GroupOwnership + Send + 'static,
-    live: L,
-    settled: impl Fn(u32) -> Option<bool> + Send + 'static,
-) -> HookCleanup
-where
-    L: Fn(u32) -> Option<bool> + Clone + Send + 'static,
-{
-    let waiting = live.clone();
-    let waited = wait_settled_bounded(bound, move || {
-        runner::wait_for_owned_group_within(
-            group,
-            runner::Graces::lost(bound),
-            ownership,
-            waiting,
-            settled,
-        )
-    });
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> HookCleanup {
+    let waited = runner::wait_for_owned_group_within(
+        group,
+        runner::Graces::lost(bound),
+        ownership,
+        &live,
+        settled,
+    );
     match waited {
         Ok(()) => HookCleanup::Killed,
         Err(_) => match live(group) {

@@ -33,11 +33,14 @@ const LEADERLESS_GRACE: Duration = Duration::from_millis(200);
 const UNREADABLE_GRACE: Duration = Duration::from_secs(1);
 
 /// How long a group wait gives a group that lost its leader, and reads that
-/// say nothing, before calling the group unconfirmed.
+/// say nothing, before calling the group unconfirmed, and when it gives up
+/// whatever it is waiting for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Graces {
     pub leaderless: Duration,
     pub unreadable: Duration,
+    /// None for a wait its caller bounds, or that has none.
+    pub until: Option<Instant>,
 }
 
 impl Graces {
@@ -45,17 +48,21 @@ impl Graces {
     pub const LIVE: Self = Self {
         leaderless: LEADERLESS_GRACE,
         unreadable: UNREADABLE_GRACE,
+        until: None,
     };
 
     /// For cleaning up after a lost run, which waits out its whole `bound`.
     /// Its group has no live leader by the time its kill lands, so a member
     /// still exiting reads as leaderless, and on a loaded Mac one can take
     /// longer than `LEADERLESS_GRACE` to go. Nothing is signaled while it
-    /// waits, so waiting longer only delays the answer.
+    /// waits, so waiting longer only delays the answer. The wait ends when
+    /// `bound` from now runs out, as its caller's does, so a wait run on a
+    /// thread of its own doesn't go on polling after the cleanup returned.
     pub fn lost(bound: Duration) -> Self {
         Self {
             leaderless: bound,
             unreadable: bound,
+            until: Instant::now().checked_add(bound),
         }
     }
 }
@@ -934,6 +941,11 @@ fn wait_for_owned_group_graced(
     let mut last = None;
     let mut poll = GROUP_POLL;
     loop {
+        if graces.until.is_some_and(|until| Instant::now() >= until) {
+            return Err(Error::Unsettled(
+                "process-group ownership could not be confirmed in time".to_owned(),
+            ));
+        }
         let ownership = ownership();
         // Reads that said nothing about one state don't count against the
         // other.
@@ -950,13 +962,13 @@ fn wait_for_owned_group_graced(
                     Some(false) => return Ok(()),
                     Some(true) => {
                         unreadable_since = None;
-                        std::thread::sleep(poll);
+                        pause(poll, graces.until);
                         poll = backed_off(poll, max_poll);
                     }
                     None => unreadable(
                         &mut unreadable_since,
                         read_at,
-                        graces.unreadable,
+                        graces,
                         "process-group members could not be inspected",
                     )?,
                 }
@@ -971,7 +983,7 @@ fn wait_for_owned_group_graced(
                     Some(true) => return Ok(()),
                     Some(false) if read_at < deadline => {
                         unreadable_since = None;
-                        std::thread::sleep(GROUP_POLL);
+                        pause(GROUP_POLL, graces.until);
                     }
                     Some(false) => {
                         return Err(Error::Unsettled(
@@ -981,7 +993,7 @@ fn wait_for_owned_group_graced(
                     None => unreadable(
                         &mut unreadable_since,
                         read_at,
-                        graces.unreadable,
+                        graces,
                         "process-group ownership could not be confirmed",
                     )?,
                 }
@@ -991,19 +1003,27 @@ fn wait_for_owned_group_graced(
 }
 
 /// Waits a moment after a read begun at `read_at` that said nothing, or
-/// fails with `message` once reads begun since `since` for `grace` have said
-/// nothing, so a slow read is judged by when it began.
+/// fails with `message` once reads begun since `since` for the unreadable
+/// grace have said nothing, so a slow read is judged by when it began.
 fn unreadable(
     since: &mut Option<Instant>,
     read_at: Instant,
-    grace: Duration,
+    graces: Graces,
     message: &str,
 ) -> Result<()> {
-    if read_at.saturating_duration_since(*since.get_or_insert(read_at)) >= grace {
+    if read_at.saturating_duration_since(*since.get_or_insert(read_at)) >= graces.unreadable {
         return Err(Error::Unsettled(message.to_owned()));
     }
-    std::thread::sleep(GROUP_POLL);
+    pause(GROUP_POLL, graces.until);
     Ok(())
+}
+
+/// Sleeps for `wait`, cut short at `until`.
+fn pause(wait: Duration, until: Option<Instant>) {
+    let left = until.map_or(wait, |until| {
+        wait.min(until.saturating_duration_since(Instant::now()))
+    });
+    std::thread::sleep(left);
 }
 
 /// `program`, or `wrappers... program` when something like gamemoderun

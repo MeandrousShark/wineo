@@ -892,6 +892,79 @@ fn a_lost_hooks_wait_rides_out_its_bound_and_tells_what_it_found() {
     assert_eq!(unreadable, HookCleanup::Unverified { group: 7 });
 }
 
+/// The hook's wait runs on the cleanup's own thread and ends at its bound,
+/// so nothing goes on reading the group once the cleanup has returned: a
+/// group that stays owned with a live member would have kept a worker
+/// thread polling for good.
+#[test]
+fn a_lost_hooks_wait_reads_only_on_the_cleanups_thread_and_stops_at_its_bound() {
+    let caller = std::thread::current().id();
+    let reads = std::cell::Cell::new(0);
+    let elsewhere = std::cell::Cell::new(0);
+    let count = || {
+        reads.set(reads.get() + 1);
+        if std::thread::current().id() != caller {
+            elsewhere.set(elsewhere.get() + 1);
+        }
+    };
+    let owned = || {
+        count();
+        GroupOwnership::Owned
+    };
+    let live = |_| {
+        count();
+        Some(true)
+    };
+    let cleaned = settle_lost_hook(7, Duration::from_millis(300), owned, live, |_| {
+        count();
+        Some(false)
+    });
+    assert_eq!(cleaned, HookCleanup::Outlived);
+    assert!(reads.get() > 0);
+    assert_eq!(elsewhere.get(), 0);
+}
+
+/// A wait whose bound has already run out reads nothing, so one given the
+/// cleanup's deadline can't outlive it on a thread of its own either.
+#[test]
+fn a_lost_wait_past_its_bound_reads_nothing() {
+    let graces = runner::Graces::lost(Duration::ZERO);
+    let reads = std::cell::Cell::new(0);
+    let waited = runner::wait_for_owned_group_within(
+        7,
+        graces,
+        || {
+            reads.set(reads.get() + 1);
+            GroupOwnership::Owned
+        },
+        |_| Some(true),
+        |_| Some(false),
+    );
+    assert!(waited.is_err(), "{waited:?}");
+    assert_eq!(reads.get(), 0);
+}
+
+/// `status` cleans up a lost Steam run with no time to wait, which leaves
+/// the hook as it did before the wait: a kill that couldn't be confirmed
+/// is unverified, never a member found still running.
+#[test]
+fn a_zero_bound_leaves_the_hook_as_before_the_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (_leader, identity) = exited_leader_with("sleep 30");
+    lost_steam_run_with_hook_identity(&runtime, &identity);
+    let lost = runtime
+        .clean_up_lost(Duration::ZERO, &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(
+        lost.hook,
+        HookCleanup::Unverified {
+            group: identity.group
+        }
+    );
+    assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
+}
+
 /// The started_hook tests' game, looping short children, so it forks every
 /// 100 ms right up to its kill.
 const LOOPING: &str = ": >go; i=0; while [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done";
