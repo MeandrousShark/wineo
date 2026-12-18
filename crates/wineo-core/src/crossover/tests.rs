@@ -1000,3 +1000,20 @@ fn the_fake_anchor_ignores_a_stop_before_the_program_starts() {
     drop(child);
     assert_nothing_left(root.path());
 }
+
+/// What a `-k` killed before it could forget, since wineo kills one still
+/// out once the bottle settles, `-w` finds ended and drops at idle.
+#[test]
+fn the_fake_drops_what_ended_when_it_waits_the_bottle_idle() {
+    let root = tempdir();
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let mut gone = std::process::Command::new("true").spawn().unwrap();
+    let gone_pid = gone.id();
+    gone.wait().unwrap();
+    std::fs::write(bottle.join("fake-pids"), format!("{gone_pid} - t=0\n")).unwrap();
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(1));
+    assert_eq!(server(&runner, &bottle, "-w"), Some(0));
+    assert!(!bottle.join("fake-pids").exists());
+}

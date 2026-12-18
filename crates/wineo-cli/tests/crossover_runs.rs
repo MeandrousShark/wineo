@@ -165,21 +165,24 @@ impl Bottle {
         self.f.root.path().join("prefixes/game")
     }
 
+    /// Whether the bottle runs anything, as `wineserver -k0` says. A record
+    /// can outlast its programs, when wineo kills a `-k` still out once the
+    /// bottle settles.
     fn busy(&self) -> bool {
-        self.bottle().join("fake-pids").exists()
-    }
-
-    /// Waits for the bottle's record to go, showing what's left if it doesn't.
-    fn wait_idle(&self) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while self.busy() {
-            assert!(
-                Instant::now() < deadline,
-                "still recorded:\n{}\nserver:\n{}",
-                fs::read_to_string(self.bottle().join("fake-pids")).unwrap_or_default(),
-                self.server_log()
-            );
-            thread::sleep(Duration::from_millis(20));
+        let code = std::process::Command::new(
+            self.app
+                .join("Contents/SharedSupport/CrossOver/bin/wineserver-arm64"),
+        )
+        .arg("-k0")
+        .env("WINEPREFIX", self.bottle())
+        .stdin(Stdio::null())
+        .status()
+        .unwrap()
+        .code();
+        match code {
+            Some(0) => true,
+            Some(1) => false,
+            other => panic!("wineserver -k0 couldn't tell: {other:?}"),
         }
     }
 
@@ -241,7 +244,7 @@ fn a_crossover_run_outlives_its_launcher_and_stop_ends_what_it_left() {
     );
     assert!(b.server_calls("-k") >= 1, "{}", b.server_log());
     b.f.wait_for_run_end("game", "stopped");
-    b.wait_idle();
+    assert!(!b.busy());
     b.assert_empty();
 }
 
@@ -279,7 +282,7 @@ fn a_crossover_run_ends_when_its_bottle_goes_idle() {
     assert!(!process_running(b.child("game.exe")));
     assert!(b.server_calls("-w") >= 1, "{}", b.server_log());
     assert_eq!(b.server_calls("-k"), 0, "{}", b.server_log());
-    b.wait_idle();
+    assert!(!b.busy());
     b.assert_empty();
 }
 

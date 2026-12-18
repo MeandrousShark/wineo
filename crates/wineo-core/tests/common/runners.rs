@@ -977,7 +977,8 @@ printf '%s %s\n' "$action" "$description" >>"$bottle/fake-cxbottle.log"
 
 /// CrossOver's `bin/wineserver-arm64`, over the programs `fake-bottle run`
 /// records in `WINEPREFIX/fake-pids`: `-k0` exits 0 while any of them runs
-/// and 1 when none does, killing nothing, `-w` waits until none runs, and
+/// and 1 when none does, killing nothing, `-w` waits until none runs and
+/// drops what it found ended from the record, and
 /// `-k` kills each one's whole group. `-k0` can't tell (exits 2) while the
 /// bottle holds `fake-k0-unclear`. A zombie anchor, or a process that
 /// took a recorded number since, runs nothing. When it can't tell, `-k0`
@@ -1043,7 +1044,14 @@ case "${1-}" in
             echo "fake wineserver-arm64: can't tell whether $pids still runs: $why" >&2
             kill -KILL $$
         fi
-        [ -n "$running" ] || exit 0
+        if [ -z "$running" ]; then
+            # What ended stays recorded when its `-k` was itself killed
+            # before it could forget it, as wineo does to one still out
+            # once the bottle settles; idle drops it.
+            # shellcheck disable=SC2086
+            [ -z "$ended" ] || "$tool" forget "$pids" $ended
+            exit 0
+        fi
         if [ "$i" -ge "${FAKE_WINESERVER_CAP:-600}" ]; then
             echo "fake wineserver-arm64:$running still run at the loop cap" >&2
             kill -KILL $$
