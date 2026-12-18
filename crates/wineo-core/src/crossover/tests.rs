@@ -923,27 +923,49 @@ fn the_fake_reads_a_record_that_vanishes_as_idle() {
     let mut gone = std::process::Command::new("true").spawn().unwrap();
     let gone_pid = gone.id();
     gone.wait().unwrap();
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let toggler = {
-        let (pids, stop) = (pids.clone(), stop.clone());
-        std::thread::spawn(move || {
-            // A record of something long gone, so present or not, idle.
-            // Renamed into place whole, as the anchors write it.
-            let next = pids.with_extension("next");
-            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                let _ = std::fs::write(&next, format!("{gone_pid} - t=0\n"));
-                let _ = std::fs::rename(&next, &pids);
-                let _ = std::fs::remove_file(&pids);
-            }
-        })
-    };
-    let answers: Vec<Option<i32>> = (0..150).map(|_| server(&runner, &bottle, "-k0")).collect();
-    stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    toggler.join().unwrap();
-    assert!(
-        answers.iter().all(|answer| *answer == Some(1)),
-        "{answers:?}"
+    let mut alive = KillOnDrop::new(
+        std::process::Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap(),
     );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let hook = root.path().join("hook");
+    let next = pids.with_extension("next");
+    // Removed just before the read, and, when `back`, made again before
+    // the check, renamed into place whole as the anchors write it.
+    let case = |back: Option<String>| {
+        let again = back.map_or(String::new(), |line| {
+            format!(
+                "check-0) printf '%s\\n' '{line}' >'{}' && mv '{}' '{}' ;;\n",
+                next.display(),
+                next.display(),
+                pids.display()
+            )
+        });
+        write_script(
+            &hook,
+            format!(
+                "#!/bin/sh\ncase $1-$2 in\nread-0) rm -f '{}' ;;\n{again}esac\n",
+                pids.display()
+            ),
+        );
+        std::fs::write(&pids, format!("{gone_pid} - t=0\n")).unwrap();
+        let hooked = [("FAKE_SCAN_HOOK", hook.to_str().unwrap())];
+        server_with(&runner, &bottle, "-k0", &hooked)
+    };
+    // Gone between the check and the read: empty, so idle.
+    assert_eq!(case(None), Some(1));
+    // Made again by the check: read again, and what it names runs.
+    assert_eq!(
+        case(Some(format!("{} - t={now}", alive.id()))),
+        Some(0)
+    );
+    alive.kill().unwrap();
 }
 
 /// The anchor ignores a stop before it starts the program, so one sent
@@ -957,42 +979,32 @@ fn the_fake_anchor_ignores_a_stop_before_the_program_starts() {
     let bottle = bottle(root.path(), &app);
     let runner = check_app(CROSSOVER, &app).unwrap();
     let program = recording_program(root.path(), "long.exe");
+    let gate = root.path().join("gate");
+    std::fs::write(&gate, "").unwrap();
     let mut command = runner
         .crossover_command(&bottle, "x=d", None, Some(root.path()))
         .unwrap();
     command
         .arg(windows_path(program.to_str().unwrap()))
-        .env("FAKE_RECORD_DELAY", "1")
+        .env("FAKE_RECORD_GATE", &gate)
         .stdin(Stdio::null())
         .process_group(0);
     let mut child = KillOnDrop::group(command.spawn().unwrap());
-    // The wrapper's only child is the anchor, still waiting to record.
-    let wrapper = child.id().to_string();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let anchor = loop {
-        let listed = std::process::Command::new("ps")
-            .args(["-A", "-o", "pid=", "-o", "ppid="])
-            .output()
-            .unwrap();
-        let found = String::from_utf8_lossy(&listed.stdout)
-            .lines()
-            .filter_map(|line| {
-                let mut fields = line.split_whitespace();
-                let pid = fields.next()?;
-                (fields.next()? == wrapper).then(|| pid.parse::<i32>().ok())?
-            })
-            .next();
-        if let Some(anchor) = found {
-            break anchor;
-        }
-        assert!(Instant::now() < deadline, "the anchor never showed");
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    // The anchor says its number once it ignores stops, and records only
+    // when the gate goes.
+    let ready = gate.with_extension("ready");
+    wait_for_file(&ready);
+    let anchor: i32 = std::fs::read_to_string(&ready)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
     rustix::process::kill_process(
         rustix::process::Pid::from_raw(anchor).unwrap(),
         rustix::process::Signal::TERM,
     )
     .unwrap();
+    std::fs::remove_file(&gate).unwrap();
     wait_for_file(&root.path().join("long.exe.pid"));
     assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
     assert_eq!(server(&runner, &bottle, "-k"), Some(0));

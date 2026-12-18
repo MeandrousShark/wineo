@@ -734,7 +734,9 @@ WINEPREFIX=$bottle WINEDLLOVERRIDES=$dll WINEDEBUG=${debugmsg:--all} FAKE_PIDS="
 /// removes its line, so a record means its group may still run, and a live
 /// anchor pins the group's number. `signal SIG ANCHOR` sends `SIG` to the
 /// anchor's group, KILL until no member is left (for five seconds at most),
-/// and `forget FILE ANCHOR...` drops lines from a record.
+/// and `forget FILE ANCHOR...` drops lines from a record. With
+/// `FAKE_RECORD_GATE` set, an anchor about to record writes its pid to
+/// `GATE.ready` and waits, ten seconds at most, for `GATE` to go.
 const FAKE_BOTTLE: &str = r#"use strict;
 use warnings;
 use Fcntl qw(:flock);
@@ -808,6 +810,18 @@ if ($command eq 'run') {
         my $t = time;
         # A test's way to widen the time recording takes.
         select(undef, undef, undef, $ENV{FAKE_RECORD_DELAY}) if $ENV{FAKE_RECORD_DELAY};
+        # And to act on the anchor just before it records: it says its number
+        # in GATE.ready once it ignores stops, then waits for GATE to go.
+        if (my $gate = $ENV{FAKE_RECORD_GATE}) {
+            open my $ready, '>', "$gate.tmp" or die "fake-bottle: $gate.tmp: $!";
+            print $ready "$$\n";
+            close $ready;
+            rename "$gate.tmp", "$gate.ready" or die "fake-bottle: $gate.ready: $!";
+            for (1 .. 1000) {
+                last unless -e $gate;
+                select(undef, undef, undef, 0.01);
+            }
+        }
         edit($file, "$$ - t=$t\n", sub { 1 });
         my $program = fork;
         if (!defined $program) {
@@ -1012,8 +1026,11 @@ printf '%s %s\n' "$action" "$description" >>"$bottle/fake-cxbottle.log"
 /// and 1 when none does, killing nothing, `-w` waits until none runs and
 /// drops what it found ended from the record, and
 /// `-k` kills each one's whole group. `-k0` can't tell (exits 2) while the
-/// bottle holds `fake-k0-unclear`. A zombie anchor, or a process that
-/// took a recorded number since, runs nothing. When it can't tell, `-k0`
+/// bottle holds `fake-k0-unclear`. A record runs as long as anything in its
+/// anchor's group does; a process that took a recorded number since runs
+/// nothing. With `FAKE_SCAN_HOOK` set, that program runs as `HOOK read N`
+/// before each try to read the record and `HOOK check N` after one fails,
+/// so a test can change the record at those moments. When it can't tell, `-k0`
 /// exits 2, `-k` exits 1, and `-w` ends itself with a signal, since
 /// `Runner::wait_idle` takes any other exit as settled. `-w` gives up the
 /// same way after a minute (`FAKE_WINESERVER_CAP` tenths of a second). Each
@@ -1037,7 +1054,10 @@ scan() {
     # file, which may happen between a check and an open, and means empty.
     # One that's back by the check was made again meanwhile, so read again.
     tries=0
-    while ! list=$(cat "$pids" 2>/dev/null); do
+    # A test's way to change the record at those two moments.
+    hook() { [ -z "${FAKE_SCAN_HOOK-}" ] || "$FAKE_SCAN_HOOK" "$1" "$tries"; }
+    while hook read && ! list=$(cat "$pids" 2>/dev/null); do
+        hook check
         [ -e "$pids" ] || return 0
         tries=$((tries + 1))
         if [ "$tries" -ge 50 ]; then
