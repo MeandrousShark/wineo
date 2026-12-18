@@ -16,7 +16,7 @@ use rustix::process::{
     Pid, PidfdFlags, Resource, Rlimit, Signal, getrlimit, pidfd_open, pidfd_send_signal, prlimit,
 };
 
-use super::{Birth, ClockRead, ProcRead, ProcStat};
+use super::{Birth, ClockRead, Look, ProcRead, ProcStat};
 use crate::cancel::{Subscription, Token};
 
 pub(crate) fn boot_id() -> io::Result<String> {
@@ -68,7 +68,7 @@ const FORK_SLACK_TICKS: u64 = 1;
 /// The clocks a kill's cutoff comes from. `CLOCK_BOOTTIME` nanoseconds
 /// serve both: it only moves forward, counts through suspend, and is what
 /// start times are stamped from.
-pub(crate) fn start_clock_now() -> Option<ClockRead> {
+pub(crate) fn start_clock_now(_look: Look) -> Option<ClockRead> {
     let now = boot_nanos()?;
     Some(ClockRead {
         elapsed: now,

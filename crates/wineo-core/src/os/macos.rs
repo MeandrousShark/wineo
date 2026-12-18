@@ -13,7 +13,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal};
 
 use super::kinfo::{self, Kinfo, Lookup};
-use super::{Birth, ClockRead, ProcRead, ProcStat};
+use super::{Birth, ClockRead, Look, ProcRead, ProcStat};
 use crate::cancel::Token;
 
 /// A boot's id. A process recorded under another one is long gone.
@@ -112,16 +112,17 @@ const FORK_SLACK_MICROS: u64 = 5_000;
 /// stamped from the wall clock, which can be stepped, so how long passed
 /// is measured on `CLOCK_MONOTONIC`, which only moves forward and, on
 /// macOS, keeps counting while the system sleeps.
-pub(crate) fn start_clock_now() -> Option<ClockRead> {
-    let elapsed = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-    let elapsed = u64::try_from(elapsed.tv_sec)
+pub(crate) fn start_clock_now(look: Look) -> Option<ClockRead> {
+    super::read_clocks(look, monotonic_micros, start_time_now)
+}
+
+/// `CLOCK_MONOTONIC` in microseconds.
+fn monotonic_micros() -> Option<u64> {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    u64::try_from(now.tv_sec)
         .ok()?
         .checked_mul(1_000_000)?
-        .checked_add(u64::try_from(elapsed.tv_nsec).ok()? / 1_000)?;
-    Some(ClockRead {
-        elapsed,
-        start: start_time_now()?,
-    })
+        .checked_add(u64::try_from(now.tv_nsec).ok()? / 1_000)
 }
 
 /// The start time a kill's members must be below to count as born before

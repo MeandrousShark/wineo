@@ -10,7 +10,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
 use crate::cancel::Token;
-use crate::os::{self, ClockRead, Member, ProcRead, Wake, read_stat};
+use crate::os::{self, ClockRead, Look, Member, ProcRead, Wake, read_stat};
 
 #[cfg(target_os = "linux")]
 pub use crate::os::pidfd_exited;
@@ -201,7 +201,7 @@ impl Identity {
         read: &impl Fn(u32) -> ProcRead,
         list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
         around: &AroundLeader<
-            impl Fn() -> Option<ClockRead>,
+            impl Fn(Look) -> Option<ClockRead>,
             impl Fn() -> Option<u64>,
             impl Fn(bool),
         >,
@@ -275,13 +275,13 @@ impl Identity {
         let mut window = None;
         if leader_seen && start_time == self.leader_start && !member.exited()? {
             let before = if signal == Signal::KILL {
-                (around.clock)()
+                (around.clock)(Look::Before)
             } else {
                 None
             };
             let sent = member.signal(signal)?;
             (around.sent)(sent);
-            let after = before.and_then(|_| (around.clock)());
+            let after = before.and_then(|_| (around.clock)(Look::After));
             signaled |= sent;
             if sent {
                 window = before.zip(after);
@@ -593,18 +593,23 @@ pub fn signal_led_group(leader: &Child, signal: Signal) -> io::Result<()> {
         kill_process_group,
         os::refused_for_zombies,
         os::ZOMBIE_SETTLE,
+        Instant::now,
+        std::thread::sleep,
     )
 }
 
 /// `signal_led_group` for the group `leader` leads, signalled by `kill`.
 /// A refusal counts as a group of zombies once `only_zombies` says so,
-/// asked again for up to `settle`.
+/// asked again until `settle` has passed on `now`, sleeping with `sleep`
+/// between, and never after it.
 fn signal_led_group_with(
     leader: u32,
     signal: Signal,
     kill: impl Fn(Pid, Signal) -> Result<(), Errno>,
     only_zombies: impl Fn(u32) -> bool,
     settle: Duration,
+    now: impl Fn() -> Instant,
+    sleep: impl Fn(Duration),
 ) -> io::Result<()> {
     let group = i32::try_from(leader)
         .ok()
@@ -613,15 +618,19 @@ fn signal_led_group_with(
     match kill(group, signal) {
         Ok(()) | Err(Errno::SRCH) => Ok(()),
         Err(Errno::PERM) => {
-            let deadline = Instant::now() + settle;
+            let deadline = now() + settle;
             loop {
+                if now() > deadline {
+                    return Err(Errno::PERM.into());
+                }
                 if only_zombies(leader) {
                     return Ok(());
                 }
-                if Instant::now() >= deadline {
+                let left = deadline.saturating_duration_since(now());
+                if left.is_zero() {
                     return Err(Errno::PERM.into());
                 }
-                std::thread::sleep(Duration::from_millis(5));
+                sleep(left.min(Duration::from_millis(5)));
             }
         }
         Err(err) => Err(err.into()),

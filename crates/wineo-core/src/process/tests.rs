@@ -554,10 +554,10 @@ const ROOMY_PID_MAX: Option<u64> = Some(4_194_304);
 /// time, so a kill's reads around its leader's signal are never too far
 /// apart, however late the test runs.
 fn steady_clock()
--> AroundLeader<impl Fn() -> Option<ClockRead>, impl Fn() -> Option<u64>, impl Fn(bool)> {
-    let now = os::start_clock_now();
+-> AroundLeader<impl Fn(Look) -> Option<ClockRead>, impl Fn() -> Option<u64>, impl Fn(bool)> {
+    let now = os::start_clock_now(Look::Before);
     AroundLeader {
-        clock: move || now,
+        clock: move |_| now,
         pid_max: || ROOMY_PID_MAX,
         sent: |_| {},
     }
@@ -603,23 +603,23 @@ fn after_the_leaders_signal(
     start: impl Fn(u64, u64) -> u64,
 ) -> Swept {
     let group = identity.group;
-    let before = os::start_clock_now().unwrap();
+    let before = os::start_clock_now(Look::Before).unwrap();
     let after = ClockRead {
         elapsed: before.elapsed + looks.gap,
         start: before.start + looks.gap,
     };
     let cutoff = os::cutoff_after(before, after).unwrap_or(u64::MAX);
     let events = std::sync::Mutex::new(Vec::new());
-    let clock_reads = AtomicUsize::new(0);
     let around = AroundLeader {
-        clock: || {
-            events.lock().unwrap().push("clock");
-            if !looks.clock {
-                None
-            } else if clock_reads.fetch_add(1, Ordering::SeqCst) == 0 {
-                Some(before)
-            } else {
-                Some(after)
+        clock: |look| {
+            events.lock().unwrap().push(match look {
+                Look::Before => "clock",
+                Look::After => "clock after",
+            });
+            match look {
+                _ if !looks.clock => None,
+                Look::Before => Some(before),
+                Look::After => Some(after),
             }
         },
         pid_max: || looks.pid_max,
@@ -668,7 +668,7 @@ fn after_the_leaders_signal(
 /// before the signal, the signal, and the clock just after it, then `lists`
 /// more reads.
 fn in_order(lists: usize) -> Vec<&'static str> {
-    let mut events = vec!["list", "list", "clock", "signal", "clock"];
+    let mut events = vec!["list", "list", "clock", "signal", "clock after"];
     events.extend(std::iter::repeat_n("list", lists));
     events
 }
@@ -801,9 +801,9 @@ fn a_leader_that_dies_before_its_signal_has_nothing_swept_after_it() {
     let late = sleepers(group)[1];
     let events = std::sync::Mutex::new(Vec::new());
     let around = AroundLeader {
-        clock: || {
+        clock: |look| {
             events.lock().unwrap().push("clock");
-            os::start_clock_now()
+            os::start_clock_now(look)
         },
         pid_max: || ROOMY_PID_MAX,
         sent: |sent| {
@@ -1629,49 +1629,101 @@ fn a_failing_step_callback_never_keeps_the_group_from_its_signal() {
     });
 }
 
-/// A group signal refused with `EPERM` while a member still reads as live,
-/// as one macOS was still marking a zombie, counts as a group of zombies
-/// once that member reads as one. Members that stay live are a real
-/// refusal, and with no time to settle one look decides. Nothing here sends
-/// a real signal.
-#[test]
-fn a_refused_group_signal_waits_for_its_members_to_read_as_zombies() {
-    let refused = |_, _| Err(Errno::PERM);
-    let looks = AtomicUsize::new(0);
-    let only_zombies = |_| looks.fetch_add(1, Ordering::SeqCst) >= 2;
-    assert!(
-        signal_led_group_with(
-            4242,
-            Signal::KILL,
-            refused,
-            only_zombies,
-            Duration::from_secs(5)
-        )
-        .is_ok()
-    );
-    assert_eq!(looks.load(Ordering::SeqCst), 3);
-
-    let started = Instant::now();
-    let err = signal_led_group_with(
+/// What one refused group signal's settle did on a clock that moves only
+/// when it sleeps: its answer, when it looked at the table, and how long it
+/// slept each time, both counted from its start. Each sleep moves the clock
+/// on by its length plus `oversleep`. The table reads as zombies from look
+/// `zombies_from` on. Nothing here sends a real signal.
+fn settled(
+    settle: Duration,
+    oversleep: Duration,
+    zombies_from: Option<usize>,
+) -> (io::Result<()>, Vec<Duration>, Vec<Duration>) {
+    let start = Instant::now();
+    let clock = std::cell::Cell::new(start);
+    let looks = std::cell::RefCell::new(Vec::new());
+    let sleeps = std::cell::RefCell::new(Vec::new());
+    let answer = signal_led_group_with(
         4242,
         Signal::KILL,
-        refused,
-        |_| false,
-        Duration::from_millis(50),
-    )
-    .unwrap_err();
-    assert_eq!(err.raw_os_error(), Some(Errno::PERM.raw_os_error()));
-    assert!(started.elapsed() >= Duration::from_millis(50));
-
-    let looks = AtomicUsize::new(0);
-    let only_zombies = |_| {
-        looks.fetch_add(1, Ordering::SeqCst);
-        false
-    };
-    assert!(
-        signal_led_group_with(4242, Signal::KILL, refused, only_zombies, Duration::ZERO).is_err()
+        |_, _| Err(Errno::PERM),
+        |_| {
+            let mut looks = looks.borrow_mut();
+            looks.push(clock.get() - start);
+            zombies_from.is_some_and(|from| looks.len() > from)
+        },
+        settle,
+        || clock.get(),
+        |slept| {
+            sleeps.borrow_mut().push(slept);
+            clock.set(clock.get() + slept + oversleep);
+        },
     );
-    assert_eq!(looks.load(Ordering::SeqCst), 1);
+    (answer, looks.into_inner(), sleeps.into_inner())
+}
+
+/// A group signal refused with `EPERM` while a member still reads as live,
+/// as one macOS was still marking a zombie, counts as a group of zombies
+/// once that member reads as one.
+#[test]
+fn a_refused_group_signal_waits_for_its_members_to_read_as_zombies() {
+    let ms = Duration::from_millis;
+    let (answer, looks, _) = settled(ms(12), Duration::ZERO, Some(2));
+    assert!(answer.is_ok());
+    assert_eq!(looks, [ms(0), ms(5), ms(10)]);
+}
+
+/// A refusal whose members stay live is a real one, and the settle never
+/// looks at the table after its deadline: its last sleep is cut to what's
+/// left, a sleep that overran it ends the settle, and with no time to
+/// settle one look decides.
+#[test]
+fn a_refused_group_signal_never_looks_past_its_settle() {
+    let ms = Duration::from_millis;
+    let (answer, looks, sleeps) = settled(ms(12), Duration::ZERO, None);
+    assert_eq!(
+        answer.unwrap_err().raw_os_error(),
+        Some(Errno::PERM.raw_os_error())
+    );
+    assert_eq!(looks, [ms(0), ms(5), ms(10), ms(12)]);
+    assert_eq!(sleeps, [ms(5), ms(5), ms(2)]);
+
+    // Sleeps that each run 3 ms long: the one that ends past the deadline
+    // gets no look after it, even one that would have found zombies.
+    let (answer, looks, _) = settled(ms(12), ms(3), Some(2));
+    assert!(answer.is_err());
+    assert_eq!(looks, [ms(0), ms(8)]);
+
+    let (answer, looks, sleeps) = settled(Duration::ZERO, Duration::ZERO, None);
+    assert!(answer.is_err());
+    assert_eq!(looks, [ms(0)]);
+    assert!(sleeps.is_empty());
+}
+
+/// Before a leader's signal the clock that measures the gap is read first,
+/// and after it last, so the gap covers both reads of the clock start times
+/// come from.
+#[test]
+fn the_gap_clock_is_read_outside_the_start_time_clock() {
+    let order = std::cell::RefCell::new(Vec::new());
+    let read = |look| {
+        os::read_clocks(
+            look,
+            || {
+                order.borrow_mut().push("elapsed");
+                Some(1)
+            },
+            || {
+                order.borrow_mut().push("start");
+                Some(2)
+            },
+        )
+    };
+    let before = read(Look::Before).unwrap();
+    let after = read(Look::After).unwrap();
+    assert_eq!(order.into_inner(), ["elapsed", "start", "start", "elapsed"]);
+    assert_eq!((before.elapsed, before.start), (1, 2));
+    assert_eq!((after.elapsed, after.start), (1, 2));
 }
 
 /// A probe for `group`'s live members that starts a `sleep` in the group
@@ -1947,12 +1999,12 @@ fn kill_lost_group(leader: u32, folder: &std::path::Path) -> Result<LostRound, S
     // just before it.
     let reads_before_signal = std::sync::Mutex::new(None);
     let around = AroundLeader {
-        clock: || {
+        clock: |look| {
             reads_before_signal
                 .lock()
                 .unwrap()
                 .get_or_insert(reads.load(Ordering::SeqCst));
-            os::start_clock_now()
+            os::start_clock_now(look)
         },
         pid_max: os::pid_max,
         sent: |_| {},
