@@ -22,6 +22,21 @@ struct Bottle {
     app: PathBuf,
 }
 
+impl Drop for Bottle {
+    /// A launcher's child isn't on record, so the fixture's own cleanup
+    /// can't find it, but the bottle's `-k` ends it with its group.
+    fn drop(&mut self) {
+        let _ = std::process::Command::new(
+            self.app
+                .join("Contents/SharedSupport/CrossOver/bin/wineserver-arm64"),
+        )
+        .arg("-k")
+        .env("WINEPREFIX", self.bottle())
+        .stdin(Stdio::null())
+        .status();
+    }
+}
+
 impl Bottle {
     fn new() -> Self {
         let f = Fixture::new();
@@ -533,6 +548,81 @@ fn an_exec_cancel_whose_kill_fails_says_so() {
     .status()
     .unwrap();
     assert!(killed.success());
+    b.assert_empty();
+}
+
+/// A `-k` that can't even start, with `wineserver-arm64` no longer
+/// executable, proves nothing ended, so the cancel fails as one whose kill
+/// failed does.
+#[test]
+fn an_exec_cancel_whose_kill_cant_run_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bottle::new();
+    let tool = b.tool();
+    let exec = b.spawn(&["exec", "game", tool.to_str().unwrap()]);
+    let pid = b.child("tool.exe");
+    let server = b
+        .app
+        .join("Contents/SharedSupport/CrossOver/bin/wineserver-arm64");
+    let mode = fs::metadata(&server).unwrap().permissions().mode();
+    fs::set_permissions(&server, fs::Permissions::from_mode(mode & !0o111)).unwrap();
+    interrupt(&exec);
+    let (code, err) = b.finish(exec);
+    fs::set_permissions(&server, fs::Permissions::from_mode(mode)).unwrap();
+    assert_ne!(code, Some(0), "{err}");
+    assert_ne!(code, Some(130), "{err}");
+    assert!(
+        err.contains("CrossOver's wrapper could not be confirmed stopped"),
+        "{err}"
+    );
+    assert!(process_running(pid));
+    let killed = std::process::Command::new(&server)
+        .arg("-k")
+        .env("WINEPREFIX", b.bottle())
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    b.assert_empty();
+}
+
+/// A Ctrl+C between a folder exec's wrapper exiting and its wait on the
+/// bottle still counts: the bottle is ended, and the exit is 130.
+#[test]
+fn an_exec_cancel_between_the_wrapper_and_the_bottle_wait_ends_the_bottle() {
+    let b = Bottle::new();
+    let folder = fs::canonicalize(b.f.root.path())
+        .unwrap()
+        .join("Games/Tool");
+    fs::create_dir_all(&folder).unwrap();
+    b.f.gog_folder(&folder, Some("game"), 1_207_658_924, false);
+    // Hands off and exits, so the exec goes on to wait on the bottle.
+    let tool = b.launcher("tool.exe", 300);
+    let gate = b.file("gate");
+    let exec = KillOnDrop::new(
+        b.wineo()
+            .args([
+                "exec",
+                "game",
+                tool.to_str().unwrap(),
+                folder.to_str().unwrap(),
+            ])
+            .env("WINEO_TEST_EXEC_BOTTLE_GATE", &gate)
+            .stdin(Stdio::null())
+            .stdout(fs::File::create(b.file("wineo.out")).unwrap())
+            .stderr(fs::File::create(b.file("wineo.err")).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let pid = b.child("tool.exe");
+    wait_for("the exec to reach the gate", || gate.exists());
+    interrupt(&exec);
+    // Time for the signal to land while the exec is held there.
+    std::thread::sleep(Duration::from_millis(300));
+    fs::remove_file(&gate).unwrap();
+    let (code, err) = b.finish(exec);
+    assert_eq!(code, Some(130), "{err}");
+    assert!(b.server_calls("-k") >= 1, "{}", b.server_log());
+    wait_for("the tool to end", || !process_running(pid));
     b.assert_empty();
 }
 

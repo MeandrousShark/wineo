@@ -99,11 +99,16 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     let stop_timeout = Duration::from_secs(global.stop_timeout.into());
     let code = if crossover {
         let name = &environment.name;
-        match run_in_bottle(paths, name, &launch, stop_timeout, &args.program)? {
+        // One listener for the wrapper and the bottle wait both, so a Ctrl+C
+        // between them still counts.
+        let cancellation = Cancellation::new()?;
+        let token = &cancellation.token;
+        match run_in_bottle(paths, name, &launch, stop_timeout, &args.program, token)? {
             // From a game folder, the folder stays in use until the bottle
             // is idle, as for Wine.
             Wrapped::Exited(code) if !folders.is_empty() => {
-                if wait_for_bottle(paths, name, &launch, &args.program)? {
+                test_gate();
+                if wait_for_bottle(paths, name, &launch, &args.program, token)? {
                     i32::from(cancel::EXIT)
                 } else {
                     code
@@ -207,8 +212,8 @@ fn run_in_bottle(
     launch: &Launch,
     stop_timeout: Duration,
     program: &str,
+    token: &wineo_core::cancel::Token,
 ) -> anyhow::Result<Wrapped> {
-    let cancellation = Cancellation::new()?;
     let mut child = launch
         .command()
         .stdin(Stdio::null())
@@ -224,7 +229,7 @@ fn run_in_bottle(
         &child,
         rustix::process::Signal::TERM,
         &mut escalation,
-        &cancellation.token,
+        token,
         None,
         |step| {
             if step.is_some() && bottle.is_none() {
@@ -244,7 +249,6 @@ fn run_in_bottle(
     let status = child
         .wait()
         .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
-    drop(cancellation);
     if ended == process::Ended::Unconfirmed {
         bail!(tr!("exec-crossover-stop-failed"));
     }
@@ -253,6 +257,24 @@ fn run_in_bottle(
         return Ok(Wrapped::Stopped);
     }
     Ok(Wrapped::Exited(exit_code(status)))
+}
+
+/// For tests, which can't otherwise reach the moment between a CrossOver
+/// exec's wrapper and its bottle wait: with `WINEO_TEST_EXEC_BOTTLE_GATE`
+/// set to a path, exec makes that file there and waits, ten seconds at most,
+/// for it to go. Unpromised, like every `WINEO_TEST_*` variable.
+fn test_gate() {
+    let Some(gate) = std::env::var_os("WINEO_TEST_EXEC_BOTTLE_GATE") else {
+        return;
+    };
+    let gate = std::path::Path::new(&gate);
+    if std::fs::write(gate, "").is_err() {
+        return;
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while gate.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// How an exec's CrossOver wrapper ended.
@@ -290,14 +312,13 @@ fn wait_for_bottle(
     name: &str,
     launch: &Launch,
     program: &str,
+    token: &wineo_core::cancel::Token,
 ) -> anyhow::Result<bool> {
     let Host::Wine { runner, prefix } = &launch.host else {
         return Ok(false);
     };
-    let cancellation = Cancellation::new()?;
-    match runner.wait_idle_for_copy(prefix, &cancellation.token) {
+    match runner.wait_idle_for_copy(prefix, token) {
         Err(wineo_core::error::Error::Canceled(_)) => {
-            drop(cancellation);
             cancel_bottle(paths, name, launch, program)?;
             Ok(true)
         }
