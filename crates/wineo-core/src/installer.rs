@@ -693,7 +693,11 @@ fn settle(record: &OperationState, timeout: Duration) -> Result<()> {
         record.identity(),
     );
     thread::spawn(move || {
-        let _ = sender.send(runner.wait_settled_owned(&prefix, identity.as_ref()));
+        let _ = sender.send(runner.wait_settled_owned(
+            &prefix,
+            identity.as_ref(),
+            crate::runner::Graces::LIVE,
+        ));
     });
     settled
         .recv_timeout(timeout)

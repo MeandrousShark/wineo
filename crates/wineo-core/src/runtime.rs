@@ -380,6 +380,10 @@ pub enum HookCleanup {
     /// It had already exited, or the machine rebooted since.
     Gone,
     Killed,
+    /// Killed, but something in its group was still running once the wait
+    /// for it ran out. The run is released all the same, as a live stop
+    /// releases it.
+    Outlived,
     /// Its group can't be told apart from a stranger's, as when its shell
     /// exited and left a child behind, so nothing in it was signaled.
     Unverified {
@@ -393,6 +397,7 @@ impl HookCleanup {
             Self::Unverified { group } => Some(format!(
                 "the started hook of the lost run (process group {group}) could not be confirmed as wineo's, so it was left alone"
             )),
+            Self::Outlived => Some(crate::hooks::STARTED_OUTLIVED.to_owned()),
             Self::None | Self::Gone | Self::Killed => None,
         }
     }
@@ -719,7 +724,7 @@ impl Runtime {
         };
         // Before any return, so whatever finishes the run below has dealt
         // with the hook, and one that can't be verified blocks nothing.
-        let hook = end_lost_hook(&run);
+        let hook = end_lost_hook(&run, settle_timeout);
         let cleanup = self.clean_up_lost_game(run, settle_timeout, stats_log);
         // An error has no room for the warning, and it's still worth having.
         if cleanup.is_err()
@@ -735,9 +740,23 @@ impl Runtime {
 
     fn clean_up_lost_game(
         &self,
+        run: RunState,
+        settle_timeout: Duration,
+        stats_log: &Path,
+    ) -> Result<LostRunCleanup> {
+        self.clean_up_lost_game_with(run, settle_timeout, stats_log, |identity, graces| {
+            runner::wait_for_recorded_group_within(Some(identity), graces)
+        })
+    }
+
+    /// `clean_up_lost_game`, waiting for the group with `wait_group` once
+    /// any wineserver is gone.
+    fn clean_up_lost_game_with(
+        &self,
         mut run: RunState,
         settle_timeout: Duration,
         stats_log: &Path,
+        wait_group: impl Fn(&crate::process::Identity, runner::Graces) -> Result<()> + Send + 'static,
     ) -> Result<LostRunCleanup> {
         let unresolved = |warning: Option<String>| Ok(LostRunCleanup::Unresolved { warning });
         if matches!(run.kind(), RunKind::Proxied(_)) {
@@ -788,10 +807,16 @@ impl Runtime {
                 Err(err) => return unresolved(Some(chain(&err))),
             }
         }
+        // A lost group's leader is dead or dying, so a member still exiting
+        // reads as leaderless; the live stop's graces are too short for that
+        // on a loaded Mac, so this waits out the cleanup's whole timeout.
+        let graces = runner::Graces::lost(settle_timeout);
         if (wineserver || group == GroupOwnership::Owned)
-            && let Err(err) = wait_settled_bounded(settle_timeout, move || match &wine {
-                Some((runner, prefix)) => runner.wait_settled_owned(prefix, Some(&identity)),
-                None => runner::wait_for_recorded_group(Some(&identity)),
+            && let Err(err) = wait_settled_bounded(settle_timeout, move || {
+                if let Some((runner, prefix)) = &wine {
+                    runner.wait_server_gone(prefix)?;
+                }
+                wait_group(&identity, graces)
             })
         {
             return unresolved(Some(chain(&err)));
@@ -912,9 +937,10 @@ impl Runtime {
 }
 
 /// Kills a lost run's started hook while its leader still proves the group
-/// is the hook's. Nothing pins the group once its supervisor is gone, so a
-/// group whose shell has exited is never signaled.
-fn end_lost_hook(run: &RunState) -> HookCleanup {
+/// is the hook's, then waits up to `bound` for the group to settle. Nothing
+/// pins the group once its supervisor is gone, so a group whose shell has
+/// exited is never signaled.
+fn end_lost_hook(run: &RunState, bound: Duration) -> HookCleanup {
     let Some(record) = run.started else {
         return HookCleanup::None;
     };
@@ -928,9 +954,53 @@ fn end_lost_hook(run: &RunState) -> HookCleanup {
         GroupOwnership::Gone => HookCleanup::Gone,
         GroupOwnership::Unknown => unverified,
         GroupOwnership::Owned => match identity.signal_if_owned(rustix::process::Signal::KILL) {
-            Ok(GroupOwnership::Owned) => HookCleanup::Killed,
             Ok(GroupOwnership::Gone) => HookCleanup::Gone,
-            Ok(GroupOwnership::Unknown) | Err(_) => unverified,
+            // A zero bound, as `status` passes for its quick cleanup, waits
+            // for nothing, so nothing can be found still running either.
+            Ok(GroupOwnership::Owned) if bound.is_zero() => HookCleanup::Killed,
+            Ok(GroupOwnership::Unknown) if bound.is_zero() => unverified,
+            // An `Unknown` here can be a leader that died a moment before
+            // the rest of its group, which the wait rides out.
+            Ok(GroupOwnership::Owned | GroupOwnership::Unknown) => {
+                let group = identity.group;
+                settle_lost_hook(
+                    group,
+                    bound,
+                    move || identity.ownership(),
+                    crate::process::group_has_live_members,
+                    crate::process::leaderless_group_settled,
+                )
+            }
+            Err(_) => unverified,
+        },
+    }
+}
+
+/// Waits up to `bound` for a lost hook's killed group to settle, with its
+/// reads given as for `runner::wait_for_owned_group_within`. Members still
+/// live once the bound runs out get the live stop's warning and don't fail
+/// the cleanup; only a group that can't be read stays unverified. The wait
+/// runs right here, with no thread that could poll on after it returns.
+fn settle_lost_hook(
+    group: u32,
+    bound: Duration,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> HookCleanup {
+    let waited = runner::wait_for_owned_group_within(
+        group,
+        runner::Graces::lost(bound),
+        ownership,
+        &live,
+        settled,
+    );
+    match waited {
+        Ok(()) => HookCleanup::Killed,
+        Err(_) => match live(group) {
+            Some(true) => HookCleanup::Outlived,
+            Some(false) => HookCleanup::Killed,
+            None => HookCleanup::Unverified { group },
         },
     }
 }

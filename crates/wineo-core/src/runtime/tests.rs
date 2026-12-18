@@ -699,3 +699,410 @@ fn a_hook_record_round_trips_and_is_absent_without_one() {
     runtime.write_state(&run).unwrap();
     assert_eq!(runtime.read_state().unwrap(), Some(run));
 }
+
+/// A group whose leader has just exited, unreaped as a dead supervisor's
+/// leader is until something adopts it, with `member` still running in it.
+/// The identity is read while the leader is live, as a run records it.
+fn exited_leader_with(member: &str) -> (crate::test_script::KillOnDrop, crate::process::Identity) {
+    let mut spawned = std::process::Command::new("sh")
+        .args(["-c", &format!("{member} & read -r _")])
+        .stdin(std::process::Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let stdin = spawned.stdin.take().unwrap();
+    let leader = crate::test_script::KillOnDrop::group(spawned);
+    let identity = crate::process::Identity::of(leader.id()).unwrap();
+    drop(stdin);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !process::leader_exited(leader.child()).unwrap() {
+        assert!(Instant::now() < deadline, "the leader never exited");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    (leader, identity)
+}
+
+/// A lost native run whose group is `identity`'s.
+fn lost_native_run(runtime: &Runtime, identity: &crate::process::Identity) {
+    let mut run = run_state(RunStatus::Running);
+    run.native = true;
+    run.pid = identity.group;
+    run.group = Some(identity.group);
+    run.boot_id = Some(identity.boot_id.clone());
+    run.leader_start = Some(identity.leader_start);
+    runtime.write_state(&run).unwrap();
+}
+
+/// A lost Steam run whose started hook is `identity`'s group.
+fn lost_steam_run_with_hook_identity(runtime: &Runtime, identity: &crate::process::Identity) {
+    let mut run = run_state(RunStatus::Running);
+    run.launcher = Some(Launcher::Steam);
+    run.group = None;
+    run.boot_id = Some(identity.boot_id.clone());
+    assert!(run.record_started(identity));
+    runtime.write_state(&run).unwrap();
+}
+
+/// A lost game's group that its kill answered for, then read leaderless for
+/// longer than the live stop's grace, settles within the cleanup's own
+/// timeout. The kill is real; the wait's reads are given, so the group is
+/// leaderless for as long as the test says.
+#[test]
+fn a_lost_game_left_leaderless_past_the_live_grace_settles_within_its_timeout() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let leader = crate::test_script::KillOnDrop::group(
+        std::process::Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    let identity = crate::process::Identity::of(leader.id()).unwrap();
+    lost_native_run(&runtime, &identity);
+    let run = runtime.read_state().unwrap().unwrap();
+    // Reaped once it dies, as whatever adopted it would.
+    let reaper = std::thread::spawn(move || {
+        let mut leader = leader;
+        leader.wait().unwrap()
+    });
+    let waits = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = waits.clone();
+    let late_reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let late = late_reads.clone();
+    let cleaned = runtime
+        .clean_up_lost_game_with(
+            run,
+            Duration::from_secs(10),
+            &root.path().join("stats.jsonl"),
+            move |identity, graces| {
+                seen.lock().unwrap().push(identity.group);
+                let first = std::sync::Mutex::new(None::<Instant>);
+                runner::wait_for_owned_group_within(
+                    identity.group,
+                    graces,
+                    || GroupOwnership::Unknown,
+                    |_| panic!("the group never reads as owned"),
+                    |_| {
+                        let now = Instant::now();
+                        let first = *first.lock().unwrap().get_or_insert(now);
+                        let past = now - first >= Duration::from_millis(500);
+                        late.fetch_add(usize::from(past), Ordering::SeqCst);
+                        Some(past)
+                    },
+                )
+            },
+        )
+        .unwrap();
+    let status = reaper.join().unwrap();
+    // The kill came before the wait, from the cleanup itself.
+    use std::os::unix::process::ExitStatusExt;
+    assert_eq!(status.signal(), Some(9));
+    assert_eq!(*waits.lock().unwrap(), [identity.group]);
+    // The wait was still reading past the live grace, and settled there.
+    assert_eq!(late_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
+    assert_eq!(
+        runtime.read_state().unwrap().unwrap().status,
+        RunStatus::Stopped
+    );
+}
+
+/// A lost hook's leader that exits as its kill comes leaves the wait to
+/// find the group settled, which is a kill with nothing to warn about.
+#[test]
+fn a_lost_hook_whose_leader_exits_before_its_kill_settles_in_the_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (_leader, identity) = exited_leader_with("sleep 1");
+    lost_steam_run_with_hook_identity(&runtime, &identity);
+    let lost = runtime
+        .clean_up_lost(Duration::from_secs(10), &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(lost.hook, HookCleanup::Killed);
+    assert_eq!(lost.hook.warning(), None);
+    assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
+}
+
+/// A lost hook's member still running when the wait runs out gets the live
+/// stop's warning, and the run is released all the same.
+#[test]
+fn a_lost_hooks_member_that_outlives_the_wait_is_a_warning() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (_leader, identity) = exited_leader_with("sleep 30");
+    lost_steam_run_with_hook_identity(&runtime, &identity);
+    let lost = runtime
+        .clean_up_lost(Duration::from_millis(500), &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(lost.hook, HookCleanup::Outlived);
+    assert_eq!(
+        lost.hook.warning().as_deref(),
+        Some("the started hook's processes were still running after wineo stopped them")
+    );
+    assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
+    assert_eq!(runtime.read_state().unwrap().unwrap().started, None);
+}
+
+/// The hook's wait, with its reads given: a leaderless group that settles
+/// after the live grace is a kill, members live at the bound are a warning,
+/// and a group that can't be read at all stays unverified.
+#[test]
+fn a_lost_hooks_wait_rides_out_its_bound_and_tells_what_it_found() {
+    let leaderless = || GroupOwnership::Unknown;
+    let began = Instant::now();
+    let settles_late = move |_| Some(began.elapsed() >= Duration::from_millis(500));
+    let killed = settle_lost_hook(
+        7,
+        Duration::from_secs(5),
+        leaderless,
+        |_| Some(true),
+        settles_late,
+    );
+    assert_eq!(killed, HookCleanup::Killed);
+
+    // Reads that say nothing for longer than the live stop's grace.
+    let began = Instant::now();
+    let readable_late = move |_| (began.elapsed() >= Duration::from_millis(1500)).then_some(true);
+    let killed = settle_lost_hook(
+        7,
+        Duration::from_secs(5),
+        leaderless,
+        |_| Some(true),
+        readable_late,
+    );
+    assert_eq!(killed, HookCleanup::Killed);
+
+    let outlived = settle_lost_hook(
+        7,
+        Duration::from_millis(300),
+        leaderless,
+        |_| Some(true),
+        |_| Some(false),
+    );
+    assert_eq!(outlived, HookCleanup::Outlived);
+
+    let unreadable = settle_lost_hook(
+        7,
+        Duration::from_millis(300),
+        leaderless,
+        |_| None,
+        |_| None,
+    );
+    assert_eq!(unreadable, HookCleanup::Unverified { group: 7 });
+}
+
+/// The hook's wait runs on the cleanup's own thread and ends at its bound,
+/// so nothing goes on reading the group once the cleanup has returned: a
+/// group that stays owned with a live member would have kept a worker
+/// thread polling for good.
+#[test]
+fn a_lost_hooks_wait_reads_only_on_the_cleanups_thread_and_stops_at_its_bound() {
+    let caller = std::thread::current().id();
+    let reads = std::cell::Cell::new(0);
+    let elsewhere = std::cell::Cell::new(0);
+    let count = || {
+        reads.set(reads.get() + 1);
+        if std::thread::current().id() != caller {
+            elsewhere.set(elsewhere.get() + 1);
+        }
+    };
+    let owned = || {
+        count();
+        GroupOwnership::Owned
+    };
+    let live = |_| {
+        count();
+        Some(true)
+    };
+    let cleaned = settle_lost_hook(7, Duration::from_millis(300), owned, live, |_| {
+        count();
+        Some(false)
+    });
+    assert_eq!(cleaned, HookCleanup::Outlived);
+    assert!(reads.get() > 0);
+    assert_eq!(elsewhere.get(), 0);
+}
+
+/// A wait whose bound has already run out reads nothing, so one given the
+/// cleanup's deadline can't outlive it on a thread of its own either.
+#[test]
+fn a_lost_wait_past_its_bound_reads_nothing() {
+    let graces = runner::Graces::lost(Duration::ZERO);
+    let reads = std::cell::Cell::new(0);
+    let waited = runner::wait_for_owned_group_within(
+        7,
+        graces,
+        || {
+            reads.set(reads.get() + 1);
+            GroupOwnership::Owned
+        },
+        |_| Some(true),
+        |_| Some(false),
+    );
+    assert!(waited.is_err(), "{waited:?}");
+    assert_eq!(reads.get(), 0);
+}
+
+/// `status` cleans up a lost Steam run with no time to wait, which leaves
+/// the hook as it did before the wait: a kill that couldn't be confirmed
+/// is unverified, never a member found still running.
+#[test]
+fn a_zero_bound_leaves_the_hook_as_before_the_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (_leader, identity) = exited_leader_with("sleep 30");
+    lost_steam_run_with_hook_identity(&runtime, &identity);
+    let lost = runtime
+        .clean_up_lost(Duration::ZERO, &root.path().join("stats.jsonl"))
+        .unwrap();
+    assert_eq!(
+        lost.hook,
+        HookCleanup::Unverified {
+            group: identity.group
+        }
+    );
+    assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
+}
+
+/// The started_hook tests' game, looping short children, so it forks every
+/// 100 ms right up to its kill.
+const LOOPING: &str = ": >go; i=0; while [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done";
+
+/// Starts `LOOPING` leading its own group, working in `folder`, and waits
+/// until it runs. A reaper thread reaps it the moment it dies, as whatever
+/// adopts a dead supervisor's children would, which can leave its group
+/// leaderless while a member is still exiting.
+fn looping_group(folder: &Path) -> (crate::process::Identity, std::thread::JoinHandle<()>) {
+    fs::create_dir_all(folder).unwrap();
+    let leader = crate::test_script::KillOnDrop::group(
+        std::process::Command::new("sh")
+            .args(["-c", LOOPING])
+            .current_dir(folder)
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !folder.join("go").exists() {
+        assert!(Instant::now() < deadline, "the script never started");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let identity = crate::process::Identity::of(leader.id()).unwrap();
+    let reaper = std::thread::spawn(move || {
+        let mut leader = leader;
+        let _ = leader.wait();
+    });
+    (identity, reaper)
+}
+
+/// Whether `identity`'s leader is gone while its group is still there,
+/// which sends a lost cleanup's wait through its leaderless grace.
+fn leaderless(identity: &crate::process::Identity) -> bool {
+    process::start_time(identity.group) != Some(identity.leader_start)
+        && process::group_exists(identity.group) == Some(true)
+}
+
+/// Lost runs whose game and started hook both loop short children, cleaned
+/// up round after round under pid churn, as the started_hook tests' lost
+/// runs are. Every round must clean up both with nothing left. A round
+/// qualifies when a look during the cleanup found either group leaderless and
+/// still there, which sends the wait through its leaderless grace; no
+/// qualifying round fails, since nothing was tested then.
+#[test]
+fn lost_runs_looping_short_children_under_pid_churn_are_cleaned_up() {
+    const WANTED: usize = 15;
+    const MAX_ROUNDS: usize = 40;
+    let churning = Arc::new(AtomicBool::new(true));
+    let burners: Vec<_> = (0..2)
+        .map(|_| {
+            let churning = churning.clone();
+            std::thread::spawn(move || {
+                let end = Instant::now() + Duration::from_secs(120);
+                while churning.load(Ordering::SeqCst) && Instant::now() < end {
+                    let _ = std::process::Command::new("true").status();
+                }
+            })
+        })
+        .collect();
+    let started = Instant::now();
+    // Rounds where a look also found a leaderless member still live, the
+    // shape the live grace was too short for on a loaded Mac.
+    let (mut rounds, mut qualifying, mut live_left) = (0, 0, 0);
+    let mut failed = Vec::new();
+    while qualifying < WANTED && rounds < MAX_ROUNDS && started.elapsed() < Duration::from_secs(60)
+    {
+        rounds += 1;
+        let root = crate::test_script::tempdir();
+        let runtime = runtime(&root.path().join("home"));
+        let (game, game_reaper) = looping_group(&root.path().join("game"));
+        let (hook, hook_reaper) = looping_group(&root.path().join("hook"));
+        lost_native_run(&runtime, &game);
+        let mut run = runtime.read_state().unwrap().unwrap();
+        assert!(run.record_started(&hook));
+        runtime.write_state(&run).unwrap();
+
+        let looking = Arc::new(AtomicBool::new(true));
+        let sampler = {
+            let (looking, game, hook) = (looking.clone(), game.clone(), hook.clone());
+            std::thread::spawn(move || {
+                let (mut seen, mut live) = (false, false);
+                while looking.load(Ordering::SeqCst) {
+                    for identity in [&game, &hook] {
+                        if leaderless(identity) {
+                            seen = true;
+                            live |= process::group_has_live_members(identity.group) == Some(true);
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                (seen, live)
+            })
+        };
+        let cleaned =
+            runtime.clean_up_lost(Duration::from_secs(10), &root.path().join("stats.jsonl"));
+        looking.store(false, Ordering::SeqCst);
+        let (seen, live) = sampler.join().unwrap();
+        let left = crate::test_script::processes_in(root.path());
+        for &pid in &left {
+            crate::test_script::kill_owned(root.path(), pid);
+        }
+        let _ = game_reaper.join();
+        let _ = hook_reaper.join();
+        let ok = matches!(
+            &cleaned,
+            Ok(LostRun {
+                run: LostRunCleanup::Killed { warning: None },
+                hook: HookCleanup::Killed,
+            })
+        ) && left.is_empty();
+        if !ok {
+            failed.push(format!("round {rounds}: {cleaned:?}, left {left:?}"));
+        }
+        qualifying += usize::from(seen);
+        live_left += usize::from(live);
+    }
+    churning.store(false, Ordering::SeqCst);
+    for burner in burners {
+        let _ = burner.join();
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of {rounds} rounds failed ({qualifying} qualifying): {failed:#?}",
+        failed.len()
+    );
+    assert!(
+        qualifying > 0,
+        "none of {rounds} rounds qualified in {:?}",
+        started.elapsed()
+    );
+    if qualifying < WANTED {
+        eprintln!(
+            "inconclusive: only {qualifying} of {rounds} rounds qualified in {:?}",
+            started.elapsed()
+        );
+    } else {
+        eprintln!("{rounds} rounds cleaned up, {qualifying} of them qualifying");
+    }
+    eprintln!("{live_left} rounds found a leaderless member still live");
+}

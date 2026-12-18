@@ -31,6 +31,41 @@ const LEADERLESS_GRACE: Duration = Duration::from_millis(200);
 /// one can fail for a moment, like a macOS process table that grew while it
 /// was read. Giving up at once would end a stop before its kill.
 const UNREADABLE_GRACE: Duration = Duration::from_secs(1);
+
+/// How long a group wait gives a group that lost its leader, and reads that
+/// say nothing, before calling the group unconfirmed, and when it gives up
+/// whatever it is waiting for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Graces {
+    pub leaderless: Duration,
+    pub unreadable: Duration,
+    /// None for a wait its caller bounds, or that has none.
+    pub until: Option<Instant>,
+}
+
+impl Graces {
+    /// For waits with an owner still around to stop the run in order.
+    pub const LIVE: Self = Self {
+        leaderless: LEADERLESS_GRACE,
+        unreadable: UNREADABLE_GRACE,
+        until: None,
+    };
+
+    /// For cleaning up after a lost run, which waits out its whole `bound`.
+    /// Its group has no live leader by the time its kill lands, so a member
+    /// still exiting reads as leaderless, and on a loaded Mac one can take
+    /// longer than `LEADERLESS_GRACE` to go. Nothing is signaled while it
+    /// waits, so waiting longer only delays the answer. The wait ends when
+    /// `bound` from now runs out, as its caller's does, so a wait run on a
+    /// thread of its own doesn't go on polling after the cleanup returned.
+    pub fn lost(bound: Duration) -> Self {
+        Self {
+            leaderless: bound,
+            unreadable: bound,
+            until: Instant::now().checked_add(bound),
+        }
+    }
+}
 /// How long `wait_idle_noting` waits quietly. A prefix with nothing running
 /// answers well within this.
 const IDLE_NOTE_AFTER: Duration = Duration::from_millis(250);
@@ -546,7 +581,19 @@ impl Runner {
 
     /// Requires the recorded process-group identity before it can confirm that
     /// the group is gone.
-    pub fn wait_settled_owned(&self, prefix: &Path, identity: Option<&Identity>) -> Result<()> {
+    pub fn wait_settled_owned(
+        &self,
+        prefix: &Path,
+        identity: Option<&Identity>,
+        graces: Graces,
+    ) -> Result<()> {
+        self.wait_server_gone(prefix)?;
+        wait_for_recorded_group_within(identity, graces)
+    }
+
+    /// `wineserver -w` for a runner that has one: the part of
+    /// [`wait_settled_owned`](Self::wait_settled_owned) before the group's.
+    pub(crate) fn wait_server_gone(&self, prefix: &Path) -> Result<()> {
         if let Some(mut command) = self.wineserver(prefix) {
             let status = on_its_own(command.arg("-w"))
                 .status()
@@ -555,7 +602,7 @@ impl Runner {
                 return Err(Error::Unsettled(format!("wineserver -w failed ({status})")));
             }
         }
-        wait_for_recorded_group(identity)
+        Ok(())
     }
 
     /// Settlement for the owner that still holds the live operation lock.
@@ -798,13 +845,18 @@ pub(crate) fn signal_tracked_group(
 /// Waits for a recorded group to be gone, for cleaning up after a run whose
 /// owner died. Only an identified group can be confirmed.
 pub fn wait_for_recorded_group(identity: Option<&Identity>) -> Result<()> {
+    wait_for_recorded_group_within(identity, Graces::LIVE)
+}
+
+/// [`wait_for_recorded_group`], giving up on the group after `graces`.
+pub fn wait_for_recorded_group_within(identity: Option<&Identity>, graces: Graces) -> Result<()> {
     let Some(identity) = identity else {
         return Err(Error::Unsettled(
             "no complete process identity was recorded".to_owned(),
         ));
     };
     // Callers bound this with a timeout, so it keeps a steady cadence.
-    wait_for_owned_group(identity, GROUP_POLL)
+    wait_for_owned_group(identity, GROUP_POLL, graces)
 }
 
 pub(crate) fn wait_for_live_group(identity: Option<&Identity>, unbounded: bool) -> Result<()> {
@@ -813,7 +865,7 @@ pub(crate) fn wait_for_live_group(identity: Option<&Identity>, unbounded: bool) 
             "no complete process identity was recorded".to_owned(),
         ));
     };
-    wait_for_owned_group(identity, live_poll_cap(unbounded))
+    wait_for_owned_group(identity, live_poll_cap(unbounded), Graces::LIVE)
 }
 
 /// Back off only in a wait with no deadline, where the run can last a whole
@@ -835,11 +887,12 @@ fn backed_off(poll: Duration, max: Duration) -> Duration {
 
 /// Polls until an owned group has nothing live left. A killed group can lose
 /// its leader a moment before the rest, which leaves ownership unknown, so it
-/// gets `LEADERLESS_GRACE` from then to finish exiting.
-fn wait_for_owned_group(identity: &Identity, max_poll: Duration) -> Result<()> {
-    wait_for_owned_group_by(
+/// gets the leaderless grace from then to finish exiting.
+fn wait_for_owned_group(identity: &Identity, max_poll: Duration, graces: Graces) -> Result<()> {
+    wait_for_owned_group_graced(
         identity.group,
         max_poll,
+        graces,
         || identity.ownership(),
         crate::process::group_has_live_members,
         crate::process::leaderless_group_settled,
@@ -848,9 +901,34 @@ fn wait_for_owned_group(identity: &Identity, max_poll: Duration) -> Result<()> {
 
 /// `wait_for_owned_group` with its reads given: the group's ownership,
 /// whether it has live members, and whether a leaderless one has settled.
+#[cfg(test)]
 fn wait_for_owned_group_by(
     group: u32,
     max_poll: Duration,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> Result<()> {
+    wait_for_owned_group_graced(group, max_poll, Graces::LIVE, ownership, live, settled)
+}
+
+/// `wait_for_owned_group_by` at the steady cadence a bounded wait keeps,
+/// giving up after `graces`.
+pub(crate) fn wait_for_owned_group_within(
+    group: u32,
+    graces: Graces,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> Result<()> {
+    wait_for_owned_group_graced(group, GROUP_POLL, graces, ownership, live, settled)
+}
+
+/// `wait_for_owned_group_by`, giving up after `graces`.
+fn wait_for_owned_group_graced(
+    group: u32,
+    max_poll: Duration,
+    graces: Graces,
     ownership: impl Fn() -> GroupOwnership,
     live: impl Fn(u32) -> Option<bool>,
     settled: impl Fn(u32) -> Option<bool>,
@@ -863,6 +941,11 @@ fn wait_for_owned_group_by(
     let mut last = None;
     let mut poll = GROUP_POLL;
     loop {
+        if graces.until.is_some_and(|until| Instant::now() >= until) {
+            return Err(Error::Unsettled(
+                "process-group ownership could not be confirmed in time".to_owned(),
+            ));
+        }
         let ownership = ownership();
         // Reads that said nothing about one state don't count against the
         // other.
@@ -879,12 +962,13 @@ fn wait_for_owned_group_by(
                     Some(false) => return Ok(()),
                     Some(true) => {
                         unreadable_since = None;
-                        std::thread::sleep(poll);
+                        pause(poll, graces.until);
                         poll = backed_off(poll, max_poll);
                     }
                     None => unreadable(
                         &mut unreadable_since,
                         read_at,
+                        graces,
                         "process-group members could not be inspected",
                     )?,
                 }
@@ -894,12 +978,12 @@ fn wait_for_owned_group_by(
                 // another, so a slow one that runs past it gets one more, and
                 // the first is always in time.
                 let read_at = Instant::now();
-                let deadline = *leaderless_deadline.get_or_insert(read_at + LEADERLESS_GRACE);
+                let deadline = *leaderless_deadline.get_or_insert(read_at + graces.leaderless);
                 match settled(group) {
                     Some(true) => return Ok(()),
                     Some(false) if read_at < deadline => {
                         unreadable_since = None;
-                        std::thread::sleep(GROUP_POLL);
+                        pause(GROUP_POLL, graces.until);
                     }
                     Some(false) => {
                         return Err(Error::Unsettled(
@@ -909,6 +993,7 @@ fn wait_for_owned_group_by(
                     None => unreadable(
                         &mut unreadable_since,
                         read_at,
+                        graces,
                         "process-group ownership could not be confirmed",
                     )?,
                 }
@@ -918,15 +1003,27 @@ fn wait_for_owned_group_by(
 }
 
 /// Waits a moment after a read begun at `read_at` that said nothing, or
-/// fails with `message` once reads begun since `since` for
-/// `UNREADABLE_GRACE` have said nothing, so a slow read is judged by when it
-/// began.
-fn unreadable(since: &mut Option<Instant>, read_at: Instant, message: &str) -> Result<()> {
-    if read_at.saturating_duration_since(*since.get_or_insert(read_at)) >= UNREADABLE_GRACE {
+/// fails with `message` once reads begun since `since` for the unreadable
+/// grace have said nothing, so a slow read is judged by when it began.
+fn unreadable(
+    since: &mut Option<Instant>,
+    read_at: Instant,
+    graces: Graces,
+    message: &str,
+) -> Result<()> {
+    if read_at.saturating_duration_since(*since.get_or_insert(read_at)) >= graces.unreadable {
         return Err(Error::Unsettled(message.to_owned()));
     }
-    std::thread::sleep(GROUP_POLL);
+    pause(GROUP_POLL, graces.until);
     Ok(())
+}
+
+/// Sleeps for `wait`, cut short at `until`.
+fn pause(wait: Duration, until: Option<Instant>) {
+    let left = until.map_or(wait, |until| {
+        wait.min(until.saturating_duration_since(Instant::now()))
+    });
+    std::thread::sleep(left);
 }
 
 /// `program`, or `wrappers... program` when something like gamemoderun
