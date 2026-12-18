@@ -1174,10 +1174,30 @@ impl Bottle {
             .arg(crate::crossover::windows_path(launcher.to_str().unwrap()))
             .stdin(std::process::Stdio::null())
             .process_group(0);
-        let wrapper = crate::test_script::KillOnDrop::group(command.spawn().unwrap());
+        let mut wrapper = crate::test_script::KillOnDrop::group(command.spawn().unwrap());
         let identity = crate::process::Identity::of(wrapper.id()).unwrap();
-        std::fs::write(&go, "go\n").unwrap();
+        // Opened without blocking, so a wrapper that never starts the
+        // launcher fails the test instead of hanging it.
         let deadline = Instant::now() + Duration::from_secs(10);
+        let fd = loop {
+            match rustix::fs::open(
+                &go,
+                rustix::fs::OFlags::WRONLY | rustix::fs::OFlags::NONBLOCK,
+                rustix::fs::Mode::empty(),
+            ) {
+                Ok(fd) => break fd,
+                Err(rustix::io::Errno::NXIO) => {
+                    assert!(
+                        wrapper.try_wait().unwrap().is_none(),
+                        "the wrapper ended before the launcher started"
+                    );
+                    assert!(Instant::now() < deadline, "the launcher never started");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(err) => panic!("{}: {err}", go.display()),
+            }
+        };
+        std::io::Write::write_all(&mut std::fs::File::from(fd), b"go\n").unwrap();
         while !process::leader_exited(wrapper.child()).unwrap() {
             assert!(Instant::now() < deadline, "the wrapper never returned");
             std::thread::sleep(Duration::from_millis(10));
@@ -1252,7 +1272,11 @@ impl Bottle {
 }
 
 impl Drop for Bottle {
+    /// The bottle's wineserver kills each recorded program's whole group,
+    /// which a kill by recorded pid would miss.
     fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.bottle.join("fake-k0-unclear"));
+        let _ = self.runner.kill(&self.bottle, None);
         crate::test_script::kill_fake_programs(&self.root);
     }
 }
