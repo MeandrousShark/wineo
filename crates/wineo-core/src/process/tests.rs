@@ -3,7 +3,7 @@ use rustix::process::{WaitId, WaitIdOptions, waitid};
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -582,6 +582,8 @@ fn a_member_found_only_after_the_leaders_signal_is_signalled() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_member_born_in_the_tick_of_the_leaders_signal_is_signalled() {
+    use std::sync::atomic::AtomicU64;
+
     let owned =
         ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
     let identity = Identity::of(owned.id()).unwrap();
