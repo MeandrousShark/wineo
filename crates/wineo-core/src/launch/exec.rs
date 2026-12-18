@@ -17,8 +17,8 @@ use crate::environment::Environment;
 use crate::error::Error;
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
-use crate::runner::Runner;
 use crate::process::{Ended, Escalation, Step};
+use crate::runner::Runner;
 use crate::runtime::{Runtime, exit_code};
 use crate::supervisor::{Notice, Settle, Supervisor, Watched};
 

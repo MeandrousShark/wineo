@@ -928,5 +928,8 @@ fn the_fake_reads_a_record_that_vanishes_as_idle() {
     let answers: Vec<Option<i32>> = (0..150).map(|_| server(&runner, &bottle, "-k0")).collect();
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     toggler.join().unwrap();
-    assert!(answers.iter().all(|answer| *answer == Some(1)), "{answers:?}");
+    assert!(
+        answers.iter().all(|answer| *answer == Some(1)),
+        "{answers:?}"
+    );
 }
