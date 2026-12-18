@@ -12,7 +12,7 @@ use crate::os::ProcStat;
 use crate::test_script::KillOnDrop;
 // The /proc parsers and their fake only exist on Linux.
 #[cfg(target_os = "linux")]
-use crate::os::{Probe, group_live_in, parse_stat_live, parse_stat_read};
+use crate::os::{Probe, group_live_in, group_live_settled, parse_stat_live, parse_stat_read};
 
 /// A process's state, parent, and group, or how reading its stat fails.
 #[cfg(target_os = "linux")]
@@ -97,6 +97,63 @@ fn group_scans_skip_vanished_entries() {
     assert_eq!(group_live_in(&fake.pids, &fake.probe(), 55), Some(true));
     let fake = FakeProc::new(vec![(17, Err(Errno::IO))], vec![]);
     assert_eq!(group_live_in(&fake.pids, &fake.probe(), 55), None);
+}
+
+/// Scans `group` 55 over `lists`, one per call to the lister, with every
+/// pid in `gone` reading as vanished and any other as a live member of 55.
+/// Returns the answer and how many lists were taken.
+#[cfg(target_os = "linux")]
+fn settled_scan(lists: Vec<Vec<u32>>, gone: &[u32]) -> (Option<bool>, usize) {
+    let taken = std::cell::Cell::new(0);
+    let list = || {
+        let list = lists.get(taken.get()).cloned();
+        taken.set(taken.get() + 1);
+        list
+    };
+    let read = |pid: u32| {
+        if gone.contains(&pid) {
+            Err(io::Error::from_raw_os_error(Errno::NOENT.raw_os_error()))
+        } else {
+            Ok(format!(
+                "{pid} (fake) S 1 55 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 42 0\n"
+            ))
+        }
+    };
+    let group_of = |_| Err(io::Error::from_raw_os_error(Errno::SRCH.raw_os_error()));
+    let probe = Probe {
+        read: &read,
+        group_of: &group_of,
+    };
+    let found = group_live_settled(&list, &probe, 55);
+    (found, taken.get())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_member_that_forks_and_exits_between_list_and_read_is_not_a_false_empty() {
+    // The first list holds the last live member 10, which forks 11 after the
+    // list and exits before its read. Only a later list has 11.
+    assert_eq!(
+        settled_scan(vec![vec![10], vec![11]], &[10]),
+        (Some(true), 2)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_empty_group_needs_two_agreeing_scans_and_a_live_one_needs_one() {
+    assert_eq!(
+        settled_scan(vec![vec![10], vec![10]], &[10]),
+        (Some(false), 2)
+    );
+    assert_eq!(
+        settled_scan(vec![vec![10], vec![]], &[10]),
+        (Some(false), 2)
+    );
+    assert_eq!(settled_scan(vec![vec![11]], &[]), (Some(true), 1));
+    // A list that can't be taken, first or second, is unknown.
+    assert_eq!(settled_scan(vec![], &[]), (None, 1));
+    assert_eq!(settled_scan(vec![vec![10]], &[10]), (None, 2));
 }
 
 #[cfg(target_os = "linux")]
