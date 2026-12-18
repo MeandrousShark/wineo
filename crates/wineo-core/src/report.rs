@@ -71,6 +71,10 @@ pub struct EnvironmentReport {
     pub progress: Option<Progress>,
     #[serde(skip)]
     pub notes: Option<Arc<str>>,
+    /// A lost CrossOver run's bottle still runs something, by `wineserver
+    /// -k0`. False when it's idle, when that can't be told, and for every
+    /// other run.
+    pub bottle_busy: bool,
 }
 
 /// What an environment runs on, for `status` and `list`.
@@ -453,7 +457,9 @@ impl EnvironmentReport {
                 source: summary.source,
                 playtime_unknown: summary.playtime_unknown,
             });
+        let bottle_busy = bottle_busy(&status);
         Ok(Self {
+            bottle_busy,
             dxvk: components.0,
             vkd3d: components.1,
             unresolved: busy.is_none() && unresolved(paths, &environment.name),
@@ -498,6 +504,20 @@ impl EnvironmentReport {
                 .get(&environment.name)
                 .and_then(|entry| entry.notes.clone()),
         })
+    }
+}
+
+/// Whether a lost CrossOver run's bottle still runs something. Only `-k0`
+/// saying so counts: a probe that can't tell claims nothing.
+fn bottle_busy(status: &Status) -> bool {
+    let Some(run) = status.run.as_ref().filter(|_| status.lost) else {
+        return false;
+    };
+    match (&run.runner, &run.prefix) {
+        (Some(runner), Some(prefix)) if runner.is_crossover() => {
+            crate::crossover::bottle::in_use(runner, prefix).unwrap_or(false)
+        }
+        _ => false,
     }
 }
 
