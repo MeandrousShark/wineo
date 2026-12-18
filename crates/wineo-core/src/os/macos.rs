@@ -97,8 +97,8 @@ pub(crate) fn start_time_now() -> Option<u64> {
     u64::try_from(now.as_micros()).ok()
 }
 
-/// A start time that only processes born before this call are below.
-/// Start times here are microseconds, fine enough to take now as it is.
+/// A start time that processes born before this call are below. Start
+/// times here are microseconds, fine enough to take now as it is.
 pub(crate) fn start_time_cutoff() -> Option<u64> {
     start_time_now()
 }

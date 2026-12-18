@@ -3,7 +3,7 @@ use rustix::process::{WaitId, WaitIdOptions, waitid};
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -542,11 +542,11 @@ fn after_the_leaders_signal(
     (killed, reads.load(Ordering::SeqCst))
 }
 
-/// A member born after the cutoff taken just before the leader's signal is
+/// A member born after the cutoff taken just after the leader's signal is
 /// left for the settlement wait, even in the group: nothing tells it from a
 /// group that got the number back once the original emptied.
 #[test]
-fn a_member_born_after_the_leaders_signal_is_left_alone() {
+fn a_member_born_after_the_cutoff_is_left_alone() {
     let owned =
         ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
     let identity = Identity::of(owned.id()).unwrap();
@@ -571,6 +571,60 @@ fn a_member_found_only_after_the_leaders_signal_is_signalled() {
     let (killed, reads) = after_the_leaders_signal(&identity, late, |real| real);
     assert_eq!(killed, GroupOwnership::Owned);
     assert_eq!(reads, 4);
+    assert!(stops_running(late), "the straggler was never killed");
+    drop(owned);
+}
+
+/// A member born in the same tick as the leader's signal, just before it,
+/// is below the cutoff, which is taken after the signal. Linux only: there
+/// the tick is coarse enough to tie with a cutoff taken before the signal,
+/// and the test's start time is that tick, read at the leader's check.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_member_born_in_the_tick_of_the_leaders_signal_is_signalled() {
+    let owned =
+        ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    let group = identity.group;
+    let late = sleepers(group)[1];
+    let reads = AtomicUsize::new(0);
+    // The tick of the last look at the leader's number before the straggler
+    // shows, which is the check just before the leader's signal.
+    let signal_tick = AtomicU64::new(0);
+    let list = |group| {
+        let read = reads.fetch_add(1, Ordering::SeqCst);
+        Ok(open_group_members(group)?
+            .into_iter()
+            .filter(|(pid, _, _)| read > 1 || *pid != late)
+            .map(|(pid, start, member)| {
+                let start = if pid == late {
+                    signal_tick.load(Ordering::SeqCst)
+                } else {
+                    start
+                };
+                (pid, start, member)
+            })
+            .collect())
+    };
+    let read = |pid| {
+        if pid == group && reads.load(Ordering::SeqCst) <= 2 {
+            signal_tick.store(os::start_time_now().unwrap(), Ordering::SeqCst);
+        }
+        match read_stat(pid) {
+            ProcRead::Found(stat) if pid == late => ProcRead::Found(ProcStat {
+                start_time: signal_tick.load(Ordering::SeqCst),
+                group: stat.group,
+            }),
+            other => other,
+        }
+    };
+    assert_eq!(
+        identity
+            .signal_if_owned_with(Signal::KILL, &read, &list)
+            .unwrap(),
+        GroupOwnership::Owned
+    );
+    assert_eq!(reads.load(Ordering::SeqCst), 4);
     assert!(stops_running(late), "the straggler was never killed");
     drop(owned);
 }

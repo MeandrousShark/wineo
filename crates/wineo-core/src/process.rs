@@ -228,17 +228,6 @@ impl Identity {
         let Some((start_time, member)) = leader else {
             return Ok(GroupOwnership::Unknown);
         };
-        // The cutoff is a start-time boundary, taken before the leader's
-        // check below. A member below it was born before the boundary, so
-        // before the leader's signal. A group can only get the number back
-        // once it has emptied, which is after the check below saw the leader
-        // in it, so everything in such a group was born after the boundary
-        // and is at or above it. Only a KILL sweeps after the leader.
-        let cutoff = if signal == Signal::KILL {
-            os::start_time_cutoff()
-        } else {
-            None
-        };
         // Like a member's, a leader read that can't tell leaves it unsignalled,
         // and then the kills already sent prove nothing.
         let Some(leader_seen) = self.leader_recorded_by(read) else {
@@ -248,9 +237,17 @@ impl Identity {
             signaled |= member.signal(signal)?;
         }
         // The leader can fork right up to its signal, which leaves nothing to
-        // prove the group by. Members born before the cutoff are still its
-        // own, and are found by reads that each check the leader's number.
-        if leader_seen && let Some(cutoff) = cutoff {
+        // prove the group by, so members are judged by when they were born.
+        // The cutoff is taken after the signal: everything the leader forked
+        // before it died is below it. A group that reused the number would
+        // need it freed and handed out again between the signal and the
+        // cutoff, a full wrap of the pid space within one tick on Linux and
+        // within microseconds on macOS. Each read also checks who holds the
+        // leader's number. Only a KILL sweeps after the leader.
+        if signal == Signal::KILL
+            && leader_seen
+            && let Some(cutoff) = os::start_time_cutoff()
+        {
             signaled |= self.resweep(signal, read, list, &mut seen, Some(cutoff), &|| true);
         }
 

@@ -54,17 +54,12 @@ fn tick_nanos() -> Option<u64> {
     (ticks != 0 && 1_000_000_000 % ticks == 0).then(|| 1_000_000_000 / ticks)
 }
 
-/// A start time that only processes born before this call are below, for
-/// a kill to take just before it signals a leader. A start time is a whole
+/// A start time that every process born before this call is below, for a
+/// kill to take just after it signals a leader. A start time is a whole
 /// tick, so this waits for the tick to advance, sleeping to the boundary and
-/// then a millisecond at a time, and returns the new one: a process born
-/// before that boundary has a start time below it, and one born after this
-/// returns, such as anything in a group that reused the leader's number once
-/// it emptied, is at or above it. Only one born between the boundary and
-/// this read is left out, which reading right at the boundary keeps short.
-/// If the tick hasn't advanced within two ticks it returns the old one,
-/// which still keeps out everything born after the call and only leaves
-/// more out.
+/// then a millisecond at a time, and returns the new tick. If it hasn't
+/// advanced within two ticks it returns the tick read on entry, which only
+/// leaves out more of the processes born before the call.
 pub(crate) fn start_time_cutoff() -> Option<u64> {
     let tick = tick_nanos()?;
     let now = boot_nanos()?;
