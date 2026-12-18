@@ -1211,8 +1211,9 @@ impl Bottle {
     /// The `wineserver-arm64` calls so far, `-k0` probes left out.
     pub(crate) fn server_calls(&self) -> Vec<String> {
         std::fs::read_to_string(
-            self.root
-                .join("CrossOver.app/Contents/SharedSupport/CrossOver/bin/fake-wineserver-arm64.log"),
+            self.root.join(
+                "CrossOver.app/Contents/SharedSupport/CrossOver/bin/fake-wineserver-arm64.log",
+            ),
         )
         .unwrap_or_default()
         .lines()
@@ -1284,7 +1285,10 @@ fn a_lost_crossover_run_whose_wrapper_is_gone_is_ended_through_its_bottle() {
         .unwrap();
     assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
     assert!(
-        bottle.server_calls().iter().any(|call| call.starts_with("-k ")),
+        bottle
+            .server_calls()
+            .iter()
+            .any(|call| call.starts_with("-k ")),
         "{:?}",
         bottle.server_calls()
     );
@@ -1323,7 +1327,10 @@ fn a_lost_crossover_run_whose_wrapper_is_a_held_zombie_is_killed_through_its_bot
         .unwrap();
     assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
     assert!(
-        bottle.server_calls().iter().any(|call| call.starts_with("-k ")),
+        bottle
+            .server_calls()
+            .iter()
+            .any(|call| call.starts_with("-k ")),
         "{:?}",
         bottle.server_calls()
     );
@@ -1355,7 +1362,10 @@ fn a_lost_crossover_runs_reused_number_is_left_alone() {
         .clean_up_lost_run(Duration::from_secs(10), &stats_log)
         .unwrap();
     assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
-    assert!(stranger.try_wait().unwrap().is_none(), "the stranger was signalled");
+    assert!(
+        stranger.try_wait().unwrap().is_none(),
+        "the stranger was signalled"
+    );
     assert_eq!(lost_lines(&stats_log), 1);
     drop(stranger);
     drop(wrapper);
@@ -1463,7 +1473,10 @@ fn a_lost_crossover_run_whose_bottle_cant_be_told_is_killed() {
         .unwrap();
     assert_eq!(cleaned, LostRunCleanup::Killed { warning: None });
     assert!(
-        bottle.server_calls().iter().any(|call| call.starts_with("-k ")),
+        bottle
+            .server_calls()
+            .iter()
+            .any(|call| call.starts_with("-k ")),
         "{:?}",
         bottle.server_calls()
     );

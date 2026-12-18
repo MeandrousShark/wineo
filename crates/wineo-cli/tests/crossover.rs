@@ -289,7 +289,10 @@ fn starting_on_crossover_goes_through_the_wrapper() {
             exe.display()
         ),
     );
-    for args in [&["run", "game"][..], &["exec", "game", exe.to_str().unwrap()]] {
+    for args in [
+        &["run", "game"][..],
+        &["exec", "game", exe.to_str().unwrap()],
+    ] {
         let output = f
             .wineo()
             .env(CROSSOVER_SWITCH, &app)

@@ -92,7 +92,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         build::print_event(paths, &environment.name, event)
     })?;
 
-    let crossover = launch.host.runner().is_some_and(|runner| runner.is_crossover());
+    let crossover = launch
+        .host
+        .runner()
+        .is_some_and(|runner| runner.is_crossover());
     let code = if folders.is_empty() && crossover {
         run_in_bottle(
             paths,

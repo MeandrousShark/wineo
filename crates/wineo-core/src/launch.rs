@@ -21,9 +21,7 @@ use crate::winpath;
 mod exec;
 mod orchestration;
 mod stop;
-pub use exec::{
-    BottleCancel, ExecEvent, Settled, Settling, cancel_in_bottle, exec, watch_settled,
-};
+pub use exec::{BottleCancel, ExecEvent, Settled, Settling, cancel_in_bottle, exec, watch_settled};
 pub use orchestration::{
     AfterHook, LaunchEvent, PreparedLaunch, StartOutcome, StartedHook, ensure_prefix,
     install_winetricks, precheck, prepare, prepare_target, protect, reconcile, runner,
@@ -814,7 +812,9 @@ fn crossover_command_by(
         // An installer is `msiexec /i PACKAGE`, and with `--no-convert` its
         // package needs a Windows path as much as a program does.
         if program.eq_ignore_ascii_case("msiexec")
-            && rest.first().is_some_and(|flag| flag.eq_ignore_ascii_case("/i"))
+            && rest
+                .first()
+                .is_some_and(|flag| flag.eq_ignore_ascii_case("/i"))
             && let Some(package) = rest.get_mut(1)
         {
             *package = crate::crossover::windows_path(package);

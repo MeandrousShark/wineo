@@ -289,7 +289,11 @@ pub enum BottleCancel {
 /// The bottle half of cancelling an `exec` of `name` on `host`. None when
 /// the host isn't CrossOver. The run lock is held through the kill, so no
 /// run can start in the bottle in the meantime.
-pub fn cancel_in_bottle(paths: &Paths, name: &str, host: &Host) -> Result<Option<BottleCancel>, Error> {
+pub fn cancel_in_bottle(
+    paths: &Paths,
+    name: &str,
+    host: &Host,
+) -> Result<Option<BottleCancel>, Error> {
     let Host::Wine { runner, prefix } = host else {
         return Ok(None);
     };

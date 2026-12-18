@@ -801,9 +801,9 @@ impl Runtime {
         // CrossOver runs the program apart from the recorded group, so a
         // gone group says nothing about it, and the bottle answers instead.
         let left_running = group == GroupOwnership::Gone
-            && wine
-                .as_ref()
-                .is_some_and(|(runner, prefix)| crate::crossover::bottle::left_running(runner, prefix));
+            && wine.as_ref().is_some_and(|(runner, prefix)| {
+                crate::crossover::bottle::left_running(runner, prefix)
+            });
         if let Some((runner, prefix)) = &wine
             && wineserver
         {

@@ -468,7 +468,10 @@ fn cleanup_after_a_crossover_installer_ends_what_it_left_in_the_bottle() {
     .unwrap();
     assert_eq!(cleaned, Some(Cleaned::Stopped));
     assert!(
-        bottle.server_calls().iter().any(|call| call.starts_with("-k ")),
+        bottle
+            .server_calls()
+            .iter()
+            .any(|call| call.starts_with("-k ")),
         "{:?}",
         bottle.server_calls()
     );
@@ -526,7 +529,10 @@ fn cleanup_after_a_crossover_installer_whose_wrapper_is_gone_asks_the_bottle() {
         .unwrap();
         assert_eq!(cleaned, Some(cleaned_as), "{left}");
         assert!(
-            bottle.server_calls().iter().any(|call| call.starts_with("-k ")),
+            bottle
+                .server_calls()
+                .iter()
+                .any(|call| call.starts_with("-k ")),
             "{left}: {:?}",
             bottle.server_calls()
         );

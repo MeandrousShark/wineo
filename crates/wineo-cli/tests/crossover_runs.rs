@@ -219,7 +219,10 @@ fn a_crossover_run_outlives_its_launcher_and_stop_ends_what_it_left() {
 
     assert_success(&b.run(&["stop", "game"]));
     assert!(!process_running(child));
-    assert!(b.wrapper_log().contains("arg=wineboot\narg=--end-session\n"));
+    assert!(
+        b.wrapper_log()
+            .contains("arg=wineboot\narg=--end-session\n")
+    );
     assert!(b.server_calls("-k") >= 1, "{}", b.server_log());
     b.f.wait_for_run_end("game", "stopped");
     assert!(!b.busy());
@@ -235,7 +238,10 @@ fn stopping_a_crossover_run_that_ends_when_asked_kills_nothing() {
     let child = b.child("game.exe");
     assert_success(&b.run(&["stop", "game"]));
     assert!(!process_running(child));
-    assert!(b.wrapper_log().contains("arg=wineboot\narg=--end-session\n"));
+    assert!(
+        b.wrapper_log()
+            .contains("arg=wineboot\narg=--end-session\n")
+    );
     assert_eq!(b.server_calls("-k"), 0, "{}", b.server_log());
     b.f.wait_for_run_end("game", "stopped");
     b.assert_empty();

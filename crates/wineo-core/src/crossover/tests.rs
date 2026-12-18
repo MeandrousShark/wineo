@@ -762,8 +762,7 @@ fn the_fake_waits_for_and_kills_every_program_in_the_bottle() {
     let mut first = start_in(&runner, &bottle, &long);
     let mut second = start_in(&runner, &bottle, &short);
     let deadline = Instant::now() + Duration::from_secs(10);
-    while std::fs::read_to_string(bottle.join("fake-pids"))
-        .map_or(0, |text| text.lines().count())
+    while std::fs::read_to_string(bottle.join("fake-pids")).map_or(0, |text| text.lines().count())
         < 2
     {
         assert!(Instant::now() < deadline, "both programs never showed");
@@ -777,7 +776,10 @@ fn the_fake_waits_for_and_kills_every_program_in_the_bottle() {
             .spawn()
             .unwrap(),
     );
-    assert_eq!(wait_for(&mut second, Duration::from_secs(10)).code(), Some(0));
+    assert_eq!(
+        wait_for(&mut second, Duration::from_secs(10)).code(),
+        Some(0)
+    );
     // The other program still runs, so the bottle isn't idle.
     std::thread::sleep(Duration::from_millis(300));
     assert!(idle.try_wait().unwrap().is_none(), "-w ended with one left");
