@@ -1,6 +1,6 @@
 //! Process and process-group identities for conservative recovery.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -10,7 +10,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
 use crate::cancel::Token;
-use crate::os::{self, Member, ProcRead, Wake, read_stat};
+use crate::os::{self, ClockRead, Look, Member, ProcRead, Wake, read_stat};
 
 #[cfg(target_os = "linux")]
 pub use crate::os::pidfd_exited;
@@ -24,6 +24,25 @@ const SETTLE_POLL_MAX: Duration = Duration::from_millis(250);
 pub const CLEANUP_BOUND: Duration = Duration::from_secs(10);
 /// How often a stop looks around when it has nothing to block on.
 const FALLBACK_POLL: Duration = Duration::from_millis(20);
+/// How many times a kill reads its group again for members born after the
+/// read before, so one that keeps forking can't hold the kill forever.
+const RESWEEPS: usize = 5;
+
+/// The smallest pid space a sweep after a leader's signal trusts: a group
+/// that reused the leader's number inside the sweep's short window would
+/// need the kernel to hand out this many pids first. It's Linux's default
+/// `pid_max` on the smallest systems.
+const MIN_PID_MAX: u64 = 32_768;
+
+/// The looks a kill takes around its leader's signal: `clock` just before
+/// and just after it, `pid_max` for how far pids go before they're reused,
+/// and `sent`, told right after whether the signal went out. A seam, so
+/// tests can order and time them.
+struct AroundLeader<C, P, S> {
+    clock: C,
+    pid_max: P,
+    sent: S,
+}
 
 /// Telling a recorded process group apart from one that reused its number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,13 +175,44 @@ impl Identity {
         signal: Signal,
         read: &impl Fn(u32) -> ProcRead,
     ) -> io::Result<GroupOwnership> {
+        self.signal_if_owned_with(signal, read, &open_group_members)
+    }
+
+    /// `signal_if_owned_by`, with the group's members listed by `list`.
+    fn signal_if_owned_with(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+        list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
+    ) -> io::Result<GroupOwnership> {
+        let around = AroundLeader {
+            clock: os::start_clock_now,
+            pid_max: os::pid_max,
+            sent: |_| {},
+        };
+        self.signal_if_owned_clocked(signal, read, list, &around)
+    }
+
+    /// `signal_if_owned_with`, with the looks around the leader's signal
+    /// taken through `around`.
+    fn signal_if_owned_clocked(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+        list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
+        around: &AroundLeader<
+            impl Fn(Look) -> Option<ClockRead>,
+            impl Fn() -> Option<u64>,
+            impl Fn(bool),
+        >,
+    ) -> io::Result<GroupOwnership> {
         let group = self.group;
         match self.ownership() {
             GroupOwnership::Owned => {}
             other => return Ok(other),
         }
 
-        let members = match open_group_members(group) {
+        let members = match list(group) {
             Ok(members) => members,
             Err(()) => return Ok(GroupOwnership::Unknown),
         };
@@ -184,6 +234,7 @@ impl Identity {
             });
         }
 
+        let mut seen = BTreeSet::new();
         let mut signaled = false;
         let mut leader = None;
         for (pid, start_time, member) in members {
@@ -201,22 +252,60 @@ impl Identity {
                 Some(false) => continue,
                 None => return Ok(GroupOwnership::Unknown),
             }
-            if member.exited()? {
-                continue;
+            if !member.exited()? {
+                signaled |= member.signal(signal)?;
             }
-            signaled |= member.signal(signal)?;
+            seen.insert((pid, start_time));
         }
+        // A member can fork while the others are signalled, and its child
+        // was never read. The live leader proves the group for these reads.
+        signaled |= self.resweep(signal, read, list, &mut seen, None, &|| {
+            self.leader_is_recorded()
+        });
         let Some((start_time, member)) = leader else {
             return Ok(GroupOwnership::Unknown);
         };
         // Like a member's, a leader read that can't tell leaves it unsignalled,
         // and then the kills already sent prove nothing.
-        match self.leader_recorded_by(read) {
-            Some(true) if start_time == self.leader_start && !member.exited()? => {
-                signaled |= member.signal(signal)?;
+        let Some(leader_seen) = self.leader_recorded_by(read) else {
+            return Ok(GroupOwnership::Unknown);
+        };
+        // The clock is read right before the leader's signal and right
+        // after, so the gap between the reads covers only the signal.
+        let mut window = None;
+        if leader_seen && start_time == self.leader_start && !member.exited()? {
+            let before = if signal == Signal::KILL {
+                (around.clock)(Look::Before)
+            } else {
+                None
+            };
+            let sent = member.signal(signal)?;
+            (around.sent)(sent);
+            let after = before.and_then(|_| (around.clock)(Look::After));
+            signaled |= sent;
+            if sent {
+                window = before.zip(after);
             }
-            Some(_) => {}
-            None => return Ok(GroupOwnership::Unknown),
+        }
+        // The leader can fork right up to its signal, which leaves nothing to
+        // prove the group by, so members are judged by when they were born,
+        // and only after a signal this kill sent the leader. The cutoff comes
+        // from the clock read after the signal, plus slack for a fork in
+        // flight as the SIGKILL landed, so what the leader forked before it
+        // died is below it. A group that reused the number would need it
+        // freed and handed out again between the read before the signal and
+        // the cutoff: at most the allowed gap between the reads plus the
+        // slack (four ticks on Linux, ten milliseconds on macOS), and a full
+        // wrap of the pid space within it, at least `MIN_PID_MAX` forks. When
+        // the reads are further apart than that, or the pid space is
+        // smaller, nothing is swept and the settlement wait takes over. Each
+        // read also checks who holds the leader's number. Only a KILL sweeps
+        // after the leader.
+        if let Some((before, after)) = window
+            && (around.pid_max)().is_some_and(|max| max >= MIN_PID_MAX)
+            && let Some(cutoff) = os::cutoff_after(before, after)
+        {
+            signaled |= self.resweep(signal, read, list, &mut seen, Some(cutoff), &|| true);
         }
 
         if signaled {
@@ -241,17 +330,28 @@ impl Identity {
         signal: Signal,
         read: &impl Fn(u32) -> ProcRead,
     ) -> io::Result<GroupOwnership> {
+        self.signal_if_live_with(signal, read, &open_group_members)
+    }
+
+    /// `signal_if_live_by`, with the group's members listed by `list`.
+    fn signal_if_live_with(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+        list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
+    ) -> io::Result<GroupOwnership> {
         let ownership = self.ownership();
         if ownership != GroupOwnership::Owned {
             return Ok(ownership);
         }
-        let members = match open_group_members(self.group) {
+        let members = match list(self.group) {
             Ok(members) => members,
             Err(()) => return Ok(GroupOwnership::Unknown),
         };
         if self.ownership() != GroupOwnership::Owned {
             return Ok(GroupOwnership::Unknown);
         }
+        let mut seen = BTreeSet::new();
         let mut signaled = false;
         for (pid, start_time, member) in members {
             if self.ownership() != GroupOwnership::Owned {
@@ -262,16 +362,107 @@ impl Identity {
                 Some(false) => continue,
                 None => return Ok(GroupOwnership::Unknown),
             }
-            if member.exited()? {
-                continue;
+            if !member.exited()? {
+                signaled |= member.signal(signal)?;
             }
-            signaled |= member.signal(signal)?;
+            seen.insert((pid, start_time));
         }
+        // Members born while the others were signalled. The leader, live or
+        // an unreaped zombie, still proves the group before each signal.
+        signaled |= self.resweep(signal, read, list, &mut seen, None, &|| {
+            self.ownership() == GroupOwnership::Owned
+        });
         if signaled {
             Ok(GroupOwnership::Owned)
         } else {
             Ok(self.ownership())
         }
+    }
+
+    /// Reads the group again, up to `RESWEEPS` times, signalling each
+    /// member not in `seen` that passes the checks the first read's members
+    /// did, until a read finds nothing new. `proves` must hold just before
+    /// each signal. `seen` gains a member once it's signalled or found
+    /// exited, so one skipped as not yet in the group is looked at again.
+    /// Whether any signal was sent. Only a SIGKILL sweeps: a program asked
+    /// to close with anything else may fork helpers to shut down, and those
+    /// are its own to finish; the KILL that follows a stop sweeps them.
+    ///
+    /// With `born_before`, a member that started at or after it is left
+    /// alone and doesn't count as new.
+    ///
+    /// Anything that can't be read or checked, or `proves` failing, only
+    /// ends the sweeping: what the first read's signals proved stands, and
+    /// the caller's settlement wait decides the rest.
+    fn resweep(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+        list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
+        seen: &mut BTreeSet<(u32, u64)>,
+        born_before: Option<u64>,
+        proves: &impl Fn() -> bool,
+    ) -> bool {
+        if signal != Signal::KILL {
+            return false;
+        }
+        let mut signaled = false;
+        for _ in 0..RESWEEPS {
+            let Ok(members) = list(self.group) else {
+                break;
+            };
+            // Another process holding the leader's number means the group is
+            // gone; checked before any of this read is signalled, as members
+            // come in pid order and one can sort before it. Read directly
+            // too, since the list leaves out a zombie holding it.
+            if members
+                .iter()
+                .any(|(pid, start, _)| *pid == self.group && *start != self.leader_start)
+            {
+                break;
+            }
+            match read(self.group) {
+                ProcRead::Found(stat)
+                    if stat.start_time != self.leader_start || stat.group != self.group =>
+                {
+                    break;
+                }
+                ProcRead::Unknown => break,
+                ProcRead::Found(_) | ProcRead::Gone => {}
+            }
+            let mut found = false;
+            for (pid, start_time, member) in members {
+                // The leader is signalled on its own.
+                if pid == self.group
+                    || seen.contains(&(pid, start_time))
+                    || born_before.is_some_and(|cutoff| start_time >= cutoff)
+                {
+                    continue;
+                }
+                found = true;
+                if !proves() {
+                    return signaled;
+                }
+                match member_is_recorded_by(read, pid, self.group, start_time) {
+                    Some(true) => {}
+                    Some(false) => continue,
+                    None => return signaled,
+                }
+                match member.exited() {
+                    Ok(true) => {}
+                    Ok(false) => match member.signal(signal) {
+                        Ok(sent) => signaled |= sent,
+                        Err(_) => return signaled,
+                    },
+                    Err(_) => return signaled,
+                }
+                seen.insert((pid, start_time));
+            }
+            if !found {
+                break;
+            }
+        }
+        signaled
     }
 
     /// Kills the group if its leader still proves it, or, failing that, if it
@@ -396,13 +587,52 @@ impl Escalation {
 /// left with only zombies has nothing to signal, which macOS reports as
 /// `EPERM`; that's a cancel racing the leader's exit, not a failure.
 pub fn signal_led_group(leader: &Child, signal: Signal) -> io::Result<()> {
-    let group = i32::try_from(leader.id())
+    signal_led_group_with(
+        leader.id(),
+        signal,
+        kill_process_group,
+        os::refused_for_zombies,
+        os::ZOMBIE_SETTLE,
+        Instant::now,
+        std::thread::sleep,
+    )
+}
+
+/// `signal_led_group` for the group `leader` leads, signalled by `kill`.
+/// A refusal counts as a group of zombies once `only_zombies` says so,
+/// asked again until `settle` has passed on `now`, sleeping with `sleep`
+/// between, and never after it.
+fn signal_led_group_with(
+    leader: u32,
+    signal: Signal,
+    kill: impl Fn(Pid, Signal) -> Result<(), Errno>,
+    only_zombies: impl Fn(u32) -> bool,
+    settle: Duration,
+    now: impl Fn() -> Instant,
+    sleep: impl Fn(Duration),
+) -> io::Result<()> {
+    let group = i32::try_from(leader)
         .ok()
         .and_then(Pid::from_raw)
         .ok_or(Errno::INVAL)?;
-    match kill_process_group(group, signal) {
+    match kill(group, signal) {
         Ok(()) | Err(Errno::SRCH) => Ok(()),
-        Err(Errno::PERM) if os::refused_for_zombies(leader.id()) => Ok(()),
+        Err(Errno::PERM) => {
+            let deadline = now() + settle;
+            loop {
+                if now() > deadline {
+                    return Err(Errno::PERM.into());
+                }
+                if only_zombies(leader) {
+                    return Ok(());
+                }
+                let left = deadline.saturating_duration_since(now());
+                if left.is_zero() {
+                    return Err(Errno::PERM.into());
+                }
+                sleep(left.min(Duration::from_millis(5)));
+            }
+        }
         Err(err) => Err(err.into()),
     }
 }
