@@ -655,6 +655,10 @@ fn nesting_folds_case_only_past_what_exists() {
         None
     );
     assert_eq!(
+        nesting_folding(&base.join("only/x"), &base.join("Only/x"), true),
+        None
+    );
+    assert_eq!(
         nesting_folding(&base.join("Real"), &base.join("Real/New/x"), true),
         Some(Less)
     );
