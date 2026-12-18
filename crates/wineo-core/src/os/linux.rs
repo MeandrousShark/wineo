@@ -139,7 +139,7 @@ pub(crate) fn group_exists(group: u32) -> Option<bool> {
 
 /// Whether a group has a process that can still run or fork.
 pub(crate) fn group_has_live_members(group: u32) -> Option<bool> {
-    group_live_in(&proc_pids()?, &Probe::REAL, group)
+    group_live_settled(&proc_pids, &Probe::REAL, group)
 }
 
 /// How long a group signal refused with `EPERM` waits for its members to
@@ -194,6 +194,25 @@ fn group_of(pid: u32) -> io::Result<u32> {
         .ok_or_else(|| io::Error::from_raw_os_error(Errno::SRCH.raw_os_error()))?;
     let group = rustix::process::getpgid(Some(pid))?;
     Ok(group.as_raw_nonzero().get() as u32)
+}
+
+/// `group_live_in` over a fresh list from `list`, where an empty answer is
+/// only believed after a second scan agrees. A scan lists the pids and then
+/// reads each one, so a last live member can fork a child after the list is
+/// taken and exit before its read: the child is in no list and the member
+/// reads as gone, a false empty. The second list is taken after every read
+/// of the first, so it holds that child, and only a whole new fork-and-exit
+/// inside the second window could hide it again. Only an empty result costs
+/// the extra scan, as a live member ends the first one.
+pub(crate) fn group_live_settled(
+    list: &dyn Fn() -> Option<Vec<u32>>,
+    probe: &Probe<'_>,
+    group: u32,
+) -> Option<bool> {
+    match group_live_in(&list()?, probe, group)? {
+        false => group_live_in(&list()?, probe, group),
+        live => Some(live),
+    }
 }
 
 pub(crate) fn group_live_in(pids: &[u32], probe: &Probe<'_>, group: u32) -> Option<bool> {
