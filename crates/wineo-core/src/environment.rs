@@ -1095,7 +1095,11 @@ fn place(first: &Path, second: &Path) -> Relation {
 }
 
 fn place_folding(first: &Path, second: &Path, fold: bool) -> Relation {
-    match crate::paths::nesting_folding(first, second, fold) {
+    relation(crate::paths::nesting_folding(first, second, fold))
+}
+
+fn relation(ordering: Option<std::cmp::Ordering>) -> Relation {
+    match ordering {
         Some(std::cmp::Ordering::Equal) => Relation::Equal,
         Some(std::cmp::Ordering::Greater) => Relation::Inside,
         Some(std::cmp::Ordering::Less) => Relation::Contains,
@@ -1115,10 +1119,16 @@ pub(crate) fn nested_prefixes_folding(
     prefixes: &[(String, PathBuf)],
     fold: bool,
 ) -> Vec<(String, String)> {
+    // Split once each, since splitting probes the disk when folding.
+    let parts: Vec<_> = prefixes
+        .iter()
+        .map(|(_, prefix)| crate::paths::parts(prefix, fold))
+        .collect();
     let mut nested = Vec::new();
-    for (index, (first, first_prefix)) in prefixes.iter().enumerate() {
-        for (second, second_prefix) in &prefixes[index + 1..] {
-            match place_folding(first_prefix, second_prefix, fold) {
+    for (index, (first, _)) in prefixes.iter().enumerate() {
+        for (offset, (second, _)) in prefixes[index + 1..].iter().enumerate() {
+            let ordering = crate::paths::nesting_of(&parts[index], &parts[index + 1 + offset]);
+            match relation(ordering) {
                 Relation::Inside => nested.push((first.clone(), second.clone())),
                 Relation::Contains => nested.push((second.clone(), first.clone())),
                 Relation::Equal | Relation::Apart => {}

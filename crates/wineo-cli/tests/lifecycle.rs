@@ -2384,19 +2384,24 @@ fn a_build_name_with_quotes_in_it_is_refused_before_installing() {
     f.environment("app", APP);
     f.install_build("dxvk", "dxvk-2.7", &["x64", "x32"]);
     f.install_build("vkd3d", "2.14", &["x64", "x86"]);
+    // DXVK in place, so vkd3d reaches the name check rather than being
+    // refused for want of it.
+    assert_success(&f.run(&["set", "app", "dxvk=dxvk-2.7"]));
     let config = f.config_dir().join("environments/app.toml");
     let before = fs::read_to_string(&config).unwrap();
-    for key in ["dxvk=\"dxvk-2.7\"", "vkd3d=\"2.14\""] {
+    for (key, text) in [
+        ("dxvk=\"dxvk-2.7\"", "invalid dxvk name `\"dxvk-2.7\"`"),
+        ("vkd3d=\"2.14\"", "invalid vkd3d name `\"2.14\"`"),
+    ] {
         let refused = f.run(&["set", "app", key]);
         assert!(!refused.status.success(), "{key} was allowed");
         assert!(
-            !stderr(&refused).contains("Installed"),
+            stderr(&refused).contains(text),
             "{key}: {}",
             stderr(&refused)
         );
         assert_eq!(fs::read_to_string(&config).unwrap(), before, "{key}");
     }
-    assert!(!f.system32("app").join("dxgi.dll").exists());
     assert!(!f.system32("app").join("d3d12.dll").exists());
 }
 

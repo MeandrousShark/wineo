@@ -797,12 +797,16 @@ pub(crate) fn nesting_folding(
     second: &Path,
     fold: bool,
 ) -> Option<std::cmp::Ordering> {
-    let first = parts(first, fold);
-    let second = parts(second, fold);
-    let alike = first.iter().zip(&second).all(|(a, b)| {
+    nesting_of(&parts(first, fold), &parts(second, fold))
+}
+
+/// `nesting_folding` for paths already split by `parts`, so a scan over many
+/// pairs probes the disk once a path rather than once a pair.
+pub(crate) fn nesting_of(first: &Parts<'_>, second: &Parts<'_>) -> Option<std::cmp::Ordering> {
+    let alike = first.0.iter().zip(&second.0).all(|(a, b)| {
         a.0 == b.0 || (a.1 && b.1 && folded(a.0).is_some_and(|a| Some(a) == folded(b.0)))
     });
-    alike.then(|| first.len().cmp(&second.len()))
+    alike.then(|| first.0.len().cmp(&second.0.len()))
 }
 
 /// A name without case, or `None` when it isn't UTF-8, so a name that can't
@@ -814,7 +818,7 @@ fn folded(part: &std::ffi::OsStr) -> Option<String> {
 /// Each component of `path`, and whether it's past what exists, which is
 /// only worked out when case is folded. Only two parts that are both past
 /// it fold: on APFS one that exists in any case exists in every case.
-fn parts(path: &Path, fold: bool) -> Vec<(&std::ffi::OsStr, bool)> {
+pub(crate) fn parts(path: &Path, fold: bool) -> Parts<'_> {
     let components: Vec<&std::ffi::OsStr> =
         path.components().map(|part| part.as_os_str()).collect();
     let existing = if fold {
@@ -822,12 +826,17 @@ fn parts(path: &Path, fold: bool) -> Vec<(&std::ffi::OsStr, bool)> {
     } else {
         components.len()
     };
-    components
-        .into_iter()
-        .enumerate()
-        .map(|(index, part)| (part, index >= existing))
-        .collect()
+    Parts(
+        components
+            .into_iter()
+            .enumerate()
+            .map(|(index, part)| (part, index >= existing))
+            .collect(),
+    )
 }
+
+/// A path's components, each with whether it's past what exists.
+pub(crate) struct Parts<'a>(Vec<(&'a std::ffi::OsStr, bool)>);
 
 /// How many components of `path` lead to something that exists.
 fn existing_len(path: &Path) -> usize {
