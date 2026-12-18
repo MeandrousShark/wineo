@@ -314,7 +314,9 @@ impl Identity {
     /// did, until a read finds nothing new. `proves` must hold just before
     /// each signal. `seen` gains a member once it's signalled or found
     /// exited, so one skipped as not yet in the group is looked at again.
-    /// Whether any signal was sent.
+    /// Whether any signal was sent. Only a SIGKILL sweeps: a program asked
+    /// to close with anything else may fork helpers to shut down, and those
+    /// are its own to finish; the KILL that follows a stop sweeps them.
     ///
     /// Anything that can't be read or checked, or `proves` failing, only
     /// ends the sweeping: what the first read's signals proved stands, and
@@ -327,6 +329,9 @@ impl Identity {
         seen: &mut BTreeSet<(u32, u64)>,
         proves: &impl Fn() -> bool,
     ) -> bool {
+        if signal != Signal::KILL {
+            return false;
+        }
         let mut signaled = false;
         for _ in 0..RESWEEPS {
             let Ok(members) = list(self.group) else {

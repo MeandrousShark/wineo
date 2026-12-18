@@ -552,6 +552,9 @@ fn a_sweep_that_cant_read_leaves_the_kill_as_it_was() {
             ready_group("sleep 30 >/dev/null 2>&1 & sleep 30 >/dev/null 2>&1 & echo ready; wait");
         let identity = Identity::of(owned.id()).unwrap();
         let late = sleepers(identity.group)[1];
+        // Never signalled, and out of the guard's reach once the leader is
+        // reaped below.
+        let _late = KillPidOnDrop(Pid::from_raw(late as i32).unwrap());
         let reads = AtomicUsize::new(0);
         let list = |group| {
             let members = open_group_members(group)?;
@@ -593,6 +596,72 @@ fn a_sweep_that_cant_read_leaves_the_kill_as_it_was() {
             Some(9)
         );
     }
+}
+
+/// Only a SIGKILL sweeps. A program asked to close with anything else may
+/// fork a helper from its handler to shut down, and that helper is left to
+/// finish, even when a later read could find it.
+#[test]
+fn a_term_leaves_a_helper_its_handler_forks_alone() {
+    let folder = crate::test_script::tempdir();
+    let helper_file = folder.path().join("helper");
+    let member = folder.path().join("member");
+    crate::test_script::write_script(
+        &member,
+        format!(
+            "#!/bin/sh\ntrap 'sleep 30 >/dev/null 2>&1 & echo $! >\"{}\"; wait; exit 0' TERM\nsleep 30 >/dev/null 2>&1 &\nwait\n",
+            helper_file.display()
+        ),
+    );
+    let owned = ready_group(&format!(
+        "\"{}\" >/dev/null 2>&1 & echo ready; wait",
+        member.display()
+    ));
+    let identity = Identity::of(owned.id()).unwrap();
+    // The member and its sleeper, once both run.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while sleepers(identity.group).len() < 2 {
+        assert!(Instant::now() < deadline, "the member never started");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let helper = || {
+        std::fs::read_to_string(&helper_file)
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+    };
+    // A later read waits for the helper, so it would find it.
+    let reads = AtomicUsize::new(0);
+    let list = |group| {
+        if reads.fetch_add(1, Ordering::SeqCst) > 0 {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while helper().is_none() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        open_group_members(group)
+    };
+    assert_eq!(
+        identity
+            .signal_if_owned_with(Signal::TERM, &read_stat, &list)
+            .unwrap(),
+        GroupOwnership::Owned
+    );
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let helper = loop {
+        if let Some(pid) = helper() {
+            break pid;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the handler never forked its helper"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    thread::sleep(Duration::from_millis(100));
+    assert!(crate::test_script::process_running(helper));
+    // The leader is unreaped, so its guard still ends the helper.
+    drop(owned);
 }
 
 /// A member a sweep skips because it isn't in the group yet is looked at
@@ -1445,9 +1514,9 @@ fn kill_lost_group(leader: u32, folder: &std::path::Path) -> Result<LostRound, S
 /// leader is reaped the moment it dies, as whatever adopted it would be,
 /// and each round's folder is swept, leader and all, before anything is
 /// asserted, so a failed or stuck round leaves nothing running. Every round
-/// that ran must settle with nothing left. Too few qualifying rounds proves
-/// nothing either way, so that says so and passes rather than fail on a
-/// loaded runner.
+/// that ran must settle with nothing left. No qualifying round means
+/// nothing was tested, which fails; some but fewer than `wanted` says so and
+/// passes rather than fail on a loaded runner.
 fn lost_group_rounds(
     script: &str,
     wanted: usize,
@@ -1513,6 +1582,11 @@ fn lost_group_rounds(
         failed.is_empty(),
         "{} of {rounds} rounds failed ({qualifying} qualifying): {failed:#?}",
         failed.len()
+    );
+    assert!(
+        qualifying > 0,
+        "none of {rounds} rounds qualified in {:?}",
+        started.elapsed()
     );
     if qualifying < wanted {
         eprintln!(
