@@ -1393,16 +1393,13 @@ fn a_crossover_installer_gets_its_package_on_the_z_drive() {
     );
 }
 
-/// What CrossOver can't do yet says so, naming it, instead of running
-/// Wine's way, and nothing is refused on another runner.
+/// What CrossOver can't do says so with the macOS message instead of
+/// running Wine's way, and nothing is refused on another runner.
 #[test]
 fn not_on_crossover_refuses_only_on_crossover() {
     let err = Runner::fake_crossover("crossover")
-        .not_on_crossover("Starting a program")
+        .not_on_crossover()
         .unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "Starting a program isn't supported with CrossOver yet."
-    );
-    assert!(Runner::fake("wine").not_on_crossover("x").is_ok());
+    assert_eq!(err.to_string(), "Not available on macOS.");
+    assert!(Runner::fake("wine").not_on_crossover().is_ok());
 }

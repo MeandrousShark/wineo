@@ -302,11 +302,11 @@ impl Runner {
         matches!(self.kind, Kind::CrossOver { .. })
     }
 
-    /// Refuses work on CrossOver that a later part of the macOS port brings
-    /// (`crossover::not_yet`).
-    pub(crate) fn not_on_crossover(&self, what: &str) -> Result<()> {
+    /// Refuses work CrossOver can't do, which only exists on macOS, with the
+    /// platform's one message.
+    pub(crate) fn not_on_crossover(&self) -> Result<()> {
         if self.is_crossover() {
-            return Err(crate::crossover::not_yet(what));
+            return Err(Error::Unavailable);
         }
         Ok(())
     }
@@ -402,9 +402,9 @@ impl Runner {
         let mut command = match &self.kind {
             Kind::CrossOver { wine, .. } => {
                 if !wrappers.is_empty() {
-                    return Err(crate::crossover::not_yet(
-                        "Running through a launch wrapper",
-                    ));
+                    // Every wrapper is refused on CrossOver before a launch
+                    // gets here.
+                    return Err(Error::Unavailable);
                 }
                 let dll = with_menu_builder_disabled(inherited("WINEDLLOVERRIDES").as_deref());
                 let debugmsg = inherited("WINEDEBUG");
@@ -1189,10 +1189,7 @@ mod tests {
         let err = runner
             .command(Path::new("/bottles/game"), &[OsString::from("gamemoderun")])
             .unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "Running through a launch wrapper isn't supported with CrossOver yet."
-        );
+        assert_eq!(err.to_string(), "Not available on macOS.");
     }
 
     #[test]

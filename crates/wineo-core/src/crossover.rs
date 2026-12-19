@@ -85,10 +85,6 @@ pub mod text {
         }
     }
 
-    pub fn not_yet(what: &str) -> String {
-        format!("{what} isn't supported with CrossOver yet.")
-    }
-
     fn shown(path: &std::path::Path) -> std::path::Display<'_> {
         path.display()
     }
@@ -195,12 +191,6 @@ pub mod text {
     }
 }
 
-/// An error for work on CrossOver that a later part of the macOS port
-/// brings, so it never falls through to a Wine path instead.
-pub(crate) fn not_yet(what: &str) -> Error {
-    Error::CrossOver(text::not_yet(what))
-}
-
 /// Whether `name` is one of the CrossOver runner names.
 pub fn is_name(name: &str) -> bool {
     NAMES.contains(&name)
@@ -221,10 +211,12 @@ pub fn app_name(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether the names mean CrossOver here: on macOS, and on any OS while the
-/// test switch is set. Elsewhere each is just a folder in the runners root.
+/// Whether the names mean CrossOver here: on macOS, on the macOS capability
+/// list, and on any OS while the test switch is set. Elsewhere each is just a
+/// folder in the runners root.
 pub fn reserved() -> bool {
     reserved_by(std::env::var_os(TEST_SWITCH).is_some())
+        || crate::capabilities::Capabilities::current().is_macos()
 }
 
 fn reserved_by(switch: bool) -> bool {

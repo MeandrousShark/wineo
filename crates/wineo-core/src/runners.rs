@@ -119,7 +119,11 @@ impl Runners {
         let mut runners = Self::at(global.runner_root(paths)?);
         // A portable folder moves between machines, and a build that only
         // this machine's Steam has would break it on the next one.
-        if global.external_runners == Some(true) && paths.portable_root().is_none() {
+        if global.external_runners == Some(true)
+            && paths.portable_root().is_none()
+            && crate::capabilities::Capabilities::current()
+                .has(crate::capabilities::Feature::ExternalRunners)
+        {
             runners.external = external_runners::folders(paths);
         }
         Ok(runners)
@@ -162,6 +166,12 @@ impl Runners {
     /// The runner an environment's `runner` value names. `wine` always means
     /// the system wine, whatever is in the runners root.
     pub fn resolve(&self, name: &str) -> Result<Runner> {
+        if !reserved_for_crossover(name)
+            && !crate::capabilities::Capabilities::current()
+                .has(crate::capabilities::Feature::LinuxRunners)
+        {
+            return Err(Error::OnlyCrossOver);
+        }
         if crate::runner_alias::is_alias(name) {
             return self.resolve_alias(name);
         }

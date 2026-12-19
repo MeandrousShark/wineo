@@ -276,6 +276,15 @@ pub fn prepare(
 ) -> anyhow::Result<PreparedLaunch> {
     let global = GlobalConfig::load(paths)?;
     let environment = Environment::load(paths, name)?;
+    // What this platform or CrossOver can't do is refused first, before a
+    // lost Steam run is looked at or any hook runs. A target that doesn't
+    // resolve has no hooks to run.
+    super::check_capabilities(
+        &environment,
+        resolve_target(&environment, overrides.target.as_deref())
+            .ok()
+            .map(|(_, target)| target),
+    )?;
     // Before anything else, so no hook runs for a launch that can't happen.
     let steam_baseline = if let Kind::Proxied(proxied) = &environment.config.kind {
         super::check_steam_overrides(&environment, overrides)?;
@@ -310,14 +319,6 @@ pub fn prepare(
         None
     };
     precheck(paths, &global, &environment, overrides)?;
-    // What CrossOver can't do yet is refused before any hook runs. A target
-    // that doesn't resolve has no hooks to run.
-    super::check_crossover(
-        &environment,
-        resolve_target(&environment, overrides.target.as_deref())
-            .ok()
-            .map(|(_, target)| target),
-    )?;
     // Leave ordinary target errors to preparation, which checks the runner first.
     let selected = if environment.config.hooks.is_some()
         || environment

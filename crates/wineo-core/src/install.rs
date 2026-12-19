@@ -214,7 +214,7 @@ pub fn reconcile(
 /// before touching anything and a hand-edited config is caught at launch.
 pub fn check(name: &str, runner: &Runner, wanted: &Wanted) -> Result<()> {
     if runner.is_crossover() && Component::ALL.into_iter().any(|c| wanted.get(c).is_some()) {
-        return Err(crate::crossover::not_yet("DXVK or vkd3d-proton"));
+        return Err(Error::Unavailable);
     }
     if runner.is_proton()
         && let Some(component) = Component::ALL
@@ -611,10 +611,7 @@ mod tests {
             },
         )
         .unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "DXVK or vkd3d-proton isn't supported with CrossOver yet."
-        );
+        assert_eq!(err.to_string(), "Not available on macOS.");
         assert!(check("hades", &runner, &Wanted::default()).is_ok());
     }
 
@@ -647,10 +644,7 @@ mod tests {
             vkd3d: None,
         };
         let err = reconcile(&paths, &global, "hades", &runner, &bottle, &dxvk).unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "DXVK or vkd3d-proton isn't supported with CrossOver yet."
-        );
+        assert_eq!(err.to_string(), "Not available on macOS.");
         assert!(!bottle.exists());
     }
 
