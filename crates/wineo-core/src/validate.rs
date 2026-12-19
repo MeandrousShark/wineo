@@ -17,6 +17,7 @@ use std::time::Duration;
 use serde::{Serialize, Serializer};
 
 use crate::art::{self, Kind as ArtKind};
+use crate::capabilities::{self, Capabilities, Feature};
 use crate::components::{Builds, Component, LATEST};
 use crate::config::{EnvironmentConfig, GlobalConfig, Kind, title_problem};
 use crate::deprecated;
@@ -161,6 +162,7 @@ macro_rules! codes {
 
 codes! {
     GlobalConfigInvalid => "global_config_invalid", Level::Error, Area::GlobalConfig;
+    DefaultIgnored => "default_ignored", Level::Warning, Area::GlobalConfig;
     TemplateInvalid => "template_invalid", Level::Error, Area::Template;
     TemplateUnresolved => "template_unresolved", Level::Warning, Area::Template;
     EnvironmentConfigInvalid => "environment_config_invalid", Level::Error, Area::EnvironmentConfig;
@@ -173,6 +175,8 @@ codes! {
     PrefixRefused => "prefix_refused", Level::Error, Area::Wine;
     PrefixNested => "prefix_nested", Level::Error, Area::Wine;
     BottleShared => "bottle_shared", Level::Error, Area::Wine;
+    RunnerRefused => "runner_refused", Level::Error, Area::Wine;
+    UnavailableOnMacos => "unavailable_on_macos", Level::Error, Area::EnvironmentConfig;
     ExeMissing => "exe_missing", Level::Error, Area::Target;
     CwdMissing => "cwd_missing", Level::Error, Area::Target;
     GamemodeMissing => "gamemode_missing", Level::Error, Area::Target;
@@ -828,7 +832,8 @@ fn check_gog(
     device_of: DeviceOf<'_>,
     report: &mut Report,
 ) {
-    if paths.portable_root().is_some() {
+    // GOG games live in the host's library, which a Mac doesn't have.
+    if paths.portable_root().is_some() || !Capabilities::current().has(Feature::Gog) {
         return;
     }
     // A state that can't be read may be the selected environment's, unless
@@ -1012,7 +1017,7 @@ fn check_epic(
 ) {
     use epic::game::{self, GameError};
 
-    if paths.portable_root().is_some() {
+    if paths.portable_root().is_some() || !Capabilities::current().has(Feature::Epic) {
         return;
     }
     // An environment in the trash owns nothing until it comes back.
@@ -1338,6 +1343,7 @@ fn check_global(paths: &Paths, report: &mut Report) -> GlobalConfig {
                 &global.deprecated,
                 report,
             );
+            check_ignored_defaults(Capabilities::current(), &global, report);
             global
         }
         Err(err) => {
@@ -1349,6 +1355,37 @@ fn check_global(paths: &Paths, report: &mut Report) -> GlobalConfig {
             ));
             GlobalConfig::default()
         }
+    }
+}
+
+/// Global defaults a platform without their feature ignores, so a
+/// `config.toml` shared with Linux still works: each gets a note.
+fn check_ignored_defaults(capabilities: Capabilities, global: &GlobalConfig, report: &mut Report) {
+    let on = |set: Option<bool>| set == Some(true);
+    let mut ignored: Vec<&str> = [
+        ("gamemode", Feature::Gamemode, on(global.gamemode)),
+        ("mangohud", Feature::Mangohud, on(global.mangohud)),
+        ("wayland", Feature::Wayland, on(global.wayland)),
+        (
+            "external_runners",
+            Feature::ExternalRunners,
+            on(global.external_runners),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, feature, set)| *set && !capabilities.has(*feature))
+    .map(|(key, _, _)| key)
+    .collect();
+    if global.defaults.ignored_runner.is_some() {
+        ignored.push("defaults.runner");
+    }
+    for key in ignored {
+        report.push(Problem::new(
+            Code::DefaultIgnored,
+            None,
+            format!("{key} is ignored on macOS."),
+            None,
+        ));
     }
 }
 
@@ -1532,11 +1569,14 @@ fn check_one(
         path,
         config,
     };
+    let refused = check_capabilities(Capabilities::current(), &environment, report);
     match &environment.config.kind {
         Kind::Wine(_) | Kind::Native => {}
         Kind::Proxied(_) => {
             check_runtime(paths, name, report)?;
-            check_proxied_steam(paths, global, &environment, report);
+            if !refused.contains(&Feature::Steam) {
+                check_proxied_steam(paths, global, &environment, report);
+            }
             check_desktop(
                 paths,
                 global,
@@ -1549,13 +1589,48 @@ fn check_one(
             return Ok(());
         }
     }
-    let wine = check_wine(paths, global, &environment, report);
-    check_targets(paths, global, &environment, &wine, report);
-    check_emulation(paths, &environment, flatpak_exports, report);
+    let wine = check_wine(paths, global, &environment, &refused, report);
+    check_targets(paths, global, &environment, &wine, &refused, report);
+    if !refused.contains(&Feature::Emulators) {
+        check_emulation(paths, &environment, flatpak_exports, report);
+    }
     check_runtime(paths, name, report)?;
     check_desktop(paths, global, &environment, &wine, entries, report)?;
     check_art(paths, name, report);
     Ok(())
+}
+
+/// What an environment or one of its targets turns on that this platform,
+/// or CrossOver, can't do: one problem per feature, and the features, so the
+/// checks that would look for their Linux programs are skipped. A Wine or
+/// Proton runner is left to `check_wine`, which says so in its place.
+fn check_capabilities(
+    capabilities: Capabilities,
+    environment: &Environment,
+    report: &mut Report,
+) -> BTreeSet<Feature> {
+    let config = &environment.config;
+    let crossover = config
+        .wine()
+        .is_some_and(|wine| crate::crossover::names_crossover(&wine.runner));
+    let refused: BTreeSet<Feature> = std::iter::once(None)
+        .chain(config.targets.values().map(Some))
+        .flat_map(|target| capabilities::wanted(config, target))
+        .filter(|feature| {
+            !capabilities.has(*feature) || (crossover && capabilities::crossover_lacks(*feature))
+        })
+        .collect();
+    for feature in &refused {
+        if *feature != Feature::LinuxRunners {
+            report.push(Problem::new(
+                Code::UnavailableOnMacos,
+                Some(&environment.name),
+                format!("{}: {}", feature.label(), capabilities::NOT_ON_MACOS),
+                None,
+            ));
+        }
+    }
+    refused
 }
 
 fn check_proxied_steam(
@@ -1609,6 +1684,7 @@ fn check_wine(
     paths: &Paths,
     global: &GlobalConfig,
     environment: &Environment,
+    refused: &BTreeSet<Feature>,
     report: &mut Report,
 ) -> WineState {
     let Some(wine) = environment.config.wine() else {
@@ -1620,6 +1696,10 @@ fn check_wine(
     let runner = match Runners::new(paths, global).and_then(|runners| runners.resolve(&wine.runner))
     {
         Ok(runner) => Some(runner),
+        Err(err @ Error::OnlyCrossOver) => {
+            push(Code::RunnerRefused, err.to_string());
+            None
+        }
         Err(err) => {
             push(
                 Code::RunnerMissing,
@@ -1666,6 +1746,7 @@ fn check_wine(
 
     if let Some(runner) = &runner
         && runner.family() == runner::Family::Wine
+        && !refused.contains(&Feature::Components)
     {
         let wanted = Wanted::from_config(&environment.config);
         // A prefix that already has the pinned builds doesn't need them
@@ -1703,7 +1784,7 @@ fn check_wine(
         }
     }
 
-    if !environment.config.winetricks.is_empty() {
+    if !environment.config.winetricks.is_empty() && !refused.contains(&Feature::Winetricks) {
         if let Some(runner) = &runner
             && let Err(err) = winetricks::check_available(runner)
         {
@@ -1829,6 +1910,7 @@ fn check_targets(
     global: &GlobalConfig,
     environment: &Environment,
     wine: &WineState,
+    refused: &BTreeSet<Feature>,
     report: &mut Report,
 ) {
     let name = environment.name.as_str();
@@ -1881,6 +1963,14 @@ fn check_targets(
             );
         }
 
+        // What this platform can't do is already one problem each.
+        if refused.contains(&Feature::Gamemode)
+            || refused.contains(&Feature::Gamescope)
+            || refused.contains(&Feature::Mangohud)
+            || refused.contains(&Feature::Wayland)
+        {
+            continue;
+        }
         if launch::gamemode(global, environment, Some(target))
             && runner::find_on_path(launch::GAMEMODE).is_none()
         {

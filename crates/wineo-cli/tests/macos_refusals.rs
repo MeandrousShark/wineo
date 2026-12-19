@@ -276,3 +276,110 @@ fn a_lost_steam_run_is_released_on_the_macos_list() {
         assert_success(&s.run(&["stop", "civ"]));
     }
 }
+
+fn problems(output: &Output) -> Vec<(String, String, String)> {
+    let json: serde_json::Value = serde_json::from_str(&stdout(output)).unwrap();
+    json["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| {
+            (
+                problem["code"].as_str().unwrap().to_owned(),
+                problem["environment"].as_str().unwrap_or("").to_owned(),
+                problem["message"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// `validate` names each refusal once, notes each global default macOS
+/// ignores, and skips the checks that would look for Linux programs.
+#[test]
+fn validate_reports_the_refusals_and_the_ignored_defaults() {
+    let f = Fixture::new();
+    let game = script(&f, "game.sh", MARKS);
+    f.global_config(
+        "gamemode = true\nmangohud = false\nexternal_runners = true\n\n[defaults]\nrunner = \"GE-Proton9-1\"\n",
+    );
+    f.environment(
+        "wine",
+        &format!(
+            "[targets.game]\nexe = \"{}\"\ngamemode = true\n",
+            game.display()
+        ),
+    );
+    let dir = f.config_dir().join("environments");
+    fs::write(
+        dir.join("civ.toml"),
+        "kind = \"proxied\"\nlauncher = \"steam\"\napp_id = \"289070\"\n",
+    )
+    .unwrap();
+    native(
+        &f,
+        "snes",
+        &format!(
+            "[emulation]\nemulator = \"custom\"\nrom = \"/missing/a.sfc\"\n\n[targets.game]\nexe = \"{}\"\n",
+            game.display()
+        ),
+    );
+    let output = on_macos(f.wineo())
+        .args(["validate", "--json"])
+        .env("PATH", &f.sandbox)
+        .output()
+        .unwrap();
+    let mut found = problems(&output);
+    found.sort();
+    let expected = [
+        (
+            "default_ignored",
+            "",
+            "external_runners is ignored on macOS.",
+        ),
+        (
+            "default_ignored",
+            "",
+            "defaults.runner is ignored on macOS.",
+        ),
+        ("default_ignored", "", "gamemode is ignored on macOS."),
+        ("runner_refused", "wine", ONLY_CROSSOVER),
+        (
+            "unavailable_on_macos",
+            "civ",
+            "Steam: Not available on macOS.",
+        ),
+        (
+            "unavailable_on_macos",
+            "snes",
+            "emulators: Not available on macOS.",
+        ),
+        (
+            "unavailable_on_macos",
+            "wine",
+            "gamemode: Not available on macOS.",
+        ),
+    ];
+    let mut expected: Vec<_> = expected
+        .iter()
+        .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
+        .collect();
+    expected.sort();
+    assert_eq!(found, expected, "{}", stdout(&output));
+
+    // The Linux list has none of these, and checks for Linux programs again.
+    let linux = f
+        .wineo()
+        .args(["validate", "--json"])
+        .env("PATH", &f.sandbox)
+        .output()
+        .unwrap();
+    let codes: Vec<String> = problems(&linux).into_iter().map(|(c, _, _)| c).collect();
+    for code in ["default_ignored", "runner_refused", "unavailable_on_macos"] {
+        assert!(!codes.contains(&code.to_owned()), "{codes:?}");
+    }
+    assert!(codes.contains(&"gamemode_missing".to_owned()), "{codes:?}");
+    assert!(
+        codes.contains(&"emulated_rom_missing".to_owned()),
+        "{codes:?}"
+    );
+}

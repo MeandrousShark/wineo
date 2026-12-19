@@ -1883,8 +1883,9 @@ fn check_environment_reports_only_pairs_that_include_it() {
 
 // The JSON output depends on these values, so changing one is a contract change.
 #[rustfmt::skip]
-    const RECORDED_CODES: [(Code, &str, &str, &str); 61] = [
+    const RECORDED_CODES: [(Code, &str, &str, &str); 64] = [
         (Code::GlobalConfigInvalid, "global_config_invalid", "error", "global_config"),
+        (Code::DefaultIgnored, "default_ignored", "warning", "global_config"),
         (Code::TemplateInvalid, "template_invalid", "error", "template"),
         (Code::TemplateUnresolved, "template_unresolved", "warning", "template"),
         (Code::EnvironmentConfigInvalid, "environment_config_invalid", "error", "environment_config"),
@@ -1897,6 +1898,8 @@ fn check_environment_reports_only_pairs_that_include_it() {
         (Code::PrefixRefused, "prefix_refused", "error", "wine"),
         (Code::PrefixNested, "prefix_nested", "error", "wine"),
         (Code::BottleShared, "bottle_shared", "error", "wine"),
+        (Code::RunnerRefused, "runner_refused", "error", "wine"),
+        (Code::UnavailableOnMacos, "unavailable_on_macos", "error", "environment_config"),
         (Code::ExeMissing, "exe_missing", "error", "target"),
         (Code::CwdMissing, "cwd_missing", "error", "target"),
         (Code::GamemodeMissing, "gamemode_missing", "error", "target"),
