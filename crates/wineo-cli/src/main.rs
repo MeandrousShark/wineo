@@ -57,6 +57,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueHint};
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::components::Component;
 use wineo_core::deprecated;
 use wineo_core::paths::Paths;
@@ -169,6 +170,23 @@ enum Command {
     Manpages(commands::manpages::Args),
 }
 
+/// What a command needs that some platforms don't have, so it's refused with
+/// the platform's message before it does anything. Commands that only need
+/// one for some environments check those themselves.
+fn needs(command: &Command) -> Option<Feature> {
+    match command {
+        Command::Install(_) | Command::Uninstall(_) => Some(Feature::Steam),
+        Command::Update(_) => Some(Feature::Gog),
+        Command::Download(_) => Some(Feature::RunnerDownloads),
+        Command::Winetricks(_) => Some(Feature::Winetricks),
+        Command::Desktop(_) => Some(Feature::DesktopEntries),
+        Command::Runners(args) => args.needs(),
+        Command::Dxvk(args) | Command::Vkd3d(args) => args.needs(),
+        Command::Import(args) => args.needs(),
+        _ => None,
+    }
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
@@ -235,6 +253,9 @@ fn run() -> anyhow::Result<ExitCode> {
         Command::Validate(_) | Command::Completions(_) | Command::Manpages(_)
     ) {
         warn_deprecated(&paths);
+    }
+    if let Some(feature) = needs(&cli.command) {
+        Capabilities::current().check(feature)?;
     }
     match cli.command {
         Command::New(args) => commands::new::run(&paths, args),

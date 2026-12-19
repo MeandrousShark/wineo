@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 use clap::Subcommand;
+use wineo_core::capabilities::Feature;
 use wineo_core::config::GlobalConfig;
 use wineo_core::external_runners::Source;
 use wineo_core::paths::Paths;
@@ -61,6 +62,16 @@ struct Row {
     source: String,
     detail: String,
     last: String,
+}
+
+impl Args {
+    /// What the action needs that some platforms don't have.
+    pub fn needs(&self) -> Option<Feature> {
+        match self.action {
+            Some(Action::Download(_) | Action::Update(_)) => Some(Feature::RunnerDownloads),
+            Some(Action::Remove(_)) | None => None,
+        }
+    }
 }
 
 pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode> {

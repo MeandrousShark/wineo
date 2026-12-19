@@ -2,6 +2,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::config::{Arch, GlobalConfig};
 use wineo_core::environment::Environment;
 use wineo_core::import::{self, ImportRequest, ImportedSettings, Inspection};
@@ -121,6 +122,45 @@ impl std::fmt::Display for ReturnToSourceMenu {
 
 impl std::error::Error for ReturnToSourceMenu {}
 
+impl Args {
+    /// What the source needs that some platforms don't have.
+    pub fn needs(&self) -> Option<Feature> {
+        match self.source {
+            Some(Source::Heroic(_)) => Some(Feature::HeroicImport),
+            Some(Source::Steam(_)) => Some(Feature::Steam),
+            Some(Source::Gog(_)) => Some(Feature::Gog),
+            Some(Source::Epic(_)) => Some(Feature::Epic),
+            Some(Source::Roms(_)) => Some(Feature::Emulators),
+            Some(Source::Prefix(_)) | None => None,
+        }
+    }
+}
+
+/// The sources the guided import offers, leaving out what this platform
+/// can't do.
+fn sources(capabilities: Capabilities) -> Vec<(String, Menu)> {
+    [
+        (tr!("import-where-prefix"), Menu::Prefix, None),
+        (
+            tr!("import-where-heroic"),
+            Menu::Heroic,
+            Some(Feature::HeroicImport),
+        ),
+        (tr!("import-where-steam"), Menu::Steam, Some(Feature::Steam)),
+        (tr!("import-where-gog"), Menu::Gog, Some(Feature::Gog)),
+        (tr!("import-where-epic"), Menu::Epic, Some(Feature::Epic)),
+        (
+            tr!("import-where-roms"),
+            Menu::Roms,
+            Some(Feature::Emulators),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, _, needs)| needs.is_none_or(|feature| capabilities.has(feature)))
+    .map(|(label, menu, _)| (label, menu))
+    .collect()
+}
+
 pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode> {
     match args.source {
         Some(Source::Heroic(args)) => import_heroic::run(paths, args, verbose, true),
@@ -138,14 +178,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                     prompt.choose(
                         &tr!("import-where"),
                         &tr!("import-where-label"),
-                        &numbered([
-                            (tr!("import-where-prefix"), Menu::Prefix),
-                            (tr!("import-where-heroic"), Menu::Heroic),
-                            (tr!("import-where-steam"), Menu::Steam),
-                            (tr!("import-where-gog"), Menu::Gog),
-                            (tr!("import-where-epic"), Menu::Epic),
-                            (tr!("import-where-roms"), Menu::Roms),
-                        ]),
+                        &numbered(sources(Capabilities::current())),
                         Some("1"),
                         true,
                     )
