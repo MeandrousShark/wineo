@@ -147,3 +147,34 @@ fn a_failure_after_the_write_reports_the_environment_as_moved() {
     );
     assert!(config(&f, "alpha").contains("runner = \"new\""));
 }
+
+/// A runner set by something else after the switch read the environment,
+/// but before it took the lock, wins: the switch leaves it and says so.
+#[test]
+fn switch_leaves_an_environment_set_meanwhile() {
+    let f = Fixture::new();
+    for runner in ["old", "new", "mine"] {
+        f.install_runner(runner);
+    }
+    f.environment_with_runner("alpha", "old", "");
+    let gate = f.root.path().join("gate");
+    let out = f.root.path().join("switch.out");
+    let mut switch = KillOnDrop::new(
+        f.wineo()
+            .env("WINEO_TEST_PLATFORM", "linux")
+            .env("WINEO_TEST_SWITCH_GATE", &gate)
+            .args(["runners", "switch", "old", "new"])
+            .stdout(fs::File::create(&out).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the switch to reach the gate", || gate.exists());
+    assert_success(&run(&f, &["set", "alpha", "runner=mine"]));
+    fs::remove_file(&gate).unwrap();
+    assert!(switch.wait().unwrap().success());
+    assert_eq!(
+        fs::read_to_string(&out).unwrap(),
+        "Moved 0 environments to new.\nalpha no longer uses old, so it was skipped.\n"
+    );
+    assert!(config(&f, "alpha").contains("runner = \"mine\""));
+}

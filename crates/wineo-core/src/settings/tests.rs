@@ -1808,3 +1808,18 @@ fn a_switch_write_leaves_an_environment_whose_runner_changed() {
     assert!(err.is::<RunnerChanged>(), "{err:#}");
     assert_eq!(fs::read_to_string(&path).unwrap(), NOTEPAD);
 }
+
+/// `written` says whether the file changed, so an edit that leaves it as it
+/// was isn't reported as a write.
+#[test]
+fn written_is_set_only_when_the_file_changed() {
+    let (_root, paths) = setup();
+    write_env(&paths, NOTEPAD);
+    let file = ConfigFile::Environment("notepad");
+    let applied = apply(&paths, file, &[("env.WINEDEBUG", "-all")], &[]).unwrap();
+    assert!(applied.failed.is_none(), "{:?}", applied.failed);
+    assert!(applied.written);
+    let applied = apply(&paths, file, &[("env.WINEDEBUG", "-all")], &[]).unwrap();
+    assert!(applied.failed.is_none(), "{:?}", applied.failed);
+    assert!(!applied.written);
+}

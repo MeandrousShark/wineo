@@ -355,8 +355,12 @@ fn write_and_follow(
     held: bool,
     applied: &mut Applied,
 ) -> anyhow::Result<()> {
+    // Compared by content, since a no-op edit leaves the file alone.
+    let path = config_path(paths, file).ok().map(|(_, path)| path);
+    let read = || path.as_ref().and_then(|path| std::fs::read(path).ok());
+    let before = read();
     applied.not_set = update(paths, file, pairs, unset)?;
-    applied.written = true;
+    applied.written = read() != before;
     if let (ConfigFile::Environment(name), Some(global)) = (file, global) {
         applied.desktop = desktop::apply_with(paths, name, held, global)?;
     }

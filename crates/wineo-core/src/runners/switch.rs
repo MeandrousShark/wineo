@@ -50,6 +50,7 @@ pub fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<Switched> {
         {
             continue;
         }
+        test_gate();
         match settings::apply_expecting(
             paths,
             ConfigFile::Environment(&name),
@@ -72,6 +73,28 @@ pub fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<Switched> {
         }
     }
     Ok(switched)
+}
+
+/// For tests, which can't otherwise reach the moment between reading which
+/// runner an environment names and taking its lock: in debug builds, with
+/// `WINEO_TEST_SWITCH_GATE` set to a path, the switch makes that file there
+/// and waits, ten seconds at most, for it to go. Unpromised, like every
+/// `WINEO_TEST_*` variable.
+fn test_gate() {
+    #[cfg(debug_assertions)]
+    {
+        let Some(gate) = std::env::var_os("WINEO_TEST_SWITCH_GATE") else {
+            return;
+        };
+        let gate = std::path::Path::new(&gate);
+        if std::fs::write(gate, "").is_err() {
+            return;
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while gate.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
 }
 
 fn is_running(err: &anyhow::Error) -> bool {
