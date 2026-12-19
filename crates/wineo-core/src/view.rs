@@ -137,6 +137,9 @@ pub struct NamedOutput<'a> {
     /// Only here, not in every `StatusOutput` of a list. Null when there are
     /// none, or `library.toml` couldn't be read.
     pub notes: Option<&'a str>,
+    /// Only for a lost CrossOver run whose bottle `-k0` finds busy.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bottle_busy: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -213,6 +216,7 @@ impl<'a> NamedOutput<'a> {
             desktop: &report.desktop,
             played: report.played.as_ref().map(PlayedOutput::from),
             notes: report.notes.as_deref(),
+            bottle_busy: report.bottle_busy,
         }
     }
 }

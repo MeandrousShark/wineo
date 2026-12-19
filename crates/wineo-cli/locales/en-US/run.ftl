@@ -24,6 +24,9 @@ run-stopping = Stopping { $name }, press Ctrl+C again to force it
 # $program is a program's file name.
 exec-waiting = Waiting for programs { $program } started. Press Ctrl+C to stop them.
 exec-force-hint = Press Ctrl+C again to force them to stop.
+# Ctrl+C on an exec in a CrossOver bottle that a run of $name also uses.
+exec-crossover-left-open = { $program } may still be open, since { $name } is running in the same bottle.
+exec-crossover-stop-failed = CrossOver's wrapper could not be confirmed stopped
 
 ## logs. $path is a file.
 

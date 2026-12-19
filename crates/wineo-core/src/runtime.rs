@@ -798,6 +798,12 @@ impl Runtime {
         if group == GroupOwnership::Unknown {
             return unresolved(None);
         }
+        // CrossOver runs the program apart from the recorded group, so a
+        // gone group says nothing about it, and the bottle answers instead.
+        let left_running = group == GroupOwnership::Gone
+            && wine.as_ref().is_some_and(|(runner, prefix)| {
+                crate::crossover::bottle::left_running(runner, prefix)
+            });
         if let Some((runner, prefix)) = &wine
             && wineserver
         {
@@ -840,7 +846,7 @@ impl Runtime {
         )
         .err()
         .map(|err| chain(&err));
-        Ok(if group == GroupOwnership::Gone {
+        Ok(if group == GroupOwnership::Gone && !left_running {
             LostRunCleanup::Gone { warning }
         } else {
             LostRunCleanup::Killed { warning }
@@ -1033,4 +1039,4 @@ pub fn exit_code(status: ExitStatus) -> i32 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

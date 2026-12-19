@@ -256,22 +256,26 @@ fn a_wine_runner_on_a_bottle_is_refused_at_start() {
     assert!(!prefix.join("fake-pids").exists());
 }
 
-/// With the bottle check passed for a ready bottle, a start reaches
-/// `launch::open`, which waits for runs on CrossOver.
+/// With the bottle check passed for a ready bottle, a start runs its
+/// target through CrossOver's wrapper.
 #[test]
-fn a_ready_bottle_reaches_the_launch_guard() {
+fn a_ready_bottle_starts_through_the_wrapper() {
     let f = Fixture::new();
     let app = f.crossover_app();
+    let exe = f.root.path().join("bin/game.exe");
+    write_script(&exe, "#!/bin/sh\n");
     f.environment_with_runner(
         "game",
         "crossover",
-        "[targets.game]\nexe = \"C:\\\\game.exe\"\ndefault = true\n",
+        &format!(
+            "[targets.game]\nexe = \"{}\"\ndefault = true\n",
+            exe.display()
+        ),
     );
-    let output = run(&f, &app, &["start", "game"]);
-    refused(
-        &output,
-        "Starting a program isn't supported with CrossOver yet.",
-    );
+    assert_success(&run(&f, &app, &["start", "game"]));
+    f.wait_for_run_end("game", "exited");
+    let log = fs::read_to_string(f.root.path().join("prefixes/game/fake-crossover.log")).unwrap();
+    assert!(log.contains("arg=Z:"), "{log}");
 }
 
 #[test]
@@ -487,6 +491,222 @@ fn adopting_a_bottle_works_only_inside_the_prefix_root() {
     assert!(f.created_config("again").is_empty());
 }
 
+/// `set prefix=` follows `import --adopt`: on CrossOver, a bottle outside
+/// the prefix root is refused, whether the environment is on CrossOver
+/// already or switches in the same command. A folder not made yet, a bottle
+/// inside the root, and a Wine environment's prefix anywhere are fine.
+#[test]
+fn set_prefix_to_a_bottle_outside_the_prefix_root_is_refused() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let use_import = "is already a CrossOver bottle. Bring it in with `wineo import` instead.";
+    // Stand-ins for a portable folder's bottle and the CrossOver app's own.
+    let portable = f.root.path().join("Portable/prefixes/game");
+    let app_bottle = f
+        .root
+        .path()
+        .join("Library/Application Support/CrossOver/Bottles/game");
+    hand_written(&f, "game", "crossover", &prefixes(&f).join("game"));
+    f.environment("wined", "");
+    for outside in [&portable, &app_bottle] {
+        bottle(outside, ARM64);
+        let prefix = format!("prefix={}", outside.display());
+        refused(&run(&f, &app, &["set", "game", &prefix]), use_import);
+        refused(
+            &run(&f, &app, &["set", "wined", "runner=crossover", &prefix]),
+            use_import,
+        );
+        assert!(
+            !f.created_config("game")
+                .contains(&outside.display().to_string())
+        );
+        let wined = f.created_config("wined");
+        assert!(!wined.contains(&outside.display().to_string()), "{wined}");
+        assert!(!wined.contains("crossover"), "{wined}");
+        assert_eq!(conf(outside), ARM64);
+    }
+
+    let missing = f.root.path().join("Elsewhere/game");
+    assert_success(&run(
+        &f,
+        &app,
+        &["set", "game", &format!("prefix={}", missing.display())],
+    ));
+    assert!(!missing.exists());
+
+    let inside = prefixes(&f).join("kept");
+    bottle(&inside, ARM64);
+    assert_success(&run(
+        &f,
+        &app,
+        &["set", "game", &format!("prefix={}", inside.display())],
+    ));
+    assert!(
+        f.created_config("game")
+            .contains(&format!("prefix = \"{}\"", f.shown(&inside))),
+        "{}",
+        f.created_config("game")
+    );
+
+    let wine = f.root.path().join("Portable/prefixes/wine");
+    fs::create_dir_all(wine.join("drive_c")).unwrap();
+    fs::write(wine.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    assert_success(&run(
+        &f,
+        &app,
+        &["set", "wined", &format!("prefix={}", wine.display())],
+    ));
+}
+
+/// Switching to CrossOver follows the same rule for the folder the
+/// environment already names, which only a hand-edited config can point at
+/// a bottle while on Wine.
+#[test]
+fn set_runner_to_crossover_on_a_bottle_outside_the_prefix_root_is_refused() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let outside = f.root.path().join("Portable/prefixes/game");
+    bottle(&outside, ARM64);
+    hand_written(&f, "outside", "wine", &outside);
+    refused(
+        &run(&f, &app, &["set", "outside", "runner=crossover"]),
+        "is already a CrossOver bottle. Bring it in with `wineo import` instead.",
+    );
+    assert!(f.created_config("outside").contains("runner = \"wine\""));
+    assert_eq!(conf(&outside), ARM64);
+
+    let inside = prefixes(&f).join("kept");
+    bottle(&inside, ARM64);
+    hand_written(&f, "inside", "wine", &inside);
+    assert_success(&run(&f, &app, &["set", "inside", "runner=crossover"]));
+    assert!(f.created_config("inside").contains("crossover"));
+}
+
+/// A CrossOver environment on a bottle outside the prefix root may name its
+/// own folder again, in any spelling and with the other CrossOver name, but
+/// not another bottle there.
+#[test]
+fn set_prefix_keeps_a_crossover_environments_own_outside_bottle() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let own = f.root.path().join("Bottles/game");
+    bottle(&own, ARM64);
+    hand_written(&f, "game", "crossover", &own);
+    // HOME in the fixture, so `~` is its root.
+    let run = |f: &Fixture, app: &Path, args: &[&str]| {
+        wineo(f, app)
+            .env("HOME", f.root.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [
+        vec!["set", "game", "prefix=~/Bottles/game"],
+        vec!["set", "game", &format!("prefix={}", own.display())],
+        vec![
+            "set",
+            "game",
+            "runner=crossover-preview",
+            "prefix=~/Bottles/game",
+        ],
+    ] {
+        assert_success(&run(&f, &app, &args));
+    }
+    let config = f.created_config("game");
+    assert!(config.contains("crossover-preview"), "{config}");
+    assert!(config.contains("\"~/Bottles/game\""), "{config}");
+
+    let other = f.root.path().join("Bottles/other");
+    bottle(&other, ARM64);
+    refused(
+        &run(&f, &app, &["set", "game", "prefix=~/Bottles/other"]),
+        USE_IMPORT,
+    );
+    assert!(!f.created_config("game").contains("other"));
+}
+
+const USE_IMPORT: &str = "is already a CrossOver bottle. Bring it in with `wineo import` instead.";
+
+/// The outside-bottle rule judges where a path lands, and every `prefix=`
+/// in a command; a Wine environment still gets the layout refusal, and the
+/// runner switch names another environment's bottle first.
+#[test]
+fn set_judges_an_outside_bottle_where_it_lands() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let outside = f.root.path().join("Portable/prefixes/game");
+    bottle(&outside, ARM64);
+    let root = prefixes(&f);
+    fs::create_dir_all(&root).unwrap();
+    hand_written(&f, "game", "crossover", &root.join("game"));
+    let refused_for = |prefixes: &[String]| {
+        let mut args = vec!["set".to_owned(), "game".to_owned()];
+        args.extend(prefixes.iter().map(|path| format!("prefix={path}")));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        refused(&run(&f, &app, &args), USE_IMPORT);
+        assert!(
+            f.created_config("game")
+                .contains(&root.join("game").display().to_string())
+        );
+    };
+
+    // Through a folder not made yet, out of the root.
+    let ups = "../".repeat(
+        root.strip_prefix(f.root.path())
+            .unwrap()
+            .components()
+            .count()
+            + 1,
+    );
+    refused_for(&[format!(
+        "{}/later/{ups}Portable/prefixes/game",
+        root.display()
+    )]);
+    // Through a symlink in the root.
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    refused_for(&[link.display().to_string()]);
+    // The second of two.
+    refused_for(&[
+        root.join("fresh").display().to_string(),
+        outside.display().to_string(),
+    ]);
+
+    f.environment("wined", "");
+    let output = run(
+        &f,
+        &app,
+        &["set", "wined", &format!("prefix={}", outside.display())],
+    );
+    refused(&output, "runner wine needs a Wine or Proton prefix");
+    assert!(!stderr(&output).contains(USE_IMPORT), "{}", stderr(&output));
+
+    // Only a bottle already on CrossOver keeps its own folder.
+    let unowned = f.root.path().join("Portable/prefixes/unowned");
+    bottle(&unowned, ARM64);
+    hand_written(&f, "unowned", "wine", &unowned);
+    refused(
+        &run(
+            &f,
+            &app,
+            &[
+                "set",
+                "unowned",
+                "runner=crossover",
+                &format!("prefix={}", unowned.display()),
+            ],
+        ),
+        USE_IMPORT,
+    );
+
+    hand_written(&f, "owner", "crossover", &outside);
+    hand_written(&f, "switching", "wine", &outside);
+    refused(
+        &run(&f, &app, &["set", "switching", "runner=crossover"]),
+        "is already owner's bottle, and bottles can't be shared.",
+    );
+}
+
 #[test]
 fn cloning_a_bottle_gives_the_copy_a_new_id() {
     let f = Fixture::new();
@@ -685,19 +905,22 @@ fn set_runner_reads_the_folder() {
 }
 
 /// A start whose bottle isn't there yet has cxbottle make it first, as a
-/// Wine start makes its prefix.
+/// Wine start makes its prefix, then runs its target there.
 #[test]
 fn a_start_makes_a_missing_bottle() {
     let f = Fixture::new();
     let app = f.crossover_app();
     let bottle = prefixes(&f).join("game");
+    let exe = f.root.path().join("bin/game.exe");
+    write_script(&exe, "#!/bin/sh\n");
     let path = f.config_dir().join("environments/game.toml");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(
         &path,
         format!(
-            "prefix = \"{}\"\nrunner = \"crossover\"\narch = \"win64\"\n\n[targets.game]\nexe = \"C:\\\\game.exe\"\ndefault = true\n",
-            bottle.display()
+            "prefix = \"{}\"\nrunner = \"crossover\"\narch = \"win64\"\n\n[targets.game]\nexe = \"{}\"\ndefault = true\n",
+            bottle.display(),
+            exe.display()
         ),
     )
     .unwrap();
@@ -710,10 +933,8 @@ fn a_start_makes_a_missing_bottle() {
         "{}",
         stderr(&output)
     );
-    refused(
-        &output,
-        "Starting a program isn't supported with CrossOver yet.",
-    );
+    assert_success(&output);
+    f.wait_for_run_end("game", "exited");
     assert_eq!(
         fs::read_to_string(bottle.join("fake-cxbottle.log")).unwrap(),
         "create wineo: game\n"

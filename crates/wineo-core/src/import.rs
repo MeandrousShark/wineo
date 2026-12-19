@@ -390,7 +390,11 @@ pub fn preflight(
 }
 
 /// Whether `path` lies strictly inside the prefix root, both resolved.
-fn inside_prefix_root(paths: &Paths, global: &GlobalConfig, path: &Path) -> Result<bool> {
+pub(crate) fn inside_prefix_root(
+    paths: &Paths,
+    global: &GlobalConfig,
+    path: &Path,
+) -> Result<bool> {
     let root = paths::resolve(&global.prefix_root(paths)?);
     Ok(paths::resolve(path)
         .strip_prefix(&root)

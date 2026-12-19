@@ -66,6 +66,7 @@ fn report(status: wineo_core::runtime::Status) -> EnvironmentReport {
         emulation: None,
         progress: None,
         notes: None,
+        bottle_busy: false,
     }
 }
 

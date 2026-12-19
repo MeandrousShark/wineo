@@ -1351,10 +1351,52 @@ fn a_crossover_launch_puts_the_program_on_the_z_drive_after_the_flags() {
     );
 }
 
-/// Runs on CrossOver arrive with plan 0078 step 8; until then starting one
-/// says so instead of running Wine's way.
+/// An installer reaches CrossOver as `msiexec /i PACKAGE`, and its package
+/// needs the `Z:` path a program gets, since the wrapper takes no Unix
+/// path with `--no-convert`. Other arguments stay as written.
 #[test]
-fn starting_on_crossover_is_refused_until_runs_arrive() {
+fn a_crossover_installer_gets_its_package_on_the_z_drive() {
+    let runner = Runner::fake_crossover("crossover");
+    let args = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let command = crossover_command_by(
+            &runner,
+            Path::new("/bottles/game"),
+            Path::new("/setup"),
+            &BTreeMap::new(),
+            &args,
+            |_| None,
+        );
+        let all: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap().to_owned())
+            .collect();
+        let dash = all.iter().position(|arg| arg == "--").unwrap();
+        all[dash + 1..].to_vec()
+    };
+    assert_eq!(
+        args(&["msiexec", "/i", "/setup/My Game.msi", "/quiet"]),
+        ["msiexec", "/i", r"Z:\setup\My Game.msi", "/quiet"]
+    );
+    assert_eq!(
+        args(&["msiexec", "/i", r"C:\setup.msi"]),
+        ["msiexec", "/i", r"C:\setup.msi"]
+    );
+    // Only a package after `/i` is one.
+    assert_eq!(
+        args(&["msiexec", "/x", "/setup/a.msi"]),
+        ["msiexec", "/x", "/setup/a.msi"]
+    );
+    assert_eq!(
+        args(&["/games/tool.exe", "/i", "/setup/a.msi"]),
+        [r"Z:\games\tool.exe", "/i", "/setup/a.msi"]
+    );
+}
+
+/// What CrossOver can't do yet says so, naming it, instead of running
+/// Wine's way, and nothing is refused on another runner.
+#[test]
+fn not_on_crossover_refuses_only_on_crossover() {
     let err = Runner::fake_crossover("crossover")
         .not_on_crossover("Starting a program")
         .unwrap_err();

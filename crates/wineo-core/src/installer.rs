@@ -568,6 +568,23 @@ fn clean_up_with(
     timeout: Duration,
     locked: impl FnOnce(&OperationState) -> Result<()>,
 ) -> Result<Option<Cleaned>> {
+    clean_up_killing(paths, global, name, timeout, locked, |target| {
+        target
+            .runner
+            .kill_owned(&target.prefix, target.identity().as_ref())
+    })
+}
+
+/// `clean_up_with`, with the kill of a group read as owned given, so a test
+/// can have it find the group gone by then.
+fn clean_up_killing(
+    paths: &Paths,
+    global: &GlobalConfig,
+    name: &str,
+    timeout: Duration,
+    locked: impl FnOnce(&OperationState) -> Result<()>,
+    kill_owned: impl FnOnce(&OperationState) -> Result<process::GroupOwnership>,
+) -> Result<Option<Cleaned>> {
     let runtime = Runtime::new(paths, name);
     let Some(target) = cleanup_target(&runtime)? else {
         return Ok(None);
@@ -601,16 +618,20 @@ fn clean_up_with(
     locked(&target)?;
     let cleaned = match target.group_ownership() {
         process::GroupOwnership::Unknown => return Ok(Some(Cleaned::Unresolved)),
+        process::GroupOwnership::Gone if target.runner.is_crossover() => {
+            end_crossover_bottle(&target, timeout)?
+        }
         process::GroupOwnership::Gone => {
             settle(&target, timeout)?;
             Cleaned::Gone
         }
         process::GroupOwnership::Owned => {
-            match target
-                .runner
-                .kill_owned(&target.prefix, target.identity().as_ref())?
-            {
+            match kill_owned(&target)? {
                 process::GroupOwnership::Unknown => return Ok(Some(Cleaned::Unresolved)),
+                // Gone by the time of the kill, as a wrapper handing off can be.
+                process::GroupOwnership::Gone if target.runner.is_crossover() => {
+                    end_crossover_bottle(&target, timeout)?
+                }
                 process::GroupOwnership::Gone => {
                     settle(&target, timeout)?;
                     Cleaned::Gone
@@ -685,6 +706,21 @@ fn cleanup_target(runtime: &Runtime) -> Result<Option<OperationState>> {
 }
 
 /// Waits for a kill to take, giving up after `timeout` rather than hanging.
+/// Cleans up after a CrossOver installer whose group is gone. CrossOver runs
+/// the installer apart from the group it recorded, in a bottle nothing else
+/// shares, so a gone group says nothing about it: the bottle's wineserver
+/// ends it, as for a lost run.
+fn end_crossover_bottle(target: &OperationState, timeout: Duration) -> Result<Cleaned> {
+    let left_running = crate::crossover::bottle::left_running(&target.runner, &target.prefix);
+    target.runner.kill(&target.prefix, None)?;
+    settle(target, timeout)?;
+    Ok(if left_running {
+        Cleaned::Stopped
+    } else {
+        Cleaned::Gone
+    })
+}
+
 fn settle(record: &OperationState, timeout: Duration) -> Result<()> {
     let (sender, settled) = mpsc::channel();
     let (runner, prefix, identity) = (

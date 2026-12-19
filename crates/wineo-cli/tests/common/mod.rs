@@ -657,11 +657,16 @@ impl Fixture {
 impl Drop for Fixture {
     /// A failed assertion must not leave supervisors or fake programs running.
     fn drop(&mut self) {
+        // A CrossOver environment's stop needs the fake app to reach its bottle.
+        let app = self.root.path().join("CrossOver.app");
         if let Ok(entries) = fs::read_dir(self.config_dir().join("environments")) {
             for entry in entries.flatten() {
                 if let Some(name) = entry.path().file_stem().and_then(|stem| stem.to_str()) {
-                    let _ = self
-                        .wineo()
+                    let mut stop = self.wineo();
+                    if !self.inherit_crossover && app.is_dir() {
+                        stop.env(CROSSOVER_SWITCH, &app);
+                    }
+                    let _ = stop
                         .args(["stop", "--force", name])
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())

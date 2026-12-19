@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use signal_hook::consts::SIGINT;
 use wineo_core::config::GlobalConfig;
 use wineo_core::environment::Environment;
@@ -92,14 +92,35 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         build::print_event(paths, &environment.name, event)
     })?;
 
-    let code = if folders.is_empty() {
+    let crossover = launch
+        .host
+        .runner()
+        .is_some_and(|runner| runner.is_crossover());
+    let stop_timeout = Duration::from_secs(global.stop_timeout.into());
+    let code = if crossover {
+        let name = &environment.name;
+        // One listener for the wrapper and the bottle wait both, so a Ctrl+C
+        // between them still counts.
+        let cancellation = Cancellation::new()?;
+        let token = &cancellation.token;
+        match run_in_bottle(paths, name, &launch, stop_timeout, &args.program, token)? {
+            // From a game folder, the folder stays in use until the bottle
+            // is idle, as for Wine.
+            Wrapped::Exited(code) if !folders.is_empty() => {
+                test_gate();
+                if wait_for_bottle(paths, name, &launch, &args.program, token)? {
+                    i32::from(cancel::EXIT)
+                } else {
+                    code
+                }
+            }
+            Wrapped::Exited(code) => code,
+            Wrapped::Stopped => i32::from(cancel::EXIT),
+        }
+    } else if folders.is_empty() {
         run_attached(&launch)?
     } else {
-        run_settled(
-            &launch,
-            Duration::from_secs(global.stop_timeout.into()),
-            &args.program,
-        )?
+        run_settled(&launch, stop_timeout, &args.program)?
     };
     drop(folders);
     Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
@@ -177,6 +198,135 @@ fn file_name(program: &str) -> &str {
 
 fn note(message: &str) {
     let _ = writeln!(crate::output::stderr(), "{message}");
+}
+
+/// Runs `launch` on CrossOver, whose wrapper is all of it in wineo's reach:
+/// the program runs detached in the bottle, so Ctrl+C can't reach it the way
+/// `run_attached` lets it. The wrapper gets a group of its own instead, and
+/// Ctrl+C stops it and ends the bottle's programs with `wineserver -k`, or,
+/// while the environment runs, stops only the wrapper and says the program
+/// may still be open, so the run isn't ended with it.
+fn run_in_bottle(
+    paths: &Paths,
+    name: &str,
+    launch: &Launch,
+    stop_timeout: Duration,
+    program: &str,
+    token: &wineo_core::cancel::Token,
+) -> anyhow::Result<Wrapped> {
+    let mut child = launch
+        .command()
+        .stdin(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
+    process::quiet_core_dumps(&child);
+    let mut escalation = process::Escalation::new(stop_timeout, None);
+    // A forced cancel starts at the kill, so the bottle is seen to on
+    // whichever step comes first.
+    let mut bottle: Option<anyhow::Result<()>> = None;
+    let stopped = process::stop_group(
+        &child,
+        rustix::process::Signal::TERM,
+        &mut escalation,
+        token,
+        None,
+        |step| {
+            if step.is_some() && bottle.is_none() {
+                bottle = Some(cancel_bottle(paths, name, launch, program));
+            }
+            Ok::<(), std::convert::Infallible>(())
+        },
+    );
+    let ended = match stopped {
+        Ok(Ok(ended)) => ended,
+        Ok(Err((never, _))) => match never {},
+        Err(err) => {
+            process::kill_and_reap(&mut child);
+            return Err(anyhow::Error::from(err).context(tr!("exec-crossover-stop-failed")));
+        }
+    };
+    let status = child
+        .wait()
+        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
+    if ended == process::Ended::Unconfirmed {
+        bail!(tr!("exec-crossover-stop-failed"));
+    }
+    bottle.transpose()?;
+    if ended == process::Ended::Stopped {
+        return Ok(Wrapped::Stopped);
+    }
+    Ok(Wrapped::Exited(exit_code(status)))
+}
+
+/// For tests, which can't otherwise reach the moment between a CrossOver
+/// exec's wrapper and its bottle wait: with `WINEO_TEST_EXEC_BOTTLE_GATE`
+/// set to a path, exec makes that file there and waits, ten seconds at most,
+/// for it to go. Unpromised, like every `WINEO_TEST_*` variable.
+fn test_gate() {
+    let Some(gate) = std::env::var_os("WINEO_TEST_EXEC_BOTTLE_GATE") else {
+        return;
+    };
+    let gate = std::path::Path::new(&gate);
+    if std::fs::write(gate, "").is_err() {
+        return;
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while gate.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// How an exec's CrossOver wrapper ended.
+enum Wrapped {
+    Exited(i32),
+    /// Canceled, and its bottle seen to.
+    Stopped,
+}
+
+/// The bottle half of cancelling an exec on CrossOver: the program runs
+/// detached there, out of the wrapper's group. Notes when a run's game kept
+/// it from being ended, and fails when it couldn't be confirmed ended.
+fn cancel_bottle(paths: &Paths, name: &str, launch: &Launch, program: &str) -> anyhow::Result<()> {
+    match launch::cancel_in_bottle(paths, name, &launch.host) {
+        Ok(Some(launch::BottleCancel::WrapperOnly)) => note(&tr!(
+            "exec-crossover-left-open",
+            program = file_name(program),
+            name = name
+        )),
+        Ok(Some(launch::BottleCancel::Unconfirmed)) => bail!(tr!("exec-crossover-stop-failed")),
+        Ok(Some(launch::BottleCancel::Ended) | None) => {}
+        Err(err) => note(&tr!(
+            "warning-line",
+            message = format!("{:#}", anyhow::Error::from(err))
+        )),
+    }
+    Ok(())
+}
+
+/// Waits for the bottle to be idle after a CrossOver exec from a game folder
+/// returned. True when Ctrl+C ended the wait, after seeing to the bottle as
+/// a cancel during the wrapper does.
+fn wait_for_bottle(
+    paths: &Paths,
+    name: &str,
+    launch: &Launch,
+    program: &str,
+    token: &wineo_core::cancel::Token,
+) -> anyhow::Result<bool> {
+    let Host::Wine { runner, prefix } = &launch.host else {
+        return Ok(false);
+    };
+    match runner.wait_idle_for_copy(prefix, token) {
+        Err(wineo_core::error::Error::Canceled(_)) => {
+            cancel_bottle(paths, name, launch, program)?;
+            Ok(true)
+        }
+        other => {
+            other?;
+            Ok(false)
+        }
+    }
 }
 
 /// Runs `launch` attached to the terminal.

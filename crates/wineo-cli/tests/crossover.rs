@@ -272,35 +272,39 @@ fn the_default_runner_is_never_written_back() {
     assert_eq!(fs::read_to_string(&config).unwrap(), after);
 }
 
-/// Runs on CrossOver arrive with plan 0078 step 8, and bottles with step 7.
-/// Until then starting or running something in an environment that names
-/// one says so, and runs nothing Wine's way. The bottle check comes first;
-/// `launch::open` refuses too, for when step 7 lifts it.
+/// Starting a target and running a program in an environment that names
+/// CrossOver both go through its wrapper, with the program as a `Z:` path,
+/// and nothing runs Wine's way.
 #[test]
-fn starting_on_crossover_waits_for_runs() {
+fn starting_on_crossover_goes_through_the_wrapper() {
     let f = Fixture::new();
     let app = f.crossover_app();
+    let exe = f.root.path().join("bin/game.exe");
+    write_script(&exe, "#!/bin/sh\n");
     f.environment_with_runner(
         "game",
         "crossover",
-        "[targets.game]\nexe = \"C:\\\\game.exe\"\ndefault = true\n",
+        &format!(
+            "[targets.game]\nexe = \"{}\"\ndefault = true\n",
+            exe.display()
+        ),
     );
-    for args in [&["start", "game"][..], &["exec", "game", "winecfg"]] {
+    for args in [
+        &["run", "game"][..],
+        &["exec", "game", exe.to_str().unwrap()],
+    ] {
         let output = f
             .wineo()
             .env(CROSSOVER_SWITCH, &app)
             .args(args)
             .output()
             .unwrap();
-        assert!(!output.status.success(), "{args:?}");
-        assert!(
-            stderr(&output).contains("isn't supported with CrossOver yet."),
-            "{args:?}: {}",
-            stderr(&output)
-        );
+        assert_success(&output);
     }
     let prefix = f.root.path().join("prefixes/game");
-    assert!(!prefix.join("fake-crossover.log").exists());
+    let log = fs::read_to_string(prefix.join("fake-crossover.log")).unwrap();
+    let windows = format!("arg=Z:{}\n", exe.display().to_string().replace('/', "\\"));
+    assert_eq!(log.matches(&windows).count(), 2, "{log}");
     assert!(!prefix.join("fake-pids").exists());
     assert!(!prefix.join("reg.log").exists());
 }

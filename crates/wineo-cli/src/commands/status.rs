@@ -99,6 +99,9 @@ fn running(paths: &Paths, json_output: bool) -> anyhow::Result<ExitCode> {
 /// Renders the full `status <name>` block, including its trailing newline.
 fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     let mut lines = vec![header(report, now, tz)];
+    if report.bottle_busy {
+        lines.push(format!("{:LABEL_INDENT$}{}", "", tr!("status-bottle-busy")));
+    }
     if let Some(operation) = report.busy {
         lines.push(label_line(&tr!("status-busy"), &words::busy(operation)));
     } else if report.unresolved {

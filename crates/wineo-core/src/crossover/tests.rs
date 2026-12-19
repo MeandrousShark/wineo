@@ -543,13 +543,15 @@ fn the_fake_wineserver_probes_and_kills_the_bottle() {
     assert_nothing_left(root.path());
 }
 
-/// `wineboot --end-session` through the wrapper ends the recorded program.
+/// `wineboot --end-session` through the wrapper ends the recorded program
+/// in a bottle marked as holding programs that close when asked.
 #[test]
 fn the_fake_ends_the_recorded_program_for_end_session() {
     let root = tempdir();
     let _sweep = Sweep(root.path());
     let app = fake_app(root.path());
     let bottle = bottle(root.path(), &app);
+    std::fs::write(bottle.join("fake-ends-when-asked"), "").unwrap();
     let program = root.path().join("long.exe");
     write_script(
         &program,
@@ -654,5 +656,432 @@ fn the_fake_leaves_a_reused_number_and_a_zombie_alone() {
         std::thread::sleep(Duration::from_millis(50));
     }
     zombie.wait().unwrap();
+    assert_nothing_left(root.path());
+}
+
+/// What `wineserver-arm64` says about `bottle`, by its exit code.
+fn server(runner: &Runner, bottle: &Path, flag: &str) -> Option<i32> {
+    std::process::Command::new(runner.wineserver_path().unwrap())
+        .arg(flag)
+        .env("WINEPREFIX", bottle)
+        .stdin(Stdio::null())
+        .status()
+        .unwrap()
+        .code()
+}
+
+/// Starts `program` in `bottle` through the wrapper, leading its own group.
+fn start_in(runner: &Runner, bottle: &Path, program: &Path) -> KillOnDrop {
+    let mut command = runner
+        .crossover_command(bottle, "x=d", None, Some(program.parent().unwrap()))
+        .unwrap();
+    command
+        .arg(windows_path(program.to_str().unwrap()))
+        .stdin(Stdio::null())
+        .process_group(0);
+    KillOnDrop::group(command.spawn().unwrap())
+}
+
+/// The process group `pid` is in, as `ps` says.
+fn group_of(pid: u32) -> Option<u32> {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "pgid=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+}
+
+/// A launcher that starts a child and exits makes the wrapper return at once
+/// with the launcher's code, as CrossOver's does, while the child keeps the
+/// bottle busy: `-k0` says so and `-w` waits for it.
+#[test]
+fn the_fake_returns_when_a_launcher_hands_off_and_tracks_what_it_left() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let launcher = root.path().join("launcher.exe");
+    let group = root.path().join("child-group");
+    // The child stays about a second and a half, bounded either way.
+    write_script(
+        &launcher,
+        format!(
+            "#!/bin/sh\nsh -c 'ps -o pgid= -p $$ | tr -d \" \" >\"$1\"; i=0; while [ \"$i\" -lt 15 ]; do sleep 0.1; i=$((i + 1)); done' child '{}' &\nexit 5\n",
+            group.display()
+        ),
+    );
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let mut wrapper = start_in(&runner, &bottle, &launcher);
+    // The pid wineo started is the one that waits, in the caller's group.
+    assert_eq!(group_of(wrapper.id()), Some(wrapper.id()));
+    let status = wait_for(&mut wrapper, Duration::from_secs(10));
+    assert_eq!(status.code(), Some(5));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0), "the child's gone");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let child_group: u32 = loop {
+        if let Some(group) = std::fs::read_to_string(&group)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+        {
+            break group;
+        }
+        assert!(Instant::now() < deadline, "the child never said its group");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_ne!(child_group, wrapper.id());
+    assert_ne!(child_group, crate::test_script::own_group());
+
+    let started = Instant::now();
+    assert_eq!(server(&runner, &bottle, "-w"), Some(0));
+    assert!(
+        started.elapsed() >= Duration::from_millis(500),
+        "-w returned while the child ran: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(1));
+    assert!(!bottle.join("fake-pids").exists());
+    drop(wrapper);
+    assert_nothing_left(root.path());
+}
+
+/// Two programs in one bottle: `-w` waits for both, and `-k` ends both,
+/// children included, the way a bottle's wineserver does.
+#[test]
+fn the_fake_waits_for_and_kills_every_program_in_the_bottle() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let short = root.path().join("short.exe");
+    write_script(&short, "#!/bin/sh\nsleep 0.3\n");
+    let long = root.path().join("long.exe");
+    // Leaves a child that ignores requests to close, bounded at 30 seconds.
+    write_script(
+        &long,
+        "#!/bin/sh\n(trap '' TERM; i=0; while [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done) &\ni=0\nwhile [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\n",
+    );
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let mut first = start_in(&runner, &bottle, &long);
+    let mut second = start_in(&runner, &bottle, &short);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::fs::read_to_string(bottle.join("fake-pids")).map_or(0, |text| text.lines().count())
+        < 2
+    {
+        assert!(Instant::now() < deadline, "both programs never showed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut idle = KillOnDrop::new(
+        std::process::Command::new(runner.wineserver_path().unwrap())
+            .arg("-w")
+            .env("WINEPREFIX", &bottle)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    assert_eq!(
+        wait_for(&mut second, Duration::from_secs(10)).code(),
+        Some(0)
+    );
+    // The other program still runs, so the bottle isn't idle.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(idle.try_wait().unwrap().is_none(), "-w ended with one left");
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
+
+    assert_eq!(server(&runner, &bottle, "-k"), Some(0));
+    assert!(!wait_for(&mut first, Duration::from_secs(10)).success());
+    assert_eq!(wait_for(&mut idle, Duration::from_secs(10)).code(), Some(0));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(1));
+    drop((first, second, idle));
+    assert_nothing_left(root.path());
+}
+
+/// `wineserver` for `bottle` with `flag` and `env` set.
+fn server_with(runner: &Runner, bottle: &Path, flag: &str, env: &[(&str, &str)]) -> Option<i32> {
+    std::process::Command::new(runner.wineserver_path().unwrap())
+        .arg(flag)
+        .env("WINEPREFIX", bottle)
+        .envs(env.iter().copied())
+        .stdin(Stdio::null())
+        .status()
+        .unwrap()
+        .code()
+}
+
+/// A bounded program that records its pid in `NAME.pid` first thing.
+fn recording_program(root: &Path, name: &str) -> PathBuf {
+    let program = root.join(name);
+    write_script(
+        &program,
+        "#!/bin/sh\necho $$ >\"$0.pid\"\ni=0\nwhile [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\n",
+    );
+    program
+}
+
+fn wait_for_file(path: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !path.exists() {
+        assert!(Instant::now() < deadline, "{} never showed", path.display());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Measured on CrossOver: `wineboot --end-session` doesn't hurry a console
+/// program, so in a bottle not marked otherwise the fake leaves it running.
+#[test]
+fn the_fake_leaves_programs_alone_for_end_session_by_default() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "long.exe");
+    let mut child = start_in(&runner, &bottle, &program);
+    wait_for_file(&root.path().join("long.exe.pid"));
+    let ended = runner
+        .crossover_command(&bottle, "x=d", None, None)
+        .unwrap()
+        .args(["wineboot", "--end-session"])
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(ended.success());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(child.try_wait().unwrap().is_none());
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
+    assert_eq!(server(&runner, &bottle, "-k"), Some(0));
+    wait_for(&mut child, Duration::from_secs(10));
+    drop(child);
+    assert_nothing_left(root.path());
+}
+
+/// A group that outlives its kills stays recorded: `-k` fails, `-k0` still
+/// says busy, and `-w` doesn't report the bottle idle.
+#[test]
+fn the_fake_keeps_a_group_that_outlived_its_kills() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "long.exe");
+    let mut child = start_in(&runner, &bottle, &program);
+    wait_for_file(&root.path().join("long.exe.pid"));
+    let fails = [("FAKE_KILL_FAILS", "1")];
+    assert_eq!(server_with(&runner, &bottle, "-k", &fails), Some(1));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
+    // Gives up at once, by a signal, rather than say idle.
+    let cap = [("FAKE_WINESERVER_CAP", "1")];
+    assert_eq!(server_with(&runner, &bottle, "-w", &cap), None);
+    assert_eq!(server(&runner, &bottle, "-k"), Some(0));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(1));
+    wait_for(&mut child, Duration::from_secs(10));
+    drop(child);
+    assert_nothing_left(root.path());
+}
+
+/// A program is recorded before it starts, so once it has done anything at
+/// all, the bottle reads busy, however long recording takes.
+#[test]
+fn the_fake_records_a_program_before_it_runs() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "quick.exe");
+    let pid = root.path().join("quick.exe.pid");
+    for round in 0..3 {
+        let _ = std::fs::remove_file(&pid);
+        let mut command = runner
+            .crossover_command(&bottle, "x=d", None, Some(root.path()))
+            .unwrap();
+        command
+            .arg(windows_path(program.to_str().unwrap()))
+            .env("FAKE_RECORD_DELAY", "0.3")
+            .stdin(Stdio::null())
+            .process_group(0);
+        let mut child = KillOnDrop::group(command.spawn().unwrap());
+        wait_for_file(&pid);
+        assert_eq!(server(&runner, &bottle, "-k0"), Some(0), "round {round}");
+        assert_eq!(server(&runner, &bottle, "-k"), Some(0), "round {round}");
+        wait_for(&mut child, Duration::from_secs(10));
+    }
+    assert_nothing_left(root.path());
+}
+
+/// A record that goes away while the server reads it is an idle bottle, not
+/// one it can't tell about. The record comes and goes as fast as it can
+/// while `-k0` asks.
+#[test]
+fn the_fake_reads_a_record_that_vanishes_as_idle() {
+    let root = tempdir();
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let pids = bottle.join("fake-pids");
+    // A number that ran and is gone, which `ps` answers for everywhere.
+    let mut gone = std::process::Command::new("true").spawn().unwrap();
+    let gone_pid = gone.id();
+    gone.wait().unwrap();
+    let mut alive = KillOnDrop::new(
+        std::process::Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let hook = root.path().join("hook");
+    let next = pids.with_extension("next");
+    // Removed just before the read, and, when `back`, made again before
+    // the check, renamed into place whole as the anchors write it.
+    let case = |back: Option<String>| {
+        let again = back.map_or(String::new(), |line| {
+            format!(
+                "check-0) printf '%s\\n' '{line}' >'{}' && mv '{}' '{}' ;;\n",
+                next.display(),
+                next.display(),
+                pids.display()
+            )
+        });
+        write_script(
+            &hook,
+            format!(
+                "#!/bin/sh\ncase $1-$2 in\nread-0) rm -f '{}' ;;\n{again}esac\n",
+                pids.display()
+            ),
+        );
+        std::fs::write(&pids, format!("{gone_pid} - t=0\n")).unwrap();
+        let hooked = [("FAKE_SCAN_HOOK", hook.to_str().unwrap())];
+        server_with(&runner, &bottle, "-k0", &hooked)
+    };
+    // Gone between the check and the read: empty, so idle.
+    assert_eq!(case(None), Some(1));
+    // Made again by the check: read again, and what it names runs.
+    assert_eq!(case(Some(format!("{} - t={now}", alive.id()))), Some(0));
+    alive.kill().unwrap();
+}
+
+/// The anchor ignores a stop before it starts the program, so one sent
+/// while it is still recording reaches the program alone, as for one
+/// already running, and never loses it its record.
+#[test]
+fn the_fake_anchor_ignores_a_stop_before_the_program_starts() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "long.exe");
+    let gate = root.path().join("gate");
+    std::fs::write(&gate, "").unwrap();
+    let mut command = runner
+        .crossover_command(&bottle, "x=d", None, Some(root.path()))
+        .unwrap();
+    command
+        .arg(windows_path(program.to_str().unwrap()))
+        .env("FAKE_RECORD_GATE", &gate)
+        .stdin(Stdio::null())
+        .process_group(0);
+    let mut child = KillOnDrop::group(command.spawn().unwrap());
+    // The anchor says its number once it ignores stops, and records only
+    // when the gate goes.
+    let ready = gate.with_extension("ready");
+    wait_for_file(&ready);
+    let anchor: i32 = std::fs::read_to_string(&ready)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(anchor).unwrap(),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
+    std::fs::remove_file(&gate).unwrap();
+    wait_for_file(&root.path().join("long.exe.pid"));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
+    assert_eq!(server(&runner, &bottle, "-k"), Some(0));
+    wait_for(&mut child, Duration::from_secs(10));
+    drop(child);
+    assert_nothing_left(root.path());
+}
+
+/// What a `-k` killed before it could forget, since wineo kills one still
+/// out once the bottle settles, `-w` finds ended and drops at idle.
+#[test]
+fn the_fake_drops_what_ended_when_it_waits_the_bottle_idle() {
+    let root = tempdir();
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let mut gone = std::process::Command::new("true").spawn().unwrap();
+    let gone_pid = gone.id();
+    gone.wait().unwrap();
+    std::fs::write(bottle.join("fake-pids"), format!("{gone_pid} - t=0\n")).unwrap();
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(1));
+    assert_eq!(server(&runner, &bottle, "-w"), Some(0));
+    assert!(!bottle.join("fake-pids").exists());
+}
+
+/// An anchor gone while a member of its group runs on is no proof of
+/// anything: the bottle stays busy and on record, `-w` doesn't call it
+/// idle, and `-k` still reaches the member through the group.
+#[test]
+fn the_fake_keeps_a_group_whose_anchor_died_while_a_member_runs() {
+    let root = tempdir();
+    let _sweep = Sweep(root.path());
+    let app = fake_app(root.path());
+    let bottle = bottle(root.path(), &app);
+    let runner = check_app(CROSSOVER, &app).unwrap();
+    let program = recording_program(root.path(), "long.exe");
+    let mut child = start_in(&runner, &bottle, &program);
+    wait_for_file(&root.path().join("long.exe.pid"));
+    let member: u32 = std::fs::read_to_string(root.path().join("long.exe.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    // Once the record names the program, the anchor has nothing left to
+    // write.
+    let record = bottle.join("fake-pids");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let anchor: i32 = loop {
+        let text = std::fs::read_to_string(&record).unwrap_or_default();
+        let fields: Vec<&str> = text.split_whitespace().collect();
+        if fields.get(1) == Some(&member.to_string().as_str()) {
+            break fields[0].parse().unwrap();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the record never named the program"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(anchor).unwrap(),
+        rustix::process::Signal::KILL,
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while crate::test_script::process_running(anchor as u32) {
+        assert!(Instant::now() < deadline, "the anchor never died");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(crate::test_script::process_running(member));
+
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
+    let cap = [("FAKE_WINESERVER_CAP", "1")];
+    assert_eq!(server_with(&runner, &bottle, "-w", &cap), None);
+    assert!(record.exists());
+    assert_eq!(server(&runner, &bottle, "-k"), Some(0));
+    assert!(!crate::test_script::process_running(member));
+    assert_eq!(server(&runner, &bottle, "-k0"), Some(1));
+    assert!(!record.exists());
+    wait_for(&mut child, Duration::from_secs(10));
+    drop(child);
     assert_nothing_left(root.path());
 }

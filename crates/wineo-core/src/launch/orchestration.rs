@@ -310,6 +310,14 @@ pub fn prepare(
         None
     };
     precheck(paths, &global, &environment, overrides)?;
+    // What CrossOver can't do yet is refused before any hook runs. A target
+    // that doesn't resolve has no hooks to run.
+    super::check_crossover(
+        &environment,
+        resolve_target(&environment, overrides.target.as_deref())
+            .ok()
+            .map(|(_, target)| target),
+    )?;
     // Leave ordinary target errors to preparation, which checks the runner first.
     let selected = if environment.config.hooks.is_some()
         || environment
@@ -375,6 +383,15 @@ pub fn prepare(
             steam: steam_hook.clone(),
         }
     });
+    // CrossOver's own refusals come before the hook too: a variable wineo
+    // manages there, and a folder where the bottle should be that isn't one.
+    if configured.is_some_and(|hooks| hooks.before.is_some())
+        && let Some((runner, prefix)) = &wine
+        && runner.is_crossover()
+    {
+        super::check_crossover_env(&global, &environment, overrides)?;
+        crate::prefix::build_plan(paths, &global.prefix_root(paths)?, runner, prefix, false)?;
+    }
     if let Some(before) = configured.and_then(|hooks| hooks.before.as_deref()) {
         let (target_name, target) = selected.expect("hooks have a selected target");
         let prefixes: Vec<&Path> = wine
