@@ -1,0 +1,278 @@
+//! What the macOS capability list refuses, and what it still lets a Linux
+//! environment from a portable root do. Linux injects the list with
+//! `WINEO_TEST_PLATFORM`; macOS runs on its own list, with the switch that
+//! lets the fake Wine suite run there taken away.
+
+mod common;
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+#[cfg(target_os = "linux")]
+use common::steam::SteamFixture;
+use common::*;
+
+const NOT_ON_MACOS: &str = "Not available on macOS.";
+const ONLY_CROSSOVER: &str = "Only CrossOver runs Windows programs on macOS.";
+
+/// `wineo` on the macOS list, whatever OS runs the test.
+fn on_macos(mut command: Command) -> Command {
+    command.env_remove("WINEO_TEST_LINUX_RUNNERS");
+    if !cfg!(target_os = "macos") {
+        command.env("WINEO_TEST_PLATFORM", "macos");
+    }
+    command
+}
+
+fn mac(f: &Fixture, args: &[&str]) -> Output {
+    on_macos(f.wineo()).args(args).output().unwrap()
+}
+
+fn refused(output: &Output, message: &str, what: &str) {
+    assert!(!output.status.success(), "{what}: {}", stdout(output));
+    assert!(
+        stderr(output).contains(message),
+        "{what}: {}",
+        stderr(output)
+    );
+}
+
+fn script(f: &Fixture, name: &str, body: &str) -> PathBuf {
+    let dir = f.root.path().join("games");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    write_script(&path, body);
+    path
+}
+
+fn native(f: &Fixture, name: &str, text: &str) {
+    let config = f.config_dir().join(format!("environments/{name}.toml"));
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(config, format!("kind = \"native\"\n{text}")).unwrap();
+}
+
+const MARKS: &str = "#!/bin/sh\necho \"ran $*\" >> \"$0.ran\"\n";
+
+#[test]
+fn linux_only_commands_are_refused_on_the_macos_list() {
+    let f = Fixture::new();
+    f.environment("game", "");
+    for args in [
+        &["winetricks", "game", "corefonts"][..],
+        &["install", "game"],
+        &["uninstall", "game"],
+        &["update"],
+        &["desktop"],
+        &["runners", "download", "ge-proton"],
+        &["runners", "update"],
+        &["dxvk", "download"],
+        &["vkd3d", "update"],
+        &["download", "dxvk"],
+        &["import", "steam"],
+        &["import", "gog"],
+        &["import", "epic"],
+        &["import", "heroic"],
+        &["import", "roms"],
+        &["new", "-n", "other", "--native", "--exe", "sh", "--desktop"],
+    ] {
+        refused(&mac(&f, args), NOT_ON_MACOS, &args.join(" "));
+    }
+    // The Linux list never says it, whatever else goes wrong. Only commands
+    // that stay off the network are tried there.
+    for args in [
+        &["desktop"][..],
+        &["import", "roms"],
+        &["new", "-n", "other", "--native", "--exe", "sh", "--desktop"],
+    ] {
+        let linux = f.wineo().args(args).output().unwrap();
+        assert!(
+            !stderr(&linux).contains(NOT_ON_MACOS),
+            "{args:?}: {}",
+            stderr(&linux)
+        );
+    }
+    fs::remove_file(f.config_dir().join("environments/other.toml")).ok();
+    assert!(!f.config_dir().join("environments/other.toml").exists());
+}
+
+#[test]
+fn a_windows_program_on_wine_or_proton_is_refused_and_nothing_runs() {
+    let f = Fixture::new();
+    let exe = script(&f, "game.exe", MARKS);
+    let target = format!("[targets.game]\nexe = \"{}\"\n", exe.display());
+    f.environment("wine", &target);
+    f.install_proton("GE-Proton9-1");
+    f.proton_environment("proton", "GE-Proton9-1", &target);
+    for name in ["wine", "proton"] {
+        for args in [
+            &["start", name][..],
+            &["run", name],
+            &["exec", name, "--", "game.exe"],
+        ] {
+            refused(&mac(&f, args), ONLY_CROSSOVER, &args.join(" "));
+        }
+    }
+    assert!(!exe.with_extension("exe.ran").exists());
+    // Naming a Linux runner for a new environment is refused the same way.
+    refused(
+        &mac(&f, &["new", "-n", "fresh", "--runner", "wine"]),
+        ONLY_CROSSOVER,
+        "new --runner wine",
+    );
+    assert!(!f.config_dir().join("environments/fresh.toml").exists());
+}
+
+#[test]
+fn a_native_environment_runs_and_ignores_global_defaults_on_macos() {
+    let f = Fixture::new();
+    let game = script(&f, "game.sh", MARKS);
+    f.global_config("gamemode = true\nmangohud = true\n");
+    native(
+        &f,
+        "dusk",
+        &format!("[targets.game]\nexe = \"{}\"\n", game.display()),
+    );
+    let ran = mac(&f, &["run", "dusk"]);
+    assert_success(&ran);
+    let marks = fs::read_to_string(format!("{}.ran", game.display())).unwrap();
+    assert_eq!(marks, "ran \n");
+    // gamemode came from the global default, and macOS left it out.
+    assert!(!f.root.path().join("gamemode-ran").exists());
+    assert!(!stderr(&ran).contains("gamemode"), "{}", stderr(&ran));
+}
+
+#[test]
+fn what_an_environment_or_target_sets_is_refused_before_any_hook() {
+    for setting in [
+        "gamemode = true\n",
+        "mangohud = true\n",
+        "[gamescope]\nwidth = 1280\n",
+        "[emulation]\nemulator = \"custom\"\nrom = \"/roms/a.sfc\"\n",
+    ] {
+        let f = Fixture::new();
+        let game = script(&f, "game.sh", MARKS);
+        let mark = f.root.path().join("before-ran");
+        native(
+            &f,
+            "dusk",
+            &format!(
+                "{setting}\n[hooks]\nbefore = 'touch \"{}\"'\n\n[targets.game]\nexe = \"{}\"\n",
+                mark.display(),
+                game.display()
+            ),
+        );
+        refused(&mac(&f, &["run", "dusk"]), NOT_ON_MACOS, setting);
+        assert!(!mark.exists(), "{setting}: the before hook ran");
+        assert!(!PathBuf::from(format!("{}.ran", game.display())).exists());
+    }
+    // A target's own setting too, while the environment's is off.
+    let f = Fixture::new();
+    let game = script(&f, "game.sh", MARKS);
+    native(
+        &f,
+        "dusk",
+        &format!(
+            "gamemode = false\n\n[targets.game]\nexe = \"{}\"\ngamemode = true\n",
+            game.display()
+        ),
+    );
+    refused(&mac(&f, &["run", "dusk"]), NOT_ON_MACOS, "target gamemode");
+}
+
+/// A Steam, GOG, or Epic game from a portable root loads, and can be tagged,
+/// noted, and removed, but not started.
+#[test]
+fn a_linux_environment_from_a_portable_root_loads_but_doesnt_start() {
+    let f = Fixture::new();
+    let game = script(&f, "game.sh", MARKS);
+    let dir = f.config_dir().join("environments");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("civ.toml"),
+        "kind = \"proxied\"\nlauncher = \"steam\"\napp_id = \"289070\"\n",
+    )
+    .unwrap();
+    native(
+        &f,
+        "rim",
+        &format!(
+            "gog_id = \"1094900106\"\n\n[targets.game]\nexe = \"{}\"\n",
+            game.display()
+        ),
+    );
+    for name in ["civ", "rim"] {
+        refused(&mac(&f, &["start", name]), NOT_ON_MACOS, name);
+        assert_success(&mac(&f, &["tag", "add", "old", name]));
+        assert_success(&mac(&f, &["notes", "set", name, "from Linux"]));
+        let listed = mac(&f, &["list"]);
+        assert_success(&listed);
+        assert!(stdout(&listed).contains(name), "{}", stdout(&listed));
+    }
+    // Saving another key leaves the ones macOS can't use as they were.
+    let wine = Fixture::new();
+    wine.environment(
+        "game",
+        "# mine\ngamemode = true\nwinetricks = [\"corefonts\"]\n",
+    );
+    let path = wine.config_dir().join("environments/game.toml");
+    assert_success(&mac(&wine, &["set", "game", "title=Old game"]));
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("# mine\ngamemode = true\nwinetricks = [\"corefonts\"]\n"),
+        "{text}"
+    );
+    assert!(text.contains("title = \"Old game\""), "{text}");
+    let removed = mac(&wine, &["rm", "game"]);
+    assert_success(&removed);
+    assert!(!path.exists());
+    let removed = mac(&f, &["rm", "civ"]);
+    assert_success(&removed);
+}
+
+/// A lost Steam run is released on the macOS list without Steam being
+/// looked for, by `status` and by `validate --fix`.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lost_steam_run_is_released_on_the_macos_list() {
+    for cleaner in [&["status", "civ"][..], &["validate", "civ", "--fix"]] {
+        let s = SteamFixture::new();
+        s.config("");
+        assert_success(&s.run(&["start", "civ"]));
+        wait_for("the claim", || {
+            let state = s.f.state("civ");
+            state.contains("running_at = ") && !state.contains("phase = \"starting\"")
+        });
+        let supervisor = s.f.runtime("civ").holder_pid().unwrap().unwrap();
+        let _ = rustix::process::kill_process(
+            rustix::process::Pid::from_raw(supervisor as i32).unwrap(),
+            rustix::process::Signal::KILL,
+        );
+        wait_for("the run lock to go", || {
+            !s.f.runtime("civ").is_running().unwrap()
+        });
+        let cleaned = on_macos(s.wineo()).args(cleaner).output().unwrap();
+        assert_success(&cleaned);
+        let state = s.f.state("civ");
+        assert!(state.contains("status = \"stopped\""), "{state}");
+        assert!(state.contains("lost = true"), "{state}");
+        // Steam's game still runs, but macOS never looks for it.
+        let shown = on_macos(s.wineo())
+            .args(["status", "civ"])
+            .output()
+            .unwrap();
+        assert_success(&shown);
+        assert!(
+            !stdout(&shown).contains("started from Steam"),
+            "{}",
+            stdout(&shown)
+        );
+        let linux = s.run(&["status", "civ"]);
+        assert!(
+            stdout(&linux).contains("started from Steam"),
+            "{}",
+            stdout(&linux)
+        );
+        assert_success(&s.run(&["stop", "civ"]));
+    }
+}
