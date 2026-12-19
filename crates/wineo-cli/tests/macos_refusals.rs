@@ -654,3 +654,25 @@ fn restart_refuses_before_it_stops_the_running_game() {
     assert!(!mark.exists(), "the before hook ran");
     assert_success(&mac(&f, &["stop", "dusk"]));
 }
+
+/// `wineo runners` shows a Linux runner as refused without running it to ask
+/// its version, as it shows any runner it can't use.
+#[test]
+fn runners_list_shows_linux_runners_refused_without_running_them() {
+    let f = Fixture::new();
+    f.install_runner("old");
+    let listed = mac(&f, &["runners"]);
+    assert_success(&listed);
+    let out = stdout(&listed);
+    assert!(!out.contains("wine-fake"), "{out}");
+    for name in ["wine", "old"] {
+        let row = out
+            .lines()
+            .find(|line| line.split_whitespace().next() == Some(name))
+            .unwrap_or_else(|| panic!("{name}: {out}"));
+        assert!(row.contains(ONLY_CROSSOVER), "{row}");
+    }
+    // The Linux list asks each one.
+    let linux = on_linux(f.wineo()).args(["runners"]).output().unwrap();
+    assert!(stdout(&linux).contains("wine-fake"), "{}", stdout(&linux));
+}

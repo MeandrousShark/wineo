@@ -273,10 +273,23 @@ impl Runners {
     /// picker offers them in. Ones that don't resolve are kept, so a caller
     /// can say why or leave them out.
     pub fn candidates(&self, listing: &Listing) -> Vec<Candidate> {
+        // Refused like `resolve` refuses them, so nothing runs one to ask
+        // its version where it can't be used.
+        let linux = crate::capabilities::Capabilities::current()
+            .has(crate::capabilities::Feature::LinuxRunners);
+        let usable = |runner: Result<Runner>| {
+            runner.and_then(|runner| {
+                if linux || runner.is_crossover() {
+                    Ok(runner)
+                } else {
+                    Err(Error::OnlyCrossOver)
+                }
+            })
+        };
         let mut candidates = vec![Candidate {
             kind: CandidateKind::System,
             name: Runner::SYSTEM.to_owned(),
-            runner: Runner::system(),
+            runner: usable(Runner::system()),
         }];
         if crate::crossover::reserved() {
             candidates.extend(crossover_candidates(crate::crossover::find));
@@ -284,7 +297,7 @@ impl Runners {
         candidates.extend(listing.runners.iter().map(|runner| Candidate {
             kind: CandidateKind::Installed,
             name: runner.name().to_owned(),
-            runner: Ok(runner.clone()),
+            runner: usable(Ok(runner.clone())),
         }));
         candidates.extend(crate::runner_alias::ALIASES.iter().map(|alias| Candidate {
             kind: CandidateKind::Alias,
