@@ -25,6 +25,12 @@ fn on_macos(mut command: Command) -> Command {
     command
 }
 
+/// `wineo` on the Linux list, for comparing, whatever OS runs the test.
+fn on_linux(mut command: Command) -> Command {
+    command.env("WINEO_TEST_PLATFORM", "linux");
+    command
+}
+
 fn mac(f: &Fixture, args: &[&str]) -> Output {
     on_macos(f.wineo()).args(args).output().unwrap()
 }
@@ -99,7 +105,7 @@ fn linux_only_commands_are_refused_on_the_macos_list() {
         &["import", "roms"],
         &["new", "-n", "other", "--native", "--exe", "sh", "--desktop"],
     ] {
-        let linux = f.wineo().args(args).output().unwrap();
+        let linux = on_linux(f.wineo()).args(args).output().unwrap();
         assert!(
             !stderr(&linux).contains(NOT_ON_MACOS),
             "{args:?}: {}",
@@ -158,7 +164,7 @@ fn a_native_environment_runs_and_ignores_global_defaults_on_macos() {
         "{}",
         stdout(&ran)
     );
-    let linux = f.run(&["run", "dusk"]);
+    let linux = on_linux(f.wineo()).args(["run", "dusk"]).output().unwrap();
     assert_success(&linux);
     assert!(
         stdout(&linux).contains("gamemoderun wrapped"),
@@ -427,8 +433,7 @@ fn validate_reports_the_refusals_and_the_ignored_defaults() {
     assert_eq!(found, expected, "{}", stdout(&output));
 
     // The Linux list has none of these, and checks for Linux programs again.
-    let linux = f
-        .wineo()
+    let linux = on_linux(f.wineo())
         .args(["validate", "--json"])
         .env("PATH", &f.sandbox)
         .output()

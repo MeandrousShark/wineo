@@ -8,6 +8,16 @@ use std::fs;
 
 use common::*;
 
+/// The fake Wine runners these move between need the Linux list, which a
+/// macOS run without `WINEO_TEST_LINUX_RUNNERS` wouldn't have.
+fn run(f: &Fixture, args: &[&str]) -> std::process::Output {
+    f.wineo()
+        .env("WINEO_TEST_PLATFORM", "linux")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
 fn config(f: &Fixture, name: &str) -> String {
     fs::read_to_string(f.config_dir().join(format!("environments/{name}.toml"))).unwrap()
 }
@@ -24,9 +34,9 @@ fn switch_moves_every_environment_and_skips_a_running_one() {
     let alpha = f.config_dir().join("environments/alpha.toml");
     let text = fs::read_to_string(&alpha).unwrap();
     fs::write(&alpha, format!("# kept\n{text}")).unwrap();
-    assert_success(&f.run(&["start", "hades"]));
+    assert_success(&run(&f, &["start", "hades"]));
 
-    let switched = f.run(&["runners", "switch", "old", "new"]);
+    let switched = run(&f, &["runners", "switch", "old", "new"]);
     assert_success(&switched);
     assert_eq!(
         stdout(&switched),
@@ -41,15 +51,15 @@ fn switch_moves_every_environment_and_skips_a_running_one() {
     assert!(config(&f, "hades").contains("runner = \"old\""));
     assert!(config(&f, "other").contains("runner = \"new\""));
 
-    assert_success(&f.run(&["stop", "--force", "hades"]));
-    let switched = f.run(&["runners", "switch", "old", "new"]);
+    assert_success(&run(&f, &["stop", "--force", "hades"]));
+    let switched = run(&f, &["runners", "switch", "old", "new"]);
     assert_eq!(
         stdout(&switched),
         "Moved 1 environment to new.\n",
         "{}",
         stderr(&switched)
     );
-    let none = f.run(&["runners", "switch", "old", "new"]);
+    let none = run(&f, &["runners", "switch", "old", "new"]);
     assert_success(&none);
     assert_eq!(stdout(&none), "No environments use old.\n");
 }
@@ -61,7 +71,7 @@ fn switch_refuses_a_missing_target_and_reports_what_set_refuses() {
     let f = Fixture::new();
     f.install_runner("old");
     f.environment_with_runner("alpha", "old", "");
-    let missing = f.run(&["runners", "switch", "old", "nowhere"]);
+    let missing = run(&f, &["runners", "switch", "old", "nowhere"]);
     assert!(!missing.status.success());
     assert_eq!(stdout(&missing), "", "{}", stderr(&missing));
     assert!(config(&f, "alpha").contains("runner = \"old\""));
@@ -70,7 +80,7 @@ fn switch_refuses_a_missing_target_and_reports_what_set_refuses() {
     f.install_runner("old2");
     f.environment_with_runner("beta", "old2", "");
     f.install_proton("GE-Proton9-1");
-    let refused = f.run(&["runners", "switch", "old2", "GE-Proton9-1"]);
+    let refused = run(&f, &["runners", "switch", "old2", "GE-Proton9-1"]);
     assert_eq!(refused.status.code(), Some(1), "{}", stdout(&refused));
     assert_eq!(stdout(&refused), "Moved 0 environments to GE-Proton9-1.\n");
     assert!(
