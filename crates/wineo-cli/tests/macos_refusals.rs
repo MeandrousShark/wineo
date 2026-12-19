@@ -141,7 +141,7 @@ fn a_windows_program_on_wine_or_proton_is_refused_and_nothing_runs() {
 fn a_native_environment_runs_and_ignores_global_defaults_on_macos() {
     let f = Fixture::new();
     let game = script(&f, "game.sh", MARKS);
-    f.global_config("gamemode = true\nmangohud = true\n");
+    f.global_config("gamemode = true\nwayland = true\n");
     native(
         &f,
         "dusk",
@@ -151,9 +151,20 @@ fn a_native_environment_runs_and_ignores_global_defaults_on_macos() {
     assert_success(&ran);
     let marks = fs::read_to_string(format!("{}.ran", game.display())).unwrap();
     assert_eq!(marks, "ran \n");
-    // gamemode came from the global default, and macOS left it out.
-    assert!(!f.root.path().join("gamemode-ran").exists());
-    assert!(!stderr(&ran).contains("gamemode"), "{}", stderr(&ran));
+    // gamemode came from the global default, and macOS left it out, while
+    // the Linux list wraps the same launch in it.
+    assert!(
+        !stdout(&ran).contains("gamemoderun wrapped"),
+        "{}",
+        stdout(&ran)
+    );
+    let linux = f.run(&["run", "dusk"]);
+    assert_success(&linux);
+    assert!(
+        stdout(&linux).contains("gamemoderun wrapped"),
+        "{}",
+        stdout(&linux)
+    );
 }
 
 #[test]
