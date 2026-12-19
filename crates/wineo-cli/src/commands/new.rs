@@ -806,6 +806,15 @@ fn installed(prefix: &Path) -> Option<Listing> {
     wineo_core::programs::scan(&wine_prefix).ok()
 }
 
+/// What `new` says when a template's picks are left out for `runner`.
+pub(crate) fn components_omitted(runner: &str) -> String {
+    if wineo_core::crossover::names_crossover(runner) {
+        tr!("new-crossover-omitted", runner = runner)
+    } else {
+        tr!("new-components-omitted", runner = runner)
+    }
+}
+
 #[cfg(test)]
 use crate::snapshot;
 
@@ -1463,14 +1472,5 @@ mod tests {
                 }
             );
         }
-    }
-}
-
-/// What `new` says when a template's picks are left out for `runner`.
-pub(crate) fn components_omitted(runner: &str) -> String {
-    if wineo_core::crossover::names_crossover(runner) {
-        tr!("new-crossover-omitted", runner = runner)
-    } else {
-        tr!("new-components-omitted", runner = runner)
     }
 }
