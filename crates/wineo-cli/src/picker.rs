@@ -256,7 +256,7 @@ pub fn add_program<I: Input, W: Write>(
         args: Vec::new(),
         cwd: None,
         name: Some(program.name.clone()),
-        desktop: place.paths.portable_root().is_none(),
+        desktop: wineo_core::desktop::supported(place.paths).is_ok(),
     };
     let card = Card {
         adding: Some(&program.name),
@@ -468,7 +468,7 @@ impl Card<'_> {
             }
             fields.push((tr!("picker-change-args"), Field::Args));
             fields.push((tr!("picker-change-cwd"), Field::Cwd));
-            if place.paths.portable_root().is_none() {
+            if wineo_core::desktop::supported(place.paths).is_ok() {
                 fields.push((tr!("picker-change-desktop"), Field::Desktop));
             }
             if others && !default {

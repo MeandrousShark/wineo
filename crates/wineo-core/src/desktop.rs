@@ -419,7 +419,11 @@ pub fn remove_entry(paths: &Paths, entry: &Entry) -> Result<()> {
 /// Refuses a platform without desktop entries, and portable mode, whose
 /// environments never get them.
 pub fn supported(paths: &Paths) -> Result<()> {
-    Capabilities::current().check(Feature::DesktopEntries)?;
+    supported_on(Capabilities::current(), paths)
+}
+
+pub(crate) fn supported_on(capabilities: Capabilities, paths: &Paths) -> Result<()> {
+    capabilities.check(Feature::DesktopEntries)?;
     match paths.portable_root() {
         Some(_) => Err(Error::PortableDesktop),
         None => Ok(()),

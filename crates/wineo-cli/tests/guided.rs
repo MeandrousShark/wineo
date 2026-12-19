@@ -3338,3 +3338,78 @@ fn guided_gaming_on_macos_makes_a_bottle_without_what_crossover_cant_use() {
     assert!(config.contains("tags = [\"game\"]"), "{config}");
     assert!(!f.global_text().contains("external_runners"));
 }
+
+/// `wineo` on the macOS list, whatever OS runs the test.
+fn on_macos(mut command: Command) -> Command {
+    command.env_remove("WINEO_TEST_LINUX_RUNNERS");
+    if !cfg!(target_os = "macos") {
+        command.env("WINEO_TEST_PLATFORM", "macos");
+    }
+    command
+}
+
+/// Desktop entries are Linux-only, so on the macOS list a target added by
+/// guided `new` or `setup` starts without one and isn't offered one, and the
+/// new environment passes `validate`.
+#[test]
+fn guided_targets_on_macos_get_no_desktop_entry() {
+    let f = Fixture::new();
+    let exe = native_game(&f);
+    let mut command = on_macos(f.wineo());
+    command.arg("new");
+    let mut pty = Pty::spawn(command);
+    pty.expect("Choice: ");
+    pty.send("2");
+    pty.expect("Install name: ");
+    pty.send("dusk");
+    pty.expect("Executable, as a path or a name on PATH: ");
+    pty.send(&format!("'{}'", exe.display()));
+    pty.expect("Create it? [Y/n]: ");
+    pty.send("");
+    pty.expect("Adding \"dusklight\":");
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Save these changes?");
+    pty.expect("Choice: ");
+    pty.send("");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    let card = &output[output.find("Adding \"dusklight\":").unwrap()..];
+    assert!(card.contains("  desktop      no"), "{card}");
+    assert!(!card.contains("desktop entry"), "{card}");
+    assert!(
+        !f.config("dusk").contains("desktop"),
+        "{}",
+        f.config("dusk")
+    );
+
+    let other = f.root.path().join("games/other.sh");
+    write_script(&other, "#!/bin/sh\nexit 0\n");
+    let mut command = on_macos(f.wineo());
+    command.args(["setup", "dusk"]);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Choice [");
+    pty.send("1");
+    pty.expect("Executable, as a path or a name on PATH: ");
+    pty.send(other.to_str().unwrap());
+    pty.expect("Adding \"other\":");
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Choice [4]: ");
+    pty.send("");
+    pty.expect("Default: ");
+    pty.send("1");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    let config = f.config("dusk");
+    assert!(config.contains("[targets.other]"), "{config}");
+    assert!(!config.contains("desktop"), "{config}");
+
+    let validate = on_macos(f.wineo()).arg("validate").output().unwrap();
+    assert!(
+        validate.status.success(),
+        "{}{}",
+        stdout(&validate),
+        stderr(&validate)
+    );
+}
