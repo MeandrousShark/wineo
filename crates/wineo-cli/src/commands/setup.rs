@@ -59,10 +59,17 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
 fn refuse_proxied(environment: &Environment) -> anyhow::Result<()> {
     match &environment.config.kind {
         Kind::Wine(_) | Kind::Native => Ok(()),
-        Kind::Proxied(proxied) => bail!(
-            "{}",
-            proxied_key_message(&environment.name, proxied.launcher, "targets")
-        ),
+        Kind::Proxied(proxied) => {
+            // A launcher this platform lacks says so first.
+            wineo_core::capabilities::check_kind(
+                wineo_core::capabilities::Capabilities::current(),
+                &environment.config,
+            )?;
+            bail!(
+                "{}",
+                proxied_key_message(&environment.name, proxied.launcher, "targets")
+            )
+        }
     }
 }
 

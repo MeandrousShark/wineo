@@ -3542,4 +3542,15 @@ fn setup_on_macos_refuses_a_store_game_before_its_prefix() {
         assert!(!output.contains("Build"), "{name}: {output}");
     }
     assert!(!missing.exists());
+    // A Steam game says what it is before setup says it has no targets.
+    fs::write(
+        dir.join("civ.toml"),
+        "kind = \"proxied\"\nlauncher = \"steam\"\napp_id = \"289070\"\n",
+    )
+    .unwrap();
+    let mut command = on_macos(f.wineo_at_home());
+    command.args(["setup", "civ"]);
+    let (status, output) = Pty::spawn(command).finish();
+    assert!(!status.success(), "{output}");
+    assert!(output.contains("Not available on macOS."), "civ: {output}");
 }
