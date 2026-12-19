@@ -342,4 +342,69 @@ mod tests {
             assert!(Capabilities::LINUX.check(feature).is_ok());
         }
     }
+
+    fn config(text: &str) -> EnvironmentConfig {
+        EnvironmentConfig::parse(std::path::Path::new("/game.toml"), text).unwrap()
+    }
+
+    #[test]
+    fn an_environment_wants_what_its_own_config_turns_on() {
+        let wine = config(
+            "prefix = \"/p\"\nrunner = \"wine\"\narch = \"win64\"\ndxvk = \"latest\"\n\
+             winetricks = [\"corefonts\"]\ngamemode = true\nmangohud = false\n\
+             [gamescope]\nwidth = 1280\n\
+             [targets.quiet]\nexe = \"C:\\\\a.exe\"\ngamemode = false\ngamescope = false\n",
+        );
+        assert_eq!(
+            wanted(&wine, None),
+            [
+                Feature::LinuxRunners,
+                Feature::Components,
+                Feature::Winetricks,
+                Feature::Gamemode,
+                Feature::Gamescope,
+            ]
+        );
+        // A target's own settings win over the environment's.
+        let quiet = wine.targets.get("quiet").unwrap();
+        assert_eq!(
+            wanted(&wine, Some(quiet)),
+            [
+                Feature::LinuxRunners,
+                Feature::Components,
+                Feature::Winetricks
+            ]
+        );
+        let steam = config("kind = \"proxied\"\nlauncher = \"steam\"\napp_id = \"1\"\n");
+        assert_eq!(wanted(&steam, None), [Feature::Steam]);
+        let rom =
+            config("kind = \"native\"\n[emulation]\nemulator = \"custom\"\nrom = \"/r.sfc\"\n");
+        assert_eq!(wanted(&rom, None), [Feature::Emulators]);
+    }
+
+    #[test]
+    fn a_kind_is_refused_before_a_runner_and_linux_refuses_nothing() {
+        let gog =
+            config("prefix = \"/p\"\nrunner = \"GE-Proton\"\narch = \"win64\"\ngog_id = \"1\"\n");
+        assert_eq!(
+            first_refused(Capabilities::MACOS, &gog, None),
+            Some(Feature::Gog)
+        );
+        assert_eq!(first_refused(Capabilities::LINUX, &gog, None), None);
+        assert_eq!(
+            check_environment(Capabilities::MACOS, &gog, None)
+                .unwrap_err()
+                .to_string(),
+            NOT_ON_MACOS
+        );
+        let wine = config("prefix = \"/p\"\nrunner = \"wine\"\narch = \"win64\"\n");
+        assert_eq!(
+            check_environment(Capabilities::MACOS, &wine, None)
+                .unwrap_err()
+                .to_string(),
+            ONLY_CROSSOVER
+        );
+        let native = config("kind = \"native\"\n");
+        assert!(check_environment(Capabilities::MACOS, &native, None).is_ok());
+    }
 }
