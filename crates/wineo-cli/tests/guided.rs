@@ -3239,3 +3239,99 @@ fn bulk_steam_import_no_cancels_and_yes_imports() {
         assert_eq!(f.config_dir().join("environments/alpha.toml").exists(), yes);
     }
 }
+
+/// On the macOS list, guided `new` asks for a CrossOver program or a Mac one,
+/// offers only CrossOver's runners, no arch to change and no downloads, and
+/// a folder that's already there is explained rather than adopted.
+#[test]
+fn guided_new_on_macos_offers_only_what_crossover_can_do() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let taken = f.root.path().join("taken");
+    fs::create_dir_all(&taken).unwrap();
+    let mut command = f.wineo();
+    command
+        .env(CROSSOVER_SWITCH, &app)
+        .env_remove("WINEO_TEST_LINUX_RUNNERS")
+        .arg("new");
+    if !cfg!(target_os = "macos") {
+        command.env("WINEO_TEST_PLATFORM", "macos");
+    }
+    let mut pty = Pty::spawn(command);
+    pty.expect("What kind of environment?");
+    pty.expect("Windows program (CrossOver)");
+    pty.expect("Native Mac program");
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Template [1]: ");
+    pty.send("1");
+    pty.expect("Install name: ");
+    pty.send("game");
+    pty.expect("Prefix location [");
+    pty.send(&taken.display().to_string());
+    pty.expect("Settings for game:");
+    pty.expect("already exists, and CrossOver makes each bottle in a new folder");
+    pty.expect("Choice [1]: ");
+    pty.send("1");
+    pty.expect("Which runner?");
+    pty.expect("Runner");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    let card = &output[output.find("Settings for game:").unwrap()..];
+    let card = &card[..card.find("Which runner?").unwrap()];
+    assert!(card.contains("crossover"), "{card}");
+    assert!(!card.contains("Use these"), "{card}");
+    assert!(!card.contains("Change the arch"), "{card}");
+    assert!(!card.contains("Download a runner"), "{card}");
+    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    assert!(offered.contains("crossover-preview"), "{offered}");
+    assert!(!offered.contains("the system wine"), "{offered}");
+    assert!(!f.registered("game"));
+}
+
+/// On the macOS list the gaming template asks nothing about other
+/// launchers' builds, lands on CrossOver instead of Proton, and makes a
+/// bottle with nothing CrossOver can't use, so the game can start.
+#[test]
+fn guided_gaming_on_macos_makes_a_bottle_without_what_crossover_cant_use() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let mut command = f.wineo_at_home();
+    command
+        .env(CROSSOVER_SWITCH, &app)
+        .env_remove("WINEO_TEST_LINUX_RUNNERS")
+        .arg("new");
+    if !cfg!(target_os = "macos") {
+        command.env("WINEO_TEST_PLATFORM", "macos");
+    }
+    let mut pty = Pty::spawn(command);
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Template [1]: ");
+    pty.send("2");
+    pty.expect("Install name: ");
+    pty.send("game");
+    pty.expect("Prefix location [");
+    pty.send("");
+    pty.expect("  template  gaming (");
+    pty.expect("; without what CrossOver can't use)");
+    pty.expect("Choice [1]: ");
+    pty.send("1");
+    pty.expect("Choice [1]: ");
+    pty.send("3");
+    pty.expect("Create it? [Y/n]: ");
+    pty.send("");
+    pty.expect("Creating a CrossOver bottle in");
+    pty.expect("Add a target later with");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    assert!(!output.contains("Use Proton and Wine builds"), "{output}");
+    let config = f.config("game");
+    assert!(config.contains("runner = \"crossover\""), "{config}");
+    for key in ["gamemode", "dxvk", "vkd3d"] {
+        assert!(!config.contains(key), "{key}: {config}");
+    }
+    assert!(config.contains("tags = [\"game\"]"), "{config}");
+    assert!(!f.global_text().contains("external_runners"));
+}

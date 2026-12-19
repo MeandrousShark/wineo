@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use wineo_core::cancel::Token;
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::config::{Arch, ArtFetch, GlobalConfig};
 use wineo_core::create::{self, AfterInstall, CreateEvent, CreateRequest, Stepped};
 use wineo_core::environment::{Environment, EnvironmentIdentity};
@@ -19,7 +20,7 @@ use wineo_core::launch::Launch;
 use wineo_core::paths::Paths;
 use wineo_core::prefix;
 use wineo_core::programs::{Program, Source};
-use wineo_core::runner::Runner;
+use wineo_core::runner::{Family, Runner};
 use wineo_core::runners::{CandidateKind, Runners};
 use wineo_core::runtime::Runtime;
 use wineo_core::steamgriddb::Key;
@@ -434,8 +435,13 @@ fn shown_template(template: Option<&(String, Template)>, runner: Option<&Runner>
         runner: None,
         ..template.clone()
     };
-    match runner.map(|runner| template.for_runner(runner)) {
-        Some((fitted, true)) => tr!(
+    match runner.map(|runner| (runner, template.for_runner(runner))) {
+        Some((runner, (fitted, true))) if runner.is_crossover() => tr!(
+            "wizard-template-row-crossover",
+            name = name.as_str(),
+            sets = describe_template(&fitted)
+        ),
+        Some((_, (fitted, true))) => tr!(
             "wizard-template-row-proton",
             name = name.as_str(),
             sets = describe_template(&fitted)
@@ -511,10 +517,17 @@ fn describe_template(template: &Template) -> String {
 
 /// Wine or native. Asked first, since it decides every question after it.
 fn ask_kind<I: Input, W: Write>(prompt: &mut Prompt<I, W>) -> anyhow::Result<bool> {
-    let choices = numbered([
-        (tr!("wizard-kind-wine"), false),
-        (tr!("wizard-kind-native"), true),
-    ]);
+    let choices = if Capabilities::current().is_macos() {
+        numbered([
+            (tr!("wizard-kind-crossover"), false),
+            (tr!("wizard-kind-native-mac"), true),
+        ])
+    } else {
+        numbered([
+            (tr!("wizard-kind-wine"), false),
+            (tr!("wizard-kind-native"), true),
+        ])
+    };
     let (heading, enter) = (tr!("wizard-kind-question"), tr!("wizard-kind-enter"));
     match prompt.review(&heading, None, &enter, &choices, false)? {
         Reply::Value(native) => Ok(native.unwrap_or(false)),
@@ -605,9 +618,11 @@ fn ask_location<I: Input, W: Write>(
             )),
         }
     })?;
+    // A bottle is never adopted, so the settings say why instead.
     if let Reply::Value(dir) = &reply
         && let Ok(absolute) = paths.absolute(dir)
         && prefix::holds_prefix(&absolute)
+        && !wineo_core::crossover::bottle::is_bottle(&absolute)
     {
         prompt.say(tr!("wizard-location-existing"))?;
     }
@@ -716,10 +731,14 @@ fn settings<I: Input, W: Write>(
             entries.push((tr!("wizard-settings-accept"), Change::Accept));
         }
         entries.push((tr!("wizard-settings-runner"), Change::Runner));
-        if adopted.is_none() {
+        // CrossOver has only win64 bottles, so there's nothing to pick.
+        let crossover = runner.as_ref().is_ok_and(Runner::is_crossover);
+        if adopted.is_none() && !crossover {
             entries.push((tr!("wizard-settings-arch"), Change::Arch));
         }
-        entries.push((tr!("wizard-settings-download"), Change::Download));
+        if Capabilities::current().has(Feature::RunnerDownloads) {
+            entries.push((tr!("wizard-settings-download"), Change::Download));
+        }
         let label = prompt::choice_label();
         match prompt.choose(&heading, &label, &numbered(entries), Some("1"), true)? {
             Reply::Back => return Ok(Reply::Back),
@@ -777,6 +796,16 @@ fn combination_problem(
         )
     {
         return Some(tr!("wizard-proton-win64"));
+    }
+    // A bottle is always made new, in a folder that isn't there yet, and is
+    // always win64, whatever the default says.
+    if runner.is_crossover() {
+        if let Err(err) = create::check_arch(runner, Some(arch)) {
+            return Some(err.to_string());
+        }
+        if let Err(err) = prefix::check_new(runner, dir) {
+            return Some(err.to_string());
+        }
     }
     // The layout decides which kind of runner an existing prefix is for.
     let wine_prefix = runner.wine_prefix(dir);
@@ -873,7 +902,13 @@ fn pick_runner<I: Input, W: Write>(
     let listing = runners.list()?;
     let mut entries = Vec::new();
     let mut unusable = Vec::new();
-    for candidate in runners.candidates(&listing) {
+    // A platform without Linux runners offers only CrossOver.
+    let linux = Capabilities::current().has(Feature::LinuxRunners);
+    for candidate in runners
+        .candidates(&listing)
+        .into_iter()
+        .filter(|candidate| linux || candidate.kind == CandidateKind::CrossOver)
+    {
         match (candidate.kind, candidate.runner) {
             (CandidateKind::System, Ok(runner)) => entries.push((
                 tr!("wizard-runner-system", runner = describe_runner(&runner)),
@@ -886,8 +921,10 @@ fn pick_runner<I: Input, W: Write>(
             (_, Err(err)) => unusable.push(err.to_string()),
         }
     }
-    for (name, reason) in &listing.skipped {
-        unusable.push(format!("{name}: {}", reason.as_str()));
+    if linux {
+        for (name, reason) in &listing.skipped {
+            unusable.push(format!("{name}: {}", reason.as_str()));
+        }
     }
     let mut heading = tr!("wizard-runner-question");
     if !unusable.is_empty() {
@@ -1032,7 +1069,7 @@ fn review<I: Input, W: Write>(
     let runner = Runners::new(paths, global)?
         .resolve(answers.runner.as_deref().expect("chosen in the settings"))?;
     let adopted = adopted_arch(&runner, &dir);
-    let arch = if runner.is_proton() {
+    let arch = if runner.is_proton() || runner.is_crossover() {
         Arch::Win64
     } else {
         adopted.unwrap_or(answers.arch.unwrap_or(global.defaults.arch))
@@ -1478,10 +1515,10 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
                 eprintln!("{}", tr!("warning-line", message = warning.as_str()))
             }
             CreateEvent::BuildingPrefix { runner, .. } => {
-                let _ = self.prompt.say(if runner.is_proton() {
-                    tr!("wizard-building-proton", dir = shown)
-                } else {
-                    tr!("wizard-building-wine", dir = shown)
+                let _ = self.prompt.say(match runner.family() {
+                    Family::Proton => tr!("wizard-building-proton", dir = shown),
+                    Family::Wine => tr!("wizard-building-wine", dir = shown),
+                    Family::CrossOver => tr!("wizard-building-bottle", dir = shown),
                 });
             }
             CreateEvent::Saved => {
