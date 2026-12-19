@@ -611,6 +611,12 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
     family: Option<Family>,
     verbose: bool,
 ) -> anyhow::Result<Reply<String>> {
+    let capabilities = Capabilities::current();
+    let linux = capabilities.has(Feature::LinuxRunners);
+    // Without Linux runners only a CrossOver bottle has anything to run on.
+    if !linux && family.is_some_and(|family| family != Family::CrossOver) {
+        capabilities.check(Feature::LinuxRunners)?;
+    }
     loop {
         let runners = Runners::new(paths, global)?;
         let mut entries = Vec::new();
@@ -620,7 +626,9 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
             .into_iter()
             .filter_map(|candidate| candidate.runner.ok())
         {
-            if family.is_some_and(|expected| expected != runner.family()) {
+            if family.is_some_and(|expected| expected != runner.family())
+                || (!linux && runner.family() != Family::CrossOver)
+            {
                 continue;
             }
             entries.push((
@@ -638,7 +646,9 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
             .map(|i| (i + 1).to_string());
         let mut choices = numbered(entries);
         // Only Proton builds are downloaded.
-        if family.is_none_or(|family| family == Family::Proton) {
+        if family.is_none_or(|family| family == Family::Proton)
+            && capabilities.has(Feature::RunnerDownloads)
+        {
             choices.push(Choice::letter('d', tr!("import-download-proton"), None));
         }
         match prompt.choose(

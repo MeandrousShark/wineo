@@ -3413,3 +3413,61 @@ fn guided_targets_on_macos_get_no_desktop_entry() {
         stderr(&validate)
     );
 }
+
+/// On the macOS list a Wine prefix has no runner it can use, and a folder
+/// wineo can't tell is offered only CrossOver, with no Proton download.
+#[test]
+fn guided_import_on_macos_offers_only_crossover_and_no_download() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.install_proton("GE-Proton9-1");
+    let source = f.root.path().join("prefix");
+    fs::create_dir_all(source.join("drive_c")).unwrap();
+    fs::write(
+        source.join("system.reg"),
+        "WINE REGISTRY Version 2\n\n#arch=win64\n",
+    )
+    .unwrap();
+    let walk = |source: &std::path::Path| {
+        let mut command = on_macos(f.wineo_at_home());
+        command
+            .env(CROSSOVER_SWITCH, &app)
+            .args(["import", "prefix"])
+            .arg(source);
+        let mut pty = Pty::spawn(command);
+        pty.expect("Existing prefix [");
+        pty.send("");
+        pty.expect("Install name [");
+        pty.send("");
+        pty.expect("Game or software [1]: ");
+        pty.send("");
+        pty.expect("Mode [1]: ");
+        pty.send("");
+        pty.expect("Copy destination [");
+        pty.send("");
+        pty
+    };
+    let pty = walk(&source);
+    let (status, output) = pty.finish();
+    assert!(!status.success(), "{output}");
+    assert!(
+        output.contains("Only CrossOver runs Windows programs on macOS."),
+        "{output}"
+    );
+    assert!(!output.contains("Which runner?"), "{output}");
+
+    let unknown = f.root.path().join("unknown");
+    fs::create_dir_all(unknown.join("drive_c")).unwrap();
+    let mut pty = walk(&unknown);
+    pty.expect("Which runner?");
+    pty.expect("Runner");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    assert!(offered.contains("crossover"), "{offered}");
+    assert!(!offered.contains("GE-Proton"), "{offered}");
+    assert!(!offered.contains(") wine"), "{offered}");
+    assert!(!offered.contains("Download a Proton runner"), "{offered}");
+    assert!(!f.registered("prefix") && !f.registered("unknown"));
+}
