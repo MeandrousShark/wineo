@@ -588,6 +588,7 @@ impl Launch {
         resolution: ExecResolution,
     ) -> Result<Self> {
         resolution.check(program)?;
+        crate::capabilities::check_kind(Capabilities::current(), &environment.config)?;
         let (runner, prefix, mut build_guards) = open(paths, global, environment)?;
         build_guards.extend(crate::build_lock::config(
             paths,

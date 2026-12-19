@@ -289,6 +289,19 @@ pub fn check_environment(
     }
 }
 
+/// Refuses an environment whose kind (Steam, GOG, Epic, emulated) this
+/// platform lacks, leaving its runner and settings to whoever checks them,
+/// so running anything in it says what it is first.
+pub fn check_kind(capabilities: Capabilities, config: &EnvironmentConfig) -> Result<()> {
+    if wanted(config, None)
+        .into_iter()
+        .any(|feature| is_kind(feature) && !capabilities.has(feature))
+    {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
+}
+
 /// Whether `feature` is what an environment is, rather than a setting it has.
 fn is_kind(feature: Feature) -> bool {
     matches!(

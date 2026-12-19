@@ -544,3 +544,65 @@ fn validate_notes_an_explicit_wine_default_without_crossover() {
         "{found:?}"
     );
 }
+
+/// A bottle carrying a GOG or Epic game is refused for what it is before
+/// anything runs in it, by `exec` as by `start`.
+#[test]
+fn exec_in_a_bottle_with_a_store_game_is_refused_for_its_kind() {
+    for id in ["gog_id = \"1094900106\"\n", "epic_id = \"Fortnite\"\n"] {
+        let f = Fixture::new();
+        let app = f.crossover_app();
+        let game = script(&f, "game.sh", MARKS);
+        f.environment_with_runner("game", "crossover", "");
+        let path = f.config_dir().join("environments/game.toml");
+        let text = format!("{id}{}", fs::read_to_string(&path).unwrap());
+        fs::write(&path, text).unwrap();
+        let exec = on_macos(f.wineo())
+            .env(CROSSOVER_SWITCH, &app)
+            .args(["exec", "game", "--"])
+            .arg(&game)
+            .output()
+            .unwrap();
+        refused(&exec, NOT_ON_MACOS, id);
+        assert!(!PathBuf::from(format!("{}.ran", game.display())).exists());
+        // The bottle alone runs it.
+        fs::write(&path, fs::read_to_string(&path).unwrap().replace(id, "")).unwrap();
+        let exec = on_macos(f.wineo())
+            .env(CROSSOVER_SWITCH, &app)
+            .args(["exec", "game", "--"])
+            .arg(&game)
+            .output()
+            .unwrap();
+        assert_success(&exec);
+    }
+}
+
+/// `restart` refuses a target setting macOS lacks before it stops the
+/// running game, even when a before hook would otherwise come first.
+#[test]
+fn restart_refuses_before_it_stops_the_running_game() {
+    let f = Fixture::new();
+    let game = script(&f, "game.sh", "#!/bin/sh\nexec sleep 30\n");
+    let mark = f.root.path().join("before-ran");
+    native(
+        &f,
+        "dusk",
+        &format!(
+            "[hooks]\nbefore = 'touch \"{}\"'\n\n[targets.game]\nexe = \"{}\"\n\n[targets.wrapped]\nexe = \"{}\"\ngamemode = true\n",
+            mark.display(),
+            game.display(),
+            game.display()
+        ),
+    );
+    assert_success(&mac(&f, &["start", "dusk", "--target", "game"]));
+    wait_for("the run", || f.runtime("dusk").is_running().unwrap());
+    fs::remove_file(&mark).unwrap();
+    refused(
+        &mac(&f, &["restart", "dusk", "--target", "wrapped"]),
+        NOT_ON_MACOS,
+        "restart",
+    );
+    assert!(f.runtime("dusk").is_running().unwrap());
+    assert!(!mark.exists(), "the before hook ran");
+    assert_success(&mac(&f, &["stop", "dusk"]));
+}
