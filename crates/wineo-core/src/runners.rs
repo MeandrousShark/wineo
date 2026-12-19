@@ -14,6 +14,8 @@ use crate::name;
 use crate::paths::Paths;
 use crate::runner::Runner;
 
+pub mod switch;
+
 /// Why a directory in the runners root is not usable as one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Skipped {

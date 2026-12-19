@@ -152,6 +152,9 @@ help-runners-update-long =
 help-runners-update--families = ge-proton, proton-cachyos, dxvk, or vkd3d; leave it off for every one that has a build
 help-runners-update--check = Print what be newer an' haul down nothin'
 help-runners-update--json = With --check, print it all as JSON
+help-runners-switch = Move every environment sailin' with one runner over to another
+help-runners-switch--from = Runner the environments sail with now
+help-runners-switch--to = Runner to move 'em aboard
 
 ## wineo download
 help-download = Deprecated, so steer for runners download, dxvk download, or vkd3d download

@@ -98,3 +98,20 @@ remove-build-runner-question = Remove runner { $name } ({ $size })?
 # $component is DXVK or vkd3d-proton.
 remove-build-question = Remove { $component } build { $name } ({ $size })?
 external-runners-question = Use Proton and Wine builds from Steam, Heroic, and Lutris too?
+
+## Moving every environment from one runner to another. $from and $to are
+## runner names, $names environment names joined with commas, and $error
+## core's English.
+
+runners-switch-moved =
+    { $count ->
+        [one] Moved { $count } environment to { $to }.
+       *[other] Moved { $count } environments to { $to }.
+    }
+runners-switch-running =
+    { $count ->
+        [one] { $count } is running and was skipped: { $names }
+       *[other] { $count } are running and were skipped: { $names }
+    }
+runners-switch-none = No environments use { $from }.
+runners-switch-refused = { $name } stays on { $from }: { $error }
