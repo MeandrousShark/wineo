@@ -353,7 +353,7 @@ fn validate_reports_the_refusals_and_the_ignored_defaults() {
         &f,
         "snes",
         &format!(
-            "[emulation]\nemulator = \"custom\"\nrom = \"/missing/a.sfc\"\n\n[targets.game]\nexe = \"{}\"\n",
+            "[emulation]\nemulator = \"custom\"\nrom = \"/missing/a.sfc\"\n\n[targets.game]\nexe = \"{}\"\ndesktop = true\n",
             game.display()
         ),
     );
@@ -386,6 +386,11 @@ fn validate_reports_the_refusals_and_the_ignored_defaults() {
             "unavailable_on_macos",
             "snes",
             "emulators: Not available on macOS.",
+        ),
+        (
+            "unavailable_on_macos",
+            "snes",
+            "desktop entries: Not available on macOS.",
         ),
         (
             "unavailable_on_macos",

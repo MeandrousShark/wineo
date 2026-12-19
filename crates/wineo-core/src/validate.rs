@@ -2069,6 +2069,22 @@ fn check_desktop(
     report: &mut Report,
 ) -> Result<()> {
     let name = environment.name.as_str();
+    // A launch skips them, so this is the one place they're refused.
+    if !Capabilities::current().has(Feature::DesktopEntries) {
+        if !desktop::requested_targets(environment).is_empty() {
+            report.push(Problem::new(
+                Code::UnavailableOnMacos,
+                Some(name),
+                format!(
+                    "{}: {}",
+                    Feature::DesktopEntries.label(),
+                    capabilities::NOT_ON_MACOS
+                ),
+                None,
+            ));
+        }
+        return Ok(());
+    }
     if paths.portable_root().is_some() {
         if !desktop::requested_targets(environment).is_empty() {
             report.push(Problem::new(
