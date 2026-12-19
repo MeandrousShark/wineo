@@ -1084,6 +1084,7 @@ fn on_its_own(command: &mut Command) -> &mut Command {
 
 /// The test-only switch that lets Linux runners (Wine, Proton, umu) run on
 /// macOS. Unpromised, like every `WINEO_TEST_*` variable.
+#[cfg(debug_assertions)]
 const LINUX_RUNNERS_SWITCH: &str = "WINEO_TEST_LINUX_RUNNERS";
 
 /// Whether a Linux runner may run here: always on Linux, and on macOS only
@@ -1092,7 +1093,12 @@ const LINUX_RUNNERS_SWITCH: &str = "WINEO_TEST_LINUX_RUNNERS";
 /// umu runners keeps covering the Darwin process layer, while their own
 /// tests leave it unset.
 pub fn linux_runners_allowed() -> bool {
-    linux_runners_allowed_by(std::env::var_os(LINUX_RUNNERS_SWITCH).as_deref())
+    // Read only in debug builds, like the other test overrides.
+    #[cfg(debug_assertions)]
+    let switch = std::env::var_os(LINUX_RUNNERS_SWITCH);
+    #[cfg(not(debug_assertions))]
+    let switch: Option<std::ffi::OsString> = None;
+    linux_runners_allowed_by(switch.as_deref())
 }
 
 fn linux_runners_allowed_by(switch: Option<&OsStr>) -> bool {

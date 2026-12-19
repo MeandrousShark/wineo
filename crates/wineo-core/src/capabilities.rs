@@ -93,6 +93,15 @@ pub enum Platform {
     MacOs,
 }
 
+/// The test switch, read only in debug builds like the other test
+/// overrides, so a release binary follows its host whatever is set.
+fn test_switch() -> Option<std::ffi::OsString> {
+    #[cfg(debug_assertions)]
+    return std::env::var_os(TEST_SWITCH);
+    #[cfg(not(debug_assertions))]
+    None
+}
+
 /// What this platform can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
@@ -112,7 +121,7 @@ impl Capabilities {
     /// suite run there, else the OS's own.
     pub fn current() -> Self {
         Self::pick(
-            std::env::var_os(TEST_SWITCH).as_deref(),
+            test_switch().as_deref(),
             crate::runner::linux_runners_allowed(),
         )
     }
@@ -301,6 +310,19 @@ mod tests {
         assert_eq!(
             Capabilities::pick(Some(OsStr::new("linux")), false),
             Capabilities::LINUX
+        );
+    }
+
+    /// Run in an optimized build with both switches set, as in
+    /// `WINEO_TEST_PLATFORM=macos WINEO_TEST_LINUX_RUNNERS=1 cargo test
+    /// -p wineo-core --profile release-fast --lib release_builds`.
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn release_builds_ignore_the_test_switches() {
+        assert_eq!(test_switch(), None);
+        assert_eq!(
+            crate::runner::linux_runners_allowed(),
+            cfg!(target_os = "linux")
         );
     }
 
