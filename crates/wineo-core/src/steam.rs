@@ -124,6 +124,11 @@ pub fn active_for(
 ) -> Option<Install> {
     #[cfg(any(test, feature = "test-support"))]
     crate::read_log::note(&paths.home().join(".steam/root"));
+    // A copied Steam folder on a platform without Steam is never looked in,
+    // so nothing scans for or stops a Steam game there.
+    if !crate::capabilities::Capabilities::current().has(crate::capabilities::Feature::Steam) {
+        return None;
+    }
     active_install(&installs(paths.home()), global.steam).cloned()
 }
 

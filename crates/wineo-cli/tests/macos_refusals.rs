@@ -286,7 +286,11 @@ fn a_linux_environment_from_a_portable_root_loads_but_doesnt_start() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_lost_steam_run_is_released_on_the_macos_list() {
-    for cleaner in [&["status", "civ"][..], &["validate", "civ", "--fix"]] {
+    for cleaner in [
+        &["status", "civ"][..],
+        &["validate", "civ", "--fix"],
+        &["stop", "civ"],
+    ] {
         let s = SteamFixture::new();
         s.config("");
         assert_success(&s.run(&["start", "civ"]));
@@ -313,6 +317,13 @@ fn a_lost_steam_run_is_released_on_the_macos_list() {
             );
         } else {
             assert_success(&cleaned);
+        }
+        if cleaner[0] == "stop" {
+            assert!(
+                stderr(&cleaned).contains("wineo lost track of civ's last run"),
+                "{}",
+                stderr(&cleaned)
+            );
         }
         let state = s.f.state("civ");
         assert!(state.contains("status = \"stopped\""), "{state}");
