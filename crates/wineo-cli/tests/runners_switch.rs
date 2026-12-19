@@ -149,7 +149,9 @@ fn a_failure_after_the_write_reports_the_environment_as_moved() {
 }
 
 /// A runner set by something else after the switch read the environment,
-/// but before it took the lock, wins: the switch leaves it and says so.
+/// but before it took the lock, wins: the switch leaves it and says so. The
+/// gate that reaches that moment is read only in debug builds.
+#[cfg(debug_assertions)]
 #[test]
 fn switch_leaves_an_environment_set_meanwhile() {
     let f = Fixture::new();
