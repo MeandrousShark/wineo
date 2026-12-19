@@ -558,6 +558,30 @@ fn set_prefix_to_a_bottle_outside_the_prefix_root_is_refused() {
     ));
 }
 
+/// Switching to CrossOver follows the same rule for the folder the
+/// environment already names, which only a hand-edited config can point at
+/// a bottle while on Wine.
+#[test]
+fn set_runner_to_crossover_on_a_bottle_outside_the_prefix_root_is_refused() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let outside = f.root.path().join("Portable/prefixes/game");
+    bottle(&outside, ARM64);
+    hand_written(&f, "outside", "wine", &outside);
+    refused(
+        &run(&f, &app, &["set", "outside", "runner=crossover"]),
+        "is already a CrossOver bottle. Bring it in with `wineo import` instead.",
+    );
+    assert!(f.created_config("outside").contains("runner = \"wine\""));
+    assert_eq!(conf(&outside), ARM64);
+
+    let inside = prefixes(&f).join("kept");
+    bottle(&inside, ARM64);
+    hand_written(&f, "inside", "wine", &inside);
+    assert_success(&run(&f, &app, &["set", "inside", "runner=crossover"]));
+    assert!(f.created_config("inside").contains("crossover"));
+}
+
 #[test]
 fn cloning_a_bottle_gives_the_copy_a_new_id() {
     let f = Fixture::new();

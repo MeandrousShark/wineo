@@ -158,18 +158,9 @@ pub fn apply(
                 .collect();
             for prefix in &moved {
                 crate::environment::check_prefix_for(paths, name, prefix, crossover)?;
-                // After the sharing check, which names the owner. As for
-                // `import --adopt`: a bottle elsewhere, like a portable
-                // folder's or the CrossOver app's own, is brought in as a copy.
-                if crossover
-                    && crate::crossover::bottle::is_bottle(prefix)
-                    && !crate::import::inside_prefix_root(
-                        paths,
-                        &GlobalConfig::load_or_default(paths)?.config,
-                        prefix,
-                    )?
-                {
-                    return Err(Error::CrossOver(crate::crossover::text::use_import(prefix)).into());
+                // After the sharing check, which names the owner.
+                if crossover {
+                    check_bottle_in_root(paths, prefix)?;
                 }
                 if let Some(runner) = &runner {
                     prefix::check_layout_named(runner, prefix)?;
@@ -182,6 +173,7 @@ pub fn apply(
                 && let Some((_, Some(prefix))) = &current
             {
                 crate::environment::check_prefix_for(paths, name, prefix, true)?;
+                check_bottle_in_root(paths, prefix)?;
             }
             Some(guard)
         }
@@ -688,6 +680,22 @@ fn check_runner(
 }
 
 /// Where a `prefix=` setting would point.
+/// Refuses a CrossOver environment's folder that is a bottle outside the
+/// prefix root, as `import --adopt` does: one elsewhere, like a portable
+/// folder's or the CrossOver app's own, is brought in as a copy.
+fn check_bottle_in_root(paths: &Paths, prefix: &std::path::Path) -> anyhow::Result<()> {
+    if crate::crossover::bottle::is_bottle(prefix)
+        && !crate::import::inside_prefix_root(
+            paths,
+            &GlobalConfig::load_or_default(paths)?.config,
+            prefix,
+        )?
+    {
+        return Err(Error::CrossOver(crate::crossover::text::use_import(prefix)).into());
+    }
+    Ok(())
+}
+
 pub fn new_prefix(paths: &Paths, raw: &str) -> Option<PathBuf> {
     // As the writer stores it: quotes in the value are part of the path.
     paths.absolute(raw).ok()
