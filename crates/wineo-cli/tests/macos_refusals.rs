@@ -297,7 +297,17 @@ fn a_lost_steam_run_is_released_on_the_macos_list() {
             !s.f.runtime("civ").is_running().unwrap()
         });
         let cleaned = on_macos(s.wineo()).args(cleaner).output().unwrap();
-        assert_success(&cleaned);
+        if cleaner[0] == "validate" {
+            // Fixed, and the refusal is still reported, so it exits 1.
+            assert_eq!(cleaned.status.code(), Some(1), "{}", stderr(&cleaned));
+            assert!(
+                stdout(&cleaned).contains("Steam: Not available on macOS."),
+                "{}",
+                stdout(&cleaned)
+            );
+        } else {
+            assert_success(&cleaned);
+        }
         let state = s.f.state("civ");
         assert!(state.contains("status = \"stopped\""), "{state}");
         assert!(state.contains("lost = true"), "{state}");
