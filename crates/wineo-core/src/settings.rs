@@ -6,6 +6,7 @@ use toml_edit::DocumentMut;
 
 use crate::art::TargetCleanup;
 use crate::build_lock;
+use crate::capabilities::{Capabilities, Feature};
 use crate::config::{
     self, EnvironmentConfig, GlobalConfig, Kind, Launcher, WINE_ONLY_KEYS, native_key_message,
     proxied_key_message, wine_emulation_message,
@@ -108,6 +109,9 @@ pub fn apply(
         && (pairs.iter().any(|(key, _)| *key == "epic_id") || unset.contains(&"epic_id"))
     {
         return Err(edit::read_only_epic_id().into());
+    }
+    if let ConfigFile::Environment(_) = file {
+        refuse_unavailable(Capabilities::current(), pairs)?;
     }
     // Before anything is installed or locked. Checked again under the
     // config lock, against what the file holds then.
@@ -263,6 +267,30 @@ pub fn apply(
         }
     }
     Ok(applied)
+}
+
+/// Refuses turning on, for an environment or a target, what this platform
+/// can't do. Turning it off or unsetting it is fine, so a Linux environment
+/// can be tidied on a Mac, and other keys leave these as they are.
+fn refuse_unavailable(capabilities: Capabilities, pairs: &[(&str, &str)]) -> Result<()> {
+    for (key, raw) in pairs {
+        let field = key
+            .strip_prefix("targets.")
+            .and_then(|rest| rest.split_once('.'))
+            .map_or(*key, |(_, field)| field);
+        let feature = match field {
+            "gamemode" if *raw == "true" => Feature::Gamemode,
+            "mangohud" if *raw == "true" => Feature::Mangohud,
+            "wayland" if *raw == "true" => Feature::Wayland,
+            "gamescope" if *raw != "false" => Feature::Gamescope,
+            field if field.starts_with("gamescope.") => Feature::Gamescope,
+            "winetricks" if !matches!(raw.trim(), "" | "[]") => Feature::Winetricks,
+            "dxvk" | "vkd3d" => Feature::Components,
+            _ => continue,
+        };
+        capabilities.check(feature)?;
+    }
+    Ok(())
 }
 
 fn file_kind(file: ConfigFile) -> FileKind {

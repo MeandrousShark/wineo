@@ -237,6 +237,26 @@ fn a_linux_environment_from_a_portable_root_loads_but_doesnt_start() {
         "{text}"
     );
     assert!(text.contains("title = \"Old game\""), "{text}");
+    // Turning on what macOS can't do is refused; turning it off isn't.
+    for setting in [
+        "gamemode=true",
+        "targets.game.mangohud=true",
+        "gamescope.width=1280",
+        "dxvk=latest",
+        "winetricks=[\"d3dx9\"]",
+    ] {
+        refused(
+            &mac(&wine, &["set", "game", setting]),
+            NOT_ON_MACOS,
+            setting,
+        );
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    assert_success(&mac(&wine, &["set", "game", "gamemode=false"]));
+    assert_success(&mac(&wine, &["set", "game", "--unset", "winetricks"]));
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("# mine\ngamemode = false\n"), "{text}");
+    assert!(!text.contains("winetricks"), "{text}");
     let removed = mac(&wine, &["rm", "game"]);
     assert_success(&removed);
     assert!(!path.exists());
