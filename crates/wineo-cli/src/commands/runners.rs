@@ -280,6 +280,23 @@ fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<ExitCode> {
         ));
     }
     println!("{line}");
+    for name in &switched.changed {
+        println!(
+            "{}",
+            tr!("runners-switch-changed", name = name.as_str(), from = from)
+        );
+    }
+    for (name, error) in &switched.warned {
+        eprintln!(
+            "{}",
+            tr!(
+                "runners-switch-warned",
+                name = name.as_str(),
+                to = to,
+                error = format!("{error:#}")
+            )
+        );
+    }
     for (name, error) in &switched.refused {
         eprintln!(
             "{}",
@@ -291,9 +308,11 @@ fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<ExitCode> {
             )
         );
     }
-    Ok(if switched.refused.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+    Ok(
+        if switched.refused.is_empty() && switched.warned.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        },
+    )
 }

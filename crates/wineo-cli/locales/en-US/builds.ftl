@@ -115,3 +115,5 @@ runners-switch-running =
     }
 runners-switch-none = No environments use { $from }.
 runners-switch-refused = { $name } stays on { $from }: { $error }
+runners-switch-changed = { $name } no longer uses { $from }, so it was skipped.
+runners-switch-warned = { $name } moved to { $to }, but: { $error }

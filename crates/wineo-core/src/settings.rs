@@ -74,7 +74,15 @@ pub struct Applied {
     /// may already be written when a later step, such as desktop entries,
     /// failed.
     pub failed: Option<anyhow::Error>,
+    /// Whether the config was written, which a later failure doesn't undo.
+    pub written: bool,
 }
+
+/// What `apply_expecting` returns when the environment's runner was no longer
+/// the one expected once its lock was held, so nothing was written.
+#[derive(Debug, thiserror::Error)]
+#[error("its runner changed")]
+pub struct RunnerChanged;
 
 /// Locks, checks, writes, and reconciles desktop entries for one settings
 /// change, the whole of what `wineo set` does once its arguments are parsed.
@@ -84,6 +92,18 @@ pub fn apply(
     file: ConfigFile,
     pairs: &[(&str, &str)],
     unset: &[&str],
+) -> anyhow::Result<Applied> {
+    apply_expecting(paths, file, pairs, unset, None)
+}
+
+/// `apply`, refusing with `RunnerChanged` when `expected_runner` is given and
+/// the environment, read under its lock, no longer names it.
+pub(crate) fn apply_expecting(
+    paths: &Paths,
+    file: ConfigFile,
+    pairs: &[(&str, &str)],
+    unset: &[&str],
+    expected_runner: Option<&str>,
 ) -> anyhow::Result<Applied> {
     // Every check below goes by the current name, whichever one was given.
     let given_unset = unset;
@@ -149,6 +169,11 @@ pub fn apply(
                 let runner = environment.wine().ok()?.runner.clone();
                 Some((runner, environment.prefix(paths).ok()))
             });
+            if let Some(expected) = expected_runner
+                && current.as_ref().map(|(runner, _)| runner.as_str()) != Some(expected)
+            {
+                return Err(RunnerChanged.into());
+            }
             let runner = new_setting(pairs, "runner")
                 .map(str::to_owned)
                 .or_else(|| current.as_ref().map(|(runner, _)| runner.clone()));
@@ -331,6 +356,7 @@ fn write_and_follow(
     applied: &mut Applied,
 ) -> anyhow::Result<()> {
     applied.not_set = update(paths, file, pairs, unset)?;
+    applied.written = true;
     if let (ConfigFile::Environment(name), Some(global)) = (file, global) {
         applied.desktop = desktop::apply_with(paths, name, held, global)?;
     }

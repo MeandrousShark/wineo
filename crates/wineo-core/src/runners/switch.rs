@@ -15,12 +15,19 @@ pub struct Switched {
     pub running: Vec<String>,
     /// Refused by `set`'s own checks, with why, and left as they were.
     pub refused: Vec<(String, anyhow::Error)>,
+    /// Named another runner by the time its lock was held, so left alone.
+    pub changed: Vec<String>,
+    /// Moved, and also in `moved`, but a step after the write failed.
+    pub warned: Vec<(String, anyhow::Error)>,
 }
 
 impl Switched {
     /// No environment named `from`.
     pub fn is_empty(&self) -> bool {
-        self.moved.is_empty() && self.running.is_empty() && self.refused.is_empty()
+        self.moved.is_empty()
+            && self.running.is_empty()
+            && self.refused.is_empty()
+            && self.changed.is_empty()
     }
 }
 
@@ -43,18 +50,24 @@ pub fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<Switched> {
         {
             continue;
         }
-        match settings::apply(
+        match settings::apply_expecting(
             paths,
             ConfigFile::Environment(&name),
             &[("runner", to)],
             &[],
+            Some(from),
         ) {
             Ok(applied) => match applied.failed {
                 None => switched.moved.push(name),
+                Some(err) if applied.written => {
+                    switched.moved.push(name.clone());
+                    switched.warned.push((name, err));
+                }
                 Some(err) => switched.refused.push((name, err)),
             },
             // A running environment holds the lock `set` needs.
             Err(err) if is_running(&err) => switched.running.push(name),
+            Err(err) if err.is::<settings::RunnerChanged>() => switched.changed.push(name),
             Err(err) => switched.refused.push((name, err)),
         }
     }

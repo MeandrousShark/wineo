@@ -1789,3 +1789,22 @@ fn an_update_under_the_config_lock_refuses_a_new_main_program_for_an_epic_game()
             .contains("args = [\"-x\"]")
     );
 }
+
+/// `runners switch` reads which environments name FROM before taking each
+/// lock, so the write rechecks under it and leaves one that changed alone.
+#[test]
+fn a_switch_write_leaves_an_environment_whose_runner_changed() {
+    let (_root, paths) = setup();
+    write_env(&paths, NOTEPAD);
+    let path = paths.environment_config("notepad");
+    let err = apply_expecting(
+        &paths,
+        ConfigFile::Environment("notepad"),
+        &[("runner", "other")],
+        &[],
+        Some("old"),
+    )
+    .unwrap_err();
+    assert!(err.is::<RunnerChanged>(), "{err:#}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), NOTEPAD);
+}

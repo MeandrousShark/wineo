@@ -115,3 +115,5 @@ runners-switch-running =
     }
 runners-switch-none = No environments sail with { $from }.
 runners-switch-refused = { $name } stays aboard { $from }: { $error }
+runners-switch-changed = { $name } no longer sails with { $from }, so it was passed over.
+runners-switch-warned = { $name } sailed over to { $to }, but: { $error }

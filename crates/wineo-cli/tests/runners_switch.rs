@@ -107,3 +107,43 @@ fn switch_moves_environments_between_the_crossover_names() {
     assert_eq!(stdout(&switched), "Moved 1 environment to crossover.\n");
     assert!(config(&f, "game").contains("runner = \"crossover\""));
 }
+
+/// A step after the write failing, here a desktop entry wineo can't rewrite,
+/// leaves the environment moved, and says so with the warning.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failure_after_the_write_reports_the_environment_as_moved() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    f.install_runner("old");
+    f.install_runner("new");
+    let exe = f.root.path().join("prefixes/alpha/drive_c/game.exe");
+    f.environment_with_runner(
+        "alpha",
+        "old",
+        &format!("[targets.app]\nexe = '{}'\n", exe.display()),
+    );
+    fs::write(&exe, "").unwrap();
+    let made = run(&f, &["set", "alpha", "targets.app.desktop=true"]);
+    assert_success(&made);
+    let applications = f.root.path().join("data/applications");
+    let entry = applications.join("wineo-alpha-app.desktop");
+    let text = fs::read_to_string(&entry)
+        .unwrap_or_else(|err| panic!("{err}: {}{}", stdout(&made), stderr(&made)));
+    assert!(text.contains("Exec="), "{text}");
+    // Hand-edited off, so the switch's desktop step removes the entry.
+    let path = f.config_dir().join("environments/alpha.toml");
+    let config_text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, config_text.replace("desktop = true\n", "")).unwrap();
+    fs::set_permissions(&applications, fs::Permissions::from_mode(0o555)).unwrap();
+    let switched = run(&f, &["runners", "switch", "old", "new"]);
+    fs::set_permissions(&applications, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(switched.status.code(), Some(1), "{}", stderr(&switched));
+    assert_eq!(stdout(&switched), "Moved 1 environment to new.\n");
+    assert!(
+        stderr(&switched).starts_with("alpha moved to new, but: "),
+        "{}",
+        stderr(&switched)
+    );
+    assert!(config(&f, "alpha").contains("runner = \"new\""));
+}
