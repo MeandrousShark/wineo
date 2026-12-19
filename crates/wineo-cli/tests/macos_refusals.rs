@@ -459,3 +459,39 @@ fn validate_reports_the_refusals_and_the_ignored_defaults() {
         "{codes:?}"
     );
 }
+
+/// `set` refuses only what it turns on: emulation like the rest, while
+/// clearing one build a bottle can't use works with another still set.
+#[test]
+fn set_refuses_only_what_it_turns_on() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.environment_with_runner("game", "crossover", "");
+    let path = f.config_dir().join("environments/game.toml");
+    let text = fs::read_to_string(&path).unwrap() + "dxvk = \"a\"\nvkd3d = \"b\"\n";
+    fs::write(&path, &text).unwrap();
+    let set = |args: &[&str]| {
+        on_macos(f.wineo())
+            .env(CROSSOVER_SWITCH, &app)
+            .arg("set")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    refused(
+        &set(&[
+            "game",
+            "emulation.emulator=custom",
+            "emulation.rom=/roms/a.sfc",
+        ]),
+        NOT_ON_MACOS,
+        "emulation",
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    assert_success(&set(&["game", "--unset", "dxvk"]));
+    let after = fs::read_to_string(&path).unwrap();
+    assert!(!after.contains("dxvk"), "{after}");
+    assert!(after.contains("vkd3d = \"b\""), "{after}");
+    assert_success(&set(&["game", "--unset", "vkd3d"]));
+    assert!(!fs::read_to_string(&path).unwrap().contains("vkd3d"));
+}

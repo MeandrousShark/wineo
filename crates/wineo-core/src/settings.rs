@@ -286,6 +286,7 @@ fn refuse_unavailable(capabilities: Capabilities, pairs: &[(&str, &str)]) -> Res
             field if field.starts_with("gamescope.") => Feature::Gamescope,
             "winetricks" if !matches!(raw.trim(), "" | "[]") => Feature::Winetricks,
             "dxvk" | "vkd3d" => Feature::Components,
+            field if field == "emulation" || field.starts_with("emulation.") => Feature::Emulators,
             _ => continue,
         };
         capabilities.check(feature)?;
@@ -465,6 +466,15 @@ fn apply_components(
     let Some(runner) = runner else {
         return Ok(Vec::new());
     };
+    // A bottle never gets builds installed, so one this command doesn't
+    // turn on or move to CrossOver is left for the launch to refuse, and
+    // clearing one while another stays set still works.
+    let touched = pairs
+        .iter()
+        .any(|(key, _)| matches!(*key, "dxvk" | "vkd3d" | "runner"));
+    if runner.is_crossover() && !touched {
+        return Ok(Vec::new());
+    }
     // Refused whether or not there is a prefix to install into yet.
     install::check(name, runner, &wanted)?;
     let Some(prefix) = environment.as_ref().and_then(|env| env.prefix(paths).ok()) else {
