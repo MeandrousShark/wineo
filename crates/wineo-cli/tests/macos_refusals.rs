@@ -495,3 +495,52 @@ fn set_refuses_only_what_it_turns_on() {
     assert_success(&set(&["game", "--unset", "vkd3d"]));
     assert!(!fs::read_to_string(&path).unwrap().contains("vkd3d"));
 }
+
+/// An explicit `runner = "wine"` is noted even when, with no CrossOver
+/// installed, the fallback is the same name, and a missing CrossOver isn't
+/// pointed at downloads macOS refuses.
+#[test]
+fn validate_notes_an_explicit_wine_default_without_crossover() {
+    let f = Fixture::new();
+    f.global_config("[defaults]\nrunner = \"wine\"\n");
+    f.environment_with_runner("game", "crossover", "");
+    let output = on_macos(f.wineo())
+        .env(
+            CROSSOVER_SWITCH,
+            f.root.path().join("missing/CrossOver.app"),
+        )
+        .args(["validate", "--json"])
+        .output()
+        .unwrap();
+    let found = problems(&output);
+    assert!(
+        found.contains(&(
+            "default_ignored".to_owned(),
+            String::new(),
+            "defaults.runner is ignored on macOS.".to_owned()
+        )),
+        "{found:?}"
+    );
+    let missing: Vec<_> = found
+        .iter()
+        .filter(|(code, _, _)| code == "runner_missing")
+        .collect();
+    assert_eq!(missing.len(), 1, "{found:?}");
+    assert!(!missing[0].2.contains("runners download"), "{found:?}");
+
+    // Without a file naming one, the fallback is nothing to note.
+    f.global_config("");
+    let output = on_macos(f.wineo())
+        .env(
+            CROSSOVER_SWITCH,
+            f.root.path().join("missing/CrossOver.app"),
+        )
+        .args(["validate", "--json"])
+        .output()
+        .unwrap();
+    let found = problems(&output);
+    assert!(
+        !found.iter().any(|(code, _, _)| code == "default_ignored"),
+        "{found:?}"
+    );
+}

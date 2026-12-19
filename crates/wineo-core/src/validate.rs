@@ -1701,10 +1701,12 @@ fn check_wine(
             None
         }
         Err(err) => {
-            push(
-                Code::RunnerMissing,
-                format!("{}\nGet one with: wineo runners download", chain(&err)),
-            );
+            let message = if Capabilities::current().has(Feature::RunnerDownloads) {
+                format!("{}\nGet one with: wineo runners download", chain(&err))
+            } else {
+                chain(&err)
+            };
+            push(Code::RunnerMissing, message);
             None
         }
     };

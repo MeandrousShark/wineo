@@ -973,14 +973,24 @@ impl GlobalConfig {
         config.deprecated = deprecated;
         // A config shared with Linux may name a Linux runner, which this
         // platform ignores for its own default, so `new` still works.
+        // Whether the file names one, since the fallback may be the same name.
+        let explicit = config
+            .deprecated
+            .iter()
+            .any(|moved| moved.new == "defaults.runner")
+            || text
+                .parse::<toml::Table>()
+                .ok()
+                .and_then(|table| table.get("defaults")?.get("runner").cloned())
+                .is_some();
         let runner = &config.defaults.runner;
-        if !Capabilities::current().has(Feature::LinuxRunners) && !crate::crossover::is_name(runner)
+        if explicit
+            && !Capabilities::current().has(Feature::LinuxRunners)
+            && !crate::crossover::is_name(runner)
         {
             let default = default_runner();
-            if *runner != default {
-                config.defaults.ignored_runner =
-                    Some(std::mem::replace(&mut config.defaults.runner, default));
-            }
+            config.defaults.ignored_runner =
+                Some(std::mem::replace(&mut config.defaults.runner, default));
         }
         validate_env(&config.env).map_err(|message| invalid(path, message))?;
         if let Some(language) = &config.gog.language {
