@@ -20,6 +20,7 @@ const ONLY_CROSSOVER: &str = "Only CrossOver runs Windows programs on macOS.";
 /// store, and Legendary download points at a closed port or a missing file,
 /// so a refusal that's dropped fails here offline.
 fn on_macos(mut command: Command) -> Command {
+    no_proxy(&mut command);
     command
         .env_remove("WINEO_TEST_LINUX_RUNNERS")
         .env("WINEO_TEST_RELEASES_API", DEAD)
@@ -34,8 +35,18 @@ fn on_macos(mut command: Command) -> Command {
 
 /// `wineo` on the Linux list, for comparing, whatever OS runs the test.
 fn on_linux(mut command: Command) -> Command {
+    no_proxy(&mut command);
     command.env("WINEO_TEST_PLATFORM", "linux");
     command
+}
+
+/// Keeps the closed loopback ports from going through a proxy the harness
+/// may have exported.
+fn no_proxy(command: &mut Command) {
+    for key in ["http_proxy", "https_proxy", "all_proxy"] {
+        command.env_remove(key).env_remove(key.to_uppercase());
+    }
+    command.env("no_proxy", "*").env("NO_PROXY", "*");
 }
 
 const DEAD: &str = "http://127.0.0.1:9";
@@ -121,7 +132,7 @@ fn linux_only_commands_are_refused_on_the_macos_list() {
         &["import", "roms"],
         &["new", "-n", "other", "--native", "--exe", "sh", "--desktop"],
     ] {
-        let linux = on_linux(f.wineo()).args(args).output().unwrap();
+        let linux = on_linux(f.wineo_at_home()).args(args).output().unwrap();
         assert!(
             !stderr(&linux).contains(NOT_ON_MACOS),
             "{args:?}: {}",
@@ -180,7 +191,10 @@ fn a_native_environment_runs_and_ignores_global_defaults_on_macos() {
         "{}",
         stdout(&ran)
     );
-    let linux = on_linux(f.wineo()).args(["run", "dusk"]).output().unwrap();
+    let linux = on_linux(f.wineo_at_home())
+        .args(["run", "dusk"])
+        .output()
+        .unwrap();
     assert_success(&linux);
     assert!(
         stdout(&linux).contains("gamemoderun wrapped"),
@@ -492,7 +506,7 @@ fn validate_reports_the_refusals_and_the_ignored_defaults() {
     assert_eq!(found, expected, "{}", stdout(&output));
 
     // The Linux list has none of these, and checks for Linux programs again.
-    let linux = on_linux(f.wineo())
+    let linux = on_linux(f.wineo_at_home())
         .args(["validate", "--json"])
         .env("PATH", &f.sandbox)
         .output()
@@ -673,6 +687,50 @@ fn runners_list_shows_linux_runners_refused_without_running_them() {
         assert!(row.contains(ONLY_CROSSOVER), "{row}");
     }
     // The Linux list asks each one.
-    let linux = on_linux(f.wineo()).args(["runners"]).output().unwrap();
+    let linux = on_linux(f.wineo_at_home())
+        .args(["runners"])
+        .output()
+        .unwrap();
     assert!(stdout(&linux).contains("wine-fake"), "{}", stdout(&linux));
+}
+
+/// A store game from a portable root made on Linux says what it is before
+/// `exec` looks at its Linux runner or missing prefix. guided.rs has `setup`.
+#[test]
+fn exec_refuses_a_store_game_before_its_runner_or_prefix() {
+    let f = Fixture::new();
+    let game = script(&f, "game.sh", MARKS);
+    let dir = f.config_dir().join("environments");
+    fs::create_dir_all(&dir).unwrap();
+    let missing = f.root.path().join("missing");
+    let wine = |kind: &str, runner: &str| {
+        format!(
+            "{kind}\nprefix = \"{}\"\nrunner = \"{runner}\"\narch = \"win64\"\n",
+            missing.display()
+        )
+    };
+    let configs = [
+        ("gog", wine("gog_id = \"1094900106\"", "wine")),
+        ("epic", wine("epic_id = \"Fortnite\"", "GE-Proton9-1")),
+        (
+            "civ",
+            "kind = \"proxied\"\nlauncher = \"steam\"\napp_id = \"289070\"\n".to_owned(),
+        ),
+        (
+            "rim",
+            format!(
+                "kind = \"native\"\ngog_id = \"1\"\n\n[targets.game]\nexe = \"{}\"\n",
+                game.display()
+            ),
+        ),
+    ];
+    for (name, text) in &configs {
+        fs::write(dir.join(format!("{name}.toml")), text).unwrap();
+        refused(
+            &mac(&f, &["exec", name, "--", "winecfg"]),
+            NOT_ON_MACOS,
+            &format!("exec {name}"),
+        );
+    }
+    assert!(!missing.exists());
 }

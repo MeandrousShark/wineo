@@ -142,6 +142,12 @@ pub(crate) fn setup<I: Input, W: Write>(
             Batch::new(environment.config.targets),
         );
     }
+    // A store game macOS can't run says what it is before its prefix or the
+    // build prompt's runner are looked at.
+    wineo_core::capabilities::check_kind(
+        wineo_core::capabilities::Capabilities::current(),
+        &environment.config,
+    )?;
     let dir = environment.prefix(paths)?;
     let wine = environment.wine()?;
     prompt.say(tr!(

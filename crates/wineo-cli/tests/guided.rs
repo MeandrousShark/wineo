@@ -3341,6 +3341,11 @@ fn guided_gaming_on_macos_makes_a_bottle_without_what_crossover_cant_use() {
 
 /// `wineo` on the macOS list, whatever OS runs the test.
 fn on_macos(mut command: Command) -> Command {
+    // Keeps the closed loopback ports from going through a proxy.
+    for key in ["http_proxy", "https_proxy", "all_proxy"] {
+        command.env_remove(key).env_remove(key.to_uppercase());
+    }
+    command.env("no_proxy", "*").env("NO_PROXY", "*");
     command.env_remove("WINEO_TEST_LINUX_RUNNERS");
     if !cfg!(target_os = "macos") {
         command.env("WINEO_TEST_PLATFORM", "macos");
@@ -3504,4 +3509,37 @@ fn guided_new_on_crossover_ignores_a_shared_win32_default() {
     let config = f.config("game");
     assert!(config.contains("runner = \"crossover\""), "{config}");
     assert!(config.contains("arch = \"win64\""), "{config}");
+}
+
+/// A GOG or Epic game from a portable root made on Linux says what it is
+/// before `setup` looks at its missing prefix or offers to build it.
+#[test]
+fn setup_on_macos_refuses_a_store_game_before_its_prefix() {
+    let f = Fixture::new();
+    let missing = f.root.path().join("missing");
+    let dir = f.config_dir().join("environments");
+    fs::create_dir_all(&dir).unwrap();
+    for (name, id, runner) in [
+        ("gog", "gog_id = \"1094900106\"", "wine"),
+        ("epic", "epic_id = \"Fortnite\"", "GE-Proton9-1"),
+    ] {
+        fs::write(
+            dir.join(format!("{name}.toml")),
+            format!(
+                "{id}\nprefix = \"{}\"\nrunner = \"{runner}\"\narch = \"win64\"\n",
+                missing.display()
+            ),
+        )
+        .unwrap();
+        let mut command = on_macos(f.wineo_at_home());
+        command.args(["setup", name]);
+        let (status, output) = Pty::spawn(command).finish();
+        assert!(!status.success(), "{output}");
+        assert!(
+            output.contains("Not available on macOS."),
+            "{name}: {output}"
+        );
+        assert!(!output.contains("Build"), "{name}: {output}");
+    }
+    assert!(!missing.exists());
 }
