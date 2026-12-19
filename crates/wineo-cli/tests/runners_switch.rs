@@ -63,6 +63,7 @@ fn switch_refuses_a_missing_target_and_reports_what_set_refuses() {
     f.environment_with_runner("alpha", "old", "");
     let missing = f.run(&["runners", "switch", "old", "nowhere"]);
     assert!(!missing.status.success());
+    assert_eq!(stdout(&missing), "", "{}", stderr(&missing));
     assert!(config(&f, "alpha").contains("runner = \"old\""));
 
     // A Wine prefix can't move to Proton, whose layout differs.

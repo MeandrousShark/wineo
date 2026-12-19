@@ -5,7 +5,6 @@ use crate::environment::{self, Environment};
 use crate::error::Error;
 use crate::operation::Operation;
 use crate::paths::Paths;
-use crate::runtime::Runtime;
 use crate::settings::{self, ConfigFile};
 
 /// What a switch did, each list sorted by name.
@@ -44,10 +43,6 @@ pub fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<Switched> {
         {
             continue;
         }
-        if Runtime::new(paths, &name).is_running()? {
-            switched.running.push(name);
-            continue;
-        }
         match settings::apply(
             paths,
             ConfigFile::Environment(&name),
@@ -58,7 +53,7 @@ pub fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<Switched> {
                 None => switched.moved.push(name),
                 Some(err) => switched.refused.push((name, err)),
             },
-            // It started between the look and the lock.
+            // A running environment holds the lock `set` needs.
             Err(err) if is_running(&err) => switched.running.push(name),
             Err(err) => switched.refused.push((name, err)),
         }

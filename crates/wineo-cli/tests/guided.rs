@@ -3297,6 +3297,9 @@ fn guided_new_on_macos_offers_only_what_crossover_can_do() {
 fn guided_gaming_on_macos_makes_a_bottle_without_what_crossover_cant_use() {
     let f = Fixture::new();
     let app = f.crossover_app();
+    // A Proton build a portable root brought along isn't the newest Proton
+    // the template asks for here.
+    f.install_proton("GE-Proton9-1");
     let mut command = f.wineo_at_home();
     command
         .env(CROSSOVER_SWITCH, &app)

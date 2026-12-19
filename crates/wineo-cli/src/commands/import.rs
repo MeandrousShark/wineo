@@ -43,7 +43,7 @@ enum Source {
 }
 
 /// The entries of "Import from where?".
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Menu {
     Prefix,
     Heroic,
@@ -783,4 +783,31 @@ pub(crate) fn finish_guided<I: Input, W: Write>(
         prompt.say(tr!("import-kept", name = name))?;
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_guided_import_offers_only_prefixes_on_macos() {
+        let menus = |capabilities| {
+            sources(capabilities)
+                .into_iter()
+                .map(|(_, menu)| menu)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(menus(Capabilities::MACOS), [Menu::Prefix]);
+        assert_eq!(
+            menus(Capabilities::LINUX),
+            [
+                Menu::Prefix,
+                Menu::Heroic,
+                Menu::Steam,
+                Menu::Gog,
+                Menu::Epic,
+                Menu::Roms
+            ]
+        );
+    }
 }
