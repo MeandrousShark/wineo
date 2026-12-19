@@ -156,10 +156,24 @@ pub fn apply(
                 .filter(|(key, _)| *key == "prefix")
                 .filter_map(|(_, raw)| new_prefix(paths, raw))
                 .collect();
+            let was_crossover = current
+                .as_ref()
+                .is_some_and(|(runner, _)| crate::crossover::names_crossover(runner));
             for prefix in &moved {
                 crate::environment::check_prefix_for(paths, name, prefix, crossover)?;
-                // After the sharing check, which names the owner.
-                if crossover {
+                // After the sharing check, which names the owner. A bottle
+                // already on CrossOver may name its own folder again,
+                // however it's spelled.
+                let same = was_crossover
+                    && current.as_ref().is_some_and(|(_, current)| {
+                        current.as_ref().is_some_and(|current| {
+                            crate::paths::same_place(
+                                &crate::paths::resolve(prefix),
+                                &crate::paths::resolve(current),
+                            )
+                        })
+                    });
+                if crossover && !same {
                     check_bottle_in_root(paths, prefix)?;
                 }
                 if let Some(runner) = &runner {
@@ -175,9 +189,6 @@ pub fn apply(
                 crate::environment::check_prefix_for(paths, name, prefix, true)?;
                 // Only coming from another runner: a bottle already on
                 // CrossOver may swap between its two names where it is.
-                let was_crossover = current
-                    .as_ref()
-                    .is_some_and(|(runner, _)| crate::crossover::names_crossover(runner));
                 if !was_crossover {
                     check_bottle_in_root(paths, prefix)?;
                 }
@@ -691,14 +702,17 @@ fn check_runner(
 /// prefix root, as `import --adopt` does: one elsewhere, like a portable
 /// folder's or the CrossOver app's own, is brought in as a copy.
 fn check_bottle_in_root(paths: &Paths, prefix: &std::path::Path) -> anyhow::Result<()> {
-    if crate::crossover::bottle::is_bottle(prefix)
+    // Resolved first, as the sharing check does, so a `..` past a folder
+    // not made yet, or a symlink, is judged by where it lands.
+    let prefix = crate::paths::resolve(prefix);
+    if crate::crossover::bottle::is_bottle(&prefix)
         && !crate::import::inside_prefix_root(
             paths,
             &GlobalConfig::load_or_default(paths)?.config,
-            prefix,
+            &prefix,
         )?
     {
-        return Err(Error::CrossOver(crate::crossover::text::use_import(prefix)).into());
+        return Err(Error::CrossOver(crate::crossover::text::use_import(&prefix)).into());
     }
     Ok(())
 }

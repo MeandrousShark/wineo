@@ -582,6 +582,131 @@ fn set_runner_to_crossover_on_a_bottle_outside_the_prefix_root_is_refused() {
     assert!(f.created_config("inside").contains("crossover"));
 }
 
+/// A CrossOver environment on a bottle outside the prefix root may name its
+/// own folder again, in any spelling and with the other CrossOver name, but
+/// not another bottle there.
+#[test]
+fn set_prefix_keeps_a_crossover_environments_own_outside_bottle() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let own = f.root.path().join("Bottles/game");
+    bottle(&own, ARM64);
+    hand_written(&f, "game", "crossover", &own);
+    // HOME in the fixture, so `~` is its root.
+    let run = |f: &Fixture, app: &Path, args: &[&str]| {
+        wineo(f, app)
+            .env("HOME", f.root.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [
+        vec!["set", "game", "prefix=~/Bottles/game"],
+        vec!["set", "game", &format!("prefix={}", own.display())],
+        vec![
+            "set",
+            "game",
+            "runner=crossover-preview",
+            "prefix=~/Bottles/game",
+        ],
+    ] {
+        assert_success(&run(&f, &app, &args));
+    }
+    let config = f.created_config("game");
+    assert!(config.contains("crossover-preview"), "{config}");
+    assert!(config.contains("\"~/Bottles/game\""), "{config}");
+
+    let other = f.root.path().join("Bottles/other");
+    bottle(&other, ARM64);
+    refused(
+        &run(&f, &app, &["set", "game", "prefix=~/Bottles/other"]),
+        USE_IMPORT,
+    );
+    assert!(!f.created_config("game").contains("other"));
+}
+
+const USE_IMPORT: &str = "is already a CrossOver bottle. Bring it in with `wineo import` instead.";
+
+/// The outside-bottle rule judges where a path lands, and every `prefix=`
+/// in a command; a Wine environment still gets the layout refusal, and the
+/// runner switch names another environment's bottle first.
+#[test]
+fn set_judges_an_outside_bottle_where_it_lands() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let outside = f.root.path().join("Portable/prefixes/game");
+    bottle(&outside, ARM64);
+    let root = prefixes(&f);
+    fs::create_dir_all(&root).unwrap();
+    hand_written(&f, "game", "crossover", &root.join("game"));
+    let refused_for = |prefixes: &[String]| {
+        let mut args = vec!["set".to_owned(), "game".to_owned()];
+        args.extend(prefixes.iter().map(|path| format!("prefix={path}")));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        refused(&run(&f, &app, &args), USE_IMPORT);
+        assert!(
+            f.created_config("game")
+                .contains(&root.join("game").display().to_string())
+        );
+    };
+
+    // Through a folder not made yet, out of the root.
+    let ups = "../".repeat(
+        root.strip_prefix(f.root.path())
+            .unwrap()
+            .components()
+            .count()
+            + 1,
+    );
+    refused_for(&[format!(
+        "{}/later/{ups}Portable/prefixes/game",
+        root.display()
+    )]);
+    // Through a symlink in the root.
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    refused_for(&[link.display().to_string()]);
+    // The second of two.
+    refused_for(&[
+        root.join("fresh").display().to_string(),
+        outside.display().to_string(),
+    ]);
+
+    f.environment("wined", "");
+    let output = run(
+        &f,
+        &app,
+        &["set", "wined", &format!("prefix={}", outside.display())],
+    );
+    refused(&output, "runner wine needs a Wine or Proton prefix");
+    assert!(!stderr(&output).contains(USE_IMPORT), "{}", stderr(&output));
+
+    // Only a bottle already on CrossOver keeps its own folder.
+    let unowned = f.root.path().join("Portable/prefixes/unowned");
+    bottle(&unowned, ARM64);
+    hand_written(&f, "unowned", "wine", &unowned);
+    refused(
+        &run(
+            &f,
+            &app,
+            &[
+                "set",
+                "unowned",
+                "runner=crossover",
+                &format!("prefix={}", unowned.display()),
+            ],
+        ),
+        USE_IMPORT,
+    );
+
+    hand_written(&f, "owner", "crossover", &outside);
+    hand_written(&f, "switching", "wine", &outside);
+    refused(
+        &run(&f, &app, &["set", "switching", "runner=crossover"]),
+        "is already owner's bottle, and bottles can't be shared.",
+    );
+}
+
 #[test]
 fn cloning_a_bottle_gives_the_copy_a_new_id() {
     let f = Fixture::new();
