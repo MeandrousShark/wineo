@@ -3471,3 +3471,37 @@ fn guided_import_on_macos_offers_only_crossover_and_no_download() {
     assert!(!offered.contains("Download a Proton runner"), "{offered}");
     assert!(!f.registered("prefix") && !f.registered("unknown"));
 }
+
+/// A shared win32 default isn't something asked for in this run, so on
+/// CrossOver it neither blocks the settings nor makes a win32 bottle.
+#[test]
+fn guided_new_on_crossover_ignores_a_shared_win32_default() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.global_config("[defaults]\narch = \"win32\"\n");
+    let mut command = on_macos(f.wineo_at_home());
+    command.env(CROSSOVER_SWITCH, &app).arg("new");
+    let mut pty = Pty::spawn(command);
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Template [1]: ");
+    pty.send("1");
+    pty.expect("Install name: ");
+    pty.send("game");
+    pty.expect("Prefix location [");
+    pty.send("");
+    pty.expect("Settings for game:");
+    pty.expect("Use these");
+    pty.expect("Choice [1]: ");
+    pty.send("1");
+    pty.expect("Choice [1]: ");
+    pty.send("3");
+    pty.expect("Create it? [Y/n]: ");
+    pty.send("");
+    pty.expect("Add a target later with");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    let config = f.config("game");
+    assert!(config.contains("runner = \"crossover\""), "{config}");
+    assert!(config.contains("arch = \"win64\""), "{config}");
+}

@@ -798,9 +798,12 @@ fn combination_problem(
         return Some(tr!("wizard-proton-win64"));
     }
     // A bottle is always made new, in a folder that isn't there yet, and is
-    // always win64, whatever the default says.
+    // always win64. Only an arch asked for in this run counts, as for
+    // Proton, so a shared win32 default doesn't block it.
     if runner.is_crossover() {
-        if let Err(err) = create::check_arch(runner, Some(arch)) {
+        if answers.arch_asked
+            && let Err(err) = create::check_arch(runner, Some(arch))
+        {
             return Some(err.to_string());
         }
         if let Err(err) = prefix::check_new(runner, dir) {
