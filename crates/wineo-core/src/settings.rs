@@ -173,7 +173,14 @@ pub fn apply(
                 && let Some((_, Some(prefix))) = &current
             {
                 crate::environment::check_prefix_for(paths, name, prefix, true)?;
-                check_bottle_in_root(paths, prefix)?;
+                // Only coming from another runner: a bottle already on
+                // CrossOver may swap between its two names where it is.
+                let was_crossover = current
+                    .as_ref()
+                    .is_some_and(|(runner, _)| crate::crossover::names_crossover(runner));
+                if !was_crossover {
+                    check_bottle_in_root(paths, prefix)?;
+                }
             }
             Some(guard)
         }
