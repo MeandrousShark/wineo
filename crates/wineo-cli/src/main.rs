@@ -183,6 +183,7 @@ fn needs(command: &Command) -> Option<Feature> {
         Command::Runners(args) => args.needs(),
         Command::Dxvk(args) | Command::Vkd3d(args) => args.needs(),
         Command::Import(args) => args.needs(),
+        Command::Snapshot(args) => args.needs(),
         _ => None,
     }
 }

@@ -75,9 +75,23 @@ fn linux_only_commands_are_refused_on_the_macos_list() {
         &["import", "heroic"],
         &["import", "roms"],
         &["new", "-n", "other", "--native", "--exe", "sh", "--desktop"],
+        &[
+            "new",
+            "-n",
+            "other",
+            "--native",
+            "--exe",
+            "sh",
+            "-d",
+            "--dry-run",
+        ],
+        &["snapshot", "create", "game", "before"],
+        &["snapshot", "restore", "game", "before", "--yes"],
     ] {
         refused(&mac(&f, args), NOT_ON_MACOS, &args.join(" "));
     }
+    // Saved snapshots can still be listed.
+    assert_success(&mac(&f, &["snapshot", "list", "game"]));
     // The Linux list never says it, whatever else goes wrong. Only commands
     // that stay off the network are tried there.
     for args in [
