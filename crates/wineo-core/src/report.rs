@@ -555,8 +555,13 @@ impl<'a> SteamProbe<'a> {
         }
     }
 
-    /// None when the global config can't be read or Steam isn't installed.
+    /// None when the global config can't be read or Steam isn't installed,
+    /// and on a platform without Steam, where a Steam game from a portable
+    /// root is never looked for in the process table.
     fn install(&self) -> Option<&crate::steam::Install> {
+        if !crate::capabilities::Capabilities::current().has(crate::capabilities::Feature::Steam) {
+            return None;
+        }
         self.steam.install()
     }
 

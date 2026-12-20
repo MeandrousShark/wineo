@@ -255,6 +255,14 @@ pub enum Error {
         root: PathBuf,
     },
 
+    /// A feature this platform's capability list doesn't have.
+    #[error("{}", crate::capabilities::NOT_ON_MACOS)]
+    Unavailable,
+
+    /// A Wine or Proton runner on macOS.
+    #[error("{}", crate::capabilities::ONLY_CROSSOVER)]
+    OnlyCrossOver,
+
     /// About a CrossOver runner, already worded by `crossover::text`.
     #[error("{0}")]
     CrossOver(String),

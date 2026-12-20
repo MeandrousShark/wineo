@@ -393,10 +393,9 @@ impl Hooks for WineHooks<'_> {
             CreateEvent::Warning(warning) => {
                 eprintln!("{}", tr!("warning-line", message = warning.to_string()));
             }
-            CreateEvent::TemplateComponentsOmitted { runner } => eprintln!(
-                "{}",
-                tr!("new-components-omitted", runner = runner.to_string())
-            ),
+            CreateEvent::TemplateComponentsOmitted { runner } => {
+                eprintln!("{}", components_omitted(&runner))
+            }
             CreateEvent::BuildingPrefix { dir, runner } => {
                 let dir = paths
                     .contract(&dir)
@@ -537,11 +536,7 @@ fn dry_run(
         }
         let runner = plan.runner();
         if plan.template_components_omitted() {
-            writeln!(
-                err,
-                "{}",
-                tr!("new-components-omitted", runner = runner.name())
-            )?;
+            writeln!(err, "{}", components_omitted(runner.name()))?;
         }
         writeln!(out, "{}", tr!("new-dry", name = name))?;
         let prefix = paths.contract(plan.prefix())?;
@@ -809,6 +804,15 @@ fn note(message: &str) {
 fn installed(prefix: &Path) -> Option<Listing> {
     let wine_prefix = prefix::wine_prefix_in(prefix)?;
     wineo_core::programs::scan(&wine_prefix).ok()
+}
+
+/// What `new` says when a template's picks are left out for `runner`.
+pub(crate) fn components_omitted(runner: &str) -> String {
+    if wineo_core::crossover::names_crossover(runner) {
+        tr!("new-crossover-omitted", runner = runner)
+    } else {
+        tr!("new-components-omitted", runner = runner)
+    }
 }
 
 #[cfg(test)]

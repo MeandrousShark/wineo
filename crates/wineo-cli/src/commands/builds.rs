@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 use clap::Subcommand;
+use wineo_core::capabilities::Feature;
 use wineo_core::components::{Builds, Component};
 use wineo_core::config::GlobalConfig;
 use wineo_core::download::Provider;
@@ -39,6 +40,16 @@ struct RemoveArgs {
     /// Confirm removal without a terminal
     #[arg(long)]
     yes: bool,
+}
+
+impl Args {
+    /// What the action needs that some platforms don't have.
+    pub fn needs(&self) -> Option<Feature> {
+        match self.action {
+            Some(Action::Download(_) | Action::Update(_)) => Some(Feature::Components),
+            Some(Action::Remove(_)) | None => None,
+        }
+    }
 }
 
 pub fn run(

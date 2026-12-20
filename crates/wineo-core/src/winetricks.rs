@@ -188,7 +188,7 @@ fn context(
     let (runner, build_guard) =
         Runners::new(paths, &global)?.resolve_locked(paths, &environment.wine()?.runner)?;
     // Plan 0078 step 9 refuses winetricks on CrossOver for good.
-    runner.not_on_crossover("Winetricks")?;
+    runner.not_on_crossover()?;
     let prefix = environment.prefix(paths)?;
     Ok(OperationContext {
         global,
@@ -536,7 +536,7 @@ pub fn merged_env(
     let managed: &[&str] = match runner.family() {
         Family::Proton => &MANAGED_PROTON,
         Family::Wine => &MANAGED,
-        Family::CrossOver => return Err(crate::crossover::not_yet("Winetricks").into()),
+        Family::CrossOver => return Err(Error::Unavailable.into()),
     };
     if let Some(key) = managed.iter().find(|key| env.contains_key(**key)) {
         bail!("{key} is managed by wineo for this command and can't be overridden");
@@ -551,7 +551,7 @@ pub fn check_available(runner: &Runner) -> anyhow::Result<()> {
             runner::find_on_path("winetricks").ok_or(Error::ProgramNotFound("winetricks"))?;
         }
         Family::Proton => {}
-        Family::CrossOver => runner.not_on_crossover("Winetricks")?,
+        Family::CrossOver => runner.not_on_crossover()?,
     }
     Ok(())
 }
@@ -592,7 +592,7 @@ fn run_with_output(
     to_stderr: bool,
     mut events: impl FnMut(WinetricksEvent),
 ) -> anyhow::Result<ExitStatus> {
-    runner.not_on_crossover("Winetricks")?;
+    runner.not_on_crossover()?;
     // umu ships winetricks and runs it inside the container.
     let mut command = if runner.is_proton() {
         let mut command = runner.command(prefix, &[])?;

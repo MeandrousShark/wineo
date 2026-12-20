@@ -394,3 +394,35 @@ fn a_template_on_crossover_leaves_its_graphics_picks_out() {
     assert!(!dropped);
     assert!(fitted.dxvk.is_some());
 }
+
+/// The gaming template on CrossOver leaves out everything CrossOver can't do,
+/// gamemode included, so the environment `new` makes can start; Proton
+/// keeps gamemode and drops only the graphics picks.
+#[test]
+fn the_gaming_template_on_crossover_drops_gamemode_too() {
+    let template = Template {
+        winetricks: vec!["corefonts".to_owned()],
+        gamemode: Some(true),
+        mangohud: Some(true),
+        wayland: Some(false),
+        dxvk: Some("latest".to_owned()),
+        tags: vec!["game".to_owned()],
+        ..Template::default()
+    };
+    let crossover = Runner::fake_crossover("crossover");
+    assert_eq!(
+        template.dropped_on(&crossover),
+        ["dxvk", "winetricks", "gamemode", "mangohud"]
+    );
+    let (fitted, dropped) = template.for_runner(&crossover);
+    assert!(dropped);
+    assert_eq!(fitted.gamemode, None);
+    assert_eq!(fitted.mangohud, None);
+    assert!(fitted.winetricks.is_empty());
+    // Turned off asks for nothing, so it stays.
+    assert_eq!(fitted.wayland, Some(false));
+    assert_eq!(fitted.tags, ["game"]);
+    let (fitted, _) = template.for_runner(&Runner::fake_proton("GE-Proton"));
+    assert_eq!(fitted.gamemode, Some(true));
+    assert_eq!(fitted.dxvk, None);
+}

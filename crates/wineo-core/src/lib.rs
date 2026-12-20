@@ -5,6 +5,7 @@ pub mod build_lock;
 pub mod build_removal;
 pub mod build_update;
 pub mod cancel;
+pub mod capabilities;
 pub mod clone;
 pub mod components;
 pub mod config;

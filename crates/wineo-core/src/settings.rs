@@ -6,6 +6,7 @@ use toml_edit::DocumentMut;
 
 use crate::art::TargetCleanup;
 use crate::build_lock;
+use crate::capabilities::{Capabilities, Feature};
 use crate::config::{
     self, EnvironmentConfig, GlobalConfig, Kind, Launcher, WINE_ONLY_KEYS, native_key_message,
     proxied_key_message, wine_emulation_message,
@@ -73,7 +74,15 @@ pub struct Applied {
     /// may already be written when a later step, such as desktop entries,
     /// failed.
     pub failed: Option<anyhow::Error>,
+    /// Whether the config was written, which a later failure doesn't undo.
+    pub written: bool,
 }
+
+/// What `apply_expecting` returns when the environment's runner was no longer
+/// the one expected once its lock was held, so nothing was written.
+#[derive(Debug, thiserror::Error)]
+#[error("its runner changed")]
+pub struct RunnerChanged;
 
 /// Locks, checks, writes, and reconciles desktop entries for one settings
 /// change, the whole of what `wineo set` does once its arguments are parsed.
@@ -83,6 +92,18 @@ pub fn apply(
     file: ConfigFile,
     pairs: &[(&str, &str)],
     unset: &[&str],
+) -> anyhow::Result<Applied> {
+    apply_expecting(paths, file, pairs, unset, None)
+}
+
+/// `apply`, refusing with `RunnerChanged` when `expected_runner` is given and
+/// the environment, read under its lock, no longer names it.
+pub(crate) fn apply_expecting(
+    paths: &Paths,
+    file: ConfigFile,
+    pairs: &[(&str, &str)],
+    unset: &[&str],
+    expected_runner: Option<&str>,
 ) -> anyhow::Result<Applied> {
     // Every check below goes by the current name, whichever one was given.
     let given_unset = unset;
@@ -108,6 +129,9 @@ pub fn apply(
         && (pairs.iter().any(|(key, _)| *key == "epic_id") || unset.contains(&"epic_id"))
     {
         return Err(edit::read_only_epic_id().into());
+    }
+    if let ConfigFile::Environment(_) = file {
+        refuse_unavailable(Capabilities::current(), pairs)?;
     }
     // Before anything is installed or locked. Checked again under the
     // config lock, against what the file holds then.
@@ -145,6 +169,11 @@ pub fn apply(
                 let runner = environment.wine().ok()?.runner.clone();
                 Some((runner, environment.prefix(paths).ok()))
             });
+            if let Some(expected) = expected_runner
+                && current.as_ref().map(|(runner, _)| runner.as_str()) != Some(expected)
+            {
+                return Err(RunnerChanged.into());
+            }
             let runner = new_setting(pairs, "runner")
                 .map(str::to_owned)
                 .or_else(|| current.as_ref().map(|(runner, _)| runner.clone()));
@@ -265,6 +294,31 @@ pub fn apply(
     Ok(applied)
 }
 
+/// Refuses turning on, for an environment or a target, what this platform
+/// can't do. Turning it off or unsetting it is fine, so a Linux environment
+/// can be tidied on a Mac, and other keys leave these as they are.
+fn refuse_unavailable(capabilities: Capabilities, pairs: &[(&str, &str)]) -> Result<()> {
+    for (key, raw) in pairs {
+        let field = key
+            .strip_prefix("targets.")
+            .and_then(|rest| rest.split_once('.'))
+            .map_or(*key, |(_, field)| field);
+        let feature = match field {
+            "gamemode" if *raw == "true" => Feature::Gamemode,
+            "mangohud" if *raw == "true" => Feature::Mangohud,
+            "wayland" if *raw == "true" => Feature::Wayland,
+            "gamescope" if *raw != "false" => Feature::Gamescope,
+            field if field.starts_with("gamescope.") => Feature::Gamescope,
+            "winetricks" if !matches!(raw.trim(), "" | "[]") => Feature::Winetricks,
+            "dxvk" | "vkd3d" => Feature::Components,
+            field if field == "emulation" || field.starts_with("emulation.") => Feature::Emulators,
+            _ => continue,
+        };
+        capabilities.check(feature)?;
+    }
+    Ok(())
+}
+
 fn file_kind(file: ConfigFile) -> FileKind {
     match file {
         ConfigFile::Global => FileKind::Global,
@@ -301,7 +355,12 @@ fn write_and_follow(
     held: bool,
     applied: &mut Applied,
 ) -> anyhow::Result<()> {
+    // Compared by content, since a no-op edit leaves the file alone.
+    let path = config_path(paths, file).ok().map(|(_, path)| path);
+    let read = || path.as_ref().and_then(|path| std::fs::read(path).ok());
+    let before = read();
     applied.not_set = update(paths, file, pairs, unset)?;
+    applied.written = read() != before;
     if let (ConfigFile::Environment(name), Some(global)) = (file, global) {
         applied.desktop = desktop::apply_with(paths, name, held, global)?;
     }
@@ -437,6 +496,15 @@ fn apply_components(
     let Some(runner) = runner else {
         return Ok(Vec::new());
     };
+    // A bottle never gets builds installed, so one this command doesn't
+    // turn on or move to CrossOver is left for the launch to refuse, and
+    // clearing one while another stays set still works.
+    let touched = pairs
+        .iter()
+        .any(|(key, _)| matches!(*key, "dxvk" | "vkd3d" | "runner"));
+    if runner.is_crossover() && !touched {
+        return Ok(Vec::new());
+    }
     // Refused whether or not there is a prefix to install into yet.
     install::check(name, runner, &wanted)?;
     let Some(prefix) = environment.as_ref().and_then(|env| env.prefix(paths).ok()) else {

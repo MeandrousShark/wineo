@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 
 use crate::art::{self, ArtConfig};
 use crate::art_icon;
+use crate::capabilities::{Capabilities, Feature};
 use crate::config::{GlobalConfig, Kind, Target};
 use crate::environment::Environment;
 use crate::error::{Error, IoContext, Result};
@@ -269,13 +270,14 @@ fn reconcile_with(
     prefix: Option<&Path>,
 ) -> Result<Vec<Change>> {
     // The entries on the host belong to XDG environments, even one with the
-    // same name, so a portable one only reports what it asked for.
-    if supported(paths).is_err() {
+    // same name, so a portable one only reports what it asked for, as does
+    // one on a platform without desktop entries.
+    if let Err(err) = supported(paths) {
         return Ok(requested_targets(environment)
             .into_iter()
             .map(|target| Change::Skipped {
                 target,
-                reason: Error::PortableDesktop.to_string(),
+                reason: err.to_string(),
             })
             .collect());
     }
@@ -414,8 +416,14 @@ pub fn remove_entry(paths: &Paths, entry: &Entry) -> Result<()> {
     remove_icons(paths, &entry.environment, &entry.target)
 }
 
-/// Refuses portable mode, whose environments never get desktop entries.
+/// Refuses a platform without desktop entries, and portable mode, whose
+/// environments never get them.
 pub fn supported(paths: &Paths) -> Result<()> {
+    supported_on(Capabilities::current(), paths)
+}
+
+pub(crate) fn supported_on(capabilities: Capabilities, paths: &Paths) -> Result<()> {
+    capabilities.check(Feature::DesktopEntries)?;
     match paths.portable_root() {
         Some(_) => Err(Error::PortableDesktop),
         None => Ok(()),
@@ -985,11 +993,13 @@ pub(crate) fn entry_path(paths: &Paths, environment: &str, target: &str) -> Opti
 }
 
 /// The applications folder entries go in. Desktop entries are a Linux
-/// feature: macOS has no such folder, so there `list` finds no entries and
-/// nothing is drafted, written, or removed.
+/// feature: macOS has no such folder, so there (and on the macOS capability
+/// list) `list` finds no entries and nothing is drafted, written, or removed.
 #[cfg(target_os = "linux")]
 fn applications_dir(paths: &Paths) -> Option<PathBuf> {
-    Some(paths.applications_dir())
+    Capabilities::current()
+        .has(Feature::DesktopEntries)
+        .then(|| paths.applications_dir())
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -1000,7 +1010,9 @@ fn applications_dir(_paths: &Paths) -> Option<PathBuf> {
 /// The icon theme root entries' icons go in, Linux only like the entries.
 #[cfg(target_os = "linux")]
 fn icons_dir(paths: &Paths) -> Option<PathBuf> {
-    Some(paths.icons_dir())
+    Capabilities::current()
+        .has(Feature::DesktopEntries)
+        .then(|| paths.icons_dir())
 }
 
 #[cfg(not(target_os = "linux"))]

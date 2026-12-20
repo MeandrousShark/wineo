@@ -51,6 +51,24 @@ impl Fixture {
 const HEADER: &str = "# my notes\nprefix = \"/p\"\nrunner = \"wine\"\narch = \"win64\"\ngamemode = true\n\n[env]\nDXVK_HUD = \"fps\"\n";
 
 #[test]
+fn a_target_on_the_macos_list_can_not_gain_a_desktop_entry() {
+    let f = Fixture::new("prefix = '/p'\nrunner = 'crossover'\narch = 'win64'\n");
+    let mut batch = Batch::new(BTreeMap::new());
+    let mut wanted = spec("new");
+    wanted.desktop = true;
+    batch.add("new", wanted).unwrap();
+    assert!(matches!(
+        write_on(Capabilities::MACOS, &f.paths, "hades", &batch, None),
+        Err(Error::Unavailable)
+    ));
+    assert!(!f.text().contains("[targets.new]"), "{}", f.text());
+    assert!(matches!(
+        write_on(Capabilities::LINUX, &f.paths, "hades", &batch, None),
+        Ok(Written::Saved)
+    ));
+}
+
+#[test]
 fn a_portable_target_can_not_gain_a_desktop_entry() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();

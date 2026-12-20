@@ -44,6 +44,12 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     let global = GlobalConfig::load(paths)?;
     let environment = Environment::load(paths, &args.name)?;
     let env = args.env.into_iter().collect();
+    // A store game macOS can't run says what it is before its runner or
+    // prefix are looked at.
+    wineo_core::capabilities::check_kind(
+        wineo_core::capabilities::Capabilities::current(),
+        &environment.config,
+    )?;
     let (runner, _build_guard) = launch::runner_locked(paths, &global, &environment)?;
     Launch::check_exec(paths, &global, &environment, &runner, &args.program, &env)?;
     let cancellation = Cancellation::new()?;

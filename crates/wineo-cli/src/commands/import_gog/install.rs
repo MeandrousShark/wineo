@@ -743,10 +743,9 @@ pub(crate) fn created(paths: &Paths, name: &str, event: CreateEvent) {
                 Family::CrossOver => eprintln!("{}", tr!("new-bottle", dir = dir)),
             }
         }
-        CreateEvent::TemplateComponentsOmitted { runner } => eprintln!(
-            "{}",
-            tr!("new-components-omitted", runner = runner.to_string())
-        ),
+        CreateEvent::TemplateComponentsOmitted { runner } => {
+            eprintln!("{}", crate::commands::new::components_omitted(&runner))
+        }
         CreateEvent::Components(changes) => {
             for change in changes {
                 eprintln!("{}", components::describe(&change, name));

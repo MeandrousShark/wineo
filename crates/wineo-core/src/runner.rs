@@ -302,11 +302,11 @@ impl Runner {
         matches!(self.kind, Kind::CrossOver { .. })
     }
 
-    /// Refuses work on CrossOver that a later part of the macOS port brings
-    /// (`crossover::not_yet`).
-    pub(crate) fn not_on_crossover(&self, what: &str) -> Result<()> {
+    /// Refuses work CrossOver can't do, which only exists on macOS, with the
+    /// platform's one message.
+    pub(crate) fn not_on_crossover(&self) -> Result<()> {
         if self.is_crossover() {
-            return Err(crate::crossover::not_yet(what));
+            return Err(Error::Unavailable);
         }
         Ok(())
     }
@@ -402,9 +402,9 @@ impl Runner {
         let mut command = match &self.kind {
             Kind::CrossOver { wine, .. } => {
                 if !wrappers.is_empty() {
-                    return Err(crate::crossover::not_yet(
-                        "Running through a launch wrapper",
-                    ));
+                    // Every wrapper is refused on CrossOver before a launch
+                    // gets here.
+                    return Err(Error::Unavailable);
                 }
                 let dll = with_menu_builder_disabled(inherited("WINEDLLOVERRIDES").as_deref());
                 let debugmsg = inherited("WINEDEBUG");
@@ -1084,6 +1084,7 @@ fn on_its_own(command: &mut Command) -> &mut Command {
 
 /// The test-only switch that lets Linux runners (Wine, Proton, umu) run on
 /// macOS. Unpromised, like every `WINEO_TEST_*` variable.
+#[cfg(debug_assertions)]
 const LINUX_RUNNERS_SWITCH: &str = "WINEO_TEST_LINUX_RUNNERS";
 
 /// Whether a Linux runner may run here: always on Linux, and on macOS only
@@ -1092,7 +1093,12 @@ const LINUX_RUNNERS_SWITCH: &str = "WINEO_TEST_LINUX_RUNNERS";
 /// umu runners keeps covering the Darwin process layer, while their own
 /// tests leave it unset.
 pub fn linux_runners_allowed() -> bool {
-    linux_runners_allowed_by(std::env::var_os(LINUX_RUNNERS_SWITCH).as_deref())
+    // Read only in debug builds, like the other test overrides.
+    #[cfg(debug_assertions)]
+    let switch = std::env::var_os(LINUX_RUNNERS_SWITCH);
+    #[cfg(not(debug_assertions))]
+    let switch: Option<std::ffi::OsString> = None;
+    linux_runners_allowed_by(switch.as_deref())
 }
 
 fn linux_runners_allowed_by(switch: Option<&OsStr>) -> bool {
@@ -1189,10 +1195,7 @@ mod tests {
         let err = runner
             .command(Path::new("/bottles/game"), &[OsString::from("gamemoderun")])
             .unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "Running through a launch wrapper isn't supported with CrossOver yet."
-        );
+        assert_eq!(err.to_string(), "Not available on macOS.");
     }
 
     #[test]

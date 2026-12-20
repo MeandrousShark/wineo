@@ -301,7 +301,7 @@ impl GamePlan {
     ) -> anyhow::Result<Self> {
         // Plan 0078 step 9 refuses Heroic import on macOS; until then nothing
         // here knows a bottle.
-        runner.not_on_crossover("Importing from Heroic")?;
+        runner.not_on_crossover()?;
         let inspection = import::inspect(&imported.prefix, Some(&runner), options.arch)
             .context("inspect Heroic prefix")?;
         let mut findings: Vec<Finding> = imported

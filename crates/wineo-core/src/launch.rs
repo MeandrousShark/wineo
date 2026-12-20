@@ -6,6 +6,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
+use crate::capabilities::{Capabilities, Feature};
 use crate::config::{GamescopeSetting, GlobalConfig, Kind, Target, validate_env_var};
 use crate::environment::Environment;
 use crate::epic::launch::Secret;
@@ -379,10 +380,11 @@ impl Launch {
         find: impl Fn(&str) -> Option<PathBuf>,
     ) -> Result<Self> {
         if is_proxied(environment) {
+            check_capabilities(environment, None)?;
             return steam_target(paths, global, environment, overrides);
         }
         let (name, target) = resolve_target(environment, overrides.target.as_deref())?;
-        check_crossover(environment, Some(target))?;
+        check_capabilities(environment, Some(target))?;
         let wine = match &environment.config.kind {
             Kind::Wine(wine) => wine,
             Kind::Native => {
@@ -447,8 +449,9 @@ impl Launch {
                     wrappers.env = Some(find("env").unwrap_or_else(|| PathBuf::from("env")));
                 }
                 Family::Proton => {}
-                // `check_wayland` refuses CrossOver, which has no Wayland driver.
-                Family::CrossOver => return Err(crate::crossover::not_yet("Wayland")),
+                // `check_capabilities` refuses Wayland on CrossOver, which has
+                // no Wayland driver.
+                Family::CrossOver => return Err(Error::Unavailable),
             }
         }
         Ok(Self {
@@ -487,7 +490,7 @@ impl Launch {
             }
         }
         let (_, target) = resolve_target(environment, overrides.target.as_deref())?;
-        check_crossover(environment, Some(target))?;
+        check_capabilities(environment, Some(target))?;
         check_unix_program(paths, &target.exe, false)?;
         if let Some(cwd) = &target.cwd
             && !winpath::is_windows_path(cwd)
@@ -585,6 +588,7 @@ impl Launch {
         resolution: ExecResolution,
     ) -> Result<Self> {
         resolution.check(program)?;
+        crate::capabilities::check_kind(Capabilities::current(), &environment.config)?;
         let (runner, prefix, mut build_guards) = open(paths, global, environment)?;
         build_guards.extend(crate::build_lock::config(
             paths,
@@ -841,42 +845,12 @@ fn steam_client_command(install: &crate::steam::Install) -> Command {
     }
 }
 
-/// Refuses what a CrossOver launch can't do yet, from the config alone, so a
-/// `start` says so before its `before` hook runs or its bottle is made, and
-/// never fails on these grounds after either. Plan 0078 step 9 refuses each
-/// of them for good. `target` is the one being started, when it resolves.
-pub(crate) fn check_crossover(environment: &Environment, target: Option<&Target>) -> Result<()> {
-    let Some(wine) = environment.config.wine() else {
-        return Ok(());
-    };
-    if !crate::crossover::names_crossover(&wine.runner) {
-        return Ok(());
-    }
-    let not_yet = crate::crossover::not_yet;
-    if !environment.config.winetricks.is_empty() {
-        return Err(not_yet("Winetricks"));
-    }
-    if wine.dxvk.is_some() || wine.vkd3d.is_some() {
-        return Err(not_yet("DXVK or vkd3d-proton"));
-    }
-    // Only the environment's and the target's own settings: step 9 ignores
-    // global defaults on CrossOver, and a launch here leaves them out.
-    let own = |pick: fn(&Target) -> Option<bool>, environment: Option<bool>| {
-        target.and_then(pick).or(environment).unwrap_or(false)
-    };
-    if gamescope(environment, target).is_some() {
-        return Err(not_yet("gamescope"));
-    }
-    if own(|target| target.mangohud, environment.config.mangohud) {
-        return Err(not_yet("MangoHud"));
-    }
-    if own(|target| target.gamemode, environment.config.gamemode) {
-        return Err(not_yet("gamemode"));
-    }
-    if own(|target| target.wayland, environment.config.wayland) {
-        return Err(not_yet("Wayland"));
-    }
-    Ok(())
+/// Refuses what this platform's capability list, or CrossOver, can't do,
+/// from the config alone, so a `start` says so before its `before` hook runs
+/// or its bottle is made, and never fails on these grounds after either.
+/// `target` is the one being started, when it resolves.
+pub(crate) fn check_capabilities(environment: &Environment, target: Option<&Target>) -> Result<()> {
+    crate::capabilities::check_environment(Capabilities::current(), &environment.config, target)
 }
 
 /// Refuses a variable wineo manages on CrossOver, from the global or the
@@ -898,6 +872,12 @@ pub(crate) fn check_crossover_env(
     Ok(())
 }
 
+/// A global default for `feature`, which a platform without it ignores, so
+/// one `config.toml` works on Linux and macOS alike.
+fn global_default(value: Option<bool>, feature: Feature) -> Option<bool> {
+    value.filter(|_| Capabilities::current().has(feature))
+}
+
 /// Whether a launch runs under gamemode: the target's setting wins over the
 /// environment's, which wins over the global one, and unset everywhere is off.
 pub fn gamemode(global: &GlobalConfig, environment: &Environment, target: Option<&Target>) -> bool {
@@ -905,7 +885,7 @@ pub fn gamemode(global: &GlobalConfig, environment: &Environment, target: Option
         && target
             .and_then(|target| target.gamemode)
             .or(environment.config.gamemode)
-            .or(global.gamemode)
+            .or(global_default(global.gamemode, Feature::Gamemode))
             .unwrap_or(false)
 }
 
@@ -915,7 +895,7 @@ pub fn mangohud(global: &GlobalConfig, environment: &Environment, target: Option
         && target
             .and_then(|target| target.mangohud)
             .or(environment.config.mangohud)
-            .or(global.mangohud)
+            .or(global_default(global.mangohud, Feature::Mangohud))
             .unwrap_or(false)
 }
 
@@ -926,7 +906,7 @@ pub fn wayland(global: &GlobalConfig, environment: &Environment, target: Option<
         && target
             .and_then(|target| target.wayland)
             .or(environment.config.wayland)
-            .or(global.wayland)
+            .or(global_default(global.wayland, Feature::Wayland))
             .unwrap_or(false)
 }
 

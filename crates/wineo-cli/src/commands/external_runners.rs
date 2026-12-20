@@ -2,6 +2,7 @@
 
 use std::io::Write;
 
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::config::GlobalConfig;
 use wineo_core::external_runners::Source;
 use wineo_core::paths::Paths;
@@ -12,9 +13,12 @@ use crate::language::tr;
 use crate::prompt::{Input, Prompt, Reply};
 
 /// Whether the question is still open. A portable folder never uses other
-/// launchers' builds, so there it isn't worth asking.
+/// launchers' builds, and a platform without them has none to find, so
+/// there it isn't worth asking.
 pub fn due(paths: &Paths, global: &GlobalConfig) -> bool {
-    global.external_runners.is_none() && paths.portable_root().is_none()
+    global.external_runners.is_none()
+        && paths.portable_root().is_none()
+        && Capabilities::current().has(Feature::ExternalRunners)
 }
 
 /// `text` for a runner, naming the launcher when the build isn't wineo's own.

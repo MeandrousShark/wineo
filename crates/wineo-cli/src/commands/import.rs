@@ -2,6 +2,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::config::{Arch, GlobalConfig};
 use wineo_core::environment::Environment;
 use wineo_core::import::{self, ImportRequest, ImportedSettings, Inspection};
@@ -42,7 +43,7 @@ enum Source {
 }
 
 /// The entries of "Import from where?".
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Menu {
     Prefix,
     Heroic,
@@ -121,6 +122,45 @@ impl std::fmt::Display for ReturnToSourceMenu {
 
 impl std::error::Error for ReturnToSourceMenu {}
 
+impl Args {
+    /// What the source needs that some platforms don't have.
+    pub fn needs(&self) -> Option<Feature> {
+        match self.source {
+            Some(Source::Heroic(_)) => Some(Feature::HeroicImport),
+            Some(Source::Steam(_)) => Some(Feature::Steam),
+            Some(Source::Gog(_)) => Some(Feature::Gog),
+            Some(Source::Epic(_)) => Some(Feature::Epic),
+            Some(Source::Roms(_)) => Some(Feature::Emulators),
+            Some(Source::Prefix(_)) | None => None,
+        }
+    }
+}
+
+/// The sources the guided import offers, leaving out what this platform
+/// can't do.
+fn sources(capabilities: Capabilities) -> Vec<(String, Menu)> {
+    [
+        (tr!("import-where-prefix"), Menu::Prefix, None),
+        (
+            tr!("import-where-heroic"),
+            Menu::Heroic,
+            Some(Feature::HeroicImport),
+        ),
+        (tr!("import-where-steam"), Menu::Steam, Some(Feature::Steam)),
+        (tr!("import-where-gog"), Menu::Gog, Some(Feature::Gog)),
+        (tr!("import-where-epic"), Menu::Epic, Some(Feature::Epic)),
+        (
+            tr!("import-where-roms"),
+            Menu::Roms,
+            Some(Feature::Emulators),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, _, needs)| needs.is_none_or(|feature| capabilities.has(feature)))
+    .map(|(label, menu, _)| (label, menu))
+    .collect()
+}
+
 pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode> {
     match args.source {
         Some(Source::Heroic(args)) => import_heroic::run(paths, args, verbose, true),
@@ -138,14 +178,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                     prompt.choose(
                         &tr!("import-where"),
                         &tr!("import-where-label"),
-                        &numbered([
-                            (tr!("import-where-prefix"), Menu::Prefix),
-                            (tr!("import-where-heroic"), Menu::Heroic),
-                            (tr!("import-where-steam"), Menu::Steam),
-                            (tr!("import-where-gog"), Menu::Gog),
-                            (tr!("import-where-epic"), Menu::Epic),
-                            (tr!("import-where-roms"), Menu::Roms),
-                        ]),
+                        &numbered(sources(Capabilities::current())),
                         Some("1"),
                         true,
                     )
@@ -578,6 +611,12 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
     family: Option<Family>,
     verbose: bool,
 ) -> anyhow::Result<Reply<String>> {
+    let capabilities = Capabilities::current();
+    let linux = capabilities.has(Feature::LinuxRunners);
+    // Without Linux runners only a CrossOver bottle has anything to run on.
+    if !linux && family.is_some_and(|family| family != Family::CrossOver) {
+        capabilities.check(Feature::LinuxRunners)?;
+    }
     loop {
         let runners = Runners::new(paths, global)?;
         let mut entries = Vec::new();
@@ -587,7 +626,9 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
             .into_iter()
             .filter_map(|candidate| candidate.runner.ok())
         {
-            if family.is_some_and(|expected| expected != runner.family()) {
+            if family.is_some_and(|expected| expected != runner.family())
+                || (!linux && runner.family() != Family::CrossOver)
+            {
                 continue;
             }
             entries.push((
@@ -605,7 +646,9 @@ pub(crate) fn choose_runner<I: Input, W: Write>(
             .map(|i| (i + 1).to_string());
         let mut choices = numbered(entries);
         // Only Proton builds are downloaded.
-        if family.is_none_or(|family| family == Family::Proton) {
+        if family.is_none_or(|family| family == Family::Proton)
+            && capabilities.has(Feature::RunnerDownloads)
+        {
             choices.push(Choice::letter('d', tr!("import-download-proton"), None));
         }
         match prompt.choose(
@@ -750,4 +793,31 @@ pub(crate) fn finish_guided<I: Input, W: Write>(
         prompt.say(tr!("import-kept", name = name))?;
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_guided_import_offers_only_prefixes_on_macos() {
+        let menus = |capabilities| {
+            sources(capabilities)
+                .into_iter()
+                .map(|(_, menu)| menu)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(menus(Capabilities::MACOS), [Menu::Prefix]);
+        assert_eq!(
+            menus(Capabilities::LINUX),
+            [
+                Menu::Prefix,
+                Menu::Heroic,
+                Menu::Steam,
+                Menu::Gog,
+                Menu::Epic,
+                Menu::Roms
+            ]
+        );
+    }
 }

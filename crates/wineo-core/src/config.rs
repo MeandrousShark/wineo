@@ -6,6 +6,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, Item, Table, value};
 
+use crate::capabilities::{Capabilities, Feature};
 use crate::deprecated::{self, FileKind, Moved};
 use crate::error::{Error, IoContext, NoPrefix, PrefixOwner, Result};
 use crate::files;
@@ -273,6 +274,10 @@ pub struct Defaults {
     pub vkd3d_root: Option<String>,
     /// Where GOG installs put new games. Unset means `~/Games`.
     pub games_root: Option<String>,
+    /// A `runner` this platform can't use, which `runner` replaced with the
+    /// platform's own default, kept for `validate` to say so.
+    #[serde(skip)]
+    pub ignored_runner: Option<String>,
 }
 
 #[derive(Debug)]
@@ -847,7 +852,10 @@ fn default_log_limit_mb() -> u32 {
 /// CrossOver app qualifies, `crossover` first. It's only ever read: nothing
 /// writes it back, so installing or removing an app never changes a file.
 fn default_runner() -> String {
-    default_runner_by(cfg!(target_os = "macos"), crate::crossover::default_name)
+    default_runner_by(
+        cfg!(target_os = "macos") || Capabilities::current().is_macos(),
+        crate::crossover::default_name,
+    )
 }
 
 fn default_runner_by(macos: bool, crossover: impl FnOnce() -> Option<&'static str>) -> String {
@@ -892,6 +900,7 @@ impl Default for Defaults {
             dxvk_root: None,
             vkd3d_root: None,
             games_root: None,
+            ignored_runner: None,
         }
     }
 }
@@ -962,6 +971,27 @@ impl GlobalConfig {
     pub fn parse(path: &Path, text: &str) -> Result<Self> {
         let (mut config, deprecated): (Self, _) = parse_config(path, text, FileKind::Global)?;
         config.deprecated = deprecated;
+        // A config shared with Linux may name a Linux runner, which this
+        // platform ignores for its own default, so `new` still works.
+        // Whether the file names one, since the fallback may be the same name.
+        let explicit = config
+            .deprecated
+            .iter()
+            .any(|moved| moved.new == "defaults.runner")
+            || text
+                .parse::<toml::Table>()
+                .ok()
+                .and_then(|table| table.get("defaults")?.get("runner").cloned())
+                .is_some();
+        let runner = &config.defaults.runner;
+        if explicit
+            && !Capabilities::current().has(Feature::LinuxRunners)
+            && !crate::crossover::is_name(runner)
+        {
+            let default = default_runner();
+            config.defaults.ignored_runner =
+                Some(std::mem::replace(&mut config.defaults.runner, default));
+        }
         validate_env(&config.env).map_err(|message| invalid(path, message))?;
         if let Some(language) = &config.gog.language {
             crate::gog::language::validate(language).map_err(|message| invalid(path, message))?;

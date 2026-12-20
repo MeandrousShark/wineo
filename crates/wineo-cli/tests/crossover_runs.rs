@@ -423,7 +423,7 @@ fn hooks_run_around_a_crossover_run() {
     b.assert_empty();
 }
 
-/// What CrossOver can't do yet is refused before any hook runs.
+/// What CrossOver can't do is refused before any hook runs.
 #[test]
 fn what_crossover_cant_do_yet_is_refused_before_the_before_hook() {
     for (setting, what) in [
@@ -441,7 +441,7 @@ fn what_crossover_cant_do_yet_is_refused_before_the_before_hook() {
         let output = b.run(&["run", "game"]);
         assert!(!output.status.success(), "{what}");
         assert!(
-            stderr(&output).contains(&format!("{what} isn't supported with CrossOver yet.")),
+            stderr(&output).contains("Not available on macOS."),
             "{what}: {}",
             stderr(&output)
         );
