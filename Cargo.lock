@@ -5935,6 +5935,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wineo-macos"
+version = "1.13.3"
+dependencies = [
+ "iced",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "winit"
 version = "0.30.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"

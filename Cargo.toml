@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/wineo-core", "crates/wineo-cli", "crates/wineo-gog", "crates/wineo-gui", "crates/wineo-l10n"]
+members = ["crates/wineo-core", "crates/wineo-cli", "crates/wineo-gog", "crates/wineo-gui", "crates/wineo-l10n", "crates/wineo-macos"]
 # A path patch under the root would otherwise join the workspace, and with it
 # the workspace lints and `cargo test --workspace`.
 exclude = ["third_party/cosmic-text", "third_party/hexf-parse"]
