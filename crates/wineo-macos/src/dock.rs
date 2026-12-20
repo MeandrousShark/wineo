@@ -191,7 +191,7 @@ fn type_encoding(ret: &Encoding, args: &[Encoding]) -> CString {
 fn erase<F: MethodImplementation + Copy>(method: F) -> Imp {
     assert_eq!(mem::size_of::<F>(), mem::size_of::<Imp>());
     // SAFETY: `MethodImplementation` is sealed and implemented only for
-    // `extern "C"` and `extern "C"` function pointers, all of which
+    // `extern "C"` and `extern "C-unwind"` function pointers, all of which
     // are a plain code address with the same size and representation as
     // `Imp` (the size is asserted above). Transmuting one function pointer
     // type to another is sound; calling through the wrong type wouldn't be,
@@ -227,7 +227,12 @@ fn register(class: &AnyClass, sel: Sel, imp: Imp, types: &CString) -> bool {
 
 /// Runs `body`, or answers `fallback` if it panics.
 fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-    panic::catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
+    panic::catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|payload| {
+        // Dropping the payload could panic again outside `catch_unwind`,
+        // which would abort here instead of answering.
+        mem::forget(payload);
+        fallback
+    })
 }
 
 type ReopenFn =

@@ -163,6 +163,27 @@ fn a_panicking_handler_never_leaves_a_callback() {
     set_handler(Arc::new(|_| {}));
 }
 
+/// A payload whose drop panics too would abort if `guarded` dropped it.
+#[test]
+fn a_panic_whose_payload_panics_on_drop_still_answers() {
+    struct PanicsOnDrop;
+    impl Drop for PanicsOnDrop {
+        fn drop(&mut self) {
+            panic!("payload dropped");
+        }
+    }
+    let _turn = turn();
+    let class = scratch_class(c"WineoDockScratchPanicDrop");
+    add_methods(class).unwrap();
+    set_handler(Arc::new(|_| std::panic::panic_any(PanicsOnDrop)));
+    let object = new_object(class);
+    assert_eq!(
+        terminate(&object),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    set_handler(Arc::new(|_| {}));
+}
+
 #[test]
 fn reopen_only_without_a_visible_window() {
     let _turn = turn();
