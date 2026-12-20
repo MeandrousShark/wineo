@@ -93,13 +93,13 @@ fn child_launches() {
     });
 }
 
-/// The roots a launch can have: the default one under its home, a
-/// portable folder, or a custom data dir.
+/// The roots a launch can have: the default one under its home, or a
+/// portable folder. Custom `XDG_*` dirs are another root only on Linux,
+/// since macOS ignores them (plan 0078, Q17).
 #[derive(Clone, Copy)]
 enum Root<'a> {
     Default,
     Portable(&'a Path),
-    Data(&'a Path),
 }
 
 /// Where a test's launches live: one home and one temp dir for all of them,
@@ -146,7 +146,6 @@ impl Host {
                 ("HOME", home),
                 (wineo_core::paths::PORTABLE_VAR, folder.to_str().unwrap()),
             ]),
-            Root::Data(dir) => paths(&[("HOME", home), ("XDG_DATA_HOME", dir.to_str().unwrap())]),
         }
     }
 }
@@ -175,9 +174,6 @@ impl Launch {
             Root::Default => {}
             Root::Portable(folder) => {
                 command.env(wineo_core::paths::PORTABLE_VAR, folder);
-            }
-            Root::Data(dir) => {
-                command.env("XDG_DATA_HOME", dir);
             }
         }
         let mut child = command.spawn().unwrap();
@@ -274,9 +270,12 @@ fn the_lock_and_socket_are_named_by_the_root() {
     let (lock, socket) = places(&portable, temp).unwrap();
     assert!(lock.ends_with(".locks/gui-8174faa4c3c3.lock"), "{lock:?}");
     assert_eq!(socket, temp.join("wineo-gui-8174faa4c3c3.sock"));
-    let custom = paths(&[("HOME", "/home/me"), ("XDG_CONFIG_HOME", "/conf")]);
-    let (_, socket) = places(&custom, temp).unwrap();
-    assert_eq!(socket, temp.join("wineo-gui-8d5bfa9def24.sock"));
+    #[cfg(target_os = "linux")]
+    {
+        let custom = paths(&[("HOME", "/home/me"), ("XDG_CONFIG_HOME", "/conf")]);
+        let (_, socket) = places(&custom, temp).unwrap();
+        assert_eq!(socket, temp.join("wineo-gui-8d5bfa9def24.sock"));
+    }
     // Host-wide, beside the other cross-root locks, whatever the root.
     assert_eq!(
         lock.parent(),
@@ -302,19 +301,19 @@ fn a_second_launch_shows_the_first_and_exits_zero() {
 fn two_roots_are_two_apps() {
     let host = Host::new();
     let folder = tempfile::tempdir().unwrap();
-    let data = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
     let portable_root = Root::Portable(folder.path());
-    let data_root = Root::Data(data.path());
+    let other_root = Root::Portable(other.path());
     let mut default = host.launch(Root::Default);
     default.expect("owner");
     let mut portable = host.launch(portable_root);
     portable.expect("owner");
-    let mut custom = host.launch(data_root);
-    custom.expect("owner");
+    let mut second = host.launch(other_root);
+    second.expect("owner");
     let sockets = [
         host.socket(Root::Default),
         host.socket(portable_root),
-        host.socket(data_root),
+        host.socket(other_root),
     ];
     for socket in &sockets {
         assert!(socket.exists(), "{socket:?}");
@@ -325,8 +324,8 @@ fn two_roots_are_two_apps() {
     // A relaunch reaches only the app for its own root.
     portable.is_shown_by(&host, portable_root);
     default.quiet();
-    custom.quiet();
-    custom.is_shown_by(&host, data_root);
+    second.quiet();
+    second.is_shown_by(&host, other_root);
     default.quiet();
     portable.quiet();
 }
