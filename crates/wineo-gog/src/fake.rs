@@ -4,9 +4,9 @@
 pub mod content;
 
 use std::io::{ErrorKind, Read, Write};
+use std::net::TcpListener;
 #[cfg(target_os = "linux")]
-use std::net::SocketAddrV4;
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::ops::Deref;
 #[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
@@ -349,18 +349,14 @@ pub fn refused() -> Refused {
     }
 }
 
-/// A port that was just free. macOS drops a connection to a socket bound
-/// without listening instead of refusing it, so the client would wait out
-/// its timeout. A closed port is refused, but nothing holds it, so another
-/// test's server may take it meanwhile.
+/// Port 1 on loopback. macOS drops a connection to a socket bound without
+/// listening instead of refusing it, and a port freed a moment ago can be
+/// handed to another test's server before the client connects. Test
+/// servers bind port 0, so the kernel only gives them ephemeral ports, and
+/// one below that range can never be taken by them.
 #[cfg(not(target_os = "linux"))]
 pub fn refused() -> Refused {
-    let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
     Refused {
-        url: format!("http://127.0.0.1:{port}"),
+        url: "http://127.0.0.1:1".to_owned(),
     }
 }
