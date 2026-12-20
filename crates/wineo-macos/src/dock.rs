@@ -100,9 +100,13 @@ pub fn install(handler: impl Fn(Event) + Send + Sync + 'static) -> Result<(), In
     let delegate = app.delegate().ok_or(InstallError::NoDelegate)?;
     let object: &AnyObject = (*delegate).as_ref();
     install_on(object.class(), Arc::new(handler))?;
-    // AppKit may have cached which methods the delegate answers when it was
-    // set, so setting it again makes it look at the new ones. Nothing runs in
-    // between, so winit never finds the delegate missing.
+    // Kept as a precaution, not proven needed: AppKit may cache which
+    // methods a delegate answers when it is set, and setting it again makes
+    // it look at the new ones. Without this, `terminate:` still asks the new
+    // method (the headless test passes), but the Dock's reopen and menu
+    // requests can't be tested headlessly, and setting the same delegate
+    // again costs nothing. Nothing runs in between, so winit never finds the
+    // delegate missing.
     app.setDelegate(None);
     app.setDelegate(Some(&delegate));
     Ok(())
