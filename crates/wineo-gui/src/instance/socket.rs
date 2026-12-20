@@ -133,8 +133,11 @@ async fn serve(
                     Err(_) => tokio::time::sleep(RETRY).await,
                 },
                 _ = check.tick() => {
-                    // Gone or replaced, so no launch can reach this app.
+                    // Gone or replaced, so no launch can reach this app. A
+                    // folder that stopped being private gets no new socket,
+                    // since launches would refuse to connect there anyway.
                     if identity(&owned.socket) != Some(owned.bound)
+                        && owned.socket.parent().is_some_and(private_dir)
                         && let Ok((listener, bound)) = listen(&owned.lock, &owned.socket)
                     {
                         owned.listener = listener;

@@ -638,6 +638,26 @@ fn a_vanished_socket_is_rebuilt() {
 }
 
 #[test]
+fn no_socket_is_rebuilt_in_a_folder_that_stopped_being_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let host = Host::new();
+    let mut first = host.launch_with(Root::Default, |command| {
+        command.env(CHECK_MS, "100");
+    });
+    first.expect("owner");
+    let socket = host.socket(Root::Default);
+    let dir = socket.parent().unwrap().to_owned();
+    let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode | 0o020)).unwrap();
+    std::fs::remove_file(&socket).unwrap();
+    // Several checks' worth.
+    std::thread::sleep(Duration::from_millis(800));
+    let rebuilt = socket.exists();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    assert!(!rebuilt, "a socket was rebuilt in a group-writable folder");
+}
+
+#[test]
 fn a_socket_that_refuses_first_and_then_listens_is_found() {
     use rustix::net;
     let host = Host::new();
