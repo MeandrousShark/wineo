@@ -572,7 +572,7 @@ impl Page {
     }
 
     /// Whether each tile is dimmed, in grid order.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn dimmed(&self) -> Vec<bool> {
         self.listing
             .as_ref()
@@ -585,13 +585,13 @@ impl Page {
             .unwrap_or_default()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn listing(&self) -> Option<&Listing> {
         self.listing.as_ref()
     }
 
     /// A page showing `install`, as the grid opens one.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn holding(paths: Paths, install: Install) -> Self {
         let mut page = Self::blank(paths);
         page.install = Some(Box::new(install));
@@ -599,14 +599,14 @@ impl Page {
         page
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn install_canceled(&self) -> bool {
         self.install
             .as_ref()
             .is_some_and(|install| install.canceled())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn installing_game(&self) -> bool {
         self.install.is_some()
     }
@@ -840,5 +840,6 @@ fn decode_cover(
     Some(poster)
 }
 
-#[cfg(test)]
+// The Epic fake sweeps /proc, and macOS has no Epic.
+#[cfg(all(test, target_os = "linux"))]
 pub(in crate::flow) mod tests;

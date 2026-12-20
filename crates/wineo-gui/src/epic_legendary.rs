@@ -145,7 +145,7 @@ impl Jobs {
         !self.0.is_empty()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn all_canceled(&self) -> bool {
         self.0.iter().all(|(_, token)| token.is_canceled())
     }
@@ -232,7 +232,7 @@ impl Offer {
         self.stage
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn canceled(&self) -> bool {
         self.token.as_ref().is_some_and(Token::is_canceled)
     }
@@ -404,5 +404,6 @@ fn download_task(paths: Paths, token: Token, generation: u64) -> Task<Event> {
     Task::batch([Task::run(receiver, |event| event), work])
 }
 
-#[cfg(test)]
+// The Epic fake sweeps /proc, and macOS has no Epic.
+#[cfg(all(test, target_os = "linux"))]
 mod tests;

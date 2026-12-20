@@ -8,6 +8,7 @@ use crate::App;
 use crate::layout_probe::lay_out;
 use crate::zoom::{Event as Zoom, Key};
 
+#[cfg(target_os = "linux")]
 #[test]
 fn only_a_readable_false_reduces_motion() {
     assert!(reduced_from::<()>(Ok(false)));

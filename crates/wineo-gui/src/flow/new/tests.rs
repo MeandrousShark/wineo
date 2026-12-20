@@ -1665,6 +1665,7 @@ fn skip_back_and_esc_cancel_the_fetch_and_land_on_finished() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_desktop_entry_is_reapplied_after_a_fetch_but_not_after_a_skip() {
     let root = tempfile::tempdir().unwrap();
@@ -4143,6 +4144,7 @@ fn windows_and_native_linux_are_separate_sections_with_their_own_headings() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn art_lands_after_a_target_was_added_to_the_new_environment() {
     let (mut page, _) = registered(true);

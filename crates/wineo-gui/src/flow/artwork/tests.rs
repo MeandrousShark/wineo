@@ -932,6 +932,7 @@ fn the_fetch_and_the_entry_are_told_apart() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_replacement_environments_entries_are_left_alone_after_a_fetch() {
     for replaced in [false, true] {
@@ -1074,6 +1075,7 @@ fn a_draft_with_nothing_to_write_gives_no_id() {
     assert_eq!(applied.identity.and_then(|identity| identity.id()), id);
 }
 
+#[cfg(target_os = "linux")]
 /// A native environment with a desktop target, so `desktop::apply` writes
 /// an entry for it, under `paths`.
 fn desktop_environment(root: &Path, paths: &Paths) -> PathBuf {
@@ -1092,6 +1094,7 @@ fn desktop_environment(root: &Path, paths: &Paths) -> PathBuf {
     paths.applications_dir().join("wineo-game-alt.desktop")
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_changed_fetch_leaves_the_desktop_entries_alone() {
     let root = tempfile::tempdir().unwrap();
@@ -1142,6 +1145,7 @@ fn a_changed_fetch_leaves_the_desktop_entries_alone() {
     assert!(entry.exists());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn entries_skipped_for_an_unreadable_library_are_said_only_off_a_portable_root() {
     for (portable, icon, said) in [
@@ -1205,6 +1209,7 @@ fn an_unreadable_library_after_the_fetch_is_one_message_with_the_entries() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn any_failure_in_an_environment_replaced_since_is_changed_and_leaves_its_entries() {
     for id in [true, false] {

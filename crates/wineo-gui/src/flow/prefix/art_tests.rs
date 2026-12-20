@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::test_script::write_script;
+#[cfg(target_os = "linux")]
 use wineo_core::desktop;
 use wineo_core::environment::Environment;
 
@@ -77,6 +78,7 @@ fn fake_fetcher(answer: Result<Vec<String>, FetchError>) -> (Fetcher, Calls) {
         if token.is_canceled() {
             return Fetched::answer(Err(FetchError::Other("canceled".to_owned())), identity);
         }
+        #[cfg(target_os = "linux")]
         fs::write(paths.applications_dir().join("fetched.marker"), "").ok();
         Fetched::answer(answer.clone(), identity)
     });
@@ -213,6 +215,7 @@ fn the_fetch_runs_after_the_import_and_never_inside_its_worker() {
     assert!(page.error.is_none());
 }
 
+#[cfg(target_os = "linux")]
 /// Puts a desktop entry on disk for `name`, then drops the environment that
 /// asked for it, so only a later `desktop::apply` for `name` removes it.
 fn stale_entry(paths: &Paths, root: &Path, name: &str) -> PathBuf {
@@ -238,6 +241,7 @@ fn stale_entry(paths: &Paths, root: &Path, name: &str) -> PathBuf {
     entries[0].clone()
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_entry_is_refreshed_even_with_the_checkbox_off() {
     let root = tempfile::tempdir().unwrap();
@@ -255,6 +259,7 @@ fn the_entry_is_refreshed_even_with_the_checkbox_off() {
     assert!(!stale.exists(), "the worker applied the desktop entry");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn skip_back_and_esc_cancel_the_fetch_and_land_on_finished() {
     for how in ["Skip", "Back", "Esc"] {
@@ -386,6 +391,7 @@ fn native_environment(paths: &Paths, root: &Path, name: &str) {
     .unwrap();
 }
 
+#[cfg(target_os = "linux")]
 fn desktop_entries(paths: &Paths) -> usize {
     fs::read_dir(paths.applications_dir())
         .map(|dir| {
@@ -402,6 +408,7 @@ fn desktop_entries(paths: &Paths) -> usize {
         .unwrap_or(0)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_entry_is_reapplied_after_a_fetch_but_not_after_a_skip() {
     for skip in [false, true] {
@@ -539,6 +546,7 @@ fn retry_without_the_checkbox_only_reapplies_the_entry() {
     assert_eq!(call_count(&calls), 0);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn skip_artwork_on_art_failed_reapplies_the_entry_and_says_what_was_skipped() {
     // What failed was the fetch, never ran, or got through and left the entry.
@@ -954,6 +962,7 @@ fn hades(root: &Path, at: &'static str, hook: impl Fn(&Paths) + Send + Sync + 's
     page
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_replacement_during_the_fetch_offers_only_skip_and_skip_leaves_its_entries_alone() {
     let root = tempfile::tempdir().unwrap();
@@ -989,6 +998,7 @@ fn a_replacement_during_the_fetch_offers_only_skip_and_skip_leaves_its_entries_a
     assert_eq!(desktop_entries(&page.paths), 0);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_library_that_cant_be_read_says_so_and_offers_retry() {
     let root = tempfile::tempdir().unwrap();
@@ -1008,6 +1018,7 @@ fn a_library_that_cant_be_read_says_so_and_offers_retry() {
     assert_eq!(desktop_entries(&page.paths), 0);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn entries_skipped_after_an_icon_was_stored_are_said_with_the_artwork() {
     let root = tempfile::tempdir().unwrap();
@@ -1084,6 +1095,7 @@ fn a_change_on_the_fingerprint_fallback_offers_only_skip() {
 
 /// A fetcher that gets through with an icon and then breaks the library,
 /// so the desktop entries can't be told apart from a replacement's.
+#[cfg(target_os = "linux")]
 fn icon_then_broken_library() -> Fetcher {
     Arc::new(|paths, _, _, identity, _| {
         fs::write(paths.library_file(), "[broken\n").unwrap();
@@ -1095,6 +1107,7 @@ fn icon_then_broken_library() -> Fetcher {
     })
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn entries_left_for_an_unreadable_library_retry_guarded_and_skip_leaves_them() {
     let root = tempfile::tempdir().unwrap();
@@ -1123,6 +1136,7 @@ fn entries_left_for_an_unreadable_library_retry_guarded_and_skip_leaves_them() {
     assert_eq!(desktop_entries(&page.paths), 0);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_retry_after_the_library_is_fixed_refreshes_the_entries() {
     let root = tempfile::tempdir().unwrap();
@@ -1139,6 +1153,7 @@ fn a_retry_after_the_library_is_fixed_refreshes_the_entries() {
     assert_eq!(desktop_entries(&page.paths), 1);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn skip_after_another_failure_leaves_a_replacements_entries_alone() {
     let root = tempfile::tempdir().unwrap();

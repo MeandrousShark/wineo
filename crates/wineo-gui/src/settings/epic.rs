@@ -649,5 +649,6 @@ fn epic_message(event: Event) -> Message {
     Message::Settings(super::Event::Epic(event))
 }
 
-#[cfg(test)]
+// The Epic fake sweeps /proc, and macOS has no Epic.
+#[cfg(all(test, target_os = "linux"))]
 mod tests;

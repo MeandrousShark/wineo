@@ -48,7 +48,7 @@ mod galaxy_fake;
 #[cfg(test)]
 mod gog_fake;
 // Shared with the other crates, which include the same file.
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod epic_fake;
 mod gog_library;
 mod grid;
@@ -621,6 +621,8 @@ pub(crate) enum Message {
     Rebuild,
     CollapseTick(u64, Instant),
     /// The desktop's animation switch says to reduce motion.
+    // Nothing sends it on macOS until step 11 of plan 0078.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     SystemMotion(bool),
     TrashBadgeLoaded(sidebar::TrashBadge),
     ArtLoaded(ArtKey, bool, Result<image::Handle, String>),
@@ -2552,6 +2554,7 @@ fn app_icon() -> Option<window::Icon> {
 
 /// The tray's pixmaps at 32 and 64 px, ARGB32 in network order, for a build
 /// that isn't installed and has no `wineo-gui` icon to find by name.
+#[cfg(target_os = "linux")]
 pub(crate) fn tray_icons() -> Vec<ksni::Icon> {
     [32, 64]
         .into_iter()
@@ -2643,6 +2646,8 @@ fn window_settings(size: iced::Size, interface_size: u16) -> window::Settings {
         min_size: Some(app_window::open_min_size(interface_size)),
         exit_on_close_request: false,
         icon: app_icon(),
+        // Wayland's app id, which matches the desktop entry.
+        #[cfg(target_os = "linux")]
         platform_specific: window::settings::PlatformSpecific {
             application_id: "wineo-gui".to_owned(),
             ..window::settings::PlatformSpecific::default()

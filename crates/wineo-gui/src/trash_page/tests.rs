@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(target_os = "linux")]
 use crate::test_script::write_script;
 use crate::{removal, sidebar};
 use iced::event::Status;
@@ -248,6 +249,7 @@ fn missing_prefix_is_not_described_as_left_in_place_or_included() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn restore_partial_success_stays_visible_after_the_entry_is_removed() {
     let (root, mut app) = fixture();
