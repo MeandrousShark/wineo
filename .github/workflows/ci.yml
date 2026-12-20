@@ -89,7 +89,7 @@ jobs:
           # Lets the suite of fake Wine and umu runners run on the Linux
           # capability list; the macOS refusal tests take it away themselves.
           WINEO_TEST_LINUX_RUNNERS: "1"
-        run: cargo test --locked -p wineo-core -p wineo-cli --no-fail-fast
+        run: cargo test --locked -p wineo-core -p wineo-cli -p wineo-macos --no-fail-fast
 
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.

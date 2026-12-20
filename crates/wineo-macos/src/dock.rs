@@ -1,6 +1,7 @@
 use std::ffi::CString;
 use std::fmt;
 use std::mem;
+use std::panic::{self, AssertUnwindSafe};
 use std::ptr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -37,8 +38,9 @@ pub enum InstallError {
     NotMainThread,
     /// The event loop hasn't set its delegate yet.
     NoDelegate,
-    /// The delegate's class already has a method by this name that isn't
-    /// ours, so adding it would change what another library relies on.
+    /// The delegate's class, or one it inherits from, already answers this
+    /// selector with something that isn't ours, so adding it would change
+    /// what another library relies on. Nothing was changed.
     Taken(Sel),
 }
 
@@ -59,19 +61,22 @@ type Handler = Arc<dyn Fn(Event) + Send + Sync>;
 struct State {
     handler: Option<Handler>,
     items: Vec<DockItem>,
-    /// The rows of the menu the Dock last asked for, which a chosen row's tag
-    /// indexes, so a menu change while the menu is open can't pick another row.
-    shown: Vec<DockItem>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     handler: None,
     items: Vec::new(),
-    shown: Vec::new(),
 });
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The old handler drops after `STATE` is released, so a `Drop` of something
+/// it owned may call `set_dock_menu`.
+fn set_handler(handler: Handler) {
+    let old = state().handler.replace(handler);
+    drop(old);
 }
 
 fn emit(event: Event) {
@@ -93,14 +98,21 @@ pub fn install(handler: impl Fn(Event) + Send + Sync + 'static) -> Result<(), In
     let mtm = MainThreadMarker::new().ok_or(InstallError::NotMainThread)?;
     let app = NSApplication::sharedApplication(mtm);
     let delegate = app.delegate().ok_or(InstallError::NoDelegate)?;
-    state().handler = Some(Arc::new(handler));
     let object: &AnyObject = (*delegate).as_ref();
-    add_methods(object.class())?;
+    install_on(object.class(), Arc::new(handler))?;
     // AppKit may have cached which methods the delegate answers when it was
     // set, so setting it again makes it look at the new ones. Nothing runs in
     // between, so winit never finds the delegate missing.
     app.setDelegate(None);
     app.setDelegate(Some(&delegate));
+    Ok(())
+}
+
+/// Adds the methods to `class`, then stores `handler`; on an error neither
+/// happens.
+fn install_on(class: &AnyClass, handler: Handler) -> Result<(), InstallError> {
+    add_methods(class)?;
+    set_handler(handler);
     Ok(())
 }
 
@@ -119,30 +131,45 @@ fn selectors() -> [Sel; 4] {
     ]
 }
 
-/// Adds the delegate methods to `class`. Calling it again for the same class
-/// changes nothing.
+/// Adds the delegate methods to `class`, all or none: every selector is
+/// checked first, including what the class inherits. Calling it again for the
+/// same class changes nothing.
 pub(crate) fn add_methods(class: &AnyClass) -> Result<(), InstallError> {
     let [reopen, menu, terminate, item] = selectors();
-    add(class, reopen, should_handle_reopen as ReopenFn)?;
-    add(class, menu, dock_menu as DockMenuFn)?;
-    add(class, terminate, should_terminate as TerminateFn)?;
-    add(class, item, dock_item as DockItemFn)
+    let methods = [
+        method(reopen, should_handle_reopen as ReopenFn),
+        method(menu, dock_menu as DockMenuFn),
+        method(terminate, should_terminate as TerminateFn),
+        method(item, dock_item as DockItemFn),
+    ];
+    let mut missing = Vec::new();
+    for method in methods {
+        match class.instance_method(method.sel) {
+            None => missing.push(method),
+            Some(existing) if ptr::fn_addr_eq(existing.implementation(), method.imp) => {}
+            Some(_) => return Err(InstallError::Taken(method.sel)),
+        }
+    }
+    for method in missing {
+        // Only fails if another thread added the selector since the check.
+        if !register(class, method.sel, method.imp, &method.types) {
+            return Err(InstallError::Taken(method.sel));
+        }
+    }
+    Ok(())
 }
 
-fn add<F: MethodImplementation + Copy>(
-    class: &AnyClass,
+struct Method {
     sel: Sel,
-    method: F,
-) -> Result<(), InstallError> {
-    let imp = erase(method);
-    let types = type_encoding(&F::Return::ENCODING_RETURN, F::Arguments::ENCODINGS);
-    if register(class, sel, imp, &types) {
-        return Ok(());
-    }
-    // Already there: fine if it's ours from an earlier `install`.
-    match class.instance_method(sel) {
-        Some(existing) if ptr::fn_addr_eq(existing.implementation(), imp) => Ok(()),
-        _ => Err(InstallError::Taken(sel)),
+    imp: Imp,
+    types: CString,
+}
+
+fn method<F: MethodImplementation + Copy>(sel: Sel, function: F) -> Method {
+    Method {
+        sel,
+        imp: erase(function),
+        types: type_encoding(&F::Return::ENCODING_RETURN, F::Arguments::ENCODINGS),
     }
 }
 
@@ -159,21 +186,26 @@ fn type_encoding(ret: &Encoding, args: &[Encoding]) -> CString {
 #[allow(unsafe_code)]
 fn erase<F: MethodImplementation + Copy>(method: F) -> Imp {
     assert_eq!(mem::size_of::<F>(), mem::size_of::<Imp>());
-    // SAFETY: `MethodImplementation` is sealed and only implemented for
-    // `extern "C-unwind"` function pointers, which have the same size and
-    // representation as `Imp`. The result is only handed to the runtime,
-    // which calls it with the signature `type_encoding` describes for `F`;
-    // nothing here calls it as `Imp`.
+    // SAFETY: `MethodImplementation` is sealed and implemented only for
+    // `extern "C"` and `extern "C"` function pointers, all of which
+    // are a plain code address with the same size and representation as
+    // `Imp` (the size is asserted above). Transmuting one function pointer
+    // type to another is sound; calling through the wrong type wouldn't be,
+    // but nothing here calls it: it is only handed to the runtime, which
+    // calls it with the arguments its selector's caller passes.
     unsafe { mem::transmute_copy(&method) }
 }
 
 #[allow(unsafe_code)]
 fn register(class: &AnyClass, sel: Sel, imp: Imp, types: &CString) -> bool {
-    // SAFETY: `class` is a registered class from a live object or
+    // SAFETY: `class` is a registered class, from a live object or
     // `ClassBuilder::register`. `class_addMethod` only adds and never
-    // replaces, takes the runtime's own lock, and copies `types`. `imp`
-    // takes exactly the arguments `types` lists, both coming from the same
-    // function type in `add`, so the runtime calls it soundly.
+    // replaces, takes the runtime's own lock, and copies `types`, which
+    // `method` built from the same function type as `imp`. For each of the
+    // four selectors that type is what AppKit's caller passes: the receiver,
+    // `_cmd`, then an `NSApplication` (or the sender `id` for the row
+    // action) and the reopen `BOOL`, returning `BOOL`, `NSMenu *`,
+    // `NSApplicationTerminateReply`, or nothing, as AppKit declares them.
     unsafe { ffi::class_addMethod(ptr::from_ref(class).cast_mut(), sel, imp, types.as_ptr()) }
         .as_bool()
 }
@@ -182,53 +214,57 @@ fn register(class: &AnyClass, sel: Sel, imp: Imp, types: &CString) -> bool {
 // which don't accept functions generic over lifetimes; the runtime calls them,
 // never Rust code holding these types.
 //
-// The methods below never panic, since they run inside AppKit's callbacks.
 // AppKit always passes a valid object or nil for each object argument, which
-// is what `Option<&T>` means, and calls them on the main thread.
+// is what `Option<&T>` means, and calls these on the main thread. They are
+// `extern "C"` and run their bodies under `guarded`, so a panic (the app's
+// handler, say) never unwinds into AppKit: it is caught and the callback
+// still gives its usual answer, and anything that still escaped would abort
+// rather than unwind.
+
+/// Runs `body`, or answers `fallback` if it panics.
+fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+    panic::catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
+}
 
 type ReopenFn =
-    extern "C-unwind" fn(&'static AnyObject, Sel, Option<&'static NSApplication>, Bool) -> Bool;
+    extern "C" fn(&'static AnyObject, Sel, Option<&'static NSApplication>, Bool) -> Bool;
 
-extern "C-unwind" fn should_handle_reopen(
+extern "C" fn should_handle_reopen(
     _this: &AnyObject,
     _cmd: Sel,
     _app: Option<&NSApplication>,
     has_visible_windows: Bool,
 ) -> Bool {
-    if !has_visible_windows.as_bool() {
-        emit(Event::Reopen);
-    }
+    guarded((), || {
+        if !has_visible_windows.as_bool() {
+            emit(Event::Reopen);
+        }
+    });
     // AppKit still does its usual part, such as unminimizing a window.
     Bool::YES
 }
 
 type DockMenuFn =
-    extern "C-unwind" fn(&'static AnyObject, Sel, Option<&'static NSApplication>) -> *mut NSMenu;
+    extern "C" fn(&'static AnyObject, Sel, Option<&'static NSApplication>) -> *mut NSMenu;
 
-extern "C-unwind" fn dock_menu(
-    this: &AnyObject,
-    _cmd: Sel,
-    _app: Option<&NSApplication>,
-) -> *mut NSMenu {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return ptr::null_mut();
-    };
-    let shown = {
-        let mut state = state();
-        state.shown = state.items.clone();
-        state.shown.clone()
-    };
-    if shown.is_empty() {
-        return ptr::null_mut();
-    }
-    // `applicationDockMenu:` returns an object the caller doesn't own.
-    Retained::autorelease_return(menu(mtm, this, &shown))
+extern "C" fn dock_menu(this: &AnyObject, _cmd: Sel, _app: Option<&NSApplication>) -> *mut NSMenu {
+    guarded(ptr::null_mut(), || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return ptr::null_mut();
+        };
+        let items = state().items.clone();
+        if items.is_empty() {
+            return ptr::null_mut();
+        }
+        // `applicationDockMenu:` returns an object the caller doesn't own.
+        Retained::autorelease_return(menu(mtm, this, &items))
+    })
 }
 
 #[allow(unsafe_code)]
 fn menu(mtm: MainThreadMarker, target: &AnyObject, items: &[DockItem]) -> Retained<NSMenu> {
     let menu = NSMenu::new(mtm);
-    for (index, item) in items.iter().enumerate() {
+    for item in items {
         let title = NSString::from_str(&item.title);
         // SAFETY: the action is a selector `add_methods` gave the delegate,
         // which takes the item as its one argument.
@@ -243,37 +279,46 @@ fn menu(mtm: MainThreadMarker, target: &AnyObject, items: &[DockItem]) -> Retain
         // SAFETY: `target` is the delegate the Dock asked, which answers the
         // action. The target is weak, and the delegate outlives the menu.
         unsafe { row.setTarget(Some(target)) };
-        row.setTag(isize::try_from(index).unwrap_or(isize::MAX));
+        // The row carries its own id, so a row of a menu opened before the
+        // rows changed still picks what it showed.
+        let id = NSString::from_str(&item.id);
+        // SAFETY: the row action reads the represented object as an
+        // NSString, and ignores anything else.
+        unsafe { row.setRepresentedObject(Some(&id)) };
         menu.addItem(&row);
     }
     menu
 }
 
-type TerminateFn = extern "C-unwind" fn(
+type TerminateFn = extern "C" fn(
     &'static AnyObject,
     Sel,
     Option<&'static NSApplication>,
 ) -> NSApplicationTerminateReply;
 
-extern "C-unwind" fn should_terminate(
+extern "C" fn should_terminate(
     _this: &AnyObject,
     _cmd: Sel,
     _app: Option<&NSApplication>,
 ) -> NSApplicationTerminateReply {
-    emit(Event::QuitRequested);
+    guarded((), || emit(Event::QuitRequested));
     NSApplicationTerminateReply::TerminateCancel
 }
 
-type DockItemFn = extern "C-unwind" fn(&'static AnyObject, Sel, Option<&'static NSMenuItem>);
+type DockItemFn = extern "C" fn(&'static AnyObject, Sel, Option<&'static AnyObject>);
 
-extern "C-unwind" fn dock_item(_this: &AnyObject, _cmd: Sel, sender: Option<&NSMenuItem>) {
-    let Some(index) = sender.and_then(|item| usize::try_from(item.tag()).ok()) else {
-        return;
-    };
-    let id = state().shown.get(index).map(|item| item.id.clone());
-    if let Some(id) = id {
-        emit(Event::MenuItem(id));
-    }
+/// Anyone may send the action, so the sender is only trusted once it is
+/// checked to be a menu item carrying a string.
+extern "C" fn dock_item(_this: &AnyObject, _cmd: Sel, sender: Option<&AnyObject>) {
+    guarded((), || {
+        let id = sender
+            .and_then(|sender| sender.downcast_ref::<NSMenuItem>())
+            .and_then(|item| item.representedObject())
+            .and_then(|object| object.downcast::<NSString>().ok());
+        if let Some(id) = id {
+            emit(Event::MenuItem(id.to_string()));
+        }
+    });
 }
 
 #[cfg(test)]

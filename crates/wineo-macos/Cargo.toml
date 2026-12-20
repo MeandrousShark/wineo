@@ -24,7 +24,7 @@ harness = false
 
 # The one crate allowed `unsafe` (plan 0078, Q20). The workspace's only lint is
 # `unsafe_code = "forbid"`, which can't be loosened per crate, so this repeats
-# it as "deny" and the crate root allows it on the items that need it. Copy any
-# lint the workspace gains here too.
+# it as "deny", and `#[allow(unsafe_code)]` goes on each function or test
+# module that needs it. Copy any lint the workspace gains here too.
 [lints.rust]
 unsafe_code = "deny"

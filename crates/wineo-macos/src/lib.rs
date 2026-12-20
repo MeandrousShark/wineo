@@ -2,7 +2,7 @@
 //! on a Dock click, and Cmd+Q going through the app's own quit path.
 //!
 //! AppKit offers these only through the app delegate, and winit installs its
-//! own delegate that implements just launch and terminate, so [`install`] adds
+//! own delegate that implements just launch and terminate, so `install` adds
 //! the missing methods to that delegate's class at runtime. On other targets
 //! the crate is empty.
 

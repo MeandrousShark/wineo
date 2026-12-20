@@ -2,6 +2,7 @@
 
 use std::ffi::CStr;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use objc2::encode::Encode;
 use objc2::runtime::{ClassBuilder, NSObject};
@@ -12,10 +13,31 @@ use super::*;
 // The handler and menu rows are process-wide, so tests that use them take turns.
 static TURN: Mutex<()> = Mutex::new(());
 
+fn turn() -> MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn scratch_class(name: &CStr) -> &'static AnyClass {
     ClassBuilder::new(name, NSObject::class())
         .expect("a new class name")
         .register()
+}
+
+/// A class that already answers `applicationShouldTerminate:` with
+/// `TerminateNow`, as another library's delegate might.
+fn class_with_theirs(name: &CStr, superclass: &AnyClass) -> &'static AnyClass {
+    let mut builder = ClassBuilder::new(name, superclass).expect("a new class name");
+    // SAFETY: the function's types match what the selector is called with.
+    unsafe { builder.add_method(sel!(applicationShouldTerminate:), theirs as TerminateFn) };
+    builder.register()
+}
+
+extern "C" fn theirs(
+    _: &AnyObject,
+    _: Sel,
+    _: Option<&NSApplication>,
+) -> NSApplicationTerminateReply {
+    NSApplicationTerminateReply::TerminateNow
 }
 
 fn new_object(class: &AnyClass) -> Retained<AnyObject> {
@@ -23,18 +45,30 @@ fn new_object(class: &AnyClass) -> Retained<AnyObject> {
     unsafe { msg_send![class, new] }
 }
 
-/// Points the handler at a channel, as `install` would.
-fn listen() -> mpsc::Receiver<Event> {
+fn channel_handler() -> (Handler, mpsc::Receiver<Event>) {
     let (sender, receiver) = mpsc::channel();
     let sender = Mutex::new(sender);
-    state().handler = Some(Arc::new(move |event| {
+    let handler: Handler = Arc::new(move |event| {
         let _ = sender.lock().unwrap().send(event);
-    }));
+    });
+    (handler, receiver)
+}
+
+/// Points the handler at a channel, as `install` would.
+fn listen() -> mpsc::Receiver<Event> {
+    let (handler, receiver) = channel_handler();
+    set_handler(handler);
     receiver
 }
 
 fn nil() -> *mut AnyObject {
     ptr::null_mut()
+}
+
+fn terminate(object: &AnyObject) -> NSApplicationTerminateReply {
+    // SAFETY: `add_methods` or `class_with_theirs` added the method with
+    // these types.
+    unsafe { msg_send![object, applicationShouldTerminate: nil()] }
 }
 
 #[test]
@@ -52,42 +86,86 @@ fn adds_every_method_to_a_class_that_lacks_them() {
 }
 
 #[test]
-fn refuses_a_method_the_class_already_has() {
-    extern "C-unwind" fn theirs(
-        _: &AnyObject,
-        _: Sel,
-        _: Option<&NSApplication>,
-    ) -> NSApplicationTerminateReply {
-        NSApplicationTerminateReply::TerminateNow
-    }
-    let mut builder = ClassBuilder::new(c"WineoDockScratchTaken", NSObject::class()).unwrap();
-    // SAFETY: the function's types match what the selector is called with.
-    unsafe { builder.add_method(sel!(applicationShouldTerminate:), theirs as TerminateFn) };
-    let class = builder.register();
+fn a_taken_selector_adds_none_of_the_methods() {
+    let class = class_with_theirs(c"WineoDockScratchTaken", NSObject::class());
     assert_eq!(
         add_methods(class),
         Err(InstallError::Taken(sel!(applicationShouldTerminate:)))
     );
+    for sel in selectors() {
+        assert_eq!(
+            class.responds_to(sel),
+            sel == sel!(applicationShouldTerminate:),
+            "{sel}"
+        );
+    }
+}
+
+#[test]
+fn an_inherited_selector_is_taken_too() {
+    let parent = class_with_theirs(c"WineoDockScratchParent", NSObject::class());
+    let child = ClassBuilder::new(c"WineoDockScratchChild", parent)
+        .unwrap()
+        .register();
+    assert_eq!(
+        add_methods(child),
+        Err(InstallError::Taken(sel!(applicationShouldTerminate:)))
+    );
+    assert!(!child.responds_to(sel!(applicationDockMenu:)));
+    assert_eq!(
+        terminate(&new_object(child)),
+        NSApplicationTerminateReply::TerminateNow
+    );
+}
+
+#[test]
+fn a_failed_install_keeps_the_old_handler() {
+    let _turn = turn();
+    let good = scratch_class(c"WineoDockScratchGood");
+    let taken = class_with_theirs(c"WineoDockScratchTakenAgain", NSObject::class());
+    let (first, first_events) = channel_handler();
+    let (second, second_events) = channel_handler();
+    install_on(good, first).unwrap();
+    assert!(install_on(taken, second).is_err());
+    emit(Event::Reopen);
+    assert_eq!(first_events.try_recv(), Ok(Event::Reopen));
+    assert!(second_events.try_recv().is_err());
 }
 
 #[test]
 fn quit_asks_the_app_and_cancels_termination() {
-    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let _turn = turn();
     let class = scratch_class(c"WineoDockScratchQuit");
     add_methods(class).unwrap();
     let events = listen();
-    let object = new_object(class);
-    // SAFETY: the method was added with these types.
-    let reply: NSApplicationTerminateReply =
-        unsafe { msg_send![&*object, applicationShouldTerminate: nil()] };
+    let reply = terminate(&new_object(class));
     assert_eq!(reply, NSApplicationTerminateReply::TerminateCancel);
     assert_eq!(events.try_recv(), Ok(Event::QuitRequested));
     assert!(events.try_recv().is_err());
 }
 
 #[test]
+fn a_panicking_handler_never_leaves_a_callback() {
+    let _turn = turn();
+    let class = scratch_class(c"WineoDockScratchPanic");
+    add_methods(class).unwrap();
+    set_handler(Arc::new(|event| panic!("handler panicked on {event:?}")));
+    let object = new_object(class);
+    assert_eq!(
+        terminate(&object),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    // SAFETY: the method was added with these types.
+    let handled: Bool = unsafe {
+        msg_send![&*object, applicationShouldHandleReopen: nil(), hasVisibleWindows: Bool::NO]
+    };
+    assert!(handled.as_bool());
+    set_handler(Arc::new(|_| {}));
+}
+
+#[test]
 fn reopen_only_without_a_visible_window() {
-    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let _turn = turn();
     let class = scratch_class(c"WineoDockScratchReopen");
     add_methods(class).unwrap();
     let events = listen();
@@ -103,28 +181,74 @@ fn reopen_only_without_a_visible_window() {
 }
 
 #[test]
-fn rows_off_the_main_thread_or_without_a_sender_do_nothing() {
-    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-    let class = scratch_class(c"WineoDockScratchQuiet");
+fn no_menu_off_the_main_thread() {
+    let _turn = turn();
+    let class = scratch_class(c"WineoDockScratchOffMain");
     add_methods(class).unwrap();
-    let events = listen();
     set_dock_menu(vec![DockItem {
         id: "game".into(),
         title: "Play Game".into(),
     }]);
-    let object = new_object(class);
-    // Test threads are never the main thread, so the Dock gets no menu.
-    // SAFETY: the methods were added with these types.
-    let menu: *mut NSMenu = unsafe { msg_send![&*object, applicationDockMenu: nil()] };
-    assert!(menu.is_null());
-    let () = unsafe { msg_send![&*object, wineoDockItem: nil()] };
-    assert!(events.try_recv().is_err());
+    // A thread of its own, since with `--test-threads=1` tests run on the
+    // main thread.
+    let null = std::thread::spawn(move || {
+        let object = new_object(class);
+        // SAFETY: the method was added with these types.
+        let menu: *mut NSMenu = unsafe { msg_send![&*object, applicationDockMenu: nil()] };
+        menu.is_null()
+    })
+    .join()
+    .unwrap();
+    assert!(null);
     set_dock_menu(Vec::new());
 }
 
 #[test]
+fn the_row_action_ignores_anything_but_a_menu_item() {
+    let _turn = turn();
+    let class = scratch_class(c"WineoDockScratchSender");
+    add_methods(class).unwrap();
+    let events = listen();
+    let object = new_object(class);
+    let stranger = new_object(NSObject::class());
+    let string = NSString::from_str("game");
+    // SAFETY: the method was added with these types, and takes any object.
+    unsafe {
+        let () = msg_send![&*object, wineoDockItem: nil()];
+        let () = msg_send![&*object, wineoDockItem: &*stranger];
+        let () = msg_send![&*object, wineoDockItem: &*string];
+    }
+    assert!(events.try_recv().is_err());
+}
+
+#[test]
+fn replacing_the_handler_drops_the_old_one_outside_the_lock() {
+    let _turn = turn();
+    struct ChangesMenuOnDrop(mpsc::Sender<()>);
+    impl Drop for ChangesMenuOnDrop {
+        fn drop(&mut self) {
+            set_dock_menu(Vec::new());
+            let _ = self.0.send(());
+        }
+    }
+    let (dropped, was_dropped) = mpsc::channel();
+    let owned = ChangesMenuOnDrop(dropped);
+    set_handler(Arc::new(move |_| {
+        let _ = &owned;
+    }));
+    // On a thread of its own, so a deadlock fails the test instead of
+    // hanging it.
+    std::thread::spawn(|| set_handler(Arc::new(|_| {})));
+    if was_dropped.recv_timeout(Duration::from_secs(10)).is_err() {
+        // The other tests would wait on the stuck lock forever.
+        eprintln!("replacing the handler deadlocked");
+        std::process::exit(1);
+    }
+}
+
+#[test]
 fn set_dock_menu_replaces_the_rows() {
-    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let _turn = turn();
     let row = |id: &str| DockItem {
         id: id.into(),
         title: format!("Play {id}"),
@@ -137,10 +261,10 @@ fn set_dock_menu_replaces_the_rows() {
 
 #[test]
 fn the_handler_may_change_the_menu() {
-    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let _turn = turn();
     let (sender, receiver) = mpsc::channel();
     let sender = Mutex::new(sender);
-    state().handler = Some(Arc::new(move |event| {
+    set_handler(Arc::new(move |event| {
         set_dock_menu(Vec::new());
         let _ = sender.lock().unwrap().send(event);
     }));
