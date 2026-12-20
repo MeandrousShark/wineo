@@ -400,7 +400,7 @@ impl App {
             move || {
                 let client =
                     wineo_core::gog::client_from_env().map_err(|error| error.to_string())?;
-                let keyring = wineo_core::secret_service::SecretServiceKeyring::gog();
+                let keyring = wineo_core::key_store::SystemKeyring::gog();
                 let entered = entered
                     .as_ref()
                     .map(|(branch, secret)| (branch.as_str(), secret));

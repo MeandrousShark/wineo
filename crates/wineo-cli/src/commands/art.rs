@@ -12,8 +12,8 @@ use wineo_core::cancel::Token;
 use wineo_core::config::ArtFetch;
 use wineo_core::download::{Https, Lazy, Transport};
 use wineo_core::environment::{Currency, Environment, EnvironmentIdentity};
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb::{self, Api, Game, KEY_VAR, Key, Keyring, Removed, Saved};
 
 use crate::cancel;
@@ -199,7 +199,7 @@ fn apply_desktop_for(
 }
 
 fn keyring() -> Box<dyn Keyring> {
-    Box::new(SecretServiceKeyring::steamgriddb())
+    Box::new(SystemKeyring::steamgriddb())
 }
 
 fn key(paths: &Paths, keyring: &dyn Keyring, remove: bool) -> anyhow::Result<()> {

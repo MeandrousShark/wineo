@@ -54,6 +54,7 @@ pub mod runner_alias;
 pub mod runners;
 pub mod runtime;
 pub mod search;
+#[cfg(target_os = "linux")]
 pub mod secret_service;
 pub mod settings;
 pub mod shortcut;

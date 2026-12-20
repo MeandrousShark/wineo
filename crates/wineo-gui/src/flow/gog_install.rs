@@ -33,11 +33,10 @@ use wineo_core::gog::update::install::{self, Installed, Request};
 use wineo_core::gog::update::windows::{Event as WindowsEvent, SetupError};
 use wineo_core::gog::update::{self, Reporter, UpdateError};
 use wineo_core::gog::{language, product};
-use wineo_core::key_store::Keyring;
+use wineo_core::key_store::{Keyring, SystemKeyring};
 use wineo_core::paths::Paths;
 use wineo_core::programs;
 use wineo_core::runners::Runners;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::supervisor::{Notice, Watched};
 use wineo_core::targets::{self, Batch, Spec, Written};
 
@@ -1331,8 +1330,8 @@ impl Install {
     }
 }
 
-fn keyring() -> SecretServiceKeyring {
-    SecretServiceKeyring::gog()
+fn keyring() -> SystemKeyring {
+    SystemKeyring::gog()
 }
 
 fn platform_name(platform: Platform) -> String {

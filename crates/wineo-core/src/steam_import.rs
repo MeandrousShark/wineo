@@ -15,10 +15,9 @@ use crate::cancel::Token;
 use crate::config::{self, GlobalConfig, Launcher};
 use crate::environment::{self, Environment, EnvironmentIdentity};
 use crate::heroic_import::default_name;
-use crate::key_store::Keyring;
+use crate::key_store::{Keyring, SystemKeyring};
 use crate::operation::Locks;
 use crate::paths::Paths;
-use crate::secret_service::SecretServiceKeyring;
 use crate::steam::api::{ApiError, SteamApi};
 use crate::steam::owned::{self, LoadError, Loaded, Owned, OwnedError, OwnedGame};
 use crate::steam::{self, AppState, Install, InstallState};
@@ -76,7 +75,7 @@ impl OwnedData {
         refresh: bool,
         save: bool,
     ) -> anyhow::Result<Self> {
-        let keyring = SecretServiceKeyring::steam();
+        let keyring = SystemKeyring::steam();
         Self::load_with(
             paths,
             global,
