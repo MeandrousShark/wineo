@@ -130,7 +130,11 @@ pub(crate) fn claim(paths: &Paths) -> Claim {
 /// a bus name on Linux.
 #[cfg(target_os = "macos")]
 pub(crate) fn claim(paths: &Paths) -> Claim {
-    socket::claim(paths, &std::env::temp_dir())
+    socket::claim(
+        paths,
+        std::env::var_os("TMPDIR").as_deref(),
+        socket::CHECK_EVERY,
+    )
 }
 
 /// Runs `serve` on a thread of its own, with a runtime of its own, and

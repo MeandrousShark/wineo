@@ -37,6 +37,8 @@ zbus = { workspace = true, features = ["tokio"] }
 
 [dev-dependencies]
 flate2.workspace = true
+# A socket test binds before it listens.
+rustix = { workspace = true, features = ["net"] }
 serde_json.workspace = true
 tar.workspace = true
 zip.workspace = true

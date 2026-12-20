@@ -3,13 +3,16 @@
 //! test's own, and claims the way `run()` does on macOS without opening a
 //! window. Nothing here needs a session bus, so these run on Linux too.
 
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc as std_mpsc;
 use std::time::{Duration, Instant};
 
-use super::super::socket::places;
+use super::super::socket::{CHECK_EVERY, places, socket_dir};
 use super::super::{Claim, RELEASE_WAIT, SHOW_WAIT};
 use super::paths;
 use crate::test_script::KillOnDrop;
@@ -19,18 +22,27 @@ const PATIENCE: Duration = Duration::from_secs(15);
 const CHILD: &str = "WINEO_SOCKET_TEST_CHILD";
 const CHILD_TEST: &str = "instance::tests::socket::child_launches";
 const LINE: &str = "instance: ";
+/// How often the owner checks its socket, in milliseconds, for a test that
+/// can't wait a minute.
+const CHECK_MS: &str = "WINEO_SOCKET_TEST_CHECK_MS";
 
-/// The claim a launch makes: the real one on macOS, and on Linux the same
-/// socket claim with the temp dir macOS would use.
+/// The claim a launch makes: the real one on macOS, and elsewhere, or with
+/// a check interval of the test's, the same socket claim with the temp dir
+/// macOS would use.
 fn claim(paths: &wineo_core::paths::Paths) -> Claim {
+    let check = std::env::var(CHECK_MS)
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map(Duration::from_millis);
     #[cfg(target_os = "macos")]
-    {
-        super::super::claim(paths)
+    if check.is_none() {
+        return super::super::claim(paths);
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        super::super::socket::claim(paths, &std::env::temp_dir())
-    }
+    super::super::socket::claim(
+        paths,
+        std::env::var_os("TMPDIR").as_deref(),
+        check.unwrap_or(CHECK_EVERY),
+    )
 }
 
 /// Not a test of its own: the launch the others start. It claims its
@@ -129,12 +141,23 @@ impl Host {
     }
 
     fn launch(&self, root: Root) -> Launch {
-        Launch::start(self, root)
+        Launch::start(self, root, |_| {})
+    }
+
+    /// A launch whose command `change` adjusts first.
+    fn launch_with(&self, root: Root, change: impl FnOnce(&mut Command)) -> Launch {
+        Launch::start(self, root, change)
     }
 
     /// The socket a launch for `root` listens on.
     fn socket(&self, root: Root) -> PathBuf {
-        places(&self.paths(root), &self.temp).unwrap().1
+        let dir = socket_dir(Some(self.temp.as_os_str())).expect("a usable temp dir");
+        places(&self.paths(root), Some(&dir)).1.unwrap()
+    }
+
+    /// The lock file for `root`.
+    fn lock(&self, root: Root) -> PathBuf {
+        places(&self.paths(root), None).0
     }
 
     /// The paths a launch for `root` resolves, worked out here the same way.
@@ -158,7 +181,7 @@ struct Launch {
 }
 
 impl Launch {
-    fn start(host: &Host, root: Root) -> Self {
+    fn start(host: &Host, root: Root, change: impl FnOnce(&mut Command)) -> Self {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
             .args([CHILD_TEST, "--exact", "--nocapture", "--test-threads=1"])
@@ -176,6 +199,7 @@ impl Launch {
                 command.env(wineo_core::paths::PORTABLE_VAR, folder);
             }
         }
+        change(&mut command);
         let mut child = command.spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
@@ -259,7 +283,8 @@ impl Launch {
 #[test]
 fn the_lock_and_socket_are_named_by_the_root() {
     let temp = Path::new("/tmp/t");
-    let (lock, socket) = places(&paths(&[("HOME", "/home/me")]), temp).unwrap();
+    let (lock, socket) = places(&paths(&[("HOME", "/home/me")]), Some(temp));
+    let socket = socket.unwrap();
     assert!(lock.ends_with(".locks/gui-default.lock"), "{lock:?}");
     assert_eq!(socket, temp.join("wineo-gui-default.sock"));
     // The same hash the bus name ends in on Linux, pinned there too.
@@ -267,22 +292,20 @@ fn the_lock_and_socket_are_named_by_the_root() {
         ("HOME", "/home/me"),
         (wineo_core::paths::PORTABLE_VAR, "/games/wineo"),
     ]);
-    let (lock, socket) = places(&portable, temp).unwrap();
+    let (lock, socket) = places(&portable, Some(temp));
+    let socket = socket.unwrap();
     assert!(lock.ends_with(".locks/gui-8174faa4c3c3.lock"), "{lock:?}");
     assert_eq!(socket, temp.join("wineo-gui-8174faa4c3c3.sock"));
     #[cfg(target_os = "linux")]
     {
         let custom = paths(&[("HOME", "/home/me"), ("XDG_CONFIG_HOME", "/conf")]);
-        let (_, socket) = places(&custom, temp).unwrap();
-        assert_eq!(socket, temp.join("wineo-gui-8d5bfa9def24.sock"));
+        let (_, socket) = places(&custom, Some(temp));
+        assert_eq!(socket.unwrap(), temp.join("wineo-gui-8d5bfa9def24.sock"));
     }
     // Host-wide, beside the other cross-root locks, whatever the root.
     assert_eq!(
         lock.parent(),
-        places(&paths(&[("HOME", "/home/me")]), temp)
-            .unwrap()
-            .0
-            .parent()
+        places(&paths(&[("HOME", "/home/me")]), None).0.parent()
     );
 }
 
@@ -353,8 +376,10 @@ fn a_socket_path_too_long_carries_on_alone() {
     let temp = tempfile::tempdir().unwrap();
     let long = temp.path().join("t".repeat(120));
     std::fs::create_dir_all(&long).unwrap();
+    private(&long);
     let host = Host::with_temp(long);
-    assert!(places(&host.paths(Root::Default), &host.temp).is_none());
+    let dir = socket_dir(Some(host.temp.as_os_str())).unwrap();
+    assert!(places(&host.paths(Root::Default), Some(&dir)).1.is_none());
     for _ in 0..2 {
         let mut launch = host.launch(Root::Default);
         launch.expect("alone");
@@ -468,4 +493,242 @@ fn two_launches_at_once_make_one_app() {
         drop(a);
         drop(b);
     }
+}
+
+/// Makes `dir` this user's alone, whatever the umask.
+fn private(dir: &Path) {
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+fn is_root() -> bool {
+    rustix::process::geteuid().is_root()
+}
+
+#[test]
+fn only_a_private_temp_dir_of_the_users_holds_the_socket() {
+    let temp = tempfile::tempdir().unwrap();
+    private(temp.path());
+    assert_eq!(
+        socket_dir(Some(temp.path().as_os_str())),
+        Some(temp.path().to_owned())
+    );
+    let group = temp.path().join("group");
+    let others = temp.path().join("others");
+    for (dir, mode) in [(&group, 0o770), (&others, 0o707)] {
+        std::fs::create_dir(dir).unwrap();
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let file = temp.path().join("file");
+    std::fs::write(&file, "").unwrap();
+    for var in [
+        OsStr::new(""),
+        OsStr::new("relative"),
+        group.as_os_str(),
+        others.as_os_str(),
+        file.as_os_str(),
+    ] {
+        assert_eq!(socket_dir(Some(var)), None, "{var:?}");
+    }
+    assert_eq!(socket_dir(None), None);
+    // Another user's folder, which root would own.
+    if !is_root() {
+        assert_eq!(socket_dir(Some(OsStr::new("/"))), None);
+    }
+}
+
+#[test]
+fn an_unusable_temp_dir_runs_alone() {
+    let host = Host::new();
+    let open = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(open.path(), std::fs::Permissions::from_mode(0o770)).unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    // A private folder, so only being relative rules it out.
+    let relative = cwd.path().join("relative");
+    std::fs::create_dir(&relative).unwrap();
+    private(&relative);
+    // None leaves it unset. Each runs in `cwd`, where a relative one lands.
+    let mut cases = vec![
+        ("unset", None),
+        ("empty", Some(OsStr::new(""))),
+        ("relative", Some(OsStr::new("relative"))),
+        ("group-writable", Some(open.path().as_os_str())),
+    ];
+    if !is_root() {
+        cases.push(("another user's", Some(OsStr::new("/"))));
+    }
+    for (case, temp) in cases {
+        let mut launch = host.launch_with(Root::Default, |command| {
+            command.current_dir(cwd.path());
+            match temp {
+                Some(temp) => command.env("TMPDIR", temp),
+                None => command.env_remove("TMPDIR"),
+            };
+        });
+        assert_eq!(launch.next(), "alone", "{case}");
+        assert!(launch.exit_status().success(), "{case}");
+    }
+    // No socket was made anywhere a launch was pointed.
+    assert_eq!(std::fs::read_dir(cwd.path()).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(&relative).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(open.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_file_at_the_socket_path_is_left_alone() {
+    let host = Host::new();
+    let socket = host.socket(Root::Default);
+    std::fs::write(&socket, "not wineo's").unwrap();
+    let mut launch = host.launch(Root::Default);
+    launch.expect("alone");
+    assert!(launch.exit_status().success());
+    assert_eq!(std::fs::read_to_string(&socket).unwrap(), "not wineo's");
+}
+
+#[test]
+fn the_socket_is_owner_only_and_named_in_the_lock_file() {
+    let host = Host::new();
+    let mut first = host.launch(Root::Default);
+    first.expect("owner");
+    let socket = host.socket(Root::Default);
+    let meta = std::fs::symlink_metadata(&socket).unwrap();
+    assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    let mut line = socket.into_os_string().into_vec();
+    line.push(b'\n');
+    assert_eq!(std::fs::read(host.lock(Root::Default)).unwrap(), line);
+}
+
+#[test]
+fn launches_with_other_temp_dirs_find_the_owner() {
+    let host = Host::new();
+    let other = tempfile::tempdir().unwrap();
+    private(other.path());
+    let mut first = host.launch(Root::Default);
+    first.expect("owner");
+    let mut second = host.launch_with(Root::Default, |command| {
+        command.env("TMPDIR", other.path());
+    });
+    second.expect("shown");
+    assert!(second.exit_status().success());
+    first.expect("show");
+    // One with no temp dir of its own can't own the root, but finds it.
+    let mut third = host.launch_with(Root::Default, |command| {
+        command.env_remove("TMPDIR");
+    });
+    third.expect("shown");
+    assert!(third.exit_status().success());
+    first.expect("show");
+    assert_eq!(std::fs::read_dir(other.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_vanished_socket_is_rebuilt() {
+    let host = Host::new();
+    let mut first = host.launch_with(Root::Default, |command| {
+        command.env(CHECK_MS, "100");
+    });
+    first.expect("owner");
+    let socket = host.socket(Root::Default);
+    std::fs::remove_file(&socket).unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while !socket.exists() {
+        assert!(Instant::now() < deadline, "the socket stayed gone");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    first.is_shown_by(&host, Root::Default);
+}
+
+#[test]
+fn a_socket_that_refuses_first_and_then_listens_is_found() {
+    use rustix::net;
+    let host = Host::new();
+    let lock_path = host.lock(Root::Default);
+    std::fs::create_dir_all(lock_path.parent().unwrap()).unwrap();
+    // Held here, as an owner that's still starting up.
+    let lock = std::fs::File::create(&lock_path).unwrap();
+    rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive).unwrap();
+    let socket = host.socket(Root::Default);
+    let listener = net::socket(net::AddressFamily::UNIX, net::SocketType::STREAM, None).unwrap();
+    net::bind(&listener, &net::SocketAddrUnix::new(&socket).unwrap()).unwrap();
+    let mut line = socket.clone().into_os_string().into_vec();
+    line.push(b'\n');
+    std::fs::write(&lock_path, line).unwrap();
+
+    let mut launch = host.launch(Root::Default);
+    // Its first tries are refused, since nothing listens yet.
+    std::thread::sleep(Duration::from_millis(500));
+    net::listen(&listener, 4).unwrap();
+    rustix::io::ioctl_fionbio(&listener, true).unwrap();
+    let answering = std::thread::spawn(move || {
+        let deadline = Instant::now() + PATIENCE;
+        let accepted = loop {
+            match net::accept(&listener) {
+                Ok(accepted) => break accepted,
+                Err(rustix::io::Errno::WOULDBLOCK) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(error) => panic!("no launch connected: {error}"),
+            }
+        };
+        let mut stream = std::os::unix::net::UnixStream::from(accepted);
+        stream.set_nonblocking(false).unwrap();
+        let mut asked = [0; 5];
+        std::io::Read::read_exact(&mut stream, &mut asked).unwrap();
+        assert_eq!(&asked, b"show\n");
+        stream.write_all(b"ok\n").unwrap();
+    });
+    launch.expect("shown");
+    assert!(launch.exit_status().success());
+    answering.join().unwrap();
+    drop(lock);
+}
+
+/// Answers the first launch to connect to `listener` with `reply`.
+fn answer_one(listener: &std::os::unix::net::UnixListener, reply: &[u8]) {
+    listener.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    let mut stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "no launch connected");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    let mut asked = [0; 5];
+    std::io::Read::read_exact(&mut stream, &mut asked).unwrap();
+    assert_eq!(&asked, b"show\n");
+    stream.write_all(reply).unwrap();
+}
+
+/// What a lock file says to name `socket`.
+fn lock_line(socket: &Path) -> Vec<u8> {
+    let mut line = socket.as_os_str().to_owned().into_vec();
+    line.push(b'\n');
+    line
+}
+
+#[test]
+fn a_new_owner_is_asked_after_the_old_one_refused() {
+    let host = Host::new();
+    let lock_path = host.lock(Root::Default);
+    std::fs::create_dir_all(lock_path.parent().unwrap()).unwrap();
+    // Held here, as an owner on its way out and then the next one.
+    let lock = std::fs::File::create(&lock_path).unwrap();
+    rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive).unwrap();
+    let leaving = host.socket(Root::Default);
+    let next = host.temp.join("next.sock");
+    let old = std::os::unix::net::UnixListener::bind(&leaving).unwrap();
+    let new = std::os::unix::net::UnixListener::bind(&next).unwrap();
+    std::fs::write(&lock_path, lock_line(&leaving)).unwrap();
+
+    let mut launch = host.launch(Root::Default);
+    answer_one(&old, b"no\n");
+    std::fs::write(&lock_path, lock_line(&next)).unwrap();
+    answer_one(&new, b"ok\n");
+    launch.expect("shown");
+    assert!(launch.exit_status().success());
+    drop(lock);
 }
