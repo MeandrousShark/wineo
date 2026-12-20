@@ -16,8 +16,8 @@ use wineo_core::gog::update::windows::SetupError;
 use wineo_core::gog::update::{
     self, DlcState, DlcStatus, GameError, Progress, Reason, Status, UpdateState,
 };
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 
 use crate::language::tr;
 use crate::prompt::{self, Canceled, Prompt, Reply};
@@ -92,17 +92,17 @@ pub fn with_finish_hint(
 /// The keyring item that holds the GOG login. Sessions borrow it, so it has
 /// to outlive them.
 pub struct Account {
-    keyring: SecretServiceKeyring,
+    keyring: SystemKeyring,
 }
 
 impl Account {
     pub fn new() -> Self {
         Self {
-            keyring: SecretServiceKeyring::gog(),
+            keyring: SystemKeyring::gog(),
         }
     }
 
-    pub fn keyring(&self) -> &SecretServiceKeyring {
+    pub fn keyring(&self) -> &SystemKeyring {
         &self.keyring
     }
 

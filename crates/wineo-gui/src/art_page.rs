@@ -14,10 +14,10 @@ use wineo_core::download::Https;
 use wineo_core::environment::Currency;
 use wineo_core::environment::Environment;
 pub(crate) use wineo_core::environment::EnvironmentIdentity;
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::library;
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb::{self, Api, Game};
 use wineo_core::{art_fetch, desktop};
 
@@ -1051,7 +1051,7 @@ impl Page {
                     let key = steamgriddb::require_key(
                         &paths,
                         |key| std::env::var_os(key),
-                        &SecretServiceKeyring::steamgriddb(),
+                        &SystemKeyring::steamgriddb(),
                     )
                     .map_err(|error| error.to_string())?;
                     let https = Https::new().map_err(|error| error.to_string())?;
@@ -1112,7 +1112,7 @@ impl Page {
                         let key = steamgriddb::require_key(
                             &paths,
                             |key| std::env::var_os(key),
-                            &SecretServiceKeyring::steamgriddb(),
+                            &SystemKeyring::steamgriddb(),
                         )
                         .map_err(|error| error.to_string())?;
                         let https = Https::new().map_err(|error| error.to_string())?;
@@ -1697,7 +1697,7 @@ fn lookup_game(paths: &Paths, id: u64) -> Result<Option<Game>, String> {
     let key = steamgriddb::require_key(
         paths,
         |key| std::env::var_os(key),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
     .map_err(|error| error.to_string())?;
     let https = Https::new().map_err(|error| error.to_string())?;

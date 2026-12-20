@@ -25,7 +25,6 @@ zip.workspace = true
 jiff.workspace = true
 md-5.workspace = true
 rustix.workspace = true
-secret-service.workspace = true
 serde.workspace = true
 shlex.workspace = true
 signal-hook.workspace = true
@@ -33,8 +32,12 @@ thiserror.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 wineo-gog.workspace = true
-zbus.workspace = true
+
+# The Secret Service keyring, over D-Bus.
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service.workspace = true
 tokio.workspace = true
+zbus.workspace = true
 
 # Process details on macOS, read without `unsafe` (plan 0078, Q5).
 [target.'cfg(target_os = "macos")'.dependencies]

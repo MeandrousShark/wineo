@@ -23,8 +23,8 @@ use wineo_core::epic::install::{
 use wineo_core::epic::legendary::{Legendary, Missing};
 use wineo_core::epic::owned;
 use wineo_core::gog::install_dir::install_folder;
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb;
 
 use super::heroic;
@@ -191,7 +191,7 @@ impl Install {
     }
 
     /// Whether its install or Legendary download was told to stop.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn canceled(&self) -> bool {
         self.token.as_ref().is_some_and(Token::is_canceled)
             || self.offer.as_ref().is_some_and(Offer::canceled)
@@ -1073,7 +1073,7 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
                 match steamgriddb::find_key(
                     paths,
                     |name| std::env::var_os(name),
-                    &SecretServiceKeyring::steamgriddb(),
+                    &SystemKeyring::steamgriddb(),
                 ) {
                     Ok(key) => key.map(|key| key.value),
                     Err(error) => {
@@ -1127,5 +1127,6 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
     (lines, warnings)
 }
 
-#[cfg(test)]
+// The Epic fake sweeps /proc, and macOS has no Epic.
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) mod tests;

@@ -8,7 +8,9 @@ use super::*;
 use crate::sort_control::tests::run_counting;
 use crate::tray::tests::{example, with_tray};
 
+#[cfg(target_os = "linux")]
 mod bus;
+mod socket;
 
 fn paths(vars: &[(&str, &str)]) -> Paths {
     let vars: HashMap<String, OsString> = vars
@@ -18,6 +20,7 @@ fn paths(vars: &[(&str, &str)]) -> Paths {
     Paths::from_lookup(|key| vars.get(key).cloned()).unwrap()
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_default_root_has_the_plain_name() {
     assert_eq!(bus_name(&paths(&[("HOME", "/home/me")])), NAME);
@@ -31,6 +34,7 @@ fn the_default_root_has_the_plain_name() {
     assert_eq!(bus_name(&paths(&[("HOME", "/home/other")])), NAME);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn other_roots_append_a_hash_that_never_changes() {
     let portable = bus_name(&paths(&[
@@ -77,6 +81,7 @@ fn other_roots_append_a_hash_that_never_changes() {
     assert_eq!(bus_name(&elsewhere), portable);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_custom_config_dir_is_not_the_default_root() {
     let config = bus_name(&paths(&[
@@ -105,6 +110,7 @@ fn a_custom_config_dir_is_not_the_default_root() {
     assert_ne!(swapped, both);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn every_name_is_a_valid_bus_name() {
     for vars in [

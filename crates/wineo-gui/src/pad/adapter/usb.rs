@@ -6,9 +6,11 @@
 //! `pad/reader.rs`). Reads, writes, and hotplug are `nusb`'s async forms, so
 //! the reader is never parked in a blocking call and can always be dropped.
 
+#[cfg(target_os = "linux")]
 use std::ffi::OsStr;
 use std::future::Future;
 use std::hash::{Hash, Hasher};
+#[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -32,9 +34,11 @@ const START: u8 = 0x13;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(1);
 /// How deep under the interface an input device can sit: `usbhid` puts one
 /// at `<interface>/<hid device>/input/inputN`.
+#[cfg(target_os = "linux")]
 const INPUT_DEPTH: u8 = 3;
 
 /// Who has the interface, by sysfs alone.
+#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Sysfs {
     /// `usbhid` or no driver, and no input device: wineo may take it.
@@ -47,6 +51,7 @@ pub(crate) enum Sysfs {
 }
 
 /// The interface's folder under the device's.
+#[cfg(target_os = "linux")]
 pub(crate) fn interface_dir(device: &Path) -> PathBuf {
     let name = device
         .file_name()
@@ -58,6 +63,7 @@ pub(crate) fn interface_dir(device: &Path) -> PathBuf {
 /// Who has the interface at `interface`. `usbhid` gives the adapter only a
 /// root-only hidraw node, so taking it from there loses nothing. A driver
 /// whose name can't be read is still a driver, and not one wineo knows.
+#[cfg(target_os = "linux")]
 pub(crate) fn check(interface: &Path) -> Sysfs {
     let driver = std::fs::read_link(interface.join("driver"))
         .ok()
@@ -71,6 +77,7 @@ pub(crate) fn check(interface: &Path) -> Sysfs {
 
 /// Whether an `input*` folder sits under `dir`, within `depth` more levels.
 /// Links aren't followed, so `driver` and `subsystem` don't lead away.
+#[cfg(target_os = "linux")]
 fn has_input(dir: &Path, depth: u8) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
@@ -106,6 +113,24 @@ impl Usb {
     }
 }
 
+/// Whether wineo may take the adapter `info` describes, by who sysfs says
+/// has its interface.
+#[cfg(target_os = "linux")]
+fn by_sysfs(info: DeviceInfo) -> Look<DeviceInfo> {
+    match check(&interface_dir(info.sysfs_path())) {
+        Sysfs::Free => Look::Found(info),
+        Sysfs::Program => Look::Program,
+        Sysfs::Kernel => Look::Kernel,
+    }
+}
+
+/// macOS has no sysfs to say who has the interface, so the adapter reads
+/// as unplugged there; step 11 of plan 0078 hides it on macOS.
+#[cfg(target_os = "macos")]
+fn by_sysfs(_info: DeviceInfo) -> Look<DeviceInfo> {
+    Look::Absent
+}
+
 impl Transport for Usb {
     type Found = DeviceInfo;
     type Device = Held;
@@ -116,11 +141,7 @@ impl Transport for Usb {
             return Look::Absent;
         };
         self.adapter = Some(info.id());
-        match check(&interface_dir(info.sysfs_path())) {
-            Sysfs::Free => Look::Found(info),
-            Sysfs::Program => Look::Program,
-            Sysfs::Kernel => Look::Kernel,
-        }
+        by_sysfs(info)
     }
 
     fn claim(&mut self, info: DeviceInfo) -> Result<Held, Refused> {

@@ -647,5 +647,6 @@ fn report(paths: &Paths, plan: &Plan, updated: &Updated) -> Done {
     done
 }
 
-#[cfg(test)]
+// The Epic fake sweeps /proc, and macOS has no Epic.
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) mod tests;

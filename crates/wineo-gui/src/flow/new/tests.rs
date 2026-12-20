@@ -1665,6 +1665,7 @@ fn skip_back_and_esc_cancel_the_fetch_and_land_on_finished() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_desktop_entry_is_reapplied_after_a_fetch_but_not_after_a_skip() {
     let root = tempfile::tempdir().unwrap();
@@ -4191,9 +4192,13 @@ fn art_lands_after_a_target_was_added_to_the_new_environment() {
     // The art landed, and the desktop entry was refreshed to use it.
     assert!(paths.art_dir(&name).join("icon.png").exists());
     assert_eq!(wineo_core::art::saved_game(&paths, &name).unwrap(), Some(7));
-    let entry = std::fs::read_to_string(paths.applications_dir().join("wineo-hades-hades.desktop"))
-        .unwrap();
-    assert!(entry.contains("\nIcon=wineo-hades-hades\n"), "{entry}");
+    #[cfg(target_os = "linux")]
+    {
+        let entry =
+            std::fs::read_to_string(paths.applications_dir().join("wineo-hades-hades.desktop"))
+                .unwrap();
+        assert!(entry.contains("\nIcon=wineo-hades-hades\n"), "{entry}");
+    }
 }
 
 #[test]

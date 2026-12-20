@@ -2,8 +2,8 @@ use std::ffi::OsString;
 
 use iced::Task;
 use wineo_core::download::{Https, Transport};
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb::{self, KeySource, Keyring};
 
 use super::Event;
@@ -68,7 +68,7 @@ pub(crate) fn status(paths: &Paths) -> Result<Status, String> {
     status_with(
         paths,
         |key| std::env::var_os(key),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
 }
 
@@ -152,7 +152,7 @@ pub(crate) fn save_task(
     Task::perform(
         task::join(
             move || {
-                let keyring = SecretServiceKeyring::steamgriddb();
+                let keyring = SystemKeyring::steamgriddb();
                 let transport = Https::new().map_err(one_line)?;
                 save_with(
                     &paths,
@@ -184,7 +184,7 @@ pub(crate) fn remove_task(
     Task::perform(
         task::join(
             move || {
-                let keyring = SecretServiceKeyring::steamgriddb();
+                let keyring = SystemKeyring::steamgriddb();
                 remove_with(&paths, |name| std::env::var_os(name), &keyring)
             },
             one_line,

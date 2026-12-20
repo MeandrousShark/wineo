@@ -1,12 +1,15 @@
-//! The sysfs check on made-up trees, and one `--ignored` test that takes a
-//! real adapter with someone at the pad.
+//! The sysfs check on made-up trees, the transfer errors, and one
+//! `--ignored` test that takes a real adapter with someone at the pad.
 
+#[cfg(target_os = "linux")]
 use std::fs;
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::symlink;
 
 use super::*;
 
 /// An interface folder bound to `driver`, if any.
+#[cfg(target_os = "linux")]
 fn interface(driver: Option<&str>) -> (tempfile::TempDir, PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let interface = root.path().join("devices/1-4/1-4:1.0");
@@ -23,6 +26,7 @@ fn interface(driver: Option<&str>) -> (tempfile::TempDir, PathBuf) {
     (root, interface)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn usbhid_or_no_driver_with_no_input_device_is_free() {
     let (_root, dir) = interface(Some("usbhid"));
@@ -32,12 +36,14 @@ fn usbhid_or_no_driver_with_no_input_device_is_free() {
     assert_eq!(check(&dir), Sysfs::Free);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_programs_claim_shows_as_usbfs() {
     let (_root, dir) = interface(Some("usbfs"));
     assert_eq!(check(&dir), Sysfs::Program);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn another_driver_or_an_input_device_is_the_kernels() {
     let (_root, dir) = interface(Some("gcadapter_oc"));
@@ -52,6 +58,7 @@ fn another_driver_or_an_input_device_is_the_kernels() {
     assert_eq!(check(&dir), Sysfs::Kernel);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_driver_name_that_isnt_utf8_is_the_kernels() {
     use std::os::unix::ffi::OsStrExt;
@@ -61,6 +68,7 @@ fn a_driver_name_that_isnt_utf8_is_the_kernels() {
     assert_eq!(check(&dir), Sysfs::Kernel);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn links_under_the_interface_are_not_followed() {
     let (root, dir) = interface(Some("usbhid"));
@@ -72,6 +80,7 @@ fn links_under_the_interface_are_not_followed() {
     assert_eq!(check(&dir), Sysfs::Free);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_interface_is_under_the_devices_folder() {
     assert_eq!(
@@ -94,21 +103,27 @@ fn only_an_unplug_is_an_unplug() {
 }
 
 /// How long each prompt waits before giving up.
+#[cfg(target_os = "linux")]
 const PROMPT: Duration = Duration::from_secs(20);
 /// How long a read may take before the adapter counts as silent.
+#[cfg(target_os = "linux")]
 const READ: Duration = Duration::from_secs(2);
+#[cfg(target_os = "linux")]
 const PORT: usize = 0;
 /// How many reports a take may open with before port 1 has to show its
 /// controller.
+#[cfg(target_os = "linux")]
 const LEAD: usize = 100;
 
 /// What one prompt saw of port 1.
+#[cfg(target_os = "linux")]
 #[derive(Debug, Default)]
 struct Ranges {
     min: [u8; 6],
     max: [u8; 6],
 }
 
+#[cfg(target_os = "linux")]
 impl Ranges {
     fn new() -> Self {
         Self {
@@ -125,19 +140,23 @@ impl Ranges {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Port 1's nine bytes, or `None` for a report that isn't one.
+#[cfg(target_os = "linux")]
 fn port(report: &[u8]) -> Option<&[u8]> {
     (report.len() >= 37 && report[0] == 0x21).then(|| &report[1 + 9 * PORT..10 + 9 * PORT])
 }
 
+#[cfg(target_os = "linux")]
 fn controller(bytes: &[u8]) -> bool {
     bytes[0] & 0x30 != 0
 }
 
+#[cfg(target_os = "linux")]
 async fn next(held: &mut Held) -> Vec<u8> {
     match tokio::time::timeout(READ, held.read()).await {
         Ok(Ok(report)) => report,
@@ -146,6 +165,7 @@ async fn next(held: &mut Held) -> Vec<u8> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn say(prompt: &str) {
     println!();
     println!(
@@ -156,6 +176,7 @@ fn say(prompt: &str) {
 
 /// Reads until `done` says so or the prompt gives up, and returns whether
 /// it finished.
+#[cfg(target_os = "linux")]
 async fn until(held: &mut Held, mut done: impl FnMut(&[u8]) -> bool) -> bool {
     let deadline = tokio::time::Instant::now() + PROMPT;
     while tokio::time::Instant::now() < deadline {
@@ -169,6 +190,7 @@ async fn until(held: &mut Held, mut done: impl FnMut(&[u8]) -> bool) -> bool {
 
 /// One trigger: its rest, the byte the click bit sets at, and the most a
 /// full press reaches. `at` is 7 for L and 8 for R in the port's bytes.
+#[cfg(target_os = "linux")]
 async fn trigger(held: &mut Held, name: &str, at: usize, click: u8) {
     say(&format!(
         "Press {name} slowly all the way to the click, hold it a moment, then let go"
@@ -200,6 +222,7 @@ async fn trigger(held: &mut Held, name: &str, at: usize, click: u8) {
 
 /// A stick's reach each way from its first report. `x` is 0 for the main
 /// stick and 2 for the C-stick, from the port's first stick byte.
+#[cfg(target_os = "linux")]
 async fn stick(held: &mut Held, name: &str, x: usize, center: [u8; 2]) {
     say(&format!(
         "Push the {name} all the way left, right, up, and down, then around the rim twice, then let go"
@@ -228,6 +251,7 @@ async fn stick(held: &mut Held, name: &str, x: usize, center: [u8; 2]) {
 }
 
 /// The four ports' status bytes, in report order.
+#[cfg(target_os = "linux")]
 fn statuses(report: &[u8]) -> Option<[u8; 4]> {
     (report.len() >= 37 && report[0] == 0x21)
         .then(|| [report[1], report[10], report[19], report[28]])
@@ -235,6 +259,7 @@ fn statuses(report: &[u8]) -> Option<[u8; 4]> {
 
 /// What the status bytes do when the grey plug, which powers rumble, comes
 /// out. Doing nothing is a fine answer: the prompt then runs out.
+#[cfg(target_os = "linux")]
 async fn grey_plug(held: &mut Held) {
     say("Unplug the adapter's grey USB plug if it has two, or wait");
     let mut seen: Vec<[u8; 4]> = Vec::new();
@@ -270,6 +295,7 @@ async fn grey_plug(held: &mut Held) {
     }
 }
 
+#[cfg(target_os = "linux")]
 async fn record() {
     let info = Usb::find().expect("no GameCube adapter (057e:0337) is plugged in");
     let dir = interface_dir(info.sysfs_path());
@@ -372,6 +398,7 @@ async fn record() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "takes a real GameCube adapter; needs WINEO_TEST_GC_ADAPTER=1 and someone at the pad"]
 fn a_real_adapter_records_its_reports_and_ranges() {

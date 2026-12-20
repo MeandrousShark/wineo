@@ -13,6 +13,7 @@ use crate::sort_control::tests::run_counting;
 use crate::tests::card;
 use crate::{App, Message, OperationKind};
 
+#[cfg(target_os = "linux")]
 pub(crate) mod bus;
 
 fn at(second: i64) -> Option<Timestamp> {
@@ -712,6 +713,7 @@ fn tray_clicks_drop_while_the_app_exits() {
     assert!(app.operation.is_none());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_pixmaps_are_32_and_64_px_argb() {
     let icons = crate::tray_icons();

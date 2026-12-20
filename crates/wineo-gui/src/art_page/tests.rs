@@ -481,6 +481,7 @@ fn late_lookup_and_preview_results_are_discarded_after_leaving() {
     assert!(page.rows.get(&spot).unwrap().preview.is_none());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn changing_icon_art_reconciles_the_desktop_entry() {
     let (root, paths, _page) = fixture();
@@ -657,6 +658,7 @@ fn picker_cancel_keeps_prior_art_and_refused_format_keeps_cores_message() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn picker_use_icon_reconciles_desktop_entries() {
     let (root, paths, page) = fixture();
@@ -1918,6 +1920,7 @@ fn a_page_whose_library_cant_take_an_id_keeps_its_fingerprint_and_still_writes()
     assert_eq!(fs::read(paths.library_file()).unwrap(), before);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn entries_left_for_an_unreadable_library_are_said_only_off_a_portable_root() {
     for portable in [false, true] {
@@ -2266,6 +2269,7 @@ fn a_fill_canceled_after_a_kind_was_stored_still_reports_the_change() {
     assert_eq!(notes[0].0, Kind::Grid);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_fill_canceled_after_an_icon_was_stored_reconciles_the_desktop_entries() {
     let (root, paths, page) = fixture();
@@ -2393,6 +2397,7 @@ fn a_fill_that_finds_nothing_changes_nothing() {
     assert_eq!(notes.len(), 4, "{notes:?}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_fill_that_stores_an_icon_reconciles_desktop_entries() {
     let (root, paths, page) = fixture();

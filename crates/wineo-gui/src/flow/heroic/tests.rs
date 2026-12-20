@@ -2613,6 +2613,7 @@ fn heroic_art_retry_reuses_the_imports_identity() {
     assert!(!page.paths.art_dir(&name).join("grid.png").exists());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_batch_leaves_a_replacements_desktop_entries_alone() {
     for replaced in [false, true] {
@@ -2677,12 +2678,14 @@ fn drive_all(page: &mut Page, task: iced::Task<Event>) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn entry_count(paths: &Paths) -> usize {
     fs::read_dir(paths.applications_dir())
         .map(|dir| dir.count())
         .unwrap_or(0)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_replacement_right_after_the_art_leaves_its_entries_alone() {
     for replaced in [false, true] {
@@ -2708,6 +2711,7 @@ fn a_replacement_right_after_the_art_leaves_its_entries_alone() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_unreadable_library_before_the_entries_says_so_and_writes_none() {
     let root = tempdir().unwrap();
@@ -2799,12 +2803,14 @@ fn an_import_with_no_identity_keeps_its_first_art_steps_for_retry() {
 }
 
 /// A registered Dusk with desktop entries on, and its global config.
+#[cfg(target_os = "linux")]
 fn batch_dusk(root: &std::path::Path) -> (Paths, GlobalConfig, Arc<Registered>) {
     let (page, registered) = registered_dusk_with(root, true, |_| {});
     let global = GlobalConfig::load(&page.paths).unwrap();
     (page.paths.clone(), global, registered)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_batch_game_replaced_during_its_art_keeps_its_entries_alone() {
     for replaced in [false, true] {
@@ -2835,6 +2841,7 @@ fn a_batch_game_replaced_during_its_art_keeps_its_entries_alone() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_batch_game_whose_library_breaks_says_so_and_writes_no_entries() {
     let root = tempdir().unwrap();

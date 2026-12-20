@@ -112,6 +112,91 @@ impl Keyring for NoKeyring {
     }
 }
 
+/// The system keyring for one key: the Secret Service on Linux. macOS has a
+/// stand-in that reports `Unavailable`, so the key file is used there until
+/// Keychain lands (plan 0078, step 12).
+pub struct SystemKeyring(Box<dyn Keyring + Send + Sync>);
+
+impl SystemKeyring {
+    /// The item holding the SteamGridDB key.
+    pub fn steamgriddb() -> Self {
+        Self::for_spec(&crate::steamgriddb::KEY_SPEC)
+    }
+
+    /// The item holding the GOG login.
+    pub fn gog() -> Self {
+        Self::for_spec(&crate::gog::account::KEY_SPEC)
+    }
+
+    /// The item holding the Steam key.
+    pub fn steam() -> Self {
+        Self::for_spec(&crate::steam::key::KEY_SPEC)
+    }
+
+    /// The item holding the key a spec describes.
+    #[cfg(target_os = "linux")]
+    pub fn for_spec(spec: &KeySpec) -> Self {
+        Self(Box::new(
+            crate::secret_service::SecretServiceKeyring::for_spec(spec),
+        ))
+    }
+
+    /// The item holding the key a spec describes.
+    #[cfg(target_os = "macos")]
+    pub fn for_spec(_spec: &KeySpec) -> Self {
+        Self(Box::new(NoKeyring))
+    }
+}
+
+impl Keyring for SystemKeyring {
+    fn get(&self) -> Result<Option<String>, KeyringError> {
+        self.0.get()
+    }
+
+    fn set(&self, key: &str) -> Result<(), KeyringError> {
+        self.0.set(key)
+    }
+
+    fn delete(&self) -> Result<bool, KeyringError> {
+        self.0.delete()
+    }
+
+    fn get_branch(
+        &self,
+        user: &str,
+        game: u64,
+        branch: &str,
+    ) -> Result<Option<String>, KeyringError> {
+        self.0.get_branch(user, game, branch)
+    }
+
+    fn set_branch(
+        &self,
+        user: &str,
+        game: u64,
+        branch: &str,
+        password: &str,
+    ) -> Result<(), KeyringError> {
+        self.0.set_branch(user, game, branch, password)
+    }
+
+    fn delete_branch(&self, user: &str, game: u64, branch: &str) -> Result<bool, KeyringError> {
+        self.0.delete_branch(user, game, branch)
+    }
+
+    fn list_branches(&self, user: &str, game: u64) -> Result<Vec<(String, String)>, KeyringError> {
+        self.0.list_branches(user, game)
+    }
+
+    fn delete_all_branches(&self) -> Result<bool, KeyringError> {
+        self.0.delete_all_branches()
+    }
+
+    fn delete_branches_not_of(&self, user: &str) -> Result<bool, KeyringError> {
+        self.0.delete_branches_not_of(user)
+    }
+}
+
 /// Where a found key came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeySource {
@@ -539,5 +624,120 @@ mod tests {
             "{error}"
         );
         assert!(leftover.exists());
+    }
+
+    /// Answers each call with something only that call gives.
+    struct Marked;
+
+    impl Keyring for Marked {
+        fn get(&self) -> Result<Option<String>, KeyringError> {
+            Ok(Some("get".to_owned()))
+        }
+
+        fn set(&self, key: &str) -> Result<(), KeyringError> {
+            Err(KeyringError::Failed(format!("set {key}")))
+        }
+
+        fn delete(&self) -> Result<bool, KeyringError> {
+            Err(KeyringError::Failed("delete".to_owned()))
+        }
+
+        fn get_branch(
+            &self,
+            user: &str,
+            game: u64,
+            branch: &str,
+        ) -> Result<Option<String>, KeyringError> {
+            Ok(Some(format!("get_branch {user} {game} {branch}")))
+        }
+
+        fn set_branch(
+            &self,
+            user: &str,
+            game: u64,
+            branch: &str,
+            password: &str,
+        ) -> Result<(), KeyringError> {
+            Err(KeyringError::Failed(format!(
+                "set_branch {user} {game} {branch} {password}"
+            )))
+        }
+
+        fn delete_branch(&self, user: &str, game: u64, branch: &str) -> Result<bool, KeyringError> {
+            Err(KeyringError::Failed(format!(
+                "delete_branch {user} {game} {branch}"
+            )))
+        }
+
+        fn list_branches(
+            &self,
+            user: &str,
+            game: u64,
+        ) -> Result<Vec<(String, String)>, KeyringError> {
+            Ok(vec![(user.to_owned(), game.to_string())])
+        }
+
+        fn delete_all_branches(&self) -> Result<bool, KeyringError> {
+            Err(KeyringError::Failed("delete_all_branches".to_owned()))
+        }
+
+        fn delete_branches_not_of(&self, user: &str) -> Result<bool, KeyringError> {
+            Err(KeyringError::Failed(format!(
+                "delete_branches_not_of {user}"
+            )))
+        }
+    }
+
+    // GOG's branch passwords go through the trait's defaults otherwise,
+    // which answer `Unavailable` and send them to plain text.
+    #[test]
+    fn the_system_keyring_passes_every_call_through() {
+        let keyring = SystemKeyring(Box::new(Marked));
+        let failed = |text: &str| KeyringError::Failed(text.to_owned());
+        assert_eq!(keyring.get(), Ok(Some("get".to_owned())));
+        assert_eq!(keyring.set("k"), Err(failed("set k")));
+        assert_eq!(keyring.delete(), Err(failed("delete")));
+        assert_eq!(
+            keyring.get_branch("u", 7, "b"),
+            Ok(Some("get_branch u 7 b".to_owned()))
+        );
+        assert_eq!(
+            keyring.set_branch("u", 7, "b", "p"),
+            Err(failed("set_branch u 7 b p"))
+        );
+        assert_eq!(
+            keyring.delete_branch("u", 7, "b"),
+            Err(failed("delete_branch u 7 b"))
+        );
+        assert_eq!(
+            keyring.list_branches("u", 7),
+            Ok(vec![("u".to_owned(), "7".to_owned())])
+        );
+        assert_eq!(
+            keyring.delete_all_branches(),
+            Err(failed("delete_all_branches"))
+        );
+        assert_eq!(
+            keyring.delete_branches_not_of("u"),
+            Err(failed("delete_branches_not_of u"))
+        );
+    }
+
+    // Until Keychain lands, a key saved on macOS goes to the key file.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_system_keyring_falls_back_to_the_key_file() {
+        let home = tempfile::tempdir().unwrap();
+        let home_dir = home.path().to_owned();
+        let paths =
+            Paths::from_lookup(|key| (key == "HOME").then(|| home_dir.clone().into())).unwrap();
+        let spec = &crate::steamgriddb::KEY_SPEC;
+        let keyring = SystemKeyring::steamgriddb();
+        assert_eq!(keyring.get(), Err(KeyringError::Unavailable));
+        let saved = save_key(spec, &paths, &keyring, "secret").unwrap();
+        assert_eq!(saved, Saved::File(key_file(spec, &paths)));
+        let found = find_key(spec, &paths, |_| None, &keyring).unwrap().unwrap();
+        assert_eq!(found.source, KeySource::File);
+        assert_eq!(found.value, "secret");
     }
 }

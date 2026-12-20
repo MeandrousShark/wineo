@@ -352,6 +352,8 @@ pub(crate) enum Report {
 }
 
 /// What a look at the bus found, without opening anything.
+// macOS only ever finds the adapter absent until step 11 of plan 0078.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 #[derive(Debug)]
 pub(crate) enum Look<F> {
     Absent,

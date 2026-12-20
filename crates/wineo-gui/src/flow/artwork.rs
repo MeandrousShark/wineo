@@ -13,8 +13,8 @@ use wineo_core::config::{ArtFetch, GlobalConfig};
 use wineo_core::desktop;
 use wineo_core::download::{Https, Lazy, Transport};
 use wineo_core::environment::{Currency, EnvironmentIdentity};
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb::{self, Api, Game};
 
 use crate::art_page::kind_key;
@@ -1016,7 +1016,7 @@ fn fetch_preview(
     let key = steamgriddb::require_key(
         paths,
         |key| std::env::var_os(key),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
     .map_err(|e| e.to_string())?;
     let https = Https::new().map_err(|e| e.to_string())?;
@@ -1053,7 +1053,7 @@ fn search_with(paths: &Paths, term: &str, https: &Lazy<Https>) -> Result<Vec<Gam
     let key = steamgriddb::require_key(
         paths,
         |key| std::env::var_os(key),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
     .map_err(|e| e.to_string())?;
     let https = https.https().map_err(|e| e.to_string())?;
@@ -1072,7 +1072,7 @@ fn fetch(
     let connected = steamgriddb::require_key(
         paths,
         |key| std::env::var_os(key),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
     .map_err(|e| e.to_string())
     .and_then(|key| Ok((https.https().map_err(|e| e.to_string())?, key)));
@@ -1146,7 +1146,7 @@ pub(crate) fn fetch_default(
         let key = steamgriddb::require_key(
             paths,
             |key| std::env::var_os(key),
-            &SecretServiceKeyring::steamgriddb(),
+            &SystemKeyring::steamgriddb(),
         )
         .map_err(|e| e.to_string())?;
         let https = https.https().map_err(|e| e.to_string())?;

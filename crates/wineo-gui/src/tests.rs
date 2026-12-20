@@ -64,6 +64,7 @@ fn boot_opens_the_main_window() {
     assert_eq!(settings.size, iced::Size::new(1200.0, 800.0));
     assert!(!settings.exit_on_close_request);
     assert!(settings.icon.is_some());
+    #[cfg(target_os = "linux")]
     assert_eq!(settings.platform_specific.application_id, "wineo-gui");
 }
 

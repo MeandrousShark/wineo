@@ -8,9 +8,8 @@ use std::path::{Path, PathBuf};
 use iced::Task;
 use wineo_core::gog::account::{self, KEY_SPEC};
 use wineo_core::gog::api::{Client, Endpoints};
-use wineo_core::key_store::{self, KeySource, Keyring, Saved};
+use wineo_core::key_store::{self, KeySource, Keyring, Saved, SystemKeyring};
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 
 use super::steamgriddb::{Secret, one_line};
 use crate::Message;
@@ -363,8 +362,8 @@ impl Settings {
     }
 }
 
-fn keyring() -> SecretServiceKeyring {
-    SecretServiceKeyring::gog()
+fn keyring() -> SystemKeyring {
+    SystemKeyring::gog()
 }
 
 /// Who is logged in, read from what's saved without asking GOG.

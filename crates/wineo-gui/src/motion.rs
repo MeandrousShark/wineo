@@ -3,13 +3,16 @@
 //! what moves and keeps what only fades.
 
 use iced::Subscription;
+#[cfg(target_os = "linux")]
 use iced::futures::{SinkExt, Stream, StreamExt};
 use wineo_core::library::Motion as Setting;
 
 use crate::Message;
 use crate::language::tr;
 
+#[cfg(target_os = "linux")]
 const NAMESPACE: &str = "org.gnome.desktop.interface";
+#[cfg(target_os = "linux")]
 const KEY: &str = "enable-animations";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -55,16 +58,26 @@ impl std::fmt::Display for Choice {
 
 /// GNOME's switch as the portal gave it. Anything but a readable `false`
 /// means full motion.
+#[cfg(target_os = "linux")]
 pub(crate) fn reduced_from<E>(enabled: Result<bool, E>) -> bool {
     matches!(enabled, Ok(false))
 }
 
 /// The desktop's switch now and whenever it changes. A subscription, not a
 /// boot task, so tests that run `boot` and `update` never reach the bus.
+#[cfg(target_os = "linux")]
 pub(crate) fn subscription() -> Subscription<Message> {
     Subscription::run(portal).map(Message::SystemMotion)
 }
 
+/// macOS has no portal, so the system switch reads as full motion until
+/// step 11 of plan 0078 reads macOS's own.
+#[cfg(target_os = "macos")]
+pub(crate) fn subscription() -> Subscription<Message> {
+    Subscription::none()
+}
+
+#[cfg(target_os = "linux")]
 fn portal() -> impl Stream<Item = bool> {
     iced::stream::channel(1, async |mut output| {
         let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
