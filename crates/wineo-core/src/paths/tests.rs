@@ -406,6 +406,17 @@ fn prefix_locks_are_host_wide() {
 }
 
 #[test]
+fn the_gui_instance_lock_is_host_wide() {
+    let xdg = portable(&[("HOME", "/home/me")], None).unwrap();
+    let one = portable(&[("HOME", "/home/me")], Some("/mnt/a/wineo")).unwrap();
+    assert_eq!(
+        xdg.gui_instance_lock("default"),
+        at(STATE, ".locks/gui-default.lock")
+    );
+    assert_eq!(one.gui_instance_lock("ab"), xdg.gui_instance_lock("ab"));
+}
+
+#[test]
 fn config_paths_resolve_from_the_root_only_in_portable_mode() {
     let paths = portable(&[("HOME", "/home/me")], Some("/mnt/usb/wineo")).unwrap();
     assert_eq!(

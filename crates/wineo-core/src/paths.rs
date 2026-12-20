@@ -338,6 +338,15 @@ impl Paths {
         self.host_state.join(".locks").join("gog-adoption.lock")
     }
 
+    /// Held by the desktop app that owns a root, where it can't own a bus
+    /// name instead. `key` tells roots apart, so the host state dir serves
+    /// every root without one root's app blocking another's.
+    pub fn gui_instance_lock(&self, key: &str) -> PathBuf {
+        self.host_state
+            .join(".locks")
+            .join(format!("gui-{key}.lock"))
+    }
+
     /// wineo's Epic folder: Legendary's state, wineo's own copy of
     /// Legendary, and what Legendary unpacks. Always in the host data dir,
     /// since Epic games live in the host library only.
