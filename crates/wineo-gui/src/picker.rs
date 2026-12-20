@@ -37,5 +37,5 @@ pub(crate) async fn pick(title: String, directory: bool) -> Result<Option<PathBu
 /// step 11 of plan 0078 brings the native dialog.
 #[cfg(target_os = "macos")]
 pub(crate) async fn pick(_title: String, _directory: bool) -> Result<Option<PathBuf>, String> {
-    Err(tr!("pages-picker-unavailable", error = "not on macOS yet"))
+    Err(tr!("pages-picker-none"))
 }
