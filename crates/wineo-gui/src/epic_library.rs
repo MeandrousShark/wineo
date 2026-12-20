@@ -340,7 +340,7 @@ impl EpicState {
     }
 
     /// Seeds a status for a test, as an accepted check would.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(crate) fn insert(&mut self, name: &str, status: Status) {
         let asked = self.asked(name);
         assert!(self.accept_status(name, asked, status));
@@ -385,6 +385,5 @@ pub(crate) fn rechecked(
     }
 }
 
-// The Epic fake sweeps /proc, and macOS has no Epic.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests;

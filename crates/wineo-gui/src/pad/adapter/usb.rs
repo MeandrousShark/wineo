@@ -292,6 +292,5 @@ fn stream(link: &Link) -> impl Stream<Item = Message> + use<> {
     })
 }
 
-// Its checks read sysfs, and its recording takes a real adapter.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests;

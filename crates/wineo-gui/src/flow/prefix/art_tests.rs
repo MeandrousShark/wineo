@@ -78,8 +78,8 @@ fn fake_fetcher(answer: Result<Vec<String>, FetchError>) -> (Fetcher, Calls) {
         if token.is_canceled() {
             return Fetched::answer(Err(FetchError::Other("canceled".to_owned())), identity);
         }
-        #[cfg(target_os = "linux")]
-        fs::write(paths.applications_dir().join("fetched.marker"), "").ok();
+        fs::create_dir_all(paths.host_data()).unwrap();
+        fs::write(paths.host_data().join("fetched.marker"), "").unwrap();
         Fetched::answer(answer.clone(), identity)
     });
     (fetcher, calls)
@@ -259,7 +259,6 @@ fn the_entry_is_refreshed_even_with_the_checkbox_off() {
     assert!(!stale.exists(), "the worker applied the desktop entry");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn skip_back_and_esc_cancel_the_fetch_and_land_on_finished() {
     for how in ["Skip", "Back", "Esc"] {
@@ -299,11 +298,7 @@ fn skip_back_and_esc_cancel_the_fetch_and_land_on_finished() {
         assert_eq!(calls.len(), 1, "{how}");
         assert!(calls[0].canceled, "{how}");
         assert!(
-            !page
-                .paths
-                .applications_dir()
-                .join("fetched.marker")
-                .exists(),
+            !page.paths.host_data().join("fetched.marker").exists(),
             "{how}: nothing is written after a Skip"
         );
     }
@@ -998,7 +993,6 @@ fn a_replacement_during_the_fetch_offers_only_skip_and_skip_leaves_its_entries_a
     assert_eq!(desktop_entries(&page.paths), 0);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_library_that_cant_be_read_says_so_and_offers_retry() {
     let root = tempfile::tempdir().unwrap();
@@ -1015,6 +1009,7 @@ fn a_library_that_cant_be_read_says_so_and_offers_retry() {
     let texts = shown(&page);
     assert!(texts.contains(&"Retry artwork".to_owned()), "{texts:?}");
     // No icon was stored, so the entries go unmentioned.
+    #[cfg(target_os = "linux")]
     assert_eq!(desktop_entries(&page.paths), 0);
 }
 
