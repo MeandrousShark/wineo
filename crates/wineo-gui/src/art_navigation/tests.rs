@@ -1485,3 +1485,16 @@ fn a_key_appearing_looks_up_only_the_game_on_screen() {
     reload(&mut app, "game");
     assert_eq!(lookups(&app, "game"), closed + 1);
 }
+
+#[test]
+fn opening_a_page_again_asks_once_more_after_the_keyring_stopped_its_lookup() {
+    let (_root, mut app) = fixture();
+    set_key_available(&mut app, true);
+    open_looking_up(&mut app, "game");
+    fail_lookup(&mut app, "game", art_page::LookupError::Keyring);
+    send_art(&mut app, "game", art_page::Event::Back);
+    let closed = lookups(&app, "game");
+    let _ = app.update(Message::ContextArt("game".into()));
+    reload(&mut app, "game");
+    assert_eq!(lookups(&app, "game"), closed + 1);
+}
