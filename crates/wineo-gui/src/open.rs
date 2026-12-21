@@ -1,6 +1,6 @@
 //! Opening a file, folder, or address with whatever the desktop uses for it.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::process::Command;
 
 /// `xdg-open` on Linux, `open` on macOS.
@@ -10,7 +10,15 @@ fn program(macos: bool) -> &'static str {
 
 fn command_with(program: &str, target: &OsStr) -> Command {
     let mut command = Command::new(program);
-    command.arg(target);
+    // A file name starting with a dash would read as an option, and only one
+    // of the two openers takes `--`.
+    if target.as_encoded_bytes().starts_with(b"-") {
+        let mut path = OsString::from("./");
+        path.push(target);
+        command.arg(path);
+    } else {
+        command.arg(target);
+    }
     command
 }
 
