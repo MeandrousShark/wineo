@@ -109,6 +109,7 @@ fn launch_button_label_uses_the_exact_game_tag() {
         panel_art: HashMap::new(),
         gog: None,
         epic: None,
+        refused: None,
     };
 
     assert_eq!(card(vec!["game"]).launch_button_label(), "Play");

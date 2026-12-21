@@ -1508,6 +1508,7 @@ mod tests {
             panel_art: HashMap::new(),
             gog: None,
             epic: None,
+            refused: None,
         }
     }
 

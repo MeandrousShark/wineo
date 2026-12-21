@@ -35,6 +35,10 @@ ashpd = { version = "0.12.3", default-features = false, features = ["tokio"] }
 ksni = { version = "0.3.7", default-features = false, features = ["tokio"] }
 zbus = { workspace = true, features = ["tokio"] }
 
+# The Dock, through the one crate allowed `unsafe` (plan 0078, Q20).
+[target.'cfg(target_os = "macos")'.dependencies]
+wineo-macos.workspace = true
+
 [dev-dependencies]
 flate2.workspace = true
 # A socket test binds before it listens.

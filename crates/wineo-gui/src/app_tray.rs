@@ -19,9 +19,19 @@ impl App {
         self.tray.service && self.desktop.tray && self.tray.available
     }
 
-    /// The window's close button hides instead of quitting.
+    /// The window's close button hides instead of quitting: always with the
+    /// Dock, as Mac apps do, whatever Keep running in the tray says, and
+    /// otherwise with that setting while a tray shows.
     pub(crate) fn keeps_running(&self) -> bool {
-        self.desktop.close == CloseWindow::Tray && self.tray_shown() && !self.closing
+        !self.closing
+            && (self.dock.installed
+                || (self.desktop.close == CloseWindow::Tray && self.tray_shown()))
+    }
+
+    /// Something can bring a closed window back: the Dock, or a tray that
+    /// shows.
+    pub(crate) fn window_comes_back(&self) -> bool {
+        self.dock.installed || self.tray_shown()
     }
 
     /// Whether `name` runs, by the light poll while it stands in for the
@@ -39,8 +49,8 @@ impl App {
     }
 
     /// The menu for what the app knows now: the three most recently played
-    /// things that aren't hidden or running, newest first, and what runs in
-    /// the library's sort order.
+    /// things that aren't hidden, running, or Linux only, newest first, and
+    /// what runs in the library's sort order.
     pub(crate) fn tray_menu(&self) -> Menu {
         let starting = self
             .operation
@@ -53,7 +63,11 @@ impl App {
             .iter()
             .filter(|card| {
                 let name = Some(card.name.as_str());
-                !card.hidden && !self.tray_running(card) && starting != name && trashed != name
+                !card.hidden
+                    && card.refused.is_none()
+                    && !self.tray_running(card)
+                    && starting != name
+                    && trashed != name
             })
             .filter_map(|card| Some((self.last_played(card)?, card)))
             .collect();
