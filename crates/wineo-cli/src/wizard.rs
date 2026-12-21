@@ -161,8 +161,9 @@ pub fn run<I: Input, W: Write>(
         art: None,
         art_asked: false,
     };
-    // Looked up once, so going back and forth never raises a keyring prompt again.
-    let mut key: Option<Option<Key>> = None;
+    // Looked up once, so going back and forth never raises a keyring prompt
+    // again. The key itself is read when the art is fetched.
+    let mut has_key: Option<bool> = None;
     // A template from the command line isn't asked about, but going back
     // still reaches the question.
     let mut step = if prefill.native || prefill.template.is_some() {
@@ -270,20 +271,17 @@ pub fn run<I: Input, W: Write>(
                     step = Step::Review;
                     continue;
                 }
-                let found = match &key {
+                let found = match has_key {
                     Some(found) => found,
                     None => {
-                        let check = (access.check_key)();
+                        let check = (access.key_saved)();
                         if let Some(line) = check.skip_line() {
                             prompt.say(line)?;
                         }
-                        key.insert(match check {
-                            KeyCheck::Found(found) => Some(found),
-                            KeyCheck::Missing | KeyCheck::Failed(_) => None,
-                        })
+                        *has_key.insert(matches!(check, KeyCheck::Found(_)))
                     }
                 };
-                if found.is_none() {
+                if !found {
                     step = Step::Review;
                     continue;
                 }
@@ -300,19 +298,19 @@ pub fn run<I: Input, W: Write>(
             }
             Step::Review if answers.native => match review_native(prompt, &answers)? {
                 Reply::Value(()) => break None,
-                Reply::Back if key.as_ref().is_some_and(Option::is_some) => step = Step::Art,
+                Reply::Back if has_key == Some(true) => step = Step::Art,
                 Reply::Back => step = Step::Exe,
             },
             Step::Review => match review(prompt, paths, global, &answers)? {
                 Reply::Value(chosen) => break Some(chosen),
-                Reply::Back if key.as_ref().is_some_and(Option::is_some) => step = Step::Art,
+                Reply::Back if has_key == Some(true) => step = Step::Art,
                 Reply::Back => step = Step::How,
             },
         }
     };
 
     let global = reloaded.as_ref().unwrap_or(loaded);
-    let art = key.flatten().zip(answers.art.clone());
+    let art = answers.art.clone();
     let Some((runner, arch, dir)) = chosen else {
         let name = answers.name.expect("named before the review");
         let exe = answers.exe.expect("chosen before the review");
@@ -1055,8 +1053,8 @@ struct Creating {
     arch: Arch,
     template: Option<Template>,
     how: How,
-    /// The key and search term when art is to be fetched.
-    art: Option<(Key, String)>,
+    /// The search term when art is to be fetched.
+    art: Option<String>,
     kinds: ArtFetch,
 }
 
@@ -1185,7 +1183,7 @@ fn create_native<I: Input, W: Write>(
     access: &Access,
     name: &str,
     exe: String,
-    art: Option<(Key, String)>,
+    art: Option<String>,
 ) -> anyhow::Result<ExitCode> {
     let (environment, identity) =
         match Environment::create_native(paths, global, name, None, false, |warning| {
@@ -1199,8 +1197,8 @@ fn create_native<I: Input, W: Write>(
         };
     guided.registered = Some(name.to_owned());
     prompt.say(tr!("wizard-created", name = name))?;
-    if let Some((key, term)) = &art {
-        fetch_art(paths, global, prompt, access, (name, identity), key, term)?;
+    if let Some(term) = &art {
+        fetch_art(paths, global, prompt, access, (name, identity), term)?;
     }
     let mut native_env = global.env.clone();
     native_env.extend(environment.config.env.clone());
@@ -1262,18 +1260,21 @@ fn create<I: Input, W: Write>(
     // the installer's wait, and the download once the installer has ended.
     // Without one the whole fetch comes once the environment is unlocked.
     let picked = match (&art, &how) {
-        (Some((key, term)), How::Installer(_)) => access
-            .pick(
-                key,
-                &AutoFetch {
-                    env: &name,
-                    term,
-                    kinds,
-                },
-                Pick::Ask(&mut *prompt),
-                &mut crate::output::stderr(),
-            )?
-            .map(|picked| (key, picked)),
+        (Some(term), How::Installer(_)) => match art_key(prompt, access)? {
+            Some(key) => access
+                .pick(
+                    &key,
+                    &AutoFetch {
+                        env: &name,
+                        term,
+                        kinds,
+                    },
+                    Pick::Ask(&mut *prompt),
+                    &mut crate::output::stderr(),
+                )?
+                .map(|picked| (key, picked)),
+            None => None,
+        },
         _ => None,
     };
     let mut hooks = WizardHooks {
@@ -1328,10 +1329,10 @@ fn create<I: Input, W: Write>(
         ..
     } = created;
     let global = &global;
-    if let (Some((key, term)), How::Existing(_) | How::Nothing) = (&art, &how) {
+    if let (Some(term), How::Existing(_) | How::Nothing) = (&art, &how) {
         // The create lock is released, so a slow SteamGridDB only holds up
         // this command.
-        fetch_art(paths, global, prompt, access, (&name, identity), key, term)?;
+        fetch_art(paths, global, prompt, access, (&name, identity), term)?;
     }
 
     let step = match ended_early(paths, &name, prompt, step, picked.is_some())? {
@@ -1568,6 +1569,21 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
     }
 }
 
+/// The key to fetch art with, or None after saying why there is no art.
+fn art_key<I: Input, W: Write>(
+    prompt: &mut Prompt<I, W>,
+    access: &Access,
+) -> io::Result<Option<Key>> {
+    let check = (access.check_key)();
+    if let Some(line) = check.skip_line() {
+        prompt.say(line)?;
+    }
+    Ok(match check {
+        KeyCheck::Found(key) => Some(key),
+        KeyCheck::Missing | KeyCheck::Failed(_) => None,
+    })
+}
+
 /// Fetches art into the environment `identity` is, the identity its creation
 /// returned.
 fn fetch_art<I: Input, W: Write>(
@@ -1576,9 +1592,11 @@ fn fetch_art<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
     access: &Access,
     (name, identity): (&str, Option<EnvironmentIdentity>),
-    key: &Key,
     term: &str,
 ) -> anyhow::Result<()> {
+    let Some(key) = art_key(prompt, access)? else {
+        return Ok(());
+    };
     let request = AutoFetch {
         env: name,
         term,
@@ -1586,7 +1604,7 @@ fn fetch_art<I: Input, W: Write>(
     };
     access.fetch(
         paths,
-        key,
+        &key,
         &request,
         identity,
         Pick::Ask(prompt),

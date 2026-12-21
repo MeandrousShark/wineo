@@ -334,6 +334,38 @@ fn a_missing_key_notes_how_to_add_one() {
 }
 
 #[test]
+fn asking_whether_there_is_a_key_does_not_read_it() {
+    /// Has a key it won't give.
+    struct Refusing;
+
+    impl Keyring for Refusing {
+        fn get(&self) -> Result<Option<String>, KeyringError> {
+            FailingKeyring.get()
+        }
+
+        fn exists(&self) -> Result<bool, KeyringError> {
+            Ok(true)
+        }
+
+        fn set(&self, _key: &str) -> Result<(), KeyringError> {
+            unreachable!()
+        }
+
+        fn delete(&self) -> Result<bool, KeyringError> {
+            unreachable!()
+        }
+    }
+
+    let (_root, paths) = paths();
+    let check = check_key_saved_with(&paths, |_| None, &Refusing);
+    assert!(matches!(check, KeyCheck::Found(KeySource::Keyring)));
+    let check = check_key_saved_with(&paths, |_| None, &NoKeyring);
+    assert!(matches!(check, KeyCheck::Missing));
+    let check = check_key_saved_with(&paths, |_| None, &FailingKeyring);
+    assert!(matches!(check, KeyCheck::Failed(_)));
+}
+
+#[test]
 fn top_takes_the_first_match_and_names_it() {
     let (_root, paths) = paths();
     let mut fake = Fake::default();

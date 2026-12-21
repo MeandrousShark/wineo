@@ -184,8 +184,17 @@ fn fake() -> Fake {
     fake
 }
 
+/// What asking only where the key is says, when reading it gives `check`.
+fn saved(check: KeyCheck) -> KeyCheck<KeySource> {
+    match check {
+        KeyCheck::Found(key) => KeyCheck::Found(key.source),
+        KeyCheck::Missing => KeyCheck::Missing,
+        KeyCheck::Failed(err) => KeyCheck::Failed(err),
+    }
+}
+
 /// Runs guided `new` on `answers`, returning the result, the transcript,
-/// and how many times the key was looked up.
+/// and how many times it was asked whether there is a key.
 fn wizard(
     world: &World,
     key: fn() -> KeyCheck,
@@ -194,12 +203,22 @@ fn wizard(
     let lookups = Cell::new(0);
     let fake = fake();
     let access = Access {
-        check_key: Box::new(|| {
+        check_key: Box::new(key),
+        key_saved: Box::new(|| {
             lookups.set(lookups.get() + 1);
-            key()
+            saved(key())
         }),
         transport: Box::new(move || Ok(Box::new(fake.clone()))),
     };
+    let (result, transcript) = wizard_with(world, &access, answers);
+    (result, transcript, lookups.get())
+}
+
+fn wizard_with(
+    world: &World,
+    access: &Access,
+    answers: &[&str],
+) -> (anyhow::Result<ExitCode>, String) {
     let mut prompt = Prompt::new(Script::new(answers), Vec::new());
     let mut guided = Guided { registered: None };
     let result = run(
@@ -208,10 +227,10 @@ fn wizard(
         &Prefill::default(),
         &mut prompt,
         &mut guided,
-        &access,
+        access,
     );
     let transcript = String::from_utf8_lossy(prompt.output()).into_owned();
-    (result, transcript, lookups.get())
+    (result, transcript)
 }
 
 fn found() -> KeyCheck {
@@ -371,6 +390,52 @@ fn back_moves_between_how_art_and_the_review() {
 }
 
 #[test]
+fn the_key_is_read_only_to_fetch_the_art() {
+    // No art, then art for an environment with nothing in it, for a native
+    // one, and for one with an installer, which picks before it runs.
+    for (how, reads) in [
+        ("no art", 0),
+        ("nothing", 1),
+        ("native", 1),
+        ("installer", 1),
+    ] {
+        let world = world();
+        let read = Cell::new(0);
+        let access = Access {
+            check_key: Box::new(|| {
+                read.set(read.get() + 1);
+                KeyCheck::Failed(anyhow::anyhow!("the keyring failed: denied"))
+            }),
+            key_saved: Box::new(|| saved(found())),
+            transport: Box::new(|| panic!("there is no key to connect with")),
+        };
+        let program = program(&world);
+        let answers = match how {
+            "no art" => vec!["", "1", "hades", "", "1", "3", "2", ""],
+            "nothing" => vec!["", "1", "hades", "", "1", "3", "1", "", ""],
+            "native" => vec!["2", "hades", "/bin/sh", "1", "", ""],
+            _ => {
+                install_runner(&world);
+                vec!["", "1", "hades", "", "1", "2", &program, "1", "", ""]
+            }
+        };
+        let (_, transcript) = wizard_with(&world, &access, &answers);
+        assert_eq!(read.get(), reads, "{how}: {transcript}");
+        assert_eq!(
+            transcript
+                .matches("warning: the keyring failed: denied, skipping art\n")
+                .count(),
+            reads,
+            "{how}: {transcript}"
+        );
+        assert!(
+            world.paths.environment_config("hades").exists(),
+            "{how}: {transcript}"
+        );
+    }
+}
+
+#[test]
 fn the_skip_entry_fetches_nothing() {
     let world = world();
     let (result, transcript, _) = wizard(&world, found, &answers(&["1", "", "", "4"]));
@@ -418,6 +483,7 @@ fn wizard_probed(
     let fake = fake();
     let access = Access {
         check_key: Box::new(found),
+        key_saved: Box::new(|| saved(found())),
         transport: Box::new(|| {
             Ok(Box::new(Probe {
                 fake: fake.clone(),
@@ -514,6 +580,7 @@ fn guided_art_is_held_to_the_environment_creation_returned() {
         let fake = fake();
         let access = Access {
             check_key: Box::new(found),
+            key_saved: Box::new(|| saved(found())),
             // The art connects once the environment is made, and a fresh
             // read there would take a replacement for it.
             transport: Box::new(|| {
@@ -555,6 +622,7 @@ fn guided_native_art_is_held_to_the_environment_creation_returned() {
         let fake = fake();
         let access = Access {
             check_key: Box::new(found),
+            key_saved: Box::new(|| saved(found())),
             transport: Box::new(|| {
                 if replaced {
                     crate::commands::art::fake::replace_environment(&world.paths, "hades");
@@ -651,6 +719,7 @@ fn installer_ended_replacing(
     let fake = fake();
     let access = Access {
         check_key: Box::new(found),
+        key_saved: Box::new(|| saved(found())),
         transport: Box::new(|| {
             Ok(Box::new(Probe {
                 fake: fake.clone(),
