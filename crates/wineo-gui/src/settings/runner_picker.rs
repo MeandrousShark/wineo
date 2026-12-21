@@ -30,8 +30,9 @@ impl fmt::Display for OptionLabel {
     }
 }
 
-/// The runners `capabilities` can use: only the CrossOver names where
-/// Wine and Proton runners aren't available, plus whatever is set now.
+/// The runners `capabilities` can use: only the CrossOver apps that work
+/// where Wine and Proton runners aren't available, plus whatever is set now.
+/// `proton` is unknown for one that doesn't resolve.
 pub(super) fn offered<'a>(
     runners: &'a [RunnerChoice],
     selected: &'a str,
@@ -39,7 +40,9 @@ pub(super) fn offered<'a>(
 ) -> impl Iterator<Item = &'a RunnerChoice> {
     let linux = capabilities.has(Feature::LinuxRunners);
     runners.iter().filter(move |choice| {
-        linux || choice.name == selected || wineo_core::crossover::is_name(&choice.name)
+        linux
+            || choice.name == selected
+            || (wineo_core::crossover::is_name(&choice.name) && choice.proton.is_some())
     })
 }
 

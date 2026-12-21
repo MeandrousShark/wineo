@@ -331,6 +331,31 @@ fn an_unrelated_global_save_leaves_the_runner_unwritten() {
 }
 
 #[test]
+fn the_runner_picker_leaves_out_a_crossover_app_that_cant_be_used() {
+    let test = "the_runner_picker_leaves_out_a_crossover_app_that_cant_be_used";
+    let break_it = |app: &std::path::Path| {
+        fs::remove_file(app.join(wineo_core::crossover::LOADER)).unwrap();
+    };
+    if handed_to_a_child(test, break_it) {
+        return;
+    }
+    let (_root, paths) = setup();
+    write_global(&paths, "[defaults]\nrunner = \"crossover-preview\"\n");
+    let page = global_on(&paths, Capabilities::current());
+    // Both are found, and what's set now still shows.
+    assert!(global_editor(&page).runners.len() >= 2);
+    assert_eq!(
+        choice_names(&page, "crossover-preview"),
+        ["crossover-preview"]
+    );
+    assert!(
+        !choice_names(&page, "system")
+            .iter()
+            .any(|name| wineo_core::crossover::is_name(name))
+    );
+}
+
+#[test]
 fn a_target_added_on_macos_saves_without_a_desktop_entry() {
     if handed_to_a_child(
         "a_target_added_on_macos_saves_without_a_desktop_entry",
