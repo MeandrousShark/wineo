@@ -77,9 +77,8 @@ mod spike {
         match message {
             Message::Install => {
                 let sender = spike.sender.clone();
-                let result = wineo_macos::install(move |event| {
-                    let _ = sender.unbounded_send(event);
-                });
+                let result =
+                    wineo_macos::install(move |event| sender.unbounded_send(event).is_ok());
                 println!("install: {result:?}");
                 let mut items: Vec<DockItem> = ["Halo", "Portal 2", "Celeste"]
                     .into_iter()
@@ -115,11 +114,18 @@ mod spike {
             }
             Message::Quit => {
                 println!("quitting through the app's own path");
-                iced::exit()
+                // AppKit waits on a quit it asked about and ends the process
+                // once it has the yes; otherwise iced exits.
+                if wineo_macos::reply_to_quit(true) {
+                    Task::none()
+                } else {
+                    iced::exit()
+                }
             }
             Message::StayOpen => {
                 println!("quit cancelled");
                 spike.asking = false;
+                let _ = wineo_macos::reply_to_quit(false);
                 Task::none()
             }
         }

@@ -57,7 +57,7 @@ impl fmt::Display for InstallError {
 
 impl std::error::Error for InstallError {}
 
-type Handler = Arc<dyn Fn(Event) + Send + Sync>;
+type Handler = Arc<dyn Fn(Event) -> bool + Send + Sync>;
 
 struct State {
     handler: Option<Handler>,
@@ -94,6 +94,11 @@ pub(crate) enum Reply {
 }
 
 impl Quit {
+    /// AppKit waits on an answer nobody has given yet.
+    pub(crate) fn waiting(&self) -> bool {
+        (self.asking || self.pending) && self.answer.is_none()
+    }
+
     pub(crate) const NONE: Quit = Quit {
         asking: false,
         pending: false,
@@ -166,17 +171,12 @@ fn set_handler(handler: Handler) {
     drop(old);
 }
 
-/// Sends `event` to the handler. False when there is none.
+/// Sends `event` to the handler. False when there is none, or it says the
+/// app won't hear the event.
 fn emit(event: Event) -> bool {
     // Cloned out so the handler can call `set_dock_menu` without deadlocking.
     let handler = state().handler.clone();
-    match handler {
-        Some(handler) => {
-            handler(event);
-            true
-        }
-        None => false,
-    }
+    handler.is_some_and(|handler| handler(event))
 }
 
 /// Adds the Dock methods to the app delegate's class and sends their events
@@ -185,8 +185,12 @@ fn emit(event: Event) -> bool {
 /// Call it on the main thread once winit has set its delegate, which it does
 /// when the event loop is built: from iced, in `update`, for example on a
 /// message the boot task sends. `handler` runs on the main thread inside
-/// AppKit's callbacks, so it should only queue the event, as a channel send.
-pub fn install(handler: impl Fn(Event) + Send + Sync + 'static) -> Result<(), InstallError> {
+/// AppKit's callbacks, so it should only queue the event, as a channel send,
+/// and return whether the app will hear it: AppKit only waits on an answer
+/// to a quit the app heard of.
+pub fn install(
+    handler: impl Fn(Event) -> bool + Send + Sync + 'static,
+) -> Result<(), InstallError> {
     let mtm = MainThreadMarker::new().ok_or(InstallError::NotMainThread)?;
     let app = NSApplication::sharedApplication(mtm);
     let delegate = app.delegate().ok_or(InstallError::NoDelegate)?;
@@ -230,6 +234,13 @@ pub fn set_dock_menu(items: Vec<DockItem>) {
 /// winit through `applicationWillTerminate:`, and winit panics when that
 /// arrives while its event handler runs, as it does around iced's `update`,
 /// where the app replies from.
+/// Whether AppKit waits on an answer to a quit that nobody has given yet, so
+/// an app can tell a [`Event::QuitRequested`] it still has to answer from
+/// one already answered.
+pub fn quit_waiting() -> bool {
+    state().quit.waiting()
+}
+
 #[must_use]
 pub fn reply_to_quit(quit: bool) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
@@ -245,7 +256,7 @@ pub fn reply_to_quit(quit: bool) -> bool {
     let delegate = app.delegate();
     let object: Option<&AnyObject> = delegate.as_deref().map(AsRef::as_ref);
     match object {
-        Some(object) if object.class().responds_to(sel!(wineoReplyToQuit:)) => {
+        Some(object) if can_schedule_reply(object) => {
             schedule_reply(object);
             true
         }
@@ -258,6 +269,14 @@ pub fn reply_to_quit(quit: bool) -> bool {
     }
 }
 
+/// The delegate has the reply method `add_methods` gives, and NSObject's
+/// perform, which a delegate that isn't an NSObject (an NSProxy) lacks.
+fn can_schedule_reply(delegate: &AnyObject) -> bool {
+    let class = delegate.class();
+    class.responds_to(sel!(wineoReplyToQuit:))
+        && class.responds_to(sel!(performSelectorOnMainThread:withObject:waitUntilDone:modes:))
+}
+
 #[allow(unsafe_code)]
 fn schedule_reply(delegate: &AnyObject) {
     // SAFETY: Foundation's constant mode name, an immutable NSString that
@@ -267,9 +286,10 @@ fn schedule_reply(delegate: &AnyObject) {
     // wait for the answer runs the run loop in.
     let modes = NSArray::from_slice(&[common]);
     let nothing: Option<&AnyObject> = None;
-    // SAFETY: `performSelectorOnMainThread:withObject:waitUntilDone:modes:`
-    // is NSObject's, and every delegate is an NSObject. Its selector is one
-    // `add_methods` gave this delegate's class (checked by the caller),
+    // SAFETY: the delegate answers
+    // `performSelectorOnMainThread:withObject:waitUntilDone:modes:`, which is
+    // NSObject's (checked by the caller with `can_schedule_reply`). Its
+    // selector is one `add_methods` gave this delegate's class (checked too),
     // which takes one object argument and ignores it, so nil is fine. The
     // run loop retains the delegate and the modes until the call is done.
     unsafe {
@@ -365,7 +385,7 @@ fn register(class: &AnyClass, sel: Sel, imp: Imp, types: &CString) -> bool {
     // `ClassBuilder::register`. `class_addMethod` only adds and never
     // replaces, takes the runtime's own lock, and copies `types`, which
     // `method` built from the same function type as `imp`. For each of the
-    // four selectors that type is what AppKit's caller passes: the receiver,
+    // five selectors that type is what AppKit's caller passes: the receiver,
     // `_cmd`, then an `NSApplication` (or the sender `id` for the row
     // action, or the ignored object of the reply's perform) and the reopen
     // `BOOL`, returning `BOOL`, `NSMenu *`, `NSApplicationTerminateReply`,
@@ -406,7 +426,7 @@ extern "C" fn should_handle_reopen(
 ) -> Bool {
     guarded((), || {
         if !has_visible_windows.as_bool() {
-            emit(Event::Reopen);
+            let _ = emit(Event::Reopen);
         }
     });
     // AppKit still does its usual part, such as unminimizing a window.
@@ -472,13 +492,13 @@ extern "C" fn should_terminate(
     _cmd: Sel,
     _app: Option<&NSApplication>,
 ) -> NSApplicationTerminateReply {
-    let first = state().quit.ask();
-    let heard = guarded(false, || emit(Event::QuitRequested));
-    if !first {
+    if !state().quit.ask() {
         // AppKit already waits on an answer, which this request can't
-        // share. The app hears of it anyway, to show its question.
+        // share, and the app is already deciding. Telling it again could
+        // cut that short, or bring back a prompt it was just told no to.
         return NSApplicationTerminateReply::TerminateCancel;
     }
+    let heard = guarded(false, || emit(Event::QuitRequested));
     state().quit.asked(heard)
 }
 
@@ -509,7 +529,7 @@ extern "C" fn dock_item(_this: &AnyObject, _cmd: Sel, sender: Option<&AnyObject>
             .and_then(|item| item.representedObject())
             .and_then(|object| object.downcast::<NSString>().ok());
         if let Some(id) = id {
-            emit(Event::MenuItem(id.to_string()));
+            let _ = emit(Event::MenuItem(id.to_string()));
         }
     });
 }

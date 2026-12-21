@@ -11,4 +11,6 @@
 mod dock;
 
 #[cfg(target_os = "macos")]
-pub use dock::{DockItem, Event, InstallError, install, reply_to_quit, set_dock_menu};
+pub use dock::{
+    DockItem, Event, InstallError, install, quit_waiting, reply_to_quit, set_dock_menu,
+};

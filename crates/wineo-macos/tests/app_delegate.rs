@@ -34,12 +34,23 @@ mod mac {
         NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu,
     };
     use objc2_foundation::{NSArray, NSDate, NSRunLoop, NSRunLoopCommonModes};
-    use wineo_macos::{DockItem, Event, InstallError, install, reply_to_quit, set_dock_menu};
+    use wineo_macos::{
+        DockItem, Event, InstallError, install, quit_waiting, reply_to_quit, set_dock_menu,
+    };
 
     /// How many of the test's own answers have run.
     static ANSWERS: AtomicUsize = AtomicUsize::new(0);
     /// The last check's yes is meant to end the process.
     static TERMINATE_EXPECTED: AtomicBool = AtomicBool::new(false);
+    /// Inside a `reply_to_quit` call.
+    static REPLYING: AtomicBool = AtomicBool::new(false);
+
+    fn replying(quit: bool) -> bool {
+        REPLYING.store(true, Ordering::SeqCst);
+        let taken = reply_to_quit(quit);
+        REPLYING.store(false, Ordering::SeqCst);
+        taken
+    }
 
     define_class!(
         // SAFETY: NSObject has no subclassing requirements, and this adds no
@@ -61,6 +72,12 @@ mod mac {
             // SAFETY: the signature matches `applicationWillTerminate:`.
             #[unsafe(method(applicationWillTerminate:))]
             fn will_terminate(&self, _notification: &AnyObject) {
+                // The app replies from inside winit's event handler, which
+                // AppKit must not re-enter by terminating from the reply.
+                if REPLYING.load(Ordering::SeqCst) {
+                    eprintln!("app_delegate: AppKit terminated inside reply_to_quit");
+                    std::process::exit(1);
+                }
                 if TERMINATE_EXPECTED.load(Ordering::SeqCst) {
                     println!("app_delegate: all checks passed");
                     std::process::exit(0);
@@ -74,22 +91,22 @@ mod mac {
             #[unsafe(method(answerNo:))]
             fn answer_no(&self, _object: Option<&AnyObject>) {
                 ANSWERS.fetch_add(1, Ordering::SeqCst);
-                assert!(reply_to_quit(false));
+                assert!(replying(false));
             }
 
             // SAFETY: as for `answerNo:`.
             #[unsafe(method(answerYes:))]
             fn answer_yes(&self, _object: Option<&AnyObject>) {
                 ANSWERS.fetch_add(1, Ordering::SeqCst);
-                assert!(reply_to_quit(true));
+                assert!(replying(true));
             }
 
             // SAFETY: as for `answerNo:`.
             #[unsafe(method(answerNoThenYes:))]
             fn answer_no_then_yes(&self, _object: Option<&AnyObject>) {
                 ANSWERS.fetch_add(1, Ordering::SeqCst);
-                assert!(reply_to_quit(false));
-                assert!(!reply_to_quit(true));
+                assert!(replying(false));
+                assert!(!replying(true));
             }
         }
     );
@@ -154,14 +171,15 @@ mod mac {
         menu.performActionForItemAtIndex(index);
     }
 
-    type Listener = (Box<dyn Fn(Event) + Send + Sync>, mpsc::Receiver<Event>);
+    type Listener = (
+        Box<dyn Fn(Event) -> bool + Send + Sync>,
+        mpsc::Receiver<Event>,
+    );
 
     fn listen() -> Listener {
         let (sender, events) = mpsc::channel();
         let sender = Mutex::new(sender);
-        let handler = move |event| {
-            let _ = sender.lock().unwrap().send(event);
-        };
+        let handler = move |event| sender.lock().unwrap().send(event).is_ok();
         (Box::new(handler), events)
     }
 
@@ -212,8 +230,8 @@ mod mac {
         let mtm = MainThreadMarker::new().expect("the main thread");
         let app = NSApplication::sharedApplication(mtm);
 
-        assert_eq!(install(|_| {}), Err(InstallError::NoDelegate));
-        let off_main = std::thread::spawn(|| install(|_| {})).join().unwrap();
+        assert_eq!(install(|_| true), Err(InstallError::NoDelegate));
+        let off_main = std::thread::spawn(|| install(|_| true)).join().unwrap();
         assert_eq!(off_main, Err(InstallError::NotMainThread));
 
         let delegate = TestDelegate::new(mtm);
@@ -311,10 +329,20 @@ mod mac {
         install(|event| panic!("handler panicked on {event:?}")).unwrap();
         app.terminate(None);
 
+        // A handler whose app won't hear it: cancelled at once, not a wait
+        // nobody ends.
+        install(|_| false).unwrap();
+        app.terminate(None);
+        assert!(!quit_waiting());
+
         // A handler that answers before AppKit is answered: no wait.
         // The handler's panics are caught, so it reports through a flag.
         static TAKEN: AtomicBool = AtomicBool::new(false);
-        install(|_| TAKEN.store(reply_to_quit(false), Ordering::SeqCst)).unwrap();
+        install(|_| {
+            TAKEN.store(reply_to_quit(false), Ordering::SeqCst);
+            true
+        })
+        .unwrap();
         app.terminate(None);
         assert!(TAKEN.load(Ordering::SeqCst));
         settle();

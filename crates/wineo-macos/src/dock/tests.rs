@@ -48,9 +48,7 @@ fn new_object(class: &AnyClass) -> Retained<AnyObject> {
 fn channel_handler() -> (Handler, mpsc::Receiver<Event>) {
     let (sender, receiver) = mpsc::channel();
     let sender = Mutex::new(sender);
-    let handler: Handler = Arc::new(move |event| {
-        let _ = sender.lock().unwrap().send(event);
-    });
+    let handler: Handler = Arc::new(move |event| sender.lock().unwrap().send(event).is_ok());
     (handler, receiver)
 }
 
@@ -149,14 +147,47 @@ fn quit_asks_the_app_and_waits_for_its_answer() {
     assert_eq!(reply, NSApplicationTerminateReply::TerminateLater);
     assert_eq!(events.try_recv(), Ok(Event::QuitRequested));
     assert!(events.try_recv().is_err());
-    // Asked again while AppKit waits: the app hears, AppKit's wait stays.
+    // Asked again while AppKit waits: turned away without telling the app,
+    // which is still deciding the first, and AppKit's wait stays.
     assert_eq!(
         terminate(&object),
         NSApplicationTerminateReply::TerminateCancel
     );
-    assert_eq!(events.try_recv(), Ok(Event::QuitRequested));
+    assert!(events.try_recv().is_err());
     assert!(state().quit.pending);
+    assert!(quit_waiting());
     no_quit_waiting();
+}
+
+#[test]
+fn a_quit_the_app_wont_hear_is_cancelled_at_once() {
+    let _turn = turn();
+    no_quit_waiting();
+    let class = scratch_class(c"WineoDockScratchUnheard");
+    add_methods(class).unwrap();
+    // As a handler whose receiver is gone says.
+    set_handler(Arc::new(|_| false));
+    assert_eq!(
+        terminate(&new_object(class)),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    assert_eq!(state().quit, Quit::NONE);
+    assert!(!quit_waiting());
+    set_handler(Arc::new(|_| true));
+}
+
+#[test]
+fn waiting_lasts_until_an_answer() {
+    let mut quit = Quit::NONE;
+    assert!(!quit.waiting());
+    assert!(quit.ask());
+    assert!(quit.waiting(), "while asking");
+    quit.asked(true);
+    assert!(quit.waiting());
+    assert_eq!(quit.reply(false), Reply::Deliver);
+    assert!(!quit.waiting(), "answered, though not delivered yet");
+    quit.deliver();
+    assert!(!quit.waiting());
 }
 
 #[test]
@@ -178,11 +209,12 @@ fn an_answer_given_while_asked_is_answered_at_once() {
         set_handler(Arc::new(move |_| {
             assert_eq!(state().quit.reply(quit), Reply::Taken);
             assert_eq!(state().quit.reply(!quit), Reply::Ignored);
+            true
         }));
         assert_eq!(terminate(&new_object(class)), expected);
         assert_eq!(state().quit, Quit::NONE);
     }
-    set_handler(Arc::new(|_| {}));
+    set_handler(Arc::new(|_| true));
 }
 
 #[test]
@@ -257,7 +289,7 @@ fn a_panicking_handler_never_leaves_a_callback() {
         msg_send![&*object, applicationShouldHandleReopen: nil(), hasVisibleWindows: Bool::NO]
     };
     assert!(handled.as_bool());
-    set_handler(Arc::new(|_| {}));
+    set_handler(Arc::new(|_| true));
 }
 
 /// A payload whose drop panics too would abort if `guarded` dropped it.
@@ -279,7 +311,7 @@ fn a_panic_whose_payload_panics_on_drop_still_answers() {
         terminate(&object),
         NSApplicationTerminateReply::TerminateCancel
     );
-    set_handler(Arc::new(|_| {}));
+    set_handler(Arc::new(|_| true));
 }
 
 #[test]
@@ -354,10 +386,11 @@ fn replacing_the_handler_drops_the_old_one_outside_the_lock() {
     let owned = ChangesMenuOnDrop(dropped);
     set_handler(Arc::new(move |_| {
         let _ = &owned;
+        true
     }));
     // On a thread of its own, so a deadlock fails the test instead of
     // hanging it.
-    std::thread::spawn(|| set_handler(Arc::new(|_| {})));
+    std::thread::spawn(|| set_handler(Arc::new(|_| true)));
     if was_dropped.recv_timeout(Duration::from_secs(10)).is_err() {
         // The other tests would wait on the stuck lock forever.
         eprintln!("replacing the handler deadlocked");
@@ -385,9 +418,9 @@ fn the_handler_may_change_the_menu() {
     let sender = Mutex::new(sender);
     set_handler(Arc::new(move |event| {
         set_dock_menu(Vec::new());
-        let _ = sender.lock().unwrap().send(event);
+        sender.lock().unwrap().send(event).is_ok()
     }));
-    emit(Event::Reopen);
+    assert!(emit(Event::Reopen));
     assert_eq!(receiver.try_recv(), Ok(Event::Reopen));
 }
 
