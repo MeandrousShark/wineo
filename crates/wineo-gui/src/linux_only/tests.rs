@@ -17,9 +17,8 @@ const WINE: &str = "prefix = '/tmp/p'\narch = 'win64'\n\
 fn library(capabilities: Capabilities) -> (tempfile::TempDir, App) {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
-    let paths =
-        Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
-            .unwrap();
+    let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
+        .unwrap();
     fs::create_dir_all(paths.environments_dir()).unwrap();
     for (name, text) in [
         (
@@ -143,4 +142,19 @@ fn on_linux_the_same_game_starts() {
     assert!(texts.contains(&tr!("panel-launch")), "{texts:?}");
     let _ = linux.update(Message::Play);
     assert!(linux.operation.is_some());
+}
+
+#[test]
+fn a_linux_only_steam_game_offers_no_install() {
+    let mut card = crate::tests::steam_card("owned", wineo_core::steam::AppState::NotInstalled);
+    assert!(crate::panel::install_enabled(&card, false));
+    card.refused = Some(Feature::Steam);
+    assert!(!crate::panel::install_enabled(&card, false));
+}
+
+#[test]
+fn only_the_refused_game_is_linux_only() {
+    let (_root, mac) = library(Capabilities::MACOS);
+    assert!(mac.linux_only("proton-game"));
+    assert!(!mac.linux_only("native-game"));
 }

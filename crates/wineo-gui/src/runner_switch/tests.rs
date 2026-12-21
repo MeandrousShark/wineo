@@ -52,9 +52,8 @@ fn the_offer_names_the_other_crossover_only_when_it_alone_is_usable() {
 fn booted(capabilities: Capabilities) -> (tempfile::TempDir, App) {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
-    let paths =
-        Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
-            .unwrap();
+    let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
+        .unwrap();
     let mut app = App::boot_on(paths, capabilities).0;
     app.merge(vec![crate::tests::card("game", State::Inactive, 0)]);
     let _ = app.update(Message::OpenCard("game".into()));
@@ -102,6 +101,10 @@ fn the_error_offers_the_button_and_shows_what_it_did() {
         "crossover",
     )));
     assert!(texts(&app).contains(&button), "{:?}", texts(&app));
+    // Only beside the error it answers.
+    let error = app.panel_error.take();
+    assert!(app.switch_shown().is_none());
+    app.panel_error = error;
 
     // No offer, or another card's, shows nothing.
     let _ = app.update(Message::SwitchOffered(None));
@@ -152,9 +155,8 @@ fn switch_child() {
     };
     let root = std::path::PathBuf::from(root);
     let home = root.clone();
-    let paths =
-        Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
-            .unwrap();
+    let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
+        .unwrap();
     fs::create_dir_all(paths.environments_dir()).unwrap();
     for name in ["alpha", "beta"] {
         let bottle = root.join("bottles").join(name);
@@ -211,6 +213,7 @@ fn the_switch_moves_every_environment_and_words_it_like_the_terminal() {
         ])
         .env(CHILD, root.path())
         .env(wineo_core::crossover::TEST_SWITCH, &app)
+        .env_remove("WINEO_TEST_LINUX_RUNNERS")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

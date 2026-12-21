@@ -38,7 +38,9 @@ pub(crate) fn offer(
     if !capabilities.is_macos() || !crossover::is_name(runner) {
         return None;
     }
-    let other = crossover::NAMES.into_iter().find(|other| *other != runner)?;
+    let other = crossover::NAMES
+        .into_iter()
+        .find(|other| *other != runner)?;
     (!usable(runner) && usable(other)).then(|| Offer {
         name: name.to_owned(),
         from: runner.to_owned(),
@@ -65,11 +67,7 @@ pub(crate) fn run(paths: &Paths, from: &str, to: &str) -> Result<String, String>
     if switched.is_empty() {
         return Ok(tr!("runner-switch-none", from = from));
     }
-    let mut first = tr!(
-        "runner-switch-moved",
-        count = switched.moved.len(),
-        to = to
-    );
+    let mut first = tr!("runner-switch-moved", count = switched.moved.len(), to = to);
     if !switched.running.is_empty() {
         first.push(' ');
         first.push_str(&tr!(

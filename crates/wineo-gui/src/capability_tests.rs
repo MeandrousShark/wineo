@@ -16,9 +16,8 @@ use crate::{App, Message, flow};
 fn boot(capabilities: Capabilities) -> (tempfile::TempDir, App) {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
-    let paths =
-        Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
-            .unwrap();
+    let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
+        .unwrap();
     (root, App::boot_on(paths, capabilities).0)
 }
 
@@ -103,7 +102,13 @@ fn add_offers_only_new_and_prefix_on_macos() {
         assert!(shown.contains(&label), "{label}");
     }
     assert_eq!(
-        linux.flow.as_ref().and_then(flow::Page::rows).unwrap().ids.len(),
+        linux
+            .flow
+            .as_ref()
+            .and_then(flow::Page::rows)
+            .unwrap()
+            .ids
+            .len(),
         7
     );
     crate::shortcuts::tests::press(&mut linux, "4", Modifiers::empty());

@@ -43,7 +43,6 @@ fn global_hidden() -> Vec<String> {
         global::Field::DxvkRoot.label(),
         global::Field::Vkd3dRoot.label(),
         view::gamecube_adapter_switch(),
-        "win32".to_owned(),
     ]
 }
 
@@ -54,11 +53,14 @@ fn the_macos_list_hides_global_sections_the_linux_list_shows() {
     let linux = all_global_texts(&paths, Capabilities::LINUX);
     for label in global_hidden() {
         assert!(!mac.contains(&label), "{label} shows on macOS: {mac:?}");
-        // The arch picker shows only the chosen one until it opens.
-        if label != "win32" {
-            assert!(linux.contains(&label), "{label} missing on Linux");
-        }
+        assert!(linux.contains(&label), "{label} missing on Linux");
     }
+    // The arch picker shows only the chosen one until it opens.
+    assert_eq!(view::global_arches(Capabilities::MACOS), [Arch::Win64]);
+    assert_eq!(
+        view::global_arches(Capabilities::LINUX),
+        [Arch::Win64, Arch::Win32]
+    );
     // What both platforms have stays.
     for label in [
         tr!("settings-section-coverflow"),
@@ -76,12 +78,15 @@ fn the_stores_tab_cant_be_selected_or_revealed_on_macos() {
     let mut mac = global_on(&paths, Capabilities::MACOS);
     let _ = mac.update(&paths, Event::Tab(Tab::Stores));
     assert_eq!(mac.tab, Tab::General);
-    assert_eq!(mac.shown_tabs(), [
-        Tab::General,
-        Tab::Appearance,
-        Tab::Controller,
-        Tab::Advanced
-    ]);
+    assert_eq!(
+        mac.shown_tabs(),
+        [
+            Tab::General,
+            Tab::Appearance,
+            Tab::Controller,
+            Tab::Advanced
+        ]
+    );
     assert!(mac.refresh_steam_key(&paths).units() == 0);
     assert!(mac.refresh_gog(&paths).units() == 0);
     assert!(mac.refresh_epic(&paths).units() == 0);
@@ -96,7 +101,10 @@ fn the_stores_tab_cant_be_selected_or_revealed_on_macos() {
     assert!(app.settings.as_ref().unwrap().reveal.is_none());
     let mut app = App::boot_on(paths.clone(), Capabilities::LINUX).0;
     let _ = app.open_steam_key_settings();
-    assert_eq!(app.settings.as_ref().unwrap().reveal, Some(Reveal::SteamKey));
+    assert_eq!(
+        app.settings.as_ref().unwrap().reveal,
+        Some(Reveal::SteamKey)
+    );
 }
 
 #[test]

@@ -767,13 +767,7 @@ fn advanced_sections<'a>(
     let arch: Element<'a, Message> = if locked {
         locked_choice(draft.arch.as_str(), palette)
     } else {
-        // CrossOver has no 32-bit bottles.
-        let arches = if caps.has(Feature::LinuxRunners) {
-            vec![Arch::Win64, Arch::Win32]
-        } else {
-            vec![Arch::Win64]
-        };
-        pick_list(arches, Some(draft.arch), |arch| {
+        pick_list(global_arches(caps), Some(draft.arch), |arch| {
             send(Event::GlobalArch(arch))
         })
         .on_open(send(Event::MenuOpened))
@@ -883,6 +877,16 @@ fn advanced_sections<'a>(
 }
 
 /// The note under the Desktop choices while the tray icon is off.
+/// The architectures a new environment can default to.
+pub(super) fn global_arches(caps: Capabilities) -> Vec<Arch> {
+    // CrossOver has no 32-bit bottles.
+    if caps.has(Feature::LinuxRunners) {
+        vec![Arch::Win64, Arch::Win32]
+    } else {
+        vec![Arch::Win64]
+    }
+}
+
 pub(super) fn needs_tray_note() -> String {
     tr!("settings-needs-tray")
 }
