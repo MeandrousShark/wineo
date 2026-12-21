@@ -12,6 +12,7 @@ card-last-played-unknown = unknown
 
 card-state-error = error
 card-state-busy = busy
+card-state-linux-only = Linux only
 
 ## The library page itself. $error is what went wrong, from wineo's core,
 ## in English.

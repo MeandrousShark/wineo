@@ -14,6 +14,7 @@ use crate::theme::Palette;
 use crate::ui::{self, ScrollStyle, secondary_button};
 use crate::wheel;
 use crate::{App, Message, SCROLL_ID, SEARCH_ID, WHEEL_STEP_SCALE};
+use wineo_core::capabilities::Feature;
 
 /// The close prompt once a quit has waited out its deadline on a notes save.
 pub(crate) fn notes_still_saving() -> String {
@@ -1018,7 +1019,10 @@ impl App {
         }
         if let Some(name) = &self.action_menu {
             let palette = self.palette;
-            let wine_actions = self.wine_actions_with(&self.facts, name);
+            // A Linux-only game runs nothing here, not even a tool.
+            let wine_actions = self.wine_actions_with(&self.facts, name) && !self.linux_only(name);
+            let snapshots = wine_actions && self.can(Feature::Snapshots);
+            let winetricks = wine_actions && self.can(Feature::Winetricks);
             let transfer_actions = self.transfer_actions(name);
             let uninstall_action = self.uninstall_action(name);
             let update_action = self.gog_update_action(name);
@@ -1032,7 +1036,9 @@ impl App {
             let favorite = card.is_some_and(|card| card.favorite);
             let hidden = card.is_some_and(|card| card.hidden);
             let menu_buttons = 6
-                + usize::from(wine_actions) * 3
+                + usize::from(wine_actions)
+                + usize::from(snapshots)
+                + usize::from(winetricks)
                 + usize::from(transfer_actions) * 2
                 + usize::from(uninstall_action)
                 + usize::from(update_action || epic_update_action)
@@ -1117,7 +1123,7 @@ impl App {
                         .then(|| Message::Uninstall(name.clone())),
                 ));
             }
-            if wine_actions {
+            if snapshots {
                 scroll_items = scroll_items.push(context_menu_button(
                     tr!("menu-snapshots"),
                     palette,
@@ -1144,16 +1150,18 @@ impl App {
                             name.clone(),
                             crate::tools_page::Kind::Exec,
                         )),
-                    ))
-                    .push(context_menu_button(
-                        tr!("menu-winetricks"),
-                        palette,
-                        false,
-                        Some(Message::OpenTool(
-                            name.clone(),
-                            crate::tools_page::Kind::Winetricks,
-                        )),
                     ));
+            }
+            if winetricks {
+                scroll_items = scroll_items.push(context_menu_button(
+                    tr!("menu-winetricks"),
+                    palette,
+                    false,
+                    Some(Message::OpenTool(
+                        name.clone(),
+                        crate::tools_page::Kind::Winetricks,
+                    )),
+                ));
             }
             scroll_items = scroll_items
                 .push(context_menu_button(

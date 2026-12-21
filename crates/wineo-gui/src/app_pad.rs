@@ -392,6 +392,11 @@ impl App {
     /// so a remap row hears a GameCube pad before Save. One switch's saved
     /// value never pairs with the other's draft: neither side asked for that.
     fn adapter_switches_on(&self) -> bool {
+        // Hidden on macOS until someone tests it there, so a shared
+        // `library.toml` that turns it on does nothing.
+        if self.capabilities.is_macos() {
+            return false;
+        }
         let saved = self.input.controller && self.input.gamecube_adapter;
         let draft = self.settings.as_ref().is_some_and(|page| {
             page.draft_controller().unwrap_or(false)

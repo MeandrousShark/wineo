@@ -12,6 +12,7 @@ card-last-played-unknown = no tellin'
 
 card-state-error = hull breached
 card-state-busy = busy aboard
+card-state-linux-only = Linux waters only
 
 ## The library page itself. $error is what went wrong, from wineo's core,
 ## in English.

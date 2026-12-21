@@ -37,6 +37,16 @@ impl Field {
     /// What GOG installs use, shown in the GOG section.
     pub(crate) const GOG: [Self; 2] = [Self::GamesRoot, Self::GogLanguage];
 
+    /// What a platform needs to show the field, if anything.
+    pub(crate) fn feature(self) -> Option<wineo_core::capabilities::Feature> {
+        use wineo_core::capabilities::Feature;
+        match self {
+            Self::RunnerRoot => Some(Feature::LinuxRunners),
+            Self::DxvkRoot | Self::Vkd3dRoot => Some(Feature::Components),
+            _ => None,
+        }
+    }
+
     pub(crate) fn key(self) -> &'static str {
         match self {
             Self::PrefixRoot => "defaults.prefix_root",

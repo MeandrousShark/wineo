@@ -100,6 +100,8 @@ new-adopted = This compatible existing prefix will be registered in place.
 new-adopted-short = This will register the existing prefix in place.
 new-omitted = This Proton runner bundles DXVK and vkd3d-proton, so the template's component picks will be omitted.
 new-omitted-short = Proton's own DXVK and vkd3d-proton replace the template's.
+new-dropped = { $runner } can't use the template's { $list }, so they're left out.
+new-dropped-short = Left out for { $runner }: { $list }.
 
 ## Why Create is off.
 

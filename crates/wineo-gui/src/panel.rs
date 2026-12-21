@@ -221,6 +221,7 @@ pub(crate) fn winetricks_status(event: &WinetricksEvent) -> Option<String> {
 
 pub(crate) fn play_enabled(card: &Card, operation_busy: bool, target: Option<&str>) -> bool {
     card.error.is_none()
+        && card.refused.is_none()
         && !card.busy
         && !card.active()
         && card.install_allows_play()
@@ -232,7 +233,12 @@ pub(crate) fn play_enabled(card: &Card, operation_busy: bool, target: Option<&st
 
 /// Install hands off to Steam, so it only waits on another Steam request.
 pub(crate) fn install_enabled(card: &Card, request_busy: bool) -> bool {
-    card.error.is_none() && !card.busy && !card.active() && card.installable() && !request_busy
+    card.error.is_none()
+        && card.refused.is_none()
+        && !card.busy
+        && !card.active()
+        && card.installable()
+        && !request_busy
 }
 
 impl App {
@@ -935,7 +941,9 @@ impl App {
         let mut actions = row![].spacing(8).align_y(Center);
         let mut target_picker: Option<Element<'_, Message>> = None;
         if card.error.is_none() {
-            let play = if card.installable() {
+            let play = if card.refused.is_some() {
+                crate::linux_only::panel_label(palette)
+            } else if card.installable() {
                 panel_action_button(
                     tr!("panel-install"),
                     palette.primary,
@@ -1325,7 +1333,7 @@ fn panel_action_button(
 
 /// Play, Stop, and Log share one width; a longer label like Finish update
 /// grows its button to fit on one line instead of wrapping.
-fn panel_action_width(label: &str) -> f32 {
+pub(crate) fn panel_action_width(label: &str) -> f32 {
     // The accent button's padding on both sides, and a pixel of slack so
     // rounding never wraps the last letter.
     const PADDING: f32 = 2.0 * 16.0 + 2.0;
@@ -1508,6 +1516,7 @@ mod tests {
             panel_art: HashMap::new(),
             gog: None,
             epic: None,
+            refused: None,
         }
     }
 

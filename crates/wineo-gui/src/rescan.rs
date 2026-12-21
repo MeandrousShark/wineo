@@ -15,10 +15,11 @@ use wineo_core::steam::Discovery;
 
 use crate::Message;
 use crate::art_page::{self, EnvironmentIdentity};
-use crate::library::{Card, Loaded, load_library_with};
+use crate::library::{Card, Loaded, load_library_on};
 use crate::presets::List;
 use crate::sidebar::TrashBadge;
 use crate::trash_page::{Snapshot, entry_label};
+use wineo_core::capabilities::Capabilities;
 
 pub(crate) const INTERVAL: Duration = Duration::from_secs(2);
 
@@ -78,6 +79,9 @@ pub(crate) struct RescanCaches {
     library: saved::Cache,
     stats: wineo_core::stats::Cache,
     appinfo: wineo_core::steam::AppInfoCache,
+    /// The app's capability list, which marks the cards a platform can't
+    /// run. Unset only in tests that never booted an app.
+    capabilities: Option<Capabilities>,
     #[cfg(test)]
     scans: usize,
 }
@@ -370,6 +374,17 @@ impl Hash for Rescan {
 }
 
 /// A rescan through the caches `watch` holds.
+impl Watch {
+    /// Has every rescan read cards for `capabilities`, the app's list.
+    pub(crate) fn set_capabilities(&self, capabilities: Capabilities) {
+        self.0
+            .caches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .capabilities = Some(capabilities);
+    }
+}
+
 pub(crate) fn read(paths: &Paths, watch: &Watch, trash_page: bool, art_page: Option<&str>) -> Scan {
     let mut caches = watch
         .0
@@ -392,11 +407,16 @@ pub(crate) fn read_with(
         caches.scans += 1;
     }
     let saved = caches.library.read(paths);
-    let (library, discovery) =
-        match load_library_with(paths, saved, Some(&mut caches.stats), Some(&caches.appinfo)) {
-            Ok(Loaded { cards, discovery }) => (Ok(cards), Some(discovery)),
-            Err(error) => (Err(error.to_string()), None),
-        };
+    let (library, discovery) = match load_library_on(
+        paths,
+        caches.capabilities.unwrap_or_else(Capabilities::current),
+        saved,
+        Some(&mut caches.stats),
+        Some(&caches.appinfo),
+    ) {
+        Ok(Loaded { cards, discovery }) => (Ok(cards), Some(discovery)),
+        Err(error) => (Err(error.to_string()), None),
+    };
     Scan {
         revisions,
         library: Some(library),

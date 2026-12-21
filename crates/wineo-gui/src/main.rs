@@ -65,6 +65,7 @@ mod library;
 mod library_actions;
 mod library_menu;
 mod library_states;
+mod linux_only;
 mod list_view;
 mod logview;
 mod menu_anchor;
@@ -140,6 +141,7 @@ use std::time::Instant;
 use iced::widget::{image, scrollable};
 use iced::{Element, Settings, Subscription, Task, Theme, keyboard, window};
 use wineo_core::cancel::Token;
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::paths::Paths;
 #[cfg(test)]
 use wineo_core::runtime::State;
@@ -165,6 +167,9 @@ pub(crate) type Early = ControlFlow<Task<Message>, Task<Message>>;
 
 pub(crate) struct App {
     paths: Paths,
+    /// What this platform can do, read once at start. Tests build the app
+    /// with either list, so the Linux suite covers what macOS hides.
+    pub(crate) capabilities: Capabilities,
     pub(crate) palette: Palette,
     /// The saved appearance. The global Settings page's base replaces it
     /// whenever that page reads `library.toml`.
@@ -794,8 +799,13 @@ pub(crate) enum Message {
 
 impl App {
     fn boot(paths: Paths) -> (Self, Task<Message>) {
+        Self::boot_on(paths, Capabilities::current())
+    }
+
+    fn boot_on(paths: Paths, capabilities: Capabilities) -> (Self, Task<Message>) {
         let mut app = Self {
             paths,
+            capabilities,
             palette: Palette::DARK,
             appearance: Appearance::default(),
             desktop: wineo_core::library::Desktop::default(),
@@ -1006,6 +1016,7 @@ impl App {
             checkups: HashMap::new(),
             check_generation: 0,
         };
+        app.shown.set_capabilities(capabilities);
         // Read once, here, so the first cards already show in the saved
         // order. A read takes no lock and never writes.
         let saved = wineo_core::library::load(&app.paths);
@@ -1056,12 +1067,7 @@ impl App {
         })
         .discard();
         let key_presence = settings::key_presence_task(app.paths.clone(), app.steamgriddb_sequence);
-        let gog_check = gog_library::check_task(app.paths.clone(), app.gog_updates.asked_all());
-        let epic_check = epic_library::check_task(
-            app.paths.clone(),
-            app.epic_updates.asked_all(),
-            &app.epic_calls,
-        );
+        let store_checks = app.store_checks();
         let (main_window, open) =
             open_main_window(launch, app.interface_size, app.fullscreen.is_set());
         app.main_window = Some(main_window);
@@ -1075,12 +1081,36 @@ impl App {
                 badge,
                 prune,
                 key_presence,
-                gog_check,
-                epic_check,
+                store_checks,
                 iced::system::theme().map(Message::ThemeChanged),
             ]),
         )
     }
+    /// Whether this platform can do `feature`, by the list read at start.
+    pub(crate) fn can(&self, feature: Feature) -> bool {
+        self.capabilities.has(feature)
+    }
+
+    /// The GOG and Epic update checks at start, each only where the
+    /// platform has its store.
+    fn store_checks(&mut self) -> Task<Message> {
+        let gog = if self.can(Feature::Gog) {
+            gog_library::check_task(self.paths.clone(), self.gog_updates.asked_all())
+        } else {
+            Task::none()
+        };
+        let epic = if self.can(Feature::Epic) {
+            epic_library::check_task(
+                self.paths.clone(),
+                self.epic_updates.asked_all(),
+                &self.epic_calls,
+            )
+        } else {
+            Task::none()
+        };
+        Task::batch([gog, epic])
+    }
+
     fn theme(&self) -> Theme {
         self.palette.theme()
     }

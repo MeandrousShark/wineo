@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use iced::Task;
 
-use crate::library::{Card, Loaded, load_read};
+use crate::library::{Card, Loaded, load_read_on};
 use crate::{App, Early, Message, flow, sidebar, task};
 
 impl App {
@@ -104,7 +104,7 @@ impl App {
         if let Some(action) = page.take_action() {
             if matches!(action, flow::Action::Choose) {
                 self.flow_generation = self.flow_generation.wrapping_add(1);
-                self.flow = Some(flow::Page::choose(self.paths.clone()));
+                self.flow = Some(flow::Page::choose_on(self.paths.clone(), self.capabilities));
                 return Task::none();
             }
             self.flow = None;
@@ -113,11 +113,11 @@ impl App {
                 return self.open_steam_key_settings();
             }
             let generation = self.flow_generation;
-            let paths = self.paths.clone();
+            let (paths, capabilities) = (self.paths.clone(), self.capabilities);
             // An explicit library reload like `reload_library`.
             self.shown.reloading_library();
             return task::blocking(
-                move || load_read(&paths).map_err(|e| e.to_string()),
+                move || load_read_on(&paths, capabilities).map_err(|e| e.to_string()),
                 move |read| match read {
                     Ok(Loaded { cards, discovery }) => Message::FlowRead(
                         generation,
@@ -219,7 +219,7 @@ impl App {
         self.close_log();
         self.action_menu = None;
         self.flow_generation = self.flow_generation.wrapping_add(1);
-        self.flow = Some(flow::Page::choose(self.paths.clone()));
+        self.flow = Some(flow::Page::choose_on(self.paths.clone(), self.capabilities));
         let rows = self.flow.as_ref().and_then(flow::Page::rows);
         ControlFlow::Continue(
             crate::focus_button::land(None, rows.as_ref()).unwrap_or_else(|| {

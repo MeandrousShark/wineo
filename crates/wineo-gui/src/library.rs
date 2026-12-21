@@ -7,6 +7,7 @@ use iced::Color;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use wineo_core::art::{self, ArtConfig};
+use wineo_core::capabilities::{self, Capabilities, Feature};
 use wineo_core::config::Kind;
 use wineo_core::launch;
 use wineo_core::paths::Paths;
@@ -124,6 +125,9 @@ pub(super) struct Card {
     pub(super) gog: Option<crate::gog_library::GogCard>,
     /// Epic facts from wineo's record: the game, and work left to finish.
     pub(super) epic: Option<crate::epic_library::EpicCard>,
+    /// What this platform can't do that the game needs, which makes it
+    /// Linux only here: shown, but never started.
+    pub(super) refused: Option<Feature>,
 }
 
 impl Card {
@@ -224,6 +228,8 @@ impl Card {
             StateShown::Error
         } else if self.busy {
             StateShown::Busy
+        } else if self.refused.is_some() {
+            StateShown::LinuxOnly
         } else if !self.active()
             && let Some(steam) = &self.steam
             && steam.install.state != "installed"
@@ -239,12 +245,14 @@ impl Card {
         let key = match shown {
             StateShown::Error => Shown::Error,
             StateShown::Busy => Shown::Busy,
+            StateShown::LinuxOnly => Shown::LinuxOnly,
             StateShown::Install(install) => Shown::Install(install.state),
             StateShown::Run(state) => Shown::Run(state as u8),
         };
         memo(Memo::State(key), || match shown {
             StateShown::Error => tr!("card-state-error"),
             StateShown::Busy => tr!("card-state-busy"),
+            StateShown::LinuxOnly => crate::linux_only::label(),
             StateShown::Install(install) => crate::words::install(install),
             StateShown::Run(state) => crate::words::state(state),
         })
@@ -341,6 +349,7 @@ enum Memo {
 enum Shown {
     Error,
     Busy,
+    LinuxOnly,
     Install(&'static str),
     Run(u8),
 }
@@ -402,6 +411,8 @@ pub(super) fn playtime_label(seconds: i64) -> String {
 enum StateShown<'a> {
     Error,
     Busy,
+    /// A game this platform can't run, from a portable folder made on Linux.
+    LinuxOnly,
     /// Steam's install, when the game isn't running and isn't fully installed.
     Install(&'a report::InstallReport),
     Run(State),
@@ -457,24 +468,53 @@ pub(super) fn load_library(paths: &Paths) -> anyhow::Result<Vec<Card>> {
     load_read(paths).map(|loaded| loaded.cards)
 }
 
+/// `load_read_on` with the Linux list, as most tests want.
+#[cfg(test)]
 pub(super) fn load_read(paths: &Paths) -> anyhow::Result<Loaded> {
-    load_library_and_problem(paths).0
+    load_read_on(paths, Capabilities::LINUX)
 }
 
-/// `load_read` with `library.toml`'s problem from the same read, so an
-/// explicit reload shows or clears the banner itself.
+pub(super) fn load_read_on(paths: &Paths, capabilities: Capabilities) -> anyhow::Result<Loaded> {
+    load_library_and_problem_on(paths, capabilities).0
+}
+
+#[cfg(test)]
 pub(super) fn load_library_and_problem(
     paths: &Paths,
 ) -> (anyhow::Result<Loaded>, Option<wineo_core::library::Problem>) {
+    load_library_and_problem_on(paths, Capabilities::LINUX)
+}
+
+/// `load_read_on` with `library.toml`'s problem from the same read, so an
+/// explicit reload shows or clears the banner itself.
+pub(super) fn load_library_and_problem_on(
+    paths: &Paths,
+    capabilities: Capabilities,
+) -> (anyhow::Result<Loaded>, Option<wineo_core::library::Problem>) {
     let saved = wineo_core::library::load(paths);
-    (load_library_with(paths, &saved, None, None), saved.problem)
+    (
+        load_library_on(paths, capabilities, &saved, None, None),
+        saved.problem,
+    )
 }
 
 /// `load_library` with `library.toml` already read and, when given, the
 /// stats logs and Steam's `appinfo.vdf` read through caches, so a caller that
 /// reads often can skip what didn't change.
+#[cfg(test)]
 pub(super) fn load_library_with(
     paths: &Paths,
+    saved: &wineo_core::library::Library,
+    stats: Option<&mut stats::Cache>,
+    appinfo: Option<&steam::AppInfoCache>,
+) -> anyhow::Result<Loaded> {
+    load_library_on(paths, Capabilities::LINUX, saved, stats, appinfo)
+}
+
+/// `load_library_with` for the platform `capabilities` describes.
+pub(super) fn load_library_on(
+    paths: &Paths,
+    capabilities: Capabilities,
     saved: &wineo_core::library::Library,
     stats: Option<&mut stats::Cache>,
     appinfo: Option<&steam::AppInfoCache>,
@@ -544,6 +584,7 @@ pub(super) fn load_library_with(
         let mut panel_art = HashMap::new();
         let mut gog_card = None;
         let mut epic_card = None;
+        let mut refused = None;
         // The overview's kind, for when the config can't be loaded here.
         let mut source = Source::new(Facts {
             steam: matches!(item.kind, Some(report::KindReport::Proxied { .. })),
@@ -556,6 +597,7 @@ pub(super) fn load_library_with(
             .expect("the overview lists the snapshot's environments");
         let (error, art) = match loaded {
             Ok(env) => {
+                refused = capabilities::first_refused(capabilities, &env.config, None);
                 kind = Some(CardKind::new(&env.config.kind));
                 source = Source::of(&env.config, steam_platform);
                 gog_card = gog.card(paths, env);
@@ -632,6 +674,7 @@ pub(super) fn load_library_with(
             panel_art,
             gog: gog_card,
             epic: epic_card,
+            refused,
         });
     }
     for error in overview.errors {
@@ -677,6 +720,7 @@ pub(super) fn load_library_with(
             panel_art: HashMap::new(),
             gog: None,
             epic: None,
+            refused: None,
         });
     }
     cards.sort_by(|a, b| a.name.cmp(&b.name));
