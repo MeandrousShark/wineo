@@ -73,6 +73,7 @@ mod more_menu;
 mod motion;
 mod multi_select;
 mod notes_dialog;
+mod open;
 mod order;
 mod pad;
 mod panel;
