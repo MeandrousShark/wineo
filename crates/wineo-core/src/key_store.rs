@@ -112,6 +112,51 @@ impl Keyring for NoKeyring {
     }
 }
 
+/// Set to anything, it keeps wineo off the system keyring, so the key file is
+/// used. The CLI's test fixture sets it for every `wineo` it runs.
+pub const TEST_SWITCH: &str = "WINEO_TEST_NO_KEYRING";
+
+/// Whether this build is a test's: core's unit tests by `cfg(test)`, and every
+/// other test target, in-process or a `wineo` it runs, by `test-support`,
+/// which only dev-dependencies turn on.
+const TEST_BUILD: bool = cfg!(any(test, feature = "test-support"));
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Choice {
+    /// `TEST_SWITCH` is set.
+    SwitchedOff,
+    /// A test build without the switch, which stays off the real keyring too:
+    /// tests that run in-process can't safely set a variable.
+    TestBuild,
+    System,
+}
+
+fn choose(switch: Option<OsString>, test_build: bool) -> Choice {
+    if switch.is_some() {
+        Choice::SwitchedOff
+    } else if test_build {
+        Choice::TestBuild
+    } else {
+        Choice::System
+    }
+}
+
+/// What this build picks when `TEST_SWITCH` isn't set.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn choice_without_the_switch() -> Choice {
+    choose(None, TEST_BUILD)
+}
+
+/// What a test build gets without the switch. With `KEYRING_TRIPWIRE` set it
+/// fails on use, so a test can tell the switch was missing.
+fn test_build_keyring() -> Box<dyn Keyring + Send + Sync> {
+    #[cfg(any(test, feature = "test-support"))]
+    if std::env::var_os(crate::test_support::KEYRING_TRIPWIRE).is_some() {
+        return Box::new(crate::test_support::TrippedKeyring);
+    }
+    Box::new(NoKeyring)
+}
+
 /// The system keyring for one key: the Secret Service on Linux. macOS has a
 /// stand-in that reports `Unavailable`, so the key file is used there until
 /// Keychain lands (plan 0078, step 12).
@@ -134,18 +179,23 @@ impl SystemKeyring {
     }
 
     /// The item holding the key a spec describes.
-    #[cfg(target_os = "linux")]
     pub fn for_spec(spec: &KeySpec) -> Self {
-        Self(Box::new(
-            crate::secret_service::SecretServiceKeyring::for_spec(spec),
-        ))
+        Self(match choose(std::env::var_os(TEST_SWITCH), TEST_BUILD) {
+            Choice::SwitchedOff => Box::new(NoKeyring),
+            Choice::TestBuild => test_build_keyring(),
+            Choice::System => platform_keyring(spec),
+        })
     }
+}
 
-    /// The item holding the key a spec describes.
-    #[cfg(target_os = "macos")]
-    pub fn for_spec(_spec: &KeySpec) -> Self {
-        Self(Box::new(NoKeyring))
-    }
+#[cfg(target_os = "linux")]
+fn platform_keyring(spec: &KeySpec) -> Box<dyn Keyring + Send + Sync> {
+    Box::new(crate::secret_service::SecretServiceKeyring::for_spec(spec))
+}
+
+#[cfg(target_os = "macos")]
+fn platform_keyring(_spec: &KeySpec) -> Box<dyn Keyring + Send + Sync> {
+    Box::new(NoKeyring)
 }
 
 impl Keyring for SystemKeyring {
@@ -723,14 +773,23 @@ mod tests {
         );
     }
 
-    // Until Keychain lands, a key saved on macOS goes to the key file.
-    #[cfg(target_os = "macos")]
     #[test]
-    fn on_macos_the_system_keyring_falls_back_to_the_key_file() {
+    fn only_a_shipped_build_without_the_switch_picks_the_real_keyring() {
+        let set = |value: &str| Some(OsString::from(value));
+        assert_eq!(choose(None, false), Choice::System);
+        assert_eq!(choose(None, true), Choice::TestBuild);
+        for value in ["1", "0", ""] {
+            assert_eq!(choose(set(value), false), Choice::SwitchedOff, "{value:?}");
+            assert_eq!(choose(set(value), true), Choice::SwitchedOff, "{value:?}");
+        }
+        assert_eq!(choice_without_the_switch(), Choice::TestBuild);
+    }
+
+    // The app's in-process tests build theirs the same way.
+    #[test]
+    fn a_test_builds_system_keyring_leaves_the_key_file_in_charge() {
         let home = tempfile::tempdir().unwrap();
-        let home_dir = home.path().to_owned();
-        let paths =
-            Paths::from_lookup(|key| (key == "HOME").then(|| home_dir.clone().into())).unwrap();
+        let paths = test_paths(home.path());
         let spec = &crate::steamgriddb::KEY_SPEC;
         let keyring = SystemKeyring::steamgriddb();
         assert_eq!(keyring.get(), Err(KeyringError::Unavailable));

@@ -26,6 +26,7 @@ fn wineo(root: &Path) -> Command {
         .env("XDG_STATE_HOME", root.join("state"))
         .envs(wineo_dirs::macos_home(root))
         .envs([wineo_dirs::no_crossover(root)])
+        .envs([wineo_dirs::no_keyring()])
         .env("WINEO_LANGUAGE", "en-US")
         .env("WINEDEBUG", "-all")
         .env(

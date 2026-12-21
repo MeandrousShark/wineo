@@ -157,7 +157,8 @@ impl Fixture {
             .env_remove("WINEO_TEST_STEAM_API")
             .env_remove("WINEO_TEST_GOG_API")
             .env_remove("WINEO_TEST_RELEASES_API")
-            // No session bus, so nothing a test runs can reach the real keyring.
+            .envs([wineo_dirs::no_keyring()])
+            // No session bus either, for whatever else a test runs.
             .env(
                 "DBUS_SESSION_BUS_ADDRESS",
                 format!("unix:path={}", root.join("no-bus").display()),

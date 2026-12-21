@@ -187,6 +187,50 @@ fn key_removal_and_empty_input_never_reach_the_network() {
     assert!(!file.exists());
 }
 
+/// The tripwire makes a `wineo` that would use the real keyring fail. The
+/// fixture's never do, and the same commands without its switch show that
+/// they'd ask for one and that the tripwire works.
+#[test]
+fn the_fixtures_commands_never_pick_the_real_keyring() {
+    assert!(wineo_core::test_support::stays_off_the_keyring());
+    let f = Fixture::new();
+    f.environment("hades", "[targets.server]\nexe = \"server.exe\"\n");
+    let (switch, _) = wineo_dirs::no_keyring();
+    let tripped = "the keyring failed: a shipped wineo would have used the real one here";
+    for args in [
+        &["art", "key", "--remove"][..],
+        &["art", "fetch", "hades"],
+        &["import", "steam", "--remove-key"],
+    ] {
+        // Steam's commands are refused on macOS before they ask.
+        if cfg!(target_os = "macos") && args.contains(&"steam") {
+            continue;
+        }
+        let run = |command: &mut std::process::Command| {
+            command
+                .env(wineo_core::test_support::KEYRING_TRIPWIRE, "1")
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        for mut command in [f.wineo(), f.wineo_at_home()] {
+            let output = run(&mut command);
+            assert!(
+                !stderr(&output).contains(tripped),
+                "{args:?}: {}",
+                stderr(&output)
+            );
+        }
+        let output = run(f.wineo().env_remove(switch));
+        assert!(!output.status.success(), "{args:?}");
+        assert!(
+            stderr(&output).contains(tripped),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+    }
+}
+
 #[test]
 fn key_notes_a_variable_that_overrides_the_saved_key() {
     let f = Fixture::new();
