@@ -433,7 +433,7 @@ fn confirm_keys_isolate_navigation_and_late_measurement_is_ignored() {
     let unused = build(&app, Kind::Runner, "unused");
     review(&mut app, &unused);
     let generation = app.downloads_page.review_generation;
-    crate::shortcuts::tests::press(&mut app, "1", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "1", Modifiers::COMMAND);
     assert_eq!(app.section, sidebar::Section::Downloads);
     let _ = app.update(Message::Key(
         Key::Named(Named::Tab),
@@ -459,32 +459,32 @@ fn confirm_keys_isolate_navigation_and_late_measurement_is_ignored() {
 fn downloads_shortcut_shares_overlay_gating_and_settings_keeps_comma() {
     let (_root, mut app) = fixture();
     let (messages, status) =
-        crate::shortcuts::tests::input_messages("search", "4", Modifiers::CTRL);
+        crate::shortcuts::tests::input_messages("search", "4", Modifiers::COMMAND);
     assert_eq!(status, Status::Captured);
     assert!(matches!(
         messages.as_slice(),
         [Message::Section(sidebar::Section::Downloads)]
     ));
     app.search = "search".into();
-    crate::shortcuts::tests::press(&mut app, "4", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "4", Modifiers::COMMAND);
     assert_eq!(app.section, sidebar::Section::Downloads);
     assert_eq!(app.search, "search");
     let _ = app.sidebar();
     let _ = app.update(Message::Section(sidebar::Section::Library));
     app.flow = Some(crate::flow::Page::choose(app.paths.clone()));
-    crate::shortcuts::tests::press(&mut app, "4", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "4", Modifiers::COMMAND);
     assert_eq!(app.section, sidebar::Section::Library);
     app.flow = None;
     app.close_prompt = true;
-    crate::shortcuts::tests::press(&mut app, "4", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "4", Modifiers::COMMAND);
     assert_eq!(app.section, sidebar::Section::Library);
     app.close_prompt = false;
-    crate::shortcuts::tests::press(&mut app, ",", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, ",", Modifiers::COMMAND);
     assert!(app.global_settings_open());
     for modifiers in [
         Modifiers::empty(),
-        Modifiers::CTRL | Modifiers::SHIFT,
-        Modifiers::CTRL | Modifiers::ALT,
+        Modifiers::COMMAND | Modifiers::SHIFT,
+        Modifiers::COMMAND | Modifiers::ALT,
     ] {
         assert_eq!(
             sidebar::shortcut(&Key::Character("4".into()), modifiers),

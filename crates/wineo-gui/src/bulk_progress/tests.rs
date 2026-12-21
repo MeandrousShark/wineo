@@ -708,7 +708,7 @@ fn the_menu_takes_every_key_while_open() {
     // Ctrl+A would mark delta too, and R would pick at random.
     let _ = app.update(Message::KeyWithFocus(
         Key::Character("a".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
         false,
     ));

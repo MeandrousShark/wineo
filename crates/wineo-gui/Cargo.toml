@@ -35,6 +35,13 @@ ashpd = { version = "0.12.3", default-features = false, features = ["tokio"] }
 ksni = { version = "0.3.7", default-features = false, features = ["tokio"] }
 zbus = { workspace = true, features = ["tokio"] }
 
+# The native open dialog. Its objc2 0.6 stack is the one wineo-macos and the
+# windowing stack's newer half already use, so the lockfile gains no second
+# objc2. No default features: those are the Linux portal and Wayland, which
+# macOS never builds.
+[target.'cfg(target_os = "macos")'.dependencies]
+rfd = { version = "0.18", default-features = false }
+
 [dev-dependencies]
 flate2.workspace = true
 # A socket test binds before it listens.

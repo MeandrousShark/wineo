@@ -81,7 +81,7 @@ impl TrashBadge {
 }
 
 pub(crate) fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Section> {
-    if !modifiers.control() || modifiers.alt() || modifiers.logo() || modifiers.shift() {
+    if !crate::modifiers::primary_only(modifiers) || modifiers.alt() || modifiers.shift() {
         return None;
     }
     match key.as_ref() {
@@ -305,7 +305,7 @@ mod tests {
     }
 
     fn key(app: &mut App, digit: &str) {
-        crate::shortcuts::tests::press(app, digit, Modifiers::CTRL);
+        crate::shortcuts::tests::press(app, digit, Modifiers::COMMAND);
     }
 
     #[test]
@@ -336,12 +336,12 @@ mod tests {
         for digit in ["1", "2", "3", "4"] {
             let _ = app.update(Message::Key(
                 Key::Character(digit.into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 Status::Captured,
             ));
             let _ = app.update(Message::KeyWithFocus(
                 Key::Character(digit.into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 Status::Captured,
                 true,
             ));
@@ -349,8 +349,8 @@ mod tests {
         }
         for modifiers in [
             Modifiers::empty(),
-            Modifiers::CTRL | Modifiers::ALT,
-            Modifiers::CTRL | Modifiers::SHIFT,
+            Modifiers::COMMAND | Modifiers::ALT,
+            Modifiers::COMMAND | Modifiers::SHIFT,
         ] {
             assert_eq!(shortcut(&Key::Character("2".into()), modifiers), None);
         }
@@ -360,26 +360,26 @@ mod tests {
     fn control_comma_ignores_captured_keys_and_extra_modifiers() {
         let (_root, mut app) = fixture();
         assert_eq!(
-            shortcut(&Key::Character(",".into()), Modifiers::CTRL),
+            shortcut(&Key::Character(",".into()), Modifiers::COMMAND),
             Some(Section::Settings)
         );
         let _ = app.update(Message::Key(
             Key::Character(",".into()),
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             Status::Captured,
         ));
         let _ = app.update(Message::KeyWithFocus(
             Key::Character(",".into()),
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             Status::Captured,
             true,
         ));
         assert!(app.settings.is_none());
         for modifiers in [
             Modifiers::empty(),
-            Modifiers::CTRL | Modifiers::ALT,
-            Modifiers::CTRL | Modifiers::SHIFT,
-            Modifiers::CTRL | Modifiers::LOGO,
+            Modifiers::COMMAND | Modifiers::ALT,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Modifiers::COMMAND | crate::modifiers::OTHER,
         ] {
             assert_eq!(shortcut(&Key::Character(",".into()), modifiers), None);
             app.search = "game".into();
@@ -421,7 +421,7 @@ mod tests {
                 key(&mut app, digit);
                 let _ = app.update(Message::KeyWithFocus(
                     Key::Character(digit.into()),
-                    Modifiers::CTRL,
+                    Modifiers::COMMAND,
                     Status::Ignored,
                     false,
                 ));
@@ -442,7 +442,7 @@ mod tests {
             key(&mut app, digit);
             let _ = app.update(Message::KeyWithFocus(
                 Key::Character(digit.into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 Status::Ignored,
                 false,
             ));
@@ -571,7 +571,7 @@ mod tests {
             }
             let _ = app.update(Message::Key(
                 Key::Character("n".into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 Status::Ignored,
             ));
             assert!(app.flow.is_none());

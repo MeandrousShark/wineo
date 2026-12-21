@@ -447,10 +447,9 @@ fn open_browser(client: &Client, url: &str) {
     if client.endpoints() != &Endpoints::production() {
         return;
     }
-    // xdg-open can run the browser itself and not return until it closes,
+    // The opener can run the browser itself and not return until it closes,
     // so it's waited on elsewhere: reaped, but the address shows now.
-    if let Ok(mut child) = std::process::Command::new("xdg-open")
-        .arg(url)
+    if let Ok(mut child) = crate::open::command(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

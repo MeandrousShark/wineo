@@ -1067,7 +1067,7 @@ fn two_copies_of_a_multi_tag_game_hover_select_mark_and_hide_as_one_game() {
     assert_eq!(app.grid_motion.opacity(&coop), 1.0);
     assert_eq!(app.grid_motion.opacity(&rpg), 1.0);
     // A Ctrl+click marks the game, on both copies.
-    click_slot(&mut app, &rpg, Modifiers::CTRL);
+    click_slot(&mut app, &rpg, Modifiers::COMMAND);
     assert!(app.marked.contains("hades"));
     // Back on the rpg copy, the real Hide takes both copies, and the
     // cursor's successor is the slot after it, counting the co-op copy
@@ -1102,8 +1102,8 @@ fn the_action_bar_acts_once_on_a_marked_game_shown_twice() {
         ],
         GroupBy::Tag,
     );
-    click_slot(&mut app, &slot(tag("co-op"), "hades"), Modifiers::CTRL);
-    click_slot(&mut app, &slot(tag("rpg"), "celeste"), Modifiers::CTRL);
+    click_slot(&mut app, &slot(tag("co-op"), "hades"), Modifiers::COMMAND);
+    click_slot(&mut app, &slot(tag("rpg"), "celeste"), Modifiers::COMMAND);
     // Three marked slots, two games: the bar counts games.
     let places = app.grid_places();
     let marked_slots = places
@@ -1646,7 +1646,7 @@ fn header_keys(app: &App) -> Vec<(SectionKey, usize, bool)> {
 fn ctrl_a(app: &mut App) {
     let _ = app.update(Message::KeyWithFocus(
         Key::Character("a".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
         false,
     ));
@@ -1763,7 +1763,7 @@ fn a_range_starts_at_the_copy_that_was_ctrl_clicked() {
             slot(tag("rpg"), "zelda"),
         ]
     );
-    app.modifiers = Modifiers::CTRL;
+    app.modifiers = Modifiers::COMMAND;
     let _ = app.update(Message::Press(slot(tag("rpg"), "hades")));
     app.modifiers = Modifiers::SHIFT;
     let _ = app.update(Message::Press(slot(tag("rpg"), "zelda")));
@@ -1813,7 +1813,7 @@ fn a_range_from_a_copy_no_longer_shown_starts_at_the_games_first() {
         GroupBy::Tag,
     );
     let _ = settle_grid(&mut app);
-    app.modifiers = Modifiers::CTRL;
+    app.modifiers = Modifiers::COMMAND;
     let _ = app.update(Message::Press(slot(tag("rpg"), "hades")));
     app.modifiers = Modifiers::empty();
     let _ = app.update(Message::ToggleSection(tag("rpg")));
@@ -2224,7 +2224,7 @@ fn a_card_springing_over_a_header_takes_the_pointer_before_the_header() {
 #[test]
 fn ctrl_and_shift_on_a_card_over_a_header_mark_and_never_collapse() {
     for layout in [ViewLayout::Grid, ViewLayout::List] {
-        for modifiers in [Modifiers::empty(), Modifiers::CTRL, Modifiers::SHIFT] {
+        for modifiers in [Modifiers::empty(), Modifiers::COMMAND, Modifiers::SHIFT] {
             let mut app = mid_regroup(layout);
             let (slot, area) = overlaps(&app)[0].clone();
             let at = area.center();

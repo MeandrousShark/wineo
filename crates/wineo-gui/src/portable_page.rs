@@ -162,12 +162,14 @@ impl Page {
                 Task::none()
             }
             Event::Browse => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 self.generation = self.generation.wrapping_add(1);
                 let generation = self.generation;
-                Task::perform(
-                    crate::picker::pick(tr!("portable-choose-folder"), true),
-                    move |result| Event::Picked(generation, result),
-                )
+                crate::picker::pick(turn, tr!("portable-choose-folder"), true)
+                    .map(move |result| Event::Picked(generation, result))
             }
             Event::Picked(generation, _) if generation != self.generation => Task::none(),
             Event::Picked(_, Ok(Some(path))) => {
@@ -1006,6 +1008,17 @@ mod tests {
         let home = root.to_owned();
         Paths::from_lookup(move |key| (key == "HOME").then(|| OsString::from(home.as_os_str())))
             .unwrap()
+    }
+
+    #[test]
+    fn a_second_browse_leaves_the_first_one_open() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut page, _) = Page::new(paths(root.path()), "origin".into());
+        crate::picker::tests::browse_twice(
+            &mut page,
+            |page| page.update(Event::Browse),
+            |page| page.generation,
+        );
     }
 
     #[test]

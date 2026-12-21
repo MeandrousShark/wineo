@@ -1,6 +1,5 @@
 //! Choosing a path or folder with the file picker.
 
-use iced::Task;
 use wineo_core::paths::Paths;
 
 use crate::Message;
@@ -23,19 +22,23 @@ impl Page {
             },
             None => editor.new_target.path.clone(),
         };
+        let Some(turn) = crate::picker::turn() else {
+            return Step::none();
+        };
         self.resolve_sequence = self.resolve_sequence.wrapping_add(1);
         let sequence = self.resolve_sequence;
         let generation = self.generation;
-        Step::task(Task::perform(
+        Step::task(
             crate::picker::pick(
+                turn,
                 if cwd {
                     tr!("settings-pick-cwd")
                 } else {
                     tr!("settings-pick-exe")
                 },
                 cwd,
-            ),
-            move |result| {
+            )
+            .map(move |result| {
                 Message::Settings(Event::PickedPath(
                     generation,
                     sequence,
@@ -44,8 +47,8 @@ impl Page {
                     previous.clone(),
                     result,
                 ))
-            },
-        ))
+            }),
+        )
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn picked_path(
@@ -100,14 +103,16 @@ impl Page {
         if self.locked() || paths.portable_root().is_some() {
             return Step::none();
         }
+        let Some(turn) = crate::picker::turn() else {
+            return Step::none();
+        };
         let previous = editor.form.draft.games_root.clone();
         let generation = self.generation;
-        Step::task(Task::perform(
-            crate::picker::pick(tr!("settings-pick-games"), true),
-            move |result| {
+        Step::task(
+            crate::picker::pick(turn, tr!("settings-pick-games"), true).map(move |result| {
                 Message::Settings(Event::PickedGamesRoot(generation, previous.clone(), result))
-            },
-        ))
+            }),
+        )
     }
     pub(super) fn picked_games_root(
         &mut self,

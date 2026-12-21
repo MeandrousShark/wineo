@@ -1814,3 +1814,16 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let temp = TempDir::new().unwrap();
+    let paths = paths(temp.path(), false);
+    let mut page = open(&paths, &host(temp.path()));
+    let _ = page.update(Event::Other, false);
+    crate::picker::tests::browse_twice(
+        &mut page,
+        |page| page.update(Event::BrowseOtherFile, false),
+        |page| page.picker_sequence,
+    );
+}

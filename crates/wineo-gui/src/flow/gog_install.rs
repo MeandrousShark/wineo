@@ -737,12 +737,14 @@ impl Install {
                 Task::none()
             }
             Event::Browse if self.stage == Stage::Review && !self.busy() => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let previous = self.choices.dir.clone();
                 let generation = self.generation;
-                Task::perform(
-                    crate::picker::pick(tr!("store-pick-folder"), true),
-                    move |result| Event::Picked(generation, previous.clone(), result),
-                )
+                crate::picker::pick(turn, tr!("store-pick-folder"), true)
+                    .map(move |result| Event::Picked(generation, previous.clone(), result))
             }
             Event::Picked(generation, previous, result)
                 if generation == self.generation
@@ -860,11 +862,13 @@ impl Install {
                 Task::none()
             }
             Event::BrowseTarget if self.stage == Stage::Target && !self.waiting() => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let generation = self.generation;
-                Task::perform(
-                    crate::picker::pick(tr!("gog-pick-program"), false),
-                    move |result| Event::PickedTarget(generation, result),
-                )
+                crate::picker::pick(turn, tr!("gog-pick-program"), false)
+                    .map(move |result| Event::PickedTarget(generation, result))
             }
             Event::PickedTarget(generation, result)
                 if generation == self.generation && self.stage == Stage::Target =>
@@ -2293,6 +2297,24 @@ pub(super) mod tests {
             event_line(event, &HashMap::new()).as_deref(),
             Some("Downloading vkd3d-proton-2.14.1")
         );
+    }
+
+    #[test]
+    fn a_second_browse_leaves_the_first_one_open() {
+        let world = World::new();
+        let prepared = world.prepare(&rimworld(), &Choices::default(), false);
+        let mut page = page(&world.paths, rimworld(), prepared);
+        for (stage, browse) in [
+            (Stage::Review, (|| Event::Browse) as fn() -> Event),
+            (Stage::Target, || Event::BrowseTarget),
+        ] {
+            page.stage = stage;
+            crate::picker::tests::browse_twice(
+                &mut page,
+                |page| page.update(browse()),
+                |page| page.generation,
+            );
+        }
     }
 
     #[test]

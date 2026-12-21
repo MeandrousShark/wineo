@@ -283,7 +283,7 @@ fn keys_and_the_controller_go_to_the_update_dialog() {
         check(&mut app, &client);
         assert!(app.downloads_confirm_open());
         assert!(app.dialog_open());
-        crate::shortcuts::tests::press(&mut app, "1", Modifiers::CTRL);
+        crate::shortcuts::tests::press(&mut app, "1", Modifiers::COMMAND);
         assert_eq!(app.section, sidebar::Section::Downloads);
         let _ = focus_button::take_cycles();
         let _ = app.update(Message::Key(

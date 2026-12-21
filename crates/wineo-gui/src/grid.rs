@@ -733,7 +733,11 @@ impl App {
             self.zoom_allowed()
                 .then_some(|key| Message::Zoom(crate::zoom::Event::Key(key))),
         );
-        crate::menu_anchor::track(content, Message::MenuAnchor)
+        // Outermost, so the menu anchor sees a Ctrl-click as a right press too.
+        crate::shortcuts::for_platform(
+            crate::menu_anchor::track(content, Message::MenuAnchor),
+            crate::modifiers::Keys::here(),
+        )
     }
 
     fn sidebar_view(&self) -> Element<'_, Message> {

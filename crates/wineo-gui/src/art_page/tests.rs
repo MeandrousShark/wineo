@@ -2690,3 +2690,17 @@ fn a_fill_says_the_library_couldnt_be_read_and_stores_nothing() {
     assert!(!paths.art_dir("game").join("icon.png").exists());
     assert_eq!(art::saved_game(&paths, "game").unwrap(), None);
 }
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let (_root, paths, mut page) = fixture();
+    snapshot(&mut page, &paths);
+    crate::picker::tests::browse_twice(
+        &mut page,
+        |page| {
+            page.update(&paths, Event::Browse(Kind::Grid), decodes())
+                .task
+        },
+        |page| page.chooser_sequence,
+    );
+}

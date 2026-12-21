@@ -55,7 +55,7 @@ fn ctrl_l(app: &mut App, search_focused: bool, captured: bool) {
     };
     let _ = app.update(Message::KeyWithFocus(
         Key::Character("l".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         status,
         search_focused,
     ));
@@ -304,7 +304,7 @@ fn marks_sort_and_selection_hold_through_a_switch_both_ways() {
         .map(|card| card.name.clone())
         .collect();
     let _ = app.update(Message::Select("game-010".into()));
-    app.modifiers = Modifiers::CTRL;
+    app.modifiers = Modifiers::COMMAND;
     let _ = app.update(Message::Select("game-003".into()));
     let _ = app.update(Message::Select("game-020".into()));
     app.modifiers = Modifiers::empty();

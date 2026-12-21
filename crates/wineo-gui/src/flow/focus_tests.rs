@@ -182,7 +182,7 @@ fn ctrl_enter_submits_once_and_leaves_the_focused_row_alone() {
     let (mut app, tree) = add_at(2);
     let (now, tree) = focused(&app, tree);
     assert_eq!(now, [Id::new("add-heroic")]);
-    let (published, _, _) = key(&mut app, tree, Key::Named(Named::Enter), Modifiers::CTRL);
+    let (published, _, _) = key(&mut app, tree, Key::Named(Named::Enter), Modifiers::COMMAND);
     assert!(published.is_empty(), "the row chose too: {published:?}");
     // Add's submit is New, not the focused Heroic.
     assert_eq!(opened(&app), "new");
@@ -354,7 +354,7 @@ fn ctrl_enter_opens_news_focused_row_the_first_when_it_opens() {
     for downs in [0, 3] {
         let (mut app, tree) = new_at(downs);
         let (published, tree, task) =
-            key(&mut app, tree, Key::Named(Named::Enter), Modifiers::CTRL);
+            key(&mut app, tree, Key::Named(Named::Enter), Modifiers::COMMAND);
         assert!(published.is_empty(), "the row chose too: {published:?}");
         assert!(choosing(&app), "it opens once the focused row is found");
         let _ = settle(&mut app, tree, task);
@@ -391,7 +391,7 @@ fn ctrl_enter_opens_nothing_with_no_row_focused() {
     ));
     assert!(laid.focused().is_empty());
     let tree = laid.into_tree();
-    let (published, tree, task) = key(&mut app, tree, Key::Named(Named::Enter), Modifiers::CTRL);
+    let (published, tree, task) = key(&mut app, tree, Key::Named(Named::Enter), Modifiers::COMMAND);
     assert!(published.is_empty(), "{published:?}");
     let _ = settle(&mut app, tree, task);
     assert!(choosing(&app));
@@ -400,7 +400,7 @@ fn ctrl_enter_opens_nothing_with_no_row_focused() {
 #[test]
 fn new_opened_with_ctrl_enter_from_add_lands_on_its_first_row() {
     let (mut app, tree) = add_at(0);
-    let (_, tree, task) = key(&mut app, tree, Key::Named(Named::Enter), Modifiers::CTRL);
+    let (_, tree, task) = key(&mut app, tree, Key::Named(Named::Enter), Modifiers::COMMAND);
     assert!(choosing(&app));
     let tree = settle(&mut app, tree, task);
     let ids = new_row_ids(&app);

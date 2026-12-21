@@ -68,10 +68,12 @@ mod library_states;
 mod list_view;
 mod logview;
 mod menu_anchor;
+mod modifiers;
 mod more_menu;
 mod motion;
 mod multi_select;
 mod notes_dialog;
+mod open;
 mod order;
 mod pad;
 mod panel;
@@ -333,6 +335,7 @@ pub(crate) struct App {
     places: std::cell::RefCell<Option<(grid_motion::PlacesKey, std::rc::Rc<grid_motion::Places>)>>,
     collapse: collapse::Collapse,
     pub(crate) motion: motion::Motion,
+    pub(crate) motion_reads: motion::Reads,
     /// The interface size in percent the window draws at: the Appearance
     /// draft's while Settings shows it, the saved one otherwise.
     pub(crate) interface_size: u16,
@@ -620,10 +623,12 @@ pub(crate) enum Message {
     SectionClicked(sidebar::Section),
     Rebuild,
     CollapseTick(u64, Instant),
-    /// The desktop's animation switch says to reduce motion.
-    // Nothing sends it on macOS until step 11 of plan 0078.
+    /// The desktop's animation switch says to reduce motion. Only Linux's
+    /// portal sends this.
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     SystemMotion(bool),
+    /// What macOS's numbered read of the switch gave.
+    SystemMotionRead(u64, bool),
     TrashBadgeLoaded(sidebar::TrashBadge),
     ArtLoaded(ArtKey, bool, Result<image::Handle, String>),
     /// A tilt of the art, gray or not, warped off the UI thread.
@@ -885,6 +890,7 @@ impl App {
             places: Default::default(),
             collapse: collapse::Collapse::default(),
             motion: motion::Motion::default(),
+            motion_reads: motion::Reads::default(),
             interface_size: wineo_core::library::INTERFACE_SIZE_MIN,
             font_wanted: None,
             font: fonts::BUILT_IN,
@@ -1018,7 +1024,8 @@ impl App {
         app.sync_input();
         app.themes = theme::customs(&wineo_core::themes::list(&app.paths));
         app.sync_palette();
-        app.sync_motion();
+        // `run` reads the system's switch once the app is built.
+        let _ = app.sync_motion();
         app.sync_interface_size();
         app.sync_font();
         // Once, before the first frame, so nothing shows in a language it
@@ -1131,14 +1138,22 @@ impl App {
     }
 
     /// Follows the Appearance draft like `sync_palette`, so the Motion
-    /// dropdown previews at once.
-    fn sync_motion(&mut self) {
+    /// dropdown previews at once. Returns whether the setting came to follow
+    /// the system.
+    fn sync_motion(&mut self) -> bool {
+        let before = self.motion.setting;
         self.motion.setting = self
             .settings
             .as_ref()
             .and_then(|page| page.appearance())
             .map_or(self.appearance.motion, |form| form.draft.motion);
         self.grid_motion.set_reduced(self.motion.reduced());
+        self.motion.setting != before && self.motion.setting == wineo_core::library::Motion::System
+    }
+
+    /// Asks macOS for its switch, if the setting in effect follows it.
+    fn read_system_motion(&mut self) -> Task<Message> {
+        self.motion_reads.start(self.motion.setting)
     }
 
     /// Follows the Appearance draft like `sync_palette`, so a font previews at
@@ -1414,7 +1429,16 @@ impl App {
         // One place for every path that changes the theme: an Appearance
         // edit, a save, Revert, leaving Settings, or the system's mode.
         self.sync_palette();
-        self.sync_motion();
+        let motion = if self.sync_motion() {
+            self.read_system_motion()
+        } else {
+            Task::none()
+        };
+        // A window that closed took its file panel along, so a page opened in
+        // the next one can ask again.
+        if self.main_window.is_none() {
+            picker::forget();
+        }
         let rescaled = self.sync_interface_size();
         self.sync_font();
         self.sync_language();
@@ -1501,7 +1525,7 @@ impl App {
         } else {
             Task::none()
         };
-        Task::batch([task, strip, focus, wakes, rescaled, fullscreen])
+        Task::batch([task, strip, focus, wakes, rescaled, fullscreen, motion])
     }
 
     fn update_message(&mut self, message: Message) -> Task<Message> {
@@ -1798,7 +1822,8 @@ impl App {
                 } else {
                     self.focused = true;
                     let refresh = self.update(Message::Refresh);
-                    Task::batch([refresh, self.release_held_error()])
+                    let motion = self.read_system_motion();
+                    Task::batch([refresh, self.release_held_error(), motion])
                 }
             }
             Message::Section(section) => self.navigate_section(section),
@@ -1827,6 +1852,12 @@ impl App {
             }
             Message::SystemMotion(reduced) => {
                 self.motion.system_reduced = reduced;
+                Task::none()
+            }
+            Message::SystemMotionRead(sequence, reduced) => {
+                if self.motion_reads.is_newest(sequence) {
+                    self.motion.system_reduced = reduced;
+                }
                 Task::none()
             }
             Message::LibraryScanned(generation, discovery, result, problem) => {
@@ -2533,7 +2564,9 @@ fn run() -> anyhow::Result<()> {
             let (mut app, task) = App::boot(paths.clone());
             app.tray.service = true;
             app.instance = instance.clone();
-            (app, task)
+            // Here, not in `boot`, so a test that runs boot never starts it.
+            let motion = app.read_system_motion();
+            (app, Task::batch([task, motion]))
         },
         App::update,
         App::window_view,

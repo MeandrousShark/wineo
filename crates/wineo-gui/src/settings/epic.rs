@@ -591,15 +591,14 @@ fn open_task(paths: Paths, call: Call, generation: u64, sequence: u64) -> Task<M
     )
 }
 
-/// Best effort, since the address is shown too. xdg-open can run the
+/// Best effort, since the address is shown too. The opener can run the
 /// browser itself and not return until it closes, so it's reaped elsewhere.
 fn open_browser(url: &str) {
     // A test never opens a real browser.
     if cfg!(test) {
         return;
     }
-    if let Ok(mut child) = std::process::Command::new("xdg-open")
-        .arg(url)
+    if let Ok(mut child) = crate::open::command(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

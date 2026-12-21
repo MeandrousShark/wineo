@@ -1998,7 +1998,7 @@ fn ctrl_enter_on_details_keeps_the_fetch_the_checkbox_shows() {
     // The creation's task comes back unrun.
     let _ = app.update(crate::Message::Key(
         iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
-        iced::keyboard::Modifiers::CTRL,
+        iced::keyboard::Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     let page = new_page(&app);
@@ -2520,7 +2520,7 @@ fn a_held_ctrl_enter_submits_once() {
     let ctrl_enter = |repeat| {
         pressed_with(
             iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
-            iced::keyboard::Modifiers::CTRL,
+            iced::keyboard::Modifiers::COMMAND,
             repeat,
         )
     };
@@ -4957,4 +4957,17 @@ fn the_new_environment_pick_list_labels_are_from_catalogs_under_pseudo() {
         sweep.labels("templates", &templates, &["gaming"]);
         sweep.done();
     });
+}
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let mut page = page();
+    let _ = page.update(Event::Start(Kind::Windows, Source::Executable));
+    for browse in [|| Event::Browse, || Event::BrowsePrefix] {
+        crate::picker::tests::browse_twice(
+            &mut page,
+            |page| page.update(browse()),
+            |page| page.picker_sequence,
+        );
+    }
 }

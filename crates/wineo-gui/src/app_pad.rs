@@ -30,7 +30,7 @@ pub(crate) fn twin(action: PadAction) -> Option<(Key, Modifiers)> {
         PadAction::PageRight => (Key::Named(Named::PageDown), none),
         PadAction::First => (Key::Named(Named::Home), none),
         PadAction::Last => (Key::Named(Named::End), none),
-        PadAction::Layout => (Key::Character("l".into()), Modifiers::CTRL),
+        PadAction::Layout => (Key::Character("l".into()), crate::modifiers::primary_key()),
         PadAction::Random => (Key::Character("r".into()), none),
         PadAction::Back | PadAction::Fullscreen => return None,
     })

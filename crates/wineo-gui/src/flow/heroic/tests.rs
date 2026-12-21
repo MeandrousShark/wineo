@@ -1340,7 +1340,7 @@ fn grid_keys_toggle_select_all_and_import() {
     let _ = key(
         &mut page,
         Key::Character("a".into()),
-        keyboard::Modifiers::CTRL,
+        keyboard::Modifiers::COMMAND,
     );
     assert_eq!(chosen(&page), ["dawn", "dusk", "noon"]);
     // Other keys, like Escape for Back, are left to the flow.
@@ -1349,6 +1349,22 @@ fn grid_keys_toggle_select_all_and_import() {
     assert_eq!(page.step, Step::Details);
     assert!(page.draft.batch);
     assert!(key(&mut page, Key::Named(Named::Space), none).is_none());
+}
+
+#[test]
+fn the_primary_key_with_enter_is_left_to_the_flows_submit_on_the_grid() {
+    let root = tempdir().unwrap();
+    let mut page = grid_page(root.path());
+    let step = page.step;
+    assert!(
+        page.key(
+            &Key::Named(Named::Enter),
+            keyboard::Modifiers::COMMAND,
+            900.0
+        )
+        .is_none()
+    );
+    assert_eq!(page.step, step);
 }
 
 #[test]
@@ -1985,12 +2001,12 @@ fn ctrl_enter(app: &mut crate::App, tree: Tree) {
     let size = iced::Size::new(1200.0, 800.0);
     let key = Key::Named(Named::Enter);
     let mut laid = crate::layout_probe::relay_out(app.view(), tree, size);
-    let (published, status) = press_key(&mut laid, key.clone(), Modifiers::CTRL);
+    let (published, status) = press_key(&mut laid, key.clone(), Modifiers::COMMAND);
     let mut tree = laid.into_tree();
     for message in published {
         let _ = app.update(message);
     }
-    let task = app.update(crate::Message::Key(key, Modifiers::CTRL, status));
+    let task = app.update(crate::Message::Key(key, Modifiers::COMMAND, status));
     // Opening a folder that isn't listed answers after a disk check, so what
     // the task sends can start a task of its own. Two rounds reach it.
     let mut task = task;
@@ -3083,4 +3099,21 @@ fn the_gamescope_scope_labels_are_from_catalogs_under_pseudo() {
         sweep.labels("gamescope scopes", &scopes, &["fsr"]);
         sweep.done();
     });
+}
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let root = tempdir().unwrap();
+    let (mut page, _) = Page::new(paths(root.path()));
+    for browse in [
+        || Event::BrowseSource,
+        || Event::BrowseExecutable,
+        || Event::BrowseWorkingDirectory,
+    ] {
+        crate::picker::tests::browse_twice(
+            &mut page,
+            |page| page.update(browse()),
+            |page| page.picker_sequence,
+        );
+    }
 }

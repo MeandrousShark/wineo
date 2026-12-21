@@ -71,11 +71,13 @@ impl Page {
                 Task::none()
             }
             Event::BrowseSource => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let sequence = self.next_picker();
-                Task::perform(
-                    crate::picker::pick(tr!("flow-heroic-picker-config"), true),
-                    move |result| Event::PickedSource(sequence, result),
-                )
+                crate::picker::pick(turn, tr!("flow-heroic-picker-config"), true)
+                    .map(move |result| Event::PickedSource(sequence, result))
             }
             Event::PickedSource(sequence, Ok(Some(path)))
                 if sequence == self.picker_sequence && self.step == Step::Sources =>
@@ -147,11 +149,13 @@ impl Page {
                 Task::none()
             }
             Event::BrowseExecutable => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let sequence = self.next_picker();
-                Task::perform(
-                    crate::picker::pick(tr!("flow-heroic-picker-executable"), false),
-                    move |result| Event::PickedExecutable(sequence, result),
-                )
+                crate::picker::pick(turn, tr!("flow-heroic-picker-executable"), false)
+                    .map(move |result| Event::PickedExecutable(sequence, result))
             }
             Event::PickedExecutable(sequence, Ok(Some(path)))
                 if sequence == self.picker_sequence
@@ -278,11 +282,13 @@ impl Page {
                 Task::none()
             }
             Event::BrowseWorkingDirectory => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let sequence = self.next_picker();
-                Task::perform(
-                    crate::picker::pick(tr!("flow-heroic-picker-working-directory"), true),
-                    move |result| Event::PickedWorkingDirectory(sequence, result),
-                )
+                crate::picker::pick(turn, tr!("flow-heroic-picker-working-directory"), true)
+                    .map(move |result| Event::PickedWorkingDirectory(sequence, result))
             }
             Event::PickedWorkingDirectory(sequence, Ok(Some(path)))
                 if sequence == self.picker_sequence

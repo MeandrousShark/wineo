@@ -383,14 +383,14 @@ fn snapshot_shortcut_preserves_downloads_shortcut_and_page_results() {
     assert_eq!(
         sidebar::shortcut(
             &keyboard::Key::Character("4".into()),
-            keyboard::Modifiers::CTRL
+            keyboard::Modifiers::COMMAND
         ),
         Some(sidebar::Section::Downloads)
     );
     assert_eq!(
         sidebar::shortcut(
             &keyboard::Key::Character("5".into()),
-            keyboard::Modifiers::CTRL
+            keyboard::Modifiers::COMMAND
         ),
         Some(sidebar::Section::Snapshots)
     );

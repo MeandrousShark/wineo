@@ -603,6 +603,28 @@ fn the_motion_dropdown_previews_live_and_save_writes_only_it() {
     assert!(app.motion.reduced(), "the saved setting stays");
 }
 
+/// The Motion dropdown previews at once, so choosing Follow the system asks
+/// macOS for its switch before Save.
+#[test]
+fn previewing_follow_the_system_reads_the_switch() {
+    let (_root, paths) = setup();
+    write_library(&paths, "[appearance]\nmotion = \"full\"\n");
+    let mut app = open_global_app(&paths);
+    app.motion_reads = crate::motion::tests::answering(|| true);
+    show_appearance(&mut app);
+    let choose = |app: &mut App, motion| {
+        let edit = Event::Appearance(Edit::Motion(motion));
+        crate::motion::tests::reads(app.update(Message::Settings(edit)))
+    };
+    assert_eq!(choose(&mut app, Motion::Reduced), []);
+    let read = choose(&mut app, Motion::System);
+    assert_eq!(read.len(), 1);
+    let _ = app.update(Message::SystemMotionRead(read[0].0, read[0].1));
+    assert!(app.motion.reduced());
+    // Leaving with the draft dropped goes back to Full, which reads nothing.
+    assert_eq!(choose(&mut app, Motion::Full), []);
+}
+
 #[test]
 fn startup_applies_the_saved_motion() {
     let (_root, paths) = setup();

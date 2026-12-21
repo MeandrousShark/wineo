@@ -1519,3 +1519,12 @@ fn the_art_editor_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    crate::picker::tests::browse_twice(
+        &mut Draft::new(),
+        |draft| draft.update(Event::Browse(Kind::Grid)),
+        |draft| draft.local[&Kind::Grid].chooser_sequence,
+    );
+}

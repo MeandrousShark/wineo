@@ -233,12 +233,14 @@ impl Page {
                 Task::none()
             }
             Event::PickSource => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 self.generation = self.generation.wrapping_add(1);
                 let generation = self.generation;
-                Task::perform(
-                    crate::picker::pick(tr!("flow-prefix-picker-source"), true),
-                    move |result| Event::SourcePicked(generation, result),
-                )
+                crate::picker::pick(turn, tr!("flow-prefix-picker-source"), true)
+                    .map(move |result| Event::SourcePicked(generation, result))
             }
             Event::SourcePicked(generation, _) if generation != self.generation => Task::none(),
             Event::SourcePicked(_, Ok(Some(path))) => {
@@ -289,12 +291,14 @@ impl Page {
                 Task::none()
             }
             Event::PickDestination => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 self.generation = self.generation.wrapping_add(1);
                 let generation = self.generation;
-                Task::perform(
-                    crate::picker::pick(tr!("flow-prefix-picker-destination"), true),
-                    move |result| Event::DestinationPicked(generation, result),
-                )
+                crate::picker::pick(turn, tr!("flow-prefix-picker-destination"), true)
+                    .map(move |result| Event::DestinationPicked(generation, result))
             }
             Event::DestinationPicked(generation, _) if generation != self.generation => {
                 Task::none()
@@ -1432,6 +1436,19 @@ mod tests {
             destination: Some(review.destination.clone()),
             adopt: false,
             arch: Some(review.inspection.arch),
+        }
+    }
+
+    #[test]
+    fn a_second_browse_leaves_the_first_one_open() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut page, _) = Page::new(paths(root.path()));
+        for browse in [|| Event::PickSource, || Event::PickDestination] {
+            crate::picker::tests::browse_twice(
+                &mut page,
+                |page| page.update_with_key_availability(browse(), false),
+                |page| page.generation,
+            );
         }
     }
 

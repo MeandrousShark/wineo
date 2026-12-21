@@ -874,8 +874,7 @@ pub(crate) fn open_task(path: PathBuf) -> Task<Message> {
     task::blocking_value(
         move || {
             // Waited on here, so the child is reaped rather than left a zombie.
-            std::process::Command::new("xdg-open")
-                .arg(&path)
+            crate::open::command(&path)
                 .status()
                 .map_err(|error| tr!("settings-open-failed", error = error.to_string()))
                 .and_then(|status| {
