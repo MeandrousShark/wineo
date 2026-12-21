@@ -57,12 +57,15 @@ impl App {
         self.close_prompt && !self.close_quietly
     }
 
-    /// A close prompt that just came up while the window is closed shows
-    /// the window, since the question needs it and AppKit waits on the
-    /// answer. The tray's Quit and a passed deadline show it themselves;
-    /// this covers every other way, like a notes save finishing.
-    pub(crate) fn show_raised_prompt(&mut self, was_up: bool) -> Task<Message> {
-        if self.dock.installed && !was_up && self.prompt_showing() && self.main_window.is_none() {
+    /// A close prompt that just came up shows a closed window, since the
+    /// question needs it. With the Dock an open one is restored and focused
+    /// too: it may be minimized, and AppKit waits on the answer. The tray's
+    /// Quit and a passed deadline show the window themselves, which
+    /// `handled` counts; this covers every other way, like a notes save
+    /// finishing.
+    pub(crate) fn show_raised_prompt(&mut self, handled: bool) -> Task<Message> {
+        let hidden = self.main_window.is_none();
+        if !handled && self.prompt_showing() && (hidden || self.dock.installed) {
             self.show_window()
         } else {
             Task::none()

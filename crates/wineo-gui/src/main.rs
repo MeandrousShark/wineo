@@ -1432,8 +1432,9 @@ impl App {
         let poll_focus = self.toast_focus_may_have_changed(&message);
         let screen = self.screen_key();
         let prompt_was_up = self.prompt_showing();
+        let shows = self.dock.shows;
         let task = self.update_message(message);
-        let prompt = self.show_raised_prompt(prompt_was_up);
+        let prompt = self.show_raised_prompt(prompt_was_up || self.dock.shows != shows);
         // One place for every path that changes the theme: an Appearance
         // edit, a save, Revert, leaving Settings, or the system's mode.
         self.sync_palette();

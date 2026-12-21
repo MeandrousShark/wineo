@@ -65,6 +65,9 @@ pub(crate) struct Dock {
     pub(crate) quit_asked: bool,
     /// The rows last handed to the Dock.
     pub(crate) items: Vec<Item>,
+    /// Times the window was opened or raised, so one message's handling
+    /// doesn't raise it twice.
+    pub(crate) shows: u64,
     pub(crate) appkit: AppKit,
     /// Every answer given, for tests on any OS.
     #[cfg(test)]
@@ -170,8 +173,7 @@ mod mac {
         }
     }
 
-    /// The Dock's events, from the one install. Subscribed for as long as
-    /// the Dock is installed, so it starts once.
+    /// The Dock's events, from the one install.
     pub(crate) fn events() -> stream::BoxStream<'static, Message> {
         let receiver = EVENTS.lock().unwrap_or_else(PoisonError::into_inner).take();
         match receiver {
@@ -217,12 +219,15 @@ pub(crate) fn quit_waiting() -> bool {
     false
 }
 
-/// The Dock's events, from the one install. Off macOS nothing installs it.
+/// Off macOS nothing installs the Dock, so this is never subscribed to.
+#[cfg(not(target_os = "macos"))]
+fn events() -> iced::futures::stream::Empty<crate::Message> {
+    iced::futures::stream::empty()
+}
+
+/// Subscribed for as long as the Dock is installed, so it starts once.
 pub(crate) fn subscription() -> iced::Subscription<crate::Message> {
-    #[cfg(target_os = "macos")]
-    return iced::Subscription::run(events);
-    #[cfg(not(target_os = "macos"))]
-    iced::Subscription::none()
+    iced::Subscription::run(events)
 }
 
 /// The message that installs the Dock once the app has launched, which

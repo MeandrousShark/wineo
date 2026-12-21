@@ -2056,3 +2056,142 @@ fn a_quit_waiting_on_a_save_shows_its_prompt_in_a_closed_window() {
     assert!(app.close_prompt && !app.close_quietly && !app.exiting);
     assert!(app.main_window.is_some(), "the question needs the window");
 }
+
+/// Foreground work running, which a quit asks about.
+fn work_running(app: &mut App) {
+    app.operation = Some(crate::Operation {
+        name: "game".into(),
+        kind: crate::OperationKind::Start,
+        token: Some(wineo_core::cancel::Token::new()),
+        cancelled: false,
+        status: "Working...".into(),
+        install_done: None,
+        installing: false,
+        after_hook: false,
+    });
+}
+
+/// The result of the save `task` started, not yet handed to the app.
+fn saved(task: Task<Message>) -> Message {
+    run_counting(task, false, 1, is_saved)
+        .messages
+        .into_iter()
+        .find(is_saved)
+        .expect("the save answers")
+}
+
+/// The Dock's quit waiting on a save of changed text, the window still open.
+fn dock_quit_on_a_save() -> (tempfile::TempDir, App, Task<Message>) {
+    let (root, mut app) = editing("bravo", Some("one"));
+    crate::dock::tests::dock(&mut app);
+    type_text(&mut app, " mine");
+    let save = app.update(Message::Notes(Event::Save));
+    let _ = app.update(Message::Dock(crate::dock::Event::Quit));
+    assert!(app.close_prompt && app.close_quietly && app.close_by.is_some());
+    (root, app, save)
+}
+
+/// `dock_quit_on_a_save` with the window then closed, which answers nothing:
+/// the quit still goes on.
+fn dock_quit_hidden_over_a_save() -> (tempfile::TempDir, App, Task<Message>) {
+    let (root, mut app, save) = dock_quit_on_a_save();
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert_eq!(app.main_window, None);
+    assert!(app.dock.quit_asked, "AppKit still waits");
+    assert!(app.dock.answers.is_empty());
+    (root, app, save)
+}
+
+#[test]
+fn a_save_that_finishes_after_a_hide_answers_the_quit_yes() {
+    let (_root, mut app, save) = dock_quit_hidden_over_a_save();
+    let done = app.update(saved(save));
+    assert!(app.exiting);
+    let ran = run_counting(done, false, 0, |_| false);
+    assert!(ran.messages.iter().any(|m| matches!(m, Message::Exit)));
+    let _ = app.update(Message::Exit);
+    assert_eq!(app.dock.answers, [true]);
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("one mine"));
+}
+
+#[test]
+fn a_save_that_fails_after_a_hide_answers_the_quit_no() {
+    let (_root, mut app, save) = dock_quit_hidden_over_a_save();
+    fs::write(app.paths.library_file(), "[environments\n").unwrap();
+    finish(&mut app, save);
+    assert!(app.main_window.is_some(), "the dialog says why");
+    assert!(!app.exiting && !app.closing && !app.close_prompt);
+    assert_eq!(app.dock.answers, [false]);
+    let _ = app.update(Message::Pressed);
+    assert_eq!(app.dock.answers, [false]);
+}
+
+#[test]
+fn a_deadline_that_passes_after_a_hide_asks_and_then_answers() {
+    let (_root, mut app, _save) = dock_quit_hidden_over_a_save();
+    deadline_passes(&mut app);
+    assert!(app.main_window.is_some());
+    assert!(app.close_prompt && !app.close_quietly);
+    assert!(app.dock.quit_asked && app.dock.answers.is_empty());
+    let _ = app.update(Message::ForceCloseWork);
+    let _ = app.update(Message::Exit);
+    assert_eq!(app.dock.answers, [true]);
+}
+
+#[test]
+fn a_prompt_a_finished_save_raises_brings_back_a_minimized_window() {
+    let (_root, mut app, save) = dock_quit_on_a_save();
+    work_running(&mut app);
+    let id = app.main_window.unwrap();
+    let message = saved(save);
+    let asked = app.update(message);
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
+    assert_eq!(
+        crate::dock::tests::window_actions(asked),
+        [("restore", id), ("focus", id)]
+    );
+    // Only as it comes up: a later message leaves the window where it is.
+    let next = app.update(Message::Pressed);
+    assert!(crate::dock::tests::window_actions(next).is_empty());
+}
+
+#[test]
+fn the_deadlines_prompt_brings_back_a_minimized_window_once() {
+    let (_root, mut app, _save) = dock_quit_on_a_save();
+    let id = app.main_window.unwrap();
+    let over = app.update(Message::CloseWaitOver(app.close_wake.generation()));
+    assert!(app.close_prompt && !app.close_quietly);
+    assert_eq!(
+        crate::dock::tests::window_actions(over),
+        [("restore", id), ("focus", id)]
+    );
+}
+
+#[test]
+fn a_prompt_a_finished_save_raises_shows_a_window_hidden_in_the_tray() {
+    let (_root, mut app) = editing("bravo", None);
+    crate::tray::tests::with_tray(&mut app);
+    app.desktop.close = wineo_core::library::CloseWindow::Tray;
+    type_text(&mut app, "x");
+    let save = app.update(Message::Notes(Event::Save));
+    work_running(&mut app);
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert_eq!(app.main_window, None);
+    let _ = app.update(Message::Tray(crate::tray::Event::Quit));
+    assert!(app.close_prompt && app.close_quietly && app.main_window.is_none());
+    finish(&mut app, save);
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
+    assert!(app.main_window.is_some(), "the question needs the window");
+}
+
+#[test]
+fn a_prompt_a_finished_save_raises_leaves_an_open_window_alone_without_the_dock() {
+    let (_root, mut app, save) = quit_waiting_on_a_save();
+    work_running(&mut app);
+    let id = app.main_window;
+    let message = saved(save);
+    let asked = app.update(message);
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
+    assert_eq!(app.main_window, id);
+    assert!(crate::dock::tests::window_actions(asked).is_empty());
+}

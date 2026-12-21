@@ -251,6 +251,7 @@ impl App {
     /// can't pass the tray's activation token, since iced takes none, so a
     /// compositor may refuse to focus it.
     pub(crate) fn open_window(&mut self) -> Task<Message> {
+        self.dock.shows = self.dock.shows.wrapping_add(1);
         match self.main_window {
             // winit won't focus a minimized window, and a Dock click or a
             // quit's question on the Mac needs it back.
@@ -292,10 +293,11 @@ impl App {
         let Some(id) = self.main_window.take() else {
             return drag;
         };
-        // A quit AppKit waits on can't be answered from a hidden window, so
-        // it's a no, as Keep working is; the prompt stays for when the
-        // window comes back, as it does on Linux.
-        if self.dock.quit_asked {
+        // A quit prompt nobody can see is a no, as Keep working is; the
+        // prompt stays for when the window comes back, as it does on Linux.
+        // Without a prompt the quit still goes ahead, and whatever ends its
+        // wait answers it.
+        if self.dock.quit_asked && self.prompt_showing() && !self.exiting {
             self.dock.answer(false);
         }
         self.focused = false;

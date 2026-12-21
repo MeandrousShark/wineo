@@ -28,7 +28,7 @@ pub(crate) fn dock(app: &mut App) {
 }
 
 /// The un-minimizes and focus requests `task` makes, in order.
-fn window_actions(task: iced::Task<Message>) -> Vec<(&'static str, window::Id)> {
+pub(crate) fn window_actions(task: iced::Task<Message>) -> Vec<(&'static str, window::Id)> {
     use iced_runtime::window::Action as Window;
     let mut actions = Vec::new();
     crate::test_tasks::each_action(task, |action| match action {
@@ -439,6 +439,66 @@ fn the_dock_listens_once_installed_and_polls_while_the_window_is_away() {
     app.closing = true;
     assert!(!app.light_poll_runs());
     assert!(app.dock_listens(), "the exit still answers a quit");
+}
+
+/// What iced tells recipes apart by.
+fn recipes(subscription: iced::Subscription<Message>) -> Vec<u64> {
+    use std::hash::Hasher as _;
+
+    use iced::advanced::subscription::{Hasher, into_recipes};
+
+    into_recipes(subscription)
+        .iter()
+        .map(|recipe| {
+            let mut hasher = Hasher::default();
+            recipe.hash(&mut hasher);
+            hasher.finish()
+        })
+        .collect()
+}
+
+#[test]
+fn the_app_subscribes_to_the_dock_once_installed() {
+    let events = recipes(subscription());
+    assert_eq!(events.len(), 1);
+    let mut app = example();
+    assert!(!recipes(app.subscription()).contains(&events[0]));
+    dock(&mut app);
+    assert!(recipes(app.subscription()).contains(&events[0]));
+}
+
+#[test]
+fn a_close_that_arrives_after_the_exit_began_leaves_the_yes() {
+    let mut app = docked();
+    let _ = app.update(Message::Dock(Event::Quit));
+    assert!(app.exiting);
+    let _ = app.update(app.window_event(window::Event::CloseRequested));
+    assert!(app.dock.answers.is_empty());
+    let _ = app.update(Message::Exit);
+    assert_eq!(app.dock.answers, [true]);
+}
+
+#[test]
+fn a_hide_once_the_exit_began_answers_nothing_even_with_a_prompt_up() {
+    let mut app = docked();
+    let _ = app.start_named("stardew".into());
+    let _ = app.update(Message::Dock(Event::Quit));
+    let _ = app.update(Message::ForceCloseWork);
+    assert!(app.exiting && app.prompt_showing());
+    let _ = app.hide_window();
+    assert!(app.dock.answers.is_empty());
+    let _ = app.update(Message::Exit);
+    assert_eq!(app.dock.answers, [true]);
+}
+
+#[test]
+fn the_dock_quit_raises_its_prompt_once() {
+    let mut app = docked();
+    let id = app.main_window.unwrap();
+    let _ = app.start_named("stardew".into());
+    let quit = app.update(Message::Dock(Event::Quit));
+    assert!(app.close_prompt);
+    assert_eq!(window_actions(quit), [("restore", id), ("focus", id)]);
 }
 
 #[test]
