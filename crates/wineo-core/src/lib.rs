@@ -31,6 +31,8 @@ pub mod import;
 pub mod install;
 pub mod installer;
 pub mod key_store;
+#[cfg(any(target_os = "macos", test))]
+mod keychain;
 pub mod launch;
 pub mod library;
 pub(crate) mod library_lifecycle;

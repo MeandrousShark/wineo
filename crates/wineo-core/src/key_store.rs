@@ -157,9 +157,8 @@ fn test_build_keyring() -> Box<dyn Keyring + Send + Sync> {
     Box::new(NoKeyring)
 }
 
-/// The system keyring for one key: the Secret Service on Linux. macOS has a
-/// stand-in that reports `Unavailable`, so the key file is used there until
-/// Keychain lands (plan 0078, step 12).
+/// The system keyring for one key: the Secret Service on Linux, Keychain on
+/// macOS.
 pub struct SystemKeyring(Box<dyn Keyring + Send + Sync>);
 
 impl SystemKeyring {
@@ -194,8 +193,8 @@ fn platform_keyring(spec: &KeySpec) -> Box<dyn Keyring + Send + Sync> {
 }
 
 #[cfg(target_os = "macos")]
-fn platform_keyring(_spec: &KeySpec) -> Box<dyn Keyring + Send + Sync> {
-    Box::new(NoKeyring)
+fn platform_keyring(spec: &KeySpec) -> Box<dyn Keyring + Send + Sync> {
+    Box::new(crate::keychain::KeychainKeyring::for_spec(spec))
 }
 
 impl Keyring for SystemKeyring {
