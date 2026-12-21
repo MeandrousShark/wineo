@@ -118,8 +118,6 @@ fn a_linux_only_game_shows_the_label_and_nothing_starts_it() {
             start(&mut mac, name);
             assert!(mac.operation.is_none(), "{name} started by way {way}");
         }
-        // The hint bar names A the same on every card.
-        let _ = mac.update(Message::PointerMoved);
         let texts = shown(&mac);
         // In the panel, where Play would be, just before Stop.
         let stop = texts.iter().position(|text| *text == tr!("panel-stop"));
@@ -136,6 +134,28 @@ fn a_linux_only_game_shows_the_label_and_nothing_starts_it() {
         let _ = mac.start_named(name.to_owned());
         assert!(mac.operation.is_none(), "{name} started from the tray");
     }
+}
+
+#[test]
+fn the_hint_bar_names_no_play_over_a_linux_only_games_panel() {
+    let words = |capabilities, open: bool| -> Vec<String> {
+        let (_root, mut app) = library(capabilities);
+        pad_press(&mut app);
+        app.close_panel();
+        app.selected = Some("proton-game".into());
+        if open {
+            open_panel(&mut app, "proton-game");
+        }
+        app.pad_hints().into_iter().map(|hint| hint.word).collect()
+    };
+    let play = tr!("hint-play");
+    let linux = words(Capabilities::LINUX, true);
+    assert!(linux.contains(&play), "{linux:?}");
+    let mac = words(Capabilities::MACOS, true);
+    let rest: Vec<_> = linux.into_iter().filter(|word| *word != play).collect();
+    assert_eq!(mac, rest);
+    // Closed, A still opens the panel.
+    assert!(words(Capabilities::MACOS, false).contains(&tr!("hint-open")));
 }
 
 #[test]

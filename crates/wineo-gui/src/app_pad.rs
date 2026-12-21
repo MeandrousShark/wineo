@@ -367,6 +367,13 @@ impl App {
             self.panel_open && !self.panel_hidden_by_card(),
             self.header_cursor().is_some(),
         );
+        // A doesn't start a Linux-only game.
+        if self.panel_card().is_some_and(|card| card.refused.is_some()) {
+            let confirm = self.input.bindings().button(PadAction::Confirm);
+            hints.retain(|hint| {
+                Some(hint.buttons.as_slice()) != confirm.as_ref().map(std::slice::from_ref)
+            });
+        }
         for hint in &mut hints {
             hint.buttons.retain(|button| style.has(*button));
         }
