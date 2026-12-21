@@ -268,6 +268,68 @@ fn handed_to_a_child(test: &str, change: impl FnOnce(&std::path::Path)) -> bool 
     true
 }
 
+fn choice_names(page: &Page, selected: &str) -> Vec<String> {
+    runner_picker::offered(
+        &global_editor(page).runners,
+        selected,
+        Capabilities::current(),
+    )
+    .map(|choice| choice.name.clone())
+    .collect()
+}
+
+/// A `config.toml` shared with Linux keeps its Linux runner through a save
+/// of anything else, and picking CrossOver replaces it.
+#[test]
+fn an_unrelated_global_save_leaves_the_runner_unwritten() {
+    if handed_to_a_child(
+        "an_unrelated_global_save_leaves_the_runner_unwritten",
+        |_| {},
+    ) {
+        return;
+    }
+    let (_root, paths) = setup();
+    let shared = "[defaults]\nrunner = \"GE-Proton9-20\" # Linux's\n";
+    write_global(&paths, shared);
+    let read = || fs::read_to_string(paths.global_config()).unwrap();
+    let mac = Capabilities::current();
+
+    let mut page = global_on(&paths, mac);
+    // Shown as the file has it, like `wineo config`.
+    let texts = |page: &mut Page| {
+        page.advanced_settings = true;
+        page.saving = true;
+        let texts = tab_texts(page, &paths, Tab::Advanced);
+        page.saving = false;
+        texts
+    };
+    assert!(texts(&mut page).contains(&"GE-Proton9-20".to_owned()));
+    // Its own list offers it too, though it isn't one core lists.
+    let offered = choice_names(&page, "GE-Proton9-20");
+    assert!(offered.contains(&"GE-Proton9-20".to_owned()), "{offered:?}");
+    let field = Event::GlobalField(global::Field::StopTimeout, "30".into());
+    let _ = page.update(&paths, field);
+    let report = load::save_global(&paths, &global_editor(&page).form.edits()).unwrap();
+    assert_eq!(report.failed, None);
+    assert!(read().contains("runner = \"GE-Proton9-20\" # Linux's"));
+    assert!(read().contains("stop_timeout = 30"));
+
+    let mut page = global_on(&paths, mac);
+    let crossover = global_editor(&page)
+        .runners
+        .iter()
+        .find(|choice| choice.name == "crossover")
+        .unwrap()
+        .clone();
+    let _ = page.update(&paths, Event::GlobalRunner(crossover));
+    assert_eq!(page.changes(), 1);
+    let report = load::save_global(&paths, &global_editor(&page).form.edits()).unwrap();
+    assert_eq!(report.failed, None);
+    assert!(read().contains("runner = \"crossover\""), "{}", read());
+    let global = GlobalConfig::load(&paths).unwrap();
+    assert_eq!(global.defaults.ignored_runner, None);
+}
+
 #[test]
 fn a_target_added_on_macos_saves_without_a_desktop_entry() {
     if handed_to_a_child(
@@ -316,18 +378,4 @@ fn removing_a_target_warns_of_its_desktop_entry_only_where_there_are_any() {
     assert!(mac.contains(&ask) && !mac.contains(&entry), "{mac:?}");
     let linux = texts(Capabilities::LINUX);
     assert!(linux.contains(&ask) && linux.contains(&entry), "{linux:?}");
-}
-
-/// A replaced `defaults.runner` stays in memory: a save of anything else
-/// never writes it back into a `config.toml` a Linux machine shares.
-#[test]
-fn an_unrelated_global_save_leaves_the_runner_unwritten() {
-    let config = GlobalConfig::default();
-    let mut form = global::Form::new(global::Values::from_config(&config, None));
-    form.draft.stop_timeout = "30".into();
-    let edits = form.edits();
-    assert!(
-        !edits.pairs.iter().any(|(key, _)| key == "defaults.runner"),
-        "{edits:?}"
-    );
 }

@@ -130,7 +130,14 @@ impl Values {
             gamemode: config.gamemode,
             mangohud: config.mangohud,
             wayland: config.wayland,
-            runner: config.defaults.runner.clone(),
+            // The file's own, though this platform ignores it: picking another
+            // replaces it, and any other save leaves it.
+            runner: config
+                .defaults
+                .ignored_runner
+                .as_ref()
+                .unwrap_or(&config.defaults.runner)
+                .clone(),
             arch: config.defaults.arch,
             prefix_root: config.defaults.prefix_root.clone().unwrap_or_default(),
             runner_root: config.defaults.runner_root.clone().unwrap_or_default(),
