@@ -217,6 +217,14 @@ pub(crate) fn quit_waiting() -> bool {
     false
 }
 
+/// The Dock's events, from the one install. Off macOS nothing installs it.
+pub(crate) fn subscription() -> iced::Subscription<crate::Message> {
+    #[cfg(target_os = "macos")]
+    return iced::Subscription::run(events);
+    #[cfg(not(target_os = "macos"))]
+    iced::Subscription::none()
+}
+
 /// The message that installs the Dock once the app has launched, which
 /// `update` is the first to run after.
 pub(crate) fn boot() -> iced::Task<crate::Message> {

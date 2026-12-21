@@ -1373,16 +1373,11 @@ impl App {
             }
             _ => Subscription::none(),
         };
-        // Never dropped once installed, since its events come from the one
-        // install.
-        #[cfg(target_os = "macos")]
         let dock = if self.dock_listens() {
-            Subscription::run(dock::events)
+            dock::subscription()
         } else {
             Subscription::none()
         };
-        #[cfg(not(target_os = "macos"))]
-        let dock = Subscription::none();
         Subscription::batch([
             rescan,
             settings_tick,
