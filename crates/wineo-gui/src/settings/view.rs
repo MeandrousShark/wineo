@@ -2284,7 +2284,7 @@ fn target_body<'a>(
                 .color(palette.muted),
         );
     }
-    rows = rows.push(remove_target(name, editor, target, locked, palette));
+    rows = rows.push(remove_target(name, editor, caps, target, locked, palette));
     rows.into()
 }
 
@@ -2337,6 +2337,7 @@ fn inherited_fields<'a>(
 fn remove_target<'a>(
     name: &'a str,
     editor: &'a Editor,
+    caps: Capabilities,
     target: &'a str,
     locked: bool,
     palette: Palette,
@@ -2365,7 +2366,7 @@ fn remove_target<'a>(
         .color(palette.foreground)
     ]
     .spacing(4);
-    if let Some(saved) = saved.filter(|saved| saved.desktop) {
+    if let Some(saved) = saved.filter(|saved| saved.desktop && caps.has(Feature::DesktopEntries)) {
         let entry = if saved.name.is_empty() {
             target
         } else {

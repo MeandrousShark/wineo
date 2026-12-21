@@ -1,5 +1,6 @@
 //! A settings file's editor: the loaded file, its form, and the inputs typed but not added yet.
 
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::components::Component;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +19,7 @@ pub(crate) struct NewTarget {
 }
 
 pub(crate) struct Editor {
+    capabilities: Capabilities,
     pub(crate) info: Loaded,
     pub(crate) form: Form,
     /// Why the last runner picked was refused.
@@ -47,8 +49,9 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
-    pub(super) fn new(info: Loaded, form: Form) -> Self {
+    pub(super) fn new(info: Loaded, form: Form, capabilities: Capabilities) -> Self {
         Self {
+            capabilities,
             info,
             form,
             refusal: None,
@@ -202,7 +205,7 @@ impl Editor {
 
 impl Editor {
     /// Adds the checked exe as a new target, set up the way `setup` sets one
-    /// up: a desktop entry titled after the program, unless portable.
+    /// up: a desktop entry titled after the program, where there can be one.
     pub(super) fn add_resolved(&mut self, request: &NewTarget, exe: String) -> Result<(), String> {
         let name = if request.name.is_empty() {
             self.form
@@ -210,7 +213,7 @@ impl Editor {
         } else {
             request.name.clone()
         };
-        let desktop = !self.info.portable;
+        let desktop = !self.info.portable && self.capabilities.has(Feature::DesktopEntries);
         let label = request.label.clone().unwrap_or_else(|| file_stem(&exe));
         let values = TargetValues {
             exe,

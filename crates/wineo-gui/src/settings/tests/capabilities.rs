@@ -252,6 +252,72 @@ fn the_macos_list_hides_environment_settings_it_cant_use() {
     assert!(environment_texts(&paths, Capabilities::LINUX, steam).contains(&label));
 }
 
+/// Runs `test` in a child on the macOS list, which core reads for itself,
+/// with a fake CrossOver `change` may break. False in the child, so the
+/// caller runs the test itself.
+fn handed_to_a_child(test: &str, change: impl FnOnce(&std::path::Path)) -> bool {
+    let test = format!("settings::tests::capabilities::{test}");
+    if crate::test_child::is(&test) {
+        return false;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let app = root.path().join("CrossOver.app");
+    crate::test_runners::write_fake_crossover(&app, "27.0.0.41303");
+    change(&app);
+    crate::test_child::run(&test, "macos", &app);
+    true
+}
+
+#[test]
+fn a_target_added_on_macos_saves_without_a_desktop_entry() {
+    if handed_to_a_child(
+        "a_target_added_on_macos_saves_without_a_desktop_entry",
+        |_| {},
+    ) {
+        return;
+    }
+    let (_root, paths) = setup();
+    write(
+        &paths,
+        "kind = \"native\"\n[targets.game]\nexe = \"/bin/sh\"\ndefault = true\n",
+    );
+    let mut page = Page::new_on("game".into(), 1, Capabilities::current());
+    let _ = page.reload(&paths, Mode::Replace);
+    land(&mut page, &paths);
+    let _ = page.update(&paths, Event::NewTargetName("extra".into()));
+    let _ = page.update(&paths, Event::NewTargetPath("/bin/sh".into()));
+    add(&mut page, &paths);
+    assert_eq!(editor(&page).add_error, None);
+    let report = load::save(&paths, "game", &editor(&page).form.edits()).unwrap();
+    assert_eq!(report.failed, None);
+    let environment = wineo_core::environment::Environment::load(&paths, "game").unwrap();
+    let extra = &environment.config.targets["extra"];
+    assert_eq!(extra.exe, "/bin/sh");
+    assert!(!extra.desktop && extra.name.is_none(), "{extra:?}");
+}
+
+#[test]
+fn removing_a_target_warns_of_its_desktop_entry_only_where_there_are_any() {
+    let (_root, paths) = setup();
+    let config = "prefix = '/tmp/p'\nrunner = 'wine'\narch = 'win64'\n\
+        [targets.app]\nexe = 'app'\ndesktop = true\n";
+    let texts = |capabilities| {
+        write(&paths, config);
+        let mut page = Page::new_on("game".into(), 1, capabilities);
+        let _ = page.reload(&paths, Mode::Replace);
+        land(&mut page, &paths);
+        let _ = page.update(&paths, Event::Card("app".into(), true));
+        target(&mut page, &paths, "app", TargetEdit::AskRemove);
+        page_texts(&page, &paths)
+    };
+    let ask = tr!("settings-remove-target-ask", target = "app", name = "game");
+    let entry = tr!("settings-remove-target-entry", entry = "app");
+    let mac = texts(Capabilities::MACOS);
+    assert!(mac.contains(&ask) && !mac.contains(&entry), "{mac:?}");
+    let linux = texts(Capabilities::LINUX);
+    assert!(linux.contains(&ask) && linux.contains(&entry), "{linux:?}");
+}
+
 /// A replaced `defaults.runner` stays in memory: a save of anything else
 /// never writes it back into a `config.toml` a Linux machine shares.
 #[test]

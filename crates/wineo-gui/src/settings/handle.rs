@@ -697,7 +697,7 @@ impl Page {
                 self.view = match content {
                     Content::Form(info) => {
                         let form = Form::reloaded(info.values.clone(), previous);
-                        let mut editor = Editor::new(*info, form);
+                        let mut editor = Editor::new(*info, form, self.capabilities);
                         if let Some(previous) = self.editor() {
                             editor.carry_view(previous);
                         }
