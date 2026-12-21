@@ -515,6 +515,22 @@ fn a_portable_page_leaves_the_gog_install_fields_alone() {
 }
 
 #[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let (_root, paths) = setup();
+    write(&paths, GAME);
+    crate::picker::tests::browse_twice(
+        &mut page(&paths),
+        |page| page.update(&paths, Event::BrowsePath(None, false)).task,
+        |page| page.resolve_sequence,
+    );
+    crate::picker::tests::browse_twice(
+        &mut global_page(&paths),
+        |page| page.update(&paths, Event::BrowseGamesRoot).task,
+        |page| page.generation,
+    );
+}
+
+#[test]
 fn broken_or_unsupported_global_file_shows_error_and_reloads() {
     let (_root, paths) = setup();
     write_global(&paths, "stop_timeout = [\n");

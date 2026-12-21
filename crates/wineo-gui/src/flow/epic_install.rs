@@ -426,12 +426,14 @@ impl Install {
             }
             Event::FolderDone => self.replan(),
             Event::Browse if self.editable() && !self.busy() => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let previous = self.choices.dir.clone();
                 let generation = self.generation;
-                Task::perform(
-                    crate::picker::pick(tr!("store-pick-folder"), true),
-                    move |result| Event::Picked(generation, previous.clone(), result),
-                )
+                crate::picker::pick(turn, tr!("store-pick-folder"), true)
+                    .map(move |result| Event::Picked(generation, previous.clone(), result))
             }
             Event::Picked(generation, previous, result)
                 if generation == self.generation

@@ -600,11 +600,13 @@ impl Page {
     }
 
     fn browse(&mut self, title: String, directory: bool) -> Task<Event> {
+        let Some(turn) = crate::picker::turn() else {
+            return Task::none();
+        };
         self.picker_sequence = self.picker_sequence.wrapping_add(1);
         let sequence = self.picker_sequence;
-        Task::perform(crate::picker::pick(title, directory), move |result| {
-            Event::Picked(sequence, result)
-        })
+        crate::picker::pick(turn, title, directory)
+            .map(move |result| Event::Picked(sequence, result))
     }
 
     pub(crate) fn update(&mut self, event: Event, key_available: bool) -> Task<Event> {

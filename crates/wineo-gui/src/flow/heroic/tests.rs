@@ -3100,3 +3100,20 @@ fn the_gamescope_scope_labels_are_from_catalogs_under_pseudo() {
         sweep.done();
     });
 }
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let root = tempdir().unwrap();
+    let (mut page, _) = Page::new(paths(root.path()));
+    for browse in [
+        || Event::BrowseSource,
+        || Event::BrowseExecutable,
+        || Event::BrowseWorkingDirectory,
+    ] {
+        crate::picker::tests::browse_twice(
+            &mut page,
+            |page| page.update(browse()),
+            |page| page.picker_sequence,
+        );
+    }
+}

@@ -1288,11 +1288,14 @@ impl Page {
                 return self.edited();
             }
             Event::BrowsePrefix if self.stage == Stage::Details => {
+                let Some(turn) = picker::turn() else {
+                    return Task::none();
+                };
+
                 self.picker_sequence = self.picker_sequence.wrapping_add(1);
                 let sequence = self.picker_sequence;
-                return Task::perform(picker::pick(tr!("new-pick-prefix"), true), move |result| {
-                    Event::PrefixPicked(sequence, result)
-                });
+                return picker::pick(turn, tr!("new-pick-prefix"), true)
+                    .map(move |result| Event::PrefixPicked(sequence, result));
             }
             Event::PrefixPicked(sequence, result)
                 if sequence == self.picker_sequence && self.stage == Stage::Details =>
@@ -1342,12 +1345,14 @@ impl Page {
                 return self.edited();
             }
             Event::Browse if matches!(self.stage, Stage::Details | Stage::Target) => {
+                let Some(turn) = picker::turn() else {
+                    return Task::none();
+                };
+
                 self.picker_sequence = self.picker_sequence.wrapping_add(1);
                 let sequence = self.picker_sequence;
-                return Task::perform(
-                    picker::pick(tr!("new-pick-program"), false),
-                    move |result| Event::Picked(sequence, result),
-                );
+                return picker::pick(turn, tr!("new-pick-program"), false)
+                    .map(move |result| Event::Picked(sequence, result));
             }
             Event::Picked(sequence, result) if sequence == self.picker_sequence => match result {
                 Ok(Some(path)) => {

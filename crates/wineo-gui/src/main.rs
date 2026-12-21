@@ -1434,6 +1434,11 @@ impl App {
         } else {
             Task::none()
         };
+        // A window that closed took its file panel along, so a page opened in
+        // the next one can ask again.
+        if self.main_window.is_none() {
+            picker::forget();
+        }
         let rescaled = self.sync_interface_size();
         self.sync_font();
         self.sync_language();

@@ -175,13 +175,19 @@ impl Draft {
                 );
             }
             Event::Browse(kind) => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let local = self.local.entry(kind).or_default();
                 local.chooser_sequence = local.chooser_sequence.wrapping_add(1);
                 let sequence = local.chooser_sequence;
-                return Task::perform(
-                    crate::picker::pick(tr!("flow-artwork-select", kind = kind_key(kind)), false),
-                    move |r| Event::Picked(kind, sequence, r),
-                );
+                return crate::picker::pick(
+                    turn,
+                    tr!("flow-artwork-select", kind = kind_key(kind)),
+                    false,
+                )
+                .map(move |r| Event::Picked(kind, sequence, r));
             }
             Event::Picked(kind, sequence, result) => {
                 if self.local.entry(kind).or_default().chooser_sequence != sequence {

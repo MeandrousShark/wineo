@@ -237,12 +237,14 @@ impl Page {
             Event::Settings => self.pending_action = Some(Action::Settings),
             Event::Program(value) if !self.busy() => self.program = value,
             Event::Browse if !self.busy() => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 self.picker_generation = self.picker_generation.wrapping_add(1);
                 let generation = self.picker_generation;
-                return Task::perform(
-                    crate::picker::pick(tr!("tools-choose-program"), false),
-                    move |result| Event::Picked(generation, result),
-                );
+                return crate::picker::pick(turn, tr!("tools-choose-program"), false)
+                    .map(move |result| Event::Picked(generation, result));
             }
             Event::Picked(generation, Ok(Some(path)))
                 if generation == self.picker_generation && !self.busy() =>
@@ -859,6 +861,16 @@ mod tests {
                 .unwrap();
         let (page, _) = Page::new(&paths, "notes".into(), kind);
         (paths, page)
+    }
+
+    #[test]
+    fn a_second_browse_leaves_the_first_one_open() {
+        let (paths, mut page) = page(Kind::Exec);
+        crate::picker::tests::browse_twice(
+            &mut page,
+            |page| page.update(&paths, Event::Browse),
+            |page| page.picker_generation,
+        );
     }
 
     #[test]

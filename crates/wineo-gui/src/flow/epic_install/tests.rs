@@ -743,3 +743,19 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
         assert!(epic.sweep().is_empty());
     });
 }
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let epic = world();
+    let game = Game {
+        app: "Dlc Game".to_owned(),
+        title: "Dlc Game".to_owned(),
+        unfinished: false,
+    };
+    let review = review(&epic, &game, &choices());
+    crate::picker::tests::browse_twice(
+        &mut page_with(&epic, game, review),
+        |page| page.update(Event::Browse),
+        |page| page.generation,
+    );
+}

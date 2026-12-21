@@ -728,16 +728,24 @@ impl Page {
                 }
             }
             Event::Browse(kind) if !self.writing => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Step::none();
+                };
+
                 self.chooser_sequence = self.chooser_sequence.wrapping_add(1);
                 self.chooser_active = true;
                 let sequence = self.chooser_sequence;
                 let spot = (self.showing.clone(), kind);
                 let event_spot = spot.clone();
                 self.row_errors.remove(&spot);
-                Step::task(Task::perform(
-                    crate::picker::pick(tr!("art-select-artwork", kind = kind_key(kind)), false),
-                    move |result| Event::Picked(sequence, event_spot, result),
-                ))
+                Step::task(
+                    crate::picker::pick(
+                        turn,
+                        tr!("art-select-artwork", kind = kind_key(kind)),
+                        false,
+                    )
+                    .map(move |result| Event::Picked(sequence, event_spot.clone(), result)),
+                )
             }
             Event::Picked(sequence, spot, result)
                 if !self.writing

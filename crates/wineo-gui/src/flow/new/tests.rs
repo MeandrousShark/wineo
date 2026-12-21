@@ -4958,3 +4958,16 @@ fn the_new_environment_pick_list_labels_are_from_catalogs_under_pseudo() {
         sweep.done();
     });
 }
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let mut page = page();
+    let _ = page.update(Event::Start(Kind::Windows, Source::Executable));
+    for browse in [|| Event::Browse, || Event::BrowsePrefix] {
+        crate::picker::tests::browse_twice(
+            &mut page,
+            |page| page.update(browse()),
+            |page| page.picker_sequence,
+        );
+    }
+}
