@@ -404,3 +404,40 @@ fn removing_a_target_warns_of_its_desktop_entry_only_where_there_are_any() {
     let linux = texts(Capabilities::LINUX);
     assert!(linux.contains(&ask) && linux.contains(&entry), "{linux:?}");
 }
+
+#[test]
+fn protons_own_fields_are_hidden_on_macos_and_a_save_keeps_them() {
+    let (_root, paths) = setup();
+    let page_on = |capabilities| {
+        let mut page = Page::new_on("game".into(), 1, capabilities);
+        let _ = page.reload(&paths, Mode::Replace);
+        land(&mut page, &paths);
+        page.advanced_settings = true;
+        page
+    };
+    write(
+        &paths,
+        "prefix = '/tmp/p'\nrunner = 'wine'\narch = 'win64'\ngameid = 'umu-1'\nstore = 'gog'\n",
+    );
+    let fields = [tr!("settings-game-id"), tr!("settings-store")];
+    let linux = page_texts(&page_on(Capabilities::LINUX), &paths);
+    let mut page = page_on(Capabilities::MACOS);
+    let mac = page_texts(&page, &paths);
+    for field in fields {
+        assert!(!mac.contains(&field), "{field} shows on macOS: {mac:?}");
+        assert!(linux.contains(&field), "{field} missing on Linux");
+    }
+    assert!(mac.contains(&tr!("settings-prefix")));
+    let _ = page.update(&paths, Event::GameId(String::new()));
+    assert!(!page.is_dirty());
+
+    let _ = page.update(&paths, Event::ListInput(List::Tags, "mine".into()));
+    let _ = page.update(&paths, Event::ListAdd(List::Tags));
+    assert_eq!(page.problem(), None);
+    let applied = apply(&page, &paths);
+    assert!(applied.failed.is_none(), "{:?}", applied.failed);
+    let text = fs::read_to_string(paths.environment_config("game")).unwrap();
+    for kept in ["gameid = 'umu-1'", "store = 'gog'", "mine"] {
+        assert!(text.contains(kept), "{kept}: {text}");
+    }
+}

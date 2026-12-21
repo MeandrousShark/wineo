@@ -165,11 +165,12 @@ impl Editor {
         self.draft_runner().is_some_and(|runner| runner.proton)
     }
     /// gameid and store are Proton's, but a value already there stays
-    /// editable so it can be cleared.
+    /// editable so it can be cleared. Where Proton can't run, neither shows.
     pub(crate) fn protonfixes_shown(&self) -> bool {
         let loaded = &self.form.loaded;
         let draft = &self.form.draft;
         !self.info.native
+            && self.capabilities.has(Feature::LinuxRunners)
             && (self.proton()
                 || !loaded.gameid.is_empty()
                 || !loaded.store.is_empty()
