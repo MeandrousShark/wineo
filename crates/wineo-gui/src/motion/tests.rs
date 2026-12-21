@@ -244,3 +244,37 @@ fn the_spinner_keeps_turning_with_reduced_motion() {
         iced::window::RedrawRequest::NextFrame
     );
 }
+
+#[test]
+fn only_a_successful_one_from_defaults_reduces_motion() {
+    for (succeeded, stdout, expected) in [
+        (true, &b"1\n"[..], true),
+        (true, b"1", true),
+        (true, b" 1 \n", true),
+        (true, b"0\n", false),
+        // A key nothing has set: defaults fails and prints to stderr only.
+        (false, b"", false),
+        (false, b"1\n", false),
+        (true, b"", false),
+        (true, b"11\n", false),
+        (true, b"true\n", false),
+        (true, b"yes", false),
+        (true, b"garbage\n", false),
+        (true, b"\xff\xfe", false),
+    ] {
+        assert_eq!(
+            reduced_from_defaults(succeeded, stdout),
+            expected,
+            "{succeeded} {stdout:?}"
+        );
+    }
+}
+
+/// Linux's portal pushes changes, so only macOS asks for a read.
+#[test]
+fn only_macos_reads_the_switch_on_start_and_focus() {
+    assert_eq!(
+        system_task().units(),
+        usize::from(cfg!(target_os = "macos"))
+    );
+}

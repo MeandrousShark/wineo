@@ -623,8 +623,6 @@ pub(crate) enum Message {
     Rebuild,
     CollapseTick(u64, Instant),
     /// The desktop's animation switch says to reduce motion.
-    // Nothing sends it on macOS until step 11 of plan 0078.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     SystemMotion(bool),
     TrashBadgeLoaded(sidebar::TrashBadge),
     ArtLoaded(ArtKey, bool, Result<image::Handle, String>),
@@ -1800,7 +1798,7 @@ impl App {
                 } else {
                     self.focused = true;
                     let refresh = self.update(Message::Refresh);
-                    Task::batch([refresh, self.release_held_error()])
+                    Task::batch([refresh, self.release_held_error(), motion::system_task()])
                 }
             }
             Message::Section(section) => self.navigate_section(section),
@@ -2535,7 +2533,8 @@ fn run() -> anyhow::Result<()> {
             let (mut app, task) = App::boot(paths.clone());
             app.tray.service = true;
             app.instance = instance.clone();
-            (app, task)
+            // Here, not in `boot`, so a test that runs boot never starts it.
+            (app, Task::batch([task, motion::system_task()]))
         },
         App::update,
         App::window_view,

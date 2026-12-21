@@ -2,9 +2,9 @@
 //! animation switch for when it follows the system. Reduced motion snaps
 //! what moves and keeps what only fades.
 
-use iced::Subscription;
 #[cfg(target_os = "linux")]
 use iced::futures::{SinkExt, Stream, StreamExt};
+use iced::{Subscription, Task};
 use wineo_core::library::Motion as Setting;
 
 use crate::Message;
@@ -70,11 +70,46 @@ pub(crate) fn subscription() -> Subscription<Message> {
     Subscription::run(portal).map(Message::SystemMotion)
 }
 
-/// macOS has no portal, so the system switch reads as full motion until
-/// step 11 of plan 0078 reads macOS's own.
+/// macOS has no portal, so its switch is read by `system_task` instead.
 #[cfg(target_os = "macos")]
 pub(crate) fn subscription() -> Subscription<Message> {
     Subscription::none()
+}
+
+/// macOS's reduce-motion switch, read at start and whenever the window gains
+/// focus, since nothing tells the app when it changes. Off the UI thread, as
+/// `defaults` is a process. Linux's portal pushes changes, so it reads
+/// nothing here.
+pub(crate) fn system_task() -> Task<Message> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::task::blocking_value(read_system, |result| {
+            Message::SystemMotion(result.unwrap_or(false))
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Task::none()
+    }
+}
+
+/// What `defaults read com.apple.universalaccess reduceMotion` gave: it prints
+/// 1 when the switch is on and 0 when it's off. A key that was never set
+/// fails with nothing on stdout, and anything else unexpected reads as full
+/// motion too.
+#[cfg(any(target_os = "macos", test))]
+fn reduced_from_defaults(succeeded: bool, stdout: &[u8]) -> bool {
+    succeeded && stdout.trim_ascii() == b"1"
+}
+
+#[cfg(target_os = "macos")]
+fn read_system() -> bool {
+    std::process::Command::new("defaults")
+        .args(["read", "com.apple.universalaccess", "reduceMotion"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|output| reduced_from_defaults(output.status.success(), &output.stdout))
 }
 
 #[cfg(target_os = "linux")]
