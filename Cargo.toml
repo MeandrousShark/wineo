@@ -65,6 +65,15 @@ cosmic-text = { path = "third_party/cosmic-text" }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# Every test file links its own binary, and full debug info made each about
+# 245 MB, nearly all of it from dependencies. Line tables keep file:line in
+# backtraces. Set debug = true here to inspect variables in a debugger.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # makepkg strips the package anyway, so local release builds match it.
 [profile.release]
 strip = "symbols"
