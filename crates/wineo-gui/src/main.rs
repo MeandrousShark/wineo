@@ -1356,8 +1356,7 @@ impl App {
         // The tray's Stop rows need what runs while the rescan is paused,
         // and the Dock's Play rows and a hidden window's return need what
         // stopped.
-        let dock_on = self.dock.installed && !self.closing && !self.exiting;
-        let tray_poll = if (tray_on || dock_on) && !self.focused {
+        let tray_poll = if self.light_poll_runs() {
             Subscription::run_with(
                 tray::Poll {
                     paths: self.paths.clone(),
@@ -1377,7 +1376,7 @@ impl App {
         // Never dropped once installed, since its events come from the one
         // install.
         #[cfg(target_os = "macos")]
-        let dock = if self.dock.installed {
+        let dock = if self.dock_listens() {
             Subscription::run(dock::events)
         } else {
             Subscription::none()
@@ -1437,7 +1436,9 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         let poll_focus = self.toast_focus_may_have_changed(&message);
         let screen = self.screen_key();
+        let prompt_was_up = self.prompt_showing();
         let task = self.update_message(message);
+        let prompt = self.show_raised_prompt(prompt_was_up);
         // One place for every path that changes the theme: an Appearance
         // edit, a save, Revert, leaving Settings, or the system's mode.
         self.sync_palette();
@@ -1529,7 +1530,7 @@ impl App {
         } else {
             Task::none()
         };
-        Task::batch([task, strip, focus, wakes, rescaled, fullscreen])
+        Task::batch([task, prompt, strip, focus, wakes, rescaled, fullscreen])
     }
 
     fn update_message(&mut self, message: Message) -> Task<Message> {
@@ -2563,8 +2564,7 @@ fn run() -> anyhow::Result<()> {
     iced::daemon(
         move || {
             let (mut app, task) = App::boot(paths.clone());
-            // macOS has the Dock instead (plan 0078, Q18).
-            app.tray.service = !cfg!(target_os = "macos");
+            app.tray.service = tray_service();
             app.instance = instance.clone();
             (app, Task::batch([task, dock::boot()]))
         },
@@ -2578,6 +2578,12 @@ fn run() -> anyhow::Result<()> {
     .subscription(App::subscription)
     .run()?;
     Ok(())
+}
+
+/// Whether the app serves a tray icon. macOS has the Dock instead (plan
+/// 0078, Q18).
+fn tray_service() -> bool {
+    cfg!(target_os = "linux")
 }
 
 fn app_icon() -> Option<window::Icon> {

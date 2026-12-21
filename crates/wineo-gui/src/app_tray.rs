@@ -252,6 +252,11 @@ impl App {
     /// compositor may refuse to focus it.
     pub(crate) fn open_window(&mut self) -> Task<Message> {
         match self.main_window {
+            // winit won't focus a minimized window, and a Dock click or a
+            // quit's question on the Mac needs it back.
+            Some(id) if self.dock.installed => {
+                window::minimize(id, false).chain(window::gain_focus(id))
+            }
             Some(id) => window::gain_focus(id),
             None => {
                 let (id, open) = crate::open_main_window(
@@ -287,6 +292,12 @@ impl App {
         let Some(id) = self.main_window.take() else {
             return drag;
         };
+        // A quit AppKit waits on can't be answered from a hidden window, so
+        // it's a no, as Keep working is; the prompt stays for when the
+        // window comes back, as it does on Linux.
+        if self.dock.quit_asked {
+            self.dock.answer(false);
+        }
         self.focused = false;
         self.close_pad_gate();
         self.modifiers = keyboard::Modifiers::empty();

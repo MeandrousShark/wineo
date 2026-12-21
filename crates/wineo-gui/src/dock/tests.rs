@@ -11,11 +11,39 @@ use crate::sort_control::tests::{Ran, run_counting};
 use crate::tray::tests::example;
 use crate::{App, Message, OperationKind};
 
-/// The example library with the Dock installed, as macOS's launch leaves it.
-fn docked() -> App {
+/// The example library with the Dock installed, as macOS's launch leaves it,
+/// and an AppKit that waits on every quit and takes every answer.
+pub(crate) fn docked() -> App {
     let mut app = example();
-    app.dock.installed = true;
+    dock(&mut app);
     app
+}
+
+pub(crate) fn dock(app: &mut App) {
+    app.dock.installed = true;
+    app.dock.appkit = AppKit {
+        reply: |_| true,
+        waiting: || true,
+    };
+}
+
+/// The un-minimizes and focus requests `task` makes, in order.
+fn window_actions(task: iced::Task<Message>) -> Vec<(&'static str, window::Id)> {
+    use iced_runtime::window::Action as Window;
+    let mut actions = Vec::new();
+    crate::test_tasks::each_action(task, |action| match action {
+        iced_runtime::Action::Window(Window::Minimize(id, false)) => {
+            actions.push(("restore", id));
+        }
+        iced_runtime::Action::Window(Window::GainFocus(id)) => actions.push(("focus", id)),
+        _ => {}
+    });
+    actions
+}
+
+fn unminimizes_then_focuses(actions: &[(&str, window::Id)], id: window::Id) -> bool {
+    let at = |wanted: &str| actions.iter().position(|&action| action == (wanted, id));
+    matches!((at("restore"), at("focus")), (Some(restore), Some(focus)) if restore < focus)
 }
 
 fn ids(items: &[Item]) -> Vec<&str> {
@@ -212,12 +240,21 @@ fn quitting_with_nothing_running_answers_yes_at_the_exits_last_step() {
     assert!(app.dock.answers.is_empty());
     let ran = run(quit);
     assert!(asks_for_the_exit(&ran));
-    assert!(!ran.exits, "AppKit ends the process, not iced");
+    assert!(!ran.exits, "the exit waits for its last step");
     let exit = app.update(Message::Exit);
     assert_eq!(app.dock.answers, [true]);
     assert!(!app.dock.quit_asked);
-    // Off macOS, and off the main thread, no answer reaches AppKit, so
-    // iced exits as usual.
+    // AppKit took the yes and ends the process itself.
+    assert!(!run(exit).exits);
+}
+
+#[test]
+fn a_yes_appkit_doesnt_take_exits_through_iced() {
+    let mut app = docked();
+    app.dock.appkit.reply = |_| false;
+    let _ = app.update(Message::Dock(Event::Quit));
+    let exit = app.update(Message::Exit);
+    assert_eq!(app.dock.answers, [true]);
     assert!(run(exit).exits);
 }
 
@@ -275,4 +312,136 @@ fn deciding_against_needs_every_way_out_gone() {
     assert!(!decided_against(true, false, false));
     assert!(!decided_against(false, true, false));
     assert!(!decided_against(false, false, true));
+}
+
+#[test]
+fn closing_the_window_at_the_prompt_answers_no_and_keeps_the_prompt() {
+    let mut app = docked();
+    let _ = app.start_named("stardew".into());
+    let _ = app.update(Message::Dock(Event::Quit));
+    assert!(app.close_prompt && app.main_window.is_some());
+    let _ = app.update(app.window_event(window::Event::CloseRequested));
+    assert_eq!(app.main_window, None);
+    assert_eq!(app.dock.answers, [false], "AppKit isn't left waiting");
+    assert!(
+        app.close_prompt && !app.closing && !app.exiting,
+        "as on Linux"
+    );
+}
+
+#[test]
+fn the_prompt_brings_back_a_minimized_window() {
+    let mut app = docked();
+    let id = app.main_window.unwrap();
+    let _ = app.start_named("stardew".into());
+    let quit = app.update(Message::Dock(Event::Quit));
+    assert!(app.close_prompt);
+    assert!(unminimizes_then_focuses(&window_actions(quit), id));
+}
+
+#[test]
+fn a_dock_click_brings_back_a_minimized_window() {
+    let mut app = docked();
+    let id = app.main_window.unwrap();
+    let reopen = app.update(Message::Dock(Event::Reopen));
+    assert!(unminimizes_then_focuses(&window_actions(reopen), id));
+}
+
+#[test]
+fn a_quit_appkit_isnt_waiting_on_does_nothing() {
+    let mut app = docked();
+    app.dock.appkit.waiting = || false;
+    let _ = app.start_named("stardew".into());
+    let quit = app.update(Message::Dock(Event::Quit));
+    assert!(!app.close_prompt && !app.closing && !app.exiting);
+    assert!(!app.dock.quit_asked);
+    assert!(app.dock.answers.is_empty());
+    assert!(!asks_for_the_exit(&run(quit)));
+}
+
+#[test]
+fn while_closing_the_dock_starts_and_shows_nothing() {
+    let mut app = docked();
+    let _ = app.start_named("stardew".into());
+    let _ = app.update(Message::Dock(Event::Quit));
+    let _ = app.update(Message::CancelAndClose);
+    assert!(app.closing && !app.exiting);
+    let _ = app.hide_window();
+    for event in [
+        Event::Reopen,
+        Event::Row("add".into()),
+        Event::Row("play:notepad".into()),
+    ] {
+        let _ = app.update(Message::Dock(event));
+        assert_eq!(app.main_window, None);
+        assert!(app.flow.is_none());
+        assert!(
+            app.operation
+                .as_ref()
+                .is_some_and(|operation| operation.name == "stardew")
+        );
+    }
+}
+
+#[test]
+fn behind_the_prompt_the_dock_does_what_the_tray_does() {
+    let mut app = docked();
+    let _ = app.start_named("stardew".into());
+    let _ = app.update(Message::Dock(Event::Quit));
+    assert!(app.close_prompt && !app.closing);
+    let _ = app.update(Message::Dock(Event::Row("add".into())));
+    let mut tray = docked();
+    tray.dock.installed = false;
+    let _ = tray.start_named("stardew".into());
+    let _ = tray.update(Message::Tray(tray::Event::Quit));
+    let _ = tray.update(Message::Tray(tray::Event::Add));
+    assert_eq!(app.flow.is_some(), tray.flow.is_some());
+    assert_eq!(app.close_prompt, tray.close_prompt);
+}
+
+#[test]
+fn a_stale_row_for_a_linux_only_game_starts_nothing() {
+    let mut app = docked();
+    let _ = app.update(Message::Pressed);
+    assert!(ids(&app.dock.items).contains(&"play:stardew"));
+    let card = app
+        .cards
+        .iter_mut()
+        .find(|card| card.name == "stardew")
+        .unwrap();
+    card.refused = Some(Feature::Steam);
+    let _ = app.update(Message::Dock(Event::Row("play:stardew".into())));
+    assert!(app.operation.is_none());
+    assert!(app.main_window.is_some());
+}
+
+#[test]
+fn a_stale_row_for_a_game_thats_gone_only_shows_the_window() {
+    let mut app = docked();
+    let _ = app.update(app.window_event(window::Event::CloseRequested));
+    let _ = app.update(Message::Dock(Event::Row("play:removed-since".into())));
+    assert!(app.operation.is_none());
+    assert!(app.main_window.is_some());
+}
+
+#[test]
+fn the_dock_listens_once_installed_and_polls_while_the_window_is_away() {
+    let mut app = example();
+    assert!(!app.dock_listens());
+    app.focused = false;
+    assert!(!app.light_poll_runs(), "no tray and no Dock");
+    dock(&mut app);
+    assert!(app.dock_listens());
+    assert!(app.light_poll_runs());
+    app.focused = true;
+    assert!(!app.light_poll_runs(), "the rescan runs instead");
+    app.focused = false;
+    app.closing = true;
+    assert!(!app.light_poll_runs());
+    assert!(app.dock_listens(), "the exit still answers a quit");
+}
+
+#[test]
+fn only_linux_has_the_tray_service() {
+    assert_eq!(crate::tray_service(), cfg!(target_os = "linux"));
 }

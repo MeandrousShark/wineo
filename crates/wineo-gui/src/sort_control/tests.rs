@@ -1645,3 +1645,19 @@ fn a_pick_made_while_a_write_runs_is_written_when_it_finishes() {
     let view = wineo_core::library::load(&app.paths).view;
     assert_eq!((view.sort, view.descending), (SortKey::Name, false));
 }
+
+/// A second quit request while a quit waits on `library.toml` writes
+/// (macOS: a logout during that wait) leaves the wait to finish; the exit's
+/// last step answers both.
+#[test]
+fn a_dock_quit_during_the_write_wait_doesnt_cut_it_short() {
+    let (_root, mut app) = loaded();
+    crate::dock::tests::dock(&mut app);
+    let _stalled = app.update(Message::Sort(Event::FlipDirection));
+    let _ = app.update(Message::Dock(crate::dock::Event::Quit));
+    assert!(app.closing && app.close_quietly && app.close_by.is_some());
+    assert!(!app.exiting);
+    let _ = app.update(Message::Dock(crate::dock::Event::Quit));
+    assert!(!app.exiting, "the writes still get their wait");
+    assert!(app.dock.quit_asked && app.dock.answers.is_empty());
+}

@@ -36,6 +36,25 @@ pub(crate) struct Item {
     pub(crate) title: String,
 }
 
+/// AppKit's side of a quit, which tests swap for their own.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AppKit {
+    /// Answers the quit AppKit waits on; false when the answer doesn't
+    /// reach AppKit.
+    pub(crate) reply: fn(bool) -> bool,
+    /// AppKit waits on an answer nobody has given yet.
+    pub(crate) waiting: fn() -> bool,
+}
+
+impl Default for AppKit {
+    fn default() -> Self {
+        Self {
+            reply,
+            waiting: quit_waiting,
+        }
+    }
+}
+
 /// The app's side of the Dock.
 #[derive(Debug, Default)]
 pub(crate) struct Dock {
@@ -46,6 +65,7 @@ pub(crate) struct Dock {
     pub(crate) quit_asked: bool,
     /// The rows last handed to the Dock.
     pub(crate) items: Vec<Item>,
+    pub(crate) appkit: AppKit,
     /// Every answer given, for tests on any OS.
     #[cfg(test)]
     pub(crate) answers: Vec<bool>,
@@ -58,7 +78,7 @@ impl Dock {
         self.quit_asked = false;
         #[cfg(test)]
         self.answers.push(quit);
-        reply(quit)
+        (self.appkit.reply)(quit)
     }
 }
 
@@ -132,10 +152,12 @@ mod mac {
     /// and the app goes on without the Dock.
     pub(crate) fn install() -> bool {
         let (sender, receiver) = mpsc::unbounded();
-        // AppKit's callbacks only queue the event.
-        let installed = wineo_macos::install(move |event| {
-            let _ = sender.unbounded_send(Event::from(event));
-        });
+        // AppKit's callbacks only queue the event. A send fails once the
+        // receiver is gone, and AppKit then doesn't wait on a quit nobody
+        // hears: it's cancelled, which is safer than a yes for a logout
+        // with work running.
+        let installed =
+            wineo_macos::install(move |event| sender.unbounded_send(Event::from(event)).is_ok());
         match installed {
             Ok(()) => {
                 *EVENTS.lock().unwrap_or_else(PoisonError::into_inner) = Some(receiver);
@@ -170,21 +192,28 @@ mod mac {
         );
     }
 
-    /// Answers the quit AppKit waits on. False when no answer reaches
-    /// AppKit, so a yes has to exit by itself.
     pub(crate) fn reply(quit: bool) -> bool {
         wineo_macos::reply_to_quit(quit)
+    }
+
+    pub(crate) fn quit_waiting() -> bool {
+        wineo_macos::quit_waiting()
     }
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use mac::{events, install, reply, set_menu};
+pub(crate) use mac::{events, install, quit_waiting, reply, set_menu};
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn set_menu(_items: &[Item]) {}
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn reply(_quit: bool) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn quit_waiting() -> bool {
     false
 }
 
@@ -198,4 +227,4 @@ pub(crate) fn boot() -> iced::Task<crate::Message> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -2030,3 +2030,29 @@ fn ctrl_enter_on_save_save_anyway_and_the_quit_prompts_keep_editing() {
     assert_eq!(text_of(&app), "x");
     assert_eq!(stored(&app, "bravo"), None);
 }
+
+#[test]
+fn a_quit_waiting_on_a_save_shows_its_prompt_in_a_closed_window() {
+    let (_root, mut app) = editing("bravo", None);
+    crate::dock::tests::dock(&mut app);
+    type_text(&mut app, "x");
+    let save = app.update(Message::Notes(Event::Save));
+    app.operation = Some(crate::Operation {
+        name: "game".into(),
+        kind: crate::OperationKind::Start,
+        token: Some(wineo_core::cancel::Token::new()),
+        cancelled: false,
+        status: "Working...".into(),
+        install_done: None,
+        installing: false,
+        after_hook: false,
+    });
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert_eq!(app.main_window, None);
+    let _ = app.update(Message::Dock(crate::dock::Event::Quit));
+    assert!(app.close_prompt && app.close_quietly && app.main_window.is_none());
+    finish(&mut app, save);
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("x"));
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
+    assert!(app.main_window.is_some(), "the question needs the window");
+}
