@@ -95,15 +95,13 @@ impl App {
             Ok(outcome) if !cancelled => self.hide_for_start(&name, *outcome),
             _ => Task::none(),
         };
-        let mut switch = Task::none();
         if self.selected.as_deref() == Some(&name)
             && let Err(error) = result
             && !cancelled
         {
             self.panel_error = Some(error);
-            switch = self.look_for_switch(&name);
         }
-        Task::batch([hide, switch, self.reload_library_once()])
+        Task::batch([hide, self.reload_library_once()])
     }
 
     pub(crate) fn stop_finished(

@@ -202,6 +202,13 @@ fn a_missing_app_names_the_other_when_that_one_qualifies() {
         "runner `crossover`: CrossOver.app isn't installed with its arm64 loader, but `crossover-preview` (CrossOver Preview.app) is. Move environments to it with `wineo runners switch crossover crossover-preview`."
     );
 
+    // Only a working other app makes it the error the app offers a switch
+    // for.
+    let switch = |found: Result<Runner>| matches!(found, Err(Error::OtherCrossOver(_)));
+    assert!(switch(resolve_by(CROSSOVER_PREVIEW, missing_preview)));
+    assert!(switch(resolve_by(CROSSOVER, skipped_stable)));
+    assert!(!switch(resolve_by(CROSSOVER, |_| Found::Missing)));
+
     // Any other reason is named as it is, not as a missing loader.
     for reason in [
         Skipped::NoWine,

@@ -267,6 +267,12 @@ pub enum Error {
     #[error("{0}")]
     CrossOver(String),
 
+    /// The CrossOver app an environment names isn't usable while the other
+    /// one is, as `crossover::text::use_other` words it. Its own variant so
+    /// the app can offer the switch without reading the words.
+    #[error("{0}")]
+    OtherCrossOver(String),
+
     #[error("cannot resolve runner alias `{name}`: {reason}")]
     RunnerAlias { name: String, reason: String },
 

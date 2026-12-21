@@ -310,7 +310,8 @@ impl App {
         }
     }
 
-    /// Shows a held error in `name`'s panel, which just opened. The error
+    /// Shows a held error, or a runner switch's result, in `name`'s panel,
+    /// which just opened. The error
     /// belongs to its card, so another card's panel leaves it held.
     pub(crate) fn show_held_error(&mut self, name: &str) {
         if self
@@ -322,6 +323,7 @@ impl App {
         {
             self.panel_error = Some(error);
         }
+        self.show_held_switch(name);
     }
 
     /// The light poll's running set. What it no longer lists has stopped,

@@ -496,3 +496,22 @@ fn launch_notes_wrap_core_warnings_in_pirate_english() {
         Some("Warning: gamemode missing")
     );
 }
+
+/// The switch button's own error is told by its type: the same words on
+/// another error, or any other failure, don't offer it.
+#[test]
+fn only_the_other_crossover_error_needs_the_switch() {
+    use wineo_core::Error;
+    let needs = |error: anyhow::Error| start_failed(&error, PanelError::from_error(&error));
+    let words = "use the other one";
+    let typed = anyhow::Error::from(Error::OtherCrossOver(words.into()));
+    assert_eq!(
+        needs(typed),
+        (PanelError::from_error(&anyhow::anyhow!(words)), true)
+    );
+    let wrapped = anyhow::Error::from(Error::OtherCrossOver(words.into())).context("starting");
+    assert!(needs(wrapped).1);
+    assert!(!needs(Error::CrossOver(words.into()).into()).1);
+    assert!(!needs(Error::AlreadyRunning("game".into()).into()).1);
+    assert!(!needs(anyhow::anyhow!(words)).1);
+}

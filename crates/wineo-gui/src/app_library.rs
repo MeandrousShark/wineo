@@ -170,7 +170,7 @@ impl App {
                 Task::none()
             }
         }));
-        Task::batch([settled, rechecks, epic_rechecks])
+        Task::batch([settled, rechecks, epic_rechecks, self.recheck_switch()])
     }
 
     /// Shows `cards`, and returns the scroll a motion it settled was
@@ -305,6 +305,7 @@ impl App {
         {
             self.tray.held_error = None;
         }
+        self.runner_switch.drop_gone(&cards);
         self.refreshing = false;
         self.loaded = true;
         if self.hook_stop_confirm.as_ref().is_some_and(|name| {

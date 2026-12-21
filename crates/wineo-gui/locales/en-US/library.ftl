@@ -65,6 +65,7 @@ runner-switch-none = No environments use { $from }.
 runner-switch-refused = { $name } stays on { $from }: { $error }
 runner-switch-changed = { $name } no longer uses { $from }, so it was skipped.
 runner-switch-warned = { $name } moved to { $to }, but: { $error }
+runner-switch-stale = That changed, so nothing moved.
 panel-unresolved = an installer did not finish cleanly
 panel-install-interrupted = Its install was interrupted. Finish it before playing.
 panel-update-interrupted = Its last update was interrupted. Finish it before playing.

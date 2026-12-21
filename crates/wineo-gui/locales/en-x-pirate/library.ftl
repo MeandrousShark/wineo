@@ -65,6 +65,7 @@ runner-switch-none = No environments sail with { $from }.
 runner-switch-refused = { $name } stays aboard { $from }: { $error }
 runner-switch-changed = { $name } no longer sails with { $from }, so it was passed over.
 runner-switch-warned = { $name } sailed over to { $to }, but: { $error }
+runner-switch-stale = That changed course, so nothin' moved.
 panel-unresolved = an installer ran aground and didn't finish
 panel-install-interrupted = Its install was cut short. Finish it afore ye sail.
 panel-update-interrupted = Its last update was cut short. Finish it afore ye sail.

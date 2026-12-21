@@ -568,6 +568,9 @@ pub(crate) enum Message {
     LaunchNote(String, String),
     InstallPhase(String, bool),
     StartFinished(String, Result<wineo_core::launch::StartOutcome, PanelError>),
+    /// A start that failed because the environment's CrossOver isn't usable
+    /// while the other one is.
+    StartNeedsSwitch(String, PanelError),
     StopFinished(String, Result<Vec<String>, PanelError>),
     Install,
     Uninstall(String),
@@ -798,12 +801,13 @@ pub(crate) enum Message {
     /// A remap row's wait for a pad button may be over, tagged with its
     /// wakeup.
     CaptureTimeout(u64),
-    /// What a failed start found about moving to the other CrossOver.
-    SwitchOffered(Option<runner_switch::Offer>),
+    /// What a lookup, by its generation, found about moving to the other
+    /// CrossOver.
+    SwitchOffered(u64, Option<runner_switch::Found>),
     /// The runner-not-found error's button.
     SwitchRunner,
-    /// What moving to the other CrossOver did, worded.
-    RunnerSwitched(Result<String, String>),
+    /// What moving to the other CrossOver did.
+    RunnerSwitched(Result<runner_switch::Done, String>),
 }
 
 /// The capability list the app runs on. Tests stay on the Linux list on
@@ -1272,6 +1276,7 @@ impl App {
             || self.art_busy()
             || self.flow.as_ref().is_some_and(flow::Page::busy)
             || self.settings.as_ref().is_some_and(|page| page.saving)
+            || self.runner_switch_running()
     }
 
     // Only tests ask now: spinners animate themselves while drawn.
@@ -1460,6 +1465,7 @@ impl App {
         let poll_focus = self.toast_focus_may_have_changed(&message);
         let screen = self.screen_key();
         let task = self.update_message(message);
+        self.settle_switch();
         // One place for every path that changes the theme: an Appearance
         // edit, a save, Revert, leaving Settings, or the system's mode.
         self.sync_palette();
@@ -1777,8 +1783,9 @@ impl App {
                 Task::none()
             }
             Message::StartFinished(name, result) => self.start_finished(name, result),
-            Message::SwitchOffered(offer) => {
-                self.switch_offered(offer);
+            Message::StartNeedsSwitch(name, error) => self.start_needs_switch(name, error),
+            Message::SwitchOffered(generation, found) => {
+                self.switch_offered(generation, found);
                 Task::none()
             }
             Message::SwitchRunner => self.switch_runner(),
@@ -2382,6 +2389,7 @@ impl App {
             || self.operation.is_some()
             || self.flow.as_ref().is_some_and(flow::Page::busy)
             || self.settings.as_ref().is_some_and(|page| page.saving)
+            || self.runner_switch_running()
     }
 
     /// Rereads the disk facts `view` shows reasons from. Cheap enough to run

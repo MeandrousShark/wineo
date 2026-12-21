@@ -281,6 +281,9 @@ impl App {
         if self.settings.as_ref().is_some_and(|page| page.saving) {
             work.push("a settings save".to_owned());
         }
+        if self.runner_switch_running() {
+            work.push("moving environments".to_owned());
+        }
         work
     }
 
