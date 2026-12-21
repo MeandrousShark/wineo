@@ -185,7 +185,7 @@ pub(crate) fn key(
     }
     if status != iced::event::Status::Captured
         && app.toast.is_some()
-        && modifiers == crate::modifiers::PRIMARY
+        && modifiers == crate::modifiers::primary_key()
         && matches!(key.as_ref(), Key::Character("z" | "Z"))
     {
         return Some(app.undo_remove());

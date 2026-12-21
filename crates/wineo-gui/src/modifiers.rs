@@ -28,6 +28,19 @@ impl Keys {
         Self::LINUX
     };
 
+    /// This platform's, or the ones a test pretends to run on.
+    pub(crate) fn here() -> Self {
+        #[cfg(test)]
+        if let Some(keys) = tests::pretended() {
+            return keys;
+        }
+        Self::HERE
+    }
+
+    pub(crate) fn macos(self) -> bool {
+        self.primary == Self::MACOS.primary
+    }
+
     pub(crate) fn primary(self, held: Modifiers) -> bool {
         held.contains(self.primary)
     }
@@ -35,26 +48,41 @@ impl Keys {
     pub(crate) fn primary_only(self, held: Modifiers) -> bool {
         self.primary(held) && !held.contains(self.other)
     }
+
+    /// The modifiers of the Find shortcut. Ctrl+Cmd+F is macOS's own full
+    /// screen key, while Linux has always taken Find with Super held too.
+    pub(crate) fn find(self, held: Modifiers) -> bool {
+        if self.macos() {
+            self.primary_only(held)
+        } else {
+            self.primary(held)
+        }
+    }
 }
 
-/// The primary key alone, for tests and for code that sends a key press
-/// itself.
+/// The primary key alone, in tests.
+#[cfg(test)]
 pub(crate) const PRIMARY: Modifiers = Keys::HERE.primary;
 
 /// The key that spoils a primary shortcut, in tests.
 #[cfg(test)]
 pub(crate) const OTHER: Modifiers = Keys::HERE.other;
 
+/// The primary key alone, for code that compares or sends a whole press.
+pub(crate) fn primary_key() -> Modifiers {
+    Keys::here().primary
+}
+
 /// The primary key is held, whatever else is.
 pub(crate) fn primary(held: Modifiers) -> bool {
-    Keys::HERE.primary(held)
+    Keys::here().primary(held)
 }
 
 /// The primary key is held and not the other one (Super on Linux, Ctrl on
 /// macOS). Alt and Shift are the caller's to check.
 pub(crate) fn primary_only(held: Modifiers) -> bool {
-    Keys::HERE.primary_only(held)
+    Keys::here().primary_only(held)
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

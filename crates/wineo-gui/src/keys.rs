@@ -44,7 +44,8 @@ pub(crate) fn action(
 ) -> Action {
     match key.as_ref() {
         Key::Character(character)
-            if crate::modifiers::primary(modifiers) && character.eq_ignore_ascii_case("f") =>
+            if crate::modifiers::Keys::here().find(modifiers)
+                && character.eq_ignore_ascii_case("f") =>
         {
             Action::FocusSearch
         }
@@ -731,6 +732,37 @@ mod tests {
             ),
             Action::GridFromSearch
         );
+    }
+
+    fn letter(letter: &str, held: Modifiers) -> Action {
+        let key = Key::Character(letter.into());
+        action(&key, held, false, false, false, true)
+    }
+
+    #[test]
+    fn layout_and_mark_all_reject_the_other_key_and_find_does_on_macos() {
+        use crate::modifiers::{Keys, tests::pretend};
+        for keys in [Keys::LINUX, Keys::MACOS] {
+            let _keys = pretend(keys);
+            let both = keys.primary | keys.other;
+            for (key, does) in [
+                ("l", Action::ToggleLayout),
+                ("a", Action::MarkAll),
+                ("f", Action::FocusSearch),
+            ] {
+                assert_eq!(letter(key, keys.primary), does, "{keys:?}");
+                assert_eq!(letter(key, keys.other), Action::None, "{keys:?} {key}");
+            }
+            assert_eq!(letter("l", both), Action::None, "{keys:?}");
+            assert_eq!(letter("a", both), Action::None, "{keys:?}");
+            // Ctrl+Cmd+F is macOS's full screen key; Linux has always found.
+            let found = if keys.macos() {
+                Action::None
+            } else {
+                Action::FocusSearch
+            };
+            assert_eq!(letter("f", both), found, "{keys:?}");
+        }
     }
 }
 

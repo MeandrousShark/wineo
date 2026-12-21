@@ -2,6 +2,30 @@ use iced::keyboard::Modifiers;
 
 use super::*;
 
+thread_local! {
+    static PRETENDED: std::cell::Cell<Option<Keys>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn pretended() -> Option<Keys> {
+    PRETENDED.get()
+}
+
+/// Runs this thread's app on `keys` until dropped, so Linux tests cover the
+/// macOS shortcuts. iced's own Cmd or Ctrl stays the real platform's.
+#[must_use]
+pub(crate) struct Pretend(());
+
+pub(crate) fn pretend(keys: Keys) -> Pretend {
+    PRETENDED.set(Some(keys));
+    Pretend(())
+}
+
+impl Drop for Pretend {
+    fn drop(&mut self) {
+        PRETENDED.set(None);
+    }
+}
+
 const SHIFT: Modifiers = Modifiers::SHIFT;
 const ALT: Modifiers = Modifiers::ALT;
 
@@ -53,4 +77,15 @@ fn the_helpers_use_this_platforms_keys() {
     // Ctrl check would pass the wrong key.
     assert_eq!(primary(Modifiers::CTRL), cfg!(not(target_os = "macos")));
     assert_eq!(primary(Modifiers::LOGO), cfg!(target_os = "macos"));
+}
+
+#[test]
+fn find_takes_the_other_key_on_linux_but_not_on_macos() {
+    let both = Modifiers::CTRL | Modifiers::LOGO;
+    assert!(Keys::LINUX.find(Modifiers::CTRL));
+    assert!(Keys::LINUX.find(both));
+    assert!(!Keys::LINUX.find(Modifiers::LOGO));
+    assert!(Keys::MACOS.find(Modifiers::LOGO));
+    assert!(!Keys::MACOS.find(both), "macOS's full screen key");
+    assert!(!Keys::MACOS.find(Modifiers::CTRL));
 }
