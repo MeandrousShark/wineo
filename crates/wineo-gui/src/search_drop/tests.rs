@@ -289,6 +289,17 @@ fn tab_and_shift_tab_out_of_the_field_close_it_and_move_on_from_the_icon() {
 }
 
 #[test]
+fn a_primary_key_tab_neither_closes_the_field_nor_moves_focus() {
+    let (_root, mut app) = library(200);
+    let mut window = Window::new(&mut app);
+    opened_with(&mut app, &mut window, "g");
+    let before = window.focused(&app);
+    window.key(&mut app, Named::Tab, Modifiers::COMMAND);
+    assert!(app.search_open);
+    assert_eq!(window.focused(&app), before);
+}
+
+#[test]
 fn down_out_of_the_field_closes_it_and_goes_to_the_grid() {
     let (_root, mut app) = library(200);
     let mut window = Window::new(&mut app);

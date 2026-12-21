@@ -716,6 +716,23 @@ fn ctrl_wheel_at_either_end_of_the_range_is_still_taken() {
 }
 
 #[test]
+fn a_held_primary_key_keeps_a_partial_trackpad_step_and_letting_go_drops_it() {
+    let pixels = |y| Event::Wheel(ScrollDelta::Pixels { x: 0.0, y });
+    let (_root, mut app) = library(4);
+    let _ = zoom(&mut app, pixels(30.0));
+    assert_eq!(app.zoom, 100);
+    let _ = app.update(Message::Modifiers(Modifiers::COMMAND));
+    let _ = zoom(&mut app, pixels(40.0));
+    assert_eq!(app.zoom, 110);
+
+    let (_root, mut app) = library(4);
+    let _ = zoom(&mut app, pixels(30.0));
+    let _ = app.update(Message::Modifiers(Modifiers::empty()));
+    let _ = zoom(&mut app, pixels(40.0));
+    assert_eq!(app.zoom, 100);
+}
+
+#[test]
 fn trackpad_pixels_add_up_to_steps_and_reset() {
     let pixels = |y| Event::Wheel(ScrollDelta::Pixels { x: 0.0, y });
     let (_root, mut app) = library(4);

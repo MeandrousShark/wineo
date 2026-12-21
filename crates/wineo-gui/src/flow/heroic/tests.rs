@@ -1352,6 +1352,22 @@ fn grid_keys_toggle_select_all_and_import() {
 }
 
 #[test]
+fn the_primary_key_with_enter_is_left_to_the_flows_submit_on_the_grid() {
+    let root = tempdir().unwrap();
+    let mut page = grid_page(root.path());
+    let step = page.step;
+    assert!(
+        page.key(
+            &Key::Named(Named::Enter),
+            keyboard::Modifiers::COMMAND,
+            900.0
+        )
+        .is_none()
+    );
+    assert_eq!(page.step, step);
+}
+
+#[test]
 fn a_heroic_poster_is_prefilled_and_stored_as_grid_art() {
     let root = tempdir().unwrap();
     let mut page = grid_page(root.path());

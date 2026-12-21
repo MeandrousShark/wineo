@@ -1179,6 +1179,17 @@ fn with_toast(app: &mut App) {
 }
 
 #[test]
+fn the_primary_key_and_n_open_add_when_no_menu_is_open() {
+    let (_root, mut app) = loaded();
+    let _ = app.update(Message::Key(
+        Key::Character("n".into()),
+        Modifiers::COMMAND,
+        iced::event::Status::Ignored,
+    ));
+    assert!(app.flow.is_some());
+}
+
+#[test]
 fn shortcuts_wait_while_the_menu_is_open() {
     let (_root, mut app) = loaded();
     with_toast(&mut app);
