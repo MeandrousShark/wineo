@@ -14,7 +14,7 @@ fn the_macos_list_offers_no_wine_runner_for_an_existing_prefix() {
     let bin = paths.default_runner_root().join("fake-wine").join("bin");
     fs::create_dir_all(&bin).unwrap();
     for program in ["wine", "wineserver"] {
-        write_script(&bin.join(program), "#!/bin/sh\nexit 0\n");
+        write_script(bin.join(program), "#!/bin/sh\nexit 0\n");
     }
     let names = |capabilities| {
         runner_choices(&paths, capabilities)
