@@ -124,6 +124,7 @@ new-no-provider = No download provider for { $component }
 ## own name.
 
 new-runner-unavailable = Runner { $runner } is unavailable. Choose a provider to download its latest release:
+new-runner-missing = { $runner } isn't installed.
 new-component-missing-latest = Missing { $provider } latest release. Download it before creating this environment?
 new-component-missing-build = Missing { $provider } exact build { $build }. Download it before creating this environment?
 new-download-ge-proton = Download GE-Proton
@@ -143,6 +144,7 @@ new-cleaning-up = Cleaning up installer...
 new-registered = Environment registered
 new-native-registered = Native environment registered
 new-components-omitted = Template components bundled by Proton were omitted
+new-settings-omitted = Left out template settings { $runner } can't use
 new-component-changes =
     { $count ->
         [one] Applied { $count } component change

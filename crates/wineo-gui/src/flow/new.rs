@@ -1781,11 +1781,14 @@ impl Page {
             }
             if let Some(template) = &self.template_preview {
                 let effects = template_effects_on(template, &self.draft, self.capabilities);
-                let mut summary = column![text(tr!("new-template-sets")).size(12)].spacing(2);
-                for effect in effects {
-                    summary = summary.push(text(effect).size(12));
+                // Nothing left that CrossOver can use needs no heading.
+                if self.capabilities.has(Feature::LinuxRunners) || !effects.is_empty() {
+                    let mut summary = column![text(tr!("new-template-sets")).size(12)].spacing(2);
+                    for effect in effects {
+                        summary = summary.push(text(effect).size(12));
+                    }
+                    form = form.push(summary);
                 }
-                form = form.push(summary);
             }
             form = form.push(self.art_offer_view(palette, key_available));
             form = form.push(
@@ -1836,14 +1839,17 @@ impl Page {
                         .color(palette.muted),
                     );
                 }
-                options_body = options_body.push(text(tr!("new-arch-override"))).push(
-                    pick_list(
-                        self.arch_picks(),
-                        Some(self.draft.arch.map_or(ArchPick::Default, ArchPick::Arch)),
-                        ArchPick::event,
-                    )
-                    .wineo_style(palette),
-                );
+                // CrossOver has no architecture to choose.
+                if self.capabilities.has(Feature::LinuxRunners) {
+                    options_body = options_body.push(text(tr!("new-arch-override"))).push(
+                        pick_list(
+                            self.arch_picks(),
+                            Some(self.draft.arch.map_or(ArchPick::Default, ArchPick::Arch)),
+                            ArchPick::event,
+                        )
+                        .wineo_style(palette),
+                    );
+                }
                 options_body = options_body.push(text(tr!("new-prefix-override"))).push(
                     row![
                         text_input(&tr!("new-prefix-default-path"), &self.draft.prefix)
@@ -1939,11 +1945,13 @@ impl Page {
         let mut note = column![].spacing(8).width(Fill);
         match prerequisite {
             Prerequisite::Runner(name) => {
-                note = note.push(
-                    wrapped(tr!("new-runner-unavailable", runner = name.as_str()))
-                        .color(palette.warning),
-                );
                 let downloads = self.capabilities.has(Feature::RunnerDownloads);
+                let missing = if downloads {
+                    tr!("new-runner-unavailable", runner = name.as_str())
+                } else {
+                    tr!("new-runner-missing", runner = name.as_str())
+                };
+                note = note.push(wrapped(missing).color(palette.warning));
                 if downloads && name != "Proton-CachyOS-Latest" {
                     note = note.push(download(tr!("new-download-ge-proton"), Provider::GeProton));
                 }
@@ -2570,7 +2578,12 @@ fn read_options_on(paths: &Paths, capabilities: Capabilities) -> Result<Options,
         runner: global.defaults.runner,
         templates,
         runners,
-        arch: global.defaults.arch,
+        // What `prepare` gives every CrossOver environment.
+        arch: if capabilities.has(Feature::LinuxRunners) {
+            global.defaults.arch
+        } else {
+            Arch::Win64
+        },
     })
 }
 
@@ -2613,7 +2626,8 @@ fn template_effects_on(
             tr!("new-sets-runner", runner = runner.as_str())
         });
     }
-    if draft.arch.is_none()
+    if linux
+        && draft.arch.is_none()
         && let Some(arch) = template.arch
     {
         effects.push(tr!("new-sets-arch", arch = arch.to_string()));
@@ -2766,7 +2780,8 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
         Err(error) => return Err(error.to_string()),
     };
     let proton = runner.as_ref().is_none_or(Runner::is_proton);
-    let arch = if proton {
+    let crossover = runner.as_ref().is_some_and(Runner::is_crossover);
+    let arch = if proton || crossover {
         Arch::Win64
     } else {
         draft
@@ -2788,6 +2803,12 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
     }
     .prefix_dir(paths, &global)
     .map_err(|error| error.to_string())?;
+    // Core's plan makes the same checks at Create.
+    if let Some(runner) = runner.as_ref().filter(|_| crossover) {
+        wineo_core::prefix::check_new(runner, &prefix)
+            .and_then(|()| wineo_core::environment::check_prefix_for(paths, name, &prefix, true))
+            .map_err(|error| error.to_string())?;
+    }
     let actual = match &runner {
         Some(runner) => runner.wine_prefix(&prefix),
         None => prefix.join("pfx"),
@@ -3061,8 +3082,12 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
                 path = dir.display().to_string()
             )),
             CreateEvent::Saved => progress(tr!("new-registered")),
-            CreateEvent::TemplateComponentsOmitted { .. } => {
-                progress(tr!("new-components-omitted"))
+            CreateEvent::TemplateComponentsOmitted { runner } => {
+                progress(if wineo_core::crossover::names_crossover(&runner) {
+                    tr!("new-settings-omitted", runner = runner)
+                } else {
+                    tr!("new-components-omitted")
+                })
             }
             CreateEvent::Components(changes) => {
                 progress(tr!("new-component-changes", count = changes.len()))

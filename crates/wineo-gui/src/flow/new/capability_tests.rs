@@ -233,3 +233,169 @@ fn macos_offers_the_crossover_apps_it_finds() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Runs `test` in a child on the macOS list with a fake CrossOver, and
+/// returns false there, so the caller runs the test itself.
+fn handed_to_a_child(test: &str) -> bool {
+    let test = format!("flow::new::capability_tests::{test}");
+    if crate::test_child::is(&test) {
+        return false;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let app = root.path().join("CrossOver.app");
+    crate::test_runners::write_fake_crossover(&app, "27.0.0.41303");
+    crate::test_child::run(&test, "macos", &app);
+    true
+}
+
+/// Paths whose config defaults to `win32`, with a template that does too and
+/// that names only what CrossOver leaves out besides.
+fn win32_paths(root: &std::path::Path) -> Paths {
+    let paths = paths(root);
+    fs::create_dir_all(paths.templates_dir()).unwrap();
+    fs::write(paths.global_config(), "[defaults]\narch = \"win32\"\n").unwrap();
+    fs::write(
+        paths.templates_dir().join("old.toml"),
+        "arch = \"win32\"\nwinetricks = [\"vcrun2022\"]\n",
+    )
+    .unwrap();
+    paths
+}
+
+fn crossover_draft(root: &std::path::Path) -> Draft {
+    let exe = root.join("game.exe");
+    fs::write(&exe, "").unwrap();
+    Draft {
+        title: "Game".into(),
+        path: exe.display().to_string(),
+        desktop: false,
+        ..Draft::default()
+    }
+}
+
+#[test]
+fn crossover_is_win64_whatever_the_template_or_default_says() {
+    if handed_to_a_child("crossover_is_win64_whatever_the_template_or_default_says") {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let paths = win32_paths(root.path());
+    let draft = crossover_draft(root.path());
+    assert_eq!(prepare(&paths, &draft).unwrap().arch, Arch::Win64);
+    let options = read_options_on(&paths, Capabilities::current()).unwrap();
+    assert_eq!(options.arch, Arch::Win64);
+
+    // And it's made that way, its log naming CrossOver and not Proton.
+    let draft = Draft {
+        template: "old".into(),
+        ..draft
+    };
+    let review = prepare(&paths, &draft).unwrap();
+    assert_eq!(review.arch, Arch::Win64);
+    let mut log = Vec::new();
+    let report = perform(
+        &paths,
+        draft,
+        review,
+        Token::new(),
+        |line| log.push(line),
+        |_| {},
+    );
+    assert!(report.registered, "{:?}", report.notes);
+    let environment = Environment::load(&paths, "game").unwrap();
+    assert_eq!(environment.wine().unwrap().arch, Arch::Win64);
+    assert!(
+        log.contains(&tr!("new-settings-omitted", runner = "crossover")),
+        "{log:?}"
+    );
+    assert!(!log.iter().any(|line| line.contains("Proton")), "{log:?}");
+}
+
+#[test]
+fn the_review_refuses_a_folder_crossover_cant_use() {
+    use wineo_core::crossover::text;
+    if handed_to_a_child("the_review_refuses_a_folder_crossover_cant_use") {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let refused = |dir: &std::path::Path| {
+        let draft = Draft {
+            prefix: dir.display().to_string(),
+            ..crossover_draft(root.path())
+        };
+        prepare(&paths, &draft).err()
+    };
+    let new = root.path().join("new");
+    assert_eq!(refused(&new), None);
+
+    let empty = root.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    assert_eq!(refused(&empty), Some(text::folder_exists(&empty)));
+
+    let bottle = root.path().join("bottle");
+    fs::create_dir_all(bottle.join("drive_c")).unwrap();
+    fs::write(bottle.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    fs::write(bottle.join("cxbottle.conf"), "[Bottle]\n").unwrap();
+    assert_eq!(refused(&bottle), Some(text::use_import(&bottle)));
+
+    // One another environment already names, though it isn't there yet.
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    fs::write(
+        paths.environment_config("other"),
+        format!("prefix = {new:?}\nrunner = \"crossover\"\narch = \"win64\"\n"),
+    )
+    .unwrap();
+    let taken = text::bottle_taken(&fs::canonicalize(root.path()).unwrap().join("new"), "other");
+    assert_eq!(refused(&new), Some(taken));
+}
+
+#[test]
+fn a_missing_runner_asks_for_a_provider_only_where_there_are_downloads() {
+    let root = tempfile::tempdir().unwrap();
+    let runner = Prerequisite::Runner("GE-Proton-Latest".into());
+    let asks = tr!("new-runner-unavailable", runner = "GE-Proton-Latest");
+    let says = tr!("new-runner-missing", runner = "GE-Proton-Latest");
+    for (capabilities, shows, hides) in [
+        (Capabilities::MACOS, &says, &asks),
+        (Capabilities::LINUX, &asks, &says),
+    ] {
+        let page = Page::new_on(paths(root.path()), capabilities).0;
+        let shown = element_texts(page.prerequisite_note(&runner, Palette::DARK));
+        assert!(shown.contains(shows) && !shown.contains(hides), "{shown:?}");
+    }
+}
+
+#[test]
+fn the_details_drop_the_arch_override_and_an_empty_template_heading_on_macos() {
+    let root = tempfile::tempdir().unwrap();
+    let texts = |capabilities, template: Template| {
+        let mut page = Page::new_on(paths(root.path()), capabilities).0;
+        let _ = page.update(Event::Start(Kind::Windows, Source::Executable));
+        let _ = page.update(Event::ToggleAdditionalWineOptions);
+        page.template_preview = Some(template);
+        element_texts(page.view_with_key_availability(Palette::DARK, false))
+    };
+    let linux_only = Template {
+        arch: Some(Arch::Win32),
+        gamemode: Some(true),
+        ..Template::default()
+    };
+    let tagged = Template {
+        tags: vec!["game".into()],
+        ..linux_only.clone()
+    };
+    let heading = tr!("new-template-sets");
+    let arch = tr!("new-arch-override");
+    let mac = texts(Capabilities::MACOS, linux_only.clone());
+    assert!(mac.contains(&tr!("new-runner-override")), "{mac:?}");
+    assert!(!mac.contains(&heading) && !mac.contains(&arch), "{mac:?}");
+    assert!(texts(Capabilities::MACOS, tagged).contains(&heading));
+    let linux = texts(Capabilities::LINUX, linux_only);
+    assert!(
+        linux.contains(&heading) && linux.contains(&arch),
+        "{linux:?}"
+    );
+    // One that sets nothing keeps its heading there.
+    assert!(texts(Capabilities::LINUX, Template::default()).contains(&heading));
+}
