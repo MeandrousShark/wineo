@@ -14,10 +14,27 @@ use crate::layout_probe::{lay_out, relay_out, render_with, renderer};
 
 const CHILD: &str = "WINEO_GUI_FONT_SWITCH_CHILD";
 
-/// Gives this process the font system and adds `WIDE`.
+/// Gives this process the font system, adds `WIDE`, and drops every font the
+/// machine brought. A weight `WIDE` lacks is taken from any family that has
+/// it, so an installed one could stand in for the bundle.
 fn setup() {
     live::turn_on();
     install_wide();
+    let mut system = font_system().write().expect("font system lock");
+    let db = system.raw().db_mut();
+    let installed: Vec<_> = db
+        .faces()
+        .filter(|face| {
+            !face
+                .families
+                .iter()
+                .any(|(name, _)| [BUILT_IN, WIDE, ICONS].contains(&name.as_str()))
+        })
+        .map(|face| face.id)
+        .collect();
+    for id in installed {
+        db.remove_face(id);
+    }
 }
 
 fn switch_to(family: Option<&str>) {
