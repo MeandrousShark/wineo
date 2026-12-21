@@ -432,6 +432,8 @@ pub(crate) struct App {
     steamgriddb_completed_sequence: u64,
     steamgriddb_availability_sequence: u64,
     steamgriddb_available: bool,
+    /// A key was saved or removed since availability was last set.
+    steamgriddb_key_changed: bool,
     steamgriddb_input_session_sequence: u64,
     steamgriddb_pending: HashSet<(u64, u64)>,
     steamgriddb_late_result: Option<settings::Event>,
@@ -993,6 +995,7 @@ impl App {
             steamgriddb_completed_sequence: 0,
             steamgriddb_availability_sequence: 0,
             steamgriddb_available: false,
+            steamgriddb_key_changed: false,
             steamgriddb_input_session_sequence: 0,
             steamgriddb_pending: HashSet::new(),
             steamgriddb_late_result: None,
@@ -1333,20 +1336,26 @@ impl App {
         }
         self.steamgriddb_availability_sequence = sequence;
         self.steamgriddb_sequence = self.steamgriddb_sequence.max(sequence);
-        if self.steamgriddb_available == available {
-            return Task::none();
-        }
+        let key_changed = std::mem::take(&mut self.steamgriddb_key_changed);
+        let appeared = available && !self.steamgriddb_available;
         self.steamgriddb_available = available;
-        if !available {
+        if !appeared && !(available && key_changed) {
             return Task::none();
         }
-        let paths = self.paths.clone();
-        Task::batch(self.art_pages.iter_mut().map(|(name, page)| {
-            let name = name.clone();
-            let generation = page.generation;
-            page.lookup_game(&paths, true)
-                .map(move |event| Message::ArtPage(name.clone(), generation, event))
-        }))
+        // Only the page on screen looks its game up, since each lookup reads
+        // the key. A closed one does when it opens again.
+        let Some(name) = self.art_page.clone() else {
+            return Task::none();
+        };
+        let Some(page) = self.art_pages.get_mut(&name) else {
+            return Task::none();
+        };
+        let generation = page.generation;
+        let mut lookup = page.key_ready(&self.paths, true);
+        if appeared {
+            lookup = Task::batch([lookup, page.lookup_game(&self.paths, true)]);
+        }
+        lookup.map(move |event| Message::ArtPage(name.clone(), generation, event))
     }
 
     fn subscription(&self) -> Subscription<Message> {

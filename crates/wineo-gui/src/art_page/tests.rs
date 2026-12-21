@@ -98,7 +98,7 @@ fn failed_lookup_keeps_id_and_can_retry_on_next_load() {
     assert_eq!(page.looked_up, Some(123));
     let _ = page.update_with_key_availability(
         &paths,
-        Event::GameLoaded(first, 123, Err("offline".into())),
+        Event::GameLoaded(first, 123, Err(LookupError::Other)),
         decodes(),
         true,
     );
@@ -2082,7 +2082,7 @@ fn the_art_page_is_all_from_catalogs() {
         let sequence = page.lookup_sequence;
         let _ = page.update_with_key_availability(
             &paths,
-            Event::GameLoaded(sequence, 123, Err("nettvekk".into())),
+            Event::GameLoaded(sequence, 123, Err(LookupError::Other)),
             decodes(),
             true,
         );
@@ -2703,4 +2703,61 @@ fn a_second_browse_leaves_the_first_one_open() {
         },
         |page| page.chooser_sequence,
     );
+}
+
+#[test]
+fn a_keyring_failure_during_a_lookup_stays_apart_from_the_others() {
+    struct Refusing;
+
+    impl Keyring for Refusing {
+        fn get(&self) -> Result<Option<String>, steamgriddb::KeyringError> {
+            Err(steamgriddb::KeyringError::Failed("denied".into()))
+        }
+
+        fn set(&self, _key: &str) -> Result<(), steamgriddb::KeyringError> {
+            unreachable!()
+        }
+
+        fn delete(&self) -> Result<bool, steamgriddb::KeyringError> {
+            unreachable!()
+        }
+    }
+
+    let (_root, paths, _page) = fixture();
+    assert_eq!(
+        lookup_game(&paths, 123, |_| None, &Refusing),
+        Err(LookupError::Keyring)
+    );
+    assert_eq!(
+        lookup_game(&paths, 123, |_| None, &steamgriddb::NoKeyring),
+        Err(LookupError::Other)
+    );
+}
+
+#[test]
+fn only_a_result_that_needed_the_key_and_got_it_says_the_key_works() {
+    let spot = || (None, Kind::Grid);
+    let outcome = |error: Option<&str>| WriteOutcome {
+        changed: false,
+        error: error.map(str::to_owned),
+        identity: None,
+    };
+    for event in [
+        Event::Searched(1, Ok(Vec::new())),
+        Event::Picker(1, art_picker::Event::Listed(1, Ok(Vec::new()))),
+        Event::Used(1, 1, spot(), outcome(None)),
+        Event::Filled(1, outcome(None), Vec::new()),
+    ] {
+        assert!(used_key(&event), "{event:?}");
+    }
+    for event in [
+        Event::Searched(1, Err("denied".into())),
+        Event::Picker(1, art_picker::Event::Listed(1, Err("denied".into()))),
+        Event::Used(1, 1, spot(), outcome(Some("denied"))),
+        Event::Filled(1, outcome(Some("denied")), Vec::new()),
+        Event::Wrote(1, spot(), outcome(None)),
+        Event::Change,
+    ] {
+        assert!(!used_key(&event), "{event:?}");
+    }
 }

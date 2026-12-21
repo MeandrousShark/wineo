@@ -1,5 +1,6 @@
 use crate::ui::{pick_list, text_input};
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,7 +19,7 @@ use wineo_core::key_store::SystemKeyring;
 use wineo_core::library;
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
-use wineo_core::steamgriddb::{self, Api, Game};
+use wineo_core::steamgriddb::{self, Api, Game, Keyring};
 use wineo_core::{art_fetch, desktop};
 
 use crate::ends::{MIN_LEFT, ends};
@@ -100,7 +101,7 @@ pub(crate) enum Event {
         Spot,
         Result<(image::Handle, Option<(u32, u32)>), String>,
     ),
-    GameLoaded(u64, u64, Result<Option<Game>, String>),
+    GameLoaded(u64, u64, Result<Option<Game>, LookupError>),
     /// Time to retry a failed game lookup, for the same lookup and game.
     RetryLookup(u64, u64),
     Change,
@@ -112,6 +113,14 @@ pub(crate) enum Event {
     /// The identity is the one the save upgraded to, as `WriteOutcome`'s.
     GameSaved(u64, Game, Result<(), String>, Option<EnvironmentIdentity>),
     CancelChange,
+}
+
+/// What stopped a game lookup, which decides whether it retries on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LookupError {
+    /// The keyring kept the key back, and asking again could prompt again.
+    Keyring,
+    Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,6 +253,10 @@ pub(crate) struct Page {
     pub(crate) lookup_sequence: u64,
     /// The wait before retrying the last failed lookup, zero after success.
     lookup_backoff: Duration,
+    /// The keyring stopped the last lookup, so none starts until `key_ready`.
+    key_refused: bool,
+    /// `key_ready` came during a lookup that may have asked before it.
+    key_ready: bool,
     rows: BTreeMap<Spot, RowData>,
     row_errors: BTreeMap<Spot, String>,
     error: Option<String>,
@@ -299,6 +312,8 @@ impl Page {
             looked_up: None,
             lookup_sequence: 0,
             lookup_backoff: Duration::ZERO,
+            key_refused: false,
+            key_ready: false,
             rows: BTreeMap::new(),
             row_errors: BTreeMap::new(),
             error: None,
@@ -396,6 +411,8 @@ impl Page {
         self.lookup_sequence = self.lookup_sequence.wrapping_add(1);
         self.looked_up = None;
         self.lookup_backoff = Duration::ZERO;
+        self.key_refused = false;
+        self.key_ready = false;
         self.chooser_sequence = self.chooser_sequence.wrapping_add(1);
         self.chooser_active = false;
         self.path_kind = None;
@@ -485,6 +502,22 @@ impl Page {
     }
 
     pub(crate) fn update_with_key_availability(
+        &mut self,
+        paths: &Paths,
+        event: Event,
+        decodes: Arc<tokio::sync::Semaphore>,
+        key_available: bool,
+    ) -> Step {
+        let key_worked = used_key(&event);
+        let mut step = self.handle(paths, event, decodes, key_available);
+        if key_worked {
+            let lookup = self.key_ready(paths, key_available);
+            step.task = Task::batch([step.task, lookup]);
+        }
+        step
+    }
+
+    fn handle(
         &mut self,
         paths: &Paths,
         event: Event,
@@ -693,9 +726,15 @@ impl Page {
                         }
                         Step::none()
                     }
+                    Err(LookupError::Keyring) => {
+                        self.looked_up = None;
+                        self.lookup_backoff = Duration::ZERO;
+                        self.key_refused = !self.key_ready;
+                        Step::task(self.lookup_game(paths, key_available))
+                    }
                     // Page loads only come on a change now, so a failed lookup
                     // retries on its own instead of waiting for the next one.
-                    Err(_) => {
+                    Err(LookupError::Other) => {
                         self.looked_up = None;
                         self.lookup_backoff = next_backoff(self.lookup_backoff);
                         let delay = self.lookup_backoff;
@@ -1152,17 +1191,39 @@ impl Page {
         let Some(id) = self.game_id.filter(|_| key_available) else {
             return Task::none();
         };
-        if self.looked_up == Some(id) {
+        if self.looked_up == Some(id) || self.key_refused {
             return Task::none();
         }
         self.looked_up = Some(id);
+        self.key_ready = false;
         self.lookup_sequence = self.lookup_sequence.wrapping_add(1);
         let sequence = self.lookup_sequence;
         let paths = paths.clone();
-        task::blocking(
-            move || lookup_game(&paths, id),
-            move |result| Event::GameLoaded(sequence, id, result),
+        task::blocking_value(
+            move || {
+                lookup_game(
+                    &paths,
+                    id,
+                    |key| std::env::var_os(key),
+                    &SystemKeyring::steamgriddb(),
+                )
+            },
+            move |result| {
+                let result = result.unwrap_or(Err(LookupError::Other));
+                Event::GameLoaded(sequence, id, result)
+            },
         )
+    }
+
+    /// The keyring may give the key now: a new one was saved, or something
+    /// else on the page just used it. Tries a lookup it stopped again.
+    pub(crate) fn key_ready(&mut self, paths: &Paths, key_available: bool) -> Task<Event> {
+        self.key_ready = true;
+        if std::mem::take(&mut self.key_refused) {
+            self.lookup_game(paths, key_available)
+        } else {
+            Task::none()
+        }
     }
 
     fn begin_manual(&mut self, paths: &Paths, spot: Spot, path: PathBuf) -> Step {
@@ -1701,17 +1762,29 @@ pub(crate) fn next_backoff(previous: Duration) -> Duration {
     (previous * 2).clamp(FIRST_LOOKUP_RETRY, LAST_LOOKUP_RETRY)
 }
 
-fn lookup_game(paths: &Paths, id: u64) -> Result<Option<Game>, String> {
-    let key = steamgriddb::require_key(
-        paths,
-        |key| std::env::var_os(key),
-        &SystemKeyring::steamgriddb(),
-    )
-    .map_err(|error| error.to_string())?;
-    let https = Https::new().map_err(|error| error.to_string())?;
+fn lookup_game(
+    paths: &Paths,
+    id: u64,
+    lookup: impl Fn(&str) -> Option<OsString>,
+    keyring: &dyn Keyring,
+) -> Result<Option<Game>, LookupError> {
+    let key = steamgriddb::require_key(paths, lookup, keyring).map_err(|error| match error {
+        wineo_core::Error::Keyring(_) => LookupError::Keyring,
+        _ => LookupError::Other,
+    })?;
+    let https = Https::new().map_err(|_| LookupError::Other)?;
     Api::new(&https, &key.value)
         .game(id)
-        .map_err(|error| error.to_string())
+        .map_err(|_| LookupError::Other)
+}
+
+/// Whether `event` is the result of something that needed the key and got it.
+fn used_key(event: &Event) -> bool {
+    match event {
+        Event::Searched(_, Ok(_)) | Event::Picker(_, art_picker::Event::Listed(_, Ok(_))) => true,
+        Event::Used(_, _, _, result) | Event::Filled(_, result, _) => result.error.is_none(),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
