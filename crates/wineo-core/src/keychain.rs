@@ -53,8 +53,12 @@ fn unless_missing<T>(
     Err(failure(code, describe))
 }
 
-/// An item's bytes as a key. The error never quotes them.
-fn text(data: Vec<u8>) -> Result<String, KeyringError> {
+/// An item's bytes as a key. An item that was found without any is not the
+/// same as no item. The error never quotes them.
+fn text(data: Option<Vec<u8>>) -> Result<String, KeyringError> {
+    let data = data.ok_or_else(|| {
+        KeyringError::Failed("Keychain found the key but gave no value for it".to_owned())
+    })?;
     String::from_utf8(data)
         .map_err(|_| KeyringError::Failed("the saved key is not text".to_owned()))
 }

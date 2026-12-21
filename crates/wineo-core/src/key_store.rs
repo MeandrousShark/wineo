@@ -40,6 +40,13 @@ pub enum KeyringError {
 /// tests never touch a real keyring.
 pub trait Keyring {
     fn get(&self) -> Result<Option<String>, KeyringError>;
+
+    /// Whether a key is saved. A keyring that can tell without reading the
+    /// key should, since reading it may ask the user first.
+    fn exists(&self) -> Result<bool, KeyringError> {
+        Ok(self.get()?.and_then(clean).is_some())
+    }
+
     fn set(&self, key: &str) -> Result<(), KeyringError>;
     /// Returns whether there was a key to delete.
     fn delete(&self) -> Result<bool, KeyringError>;
@@ -202,6 +209,10 @@ impl Keyring for SystemKeyring {
         self.0.get()
     }
 
+    fn exists(&self) -> Result<bool, KeyringError> {
+        self.0.exists()
+    }
+
     fn set(&self, key: &str) -> Result<(), KeyringError> {
         self.0.set(key)
     }
@@ -283,12 +294,7 @@ pub fn find_key(
     lookup: impl Fn(&str) -> Option<OsString>,
     keyring: &dyn Keyring,
 ) -> Result<Option<Key>> {
-    if let Some(value) = spec
-        .env_var
-        .and_then(&lookup)
-        .and_then(|value| value.into_string().ok())
-        .and_then(clean)
-    {
+    if let Some(value) = variable_key(spec, lookup) {
         return Ok(Some(Key {
             value,
             source: KeySource::Variable,
@@ -306,12 +312,46 @@ pub fn find_key(
         Ok(None) | Err(KeyringError::Unavailable) => {}
         Err(KeyringError::Failed(reason)) => return Err(Error::Keyring(reason)),
     }
+    Ok(saved_file_key(spec, paths)?.map(|value| Key {
+        value,
+        source: KeySource::File,
+    }))
+}
+
+/// Where `find_key` would find the key, without reading it from the keyring.
+pub fn find_source(
+    spec: &KeySpec,
+    paths: &Paths,
+    lookup: impl Fn(&str) -> Option<OsString>,
+    keyring: &dyn Keyring,
+) -> Result<Option<KeySource>> {
+    if overridden(spec, lookup) {
+        return Ok(Some(KeySource::Variable));
+    }
+    match keyring.exists() {
+        Ok(true) => return Ok(Some(KeySource::Keyring)),
+        Ok(false) | Err(KeyringError::Unavailable) => {}
+        Err(KeyringError::Failed(reason)) => return Err(Error::Keyring(reason)),
+    }
+    Ok(saved_file_key(spec, paths)?.map(|_| KeySource::File))
+}
+
+/// Whether the spec's variable holds a key, which any saved one gives way to.
+pub fn overridden(spec: &KeySpec, lookup: impl Fn(&str) -> Option<OsString>) -> bool {
+    variable_key(spec, lookup).is_some()
+}
+
+fn variable_key(spec: &KeySpec, lookup: impl Fn(&str) -> Option<OsString>) -> Option<String> {
+    spec.env_var
+        .and_then(lookup)
+        .and_then(|value| value.into_string().ok())
+        .and_then(clean)
+}
+
+fn saved_file_key(spec: &KeySpec, paths: &Paths) -> Result<Option<String>> {
     let path = key_file(spec, paths);
     match fs::read_to_string(&path) {
-        Ok(text) => Ok(clean(text).map(|value| Key {
-            value,
-            source: KeySource::File,
-        })),
+        Ok(text) => Ok(clean(text)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(err).context(|| format!("failed to read {}", path.display())),
     }
@@ -675,12 +715,106 @@ mod tests {
         assert!(leftover.exists());
     }
 
+    /// Says whether it has a key, and fails the test if asked for it.
+    struct Unread(Result<bool, KeyringError>);
+
+    impl Keyring for Unread {
+        fn get(&self) -> Result<Option<String>, KeyringError> {
+            panic!("the key's value was read");
+        }
+
+        fn exists(&self) -> Result<bool, KeyringError> {
+            self.0.clone()
+        }
+
+        fn set(&self, _key: &str) -> Result<(), KeyringError> {
+            unreachable!()
+        }
+
+        fn delete(&self) -> Result<bool, KeyringError> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn finding_the_source_never_reads_the_key_from_the_keyring() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = test_paths(root.path());
+        let source = |variable: Option<&'static str>, keyring: Unread| {
+            find_source(&SPEC, &paths, |_| variable.map(OsString::from), &keyring)
+        };
+        let locked = || Unread(Err(KeyringError::Failed("locked".to_owned())));
+
+        assert_eq!(source(None, Unread(Ok(false))).unwrap(), None);
+        write_private(&key_file(&SPEC, &paths), "in-file").unwrap();
+        for keyring in [Unread(Ok(false)), Unread(Err(KeyringError::Unavailable))] {
+            assert_eq!(source(None, keyring).unwrap(), Some(KeySource::File));
+        }
+        assert_eq!(
+            source(Some(" "), Unread(Ok(true))).unwrap(),
+            Some(KeySource::Keyring)
+        );
+        let err = source(None, locked()).unwrap_err();
+        assert!(matches!(&err, Error::Keyring(reason) if reason == "locked"));
+        // The variable wins without the keyring being asked anything.
+        assert_eq!(
+            source(Some("k"), locked()).unwrap(),
+            Some(KeySource::Variable)
+        );
+    }
+
+    /// A keyring with only `get`, as the Secret Service one is.
+    struct Reads(Result<Option<String>, KeyringError>);
+
+    impl Keyring for Reads {
+        fn get(&self) -> Result<Option<String>, KeyringError> {
+            self.0.clone()
+        }
+
+        fn set(&self, _key: &str) -> Result<(), KeyringError> {
+            unreachable!()
+        }
+
+        fn delete(&self) -> Result<bool, KeyringError> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn a_keyring_that_can_only_read_gives_the_source_the_read_does() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = test_paths(root.path());
+        write_private(&key_file(&SPEC, &paths), "in-file").unwrap();
+        for read in [
+            Ok(Some("saved".to_owned())),
+            Ok(Some(" \n".to_owned())),
+            Ok(None),
+            Err(KeyringError::Unavailable),
+            Err(KeyringError::Failed("locked".to_owned())),
+        ] {
+            let keyring = Reads(read.clone());
+            let found = find_key(&SPEC, &paths, |_| None, &keyring);
+            let source = find_source(&SPEC, &paths, |_| None, &keyring);
+            assert_eq!(
+                source.map_err(|err| err.to_string()),
+                found
+                    .map(|key| key.map(|key| key.source))
+                    .map_err(|err| err.to_string()),
+                "{read:?}"
+            );
+        }
+    }
+
     /// Answers each call with something only that call gives.
     struct Marked;
 
     impl Keyring for Marked {
         fn get(&self) -> Result<Option<String>, KeyringError> {
             Ok(Some("get".to_owned()))
+        }
+
+        fn exists(&self) -> Result<bool, KeyringError> {
+            Err(KeyringError::Failed("exists".to_owned()))
         }
 
         fn set(&self, key: &str) -> Result<(), KeyringError> {
@@ -744,6 +878,7 @@ mod tests {
         let keyring = SystemKeyring(Box::new(Marked));
         let failed = |text: &str| KeyringError::Failed(text.to_owned());
         assert_eq!(keyring.get(), Ok(Some("get".to_owned())));
+        assert_eq!(keyring.exists(), Err(failed("exists")));
         assert_eq!(keyring.set("k"), Err(failed("set k")));
         assert_eq!(keyring.delete(), Err(failed("delete")));
         assert_eq!(
