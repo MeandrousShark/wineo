@@ -219,6 +219,7 @@ fn hook_capture_stays_bounded_while_a_chatty_hook_runs() {
 }
 
 /// Voluntary context switches of the capture reader thread called `name`.
+#[cfg(target_os = "linux")]
 fn reader_wakeups(name: &str) -> u64 {
     let mut total = 0;
     for task in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
@@ -236,6 +237,8 @@ fn reader_wakeups(name: &str) -> u64 {
     total
 }
 
+// Only Linux counts a thread's switches, in /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_idle_capture_reader_does_not_wake() {
     let capture = HookCapture::named("idle-capture").unwrap();
@@ -246,6 +249,29 @@ fn an_idle_capture_reader_does_not_wake() {
     eprintln!("reader wakeups in 1 s idle: {woke}");
     drop(capture);
     assert!(woke < 5, "reader woke {woke} times while idle");
+}
+
+#[test]
+fn the_readers_wait_lasts_until_there_is_output() {
+    let (stream, mut writer) = UnixStream::pair().unwrap();
+    stream.set_nonblocking(true).unwrap();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = sender.send(wait_readable(&stream));
+    });
+    assert_eq!(
+        receiver
+            .recv_timeout(Duration::from_secs(1))
+            .map_err(|error| error.to_string())
+            .map(|_| ()),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout.to_string()),
+        "the wait ended with nothing to read"
+    );
+    writer.write_all(b"x").unwrap();
+    receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the wait missed the output")
+        .unwrap();
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
 use wineo_core::library::{self as saved, Recorded};
@@ -708,7 +709,11 @@ fn a_new_launch_doesnt_sweep_claims() {
     assert_eq!(reason(&next, "2"), Some(Recorded::Claimed));
 }
 
+// The toast is named from the game's card, and a Steam card's run state comes
+// from /proc, so the tests that need the toast run only on Linux.
+
 /// The toast, once a pass has imported `ids` and the reload has landed.
+#[cfg(target_os = "linux")]
 fn import_pass(root: &tempfile::TempDir, app: &mut App, games: &[(&str, &str)]) -> Report {
     for (id, title) in games {
         steam_game(root, id, title);
@@ -721,10 +726,12 @@ fn import_pass(root: &tempfile::TempDir, app: &mut App, games: &[(&str, &str)]) 
     report
 }
 
+#[cfg(target_os = "linux")]
 fn clicked(app: &mut App) {
     let _ = app.update(Message::ImportToast);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn one_import_toasts_its_title_and_a_click_opens_the_panel() {
     let (root, mut app) = settled(true);
@@ -743,6 +750,7 @@ fn one_import_toasts_its_title_and_a_click_opens_the_panel() {
     assert!(app.import_toast.text().is_none(), "a click dismisses it");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn several_imports_toast_a_count_and_a_click_does_nothing() {
     let (root, mut app) = settled(true);
@@ -786,6 +794,7 @@ fn a_pass_with_no_imports_shows_no_toast() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn imports_beside_failures_still_toast() {
     let (root, mut app) = settled(true);
@@ -803,6 +812,7 @@ fn imports_beside_failures_still_toast() {
     assert_eq!(app.import_toast.text(), Some("Imported New"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_id_without_a_card_is_left_out() {
     let (root, mut app) = settled(true);
@@ -826,6 +836,7 @@ fn an_id_without_a_card_is_left_out() {
     assert!(app.import_toast.text().is_none());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_toast_finished_behind_another_section_starts_on_the_library() {
     let (root, mut app) = settled(true);
@@ -849,6 +860,7 @@ fn a_toast_finished_behind_another_section_starts_on_the_library() {
     assert!(app.import_toast_view().is_some());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_toast_expires_after_its_eight_seconds() {
     let (root, mut app) = settled(true);
@@ -868,6 +880,7 @@ fn the_toast_expires_after_its_eight_seconds() {
     assert_eq!(app.next_toast_deadline(), None);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_covered_window_ignores_the_click() {
     let (root, mut app) = settled(true);
@@ -878,6 +891,7 @@ fn a_covered_window_ignores_the_click() {
     assert_eq!(app.import_toast.text(), Some("Imported New"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_newer_pass_replaces_the_toast() {
     let (root, mut app) = settled(true);
@@ -886,6 +900,7 @@ fn a_newer_pass_replaces_the_toast() {
     assert_eq!(app.import_toast.text(), Some("Imported Newer"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_toast_stacks_with_the_undo_toast_and_the_notice() {
     let (root, mut app) = settled(true);
@@ -901,6 +916,7 @@ fn the_toast_stacks_with_the_undo_toast_and_the_notice() {
     let _ = app.view();
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_failed_reload_keeps_the_toast_for_the_next_good_one() {
     let (root, mut app) = settled(true);
@@ -916,6 +932,7 @@ fn a_failed_reload_keeps_the_toast_for_the_next_good_one() {
     assert_eq!(app.import_toast.text(), Some("Imported New"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn toasts_coming_and_going_above_undo_leave_its_focus_alone() {
     use crate::focus_button::UNDO_ID;

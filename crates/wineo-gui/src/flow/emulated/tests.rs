@@ -1329,6 +1329,8 @@ fn a_one_core_folder_keeps_its_picks_through_back_and_next() {
     assert_eq!(page.grid.chosen, picked);
 }
 
+// APFS refuses a name that isn't UTF-8, so there's no such file to pick.
+#[cfg(target_os = "linux")]
 #[test]
 fn two_names_that_arent_utf8_are_picked_apart() {
     use std::os::unix::ffi::OsStrExt;

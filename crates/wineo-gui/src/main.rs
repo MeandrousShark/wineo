@@ -131,6 +131,9 @@ mod ui;
 mod version_picker;
 mod wake;
 mod wheel;
+#[cfg(test)]
+#[path = "../../wineo-core/tests/common/wineo_dirs.rs"]
+mod wineo_dirs;
 mod words;
 mod worker;
 mod zoom;

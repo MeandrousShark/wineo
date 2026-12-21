@@ -9,8 +9,8 @@ use std::os::unix::fs::MetadataExt;
 use wineo_core::paths::Paths;
 use wineo_core::trash;
 
-fn fixture() -> (tempfile::TempDir, App) {
-    let root = tempfile::tempdir().unwrap();
+fn fixture() -> (crate::test_script::TempRoot, App) {
+    let root = crate::test_script::tempdir();
     let home = root.path().to_owned();
     let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
         .unwrap();

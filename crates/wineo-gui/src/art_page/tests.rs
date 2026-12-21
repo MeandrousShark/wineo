@@ -1069,15 +1069,41 @@ fn browse_write_rechecks_identity_after_art_lock_contention() {
 fn open_locks(paths: &Paths) -> std::collections::HashMap<std::path::PathBuf, usize> {
     let locks = fs::canonicalize(paths.locks_dir()).unwrap();
     let mut open = std::collections::HashMap::new();
-    for entry in fs::read_dir("/proc/self/fd").unwrap().flatten() {
-        // A descriptor closed mid-scan has no link left to read.
-        if let Ok(target) = fs::read_link(entry.path())
-            && target.starts_with(&locks)
-        {
+    for target in open_files() {
+        if target.starts_with(&locks) {
             *open.entry(target).or_default() += 1;
         }
     }
     open
+}
+
+/// The path behind each descriptor this process has open.
+#[cfg(target_os = "linux")]
+fn open_files() -> Vec<std::path::PathBuf> {
+    fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .flatten()
+        // A descriptor closed mid-scan has no link left to read.
+        .filter_map(|entry| fs::read_link(entry.path()).ok())
+        .collect()
+}
+
+/// The path behind each descriptor this process has open. Asked of `lsof`,
+/// since opening `/dev/fd` entries to name them would copy the descriptors,
+/// and a copy keeps another test's lock held after it lets go.
+#[cfg(target_os = "macos")]
+fn open_files() -> Vec<std::path::PathBuf> {
+    let output = std::process::Command::new("/usr/sbin/lsof")
+        .args(["-n", "-P", "-Fn", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    let listing = String::from_utf8_lossy(&output.stdout);
+    assert!(!listing.is_empty(), "lsof listed nothing: {output:?}");
+    listing
+        .lines()
+        .filter_map(|line| line.strip_prefix('n'))
+        .map(std::path::PathBuf::from)
+        .collect()
 }
 
 /// The one lock file this test holds open under `paths`.

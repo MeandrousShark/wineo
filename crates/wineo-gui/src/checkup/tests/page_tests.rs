@@ -89,13 +89,14 @@ fn page_groups_cli_files_environments_and_leftovers_without_healthy_rows() {
             Group::Leftover("old".into())
         ]
     );
+    let config = crate::wineo_dirs::home_config_dir(std::path::Path::new("~"));
     assert_eq!(
         grouped[0].0.heading(&app.paths),
-        "~/.config/wineo/config.toml"
+        config.join("config.toml").display().to_string()
     );
     assert_eq!(
         grouped[1].0.heading(&app.paths),
-        "~/.config/wineo/templates/mine.toml"
+        config.join("templates/mine.toml").display().to_string()
     );
     assert_eq!(grouped[2].0.heading(&app.paths), "game");
     assert_eq!(grouped[3].0.heading(&app.paths), "old");

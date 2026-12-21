@@ -8,7 +8,9 @@ use wineo_core::environment::EnvironmentIdentity;
 use tempfile::tempdir;
 
 use super::view::{hook_marker, shared_prefix_note, skip_reason};
-use super::work::{Hook, PROGRESS_INTERVAL, grouped, runner_line};
+#[cfg(target_os = "linux")]
+use super::work::runner_line;
+use super::work::{Hook, PROGRESS_INTERVAL, grouped};
 use super::*;
 use crate::flow::import_grid::import_label;
 use std::time::Duration;
@@ -16,6 +18,7 @@ use wineo_core::gamescope::Filter;
 use wineo_core::heroic::{HeroicSharedPrefix, SettingsReview};
 use wineo_core::heroic_import::{Entry, SkipReason, Warning};
 use wineo_core::import;
+#[cfg(target_os = "linux")]
 use wineo_core::runners::Runners;
 
 fn paths(root: &std::path::Path) -> Paths {
@@ -1678,6 +1681,8 @@ fn answer_single(page: &mut Page) {
     assert!(!page.offer_shown());
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_answer_for_one_game_does_not_change_the_next_games_runner() {
     let root = tempdir().unwrap();
@@ -1751,6 +1756,8 @@ fn an_answer_landing_on_a_native_game_reads_no_runner_choices() {
     assert_eq!(page.step, Step::Details);
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn answering_yes_uses_heroics_build_in_place_for_a_single_game() {
     let root = tempdir().unwrap();
@@ -1786,6 +1793,8 @@ fn answering_keeps_a_runner_the_person_chose_for_a_single_game() {
     assert_eq!(page.draft.runner, "my-proton");
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn answering_keeps_a_picked_batch_runner_even_when_it_was_the_default() {
     let root = tempdir().unwrap();
@@ -1846,6 +1855,8 @@ fn a_late_answer_leaves_an_open_review_alone() {
     assert!(!page.answering);
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_runner_step_asks_once_and_answering_relists_in_place() {
     let root = tempdir().unwrap();
@@ -1889,6 +1900,8 @@ fn the_runner_step_asks_once_and_answering_relists_in_place() {
     assert_eq!(page.draft.runner, "GE-Proton11-3");
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_review_names_the_launcher_of_a_build_used_in_place() {
     let root = tempdir().unwrap();

@@ -453,9 +453,10 @@ mod tests {
         let notes = runtime()
             .block_on(restore_worker(paths.clone(), entry.id))
             .unwrap();
+        let state = crate::wineo_dirs::home_state_dir(std::path::Path::new("~"));
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(
-            notes[0].contains("saved in ~/.local/state/wineo/"),
+            notes[0].contains(&format!("saved in {}/", state.display())),
             "{notes:?}"
         );
         assert!(

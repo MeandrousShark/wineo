@@ -1232,7 +1232,7 @@ fn a_switch_into_coverflow_centers_the_kept_selection_and_back_shows_it() {
 #[test]
 fn a_saved_coverflow_starts_on_the_first_game() {
     let root = tempfile::tempdir().unwrap();
-    let config = root.path().join(".config/wineo");
+    let config = crate::wineo_dirs::home_config_dir(root.path());
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
         config.join("library.toml"),

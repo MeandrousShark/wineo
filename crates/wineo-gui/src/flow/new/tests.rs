@@ -905,6 +905,8 @@ fn the_offer_shows_for_a_game_only_while_unanswered_and_not_portable() {
     assert!(!page.offer_shown());
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn answering_the_offer_saves_it_hides_it_and_relists_runners() {
     let root = tempfile::tempdir().unwrap();
@@ -945,11 +947,14 @@ fn answering_the_offer_saves_it_hides_it_and_relists_runners() {
 }
 
 /// The Summary's runner row, if its last check found one.
+#[cfg(target_os = "linux")]
 fn runner_row(page: &Page) -> Option<String> {
     let review = page.summary.as_ref()?.found.as_ref().ok()?;
     review.runner_row.clone()
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_late_answer_to_the_offer_always_rechecks_the_summary() {
     let root = tempfile::tempdir().unwrap();
@@ -1014,6 +1019,8 @@ fn a_late_answer_to_the_offer_always_rechecks_the_summary() {
     assert!(page.error.is_none());
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_review_runner_row_names_another_launchers_build() {
     let root = tempfile::tempdir().unwrap();
@@ -1197,6 +1204,8 @@ fn a_missing_runner_changes_only_its_own_row_after_the_download() {
     assert_eq!(without_the_runner(before), without_the_runner(after));
 }
 
+// Core resolves runner aliases only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_missing_alias_is_filled_in_the_same_way_and_stays_after_the_download() {
     let (before, after) = before_and_after_a_download("GE-Proton-Latest", DXVK, false);

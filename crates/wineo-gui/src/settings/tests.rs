@@ -842,6 +842,8 @@ fn the_auto_import_row_explains_itself_and_fits_a_small_window() {
     assert!(view::auto_import_note().contains("aren't touched"));
 }
 
+// Core looks for other launchers' builds, and resolves aliases, only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_alias_resolving_into_steams_folder_is_labeled_steam() {
     let (root, paths) = setup();
@@ -3496,7 +3498,10 @@ fn removing_a_target_asks_first_and_shows_its_art_and_entry() {
     let mut page = page(&paths);
     assert_eq!(
         editor(&page).info.target_art["tool"],
-        "~/.local/share/wineo/art/game/tool"
+        crate::wineo_dirs::home_data_dir(std::path::Path::new("~"))
+            .join("art/game/tool")
+            .display()
+            .to_string()
     );
     assert!(!editor(&page).info.target_art.contains_key("game"));
     // Remove without asking does nothing.

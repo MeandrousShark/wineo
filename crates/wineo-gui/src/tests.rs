@@ -68,6 +68,16 @@ fn boot_opens_the_main_window() {
     assert_eq!(settings.platform_specific.application_id, "wineo-gui");
 }
 
+/// Why library.toml can't be read when a folder sits in its place, in an app
+/// whose folders hang off HOME.
+pub(crate) fn unreadable_library() -> String {
+    let file = crate::wineo_dirs::home_config_dir(std::path::Path::new("~")).join("library.toml");
+    format!(
+        "failed to read {}: Is a directory (os error 21)",
+        file.display()
+    )
+}
+
 pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
     Card {
         name: name.into(),
@@ -503,7 +513,7 @@ fn restore_markers_block_ordinary_changes_without_disabling_recovery() {
 
 #[test]
 fn portable_success_notifies_destination_and_enter_returns_to_library() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let paths =
         Paths::from_lookup(|key| (key == "HOME").then(|| root.path().as_os_str().to_owned()))
             .unwrap();

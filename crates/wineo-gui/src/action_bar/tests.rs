@@ -1081,7 +1081,7 @@ fn a_failed_flag_batch_rolls_back_and_names_the_games() {
     let (_root, mut app) = flagged_library(&[], &[]);
     // A directory where the file should be fails every write.
     fs::create_dir_all(app.paths.library_file()).unwrap();
-    let reason = "failed to read ~/.config/wineo/library.toml: Is a directory (os error 21)";
+    let reason = crate::tests::unreadable_library();
     let task = flag_event(&mut app, Flag::Favorite);
     assert!(flagged(&app, "bravo", Flag::Favorite));
     finish(&mut app, task);

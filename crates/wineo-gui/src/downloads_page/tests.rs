@@ -141,7 +141,13 @@ fn installed_builds_show_uses_aliases_unused_and_core_skip_reasons() {
     config(&app.paths, "celeste", "runner = 'GE-Proton9-20'\n");
     open(&mut app);
     let ge = build(&app, Kind::Runner, "GE-Proton9-20");
-    assert_eq!(ge.users, ["celeste", "hades (GE-Proton-Latest)"]);
+    // Core resolves runner aliases only on Linux.
+    let users: &[&str] = if cfg!(target_os = "linux") {
+        &["celeste", "hades (GE-Proton-Latest)"]
+    } else {
+        &["celeste"]
+    };
+    assert_eq!(ge.users, users);
     assert!(!ge.unused());
     assert_eq!(
         build(&app, Kind::Dxvk, "2.5.3").uses_label(),
@@ -888,6 +894,8 @@ fn failed_reads_and_release_errors_can_retry_without_creating_changes() {
     assert!(app.downloads_page.error.is_none());
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn other_launchers_builds_are_listed_apart_and_never_deletable() {
     let (root, mut app) = fixture();
@@ -949,6 +957,8 @@ fn a_different_build_behind_a_name_is_noted_on_its_row() {
     );
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_runners_root_inside_steams_folder_holds_steams_builds() {
     let (root, mut app) = fixture();

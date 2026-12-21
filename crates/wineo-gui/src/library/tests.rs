@@ -277,6 +277,8 @@ fn an_emulated_card_shows_its_emulator_and_says_play_without_a_tag() {
     assert_eq!(card("prime").tags, ["gamecube"]);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_cards_read_live_state_title_size_proton_and_implicit_art() {
     let root = tempfile::tempdir().unwrap();
@@ -359,6 +361,8 @@ fn steam_cards_read_live_state_title_size_proton_and_implicit_art() {
     assert!(card.install_warning().is_some());
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_cards_run_on_windows_only_when_steam_shows_proton() {
     use wineo_core::source::Platform;
@@ -431,6 +435,8 @@ fn steam_cards_run_on_windows_only_when_steam_shows_proton() {
     assert_eq!(platforms(&paths), [None, windows, None, None, None]);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_install_progress_flows_from_the_manifest_to_the_card() {
     let root = tempfile::tempdir().unwrap();
@@ -516,6 +522,8 @@ fn load_library_reads_each_trash_manifest_once() {
     assert_eq!(wineo_core::trash::take_manifest_reads(), 5);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn load_library_never_reads_the_owned_list() {
     let root = tempfile::tempdir().unwrap();
@@ -556,6 +564,8 @@ fn load_library_never_reads_the_owned_list() {
     assert_eq!(fs::read_dir(cache.parent().unwrap()).unwrap().count(), 1);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_steam_card_with_a_name_for_an_id_has_no_manifest_and_so_no_placement() {
     // Manifests are found by digit-only ids, so an id like this is never
@@ -897,6 +907,8 @@ fn played_steam_library(root: &std::path::Path) -> Paths {
     paths
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     let root = tempfile::tempdir().unwrap();
@@ -927,6 +939,8 @@ fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     assert!(bad.playtime_unknown);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_cleans_up_a_lost_steam_run_and_shows_it_stopped() {
     use wineo_core::config::Launcher;
@@ -1074,7 +1088,12 @@ fn a_refresh_reads_each_config_once() {
         "localconfig.vdf",
         "appinfo.vdf",
     ];
-    let once = vec![1; files.len()];
+    let mut once = vec![1; files.len()];
+    if !cfg!(target_os = "linux") {
+        // appinfo.vdf is for placing a Steam card, whose run state comes
+        // from /proc, so none gets that far elsewhere.
+        *once.last_mut().unwrap() = 0;
+    }
     assert_eq!(refresh_reads(&paths, &files), [once.clone(), once]);
 }
 
@@ -1114,6 +1133,8 @@ fn a_refresh_with_no_steam_install_only_looks_for_one() {
     assert_eq!(loaded.discovery, steam::Discovery::default());
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_with_imported_games_reads_each_steam_file_once() {
     let root = tempfile::tempdir().unwrap();
@@ -1234,6 +1255,7 @@ fn placed_library(root: &std::path::Path) -> Paths {
     paths
 }
 
+#[cfg(target_os = "linux")]
 fn placements(paths: &Paths) -> Vec<(Option<wineo_core::source::Platform>, Option<String>)> {
     let cards = load_library(paths).unwrap();
     ["native", "windows", "stale", "nolist", "unknown"]
@@ -1245,6 +1267,8 @@ fn placements(paths: &Paths) -> Vec<(Option<wineo_core::source::Platform>, Optio
         .to_vec()
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_games_land_under_native_or_windows_from_appinfo() {
     use wineo_core::source::Platform::{Native, Windows};
@@ -1289,6 +1313,8 @@ fn appinfo_reads(paths: &Paths, stats: &mut stats::Cache, appinfo: &steam::AppIn
     read_log::count("appinfo.vdf")
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_parses_appinfo_only_when_its_file_changes() {
     let root = tempfile::tempdir().unwrap();
