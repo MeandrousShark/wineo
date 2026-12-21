@@ -1039,7 +1039,7 @@ fn a_trash_blocked_steam_game_keeps_steams_playtime() {
     assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
 }
 
-/// Reads per file name in one `load_library_with`, with and without caches.
+/// Reads per file name in one `load_library_on`, with and without caches.
 fn refresh_reads(paths: &Paths, files: &[&str]) -> Vec<Vec<usize>> {
     use wineo_core::read_log;
 
@@ -1049,12 +1049,15 @@ fn refresh_reads(paths: &Paths, files: &[&str]) -> Vec<Vec<usize>> {
     let mut counts = Vec::new();
     for (stats, appinfo) in [(None, None), (Some(&mut cache), Some(&appinfo))] {
         read_log::clear();
-        load_library_with(paths, &saved, stats, appinfo).unwrap();
+        load_library_on(paths, Capabilities::current(), &saved, stats, appinfo).unwrap();
         counts.push(files.iter().map(|file| read_log::count(file)).collect());
     }
     counts
 }
 
+// A Steam card's run state comes from /proc. The macOS list has its own
+// test, below.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_reads_each_config_once() {
     let root = tempfile::tempdir().unwrap();
@@ -1088,13 +1091,148 @@ fn a_refresh_reads_each_config_once() {
         "localconfig.vdf",
         "appinfo.vdf",
     ];
-    let mut once = vec![1; files.len()];
-    if !cfg!(target_os = "linux") {
-        // appinfo.vdf is for placing a Steam card, whose run state comes
-        // from /proc, so none gets that far elsewhere.
-        *once.last_mut().unwrap() = 0;
-    }
+    let once = vec![1; files.len()];
     assert_eq!(refresh_reads(&paths, &files), [once.clone(), once]);
+
+    // The cards that were read are whole, so nothing was skipped.
+    let cards = load_library(&paths).unwrap();
+    let whole: Vec<_> = cards
+        .iter()
+        .filter(|card| card.error.is_none())
+        .map(|card| (card.name.as_str(), card.steam.is_some()))
+        .collect();
+    assert_eq!(whole, [("game", true), ("native", false), ("second", true)]);
+    assert_eq!(cards.len(), 6);
+}
+
+/// A library from Linux on a Mac, in its own folders or a portable root's:
+/// its Steam games still get cards, from their configs alone, while Steam's
+/// folder and the owned list, copied along, are left alone.
+#[test]
+fn on_the_macos_list_steam_games_keep_their_cards_and_steam_is_never_read() {
+    use wineo_core::capabilities::Feature;
+    use wineo_core::config::Launcher;
+    use wineo_core::runtime::{RunMode, RunState, RunStatus, Runtime};
+
+    let test =
+        "library::tests::on_the_macos_list_steam_games_keep_their_cards_and_steam_is_never_read";
+    if !crate::test_child::is(test) {
+        let root = tempfile::tempdir().unwrap();
+        crate::test_child::run(test, "macos", &root.path().join("no-crossover"));
+        return;
+    }
+    assert!(Capabilities::current().is_macos());
+    for portable in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        // Steam, with 123 installed as "Live title".
+        played_steam_library(root.path());
+        write_appinfo(root.path(), &[game(123, Some("windows"))]);
+        let home = root.path().to_owned();
+        let folder = root.path().join("portable");
+        let paths = Paths::select(
+            move |key| (key == "HOME").then(|| home.as_os_str().to_owned()),
+            portable.then_some(folder.as_path()),
+        )
+        .unwrap();
+        fs::create_dir_all(paths.environments_dir()).unwrap();
+        fs::write(paths.global_config(), "").unwrap();
+        let steam = "kind = 'proxied'\nlauncher = 'steam'\n";
+        for (name, text) in [
+            (
+                "game",
+                format!("{steam}app_id = '123'\ntitle = 'Saved title'\n"),
+            ),
+            ("untitled", format!("{steam}app_id = '124'\n")),
+            ("named-id", format!("{steam}app_id = 'AbC'\n")),
+            ("lost", format!("{steam}app_id = '125'\n")),
+            ("broken", "not toml [".to_owned()),
+        ] {
+            fs::write(paths.environment_config(name), text).unwrap();
+        }
+        let art_dir = paths.art_dir("game");
+        fs::create_dir_all(&art_dir).unwrap();
+        for name in ["grid.png", "hero.png", "logo.png"] {
+            fs::write(art_dir.join(name), b"art").unwrap();
+        }
+        // A saved key and a stale owned list naming the untitled game:
+        // loading the list would retitle its card, or rewrite the file.
+        let key = wineo_core::steam::key::key_file(&paths);
+        fs::create_dir_all(key.parent().unwrap()).unwrap();
+        fs::write(&key, "SECRET\n").unwrap();
+        let owned = paths.steam_owned_cache(76_561_197_960_265_729);
+        fs::create_dir_all(owned.parent().unwrap()).unwrap();
+        let list = r#"{"fetched_at":1,"games":[{"app_id":"124","name":"From the owned list"}]}"#;
+        fs::write(&owned, list).unwrap();
+        let modified = fs::metadata(&owned).unwrap().modified().unwrap();
+        let runtime = Runtime::new(&paths, "lost");
+        let mut run = RunState::running(
+            RunMode::Detached,
+            "steam".to_owned(),
+            1,
+            None,
+            &Default::default(),
+        );
+        run.launcher = Some(Launcher::Steam);
+        runtime.write_state(&run).unwrap();
+        assert!(runtime.status().unwrap().lost);
+
+        let load = || load_read_on(&paths, Capabilities::current()).unwrap().cards;
+        let cards = load();
+        let card = |name: &str| cards.iter().find(|card| card.name == name).unwrap();
+        assert_eq!(cards.len(), 5);
+        for name in ["game", "untitled", "named-id", "lost"] {
+            let card = card(name);
+            assert_eq!(card.error, None, "{name}");
+            assert_eq!(card.kind, Some(CardKind::Proxied), "{name}");
+            assert_eq!(card.refused, Some(Feature::Steam), "{name}");
+            let details = card.steam.as_ref().unwrap();
+            assert_eq!((details.size, &details.proton), (None, &None), "{name}");
+            assert_eq!(card.source.platform, None, "{name}");
+        }
+        let error = wineo_core::environment::Environment::load(&paths, "broken").unwrap_err();
+        assert_eq!(card("broken").error, Some(error.to_string()));
+        assert_eq!(card("game").display_title, "Saved title");
+        assert!(card("game").art.is_some());
+        assert!(card("game").panel_art["steam"].hero.is_some());
+        assert!(card("game").panel_art["steam"].logo.is_some());
+        assert_eq!(card("untitled").display_title, "untitled");
+        assert_eq!(card("named-id").steam.as_ref().unwrap().app_id, "AbC");
+
+        assert_eq!(card("lost").state, State::Stopped);
+        assert!(!card("lost").lost);
+        let run = runtime.read_state().unwrap().unwrap();
+        assert_eq!((run.status, run.lost), (RunStatus::Stopped, true));
+
+        let configs = [
+            "game.toml",
+            "untitled.toml",
+            "named-id.toml",
+            "lost.toml",
+            "broken.toml",
+            "config.toml",
+        ];
+        let once = vec![1; configs.len()];
+        assert_eq!(refresh_reads(&paths, &configs), [once.clone(), once]);
+        let steams = [
+            "appinfo.vdf",
+            "appmanifest_123.acf",
+            "libraryfolders.vdf",
+            "config.vdf",
+            "loginusers.vdf",
+            "localconfig.vdf",
+        ];
+        let never = vec![0; steams.len()];
+        assert_eq!(refresh_reads(&paths, &steams), [never.clone(), never]);
+        assert_eq!(fs::read_to_string(&owned).unwrap(), list);
+        assert_eq!(fs::metadata(&owned).unwrap().modified().unwrap(), modified);
+
+        // A global config that can't be read costs no game its card.
+        fs::write(paths.global_config(), "not toml [").unwrap();
+        let cards = load();
+        let card = cards.iter().find(|card| card.name == "game").unwrap();
+        assert_eq!(card.error, None);
+        assert_eq!(card.display_title, "Saved title");
+    }
 }
 
 #[test]
