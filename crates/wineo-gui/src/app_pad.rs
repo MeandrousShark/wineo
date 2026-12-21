@@ -531,4 +531,4 @@ impl Operation<bool> for TextFocus {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

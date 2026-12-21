@@ -36,6 +36,10 @@ fn library(capabilities: Capabilities) -> (tempfile::TempDir, App) {
     let mut app = App::boot_on(paths.clone(), capabilities).0;
     let cards = load_read_on(&paths, capabilities).unwrap().cards;
     app.merge(cards);
+    // Laid out, since the keys only act on a card the grid shows.
+    app.viewport_width = 1000.0;
+    app.reorder();
+    app.snap_grid();
     (root, app)
 }
 
@@ -68,31 +72,54 @@ fn shown(app: &App) -> Vec<String> {
 
 /// Every way in that starts the selected game: Play, a double click, Enter
 /// with the panel open, and the controller's press of it.
-fn try_every_start(app: &mut App, name: &str) {
+const STARTS: [fn(&mut App, &str); 4] = [
+    |app, _| {
+        let _ = app.update(Message::Play);
+    },
+    |app, name| {
+        let _ = app.update(Message::DoubleClick(name.into()));
+    },
+    |app, _| {
+        let task = app.update(Message::Key(
+            Key::Named(Named::Enter),
+            Modifiers::empty(),
+            Status::Ignored,
+        ));
+        crate::app_pad::tests::settle(app, task);
+    },
+    |app, _| pad_press(app),
+];
+
+fn open_panel(app: &mut App, name: &str) {
     let _ = app.update(Message::OpenCard(name.into()));
     // A panel still sliding in takes no input.
     app.panel_motion.snap(true);
     assert!(app.panel_open);
-    let _ = app.update(Message::Play);
-    let _ = app.update(Message::DoubleClick(name.into()));
-    let _ = app.update(Message::Key(
-        Key::Named(Named::Enter),
-        Modifiers::empty(),
-        Status::Ignored,
-    ));
-    let _ = app.update(Message::PadKey(
-        Key::Named(Named::Enter),
-        Modifiers::empty(),
-        false,
-    ));
+}
+
+/// Focuses the window, which opens the controller's gate, and presses A.
+fn pad_press(app: &mut App) {
+    use crate::pad::{PadEvent, PadId, Raw};
+    let id = iced::window::Id::unique();
+    app.main_window = Some(id);
+    let _ = app.update(Message::Window(id, iced::window::Event::Focused));
+    assert!(app.pad_gate_open());
+    let connected = PadEvent::Connected(PadId::Gilrs(0), crate::app_pad::tests::xbox());
+    let _ = app.update(Message::Pad(connected));
+    crate::app_pad::tests::tap(app, Raw::South);
 }
 
 #[test]
 fn a_linux_only_game_shows_the_label_and_nothing_starts_it() {
     for name in ["steam-game", "proton-game"] {
         let (_root, mut mac) = library(Capabilities::MACOS);
-        try_every_start(&mut mac, name);
-        assert!(mac.operation.is_none(), "{name} started");
+        open_panel(&mut mac, name);
+        for (way, start) in STARTS.iter().enumerate() {
+            start(&mut mac, name);
+            assert!(mac.operation.is_none(), "{name} started by way {way}");
+        }
+        // The hint bar names A the same on every card.
+        let _ = mac.update(Message::PointerMoved);
         let texts = shown(&mac);
         // In the panel, where Play would be, just before Stop.
         let stop = texts.iter().position(|text| *text == tr!("panel-stop"));
@@ -142,6 +169,14 @@ fn on_linux_the_same_game_starts() {
     assert!(texts.contains(&tr!("panel-launch")), "{texts:?}");
     let _ = linux.update(Message::Play);
     assert!(linux.operation.is_some());
+
+    // Each way the test above tries works here, so it tries them for real.
+    for (way, start) in STARTS.iter().enumerate() {
+        let (_root, mut linux) = library(Capabilities::LINUX);
+        open_panel(&mut linux, "proton-game");
+        start(&mut linux, "proton-game");
+        assert!(linux.operation.is_some(), "way {way} starts nothing");
+    }
 }
 
 #[test]
@@ -191,4 +226,164 @@ fn a_crossover_setting_is_linux_only_just_on_the_macos_list() {
     assert_eq!(refused(&app, "plain"), None);
     let wanted = capabilities.is_macos().then_some(Feature::Gamemode);
     assert_eq!(refused(&app, "tuned"), wanted);
+}
+
+/// GOG and Epic games with an update waiting or one cut short, a clone of
+/// one, and an installed Steam game, as a portable root could bring them.
+/// `refused` marks them Linux only.
+fn store_app(refused: bool) -> (tempfile::TempDir, App) {
+    use crate::epic_library::EpicCard;
+    use crate::gog_library::GogCard;
+    use crate::library::CardKind;
+    use wineo_core::gog::update::UpdateState;
+    let (root, mut app) = library(Capabilities::MACOS);
+    let gog = |unfinished, blocked_by: Option<&str>| {
+        Some(GogCard {
+            gog_id: Some("1094900565".into()),
+            unfinished,
+            blocked_by: blocked_by.map(str::to_owned),
+            install: false,
+            version: Some("1.0".into()),
+        })
+    };
+    let epic = |unfinished| {
+        Some(EpicCard {
+            app: "Anemone".into(),
+            unfinished,
+            installed_version: None,
+            dlc: Vec::new(),
+        })
+    };
+    let store = |name: &str, feature| {
+        let mut card = crate::tests::card(name, wineo_core::runtime::State::Inactive, 0);
+        card.kind = Some(CardKind::Wine);
+        card.refused = refused.then_some(feature);
+        card
+    };
+    let mut cards = Vec::new();
+    for (name, unfinished, blocked) in [
+        ("gog", false, None),
+        ("gog-cut", true, None),
+        ("gog-copy", false, Some("gog-cut")),
+    ] {
+        let mut card = store(name, Feature::Gog);
+        card.gog = gog(unfinished, blocked);
+        cards.push(card);
+    }
+    for (name, unfinished) in [
+        ("epic", None),
+        ("epic-cut", Some(wineo_core::epic::game::Work::Install)),
+    ] {
+        let mut card = store(name, Feature::Epic);
+        card.epic = epic(unfinished);
+        cards.push(card);
+    }
+    let mut steam = crate::tests::steam_card("steam", wineo_core::steam::AppState::Installed);
+    steam.refused = refused.then_some(Feature::Steam);
+    cards.push(steam);
+    app.cards = cards;
+    app.gog_updates.insert(
+        "gog".into(),
+        crate::gog_library::tests::status("gog", UpdateState::Available, true),
+    );
+    app.epic_updates.insert(
+        "epic",
+        crate::epic_library::tests::status(
+            "epic",
+            wineo_core::epic::update::UpdateState::Available,
+        ),
+    );
+    (root, app)
+}
+
+/// What the grid, the list, the panel, and the menu say about store work.
+fn store_words() -> [String; 9] {
+    use crate::gog_library::{Badge, finish_label, interrupted_note};
+    [
+        Badge::UpdateAvailable.label(),
+        finish_label(false),
+        finish_label(true),
+        interrupted_note(false),
+        interrupted_note(true),
+        crate::gog_library::blocked_note("gog-cut"),
+        tr!("menu-update"),
+        tr!("menu-version"),
+        tr!("menu-uninstall"),
+    ]
+}
+
+/// Every text the store cards show anywhere.
+fn store_texts(app: &mut App) -> Vec<String> {
+    let mut texts = Vec::new();
+    for layout in [
+        crate::grid_motion::ViewLayout::Grid,
+        crate::grid_motion::ViewLayout::List,
+    ] {
+        app.layout = layout;
+        app.reorder();
+        app.snap_grid();
+        texts.extend(shown(app));
+    }
+    for name in STORE_CARDS {
+        let _ = app.update(Message::OpenCard(name.into()));
+        app.panel_motion.snap(true);
+        assert!(app.panel_open);
+        texts.extend(shown(app));
+        let _ = app.update(Message::Context(name.into()));
+        assert!(app.action_menu.is_some());
+        texts.extend(shown(app));
+        app.action_menu = None;
+        app.close_panel();
+    }
+    texts
+}
+
+const STORE_CARDS: [&str; 6] = ["gog", "gog-cut", "gog-copy", "epic", "epic-cut", "steam"];
+
+#[test]
+fn a_linux_only_store_game_shows_no_store_action() {
+    let (_root, mut linux) = store_app(false);
+    let shows = store_texts(&mut linux);
+    let (_root, mut mac) = store_app(true);
+    let hides = store_texts(&mut mac);
+    for word in store_words() {
+        assert!(shows.contains(&word), "{word} never shows: {shows:?}");
+        assert!(!hides.contains(&word), "{word} on a Linux-only game");
+    }
+    // What it is and what's left to do with it stay.
+    for label in [super::label(), tr!("menu-settings"), tr!("menu-remove")] {
+        assert!(hides.contains(&label), "{label}: {hides:?}");
+    }
+}
+
+#[test]
+fn a_linux_only_store_game_runs_no_store_action() {
+    let version = |name: &str| Message::Version(crate::version_picker::Event::Open(name.into()));
+    let ways: [(Message, fn(&App) -> bool); 6] = [
+        (Message::GogUpdate("gog".into()), |app| app.flow.is_some()),
+        (Message::GogUpdate("gog-cut".into()), |app| {
+            app.flow.is_some()
+        }),
+        (Message::EpicUpdate("epic".into()), |app| app.flow.is_some()),
+        (Message::EpicUpdate("epic-cut".into()), |app| {
+            app.flow.is_some()
+        }),
+        (version("gog"), |app| app.version.is_some()),
+        (Message::Uninstall("steam".into()), |app| {
+            app.steam_request.is_some()
+        }),
+    ];
+    for (message, ran) in ways {
+        let (_root, mut linux) = store_app(false);
+        let _ = linux.update(message.clone());
+        assert!(ran(&linux), "{message:?} does nothing on Linux");
+        let (_root, mut mac) = store_app(true);
+        let _ = mac.update(message.clone());
+        assert!(!ran(&mac), "{message:?} ran on a Linux-only game");
+    }
+    // What an open version picker asks before it updates.
+    let (_root, linux) = store_app(false);
+    let (_root, mac) = store_app(true);
+    assert!(linux.gog_update_enabled(&linux.cards[0]));
+    assert!(!mac.gog_update_enabled(&mac.cards[0]));
 }

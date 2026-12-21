@@ -165,10 +165,22 @@ impl Card {
         self.not_installed()
     }
 
+    /// Its GOG side, unless it's Linux only: nothing store-side shows or
+    /// runs for those.
+    pub(super) fn gog_here(&self) -> Option<&crate::gog_library::GogCard> {
+        self.gog.as_ref().filter(|_| self.refused.is_none())
+    }
+
+    /// Its Epic side, as `gog_here`.
+    pub(super) fn epic_here(&self) -> Option<&crate::epic_library::EpicCard> {
+        self.epic.as_ref().filter(|_| self.refused.is_none())
+    }
+
     /// Only games Steam has fully installed offer Uninstall.
     pub(super) fn uninstallable(&self) -> bool {
         self.steam
             .as_ref()
+            .filter(|_| self.refused.is_none())
             .is_some_and(|steam| matches!(steam.install.state, "installed" | "updating"))
     }
 
@@ -196,15 +208,14 @@ impl Card {
 
     /// Work left on an Epic game stops it from starting until finished.
     pub(super) fn epic_unfinished(&self) -> bool {
-        self.epic
-            .as_ref()
+        self.epic_here()
             .is_some_and(|epic| epic.unfinished.is_some())
     }
 
     /// Finish update takes Play's place for the owner of a GOG game whose
     /// update was interrupted.
     pub(super) fn finish_update(&self) -> bool {
-        self.gog.as_ref().is_some_and(|gog| gog.unfinished)
+        self.gog_here().is_some_and(|gog| gog.unfinished)
     }
 
     /// Core's problem, which stays English like its errors, else the

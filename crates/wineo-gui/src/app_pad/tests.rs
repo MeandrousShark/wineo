@@ -14,7 +14,7 @@ use crate::tests::card;
 
 mod hints;
 
-fn xbox() -> PadInfo {
+pub(crate) fn xbox() -> PadInfo {
     PadInfo {
         name: "Xbox Wireless Controller".to_owned(),
         vendor: Some(0x045e),
@@ -106,7 +106,7 @@ fn outputs(app: &App, task: Task<Message>) -> Vec<Message> {
 
 /// Runs the key path a press starts: the text field check, the page's
 /// search check, and Space's focus check.
-fn settle(app: &mut App, task: Task<Message>) {
+pub(crate) fn settle(app: &mut App, task: Task<Message>) {
     for message in outputs(app, task) {
         if matches!(
             message,
@@ -126,7 +126,7 @@ fn tap_on(app: &mut App, pad: usize, raw: Raw) {
     settle(app, task);
 }
 
-fn tap(app: &mut App, raw: Raw) {
+pub(crate) fn tap(app: &mut App, raw: Raw) {
     tap_on(app, 0, raw);
 }
 

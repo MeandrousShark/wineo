@@ -250,11 +250,22 @@ impl App {
 
     pub(crate) fn gog_update_enabled_with(&self, facts: &dyn Facts, card: &Card) -> bool {
         card.error.is_none()
+            && card.refused.is_none()
             && !card.busy
             && !card.active()
             && self.operation.is_none()
             && !self.management_busy()
             && self.remove_reason_with(facts, &card.name).is_none()
+    }
+
+    /// The badge a poster and a list row show for store work.
+    pub(crate) fn store_badge(&self, card: &Card) -> Option<crate::gog_library::Badge> {
+        if card.refused.is_some() {
+            return None;
+        }
+        crate::gog_library::badge(card.gog.as_ref(), self.gog_updates.status(&card.name)).or_else(
+            || crate::epic_library::badge(card.epic.as_ref(), self.epic_updates.status(&card.name)),
+        )
     }
 
     /// Whether the menu offers Update for an Epic game: the background check
@@ -263,10 +274,9 @@ impl App {
         self.epic_updates
             .status(name)
             .is_some_and(crate::epic_library::updatable)
-            && self
-                .cards
-                .iter()
-                .any(|card| card.name == name && card.epic.is_some() && !card.epic_unfinished())
+            && self.cards.iter().any(|card| {
+                card.name == name && card.epic_here().is_some() && !card.epic_unfinished()
+            })
     }
 
     /// Whether the menu offers Update: a GOG game, on either track, the
@@ -278,7 +288,7 @@ impl App {
             && self
                 .cards
                 .iter()
-                .any(|card| card.name == name && card.gog.is_some() && !card.finish_update())
+                .any(|card| card.name == name && card.gog_here().is_some() && !card.finish_update())
     }
 }
 
@@ -1068,7 +1078,7 @@ impl App {
                     inner = inner.push(text(warning).size(14).color(palette.warning));
                 }
             }
-            if let Some(note) = card.gog.as_ref().and_then(|gog| gog.blocked_note()) {
+            if let Some(note) = card.gog_here().and_then(|gog| gog.blocked_note()) {
                 inner = inner.push(text(note).size(14).color(palette.warning));
             }
             if let Some(gog) = card.gog.as_ref().filter(|_| card.finish_update()) {
@@ -1085,7 +1095,8 @@ impl App {
                         .color(palette.warning),
                 );
             }
-            if !card.epic_unfinished()
+            if card.refused.is_none()
+                && !card.epic_unfinished()
                 && let Some(status) = self.epic_updates.status(&card.name)
             {
                 // The menu's Update goes to GOG when GOG has one, so Epic's row only
@@ -1109,7 +1120,8 @@ impl App {
                     palette,
                 ));
             }
-            if !card.finish_update()
+            if card.refused.is_none()
+                && !card.finish_update()
                 && let Some(status) = self.gog_updates.status(&card.name)
             {
                 inner = inner.push(update_row(

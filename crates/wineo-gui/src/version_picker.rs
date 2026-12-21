@@ -292,7 +292,7 @@ fn marks(build: &Listed) -> Vec<String> {
 pub(crate) fn has_version(card: &Card) -> bool {
     card.error.is_none()
         && card.kind == Some(CardKind::Wine)
-        && card.gog.as_ref().is_some_and(|gog| gog.gog_id.is_some())
+        && card.gog_here().is_some_and(|gog| gog.gog_id.is_some())
 }
 
 /// A build as the Version row shows it, with its pin or branch.

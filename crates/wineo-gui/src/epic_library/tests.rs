@@ -14,7 +14,7 @@ use crate::Message;
 use crate::flow::epic_update::tests::installed;
 use crate::tests::{app, card as test_card};
 
-fn status(name: &str, state: UpdateState) -> Status {
+pub(crate) fn status(name: &str, state: UpdateState) -> Status {
     Status {
         environment: name.to_owned(),
         app_name: "AppOffline".to_owned(),

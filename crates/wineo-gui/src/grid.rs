@@ -504,18 +504,14 @@ impl App {
             .count() as f32
             * step;
         let room = layout.art_frame().width - CORNER_PADDING - MARKS_ROOM - ahead;
-        let gog = crate::gog_library::badge(card.gog.as_ref(), self.gog_updates.status(&card.name))
-            .or_else(|| {
-                crate::epic_library::badge(card.epic.as_ref(), self.epic_updates.status(&card.name))
-            })
-            .map(|badge| {
-                let color = badge.color(palette);
-                let ink = ui::accent_ink(color);
-                if !pill_fits(&badge.label(), room) {
-                    return Gog::Badge(gog_badge(color, ink, alpha));
-                }
-                Gog::Pill(gog_pill(badge, palette, alpha, true).clip(true).into())
-            });
+        let gog = self.store_badge(card).map(|badge| {
+            let color = badge.color(palette);
+            let ink = ui::accent_ink(color);
+            if !pill_fits(&badge.label(), room) {
+                return Gog::Badge(gog_badge(color, ink, alpha));
+            }
+            Gog::Pill(gog_pill(badge, palette, alpha, true).clip(true).into())
+        });
         // Below about 63% three 24 px circles and their margins outgrow the
         // art, so a badge may give up its gap to the marks, never more. A
         // marked card's check adds a fourth margin, so a badge that still
