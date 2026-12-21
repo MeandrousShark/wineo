@@ -88,6 +88,7 @@ mod removal;
 mod remove_work;
 mod rescan;
 mod runner_label;
+mod runner_switch;
 mod search_drop;
 mod sections;
 mod settings;
@@ -398,6 +399,8 @@ pub(crate) struct App {
     /// The wait for coverflow's last resize to settle, aborted by the next.
     resize_wait: Option<iced::task::Handle>,
     pub(crate) operation: Option<Operation>,
+    /// The other CrossOver a runner-not-found error offers.
+    runner_switch: runner_switch::Switch,
     /// The game an install or uninstall request is being handed to Steam for.
     pub(crate) steam_request: Option<String>,
     pub(crate) panel_error: Option<PanelError>,
@@ -795,6 +798,12 @@ pub(crate) enum Message {
     /// A remap row's wait for a pad button may be over, tagged with its
     /// wakeup.
     CaptureTimeout(u64),
+    /// What a failed start found about moving to the other CrossOver.
+    SwitchOffered(Option<runner_switch::Offer>),
+    /// The runner-not-found error's button.
+    SwitchRunner,
+    /// What moving to the other CrossOver did, worded.
+    RunnerSwitched(Result<String, String>),
 }
 
 impl App {
@@ -930,6 +939,7 @@ impl App {
             scroll_wake: wake::Wake::default(),
             resize_wait: None,
             operation: None,
+            runner_switch: runner_switch::Switch::default(),
             steam_request: None,
             panel_error: None,
             hook_stop_confirm: None,
@@ -1577,6 +1587,7 @@ impl App {
                     | Message::Uninstall(_)
                     | Message::Stop
                     | Message::CleanUp
+                    | Message::SwitchRunner
                     | Message::CancelStart
                     | Message::OpenLog
                     | Message::CloseLog
@@ -1757,6 +1768,12 @@ impl App {
                 Task::none()
             }
             Message::StartFinished(name, result) => self.start_finished(name, result),
+            Message::SwitchOffered(offer) => {
+                self.switch_offered(offer);
+                Task::none()
+            }
+            Message::SwitchRunner => self.switch_runner(),
+            Message::RunnerSwitched(result) => self.runner_switched(result),
             Message::StopFinished(name, result) => self.stop_finished(name, result),
             Message::OpenLog => self.open_log(),
             Message::CloseLog => {
@@ -2758,5 +2775,7 @@ pub(crate) fn event_message(event: iced::Event, status: iced::event::Status) -> 
     }
 }
 
+#[cfg(test)]
+mod capability_tests;
 #[cfg(test)]
 mod tests;

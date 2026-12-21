@@ -3170,3 +3170,6 @@ impl std::fmt::Display for TemplateChoice {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod capability_tests;

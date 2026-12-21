@@ -29,6 +29,7 @@ use crate::{App, Message, Operation, OperationKind, worker};
 
 const PANEL_WIDTH: f32 = 420.0;
 const PANEL_ACTION_WIDTH: f32 = 82.0;
+const PANEL_SWITCH_ID: &str = "panel-switch-runner";
 pub(crate) const LOG_ID: &str = "panel-log";
 const LOG_LINES: usize = 2000;
 pub(crate) const PANEL_PLAY_ID: &str = "panel-play";
@@ -1273,6 +1274,17 @@ impl App {
                     palette,
                     PANEL_CLEANUP_ID,
                     Message::CleanUp,
+                ));
+            }
+            if let Some(offer) = self.switch_shown()
+                && !self.runner_switch_running()
+                && !operation_busy
+            {
+                box_content = box_content.push(panel_secondary_button(
+                    tr!("panel-switch-runner", runner = offer.to.as_str()),
+                    palette,
+                    PANEL_SWITCH_ID,
+                    Message::SwitchRunner,
                 ));
             }
             inner = inner.push(

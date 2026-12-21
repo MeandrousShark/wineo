@@ -1,0 +1,195 @@
+//! What Settings shows on each capability list: the macOS list hides what
+//! it lacks, and the Linux list keeps everything.
+
+use super::*;
+use wineo_core::capabilities::Capabilities;
+
+fn global_on(paths: &Paths, capabilities: Capabilities) -> Page {
+    let mut page = Page::new_global_on(1, capabilities);
+    let _ = page.reload(paths, Mode::Replace);
+    let _ = page.update(paths, Event::Loaded(1, load::snapshot_global(paths)));
+    page
+}
+
+fn tab_texts(page: &mut Page, paths: &Paths, tab: Tab) -> Vec<String> {
+    page.tab = tab;
+    page_texts(page, paths)
+}
+
+/// The global page's texts on each tab, Advanced shown.
+fn all_global_texts(paths: &Paths, capabilities: Capabilities) -> Vec<String> {
+    let mut page = global_on(paths, capabilities);
+    page.advanced_settings = true;
+    Tab::ALL
+        .into_iter()
+        .flat_map(|tab| tab_texts(&mut page, paths, tab))
+        .collect()
+}
+
+fn global_hidden() -> Vec<String> {
+    vec![
+        tr!("settings-section-desktop"),
+        tr!("settings-tray-icon"),
+        tr!("settings-closing-window"),
+        tr!("settings-section-launch-defaults"),
+        Switch::Gamemode.label(),
+        tr!("settings-section-retroarch"),
+        tr!("settings-tab-stores"),
+        tr!("settings-section-steam"),
+        tr!("settings-section-gog"),
+        tr!("settings-section-epic"),
+        tr!("settings-external-runners"),
+        global::Field::RunnerRoot.label(),
+        global::Field::DxvkRoot.label(),
+        global::Field::Vkd3dRoot.label(),
+        view::gamecube_adapter_switch(),
+        "win32".to_owned(),
+    ]
+}
+
+#[test]
+fn the_macos_list_hides_global_sections_the_linux_list_shows() {
+    let (_root, paths) = setup();
+    let mac = all_global_texts(&paths, Capabilities::MACOS);
+    let linux = all_global_texts(&paths, Capabilities::LINUX);
+    for label in global_hidden() {
+        assert!(!mac.contains(&label), "{label} shows on macOS: {mac:?}");
+        // The arch picker shows only the chosen one until it opens.
+        if label != "win32" {
+            assert!(linux.contains(&label), "{label} missing on Linux");
+        }
+    }
+    // What both platforms have stays.
+    for label in [
+        tr!("settings-section-coverflow"),
+        tr!("settings-section-art"),
+        global::Field::PrefixRoot.label(),
+        view::controller_switch(),
+    ] {
+        assert!(mac.contains(&label), "{label} missing on macOS");
+    }
+}
+
+#[test]
+fn the_stores_tab_cant_be_selected_or_revealed_on_macos() {
+    let (_root, paths) = setup();
+    let mut mac = global_on(&paths, Capabilities::MACOS);
+    let _ = mac.update(&paths, Event::Tab(Tab::Stores));
+    assert_eq!(mac.tab, Tab::General);
+    assert_eq!(mac.shown_tabs(), [
+        Tab::General,
+        Tab::Appearance,
+        Tab::Controller,
+        Tab::Advanced
+    ]);
+    assert!(mac.refresh_steam_key(&paths).units() == 0);
+    assert!(mac.refresh_gog(&paths).units() == 0);
+    assert!(mac.refresh_epic(&paths).units() == 0);
+    let mut linux = global_on(&paths, Capabilities::LINUX);
+    let _ = linux.update(&paths, Event::Tab(Tab::Stores));
+    assert_eq!(linux.tab, Tab::Stores);
+    assert_eq!(linux.shown_tabs(), Tab::ALL);
+    assert!(linux.refresh_gog(&paths).units() > 0);
+
+    let mut app = App::boot_on(paths.clone(), Capabilities::MACOS).0;
+    let _ = app.open_steam_key_settings();
+    assert!(app.settings.as_ref().unwrap().reveal.is_none());
+    let mut app = App::boot_on(paths.clone(), Capabilities::LINUX).0;
+    let _ = app.open_steam_key_settings();
+    assert_eq!(app.settings.as_ref().unwrap().reveal, Some(Reveal::SteamKey));
+}
+
+#[test]
+fn the_global_runner_picker_offers_only_crossover_on_macos() {
+    let runners = [
+        RunnerChoice {
+            name: "system".into(),
+            launcher: None,
+            proton: Some(false),
+        },
+        RunnerChoice {
+            name: "GE-Proton10-1".into(),
+            launcher: None,
+            proton: Some(true),
+        },
+        RunnerChoice {
+            name: "crossover".into(),
+            launcher: None,
+            proton: Some(false),
+        },
+        RunnerChoice {
+            name: "crossover-preview".into(),
+            launcher: None,
+            proton: Some(false),
+        },
+    ];
+    let names = |selected: &str, capabilities| {
+        runner_picker::offered(&runners, selected, capabilities)
+            .map(|choice| choice.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("crossover", Capabilities::MACOS),
+        ["crossover", "crossover-preview"]
+    );
+    // What a shared config names now stays in the list, so it shows.
+    assert_eq!(
+        names("system", Capabilities::MACOS),
+        ["system", "crossover", "crossover-preview"]
+    );
+    assert_eq!(names("crossover", Capabilities::LINUX).len(), 4);
+}
+
+/// A Wine environment with a target, its settings open on that target.
+fn environment_texts(paths: &Paths, capabilities: Capabilities, config: &str) -> Vec<String> {
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    fs::write(paths.environment_config("game"), config).unwrap();
+    let mut page = Page::new_on("game".into(), 1, capabilities);
+    let _ = page.reload(paths, Mode::Replace);
+    let _ = page.update(paths, Event::Loaded(1, load::snapshot(paths, "game")));
+    let _ = page.update(paths, Event::Card("app".into(), true));
+    page_texts(&page, paths)
+}
+
+#[test]
+fn the_macos_list_hides_environment_settings_it_cant_use() {
+    let (_root, paths) = setup();
+    let config = "prefix = '/tmp/p'\nrunner = 'wine'\narch = 'win64'\n\
+        [targets.app]\nexe = 'app'\ndefault = true\n";
+    let mac = environment_texts(&paths, Capabilities::MACOS, config);
+    let linux = environment_texts(&paths, Capabilities::LINUX, config);
+    for label in [
+        tr!("settings-section-launch"),
+        Switch::Mangohud.label(),
+        tr!("settings-gamescope"),
+        tr!("settings-section-components"),
+        tr!("settings-section-winetricks"),
+        tr!("settings-desktop-entry"),
+    ] {
+        assert!(!mac.contains(&label), "{label} shows on macOS: {mac:?}");
+        assert!(linux.contains(&label), "{label} missing on Linux");
+    }
+    for label in [tr!("settings-section-tags"), tr!("settings-entry-name")] {
+        assert!(mac.contains(&label), "{label} missing on macOS");
+    }
+
+    // A Steam game's own desktop entry switch goes the same way.
+    let steam = "kind = 'proxied'\nlauncher = 'steam'\napp_id = '10'\n";
+    let label = tr!("settings-desktop-entry");
+    assert!(!environment_texts(&paths, Capabilities::MACOS, steam).contains(&label));
+    assert!(environment_texts(&paths, Capabilities::LINUX, steam).contains(&label));
+}
+
+/// A replaced `defaults.runner` stays in memory: a save of anything else
+/// never writes it back into a `config.toml` a Linux machine shares.
+#[test]
+fn an_unrelated_global_save_leaves_the_runner_unwritten() {
+    let config = GlobalConfig::default();
+    let mut form = global::Form::new(global::Values::from_config(&config, None));
+    form.draft.stop_timeout = "30".into();
+    let edits = form.edits();
+    assert!(
+        !edits.pairs.iter().any(|(key, _)| key == "defaults.runner"),
+        "{edits:?}"
+    );
+}

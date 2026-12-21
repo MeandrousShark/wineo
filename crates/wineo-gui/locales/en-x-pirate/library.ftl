@@ -50,6 +50,21 @@ panel-settings = Settin's
 panel-art = Art
 panel-actions = Actions
 panel-clean-up = Swab up
+panel-switch-runner = Sail to { $runner }
+runner-switch-moved =
+    { $count ->
+        [one] Moved { $count } environment to { $to }.
+       *[other] Moved { $count } environments to { $to }.
+    }
+runner-switch-running =
+    { $count ->
+        [one] { $count } be underway an' was passed over: { $names }
+       *[other] { $count } be underway an' were passed over: { $names }
+    }
+runner-switch-none = No environments sail with { $from }.
+runner-switch-refused = { $name } stays aboard { $from }: { $error }
+runner-switch-changed = { $name } no longer sails with { $from }, so it was passed over.
+runner-switch-warned = { $name } moved to { $to }, but: { $error }
 panel-unresolved = an installer ran aground and didn't finish
 panel-install-interrupted = Its install was cut short. Finish it afore ye sail.
 panel-update-interrupted = Its last update was cut short. Finish it afore ye sail.

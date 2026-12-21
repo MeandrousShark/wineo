@@ -50,6 +50,21 @@ panel-settings = Settings
 panel-art = Art
 panel-actions = Actions
 panel-clean-up = Clean up
+panel-switch-runner = Move to { $runner }
+runner-switch-moved =
+    { $count ->
+        [one] Moved { $count } environment to { $to }.
+       *[other] Moved { $count } environments to { $to }.
+    }
+runner-switch-running =
+    { $count ->
+        [one] { $count } is running and was skipped: { $names }
+       *[other] { $count } are running and were skipped: { $names }
+    }
+runner-switch-none = No environments use { $from }.
+runner-switch-refused = { $name } stays on { $from }: { $error }
+runner-switch-changed = { $name } no longer uses { $from }, so it was skipped.
+runner-switch-warned = { $name } moved to { $to }, but: { $error }
 panel-unresolved = an installer did not finish cleanly
 panel-install-interrupted = Its install was interrupted. Finish it before playing.
 panel-update-interrupted = Its last update was interrupted. Finish it before playing.
