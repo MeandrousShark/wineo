@@ -74,22 +74,22 @@ mod mac {
             #[unsafe(method(answerNo:))]
             fn answer_no(&self, _object: Option<&AnyObject>) {
                 ANSWERS.fetch_add(1, Ordering::SeqCst);
-                reply_to_quit(false);
+                assert!(reply_to_quit(false));
             }
 
             // SAFETY: as for `answerNo:`.
             #[unsafe(method(answerYes:))]
             fn answer_yes(&self, _object: Option<&AnyObject>) {
                 ANSWERS.fetch_add(1, Ordering::SeqCst);
-                reply_to_quit(true);
+                assert!(reply_to_quit(true));
             }
 
             // SAFETY: as for `answerNo:`.
             #[unsafe(method(answerNoThenYes:))]
             fn answer_no_then_yes(&self, _object: Option<&AnyObject>) {
                 ANSWERS.fetch_add(1, Ordering::SeqCst);
-                reply_to_quit(false);
-                reply_to_quit(true);
+                assert!(reply_to_quit(false));
+                assert!(!reply_to_quit(true));
             }
         }
     );
@@ -271,7 +271,7 @@ mod mac {
         assert_eq!(events.try_recv(), Ok(Event::Reopen));
 
         // An answer with no request waiting goes nowhere.
-        reply_to_quit(true);
+        assert!(!reply_to_quit(true));
         settle();
 
         // AppKit itself asks the delegate, as Cmd+Q, the Dock's Quit, and a
@@ -280,7 +280,7 @@ mod mac {
         assert_eq!(events.try_recv(), Ok(Event::QuitRequested));
         assert!(events.try_recv().is_err());
         // A second answer, after AppKit has the first, goes nowhere.
-        reply_to_quit(true);
+        assert!(!reply_to_quit(true));
         settle();
 
         // Of two answers to one request, the first counts.
@@ -312,8 +312,11 @@ mod mac {
         app.terminate(None);
 
         // A handler that answers before AppKit is answered: no wait.
-        install(|_| reply_to_quit(false)).unwrap();
+        // The handler's panics are caught, so it reports through a flag.
+        static TAKEN: AtomicBool = AtomicBool::new(false);
+        install(|_| TAKEN.store(reply_to_quit(false), Ordering::SeqCst)).unwrap();
         app.terminate(None);
+        assert!(TAKEN.load(Ordering::SeqCst));
         settle();
 
         // A second install keeps working and swaps the handler.

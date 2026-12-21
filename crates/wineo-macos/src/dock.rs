@@ -82,6 +82,17 @@ pub(crate) struct Quit {
     answer: Option<bool>,
 }
 
+/// What became of an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reply {
+    /// Nothing waits on it, or an earlier answer counts.
+    Ignored,
+    /// `applicationShouldTerminate:` hands it to AppKit as it returns.
+    Taken,
+    /// AppKit waits, so it has to be delivered.
+    Deliver,
+}
+
 impl Quit {
     pub(crate) const NONE: Quit = Quit {
         asking: false,
@@ -117,18 +128,20 @@ impl Quit {
         }
     }
 
-    /// The app's answer. True when it still has to reach AppKit; only the
-    /// first answer to a request counts.
-    pub(crate) fn reply(&mut self, quit: bool) -> bool {
+    /// Takes the app's answer. Only the first answer to a request counts.
+    pub(crate) fn reply(&mut self, quit: bool) -> Reply {
+        if self.answer.is_some() {
+            return Reply::Ignored;
+        }
         if self.asking {
-            self.answer.get_or_insert(quit);
-            return false;
+            self.answer = Some(quit);
+            Reply::Taken
+        } else if self.pending {
+            self.answer = Some(quit);
+            Reply::Deliver
+        } else {
+            Reply::Ignored
         }
-        if !self.pending || self.answer.is_some() {
-            return false;
-        }
-        self.answer = Some(quit);
-        true
     }
 
     /// The answer to hand AppKit, once.
@@ -209,19 +222,24 @@ pub fn set_dock_menu(items: Vec<DockItem>) {
 /// lets AppKit terminate the app, `false` keeps it running and lets a logout
 /// or shutdown know it was cancelled. Only the first answer to a request
 /// counts. One with no request waiting, or off the main thread, does nothing.
+/// Returns whether this answer goes to AppKit, so an app whose yes didn't
+/// can exit by itself.
 ///
 /// AppKit gets the answer on a later turn of the main run loop, never inside
 /// this call. A yes terminates the app from inside AppKit, which first tells
 /// winit through `applicationWillTerminate:`, and winit panics when that
 /// arrives while its event handler runs, as it does around iced's `update`,
 /// where the app replies from.
-pub fn reply_to_quit(quit: bool) {
+#[must_use]
+pub fn reply_to_quit(quit: bool) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
-        return;
+        return false;
     };
-    let deliver = state().quit.reply(quit);
-    if !deliver {
-        return;
+    let reply = state().quit.reply(quit);
+    match reply {
+        Reply::Ignored => return false,
+        Reply::Taken => return true,
+        Reply::Deliver => {}
     }
     let app = NSApplication::sharedApplication(mtm);
     let delegate = app.delegate();
@@ -229,11 +247,13 @@ pub fn reply_to_quit(quit: bool) {
     match object {
         Some(object) if object.class().responds_to(sel!(wineoReplyToQuit:)) => {
             schedule_reply(object);
+            true
         }
         // Another delegate took over since `install`, so the one that
         // asked is gone and nothing would deliver the answer.
         _ => {
             let _ = state().quit.deliver();
+            false
         }
     }
 }

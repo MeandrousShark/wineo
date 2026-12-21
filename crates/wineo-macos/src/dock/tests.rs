@@ -176,7 +176,8 @@ fn an_answer_given_while_asked_is_answered_at_once() {
         // The handler runs on this thread, off the main one, so it replies
         // through the state as `reply_to_quit` does on the main thread.
         set_handler(Arc::new(move |_| {
-            assert!(!state().quit.reply(quit));
+            assert_eq!(state().quit.reply(quit), Reply::Taken);
+            assert_eq!(state().quit.reply(!quit), Reply::Ignored);
         }));
         assert_eq!(terminate(&new_object(class)), expected);
         assert_eq!(state().quit, Quit::NONE);
@@ -192,11 +193,11 @@ fn the_first_answer_reaches_appkit_once() {
         quit.asked(true),
         NSApplicationTerminateReply::TerminateLater
     );
-    assert!(quit.reply(false));
-    assert!(!quit.reply(true), "a second answer");
+    assert_eq!(quit.reply(false), Reply::Deliver);
+    assert_eq!(quit.reply(true), Reply::Ignored, "a second answer");
     assert_eq!(quit.deliver(), Some(false));
     assert_eq!(quit.deliver(), None, "delivered twice");
-    assert!(!quit.reply(true), "nothing waiting any more");
+    assert_eq!(quit.reply(true), Reply::Ignored, "nothing waiting any more");
     assert_eq!(quit.deliver(), None);
     assert_eq!(quit, Quit::NONE);
 }
@@ -204,7 +205,7 @@ fn the_first_answer_reaches_appkit_once() {
 #[test]
 fn an_answer_with_nothing_waiting_does_nothing() {
     let mut quit = Quit::NONE;
-    assert!(!quit.reply(true));
+    assert_eq!(quit.reply(true), Reply::Ignored);
     assert_eq!(quit.deliver(), None);
     assert_eq!(quit, Quit::NONE);
     // A request after it isn't answered by it.
@@ -234,7 +235,7 @@ fn a_request_while_one_waits_is_turned_away() {
     quit.asked(true);
     assert!(!quit.ask());
     // The first request's answer still gets through.
-    assert!(quit.reply(true));
+    assert_eq!(quit.reply(true), Reply::Deliver);
     assert_eq!(quit.deliver(), Some(true));
     assert!(quit.ask());
 }
