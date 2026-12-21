@@ -220,6 +220,7 @@ settings-close-quit = Abandon ship
 settings-close-tray = Keep lurkin' in the tray
 settings-on-start-keep = Leave the window open
 settings-on-start-hide = Stow below in the tray
+settings-on-start-hide-dock = Stow below in the Dock
 settings-on-stop-restore = Haul a hidden window back up
 settings-on-stop-show = Show the window every time
 settings-coverflow-fullscreen = Throw coverflow open in full screen

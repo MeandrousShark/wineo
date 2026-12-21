@@ -608,14 +608,16 @@ fn general_tab<'a>(
         container(key_row(steamgriddb_row(&page.steamgriddb, paths), palette))
             .id(iced::widget::Id::new(STEAMGRIDDB_KEY_ID)),
     );
-    // macOS has no tray, and the Dock keeps the window's place.
-    let desktop = (!caps.is_macos()).then(|| {
-        section(
-            tr!("settings-section-desktop"),
-            desktop_rows(draft.desktop, locked, palette),
-            palette,
-        )
-    });
+    // macOS has no tray: the Dock keeps a hidden window instead.
+    let desktop = section(
+        tr!("settings-section-desktop"),
+        if caps.is_macos() {
+            dock_rows(draft.desktop, locked, palette)
+        } else {
+            desktop_rows(draft.desktop, locked, palette)
+        },
+        palette,
+    );
     let launch = has_launch.then(|| {
         section(
             tr!("settings-section-launch-defaults"),
@@ -925,6 +927,24 @@ impl std::fmt::Display for OnStartChoice {
     }
 }
 
+/// When something starts' dropdown label where the Dock, not a tray, keeps
+/// a hidden window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct DockStartChoice(pub(super) OnStart);
+
+impl DockStartChoice {
+    pub(super) const ALL: [Self; 2] = [Self(OnStart::Keep), Self(OnStart::Hide)];
+}
+
+impl std::fmt::Display for DockStartChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&match self.0 {
+            OnStart::Keep => tr!("settings-on-start-keep"),
+            OnStart::Hide => tr!("settings-on-start-hide-dock"),
+        })
+    }
+}
+
 /// When everything stops' dropdown label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct OnStopChoice(pub(super) OnStop);
@@ -940,6 +960,45 @@ impl std::fmt::Display for OnStopChoice {
             OnStop::Show => tr!("settings-on-stop-show"),
         })
     }
+}
+
+/// What a start does to the window and what the last stop does, where the
+/// Dock keeps a hidden window, so nothing waits on a tray.
+fn dock_rows<'a>(desktop: Desktop, locked: bool, palette: Palette) -> Element<'a, Message> {
+    let on_start: Element<'a, Message> = if locked {
+        locked_choice(&DockStartChoice(desktop.on_start).to_string(), palette)
+    } else {
+        pick_list(
+            DockStartChoice::ALL,
+            Some(DockStartChoice(desktop.on_start)),
+            |choice| send(Event::GlobalOnStart(choice.0)),
+        )
+        .on_open(send(Event::MenuOpened))
+        .on_close(send(Event::MenuClosed))
+        .width(CONTROL_WIDTH)
+        .wineo_style(palette)
+        .into()
+    };
+    let on_stop: Element<'a, Message> = if locked {
+        locked_choice(&OnStopChoice(desktop.on_stop).to_string(), palette)
+    } else {
+        pick_list(
+            OnStopChoice::ALL,
+            Some(OnStopChoice(desktop.on_stop)),
+            |choice| send(Event::GlobalOnStop(choice.0)),
+        )
+        .on_open(send(Event::MenuOpened))
+        .on_close(send(Event::MenuClosed))
+        .width(CONTROL_WIDTH)
+        .wineo_style(palette)
+        .into()
+    };
+    column![
+        setting_row(tr!("settings-when-starts"), on_start, None, palette),
+        setting_row(tr!("settings-when-stops"), on_stop, None, palette),
+    ]
+    .spacing(12)
+    .into()
 }
 
 /// The tray switch, what closing the window does, what a start does to it,

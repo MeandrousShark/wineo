@@ -28,7 +28,6 @@ fn all_global_texts(paths: &Paths, capabilities: Capabilities) -> Vec<String> {
 
 fn global_hidden() -> Vec<String> {
     vec![
-        tr!("settings-section-desktop"),
         tr!("settings-tray-icon"),
         tr!("settings-closing-window"),
         tr!("settings-section-launch-defaults"),
@@ -70,6 +69,71 @@ fn the_macos_list_hides_global_sections_the_linux_list_shows() {
     ] {
         assert!(mac.contains(&label), "{label} missing on macOS");
     }
+}
+
+/// The General tab of a global page whose file says `desktop`.
+fn general_texts(capabilities: Capabilities, desktop: &str) -> Vec<String> {
+    let (_root, paths) = setup();
+    fs::create_dir_all(paths.library_file().parent().unwrap()).unwrap();
+    fs::write(paths.library_file(), desktop).unwrap();
+    let mut page = global_on(&paths, capabilities);
+    tab_texts(&mut page, &paths, Tab::General)
+}
+
+#[test]
+fn macos_keeps_the_start_and_stop_rows_without_a_tray() {
+    let file = "[desktop]\ntray = false\non_start = \"hide\"\n";
+    let mac = general_texts(Capabilities::MACOS, file);
+    for label in [
+        tr!("settings-section-desktop"),
+        tr!("settings-when-starts"),
+        tr!("settings-when-stops"),
+    ] {
+        assert!(mac.contains(&label), "{label} missing on macOS: {mac:?}");
+    }
+    for label in [
+        tr!("settings-tray-icon"),
+        tr!("settings-closing-window"),
+        // A locked choice shows as text; an open one doesn't.
+        tr!("settings-on-start-hide-dock"),
+        view::needs_tray_note(),
+    ] {
+        assert!(!mac.contains(&label), "{label} shows on macOS: {mac:?}");
+    }
+    let linux = general_texts(Capabilities::LINUX, file);
+    for label in [
+        tr!("settings-tray-icon"),
+        tr!("settings-closing-window"),
+        tr!("settings-on-start-hide"),
+        view::needs_tray_note(),
+    ] {
+        assert!(
+            linux.contains(&label),
+            "{label} missing on Linux: {linux:?}"
+        );
+    }
+    assert!(!linux.contains(&tr!("settings-on-start-hide-dock")));
+}
+
+#[test]
+fn the_dock_rows_take_choices_with_the_tray_off() {
+    use wineo_core::library::{OnStart, OnStop};
+    for (capabilities, takes) in [(Capabilities::MACOS, true), (Capabilities::LINUX, false)] {
+        let (_root, paths) = setup();
+        fs::create_dir_all(paths.library_file().parent().unwrap()).unwrap();
+        fs::write(paths.library_file(), "[desktop]\ntray = false\n").unwrap();
+        let mut page = global_on(&paths, capabilities);
+        let _ = page.update(&paths, Event::GlobalOnStart(OnStart::Hide));
+        let _ = page.update(&paths, Event::GlobalOnStop(OnStop::Show));
+        let desktop = global_editor(&page).form.draft.desktop;
+        assert!(!desktop.tray);
+        assert_eq!(desktop.on_start == OnStart::Hide, takes);
+        assert_eq!(desktop.on_stop == OnStop::Show, takes);
+    }
+    assert_eq!(
+        view::DockStartChoice::ALL.map(|choice| choice.to_string()),
+        ["Keep the window open", "Hide to the Dock"]
+    );
 }
 
 #[test]
