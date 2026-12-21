@@ -274,7 +274,79 @@ fn only_a_successful_one_from_defaults_reduces_motion() {
 #[test]
 fn only_macos_reads_the_switch_on_start_and_focus() {
     assert_eq!(
-        system_task().units(),
+        Reads::default().start(Setting::System).units(),
         usize::from(cfg!(target_os = "macos"))
     );
+}
+
+/// An app that asks `read` for the switch, as on macOS.
+fn reading(read: fn() -> bool) -> (tempfile::TempDir, App) {
+    let (root, mut app) = library(4);
+    app.motion_reads = answering(read);
+    (root, app)
+}
+
+/// `Reads` that asks `read` for the switch, for tests outside this module.
+pub(crate) fn answering(read: fn() -> bool) -> Reads {
+    Reads {
+        read: Some(read),
+        newest: 0,
+    }
+}
+
+/// The numbered reads `task` runs, and what they gave.
+pub(crate) fn reads(task: Task<Message>) -> Vec<(u64, bool)> {
+    let mut found = Vec::new();
+    crate::test_tasks::each_action(task, |action| {
+        if let iced_runtime::Action::Output(Message::SystemMotionRead(sequence, reduced)) = action {
+            found.push((sequence, reduced));
+        }
+    });
+    found
+}
+
+/// Comes back to the window, and what that read.
+fn refocus(app: &mut App) -> Vec<(u64, bool)> {
+    app.focused = false;
+    reads(app.update(Message::Pressed))
+}
+
+#[test]
+fn the_switch_is_read_only_while_the_setting_follows_the_system() {
+    let (_root, mut app) = reading(|| true);
+    assert_eq!(reads(app.read_system_motion()).len(), 1, "at start");
+    assert_eq!(refocus(&mut app).len(), 1);
+    for setting in [Setting::Full, Setting::Reduced] {
+        app.appearance.motion = setting;
+        assert_eq!(reads(app.update(Message::Rebuild)), [], "{setting:?}");
+        assert_eq!(refocus(&mut app), [], "{setting:?}");
+        assert_eq!(reads(app.read_system_motion()), [], "{setting:?}");
+    }
+}
+
+#[test]
+fn coming_to_follow_the_system_reads_the_switch_once() {
+    let (_root, mut app) = reading(|| true);
+    app.appearance.motion = Setting::Full;
+    assert_eq!(reads(app.update(Message::Rebuild)), []);
+    app.appearance.motion = Setting::System;
+    let found = reads(app.update(Message::Rebuild));
+    assert_eq!(found.len(), 1);
+    let (sequence, reduced) = found[0];
+    let _ = app.update(Message::SystemMotionRead(sequence, reduced));
+    assert!(app.motion.reduced());
+    assert_eq!(reads(app.update(Message::Rebuild)), [], "once");
+}
+
+#[test]
+fn an_older_read_that_finishes_last_is_dropped() {
+    let (_root, mut app) = reading(|| true);
+    let older = refocus(&mut app)[0];
+    app.motion_reads.read = Some(|| false);
+    let newer = refocus(&mut app)[0];
+    assert_ne!(older.0, newer.0);
+    let _ = app.update(Message::SystemMotionRead(newer.0, newer.1));
+    assert!(!app.motion.reduced());
+    let _ = app.update(Message::SystemMotionRead(older.0, older.1));
+    assert!(!app.motion.reduced(), "the switch is off by now");
 }
