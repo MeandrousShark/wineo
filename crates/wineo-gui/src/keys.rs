@@ -293,10 +293,7 @@ impl App {
             // Collapsed, search opens in its drop-down.
             Action::FocusSearch if self.search_icon => self.open_search(),
             Action::FocusSearch => iced::widget::operation::focus(iced::widget::Id::new(SEARCH_ID))
-                .chain(
-                    iced::widget::operation::is_focused(iced::widget::Id::new(SEARCH_ID))
-                        .map(Message::SearchFocusChanged),
-                ),
+                .chain(crate::search_drop::field_focused().map(Message::SearchFocusChanged)),
             Action::CloseLog => {
                 self.close_log();
                 Task::none()
@@ -335,10 +332,7 @@ impl App {
                     self.load_visible_art(),
                     self.load_panel_art(),
                 ]))
-                .chain(
-                    iced::widget::operation::is_focused(iced::widget::Id::new(SEARCH_ID))
-                        .map(Message::SearchFocusChanged),
-                )
+                .chain(crate::search_drop::field_focused().map(Message::SearchFocusChanged))
             }
             Action::Move(direction) if coverflow => self
                 .step_strip(|places, current| crate::coverflow::walk(places, current, direction)),

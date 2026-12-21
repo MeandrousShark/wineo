@@ -428,8 +428,10 @@ impl App {
             return Task::none();
         };
         let serial = toast.serial;
-        iced::advanced::widget::operate(crate::focus_button::undo_focused())
-            .map(move |focused| Message::ToastAnswer(serial, focused, now))
+        iced::advanced::widget::operate(crate::focus_button::has_focus(
+            crate::focus_button::UNDO_ID,
+        ))
+        .map(move |focused| Message::ToastAnswer(serial, focused, now))
     }
 
     /// Drops a toast that ran out while a change blocked its removal, once
