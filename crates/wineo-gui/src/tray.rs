@@ -2,10 +2,6 @@
 //! served through ksni, and the light poll that keeps its Stop rows current
 //! while the full rescan is paused.
 
-// macOS has no tray (plan 0078, Q18): until step 11 builds the Dock menu
-// from the same rows, only the app's side of the model is used there.
-#![cfg_attr(target_os = "macos", allow(dead_code))]
-
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 #[cfg(target_os = "linux")]
@@ -76,10 +72,13 @@ pub(crate) struct Menu {
     pub(crate) language: &'static str,
 }
 
-/// One Play or Stop row: the environment it acts on and its menu label.
+/// One Play or Stop row: the environment it acts on, its title as the
+/// library shows it, and its tray menu label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Row {
     pub(crate) name: String,
+    /// For the Dock menu, which words it without the tray's escaping.
+    pub(crate) title: String,
     pub(crate) label: String,
 }
 
@@ -87,6 +86,7 @@ impl Row {
     pub(crate) fn play(name: &str, title: &str) -> Self {
         Self {
             name: name.to_owned(),
+            title: title.to_owned(),
             label: tr!("tray-play", title = menu_text(title)),
         }
     }
@@ -94,6 +94,7 @@ impl Row {
     pub(crate) fn stop(name: &str, title: &str) -> Self {
         Self {
             name: name.to_owned(),
+            title: title.to_owned(),
             label: tr!("tray-stop", title = menu_text(title)),
         }
     }
@@ -108,7 +109,8 @@ pub(crate) enum Entry {
 
 impl Menu {
     /// Every entry top to bottom, with a separator only between groups that
-    /// have rows.
+    /// have rows. Only the tray draws them; the Dock menu has its own rows.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(crate) fn entries(&self) -> Vec<Entry> {
         let mut entries = vec![
             Entry::Item(open(), Event::Open),
@@ -156,15 +158,19 @@ impl Menu {
 /// A name cut to `NAME_LIMIT` characters with an ellipsis, with `_` doubled
 /// since dbusmenu reads a single one as a mnemonic.
 pub(crate) fn menu_text(name: &str) -> String {
+    cut_name(name).replace('_', "__")
+}
+
+/// A name cut to `NAME_LIMIT` characters with an ellipsis.
+pub(crate) fn cut_name(name: &str) -> String {
     let characters: Vec<&str> = name.graphemes(true).collect();
-    let cut = if characters.len() > NAME_LIMIT {
+    if characters.len() > NAME_LIMIT {
         let mut cut = characters[..NAME_LIMIT - 1].concat().trim_end().to_owned();
         cut.push('…');
         cut
     } else {
         name.to_owned()
-    };
-    cut.replace('_', "__")
+    }
 }
 
 /// A click in the tray, or the host coming or going.
@@ -272,6 +278,8 @@ impl Running {
 
 /// The tray service's subscription. Its identity never changes, so it runs
 /// once for as long as it's subscribed.
+// macOS's stand-in service reads neither.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) struct Service {
     pub(crate) menu: watch::Receiver<Menu>,
     pub(crate) running: Running,
@@ -294,8 +302,8 @@ pub(crate) fn service(service: &Service) -> impl Stream<Item = Message> + use<> 
     .map(Message::Tray)
 }
 
-/// macOS has no tray host, so the service reads as a desktop without one
-/// until step 11 of plan 0078 takes the tray's settings away there.
+/// macOS has no tray (plan 0078, Q18) and never subscribes to this; the Dock
+/// takes its place. It reads as a desktop without a tray host.
 #[cfg(target_os = "macos")]
 pub(crate) fn service(_service: &Service) -> impl Stream<Item = Message> + use<> {
     iced::stream::channel(1, async |mut output| {

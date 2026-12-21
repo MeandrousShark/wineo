@@ -41,6 +41,8 @@ zbus = { workspace = true, features = ["tokio"] }
 # macOS never builds.
 [target.'cfg(target_os = "macos")'.dependencies]
 rfd = { version = "0.18", default-features = false }
+# The Dock, through the one crate allowed `unsafe` (plan 0078, Q20).
+wineo-macos.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

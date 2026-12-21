@@ -100,6 +100,7 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         panel_art: HashMap::new(),
         gog: None,
         epic: None,
+        refused: None,
     }
 }
 /// Runs the grid's motion to its end.

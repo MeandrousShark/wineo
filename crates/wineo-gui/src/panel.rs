@@ -356,12 +356,12 @@ impl App {
         if self.tray_card_gone(&name) {
             return self.show_window();
         }
-        // The menu never offers a hidden card, so a click that raced its
-        // update goes to the card rather than starting it.
+        // The menu never offers a hidden or Linux-only card, so a click that
+        // raced its update goes to the card rather than starting it.
         if self
             .cards
             .iter()
-            .any(|card| card.name == name && card.hidden)
+            .any(|card| card.name == name && (card.hidden || card.refused.is_some()))
         {
             return self.tray_blocked(name, crate::tray::play_blocked());
         }
@@ -1508,6 +1508,7 @@ mod tests {
             panel_art: HashMap::new(),
             gog: None,
             epic: None,
+            refused: None,
         }
     }
 

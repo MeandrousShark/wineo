@@ -15,6 +15,7 @@ repository = "https://github.com/MeandrousShark/wineo"
 wineo-core = { path = "crates/wineo-core" }
 wineo-gog = { path = "crates/wineo-gog" }
 wineo-l10n = { path = "crates/wineo-l10n" }
+wineo-macos = { path = "crates/wineo-macos" }
 anstream = "1.0"
 anstyle = "1.0"
 anyhow = "1"

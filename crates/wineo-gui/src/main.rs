@@ -1,5 +1,6 @@
 mod action_bar;
 mod app_art;
+mod app_dock;
 mod app_flow;
 mod app_grid;
 mod app_hide;
@@ -27,6 +28,7 @@ mod column_resize;
 mod coverflow;
 mod coverflow_widget;
 mod details_fade;
+mod dock;
 mod download_progress;
 mod downloads_page;
 mod downloads_work;
@@ -204,6 +206,8 @@ pub(crate) struct App {
     /// stands.
     adapter: pad::adapter::Control,
     pub(crate) tray: tray::Tray,
+    /// The Dock on macOS, which takes the tray's place there.
+    pub(crate) dock: dock::Dock,
     /// The session bus name this app owns for its root, which other
     /// launches call `Show` on. None in tests and without a bus.
     pub(crate) instance: Option<instance::Instance>,
@@ -779,6 +783,14 @@ pub(crate) enum Message {
     TrayPolled(u64, BTreeSet<String>),
     /// An environment's last play time, read after the poll saw it stop.
     TrayPlayed(String, Option<jiff::Timestamp>),
+    /// The app has launched, so the Dock can be installed.
+    #[cfg(target_os = "macos")]
+    DockInstall,
+    /// A Dock click or row, or a quit AppKit asks about.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Dock(dock::Event),
+    /// The exit's last step, with the Dock installed.
+    Exit,
     /// Another launch for this root asked for the window.
     Show,
     /// What the controller reader saw.
@@ -817,6 +829,7 @@ impl App {
             pad_checking: false,
             adapter: pad::adapter::Control::default(),
             tray: tray::Tray::default(),
+            dock: dock::Dock::default(),
             instance: None,
             left: false,
             leaving: None,
@@ -1355,8 +1368,10 @@ impl App {
         } else {
             Subscription::none()
         };
-        // The tray's Stop rows need what runs while the rescan is paused.
-        let tray_poll = if tray_on && !self.focused {
+        // The tray's Stop rows need what runs while the rescan is paused,
+        // and the Dock's Play rows and a hidden window's return need what
+        // stopped.
+        let tray_poll = if self.light_poll_runs() {
             Subscription::run_with(
                 tray::Poll {
                     paths: self.paths.clone(),
@@ -1373,11 +1388,17 @@ impl App {
             }
             _ => Subscription::none(),
         };
+        let dock = if self.dock_listens() {
+            dock::subscription()
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
             rescan,
             settings_tick,
             tray,
             tray_poll,
+            dock,
             shows,
             iced::system::theme_changes().map(Message::ThemeChanged),
             motion::subscription(),
@@ -1425,7 +1446,10 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         let poll_focus = self.toast_focus_may_have_changed(&message);
         let screen = self.screen_key();
+        let prompt_was_up = self.prompt_showing();
+        let shows = self.dock.shows;
         let task = self.update_message(message);
+        let prompt = self.show_raised_prompt(prompt_was_up || self.dock.shows != shows);
         // One place for every path that changes the theme: an Appearance
         // edit, a save, Revert, leaving Settings, or the system's mode.
         self.sync_palette();
@@ -1450,6 +1474,7 @@ impl App {
         if self.tray.service && self.desktop.tray {
             self.sync_tray_menu();
         }
+        self.sync_dock();
         // One place for every path that changes the selection.
         self.sync_cursor();
         let strip = self.sync_strip();
@@ -1525,7 +1550,9 @@ impl App {
         } else {
             Task::none()
         };
-        Task::batch([task, strip, focus, wakes, rescaled, fullscreen, motion])
+        Task::batch([
+            task, prompt, strip, focus, wakes, rescaled, fullscreen, motion,
+        ])
     }
 
     fn update_message(&mut self, message: Message) -> Task<Message> {
@@ -2227,6 +2254,10 @@ impl App {
                 self.tray_played(name, played);
                 Task::none()
             }
+            #[cfg(target_os = "macos")]
+            Message::DockInstall => self.install_dock(),
+            Message::Dock(event) => self.dock_event(event),
+            Message::Exit => self.exit_answering(),
         })
     }
 
@@ -2562,11 +2593,11 @@ fn run() -> anyhow::Result<()> {
     iced::daemon(
         move || {
             let (mut app, task) = App::boot(paths.clone());
-            app.tray.service = true;
+            app.tray.service = tray_service();
             app.instance = instance.clone();
             // Here, not in `boot`, so a test that runs boot never starts it.
             let motion = app.read_system_motion();
-            (app, Task::batch([task, motion]))
+            (app, Task::batch([task, motion, dock::boot()]))
         },
         App::update,
         App::window_view,
@@ -2578,6 +2609,12 @@ fn run() -> anyhow::Result<()> {
     .subscription(App::subscription)
     .run()?;
     Ok(())
+}
+
+/// Whether the app serves a tray icon. macOS has the Dock instead (plan
+/// 0078, Q18).
+fn tray_service() -> bool {
+    cfg!(target_os = "linux")
 }
 
 fn app_icon() -> Option<window::Icon> {

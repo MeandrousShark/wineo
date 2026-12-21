@@ -76,8 +76,9 @@ impl App {
         Task::batch([minimum, size])
     }
 
-    /// The close button: Keep running in the tray hides the window, even
-    /// over foreground work since nothing stops, and otherwise it quits.
+    /// The close button: the Dock, or Keep running in the tray, hides the
+    /// window, even over foreground work since nothing stops, and otherwise
+    /// it quits.
     pub(crate) fn close_requested(&mut self) -> Task<Message> {
         if self.keeps_running() {
             self.closing_to_the_tray();
@@ -87,7 +88,8 @@ impl App {
         }
     }
 
-    /// The tray's Quit, and the close button when it quits.
+    /// The tray's Quit, the Dock's and AppKit's, and the close button when
+    /// it quits.
     pub(crate) fn quit_requested(&mut self) -> Task<Message> {
         // A drag the close interrupts saves where it was, and the wait
         // below covers that write.
@@ -174,7 +176,7 @@ impl App {
         close
             .chain(leave)
             .chain(Task::future(async { tokio::time::sleep(EXIT_AFTER_CLOSE).await }).discard())
-            .chain(iced::exit())
+            .chain(self.exit_task())
     }
 
     /// Gives the bus name back and takes the tray icon down as soon as a

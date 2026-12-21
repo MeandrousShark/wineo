@@ -48,9 +48,7 @@ fn new_object(class: &AnyClass) -> Retained<AnyObject> {
 fn channel_handler() -> (Handler, mpsc::Receiver<Event>) {
     let (sender, receiver) = mpsc::channel();
     let sender = Mutex::new(sender);
-    let handler: Handler = Arc::new(move |event| {
-        let _ = sender.lock().unwrap().send(event);
-    });
+    let handler: Handler = Arc::new(move |event| sender.lock().unwrap().send(event).is_ok());
     (handler, receiver)
 }
 
@@ -132,21 +130,152 @@ fn a_failed_install_keeps_the_old_handler() {
     assert!(second_events.try_recv().is_err());
 }
 
+/// No request left waiting from another test.
+fn no_quit_waiting() {
+    state().quit = Quit::NONE;
+}
+
 #[test]
-fn quit_asks_the_app_and_cancels_termination() {
+fn quit_asks_the_app_and_waits_for_its_answer() {
     let _turn = turn();
+    no_quit_waiting();
     let class = scratch_class(c"WineoDockScratchQuit");
     add_methods(class).unwrap();
     let events = listen();
-    let reply = terminate(&new_object(class));
-    assert_eq!(reply, NSApplicationTerminateReply::TerminateCancel);
+    let object = new_object(class);
+    let reply = terminate(&object);
+    assert_eq!(reply, NSApplicationTerminateReply::TerminateLater);
     assert_eq!(events.try_recv(), Ok(Event::QuitRequested));
     assert!(events.try_recv().is_err());
+    // Asked again while AppKit waits: turned away without telling the app,
+    // which is still deciding the first, and AppKit's wait stays.
+    assert_eq!(
+        terminate(&object),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    assert!(events.try_recv().is_err());
+    assert!(state().quit.pending);
+    assert!(quit_waiting());
+    no_quit_waiting();
+}
+
+#[test]
+fn a_quit_the_app_wont_hear_is_cancelled_at_once() {
+    let _turn = turn();
+    no_quit_waiting();
+    let class = scratch_class(c"WineoDockScratchUnheard");
+    add_methods(class).unwrap();
+    // As a handler whose receiver is gone says.
+    set_handler(Arc::new(|_| false));
+    assert_eq!(
+        terminate(&new_object(class)),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    assert_eq!(state().quit, Quit::NONE);
+    assert!(!quit_waiting());
+    set_handler(Arc::new(|_| true));
+}
+
+#[test]
+fn waiting_lasts_until_an_answer() {
+    let mut quit = Quit::NONE;
+    assert!(!quit.waiting());
+    assert!(quit.ask());
+    assert!(quit.waiting(), "while asking");
+    quit.asked(true);
+    assert!(quit.waiting());
+    assert_eq!(quit.reply(false), Reply::Deliver);
+    assert!(!quit.waiting(), "answered, though not delivered yet");
+    quit.deliver();
+    assert!(!quit.waiting());
+}
+
+#[test]
+fn an_answer_given_while_asked_is_answered_at_once() {
+    let _turn = turn();
+    for (quit, expected) in [
+        (false, NSApplicationTerminateReply::TerminateCancel),
+        (true, NSApplicationTerminateReply::TerminateNow),
+    ] {
+        no_quit_waiting();
+        let class = scratch_class(if quit {
+            c"WineoDockScratchAnswerYes"
+        } else {
+            c"WineoDockScratchAnswerNo"
+        });
+        add_methods(class).unwrap();
+        // The handler runs on this thread, off the main one, so it replies
+        // through the state as `reply_to_quit` does on the main thread.
+        set_handler(Arc::new(move |_| {
+            assert_eq!(state().quit.reply(quit), Reply::Taken);
+            assert_eq!(state().quit.reply(!quit), Reply::Ignored);
+            true
+        }));
+        assert_eq!(terminate(&new_object(class)), expected);
+        assert_eq!(state().quit, Quit::NONE);
+    }
+    set_handler(Arc::new(|_| true));
+}
+
+#[test]
+fn the_first_answer_reaches_appkit_once() {
+    let mut quit = Quit::NONE;
+    assert!(quit.ask());
+    assert_eq!(
+        quit.asked(true),
+        NSApplicationTerminateReply::TerminateLater
+    );
+    assert_eq!(quit.reply(false), Reply::Deliver);
+    assert_eq!(quit.reply(true), Reply::Ignored, "a second answer");
+    assert_eq!(quit.deliver(), Some(false));
+    assert_eq!(quit.deliver(), None, "delivered twice");
+    assert_eq!(quit.reply(true), Reply::Ignored, "nothing waiting any more");
+    assert_eq!(quit.deliver(), None);
+    assert_eq!(quit, Quit::NONE);
+}
+
+#[test]
+fn an_answer_with_nothing_waiting_does_nothing() {
+    let mut quit = Quit::NONE;
+    assert_eq!(quit.reply(true), Reply::Ignored);
+    assert_eq!(quit.deliver(), None);
+    assert_eq!(quit, Quit::NONE);
+    // A request after it isn't answered by it.
+    assert!(quit.ask());
+    assert_eq!(
+        quit.asked(true),
+        NSApplicationTerminateReply::TerminateLater
+    );
+    assert_eq!(quit.deliver(), None);
+}
+
+#[test]
+fn nobody_to_answer_cancels() {
+    let mut quit = Quit::NONE;
+    assert!(quit.ask());
+    assert_eq!(
+        quit.asked(false),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    assert_eq!(quit, Quit::NONE);
+}
+
+#[test]
+fn a_request_while_one_waits_is_turned_away() {
+    let mut quit = Quit::NONE;
+    assert!(quit.ask());
+    quit.asked(true);
+    assert!(!quit.ask());
+    // The first request's answer still gets through.
+    assert_eq!(quit.reply(true), Reply::Deliver);
+    assert_eq!(quit.deliver(), Some(true));
+    assert!(quit.ask());
 }
 
 #[test]
 fn a_panicking_handler_never_leaves_a_callback() {
     let _turn = turn();
+    no_quit_waiting();
     let class = scratch_class(c"WineoDockScratchPanic");
     add_methods(class).unwrap();
     set_handler(Arc::new(|event| panic!("handler panicked on {event:?}")));
@@ -160,7 +289,7 @@ fn a_panicking_handler_never_leaves_a_callback() {
         msg_send![&*object, applicationShouldHandleReopen: nil(), hasVisibleWindows: Bool::NO]
     };
     assert!(handled.as_bool());
-    set_handler(Arc::new(|_| {}));
+    set_handler(Arc::new(|_| true));
 }
 
 /// A payload whose drop panics too would abort if `guarded` dropped it.
@@ -173,6 +302,7 @@ fn a_panic_whose_payload_panics_on_drop_still_answers() {
         }
     }
     let _turn = turn();
+    no_quit_waiting();
     let class = scratch_class(c"WineoDockScratchPanicDrop");
     add_methods(class).unwrap();
     set_handler(Arc::new(|_| std::panic::panic_any(PanicsOnDrop)));
@@ -181,7 +311,7 @@ fn a_panic_whose_payload_panics_on_drop_still_answers() {
         terminate(&object),
         NSApplicationTerminateReply::TerminateCancel
     );
-    set_handler(Arc::new(|_| {}));
+    set_handler(Arc::new(|_| true));
 }
 
 #[test]
@@ -256,10 +386,11 @@ fn replacing_the_handler_drops_the_old_one_outside_the_lock() {
     let owned = ChangesMenuOnDrop(dropped);
     set_handler(Arc::new(move |_| {
         let _ = &owned;
+        true
     }));
     // On a thread of its own, so a deadlock fails the test instead of
     // hanging it.
-    std::thread::spawn(|| set_handler(Arc::new(|_| {})));
+    std::thread::spawn(|| set_handler(Arc::new(|_| true)));
     if was_dropped.recv_timeout(Duration::from_secs(10)).is_err() {
         // The other tests would wait on the stuck lock forever.
         eprintln!("replacing the handler deadlocked");
@@ -287,9 +418,9 @@ fn the_handler_may_change_the_menu() {
     let sender = Mutex::new(sender);
     set_handler(Arc::new(move |event| {
         set_dock_menu(Vec::new());
-        let _ = sender.lock().unwrap().send(event);
+        sender.lock().unwrap().send(event).is_ok()
     }));
-    emit(Event::Reopen);
+    assert!(emit(Event::Reopen));
     assert_eq!(receiver.try_recv(), Ok(Event::Reopen));
 }
 

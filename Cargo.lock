@@ -5953,6 +5953,7 @@ dependencies = [
  "wineo-core",
  "wineo-gog",
  "wineo-l10n",
+ "wineo-macos",
  "zbus",
  "zip",
 ]

@@ -124,6 +124,9 @@ pub(super) struct Card {
     pub(super) gog: Option<crate::gog_library::GogCard>,
     /// Epic facts from wineo's record: the game, and work left to finish.
     pub(super) epic: Option<crate::epic_library::EpicCard>,
+    /// What this platform can't do that the environment needs, which makes
+    /// it Linux only on the Mac (plan 0078, Q23).
+    pub(super) refused: Option<wineo_core::capabilities::Feature>,
 }
 
 impl Card {
@@ -544,6 +547,7 @@ pub(super) fn load_library_with(
         let mut panel_art = HashMap::new();
         let mut gog_card = None;
         let mut epic_card = None;
+        let mut refused = None;
         // The overview's kind, for when the config can't be loaded here.
         let mut source = Source::new(Facts {
             steam: matches!(item.kind, Some(report::KindReport::Proxied { .. })),
@@ -557,6 +561,11 @@ pub(super) fn load_library_with(
         let (error, art) = match loaded {
             Ok(env) => {
                 kind = Some(CardKind::new(&env.config.kind));
+                refused = wineo_core::capabilities::first_refused(
+                    wineo_core::capabilities::Capabilities::current(),
+                    &env.config,
+                    None,
+                );
                 source = Source::of(&env.config, steam_platform);
                 gog_card = gog.card(paths, env);
                 epic_card = crate::epic_library::card(paths, env);
@@ -632,6 +641,7 @@ pub(super) fn load_library_with(
             panel_art,
             gog: gog_card,
             epic: epic_card,
+            refused,
         });
     }
     for error in overview.errors {
@@ -677,6 +687,7 @@ pub(super) fn load_library_with(
             panel_art: HashMap::new(),
             gog: None,
             epic: None,
+            refused: None,
         });
     }
     cards.sort_by(|a, b| a.name.cmp(&b.name));
