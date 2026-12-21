@@ -74,6 +74,15 @@ pub(crate) fn forget() {
     }
 }
 
+impl Turn {
+    /// Whether it wasn't taken back.
+    #[cfg(any(target_os = "macos", test))]
+    fn is_current(&self) -> bool {
+        self.0
+            .is_none_or(|(panel, turn)| panel.open.load(Ordering::SeqCst) == turn)
+    }
+}
+
 impl Drop for Turn {
     fn drop(&mut self) {
         if let Some((panel, turn)) = self.0 {
@@ -188,9 +197,17 @@ mod native {
                 return Task::done(Err(failed("no window")));
             };
             window::run(window, move |window| {
-                (turn, open(|| dialog(window), directory))
+                // Asked for on a window that closed before this ran, so it
+                // doesn't open on the one that came after.
+                if !turn.is_current() {
+                    return None;
+                }
+                Some((turn, open(|| dialog(window), directory)))
             })
-            .then(|(turn, opened)| Task::future(answer(turn, opened)))
+            .then(|opened| match opened {
+                Some((turn, opened)) => Task::future(answer(turn, opened)),
+                None => Task::done(Ok(None)),
+            })
         })
     }
 

@@ -199,6 +199,35 @@ fn a_window_that_closes_gives_the_turn_back_once() {
     assert!(turn().is_some());
 }
 
+/// The window closed with the request still queued, and the next window
+/// has a panel of its own by the time it runs.
+#[test]
+fn a_forgotten_request_opens_nothing_and_leaves_the_next_turn() {
+    let _one = one_panel();
+    let opened = Arc::new(AtomicBool::new(false));
+    let seen = opened.clone();
+    let queued = show(turn().unwrap(), false, move |_| {
+        seen.store(true, Ordering::SeqCst);
+        Fake::Chooses
+    });
+    forget();
+    let next = turn().unwrap();
+    let mut heard = Vec::new();
+    crate::test_tasks::each_action(queued, |action| match action {
+        Action::Output(picked) => heard.push(picked),
+        Action::Window(WindowAction::GetLatest(answer)) => {
+            let _ = answer.send(Some(iced::window::Id::unique()));
+        }
+        Action::Window(WindowAction::Run(_, run)) => run(&Pane),
+        _ => {}
+    });
+    assert!(!opened.load(Ordering::SeqCst));
+    assert_eq!(heard, [Ok(None)], "as a cancel");
+    assert!(turn().is_none(), "the next panel still has its turn");
+    drop(next);
+    assert!(turn().is_some());
+}
+
 #[test]
 fn hiding_the_window_forgets_its_panel() {
     let _one = one_panel();
