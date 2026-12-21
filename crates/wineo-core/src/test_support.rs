@@ -53,6 +53,12 @@ pub fn on_hook(at: &'static str, hook: impl FnOnce() + 'static) {
     crate::art::on_test_hook(at, hook);
 }
 
+/// Runs `hook` once, the first time this thread finds a wineo lock held by
+/// someone else. It keeps trying for the lock after that.
+pub fn on_lock_wait(hook: impl FnOnce() + 'static) {
+    crate::operation::lock_wait_hooks::on_wait(hook);
+}
+
 /// Where this build looks for the CrossOver apps, so a test can show it
 /// never reaches the real `/Applications`.
 pub fn crossover_search_roots() -> Vec<std::path::PathBuf> {

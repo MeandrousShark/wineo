@@ -789,7 +789,7 @@ fn take(file: &File, path: &Path, shared: bool, attempts: u32) -> Result<bool> {
     };
     let mut attempt = 1;
     while !try_flock(file, path, operation)? {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         lock_wait_hooks::run_on_wait();
         if attempt >= attempts {
             return Ok(false);
@@ -803,7 +803,7 @@ fn take(file: &File, path: &Path, shared: bool, attempts: u32) -> Result<bool> {
 /// Test-only: a hook that runs once, the first time this thread finds a lock
 /// held by someone else, so a test can tell a writer is waiting on it rather
 /// than guessing with a sleep.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) mod lock_wait_hooks {
     use std::cell::RefCell;
 
