@@ -525,6 +525,11 @@ impl App {
             .and_then(|card| card.default_target.clone());
         self.panel_error = None;
         self.panel_note = None;
+        if self.panel_open
+            && let Some(name) = self.selected.clone()
+        {
+            self.show_held_switch(&name);
+        }
     }
 
     /// Brings the card the cursor is on into view, now or, while the grid

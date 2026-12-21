@@ -269,7 +269,11 @@ impl Page {
                 Step::none()
             }
             // Hiding needs the tray to come back from, like Keep running.
-            Event::GlobalOnStart(_) if matches!(&self.view, View::Global(editor) if !editor.form.draft.desktop.tray) => {
+            // On macOS the Dock brings it back instead.
+            Event::GlobalOnStart(_)
+                if !self.capabilities.is_macos()
+                    && matches!(&self.view, View::Global(editor) if !editor.form.draft.desktop.tray) =>
+            {
                 Step::none()
             }
             Event::GlobalOnStart(on_start) => {
@@ -279,8 +283,12 @@ impl Page {
                 }
                 Step::none()
             }
-            // Bringing a window back needs the tray, like Keep running.
-            Event::GlobalOnStop(_) if matches!(&self.view, View::Global(editor) if !editor.form.draft.desktop.tray) => {
+            // Bringing a window back needs the tray, like Keep running,
+            // or on macOS the Dock.
+            Event::GlobalOnStop(_)
+                if !self.capabilities.is_macos()
+                    && matches!(&self.view, View::Global(editor) if !editor.form.draft.desktop.tray) =>
+            {
                 Step::none()
             }
             Event::GlobalOnStop(on_stop) => {
@@ -689,7 +697,7 @@ impl Page {
                 self.view = match content {
                     Content::Form(info) => {
                         let form = Form::reloaded(info.values.clone(), previous);
-                        let mut editor = Editor::new(*info, form);
+                        let mut editor = Editor::new(*info, form, self.capabilities);
                         if let Some(previous) = self.editor() {
                             editor.carry_view(previous);
                         }

@@ -6,7 +6,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steam::Discovery;
 
 use crate::language::tr;
-use crate::library::{Card, Loaded, load_library_and_problem};
+use crate::library::{Card, Loaded, load_library_and_problem_on};
 use crate::{App, Message, order, rescan, sidebar, task, trash_page};
 
 impl App {
@@ -14,10 +14,10 @@ impl App {
         self.library_generation = self.library_generation.wrapping_add(1);
         self.shown.reloading_library();
         let generation = self.library_generation;
-        let paths = self.paths.clone();
+        let (paths, capabilities) = (self.paths.clone(), self.capabilities);
         task::blocking_value(
             move || {
-                let (loaded, problem) = load_library_and_problem(&paths);
+                let (loaded, problem) = load_library_and_problem_on(&paths, capabilities);
                 (loaded.map_err(|e| e.to_string()), problem)
             },
             move |result| match result {
@@ -94,6 +94,11 @@ impl App {
     /// proposes: reads never write, so this is where the record catches up.
     /// A write already running leaves this one to the scan after it.
     pub(crate) fn discovery_read(&mut self, discovery: Discovery) -> Task<Message> {
+        // Nothing to offer, import, or record where Steam isn't available.
+        if !self.can(wineo_core::capabilities::Feature::Steam) {
+            self.shown.show_discovery(discovery);
+            return Task::none();
+        }
         let proposed = discovery.proposed.clone();
         let auto_import = self.auto_import_read(&discovery);
         self.steam_nudge.show(discovery.pending.clone());
@@ -165,7 +170,7 @@ impl App {
                 Task::none()
             }
         }));
-        Task::batch([settled, rechecks, epic_rechecks])
+        Task::batch([settled, rechecks, epic_rechecks, self.recheck_switch()])
     }
 
     /// Shows `cards`, and returns the scroll a motion it settled was
@@ -300,6 +305,7 @@ impl App {
         {
             self.tray.held_error = None;
         }
+        self.runner_switch.drop_gone(&cards);
         self.refreshing = false;
         self.loaded = true;
         if self.hook_stop_confirm.as_ref().is_some_and(|name| {

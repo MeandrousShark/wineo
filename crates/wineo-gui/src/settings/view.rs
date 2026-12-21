@@ -5,6 +5,7 @@ use iced::widget::{
 use iced::{Center, Color, Element, Fill, Length, border};
 
 use wineo_core::art::Kind;
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::components::Component;
 use wineo_core::config::{self, Arch};
 use wineo_core::key_store::KeySource;
@@ -85,13 +86,19 @@ impl Page {
         // The tabs sit on the divider below, so the header leaves no room
         // under them.
         let header = if self.global && matches!(self.view, View::Global(_)) {
-            container(column![title, tabs::bar(self.tab, !self.leave_prompt, palette)].spacing(4))
-                .padding(iced::Padding {
-                    top: 8.0,
-                    right: 16.0,
-                    bottom: 0.0,
-                    left: 16.0,
-                })
+            container(
+                column![
+                    title,
+                    tabs::bar_of(&self.shown_tabs(), self.tab, !self.leave_prompt, palette)
+                ]
+                .spacing(4),
+            )
+            .padding(iced::Padding {
+                top: 8.0,
+                right: 16.0,
+                bottom: 0.0,
+                left: 16.0,
+            })
         } else {
             container(title).padding([8, 16])
         }
@@ -270,7 +277,7 @@ fn editor_view<'a>(
     let info = &editor.info;
     let draft = &editor.form.draft;
     if let Some(proxied) = &draft.proxied {
-        return proxied_editor_view(editor, proxied, locked, palette);
+        return proxied_editor_view(editor, proxied, page.capabilities, locked, palette);
     }
     let mut sections = column![].spacing(24).width(Fill);
     sections = sections.push(section(
@@ -293,6 +300,7 @@ fn editor_view<'a>(
         let runner = super::runner_picker::picker(
             &info.runners,
             draft.runner.as_deref().unwrap_or_default(),
+            page.capabilities,
             locked,
             palette,
             Event::RunnerPicked,
@@ -325,7 +333,8 @@ fn editor_view<'a>(
     } else {
         &[Switch::Gamemode, Switch::Mangohud, Switch::Wayland]
     };
-    for switch in switches {
+    let caps = page.capabilities;
+    for switch in switches.iter().filter(|switch| caps.has(switch.feature())) {
         let (on, source) = form::switch_state(draft.switch(*switch), info.inherited.get(*switch));
         launch = launch.push(switch_row(
             switch.label(),
@@ -338,16 +347,19 @@ fn editor_view<'a>(
         ));
     }
     // There's no global gamescope to fall back to, so this is a plain switch.
-    launch = launch.push(switch_row(
-        tr!("settings-gamescope"),
-        draft.gamescope,
-        None,
-        |on| send(Event::Gamescope(on)),
-        None,
-        locked,
-        palette,
-    ));
-    if draft.gamescope {
+    let gamescope = caps.has(Feature::Gamescope);
+    if gamescope {
+        launch = launch.push(switch_row(
+            tr!("settings-gamescope"),
+            draft.gamescope,
+            None,
+            |on| send(Event::Gamescope(on)),
+            None,
+            locked,
+            palette,
+        ));
+    }
+    if gamescope && draft.gamescope {
         let fields =
             gamescope_fields(
                 &draft.fields,
@@ -365,17 +377,21 @@ fn editor_view<'a>(
             );
         launch = launch.push(indented(fields));
     }
-    sections = sections.push(section(
-        tr!("settings-section-launch"),
-        launch.into(),
-        palette,
-    ));
-    if !info.native {
+    if gamescope || switches.iter().any(|switch| caps.has(switch.feature())) {
+        sections = sections.push(section(
+            tr!("settings-section-launch"),
+            launch.into(),
+            palette,
+        ));
+    }
+    if !info.native && caps.has(Feature::Components) {
         sections = sections.push(section(
             tr!("settings-section-components"),
             components(name, editor, locked, palette),
             palette,
         ));
+    }
+    if !info.native && caps.has(Feature::Winetricks) {
         sections = sections.push(section(
             tr!("settings-section-winetricks"),
             list_chips(editor, List::Winetricks, locked, palette),
@@ -406,7 +422,7 @@ fn editor_view<'a>(
     ));
     sections = sections.push(section(
         tr!("settings-section-targets"),
-        targets(name, editor, locked, resolving, palette),
+        targets(name, editor, caps, locked, resolving, palette),
         palette,
     ));
     if page.advanced_settings {
@@ -455,6 +471,7 @@ fn shown_title(name: &str, draft: &form::Values) -> String {
 fn proxied_editor_view<'a>(
     editor: &'a Editor,
     proxied: &'a form::ProxiedValues,
+    caps: Capabilities,
     locked: bool,
     palette: Palette,
 ) -> Element<'a, Message> {
@@ -474,7 +491,7 @@ fn proxied_editor_view<'a>(
             ),
             palette,
         ),
-        switch_row(
+        caps.has(Feature::DesktopEntries).then(|| switch_row(
             tr!("settings-desktop-entry"),
             proxied.desktop,
             None,
@@ -482,7 +499,7 @@ fn proxied_editor_view<'a>(
             None,
             locked,
             palette,
-        ),
+        )),
     ]
     .spacing(12);
     column![
@@ -550,8 +567,14 @@ fn general_tab<'a>(
     palette: Palette,
 ) -> Element<'a, Message> {
     let draft = &editor.form.draft;
+    let caps = page.capabilities;
     let mut launch = column![].spacing(12);
-    for key in Switch::ALL {
+    let switches: Vec<Switch> = Switch::ALL
+        .into_iter()
+        .filter(|key| caps.has(key.feature()))
+        .collect();
+    let has_launch = !switches.is_empty();
+    for key in switches {
         launch = launch.push(switch_row(
             key.label(),
             draft.switch(key).unwrap_or(false),
@@ -585,28 +608,40 @@ fn general_tab<'a>(
         container(key_row(steamgriddb_row(&page.steamgriddb, paths), palette))
             .id(iced::widget::Id::new(STEAMGRIDDB_KEY_ID)),
     );
-    column![
+    // macOS has no tray: the Dock keeps a hidden window instead.
+    let desktop = section(
+        tr!("settings-section-desktop"),
+        if caps.is_macos() {
+            dock_rows(draft.desktop, locked, palette)
+        } else {
+            desktop_rows(draft.desktop, locked, palette)
+        },
+        palette,
+    );
+    let launch = has_launch.then(|| {
         section(
-            tr!("settings-section-desktop"),
-            desktop_rows(draft.desktop, locked, palette),
-            palette
-        ),
+            tr!("settings-section-launch-defaults"),
+            launch.into(),
+            palette,
+        )
+    });
+    let retroarch = caps.has(Feature::Emulators).then(|| {
+        section(
+            tr!("settings-section-retroarch"),
+            retroarch_rows(draft.retroarch_quit.unwrap_or(true), locked, palette),
+            palette,
+        )
+    });
+    column![
+        desktop,
         section(
             tr!("settings-section-coverflow"),
             coverflow_rows(draft.coverflow_fullscreen, locked, palette),
             palette
         ),
-        section(
-            tr!("settings-section-launch-defaults"),
-            launch.into(),
-            palette
-        ),
+        launch,
         section(tr!("settings-section-art"), art.into(), palette),
-        section(
-            tr!("settings-section-retroarch"),
-            retroarch_rows(draft.retroarch_quit.unwrap_or(true), locked, palette),
-            palette
-        ),
+        retroarch,
     ]
     .spacing(24)
     .width(Fill)
@@ -635,9 +670,14 @@ fn stores_tab<'a>(
             .id(iced::widget::Id::new(STEAM_KEY_ID)),
     ]
     .spacing(12);
+    let caps = page.capabilities;
     column![
-        section(tr!("settings-section-steam"), steam.into(), palette),
-        section(
+        caps.has(Feature::Steam).then(|| section(
+            tr!("settings-section-steam"),
+            steam.into(),
+            palette
+        )),
+        caps.has(Feature::Gog).then(|| section(
             tr!("settings-section-gog"),
             column![
                 gog_install_rows(editor, paths, locked, palette),
@@ -646,12 +686,12 @@ fn stores_tab<'a>(
             .spacing(12)
             .into(),
             palette
-        ),
-        section(
+        )),
+        caps.has(Feature::Epic).then(|| section(
             tr!("settings-section-epic"),
             epic_row(epic, locked, palette),
             palette
-        ),
+        )),
     ]
     .spacing(24)
     .width(Fill)
@@ -673,8 +713,14 @@ fn advanced_tab<'a>(
     if !page.advanced_settings {
         return tab.into();
     }
-    tab.push(advanced_sections(editor, paths, locked, palette))
-        .into()
+    tab.push(advanced_sections(
+        editor,
+        paths,
+        page.capabilities,
+        locked,
+        palette,
+    ))
+    .into()
 }
 
 /// Show advanced settings, with its note, why it can't be turned off now,
@@ -707,6 +753,7 @@ fn advanced_switch<'a>(page: &'a Page, palette: Palette) -> Element<'a, Message>
 fn advanced_sections<'a>(
     editor: &'a global::Editor,
     paths: &Paths,
+    caps: Capabilities,
     locked: bool,
     palette: Palette,
 ) -> Element<'a, Message> {
@@ -714,6 +761,7 @@ fn advanced_sections<'a>(
     let runner = super::runner_picker::picker(
         &editor.runners,
         &draft.runner,
+        caps,
         locked,
         palette,
         Event::GlobalRunner,
@@ -721,7 +769,7 @@ fn advanced_sections<'a>(
     let arch: Element<'a, Message> = if locked {
         locked_choice(draft.arch.as_str(), palette)
     } else {
-        pick_list([Arch::Win64, Arch::Win32], Some(draft.arch), |arch| {
+        pick_list(global_arches(caps), Some(draft.arch), |arch| {
             send(Event::GlobalArch(arch))
         })
         .on_open(send(Event::MenuOpened))
@@ -735,7 +783,10 @@ fn advanced_sections<'a>(
         setting_row(tr!("settings-arch"), arch, None, palette),
     ]
     .spacing(12);
-    for field in global::Field::ROOTS {
+    for field in global::Field::ROOTS
+        .into_iter()
+        .filter(|field| field.feature().is_none_or(|feature| caps.has(feature)))
+    {
         let placeholder = root_placeholder(field, paths);
         new_env = new_env.push(setting_row(
             field.label(),
@@ -763,16 +814,19 @@ fn advanced_sections<'a>(
         }
     }
     let portable = paths.portable_root().is_some();
-    new_env = new_env.push(switch_row(
-        tr!("settings-external-runners"),
-        draft.external_runners == Some(true),
-        None,
-        |on| send(Event::GlobalExternalRunners(on)),
-        None,
-        locked || portable,
-        palette,
-    ));
-    if portable {
+    let external = caps.has(Feature::ExternalRunners);
+    if external {
+        new_env = new_env.push(switch_row(
+            tr!("settings-external-runners"),
+            draft.external_runners == Some(true),
+            None,
+            |on| send(Event::GlobalExternalRunners(on)),
+            None,
+            locked || portable,
+            palette,
+        ));
+    }
+    if portable && external {
         new_env = new_env.push(
             text(tr!("settings-portable-unused"))
                 .size(13)
@@ -825,6 +879,16 @@ fn advanced_sections<'a>(
 }
 
 /// The note under the Desktop choices while the tray icon is off.
+/// The architectures a new environment can default to.
+pub(super) fn global_arches(caps: Capabilities) -> Vec<Arch> {
+    // CrossOver has no 32-bit bottles.
+    if caps.has(Feature::LinuxRunners) {
+        vec![Arch::Win64, Arch::Win32]
+    } else {
+        vec![Arch::Win64]
+    }
+}
+
 pub(super) fn needs_tray_note() -> String {
     tr!("settings-needs-tray")
 }
@@ -863,6 +927,24 @@ impl std::fmt::Display for OnStartChoice {
     }
 }
 
+/// When something starts' dropdown label where the Dock, not a tray, keeps
+/// a hidden window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct DockStartChoice(pub(super) OnStart);
+
+impl DockStartChoice {
+    pub(super) const ALL: [Self; 2] = [Self(OnStart::Keep), Self(OnStart::Hide)];
+}
+
+impl std::fmt::Display for DockStartChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&match self.0 {
+            OnStart::Keep => tr!("settings-on-start-keep"),
+            OnStart::Hide => tr!("settings-on-start-hide-dock"),
+        })
+    }
+}
+
 /// When everything stops' dropdown label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct OnStopChoice(pub(super) OnStop);
@@ -878,6 +960,45 @@ impl std::fmt::Display for OnStopChoice {
             OnStop::Show => tr!("settings-on-stop-show"),
         })
     }
+}
+
+/// What a start does to the window and what the last stop does, where the
+/// Dock keeps a hidden window, so nothing waits on a tray.
+fn dock_rows<'a>(desktop: Desktop, locked: bool, palette: Palette) -> Element<'a, Message> {
+    let on_start: Element<'a, Message> = if locked {
+        locked_choice(&DockStartChoice(desktop.on_start).to_string(), palette)
+    } else {
+        pick_list(
+            DockStartChoice::ALL,
+            Some(DockStartChoice(desktop.on_start)),
+            |choice| send(Event::GlobalOnStart(choice.0)),
+        )
+        .on_open(send(Event::MenuOpened))
+        .on_close(send(Event::MenuClosed))
+        .width(CONTROL_WIDTH)
+        .wineo_style(palette)
+        .into()
+    };
+    let on_stop: Element<'a, Message> = if locked {
+        locked_choice(&OnStopChoice(desktop.on_stop).to_string(), palette)
+    } else {
+        pick_list(
+            OnStopChoice::ALL,
+            Some(OnStopChoice(desktop.on_stop)),
+            |choice| send(Event::GlobalOnStop(choice.0)),
+        )
+        .on_open(send(Event::MenuOpened))
+        .on_close(send(Event::MenuClosed))
+        .width(CONTROL_WIDTH)
+        .wineo_style(palette)
+        .into()
+    };
+    column![
+        setting_row(tr!("settings-when-starts"), on_start, None, palette),
+        setting_row(tr!("settings-when-stops"), on_stop, None, palette),
+    ]
+    .spacing(12)
+    .into()
 }
 
 /// The tray switch, what closing the window does, what a start does to it,
@@ -976,15 +1097,18 @@ fn controller_rows<'a>(
         locked || !input.controller,
         palette,
     ));
-    rows = rows.push(switch_row(
-        gamecube_adapter_switch(),
-        input.gamecube_adapter,
-        None,
-        |on| send(Event::GlobalGamecubeAdapter(on)),
-        None,
-        locked || !input.controller,
-        palette,
-    ));
+    // Hidden on macOS until someone tests the adapter there.
+    if !page.capabilities.is_macos() {
+        rows = rows.push(switch_row(
+            gamecube_adapter_switch(),
+            input.gamecube_adapter,
+            None,
+            |on| send(Event::GlobalGamecubeAdapter(on)),
+            None,
+            locked || !input.controller,
+            palette,
+        ));
+    }
     let adapter = adapter_line(page.adapter, page.pads.is_empty());
     if page.pads.is_empty() && adapter.is_none() {
         rows = rows.push(text(no_controller()).size(13).color(palette.muted));
@@ -1891,6 +2015,7 @@ fn target_event(target: &str, edit: TargetEdit) -> Message {
 fn targets<'a>(
     name: &'a str,
     editor: &'a Editor,
+    caps: Capabilities,
     locked: bool,
     resolving: bool,
     palette: Palette,
@@ -1904,7 +2029,7 @@ fn targets<'a>(
         );
     }
     for target in editor.form.draft.targets.keys() {
-        rows = rows.push(target_card(name, editor, target, locked, palette));
+        rows = rows.push(target_card(name, editor, caps, target, locked, palette));
     }
     rows = rows.push(add_target(editor, locked, resolving, palette));
     rows.into()
@@ -1937,6 +2062,7 @@ fn field_height() -> f32 {
 fn target_card<'a>(
     name: &'a str,
     editor: &'a Editor,
+    caps: Capabilities,
     target: &'a str,
     locked: bool,
     palette: Palette,
@@ -1971,7 +2097,7 @@ fn target_card<'a>(
     let mut card = column![header].spacing(12);
     if open {
         card = card.push(indented(target_body(
-            name, editor, target, is_default, locked, palette,
+            name, editor, caps, target, is_default, locked, palette,
         )));
     }
     container(card)
@@ -1988,6 +2114,7 @@ fn target_card<'a>(
 fn target_body<'a>(
     name: &'a str,
     editor: &'a Editor,
+    caps: Capabilities,
     target: &'a str,
     is_default: bool,
     locked: bool,
@@ -2067,17 +2194,19 @@ fn target_body<'a>(
     }
     // A hand-written entry in a portable folder can still be turned off.
     let refusal = editor.desktop_refusal().filter(|_| !values.desktop);
-    rows = rows.push(switch_row(
-        tr!("settings-desktop-entry"),
-        values.desktop,
-        None,
-        move |on| target_event(target, TargetEdit::Desktop(on)),
-        None,
-        locked || refusal.is_some(),
-        palette,
-    ));
-    if let Some(refusal) = refusal {
-        rows = rows.push(text(refusal).size(13).color(palette.muted));
+    if caps.has(Feature::DesktopEntries) {
+        rows = rows.push(switch_row(
+            tr!("settings-desktop-entry"),
+            values.desktop,
+            None,
+            move |on| target_event(target, TargetEdit::Desktop(on)),
+            None,
+            locked || refusal.is_some(),
+            palette,
+        ));
+        if let Some(refusal) = refusal {
+            rows = rows.push(text(refusal).size(13).color(palette.muted));
+        }
     }
     rows = rows.push(setting_row(
         tr!("settings-entry-name"),
@@ -2096,7 +2225,7 @@ fn target_body<'a>(
     } else {
         &Switch::ALL
     };
-    for switch in switches {
+    for switch in switches.iter().filter(|switch| caps.has(switch.feature())) {
         let (on, source) = form.target_switch(target, *switch, &info.inherited);
         rows = rows.push(switch_row(
             switch.label(),
@@ -2109,16 +2238,19 @@ fn target_body<'a>(
         ));
     }
     let (on, source) = form.target_gamescope(target);
-    rows = rows.push(switch_row(
-        tr!("settings-gamescope"),
-        on,
-        Some(source),
-        move |on| target_event(target, TargetEdit::Gamescope(on)),
-        (source == Source::Here).then(|| target_event(target, TargetEdit::GamescopeReset)),
-        locked,
-        palette,
-    ));
-    if let Some(fields) = form.target_fields(target) {
+    let gamescope = caps.has(Feature::Gamescope);
+    if gamescope {
+        rows = rows.push(switch_row(
+            tr!("settings-gamescope"),
+            on,
+            Some(source),
+            move |on| target_event(target, TargetEdit::Gamescope(on)),
+            (source == Source::Here).then(|| target_event(target, TargetEdit::GamescopeReset)),
+            locked,
+            palette,
+        ));
+    }
+    if let Some(fields) = form.target_fields(target).filter(|_| gamescope) {
         if source == Source::Here {
             rows = rows.push(indented(gamescope_fields(
                 fields,
@@ -2152,7 +2284,7 @@ fn target_body<'a>(
                 .color(palette.muted),
         );
     }
-    rows = rows.push(remove_target(name, editor, target, locked, palette));
+    rows = rows.push(remove_target(name, editor, caps, target, locked, palette));
     rows.into()
 }
 
@@ -2205,6 +2337,7 @@ fn inherited_fields<'a>(
 fn remove_target<'a>(
     name: &'a str,
     editor: &'a Editor,
+    caps: Capabilities,
     target: &'a str,
     locked: bool,
     palette: Palette,
@@ -2233,7 +2366,7 @@ fn remove_target<'a>(
         .color(palette.foreground)
     ]
     .spacing(4);
-    if let Some(saved) = saved.filter(|saved| saved.desktop) {
+    if let Some(saved) = saved.filter(|saved| saved.desktop && caps.has(Feature::DesktopEntries)) {
         let entry = if saved.name.is_empty() {
             target
         } else {

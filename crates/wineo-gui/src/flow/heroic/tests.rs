@@ -817,7 +817,7 @@ fn mouse_back_and_reopening_show_no_ring_until_a_key() {
     assert!(page.grid.focus_ring(page.grid.focus.unwrap()));
 
     // Leaving from the grid closes the page, and Add opens a fresh one.
-    let mut flow = super::super::Page::Choose(page.paths.clone());
+    let mut flow = super::super::Page::choose(page.paths.clone());
     let _ = flow.update(super::super::Event::Heroic, false);
     let super::super::Page::Heroic(reopened) = &mut flow else {
         panic!("expected the Heroic page");

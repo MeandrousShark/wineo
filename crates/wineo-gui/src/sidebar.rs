@@ -1,6 +1,7 @@
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Center, Element, Fill, Task, border};
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::paths::Paths;
 use wineo_core::trash::{self, Entry, PendingEntry, Phase, Unreadable};
 
@@ -31,6 +32,16 @@ impl Section {
             Self::Downloads => tr!("sidebar-downloads"),
             Self::Snapshots => tr!("sidebar-snapshots"),
             Self::Settings => tr!("sidebar-settings"),
+        }
+    }
+
+    /// Whether the sidebar has this section on a platform with
+    /// `capabilities`. A missing one has no row, and nothing reaches it.
+    pub(crate) fn shown(self, capabilities: Capabilities) -> bool {
+        match self {
+            Self::Downloads => capabilities.has(Feature::RunnerDownloads),
+            Self::Snapshots => capabilities.has(Feature::Snapshots),
+            _ => true,
         }
     }
 }
@@ -129,7 +140,7 @@ impl App {
     }
 
     pub(crate) fn navigate_section(&mut self, section: Section) -> Task<Message> {
-        if self.sidebar_blocked() {
+        if self.sidebar_blocked() || !section.shown(self.capabilities) {
             return Task::none();
         }
         // Reopening would reload the page and discard its edits.
@@ -272,8 +283,12 @@ impl App {
                 Space::new().height(Fill),
                 self.sidebar_row(Section::Trash, blocked),
                 self.sidebar_row(Section::Checkup, blocked),
-                self.sidebar_row(Section::Downloads, blocked),
-                self.sidebar_row(Section::Snapshots, blocked),
+                Section::Downloads
+                    .shown(self.capabilities)
+                    .then(|| self.sidebar_row(Section::Downloads, blocked)),
+                Section::Snapshots
+                    .shown(self.capabilities)
+                    .then(|| self.sidebar_row(Section::Snapshots, blocked)),
                 divider(),
                 self.sidebar_row(Section::Settings, blocked),
             ]

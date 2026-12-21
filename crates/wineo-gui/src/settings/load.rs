@@ -175,7 +175,7 @@ pub(crate) fn snapshot_global(paths: &Paths) -> Snapshot {
             values.desktop = texts.desktop.unwrap_or_default();
             values.coverflow_fullscreen = texts.coverflow_fullscreen.unwrap_or_default();
             values.input = texts.input.clone().unwrap_or_default();
-            let (runners, _) = runner_choices(paths, &config, &config.defaults.runner);
+            let (runners, _) = runner_choices(paths, &config, &values.runner);
             Content::Global(Box::new(GlobalLoaded {
                 values,
                 appearance: texts.appearance.clone().unwrap_or_default(),

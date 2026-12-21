@@ -367,6 +367,13 @@ impl App {
             self.panel_open && !self.panel_hidden_by_card(),
             self.header_cursor().is_some(),
         );
+        // A doesn't start a Linux-only game.
+        if self.panel_card().is_some_and(|card| card.refused.is_some()) {
+            let confirm = self.input.bindings().button(PadAction::Confirm);
+            hints.retain(|hint| {
+                Some(hint.buttons.as_slice()) != confirm.as_ref().map(std::slice::from_ref)
+            });
+        }
         for hint in &mut hints {
             hint.buttons.retain(|button| style.has(*button));
         }
@@ -392,6 +399,11 @@ impl App {
     /// so a remap row hears a GameCube pad before Save. One switch's saved
     /// value never pairs with the other's draft: neither side asked for that.
     fn adapter_switches_on(&self) -> bool {
+        // Hidden on macOS until someone tests it there, so a shared
+        // `library.toml` that turns it on does nothing.
+        if self.capabilities.is_macos() {
+            return false;
+        }
         let saved = self.input.controller && self.input.gamecube_adapter;
         let draft = self.settings.as_ref().is_some_and(|page| {
             page.draft_controller().unwrap_or(false)
@@ -526,4 +538,4 @@ impl Operation<bool> for TextFocus {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -100,6 +100,8 @@ new-adopted = This compatible existing prefix will be registered in place.
 new-adopted-short = This will register the existing prefix in place.
 new-omitted = This Proton runner bundles DXVK and vkd3d-proton, so the template's component picks will be omitted.
 new-omitted-short = Proton's own DXVK and vkd3d-proton replace the template's.
+new-dropped = { $runner } can't use the template's { $list }, so they're left out.
+new-dropped-short = Left out for { $runner }: { $list }.
 
 ## Why Create is off.
 
@@ -122,6 +124,7 @@ new-no-provider = No download provider for { $component }
 ## own name.
 
 new-runner-unavailable = Runner { $runner } is unavailable. Choose a provider to download its latest release:
+new-runner-missing = { $runner } isn't installed.
 new-component-missing-latest = Missing { $provider } latest release. Download it before creating this environment?
 new-component-missing-build = Missing { $provider } exact build { $build }. Download it before creating this environment?
 new-download-ge-proton = Download GE-Proton
@@ -141,6 +144,7 @@ new-cleaning-up = Cleaning up installer...
 new-registered = Environment registered
 new-native-registered = Native environment registered
 new-components-omitted = Template components bundled by Proton were omitted
+new-settings-omitted = Left out template settings { $runner } can't use
 new-component-changes =
     { $count ->
         [one] Applied { $count } component change

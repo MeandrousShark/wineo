@@ -311,7 +311,7 @@ fn resolve_by(name: &str, find: impl Fn(&str) -> Found) -> Result<Runner> {
         .find(|other| *other != name)
         .expect("two names");
     if let Found::Usable(_) = find(other) {
-        return Err(Error::CrossOver(text::use_other(
+        return Err(Error::OtherCrossOver(text::use_other(
             name,
             app,
             match reason {

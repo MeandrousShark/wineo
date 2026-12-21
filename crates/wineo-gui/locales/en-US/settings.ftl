@@ -220,6 +220,7 @@ settings-close-quit = Quit
 settings-close-tray = Keep running in the tray
 settings-on-start-keep = Keep the window open
 settings-on-start-hide = Hide to the tray
+settings-on-start-hide-dock = Hide to the Dock
 settings-on-stop-restore = Bring back a hidden window
 settings-on-stop-show = Always show the window
 settings-coverflow-fullscreen = Open coverflow in full screen

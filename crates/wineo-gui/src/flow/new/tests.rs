@@ -43,6 +43,7 @@ fn ready_review() -> Review {
         prefix: Some(PathBuf::from("/prefixes/test-game")),
         adopted: false,
         omitted_components: false,
+        dropped: None,
         prerequisite: None,
     }
 }
@@ -1056,7 +1057,16 @@ fn fake_proton(paths: &Paths, name: &str) {
 /// What a download must not change in a Review: everything but the runner
 /// row and its prerequisite. Naming every field means a new one has to be
 /// listed here or the build fails.
-fn without_the_runner(review: Review) -> (Option<Template>, Arch, Option<PathBuf>, bool, bool) {
+type Kept = (
+    Option<Template>,
+    Arch,
+    Option<PathBuf>,
+    bool,
+    bool,
+    Option<(String, Vec<&'static str>)>,
+);
+
+fn without_the_runner(review: Review) -> Kept {
     let Review {
         runner: _,
         runner_row: _,
@@ -1066,8 +1076,9 @@ fn without_the_runner(review: Review) -> (Option<Template>, Arch, Option<PathBuf
         prefix,
         adopted,
         omitted_components,
+        dropped,
     } = review;
-    (template, arch, prefix, adopted, omitted_components)
+    (template, arch, prefix, adopted, omitted_components, dropped)
 }
 
 /// A Windows draft that asks for a Proton build that isn't installed, with a

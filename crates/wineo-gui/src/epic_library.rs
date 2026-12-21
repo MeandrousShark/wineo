@@ -250,6 +250,9 @@ pub(crate) fn check_task(
 
 /// Checks `name` again once an update changed it.
 pub(crate) fn recheck(app: &mut crate::App, name: String) -> iced::Task<crate::Message> {
+    if !app.can(wineo_core::capabilities::Feature::Epic) {
+        return iced::Task::none();
+    }
     let generation = app.epic_updates.asked(&name);
     let paths = app.paths.clone();
     if paths.portable_root().is_some() {
@@ -386,4 +389,4 @@ pub(crate) fn rechecked(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -37,6 +37,16 @@ impl Field {
     /// What GOG installs use, shown in the GOG section.
     pub(crate) const GOG: [Self; 2] = [Self::GamesRoot, Self::GogLanguage];
 
+    /// What a platform needs to show the field, if anything.
+    pub(crate) fn feature(self) -> Option<wineo_core::capabilities::Feature> {
+        use wineo_core::capabilities::Feature;
+        match self {
+            Self::RunnerRoot => Some(Feature::LinuxRunners),
+            Self::DxvkRoot | Self::Vkd3dRoot => Some(Feature::Components),
+            _ => None,
+        }
+    }
+
     pub(crate) fn key(self) -> &'static str {
         match self {
             Self::PrefixRoot => "defaults.prefix_root",
@@ -120,7 +130,14 @@ impl Values {
             gamemode: config.gamemode,
             mangohud: config.mangohud,
             wayland: config.wayland,
-            runner: config.defaults.runner.clone(),
+            // The file's own, though this platform ignores it: picking another
+            // replaces it, and any other save leaves it.
+            runner: config
+                .defaults
+                .ignored_runner
+                .as_ref()
+                .unwrap_or(&config.defaults.runner)
+                .clone(),
             arch: config.defaults.arch,
             prefix_root: config.defaults.prefix_root.clone().unwrap_or_default(),
             runner_root: config.defaults.runner_root.clone().unwrap_or_default(),

@@ -67,6 +67,7 @@ mod library;
 mod library_actions;
 mod library_menu;
 mod library_states;
+mod linux_only;
 mod list_view;
 mod logview;
 mod menu_anchor;
@@ -91,6 +92,7 @@ mod removal;
 mod remove_work;
 mod rescan;
 mod runner_label;
+mod runner_switch;
 mod search_drop;
 mod sections;
 mod settings;
@@ -105,6 +107,8 @@ mod star_pop;
 mod steam_auto;
 mod steam_nudge;
 mod task;
+#[cfg(test)]
+mod test_child;
 #[cfg(test)]
 #[allow(dead_code)]
 #[path = "../../wineo-core/tests/common/runners.rs"]
@@ -144,6 +148,7 @@ use std::time::Instant;
 use iced::widget::{image, scrollable};
 use iced::{Element, Settings, Subscription, Task, Theme, keyboard, window};
 use wineo_core::cancel::Token;
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::paths::Paths;
 #[cfg(test)]
 use wineo_core::runtime::State;
@@ -169,6 +174,9 @@ pub(crate) type Early = ControlFlow<Task<Message>, Task<Message>>;
 
 pub(crate) struct App {
     paths: Paths,
+    /// What this platform can do, read once at start. Tests build the app
+    /// with either list, so the Linux suite covers what macOS hides.
+    pub(crate) capabilities: Capabilities,
     pub(crate) palette: Palette,
     /// The saved appearance. The global Settings page's base replaces it
     /// whenever that page reads `library.toml`.
@@ -400,6 +408,8 @@ pub(crate) struct App {
     /// The wait for coverflow's last resize to settle, aborted by the next.
     resize_wait: Option<iced::task::Handle>,
     pub(crate) operation: Option<Operation>,
+    /// The other CrossOver a runner-not-found error offers.
+    runner_switch: runner_switch::Switch,
     /// The game an install or uninstall request is being handed to Steam for.
     pub(crate) steam_request: Option<String>,
     pub(crate) panel_error: Option<PanelError>,
@@ -567,6 +577,9 @@ pub(crate) enum Message {
     LaunchNote(String, String),
     InstallPhase(String, bool),
     StartFinished(String, Result<wineo_core::launch::StartOutcome, PanelError>),
+    /// A start that failed because the environment's CrossOver isn't usable
+    /// while the other one is.
+    StartNeedsSwitch(String, PanelError),
     StopFinished(String, Result<Vec<String>, PanelError>),
     Install,
     Uninstall(String),
@@ -807,12 +820,33 @@ pub(crate) enum Message {
     /// A remap row's wait for a pad button may be over, tagged with its
     /// wakeup.
     CaptureTimeout(u64),
+    /// What a lookup, by its generation, found about moving to the other
+    /// CrossOver.
+    SwitchOffered(u64, Option<runner_switch::Found>),
+    /// The runner-not-found error's button.
+    SwitchRunner,
+    /// What moving to the other CrossOver did.
+    RunnerSwitched(Result<runner_switch::Done, String>),
+}
+
+/// The capability list the app runs on. Tests stay on the Linux list on
+/// any host, so a macOS run checks the same things, and inject the other.
+pub(crate) fn host_capabilities() -> Capabilities {
+    #[cfg(test)]
+    return Capabilities::LINUX;
+    #[cfg(not(test))]
+    Capabilities::current()
 }
 
 impl App {
     fn boot(paths: Paths) -> (Self, Task<Message>) {
+        Self::boot_on(paths, host_capabilities())
+    }
+
+    fn boot_on(paths: Paths, capabilities: Capabilities) -> (Self, Task<Message>) {
         let mut app = Self {
             paths,
+            capabilities,
             palette: Palette::DARK,
             appearance: Appearance::default(),
             desktop: wineo_core::library::Desktop::default(),
@@ -939,6 +973,7 @@ impl App {
             scroll_wake: wake::Wake::default(),
             resize_wait: None,
             operation: None,
+            runner_switch: runner_switch::Switch::default(),
             steam_request: None,
             panel_error: None,
             hook_stop_confirm: None,
@@ -1025,6 +1060,7 @@ impl App {
             checkups: HashMap::new(),
             check_generation: 0,
         };
+        app.shown.set_capabilities(capabilities);
         // Read once, here, so the first cards already show in the saved
         // order. A read takes no lock and never writes.
         let saved = wineo_core::library::load(&app.paths);
@@ -1076,12 +1112,7 @@ impl App {
         })
         .discard();
         let key_presence = settings::key_presence_task(app.paths.clone(), app.steamgriddb_sequence);
-        let gog_check = gog_library::check_task(app.paths.clone(), app.gog_updates.asked_all());
-        let epic_check = epic_library::check_task(
-            app.paths.clone(),
-            app.epic_updates.asked_all(),
-            &app.epic_calls,
-        );
+        let store_checks = app.store_checks();
         let (main_window, open) =
             open_main_window(launch, app.interface_size, app.fullscreen.is_set());
         app.main_window = Some(main_window);
@@ -1095,12 +1126,36 @@ impl App {
                 badge,
                 prune,
                 key_presence,
-                gog_check,
-                epic_check,
+                store_checks,
                 iced::system::theme().map(Message::ThemeChanged),
             ]),
         )
     }
+    /// Whether this platform can do `feature`, by the list read at start.
+    pub(crate) fn can(&self, feature: Feature) -> bool {
+        self.capabilities.has(feature)
+    }
+
+    /// The GOG and Epic update checks at start, each only where the
+    /// platform has its store.
+    fn store_checks(&mut self) -> Task<Message> {
+        let gog = if self.can(Feature::Gog) {
+            gog_library::check_task(self.paths.clone(), self.gog_updates.asked_all())
+        } else {
+            Task::none()
+        };
+        let epic = if self.can(Feature::Epic) {
+            epic_library::check_task(
+                self.paths.clone(),
+                self.epic_updates.asked_all(),
+                &self.epic_calls,
+            )
+        } else {
+            Task::none()
+        };
+        Task::batch([gog, epic])
+    }
+
     fn theme(&self) -> Theme {
         self.palette.theme()
     }
@@ -1251,6 +1306,7 @@ impl App {
             || self.art_busy()
             || self.flow.as_ref().is_some_and(flow::Page::busy)
             || self.settings.as_ref().is_some_and(|page| page.saving)
+            || self.runner_switch_running()
     }
 
     // Only tests ask now: spinners animate themselves while drawn.
@@ -1449,6 +1505,7 @@ impl App {
         let prompt_was_up = self.prompt_showing();
         let shows = self.dock.shows;
         let task = self.update_message(message);
+        self.settle_switch();
         let prompt = self.show_raised_prompt(prompt_was_up || self.dock.shows != shows);
         // One place for every path that changes the theme: an Appearance
         // edit, a save, Revert, leaving Settings, or the system's mode.
@@ -1598,6 +1655,7 @@ impl App {
                     | Message::Uninstall(_)
                     | Message::Stop
                     | Message::CleanUp
+                    | Message::SwitchRunner
                     | Message::CancelStart
                     | Message::OpenLog
                     | Message::CloseLog
@@ -1778,6 +1836,13 @@ impl App {
                 Task::none()
             }
             Message::StartFinished(name, result) => self.start_finished(name, result),
+            Message::StartNeedsSwitch(name, error) => self.start_needs_switch(name, error),
+            Message::SwitchOffered(generation, found) => {
+                self.switch_offered(generation, found);
+                Task::none()
+            }
+            Message::SwitchRunner => self.switch_runner(),
+            Message::RunnerSwitched(result) => self.runner_switched(result),
             Message::StopFinished(name, result) => self.stop_finished(name, result),
             Message::OpenLog => self.open_log(),
             Message::CloseLog => {
@@ -2388,6 +2453,7 @@ impl App {
             || self.operation.is_some()
             || self.flow.as_ref().is_some_and(flow::Page::busy)
             || self.settings.as_ref().is_some_and(|page| page.saving)
+            || self.runner_switch_running()
     }
 
     /// Rereads the disk facts `view` shows reasons from. Cheap enough to run
@@ -2798,5 +2864,7 @@ pub(crate) fn event_message(event: iced::Event, status: iced::event::Status) -> 
     }
 }
 
+#[cfg(test)]
+mod capability_tests;
 #[cfg(test)]
 mod tests;

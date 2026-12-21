@@ -3940,6 +3940,8 @@ mod epic;
 
 mod hooks;
 
+mod capabilities;
+
 #[test]
 fn retroarch_quit_switch_defaults_on_and_saves_through_set() {
     let (_root, paths) = setup();

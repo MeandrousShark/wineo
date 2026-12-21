@@ -139,18 +139,37 @@ pub(crate) fn start(
                     };
                     match work() {
                         Ok((result, mut capture, after_output_start)) => result.map_err(|error| {
-                            launch_error(&error, capture.as_mut(), after_output_start)
+                            let panel = launch_error(&error, capture.as_mut(), after_output_start);
+                            start_failed(&error, panel)
                         }),
-                        Err(error) => Err(PanelError::from_error(&error)),
+                        Err(error) => Err(start_failed(&error, PanelError::from_error(&error))),
                     }
                 },
-                |error| PanelError::from_error(&anyhow::Error::from(error)),
+                |error| {
+                    let error = anyhow::Error::from(error);
+                    start_failed(&error, PanelError::from_error(&error))
+                },
             )
             .await
         },
-        move |result| Message::StartFinished(finish_name, result),
+        move |result| match result {
+            Ok(outcome) => Message::StartFinished(finish_name, Ok(outcome)),
+            Err((panel, false)) => Message::StartFinished(finish_name, Err(panel)),
+            Err((panel, true)) => Message::StartNeedsSwitch(finish_name, panel),
+        },
     );
     Task::batch([Task::run(receiver, |message| message), work])
+}
+
+/// A failed start's panel error, and whether it failed because the
+/// environment's CrossOver isn't usable while the other one is. Read from
+/// the error's type, which its text no longer has.
+fn start_failed(error: &anyhow::Error, panel: PanelError) -> (PanelError, bool) {
+    let switch = matches!(
+        error.downcast_ref::<wineo_core::Error>(),
+        Some(wineo_core::Error::OtherCrossOver(_))
+    );
+    (panel, switch)
 }
 
 /// What the panel says about a launch event that doesn't stop the launch.
