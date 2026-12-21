@@ -118,7 +118,7 @@ fn library_keys_work_while_the_field_is_away() {
     assert_eq!(window.focused(&app), ids(SEARCH_ID));
     window.press(&mut app, Named::Escape);
     assert!(!app.search_open);
-    reported(&mut app, &mut window, character("f"), Modifiers::CTRL);
+    reported(&mut app, &mut window, character("f"), Modifiers::COMMAND);
     assert!(app.search_dropdown_shown(), "Ctrl+F");
     window.press(&mut app, Named::Escape);
 
@@ -131,7 +131,7 @@ fn library_keys_work_while_the_field_is_away() {
     );
     assert!(app.selected.is_some(), "an arrow");
     let layout = app.layout;
-    reported(&mut app, &mut window, character("l"), Modifiers::CTRL);
+    reported(&mut app, &mut window, character("l"), Modifiers::COMMAND);
     assert_ne!(app.layout, layout, "Ctrl+L");
 }
 
