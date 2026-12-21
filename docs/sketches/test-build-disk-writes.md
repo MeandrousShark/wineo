@@ -1,6 +1,6 @@
 ---
 type: proposal
-status: draft
+status: active
 tags: [testing, build]
 ---
 # Test build disk writes
@@ -74,7 +74,8 @@ A panic backtrace kept its `file:line` frames with both `split-debuginfo =
   worktree (a few GB each), but cargo locks the target folder, so parallel
   agents would wait on each other's builds.
 
-## Open questions
+## Settled by the maintainer (2026-12-21)
 
-- Is losing variable inspection in a debugger acceptable for dev builds?
-- Item 3: plan it now, or keep it as a backlog row?
+- Item 1: yes. Losing variable inspection in dev builds is fine.
+- Item 2: yes, as a standing rule for agent briefs.
+- Item 3: gets a plan right after plan 0078, ahead of the rest of the queue.

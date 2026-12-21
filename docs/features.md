@@ -31,6 +31,10 @@ when they come up, and the rows below have the details.
 1. macOS with CrossOver: wineo and the desktop app on Apple Silicon Macs,
    with the user's own licensed CrossOver as the runner, in one release
    (plan 0078).
+2. One CLI test binary: merge `crates/wineo-cli/tests/*.rs` into a single
+   test binary, so a core change relinks one instead of 69. Right after
+   macOS, ahead of everything else (maintainer, 2026-12-21). Needs a plan;
+   details in the [sketch](sketches/test-build-disk-writes.md).
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
