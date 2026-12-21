@@ -169,16 +169,23 @@ pub(crate) fn ordered_segment<'a, M: Clone + 'a>(
     })
 }
 
-/// Asks whether the Undo control has focus. Unlike `is_focused`, which says
-/// nothing when the id is not in the tree, this always answers, with false
-/// for an Undo that is absent or disabled (a disabled one does not register).
-pub(crate) fn undo_focused() -> impl iced::advanced::widget::Operation<bool> {
-    UndoFocused(false)
+/// Asks whether the control with `id` has focus. Unlike iced's `is_focused`,
+/// which says nothing when the id is not in the tree, this always answers,
+/// with false for one that is absent or disabled (a disabled one does not
+/// register).
+pub(crate) fn has_focus(id: &'static str) -> impl iced::advanced::widget::Operation<bool> {
+    HasFocus {
+        id: iced::widget::Id::new(id),
+        focused: false,
+    }
 }
 
-struct UndoFocused(bool);
+struct HasFocus {
+    id: iced::widget::Id,
+    focused: bool,
+}
 
-impl iced::advanced::widget::Operation<bool> for UndoFocused {
+impl iced::advanced::widget::Operation<bool> for HasFocus {
     fn traverse(
         &mut self,
         operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<bool>),
@@ -192,13 +199,13 @@ impl iced::advanced::widget::Operation<bool> for UndoFocused {
         _bounds: Rectangle,
         state: &mut dyn Focusable,
     ) {
-        if id == Some(&iced::widget::Id::new(UNDO_ID)) && state.is_focused() {
-            self.0 = true;
+        if id == Some(&self.id) && state.is_focused() {
+            self.focused = true;
         }
     }
 
     fn finish(&self) -> iced::advanced::widget::operation::Outcome<bool> {
-        iced::advanced::widget::operation::Outcome::Some(self.0)
+        iced::advanced::widget::operation::Outcome::Some(self.focused)
     }
 }
 
@@ -649,9 +656,10 @@ mod tests {
         }
         let answers = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let sink = answers.clone();
-        let mut operation = iced::advanced::widget::operation::map(undo_focused(), move |value| {
-            sink.lock().unwrap().push(value);
-        });
+        let mut operation =
+            iced::advanced::widget::operation::map(has_focus(UNDO_ID), move |value| {
+                sink.lock().unwrap().push(value);
+            });
         widget
             .as_widget_mut()
             .operate(&mut tree, Layout::new(&node), &(), &mut operation);

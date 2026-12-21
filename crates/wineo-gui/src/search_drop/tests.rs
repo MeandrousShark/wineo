@@ -96,6 +96,45 @@ fn a_click_opens_the_field_under_the_icon_and_typing_filters_live() {
     assert_eq!(names(&app), ["game-001"]);
 }
 
+/// A key as the window reports it, before the app asks whether search has
+/// focus. `shortcut` starts after that question.
+fn reported(app: &mut App, window: &mut Window, key: Key, modifiers: Modifiers) {
+    window.send(
+        app,
+        vec![Message::Key(key, modifiers, iced::event::Status::Ignored)],
+    );
+    window.frame(app);
+}
+
+#[test]
+fn library_keys_work_while_the_field_is_away() {
+    let character = |text: &str| Key::Character(text.into());
+    let (_root, mut app) = library(200);
+    let mut window = Window::new(&mut app);
+    assert_eq!(window.bounds(&app, SEARCH_ID), None);
+
+    reported(&mut app, &mut window, character("/"), Modifiers::empty());
+    assert!(app.search_dropdown_shown(), "slash");
+    assert_eq!(window.focused(&app), ids(SEARCH_ID));
+    window.press(&mut app, Named::Escape);
+    assert!(!app.search_open);
+    reported(&mut app, &mut window, character("f"), Modifiers::CTRL);
+    assert!(app.search_dropdown_shown(), "Ctrl+F");
+    window.press(&mut app, Named::Escape);
+
+    app.selected = None;
+    reported(
+        &mut app,
+        &mut window,
+        Key::Named(Named::ArrowRight),
+        Modifiers::empty(),
+    );
+    assert!(app.selected.is_some(), "an arrow");
+    let layout = app.layout;
+    reported(&mut app, &mut window, character("l"), Modifiers::CTRL);
+    assert_ne!(app.layout, layout, "Ctrl+L");
+}
+
 #[test]
 fn slash_and_ctrl_f_open_it_too() {
     let (_root, mut app) = library(200);

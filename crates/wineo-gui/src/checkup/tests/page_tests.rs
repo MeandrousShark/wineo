@@ -815,3 +815,21 @@ fn a_rollback_is_drawn_as_a_warning_and_a_trash_entry_delete_as_danger() {
     assert_eq!(fill(&mut laid, 0), rgb(palette.warning));
     assert_eq!(fill(&mut laid, 1), rgb(palette.danger));
 }
+
+#[test]
+fn tab_reaches_the_checkup_page_which_has_no_search_field() {
+    let (_root, mut app) = crate::more_menu::tests::library(100);
+    let _ = app.navigate_section(Section::Checkup);
+    accept(&mut app, Scope::Global, Report::default());
+    let mut window = crate::more_menu::tests::Window::new(&mut app);
+    let _ = focus_button::take_cycles();
+    window.send(
+        &mut app,
+        vec![Message::Key(
+            Key::Named(Named::Tab),
+            Modifiers::empty(),
+            iced::event::Status::Ignored,
+        )],
+    );
+    assert_eq!(focus_button::take_cycles().len(), 1);
+}

@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 
 use iced::{Task, keyboard};
 
-use crate::{App, Early, Message, SEARCH_ID, downloads_page, flow, removal, sidebar};
+use crate::{App, Early, Message, downloads_page, flow, removal, sidebar};
 
 /// Keys a flow or the notes dialog takes once per press: a held number key,
 /// Esc, or Ctrl+Enter would otherwise walk on across pages, and on into the
@@ -196,7 +196,7 @@ impl App {
         {
             self.update(Message::Add)
         } else {
-            iced::widget::operation::is_focused(iced::widget::Id::new(SEARCH_ID))
+            crate::search_drop::field_focused()
                 .map(move |focused| Message::KeyWithFocus(key.clone(), modifiers, status, focused))
         })
     }

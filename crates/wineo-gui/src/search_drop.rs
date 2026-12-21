@@ -31,6 +31,12 @@ impl Event {
     }
 }
 
+/// Whether the search field has focus. A field that isn't on screen, like a
+/// closed drop-down's, answers false, since the library's keys wait on this.
+pub(crate) fn field_focused() -> Task<bool> {
+    iced::advanced::widget::operate(focus_button::has_focus(SEARCH_ID))
+}
+
 impl App {
     /// The drop-down shows only over the Library, while search is an icon.
     pub(crate) fn search_dropdown_shown(&self) -> bool {
@@ -51,10 +57,8 @@ impl App {
             self.close_library_menus();
             self.search_open = true;
         }
-        iced::widget::operation::focus(iced::widget::Id::new(SEARCH_ID)).chain(
-            iced::widget::operation::is_focused(iced::widget::Id::new(SEARCH_ID))
-                .map(Message::SearchFocusChanged),
-        )
+        iced::widget::operation::focus(iced::widget::Id::new(SEARCH_ID))
+            .chain(field_focused().map(Message::SearchFocusChanged))
     }
 
     /// Closes the drop-down, keeping its text, and gives the icon focus.
