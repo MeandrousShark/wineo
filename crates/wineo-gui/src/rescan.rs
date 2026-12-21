@@ -409,7 +409,7 @@ pub(crate) fn read_with(
     let saved = caches.library.read(paths);
     let (library, discovery) = match load_library_on(
         paths,
-        caches.capabilities.unwrap_or_else(Capabilities::current),
+        caches.capabilities.unwrap_or_else(crate::host_capabilities),
         saved,
         Some(&mut caches.stats),
         Some(&caches.appinfo),

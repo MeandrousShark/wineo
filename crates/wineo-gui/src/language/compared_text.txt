@@ -34,6 +34,11 @@ flow/new.rs: match "wine": a program core couldn't find, by its file name
 flow/new.rs: match "wineserver": a program core couldn't find, by its file name
 flow/new.rs: match "dxvk": a component, by its id
 flow/new.rs: match "vkd3d": a component, by its id
+flow/new.rs: match "winetricks": a template key core names as dropped
+flow/new.rs: match "gamemode": a template key core names as dropped
+flow/new.rs: match "mangohud": a template key core names as dropped
+flow/new.rs: match "wayland": a template key core names as dropped
+flow/new.rs: match "gamescope": a template key core names as dropped
 library.rs: match "not_installed": core's Steam install state value
 library.rs: match "install_queued": core's Steam install state value
 library.rs: match "installed": core's Steam install state value

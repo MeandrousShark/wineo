@@ -53,8 +53,8 @@ panel-clean-up = Swab up
 panel-switch-runner = Sail to { $runner }
 runner-switch-moved =
     { $count ->
-        [one] Moved { $count } environment to { $to }.
-       *[other] Moved { $count } environments to { $to }.
+        [one] Shifted { $count } environment over to { $to }.
+       *[other] Shifted { $count } environments over to { $to }.
     }
 runner-switch-running =
     { $count ->
@@ -64,7 +64,7 @@ runner-switch-running =
 runner-switch-none = No environments sail with { $from }.
 runner-switch-refused = { $name } stays aboard { $from }: { $error }
 runner-switch-changed = { $name } no longer sails with { $from }, so it was passed over.
-runner-switch-warned = { $name } moved to { $to }, but: { $error }
+runner-switch-warned = { $name } sailed over to { $to }, but: { $error }
 panel-unresolved = an installer ran aground and didn't finish
 panel-install-interrupted = Its install was cut short. Finish it afore ye sail.
 panel-update-interrupted = Its last update was cut short. Finish it afore ye sail.

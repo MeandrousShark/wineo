@@ -806,9 +806,18 @@ pub(crate) enum Message {
     RunnerSwitched(Result<String, String>),
 }
 
+/// The capability list the app runs on. Tests stay on the Linux list on
+/// any host, so a macOS run checks the same things, and inject the other.
+pub(crate) fn host_capabilities() -> Capabilities {
+    #[cfg(test)]
+    return Capabilities::LINUX;
+    #[cfg(not(test))]
+    Capabilities::current()
+}
+
 impl App {
     fn boot(paths: Paths) -> (Self, Task<Message>) {
-        Self::boot_on(paths, Capabilities::current())
+        Self::boot_on(paths, host_capabilities())
     }
 
     fn boot_on(paths: Paths, capabilities: Capabilities) -> (Self, Task<Message>) {
