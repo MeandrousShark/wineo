@@ -6,11 +6,12 @@ use std::ptr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use objc2::encode::{EncodeArguments, EncodeReturn, Encoding};
+use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, MethodImplementation, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, ffi, sel};
 use objc2_app_kit::{NSApplication, NSApplicationTerminateReply, NSMenu, NSMenuItem};
-use objc2_foundation::{NSString, ns_string};
+use objc2_foundation::{NSArray, NSRunLoopCommonModes, NSString, ns_string};
 
 /// What the Dock or Cmd+Q asks of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,9 +20,9 @@ pub enum Event {
     Reopen,
     /// A row of the Dock menu was chosen, by its [`DockItem::id`].
     MenuItem(String),
-    /// Cmd+Q, the app menu's Quit, or the Dock's Quit. AppKit was told not to
-    /// terminate, so the app quits through its own path, ending with iced's
-    /// `exit()`.
+    /// Cmd+Q, the app menu's Quit, the Dock's Quit, or a logout or shutdown.
+    /// AppKit was told to wait (`TerminateLater`), so the app decides through
+    /// its own path and answers with [`reply_to_quit`].
     QuitRequested,
 }
 
@@ -61,12 +62,85 @@ type Handler = Arc<dyn Fn(Event) + Send + Sync>;
 struct State {
     handler: Option<Handler>,
     items: Vec<DockItem>,
+    quit: Quit,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     handler: None,
     items: Vec::new(),
+    quit: Quit::NONE,
 });
+
+/// Where a quit AppKit asked about stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Quit {
+    /// Inside `applicationShouldTerminate:`, before it has answered.
+    asking: bool,
+    /// AppKit was told `TerminateLater` and waits for the reply.
+    pending: bool,
+    /// The app's answer, until AppKit has it.
+    answer: Option<bool>,
+}
+
+impl Quit {
+    pub(crate) const NONE: Quit = Quit {
+        asking: false,
+        pending: false,
+        answer: None,
+    };
+
+    /// AppKit asks. False when it already waits on an answer, which this
+    /// request can't add to.
+    pub(crate) fn ask(&mut self) -> bool {
+        if self.asking || self.pending {
+            return false;
+        }
+        self.asking = true;
+        self.answer = None;
+        true
+    }
+
+    /// What `applicationShouldTerminate:` answers once the handler has
+    /// heard, or not heard (none set, or it panicked), of the request.
+    pub(crate) fn asked(&mut self, heard: bool) -> NSApplicationTerminateReply {
+        self.asking = false;
+        match self.answer.take() {
+            // The handler replied before AppKit was answered.
+            Some(true) => NSApplicationTerminateReply::TerminateNow,
+            Some(false) => NSApplicationTerminateReply::TerminateCancel,
+            None if heard => {
+                self.pending = true;
+                NSApplicationTerminateReply::TerminateLater
+            }
+            // Nobody would ever answer, and AppKit would wait forever.
+            None => NSApplicationTerminateReply::TerminateCancel,
+        }
+    }
+
+    /// The app's answer. True when it still has to reach AppKit; only the
+    /// first answer to a request counts.
+    pub(crate) fn reply(&mut self, quit: bool) -> bool {
+        if self.asking {
+            self.answer.get_or_insert(quit);
+            return false;
+        }
+        if !self.pending || self.answer.is_some() {
+            return false;
+        }
+        self.answer = Some(quit);
+        true
+    }
+
+    /// The answer to hand AppKit, once.
+    pub(crate) fn deliver(&mut self) -> Option<bool> {
+        if !self.pending {
+            return None;
+        }
+        let answer = self.answer.take()?;
+        self.pending = false;
+        Some(answer)
+    }
+}
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -79,11 +153,16 @@ fn set_handler(handler: Handler) {
     drop(old);
 }
 
-fn emit(event: Event) {
+/// Sends `event` to the handler. False when there is none.
+fn emit(event: Event) -> bool {
     // Cloned out so the handler can call `set_dock_menu` without deadlocking.
     let handler = state().handler.clone();
-    if let Some(handler) = handler {
-        handler(event);
+    match handler {
+        Some(handler) => {
+            handler(event);
+            true
+        }
+        None => false,
     }
 }
 
@@ -126,12 +205,71 @@ pub fn set_dock_menu(items: Vec<DockItem>) {
     state().items = items;
 }
 
-fn selectors() -> [Sel; 4] {
+/// The app's answer to the [`Event::QuitRequested`] AppKit waits on: `true`
+/// lets AppKit terminate the app, `false` keeps it running and lets a logout
+/// or shutdown know it was cancelled. Only the first answer to a request
+/// counts. One with no request waiting, or off the main thread, does nothing.
+///
+/// AppKit gets the answer on a later turn of the main run loop, never inside
+/// this call. A yes terminates the app from inside AppKit, which first tells
+/// winit through `applicationWillTerminate:`, and winit panics when that
+/// arrives while its event handler runs, as it does around iced's `update`,
+/// where the app replies from.
+pub fn reply_to_quit(quit: bool) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let deliver = state().quit.reply(quit);
+    if !deliver {
+        return;
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    let delegate = app.delegate();
+    let object: Option<&AnyObject> = delegate.as_deref().map(AsRef::as_ref);
+    match object {
+        Some(object) if object.class().responds_to(sel!(wineoReplyToQuit:)) => {
+            schedule_reply(object);
+        }
+        // Another delegate took over since `install`, so the one that
+        // asked is gone and nothing would deliver the answer.
+        _ => {
+            let _ = state().quit.deliver();
+        }
+    }
+}
+
+#[allow(unsafe_code)]
+fn schedule_reply(delegate: &AnyObject) {
+    // SAFETY: Foundation's constant mode name, an immutable NSString that
+    // lives for the whole process.
+    let common = unsafe { NSRunLoopCommonModes };
+    // The common modes include `NSModalPanelRunLoopMode`, which AppKit's
+    // wait for the answer runs the run loop in.
+    let modes = NSArray::from_slice(&[common]);
+    let nothing: Option<&AnyObject> = None;
+    // SAFETY: `performSelectorOnMainThread:withObject:waitUntilDone:modes:`
+    // is NSObject's, and every delegate is an NSObject. Its selector is one
+    // `add_methods` gave this delegate's class (checked by the caller),
+    // which takes one object argument and ignores it, so nil is fine. The
+    // run loop retains the delegate and the modes until the call is done.
+    unsafe {
+        let () = msg_send![
+            delegate,
+            performSelectorOnMainThread: sel!(wineoReplyToQuit:),
+            withObject: nothing,
+            waitUntilDone: Bool::NO,
+            modes: &*modes,
+        ];
+    }
+}
+
+fn selectors() -> [Sel; 5] {
     [
         sel!(applicationShouldHandleReopen:hasVisibleWindows:),
         sel!(applicationDockMenu:),
         sel!(applicationShouldTerminate:),
         sel!(wineoDockItem:),
+        sel!(wineoReplyToQuit:),
     ]
 }
 
@@ -139,12 +277,13 @@ fn selectors() -> [Sel; 4] {
 /// checked first, including what the class inherits. Calling it again for the
 /// same class changes nothing.
 pub(crate) fn add_methods(class: &AnyClass) -> Result<(), InstallError> {
-    let [reopen, menu, terminate, item] = selectors();
+    let [reopen, menu, terminate, item, reply] = selectors();
     let methods = [
         method(reopen, should_handle_reopen as ReopenFn),
         method(menu, dock_menu as DockMenuFn),
         method(terminate, should_terminate as TerminateFn),
         method(item, dock_item as DockItemFn),
+        method(reply, deliver_reply as ReplyFn),
     ];
     let mut missing = Vec::new();
     for method in methods {
@@ -208,8 +347,9 @@ fn register(class: &AnyClass, sel: Sel, imp: Imp, types: &CString) -> bool {
     // `method` built from the same function type as `imp`. For each of the
     // four selectors that type is what AppKit's caller passes: the receiver,
     // `_cmd`, then an `NSApplication` (or the sender `id` for the row
-    // action) and the reopen `BOOL`, returning `BOOL`, `NSMenu *`,
-    // `NSApplicationTerminateReply`, or nothing, as AppKit declares them.
+    // action, or the ignored object of the reply's perform) and the reopen
+    // `BOOL`, returning `BOOL`, `NSMenu *`, `NSApplicationTerminateReply`,
+    // or nothing, as AppKit and Foundation declare them.
     unsafe { ffi::class_addMethod(ptr::from_ref(class).cast_mut(), sel, imp, types.as_ptr()) }
         .as_bool()
 }
@@ -305,13 +445,37 @@ type TerminateFn = extern "C" fn(
     Option<&'static NSApplication>,
 ) -> NSApplicationTerminateReply;
 
+/// Asks the app and has AppKit wait for its answer, so a logout or shutdown
+/// waits on the close prompt instead of being cancelled.
 extern "C" fn should_terminate(
     _this: &AnyObject,
     _cmd: Sel,
     _app: Option<&NSApplication>,
 ) -> NSApplicationTerminateReply {
-    guarded((), || emit(Event::QuitRequested));
-    NSApplicationTerminateReply::TerminateCancel
+    let first = state().quit.ask();
+    let heard = guarded(false, || emit(Event::QuitRequested));
+    if !first {
+        // AppKit already waits on an answer, which this request can't
+        // share. The app hears of it anyway, to show its question.
+        return NSApplicationTerminateReply::TerminateCancel;
+    }
+    state().quit.asked(heard)
+}
+
+type ReplyFn = extern "C" fn(&'static AnyObject, Sel, Option<&'static AnyObject>);
+
+/// The app's answer reaching AppKit, a run loop turn after `reply_to_quit`.
+/// Anyone may send this, so it only hands over an answer that is waiting.
+extern "C" fn deliver_reply(_this: &AnyObject, _cmd: Sel, _object: Option<&AnyObject>) {
+    guarded((), || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let answer = state().quit.deliver();
+        if let Some(quit) = answer {
+            NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(quit);
+        }
+    });
 }
 
 type DockItemFn = extern "C" fn(&'static AnyObject, Sel, Option<&'static AnyObject>);

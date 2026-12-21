@@ -1,5 +1,6 @@
 //! The Dock for wineo's desktop app on macOS: the Dock icon's menu, reopening
-//! on a Dock click, and Cmd+Q going through the app's own quit path.
+//! on a Dock click, and Cmd+Q, logout, and shutdown going through the app's
+//! own quit path.
 //!
 //! AppKit offers these only through the app delegate, and winit installs its
 //! own delegate that implements just launch and terminate, so `install` adds
@@ -10,4 +11,4 @@
 mod dock;
 
 #[cfg(target_os = "macos")]
-pub use dock::{DockItem, Event, InstallError, install, set_dock_menu};
+pub use dock::{DockItem, Event, InstallError, install, reply_to_quit, set_dock_menu};

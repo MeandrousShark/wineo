@@ -10,9 +10,11 @@ repository.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSObjCRuntime", "NSRunLoop", "NSString"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+# Runs the main run loop while a test waits on a reply.
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSDate"] }
 # The same iced and features as wineo-gui, so the spike runs its windowing.
 iced = { version = "0.14", features = ["tokio"] }
 

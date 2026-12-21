@@ -132,21 +132,117 @@ fn a_failed_install_keeps_the_old_handler() {
     assert!(second_events.try_recv().is_err());
 }
 
+/// No request left waiting from another test.
+fn no_quit_waiting() {
+    state().quit = Quit::NONE;
+}
+
 #[test]
-fn quit_asks_the_app_and_cancels_termination() {
+fn quit_asks_the_app_and_waits_for_its_answer() {
     let _turn = turn();
+    no_quit_waiting();
     let class = scratch_class(c"WineoDockScratchQuit");
     add_methods(class).unwrap();
     let events = listen();
-    let reply = terminate(&new_object(class));
-    assert_eq!(reply, NSApplicationTerminateReply::TerminateCancel);
+    let object = new_object(class);
+    let reply = terminate(&object);
+    assert_eq!(reply, NSApplicationTerminateReply::TerminateLater);
     assert_eq!(events.try_recv(), Ok(Event::QuitRequested));
     assert!(events.try_recv().is_err());
+    // Asked again while AppKit waits: the app hears, AppKit's wait stays.
+    assert_eq!(
+        terminate(&object),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    assert_eq!(events.try_recv(), Ok(Event::QuitRequested));
+    assert!(state().quit.pending);
+    no_quit_waiting();
+}
+
+#[test]
+fn an_answer_given_while_asked_is_answered_at_once() {
+    let _turn = turn();
+    for (quit, expected) in [
+        (false, NSApplicationTerminateReply::TerminateCancel),
+        (true, NSApplicationTerminateReply::TerminateNow),
+    ] {
+        no_quit_waiting();
+        let class = scratch_class(if quit {
+            c"WineoDockScratchAnswerYes"
+        } else {
+            c"WineoDockScratchAnswerNo"
+        });
+        add_methods(class).unwrap();
+        // The handler runs on this thread, off the main one, so it replies
+        // through the state as `reply_to_quit` does on the main thread.
+        set_handler(Arc::new(move |_| {
+            assert!(!state().quit.reply(quit));
+        }));
+        assert_eq!(terminate(&new_object(class)), expected);
+        assert_eq!(state().quit, Quit::NONE);
+    }
+    set_handler(Arc::new(|_| {}));
+}
+
+#[test]
+fn the_first_answer_reaches_appkit_once() {
+    let mut quit = Quit::NONE;
+    assert!(quit.ask());
+    assert_eq!(
+        quit.asked(true),
+        NSApplicationTerminateReply::TerminateLater
+    );
+    assert!(quit.reply(false));
+    assert!(!quit.reply(true), "a second answer");
+    assert_eq!(quit.deliver(), Some(false));
+    assert_eq!(quit.deliver(), None, "delivered twice");
+    assert!(!quit.reply(true), "nothing waiting any more");
+    assert_eq!(quit.deliver(), None);
+    assert_eq!(quit, Quit::NONE);
+}
+
+#[test]
+fn an_answer_with_nothing_waiting_does_nothing() {
+    let mut quit = Quit::NONE;
+    assert!(!quit.reply(true));
+    assert_eq!(quit.deliver(), None);
+    assert_eq!(quit, Quit::NONE);
+    // A request after it isn't answered by it.
+    assert!(quit.ask());
+    assert_eq!(
+        quit.asked(true),
+        NSApplicationTerminateReply::TerminateLater
+    );
+    assert_eq!(quit.deliver(), None);
+}
+
+#[test]
+fn nobody_to_answer_cancels() {
+    let mut quit = Quit::NONE;
+    assert!(quit.ask());
+    assert_eq!(
+        quit.asked(false),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    assert_eq!(quit, Quit::NONE);
+}
+
+#[test]
+fn a_request_while_one_waits_is_turned_away() {
+    let mut quit = Quit::NONE;
+    assert!(quit.ask());
+    quit.asked(true);
+    assert!(!quit.ask());
+    // The first request's answer still gets through.
+    assert!(quit.reply(true));
+    assert_eq!(quit.deliver(), Some(true));
+    assert!(quit.ask());
 }
 
 #[test]
 fn a_panicking_handler_never_leaves_a_callback() {
     let _turn = turn();
+    no_quit_waiting();
     let class = scratch_class(c"WineoDockScratchPanic");
     add_methods(class).unwrap();
     set_handler(Arc::new(|event| panic!("handler panicked on {event:?}")));
@@ -173,6 +269,7 @@ fn a_panic_whose_payload_panics_on_drop_still_answers() {
         }
     }
     let _turn = turn();
+    no_quit_waiting();
     let class = scratch_class(c"WineoDockScratchPanicDrop");
     add_methods(class).unwrap();
     set_handler(Arc::new(|_| std::panic::panic_any(PanicsOnDrop)));
