@@ -25,7 +25,6 @@ pages-checking = Checking...
 pages-select = Select
 pages-picker-not-local = Choose a local file or folder
 pages-picker-unavailable = File chooser unavailable: { $error }. Enter a path instead.
-pages-picker-none = No file chooser here yet. Enter a path instead.
 
 
 ## The Trash page. $name is an environment's name, $id its trash entry's id, $removed how long ago it was removed, $path a folder, $reason and $why come from wineo's core, in English, and $error says what went wrong.
