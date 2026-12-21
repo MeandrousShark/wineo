@@ -684,7 +684,8 @@ fn new_setting<'a>(set: &[(&str, &'a str)], key: &str) -> Option<&'a str> {
 const PROTON_ONLY: [&str; 2] = ["gameid", "store"];
 
 /// Resolves a new runner and refuses the settings that would not survive it:
-/// a change across kinds, or protonfixes on something that is not Proton.
+/// a change across kinds, a bottle the new CrossOver can't run, or protonfixes
+/// on something that is not Proton.
 fn check_runner(
     paths: &Paths,
     global: &GlobalConfig,
@@ -739,6 +740,11 @@ fn check_runner(
                     && prefix::check_layout(&new.0, &prefix).is_err()
                 {
                     bail!(mismatch());
+                }
+                // As import checks one: a bottle this app can't run would
+                // only fail at the next start, on Preview without a word.
+                if new.0.is_crossover() && crate::crossover::bottle::is_bottle(&prefix) {
+                    crate::crossover::bottle::check_runs(new.0.name(), &prefix)?;
                 }
             }
             new

@@ -582,6 +582,66 @@ fn set_runner_to_crossover_on_a_bottle_outside_the_prefix_root_is_refused() {
     assert!(f.created_config("inside").contains("crossover"));
 }
 
+/// Preview's wrapper exits without a word on a bottle that isn't its own, so
+/// neither `set` nor the bulk switch may leave an environment on one.
+#[test]
+fn a_runner_change_refuses_a_bottle_the_new_app_cant_run() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let ordinary = ARM64.replace("\"Preview\" = \"1\"\n", "");
+    let intel = ARM64.replace("\"arm64\"", "\"win64\"");
+    let not_preview = "isn't a CrossOver Preview bottle, so `crossover-preview` can't run it.";
+    let make = |name: &str, conf: &str| {
+        let dir = prefixes(&f).join(name);
+        bottle(&dir, conf);
+        hand_written(&f, name, "crossover", &dir);
+    };
+    make("ordinary", &ordinary);
+    make("preview", ARM64);
+    // Not built yet, so the next start makes the right kind.
+    hand_written(&f, "unbuilt", "crossover", &prefixes(&f).join("unbuilt"));
+
+    let before = f.created_config("ordinary");
+    let set = |name: &str, runner: &str| {
+        let runner = format!("runner={runner}");
+        run(&f, &app, &["set", name, &runner])
+    };
+    refused(&set("ordinary", "crossover-preview"), not_preview);
+    assert_eq!(f.created_config("ordinary"), before);
+    for name in ["preview", "unbuilt"] {
+        assert_success(&set(name, "crossover-preview"));
+        assert!(f.created_config(name).contains("\"crossover-preview\""));
+        assert_success(&set(name, "crossover"));
+    }
+
+    let switch = |from: &str, to: &str| run(&f, &app, &["runners", "switch", from, to]);
+    let output = switch("crossover", "crossover-preview");
+    let said = format!("{}{}", stdout(&output), stderr(&output));
+    assert!(said.contains(not_preview), "{said}");
+    assert_eq!(f.created_config("ordinary"), before);
+    for name in ["preview", "unbuilt"] {
+        assert!(f.created_config(name).contains("\"crossover-preview\""));
+    }
+
+    // Stable runs either kind.
+    hand_written(
+        &f,
+        "ordinary",
+        "crossover-preview",
+        &prefixes(&f).join("ordinary"),
+    );
+    assert_success(&switch("crossover-preview", "crossover"));
+    for name in ["ordinary", "preview", "unbuilt"] {
+        assert!(f.created_config(name).contains("\"crossover\""), "{name}");
+    }
+
+    // Neither runs one that isn't arm64.
+    make("intel", &intel);
+    let before = f.created_config("intel");
+    refused(&set("intel", "crossover-preview"), "arm64");
+    assert_eq!(f.created_config("intel"), before);
+}
+
 /// A CrossOver environment on a bottle outside the prefix root may name its
 /// own folder again, in any spelling and with the other CrossOver name, but
 /// not another bottle there.
