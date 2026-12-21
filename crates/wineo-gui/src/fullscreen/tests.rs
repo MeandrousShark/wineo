@@ -103,7 +103,7 @@ fn f11(app: &mut App) -> Calls {
 }
 
 fn ctrl_l(app: &mut App) -> Calls {
-    key(app, Key::Character("l".into()), Modifiers::CTRL)
+    key(app, Key::Character("l".into()), Modifiers::COMMAND)
 }
 
 fn set_layout(app: &mut App, layout: ViewLayout) -> Calls {

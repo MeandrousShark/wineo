@@ -1456,7 +1456,7 @@ impl App {
         }
         match key.as_ref() {
             Key::Character(character)
-                if modifiers.control() && character.eq_ignore_ascii_case("s") =>
+                if crate::modifiers::primary(modifiers) && character.eq_ignore_ascii_case("s") =>
             {
                 self.settings_update(Event::Save)
             }

@@ -1998,7 +1998,7 @@ fn ctrl_enter_on_details_keeps_the_fetch_the_checkbox_shows() {
     // The creation's task comes back unrun.
     let _ = app.update(crate::Message::Key(
         iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
-        iced::keyboard::Modifiers::CTRL,
+        iced::keyboard::Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     let page = new_page(&app);
@@ -2520,7 +2520,7 @@ fn a_held_ctrl_enter_submits_once() {
     let ctrl_enter = |repeat| {
         pressed_with(
             iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
-            iced::keyboard::Modifiers::CTRL,
+            iced::keyboard::Modifiers::COMMAND,
             repeat,
         )
     };

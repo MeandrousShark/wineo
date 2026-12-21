@@ -162,8 +162,12 @@ impl<Message: Send + 'static> ImportGrid<Message> {
         }
         match key.as_ref() {
             Key::Named(Named::Space) | Key::Character(" ") => Some(GridKey::Toggle(self.focus)),
-            Key::Character("a" | "A") if modifiers.control() => Some(GridKey::SelectAll),
-            Key::Named(Named::Enter) if !modifiers.control() => Some(GridKey::Import),
+            Key::Character("a" | "A") if crate::modifiers::primary(modifiers) => {
+                Some(GridKey::SelectAll)
+            }
+            Key::Named(Named::Enter) if !crate::modifiers::primary(modifiers) => {
+                Some(GridKey::Import)
+            }
             _ => None,
         }
     }

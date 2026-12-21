@@ -401,7 +401,7 @@ fn a_row_takes_presses_like_a_card() {
 fn ctrl_and_shift_clicks_mark_rows_and_space_and_ctrl_a_do_too() {
     let (_root, mut app) = listed(5);
     let _ = app.update(Message::Select("game-001".into()));
-    app.modifiers = Modifiers::CTRL;
+    app.modifiers = Modifiers::COMMAND;
     let _ = app.update(Message::Select("game-003".into()));
     app.modifiers = Modifiers::SHIFT;
     let _ = app.update(Message::Select("game-004".into()));
@@ -416,7 +416,7 @@ fn ctrl_and_shift_clicks_mark_rows_and_space_and_ctrl_a_do_too() {
     assert!(app.marked.contains("game-001"));
     let _ = app.update(Message::KeyWithFocus(
         Key::Character("a".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
         false,
     ));

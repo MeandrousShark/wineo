@@ -448,7 +448,7 @@ fn grid_keys_toggle_and_select_every_listed_game() {
     let _ = key(
         &mut page,
         Key::Character("a".into()),
-        keyboard::Modifiers::CTRL,
+        keyboard::Modifiers::COMMAND,
     );
     assert_eq!(
         page.grid

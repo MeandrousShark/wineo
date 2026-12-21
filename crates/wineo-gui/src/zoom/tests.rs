@@ -174,8 +174,8 @@ fn over_grid() -> Point {
 
 #[test]
 fn every_zoom_shortcut_maps_to_its_step() {
-    let ctrl = Modifiers::CTRL;
-    let shift = Modifiers::CTRL | Modifiers::SHIFT;
+    let ctrl = Modifiers::COMMAND;
+    let shift = Modifiers::COMMAND | Modifiers::SHIFT;
     for (character, modifiers, expected) in [
         ("=", ctrl, Some(Key::In)),
         ("=", shift, Some(Key::In)),
@@ -188,7 +188,7 @@ fn every_zoom_shortcut_maps_to_its_step() {
         ("-", Modifiers::SHIFT, None),
         ("0", Modifiers::empty(), None),
         ("=", ctrl | Modifiers::ALT, None),
-        ("-", ctrl | Modifiers::LOGO, None),
+        ("-", ctrl | crate::modifiers::OTHER, None),
         ("9", ctrl, None),
     ] {
         assert_eq!(
@@ -367,7 +367,11 @@ fn a_zoom_key_in_the_focused_search_zooms_and_leaves_focus_and_text_alone() {
     focus(&mut laid, crate::SEARCH_ID);
     let mut sent = Vec::new();
     for character in ["=", "+", "-", "0"] {
-        let messages = laid.event(&key_event(character, Modifiers::CTRL, Location::Standard));
+        let messages = laid.event(&key_event(
+            character,
+            Modifiers::COMMAND,
+            Location::Standard,
+        ));
         assert!(
             matches!(messages.as_slice(), [Message::Zoom(Event::Key(_))]),
             "{character}: {messages:?}"
@@ -378,7 +382,7 @@ fn a_zoom_key_in_the_focused_search_zooms_and_leaves_focus_and_text_alone() {
     // A toolbar control keeps its focus too.
     for id in [crate::sort_control::DIRECTION_BUTTON_ID, SLIDER_ID] {
         focus(&mut laid, id);
-        let messages = laid.event(&key_event("=", Modifiers::CTRL, Location::Standard));
+        let messages = laid.event(&key_event("=", Modifiers::COMMAND, Location::Standard));
         assert!(matches!(
             messages.as_slice(),
             [Message::Zoom(Event::Key(Key::In))]
@@ -409,7 +413,7 @@ fn zoom_keys_do_nothing_while_a_menu_popup_flow_or_dialog_has_the_keys() {
         assert!(!app.zoom_allowed());
         // The key reaches whatever has the keys, not the zoom.
         let mut laid = lay_out(app.view(), app.window_size);
-        let messages = laid.event(&key_event("=", Modifiers::CTRL, Location::Standard));
+        let messages = laid.event(&key_event("=", Modifiers::COMMAND, Location::Standard));
         assert!(
             !messages
                 .iter()
@@ -627,7 +631,7 @@ fn ctrl_wheel_zooms_over_the_grid_and_the_slider_and_the_plain_wheel_scrolls() {
     drop(laid);
 
     let mut laid = lay_out(app.view(), app.window_size);
-    let _ = laid.event_at(&held(Modifiers::CTRL), Cursor::Available(over_grid()));
+    let _ = laid.event_at(&held(Modifiers::COMMAND), Cursor::Available(over_grid()));
     let mut sent = Vec::new();
     for at in [over_grid(), slider.center()] {
         let messages = laid.event_at(&wheel(NOTCH_UP), Cursor::Available(at));
@@ -660,7 +664,7 @@ fn ctrl_wheel_over_the_panel_or_the_filter_tab_does_what_the_wheel_does_there() 
     let probe = crate::layout_probe::probe(&mut app.view(), app.window_size);
     let tab = bounds_at(&probe.node, &[1, 0]);
     let mut laid = lay_out(app.view(), app.window_size);
-    let _ = laid.event_at(&held(Modifiers::CTRL), Cursor::Available(tab.center()));
+    let _ = laid.event_at(&held(Modifiers::COMMAND), Cursor::Available(tab.center()));
     let messages = laid.event_at(&wheel(NOTCH_DOWN), Cursor::Available(tab.center()));
     assert!(
         matches!(
@@ -681,7 +685,7 @@ fn ctrl_wheel_over_the_panel_or_the_filter_tab_does_what_the_wheel_does_there() 
     app.panel_motion.snap(true);
     let mut laid = lay_out(app.view(), app.window_size);
     let panel = Point::new(app.window_size.width - 200.0, 400.0);
-    let _ = laid.event_at(&held(Modifiers::CTRL), Cursor::Available(panel));
+    let _ = laid.event_at(&held(Modifiers::COMMAND), Cursor::Available(panel));
     let messages = laid.event_at(&wheel(NOTCH_UP), Cursor::Available(panel));
     assert!(
         messages
@@ -698,7 +702,7 @@ fn ctrl_wheel_at_either_end_of_the_range_is_still_taken() {
     for (zoom_at, delta) in [(200, NOTCH_UP), (60, NOTCH_DOWN)] {
         app.zoom = zoom_at;
         let mut laid = lay_out(app.view(), app.window_size);
-        let _ = laid.event_at(&held(Modifiers::CTRL), Cursor::Available(over_grid()));
+        let _ = laid.event_at(&held(Modifiers::COMMAND), Cursor::Available(over_grid()));
         let messages = laid.event_at(&wheel(delta), Cursor::Available(over_grid()));
         assert_eq!(grid_offset(&mut laid), 0.0);
         drop(laid);
@@ -1228,7 +1232,7 @@ fn ctrl_l_from_a_focused_zoom_control_leaves_the_toolbar_without_stale_focus() {
         let tree = laid.into_tree();
         let _ = app.update(Message::KeyWithFocus(
             keyboard::Key::Character("l".into()),
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             iced::event::Status::Ignored,
             false,
         ));
@@ -1401,7 +1405,7 @@ fn ctrl_held_before_the_grid_was_built_still_zooms() {
     let (_root, mut app) = library(60);
     // Ctrl went down, then Ctrl+2 and Ctrl+1 left and came back, so the
     // grid and the slider are new while Ctrl stays down.
-    let _ = app.update(Message::Modifiers(Modifiers::CTRL));
+    let _ = app.update(Message::Modifiers(Modifiers::COMMAND));
     let _ = app.update(Message::Section(crate::sidebar::Section::Trash));
     let _ = app.update(Message::Section(crate::sidebar::Section::Library));
     let mut laid = lay_out(app.view(), app.window_size);
@@ -1437,7 +1441,7 @@ fn ctrl_held_before_the_grid_was_built_still_zooms() {
     assert!(grid_offset(&mut laid) > 0.0);
     drop(laid);
     // The grid built before the focus left lets Ctrl go too.
-    let _ = app.update(Message::Modifiers(Modifiers::CTRL));
+    let _ = app.update(Message::Modifiers(Modifiers::COMMAND));
     let mut laid = lay_out(app.view(), app.window_size);
     let _ = laid.event(&iced::Event::Window(iced::window::Event::Unfocused));
     let messages = laid.event_at(&wheel(NOTCH_DOWN), Cursor::Available(over_grid()));

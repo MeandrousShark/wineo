@@ -2934,7 +2934,7 @@ fn save_key_reaches_both_settings_pages_without_the_library_search_widget() {
         let _ = app.update(Message::Settings(event));
         let _ = app.update(Message::Key(
             Key::Character("s".into()),
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             iced::event::Status::Captured,
         ));
         assert!(app.settings.as_ref().unwrap().saving);
@@ -2992,7 +2992,7 @@ fn escape_asks_before_leaving_and_again_keeps_editing() {
     let _ = app.settings_key(&escape, Modifiers::empty(), false);
     let page = app.settings.as_ref().unwrap();
     assert!(!page.leave_prompt && page.is_dirty());
-    let _ = app.settings_key(&Key::Character("s".into()), Modifiers::CTRL, true);
+    let _ = app.settings_key(&Key::Character("s".into()), Modifiers::COMMAND, true);
     assert!(app.settings.as_ref().unwrap().saving);
 }
 
@@ -3041,7 +3041,7 @@ fn sidebar_request(section: crate::sidebar::Section, keyboard: bool) -> Message 
             crate::sidebar::Section::Settings => ",",
         };
         let (mut messages, status) =
-            crate::shortcuts::tests::input_messages("settings field", digit, Modifiers::CTRL);
+            crate::shortcuts::tests::input_messages("settings field", digit, Modifiers::COMMAND);
         assert_eq!(status, iced::event::Status::Captured);
         assert!(matches!(messages.as_slice(), [Message::Section(_)]));
         messages.pop().unwrap()
@@ -3147,7 +3147,7 @@ fn sidebar_keys_respect_fields_and_the_unsaved_prompt() {
         for digit in ["1", "2", "3"] {
             let _ = app.update(Message::Key(
                 Key::Character(digit.into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 iced::event::Status::Captured,
             ));
             assert!(!app.settings.as_ref().unwrap().leave_prompt);
@@ -3161,7 +3161,7 @@ fn sidebar_keys_respect_fields_and_the_unsaved_prompt() {
             let _ = app.update(Message::Section(section));
             let _ = app.update(Message::KeyWithFocus(
                 Key::Character("3".into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 iced::event::Status::Ignored,
                 false,
             ));
@@ -3241,7 +3241,7 @@ fn control_comma_and_the_row_open_global_settings_from_any_section() {
         }
     }
     let mut app = App::boot(paths.clone()).0;
-    crate::shortcuts::tests::press(&mut app, ",", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, ",", Modifiers::COMMAND);
     assert!(app.global_settings_open());
 }
 

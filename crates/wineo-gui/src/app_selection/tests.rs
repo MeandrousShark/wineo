@@ -92,7 +92,7 @@ fn a_press_puts_the_cursor_on_its_slot_and_a_marking_press_doesnt() {
     // With nothing marked yet, a range runs from the cursor's slot.
     app.modifiers = Modifiers::SHIFT;
     let _ = app.update(Message::Press(flat("game-05")));
-    app.modifiers = Modifiers::CTRL;
+    app.modifiers = Modifiers::COMMAND;
     let _ = app.update(Message::Press(flat("game-01")));
     app.modifiers = Modifiers::empty();
     assert_eq!(app.card_cursor(), Some(&flat("game-03")));

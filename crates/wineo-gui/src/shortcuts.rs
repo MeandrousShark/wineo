@@ -105,7 +105,7 @@ where
         }
 
         if let Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) = event
-            && *modifiers == iced::keyboard::Modifiers::CTRL
+            && *modifiers == crate::modifiers::PRIMARY
             && matches!(key.as_ref(), iced::keyboard::Key::Character("z" | "Z"))
             && let Some(message) = &self.on_undo
         {
@@ -260,10 +260,10 @@ pub(crate) mod tests {
 
     #[test]
     fn control_z_reaches_active_undo_before_a_focused_input() {
-        let (messages, status) = input_messages_with_undo("game", "z", Modifiers::CTRL, true);
+        let (messages, status) = input_messages_with_undo("game", "z", Modifiers::COMMAND, true);
         assert_eq!(status, Status::Captured);
         assert!(matches!(messages.as_slice(), [Message::Undo]));
-        let (messages, _) = input_messages_with_undo("game", "z", Modifiers::CTRL, false);
+        let (messages, _) = input_messages_with_undo("game", "z", Modifiers::COMMAND, false);
         assert!(
             !messages
                 .iter()
@@ -276,28 +276,28 @@ pub(crate) mod tests {
         let (_root, mut app) = fixture();
         app.search = "game".into();
         app.search_focused = true;
-        let (messages, status) = input_messages(&app.search, "2", Modifiers::CTRL);
+        let (messages, status) = input_messages(&app.search, "2", Modifiers::COMMAND);
         assert_eq!(status, Status::Captured);
         assert!(matches!(
             messages.as_slice(),
             [Message::Section(Section::Trash)]
         ));
-        press(&mut app, "2", Modifiers::CTRL);
+        press(&mut app, "2", Modifiers::COMMAND);
         assert_eq!(app.section, Section::Trash);
         assert_eq!(app.search, "game");
     }
 
     #[test]
     fn control_comma_opens_settings_before_a_focused_input_but_extra_modifiers_type() {
-        let (messages, status) = input_messages("game", ",", Modifiers::CTRL);
+        let (messages, status) = input_messages("game", ",", Modifiers::COMMAND);
         assert_eq!(status, Status::Captured);
         assert!(matches!(
             messages.as_slice(),
             [Message::Section(Section::Settings)]
         ));
         for modifiers in [
-            Modifiers::CTRL | Modifiers::SHIFT,
-            Modifiers::CTRL | Modifiers::ALT,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Modifiers::COMMAND | Modifiers::ALT,
         ] {
             let (messages, _) = input_messages("game", ",", modifiers);
             assert!(matches!(
@@ -311,9 +311,9 @@ pub(crate) mod tests {
     fn plain_digits_and_extra_modifiers_reach_the_focused_input() {
         for modifiers in [
             Modifiers::empty(),
-            Modifiers::CTRL | Modifiers::SHIFT,
-            Modifiers::CTRL | Modifiers::ALT,
-            Modifiers::CTRL | Modifiers::LOGO,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Modifiers::COMMAND | Modifiers::ALT,
+            Modifiers::COMMAND | crate::modifiers::OTHER,
         ] {
             let (messages, status) = input_messages("game", "2", modifiers);
             assert_eq!(status, Status::Captured);
@@ -335,10 +335,10 @@ pub(crate) mod tests {
         app.search = "game".into();
         app.flow = Some(crate::flow::Page::choose(app.paths.clone()));
         for digit in ["1", "2", "3", "4"] {
-            let (messages, status) = input_messages("dialog", digit, Modifiers::CTRL);
+            let (messages, status) = input_messages("dialog", digit, Modifiers::COMMAND);
             assert_eq!(status, Status::Captured);
             assert!(matches!(messages.as_slice(), [Message::Section(_)]));
-            press(&mut app, digit, Modifiers::CTRL);
+            press(&mut app, digit, Modifiers::COMMAND);
             assert_eq!(app.section, Section::Library);
             assert_eq!(app.search, "game");
             assert!(matches!(app.flow, Some(crate::flow::Page::Choose(_))));

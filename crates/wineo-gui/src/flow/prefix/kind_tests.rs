@@ -202,7 +202,7 @@ fn ctrl_enter_on_a_focused_answer_is_left_for_the_flows_submit() {
     for id in [GAME_ID, SOFTWARE_ID] {
         let mut laid = lay_out(page.view_with_key_availability(Palette::DARK, false), SIZE);
         laid.run(Box::new(focusable::focus::<()>(iced::widget::Id::new(id))));
-        let (messages, status) = press(&mut laid, Named::Enter, Modifiers::CTRL);
+        let (messages, status) = press(&mut laid, Named::Enter, Modifiers::COMMAND);
         // Submitting must not also pick the answer under focus.
         assert!(messages.is_empty(), "{id}: {messages:?}");
         assert_eq!(status, Status::Ignored, "{id}");

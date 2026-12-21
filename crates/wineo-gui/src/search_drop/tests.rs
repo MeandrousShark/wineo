@@ -105,7 +105,7 @@ fn slash_and_ctrl_f_open_it_too() {
     assert_eq!(window.focused(&app), ids(SEARCH_ID));
     window.press(&mut app, Named::Escape);
     assert!(!app.search_open);
-    shortcut(&mut app, &mut window, "f", Modifiers::CTRL);
+    shortcut(&mut app, &mut window, "f", Modifiers::COMMAND);
     assert!(app.search_dropdown_shown());
     assert_eq!(window.focused(&app), ids(SEARCH_ID));
 }

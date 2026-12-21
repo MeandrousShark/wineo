@@ -1340,7 +1340,7 @@ fn grid_keys_toggle_select_all_and_import() {
     let _ = key(
         &mut page,
         Key::Character("a".into()),
-        keyboard::Modifiers::CTRL,
+        keyboard::Modifiers::COMMAND,
     );
     assert_eq!(chosen(&page), ["dawn", "dusk", "noon"]);
     // Other keys, like Escape for Back, are left to the flow.
@@ -1985,12 +1985,12 @@ fn ctrl_enter(app: &mut crate::App, tree: Tree) {
     let size = iced::Size::new(1200.0, 800.0);
     let key = Key::Named(Named::Enter);
     let mut laid = crate::layout_probe::relay_out(app.view(), tree, size);
-    let (published, status) = press_key(&mut laid, key.clone(), Modifiers::CTRL);
+    let (published, status) = press_key(&mut laid, key.clone(), Modifiers::COMMAND);
     let mut tree = laid.into_tree();
     for message in published {
         let _ = app.update(message);
     }
-    let task = app.update(crate::Message::Key(key, Modifiers::CTRL, status));
+    let task = app.update(crate::Message::Key(key, Modifiers::COMMAND, status));
     // Opening a folder that isn't listed answers after a disk check, so what
     // the task sends can start a task of its own. Two rounds reach it.
     let mut task = task;

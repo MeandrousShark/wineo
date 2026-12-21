@@ -43,21 +43,23 @@ pub(crate) fn action(
     search_empty: bool,
 ) -> Action {
     match key.as_ref() {
-        Key::Character(character) if modifiers.control() && character.eq_ignore_ascii_case("f") => {
+        Key::Character(character)
+            if crate::modifiers::primary(modifiers) && character.eq_ignore_ascii_case("f") =>
+        {
             Action::FocusSearch
         }
         Key::Character("/") if !search_focused => Action::FocusSearch,
         Key::Character(character)
-            if modifiers.control()
-                && !(modifiers.alt() || modifiers.logo())
+            if crate::modifiers::primary_only(modifiers)
+                && !modifiers.alt()
                 && character.eq_ignore_ascii_case("l") =>
         {
             Action::ToggleLayout
         }
         Key::Character(character)
             if !search_focused
-                && modifiers.control()
-                && !(modifiers.alt() || modifiers.logo())
+                && crate::modifiers::primary_only(modifiers)
+                && !modifiers.alt()
                 && character.eq_ignore_ascii_case("a") =>
         {
             Action::MarkAll
@@ -194,7 +196,7 @@ impl App {
         }
         // Leaving the drop-down's field closes it, keeping the text, so the
         // toolbar's menus can open again and nothing hangs over the grid.
-        if self.search_dropdown_shown() && search_focused && !modifiers.control() {
+        if self.search_dropdown_shown() && search_focused && !crate::modifiers::primary(modifiers) {
             if key == Key::Named(Named::Tab) && !captured {
                 // Collapsed search means Filters is folded, so there's no
                 // filter tab, and the version picker isn't near the toolbar.
@@ -232,7 +234,7 @@ impl App {
         if key == Key::Named(Named::Delete) && modifiers.is_empty() {
             return crate::removal::delete_key(self, search_focused, captured);
         }
-        if key == Key::Named(Named::Tab) && !captured && !modifiers.control() {
+        if key == Key::Named(Named::Tab) && !captured && !crate::modifiers::primary(modifiers) {
             if self.filter_tab().is_some() {
                 return crate::filter_tab::step(self, modifiers.shift());
             }

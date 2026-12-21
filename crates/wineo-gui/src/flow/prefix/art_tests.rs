@@ -682,7 +682,7 @@ fn ctrl_enter_does_nothing_behind_the_discard_prompt() {
     let mut app = app_with_key(page, true);
     let _ = app.update(crate::Message::Key(
         iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
-        iced::keyboard::Modifiers::CTRL,
+        iced::keyboard::Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     let page = prefix_page(&app);
@@ -843,7 +843,7 @@ fn ctrl_enter_on_review_keeps_the_fetch_the_checkbox_shows() {
         // The import's task comes back unrun.
         let _ = app.update(crate::Message::Key(
             iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
-            iced::keyboard::Modifiers::CTRL,
+            iced::keyboard::Modifiers::COMMAND,
             iced::event::Status::Ignored,
         ));
         let page = prefix_page(&app);

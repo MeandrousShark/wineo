@@ -179,13 +179,13 @@ pub(crate) fn key(
     modifiers: iced::keyboard::Modifiers,
     status: iced::event::Status,
 ) -> Option<Task<Message>> {
-    use iced::keyboard::{Key, Modifiers, key::Named};
+    use iced::keyboard::{Key, key::Named};
     if app.settings.is_some() || app.art_page.is_some() {
         return None;
     }
     if status != iced::event::Status::Captured
         && app.toast.is_some()
-        && modifiers == Modifiers::CTRL
+        && modifiers == crate::modifiers::PRIMARY
         && matches!(key.as_ref(), Key::Character("z" | "Z"))
     {
         return Some(app.undo_remove());

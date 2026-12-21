@@ -68,6 +68,7 @@ mod library_states;
 mod list_view;
 mod logview;
 mod menu_anchor;
+mod modifiers;
 mod more_menu;
 mod motion;
 mod multi_select;

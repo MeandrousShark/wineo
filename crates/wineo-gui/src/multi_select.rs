@@ -41,9 +41,9 @@ impl App {
     pub(crate) fn card_pressed(&mut self, name: String, slot: Option<SlotId>) -> Task<Message> {
         let held = self.modifiers;
         if held.shift() {
-            self.mark_range(&name, slot.as_ref(), held.control());
+            self.mark_range(&name, slot.as_ref(), crate::modifiers::primary(held));
             Task::none()
-        } else if held.control() {
+        } else if crate::modifiers::primary(held) {
             self.toggle_mark_at(&name, slot);
             Task::none()
         } else {

@@ -284,7 +284,7 @@ impl Widget<Message, Theme, Renderer> for Slider {
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta })
-                if state.modifiers.control() && cursor.is_over(bounds) =>
+                if crate::modifiers::primary(state.modifiers) && cursor.is_over(bounds) =>
             {
                 shell.publish(Message::Zoom(ZoomEvent::Wheel(*delta)));
                 shell.capture_event();

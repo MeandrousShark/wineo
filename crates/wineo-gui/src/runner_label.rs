@@ -201,7 +201,7 @@ mod tests {
             );
             laid.run(Box::new(focusable::focus::<()>(iced::widget::Id::new(id))));
             // The flow's submit gets it, and nothing is answered.
-            let (messages, status) = press(&mut laid, Named::Enter, Modifiers::CTRL);
+            let (messages, status) = press(&mut laid, Named::Enter, Modifiers::COMMAND);
             assert!(messages.is_empty(), "{id}");
             assert_eq!(status, Status::Ignored, "{id}");
             for key in [Named::Enter, Named::Space] {

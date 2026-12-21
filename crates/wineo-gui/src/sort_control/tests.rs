@@ -1186,19 +1186,19 @@ fn shortcuts_wait_while_the_menu_is_open() {
 
     let _ = app.update(Message::Key(
         Key::Character("n".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     assert!(app.flow.is_none(), "Ctrl+N");
 
-    crate::shortcuts::tests::press(&mut app, "2", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "2", Modifiers::COMMAND);
     assert_eq!(app.section, crate::sidebar::Section::Library, "Ctrl+2");
 
     // The shortcut layer publishes Undo before any key handler sees Ctrl+Z.
     let _ = app.update(Message::Undo);
     let _ = app.update(Message::Key(
         Key::Character("z".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     assert!(app.change.is_none(), "Undo");
@@ -1314,7 +1314,7 @@ fn try_to_start_work(app: &mut App) {
     let _ = app.update(Message::Add);
     let _ = app.update(Message::Key(
         Key::Character("n".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     key(app, Named::Enter);
@@ -1335,7 +1335,7 @@ fn a_quiet_close_takes_the_input_while_it_waits() {
     assert!(app.close_quietly && app.close_by.is_some());
     try_to_start_work(&mut app);
     let _ = app.update(Message::Sort(Event::FlipDirection));
-    crate::shortcuts::tests::press(&mut app, "3", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "3", Modifiers::COMMAND);
     assert!(app.operation.is_none());
     assert!(app.flow.is_none());
     assert!(app.query.descending);

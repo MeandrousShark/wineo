@@ -134,7 +134,7 @@ fn type_key(
 }
 
 fn character(app: &mut App, focus: &'static str, typed: &str, modifiers: Modifiers) {
-    let text = (!modifiers.control()).then_some(typed);
+    let text = (!crate::modifiers::primary(modifiers)).then_some(typed);
     let _ = type_key(app, focus, Key::Character(typed.into()), modifiers, text);
 }
 
@@ -259,7 +259,7 @@ fn letters_space_slash_and_undo_change_only_the_text() {
         Modifiers::empty(),
         Some(" "),
     );
-    character(&mut app, EDITOR_ID, "z", Modifiers::CTRL);
+    character(&mut app, EDITOR_ID, "z", Modifiers::COMMAND);
     assert_eq!(text_of(&app), "fFr/ ");
     // F favorites, R picks at random, Space marks, / focuses search, and
     // Ctrl+Z brings back what the toast names. None of them did.
@@ -283,7 +283,7 @@ fn ctrl_digits_delete_and_undo_do_nothing_behind_the_dialog() {
         &mut app,
         EDITOR_ID,
         Key::Character("2".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         None,
     );
     assert!(
@@ -306,7 +306,7 @@ fn ctrl_digits_delete_and_undo_do_nothing_behind_the_dialog() {
         &mut app,
         CANCEL_ID,
         Key::Character("z".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         None,
     );
     assert!(
@@ -331,7 +331,7 @@ fn the_editor_swallows_the_dialog_keys_and_nothing_else() {
         (Key::Named(Named::Escape), Modifiers::empty()),
         (Key::Named(Named::Tab), Modifiers::empty()),
         (Key::Named(Named::Tab), Modifiers::SHIFT),
-        (Key::Named(Named::Enter), Modifiers::CTRL),
+        (Key::Named(Named::Enter), Modifiers::COMMAND),
     ] {
         let event = key_event(key.clone(), modifiers, None);
         let (messages, status) = laid.event_with_status(&event, iced::mouse::Cursor::Unavailable);
@@ -365,7 +365,7 @@ fn ctrl_enter_saves_and_closes() {
     type_text(&mut app, "Stuck on the third boss.");
     let task = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
     assert!(draft(&app).saving.is_some());
@@ -511,7 +511,7 @@ fn tab_moves_between_the_editor_and_the_buttons() {
 fn held_ctrl_enter(app: &mut App, status: iced::event::Status) -> Task<Message> {
     app.update(Message::KeyRepeat(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         status,
     ))
 }
@@ -524,7 +524,7 @@ fn a_held_ctrl_enter_saves_once_and_starts_no_game() {
     fs::write(app.paths.library_file(), "[environments\n").unwrap();
     let save = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
     for _ in 0..3 {
@@ -549,13 +549,13 @@ fn a_held_ctrl_enter_saves_once_and_starts_no_game() {
     startable(&mut app, "bravo");
     let save = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
     finish(&mut app, save);
     assert!(app.notes.is_none());
     for _ in 0..3 {
-        assert!(!starts(&mut app, held_enter(Modifiers::CTRL)));
+        assert!(!starts(&mut app, held_enter(Modifiers::COMMAND)));
     }
     assert_eq!(stored(&app, "bravo").as_deref(), Some("Saved once."));
     // Another key is the Library's again.
@@ -574,7 +574,7 @@ fn save_is_off_past_the_limit() {
     assert!(crate::library_states::tests::press_control(&app, SAVE_ID).is_empty());
     let task = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
     assert!(draft(&app).saving.is_none());
@@ -846,7 +846,7 @@ fn gate_undo_the_toast_and_opening_remove() {
         &mut app,
         EDITOR_ID,
         Key::Character("z".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         None,
     );
     assert!(
@@ -1018,9 +1018,9 @@ fn gate_its_key_arm_comes_after_the_close_prompt_and_keeps_every_key() {
     for (key, modifiers) in [
         (Key::Named(Named::Enter), Modifiers::empty()),
         (Key::Named(Named::Delete), Modifiers::empty()),
-        (Key::Character("n".into()), Modifiers::CTRL),
+        (Key::Character("n".into()), Modifiers::COMMAND),
         (Key::Named(Named::ArrowRight), Modifiers::empty()),
-        (Key::Character("a".into()), Modifiers::CTRL),
+        (Key::Character("a".into()), Modifiers::COMMAND),
     ] {
         press(&mut app, key, modifiers, iced::event::Status::Ignored);
     }
@@ -1183,10 +1183,10 @@ fn ctrl_let_go_during_a_held_ctrl_enter_doesnt_leak_enter() {
     type_text(&mut app, "kept");
     let save = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
-    assert!(!starts(&mut app, held_enter(Modifiers::CTRL)));
+    assert!(!starts(&mut app, held_enter(Modifiers::COMMAND)));
     finish(&mut app, save);
     assert!(app.notes.is_none());
     // Ctrl comes up first; Enter is still held.
@@ -1199,7 +1199,13 @@ fn ctrl_let_go_during_a_held_ctrl_enter_doesnt_leak_enter() {
 #[test]
 fn ctrl_enter_on_a_focused_button_only_reaches_the_dialog() {
     let ctrl_enter = |app: &mut App, focus: &'static str| {
-        type_key(app, focus, Key::Named(Named::Enter), Modifiers::CTRL, None)
+        type_key(
+            app,
+            focus,
+            Key::Named(Named::Enter),
+            Modifiers::COMMAND,
+            None,
+        )
     };
 
     // Reload: the typed text isn't replaced; the save is tried once more.
@@ -1993,7 +1999,13 @@ fn a_deadline_passing_with_the_window_hidden_shows_it() {
 #[test]
 fn ctrl_enter_on_save_save_anyway_and_the_quit_prompts_keep_editing() {
     let ctrl_enter = |app: &mut App, focus: &'static str| {
-        type_key(app, focus, Key::Named(Named::Enter), Modifiers::CTRL, None)
+        type_key(
+            app,
+            focus,
+            Key::Named(Named::Enter),
+            Modifiers::COMMAND,
+            None,
+        )
     };
 
     // Save: saved once, by the key arm, not also by the button.

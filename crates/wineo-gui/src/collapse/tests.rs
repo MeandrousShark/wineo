@@ -162,7 +162,7 @@ mod app {
     fn keyboard_shortcuts_never_count() {
         let mut app = library(6);
         for _ in 0..12 {
-            crate::shortcuts::tests::press(&mut app, "1", Modifiers::CTRL);
+            crate::shortcuts::tests::press(&mut app, "1", Modifiers::COMMAND);
         }
         assert_eq!(app.section, Section::Library);
         assert!(app.collapse.idle());
