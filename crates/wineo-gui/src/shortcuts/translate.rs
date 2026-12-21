@@ -29,13 +29,23 @@ where
     }
 }
 
-#[derive(Debug, Default)]
+/// What one pass over the events goes by.
+#[derive(Debug, Default, Clone, Copy)]
 struct State {
     held: Modifiers,
     /// The last left press was a Ctrl-click, so its release is a right one
-    /// even if Ctrl came up first. An overlay and the page under it can both
-    /// see one release, so only the next press clears this.
+    /// even if Ctrl came up first.
     secondary: bool,
+}
+
+/// iced hands a whole batch of events to the overlays, then goes through it
+/// again for the page, so each keeps its own place in the batch.
+#[derive(Debug, Default)]
+struct Passes {
+    page: State,
+    overlay: State,
+    /// An overlay is up, so it hears events itself.
+    overlaid: bool,
 }
 
 /// `event` as the widgets should see it, or None to pass it on as it is.
@@ -88,11 +98,11 @@ where
     Renderer: AdvancedRenderer,
 {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<State>()
+        tree::Tag::of::<Passes>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::default())
+        tree::State::new(Passes::default())
     }
 
     fn children(&self) -> Vec<tree::Tree> {
@@ -145,7 +155,12 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let translated = translate(self.keys, tree.state.downcast_mut(), event);
+        let passes: &mut Passes = tree.state.downcast_mut();
+        let translated = translate(self.keys, &mut passes.page, event);
+        if !passes.overlaid {
+            // One that comes up next starts from here, Ctrl held and all.
+            passes.overlay = passes.page;
+        }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             translated.as_ref().unwrap_or(event),
@@ -204,18 +219,27 @@ where
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'a, Message, Theme, Renderer>> {
-        let state = tree.state.downcast_mut();
+        let passes: &mut Passes = tree.state.downcast_mut();
         let content = self.content.as_widget_mut().overlay(
             &mut tree.children[0],
             layout,
             renderer,
             viewport,
             translation,
-        )?;
+        );
+        let was_up = std::mem::replace(&mut passes.overlaid, content.is_some());
+        let Some(content) = content else {
+            // The page never hears a press an overlay took, but can hear its
+            // release once the overlay is gone.
+            if was_up {
+                passes.page.secondary = passes.overlay.secondary;
+            }
+            return None;
+        };
         Some(overlay::Element::new(Box::new(Overlaid {
             content,
             keys: self.keys,
-            state,
+            state: &mut passes.overlay,
         })))
     }
 }

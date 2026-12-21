@@ -460,3 +460,232 @@ fn the_next_plain_click_is_a_left_one_again() {
     assert_eq!(seen(press(Button::Middle)), press(Button::Middle));
     assert_eq!(seen(press(Button::Right)), press(Button::Right));
 }
+
+type Heard = std::sync::Arc<std::sync::Mutex<Vec<Event>>>;
+
+/// The overlay over the card.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Up {
+    No,
+    /// It takes nothing, as a tooltip does.
+    Hears,
+    /// It takes the mouse, as a menu does.
+    Takes,
+}
+
+struct UnderOverlay {
+    card: Element<'static, Message, iced::Theme, ()>,
+    up: Up,
+    heard: Heard,
+}
+
+impl Widget<Message, iced::Theme, ()> for UnderOverlay {
+    fn children(&self) -> Vec<tree::Tree> {
+        vec![tree::Tree::new(&self.card)]
+    }
+
+    fn diff(&self, tree: &mut tree::Tree) {
+        tree.diff_children(std::slice::from_ref(&self.card));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.card.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut tree::Tree,
+        renderer: &(),
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.card
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut tree::Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: Cursor,
+        renderer: &(),
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.card.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn draw(
+        &self,
+        _tree: &tree::Tree,
+        _renderer: &mut (),
+        _theme: &iced::Theme,
+        _style: &renderer::Style,
+        _layout: Layout<'_>,
+        _cursor: Cursor,
+        _viewport: &Rectangle,
+    ) {
+    }
+
+    fn overlay<'a>(
+        &'a mut self,
+        _tree: &'a mut tree::Tree,
+        _layout: Layout<'a>,
+        _renderer: &(),
+        _viewport: &Rectangle,
+        _translation: Vector,
+    ) -> Option<overlay::Element<'a, Message, iced::Theme, ()>> {
+        (self.up != Up::No)
+            .then(|| overlay::Element::new(Box::new(Listening(self.heard.clone(), self.up))))
+    }
+}
+
+struct Listening(Heard, Up);
+
+impl overlay::Overlay<Message, iced::Theme, ()> for Listening {
+    fn layout(&mut self, _renderer: &(), _bounds: Size) -> layout::Node {
+        layout::Node::new(Size::ZERO)
+    }
+
+    fn draw(
+        &self,
+        _renderer: &mut (),
+        _theme: &iced::Theme,
+        _style: &renderer::Style,
+        _layout: Layout<'_>,
+        _cursor: Cursor,
+    ) {
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        _layout: Layout<'_>,
+        _cursor: Cursor,
+        _renderer: &(),
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        self.0.lock().unwrap().push(event.clone());
+        if self.1 == Up::Takes && matches!(event, Event::Mouse(_)) {
+            shell.capture_event();
+        }
+    }
+}
+
+/// Runs each batch in one update of its own, with that overlay up, and
+/// returns what the card sent and what the overlay heard in the last.
+fn batches(steps: &[(Up, &[Event])]) -> (Vec<Message>, Vec<Event>) {
+    let mut cache = Cache::new();
+    let mut last = (Vec::new(), Vec::new());
+    for (up, events) in steps {
+        let heard = Heard::default();
+        let card = iced::widget::mouse_area(iced::widget::Space::new().width(100).height(100))
+            .on_press(Message::Select("game".into()))
+            .on_release(Message::Rebuild)
+            .on_right_press(Message::Context("game".into()));
+        let page = Element::new(UnderOverlay {
+            card: card.into(),
+            up: *up,
+            heard: heard.clone(),
+        });
+        let mut ui = UserInterface::build(
+            for_platform(page, Keys::MACOS),
+            Size::new(100.0, 100.0),
+            cache,
+            &mut (),
+        );
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            events,
+            Cursor::Available(Point::new(50.0, 50.0)),
+            &mut (),
+            &mut Pasteboard::default(),
+            &mut messages,
+        );
+        cache = ui.into_cache();
+        let heard = heard.lock().unwrap().clone();
+        last = (messages, heard);
+    }
+    last
+}
+
+fn held(held: Modifiers) -> Event {
+    Event::Keyboard(keyboard::Event::ModifiersChanged(held))
+}
+
+/// The overlay hears the whole batch before the page does, so the page's
+/// press must not go by what the batch ends with.
+#[test]
+fn ctrl_let_go_in_the_same_batch_still_right_clicks_under_an_overlay() {
+    let press = |button| mouse_event(mouse::Event::ButtonPressed(button));
+    let release = |button| mouse_event(mouse::Event::ButtonReleased(button));
+    let click = [
+        press(Button::Left),
+        held(Modifiers::empty()),
+        release(Button::Left),
+    ];
+    let seen = [
+        press(Button::Right),
+        held(Modifiers::empty()),
+        release(Button::Right),
+    ];
+    // Ctrl goes down before the overlay comes up, or while it is.
+    for up in [Up::No, Up::Hears] {
+        let (sent, heard) = batches(&[(up, &[held(Modifiers::CTRL)]), (Up::Hears, &click)]);
+        assert!(
+            matches!(sent.as_slice(), [Message::Context(_)]),
+            "{up:?}: {sent:?}"
+        );
+        assert_eq!(heard, seen, "{up:?}");
+    }
+    // The other way around, Ctrl pressed after a plain click.
+    let (sent, heard) = batches(&[(
+        Up::Hears,
+        &[
+            press(Button::Left),
+            held(Modifiers::CTRL),
+            release(Button::Left),
+        ],
+    )]);
+    assert!(
+        matches!(sent.as_slice(), [Message::Select(_), Message::Rebuild]),
+        "{sent:?}"
+    );
+    assert_eq!(heard[0], press(Button::Left));
+    assert_eq!(heard[2], release(Button::Left));
+}
+
+#[test]
+fn a_ctrl_clicks_release_is_a_right_one_when_the_overlay_comes_or_goes_between() {
+    let press = mouse_event(mouse::Event::ButtonPressed(Button::Left));
+    let release = mouse_event(mouse::Event::ButtonReleased(Button::Left));
+    for (before, after) in [
+        (Up::No, Up::Hears),
+        (Up::Hears, Up::No),
+        (Up::Takes, Up::No),
+    ] {
+        let (sent, heard) = batches(&[
+            (before, &[held(Modifiers::CTRL), press.clone()]),
+            (after, &[held(Modifiers::empty()), release.clone()]),
+        ]);
+        assert!(sent.is_empty(), "{before:?}: {sent:?}");
+        if after == Up::Hears {
+            assert_eq!(
+                heard[1],
+                mouse_event(mouse::Event::ButtonReleased(Button::Right))
+            );
+        }
+    }
+}
