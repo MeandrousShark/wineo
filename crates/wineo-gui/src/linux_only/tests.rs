@@ -356,10 +356,13 @@ fn a_linux_only_store_game_shows_no_store_action() {
     }
 }
 
+/// Whether a message did its work.
+type Check = fn(&App) -> bool;
+
 #[test]
 fn a_linux_only_store_game_runs_no_store_action() {
     let version = |name: &str| Message::Version(crate::version_picker::Event::Open(name.into()));
-    let ways: [(Message, fn(&App) -> bool); 6] = [
+    let ways: [(Message, Check); 6] = [
         (Message::GogUpdate("gog".into()), |app| app.flow.is_some()),
         (Message::GogUpdate("gog-cut".into()), |app| {
             app.flow.is_some()
