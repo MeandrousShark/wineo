@@ -222,6 +222,13 @@ pub fn set_dock_menu(items: Vec<DockItem>) {
     state().items = items;
 }
 
+/// Whether AppKit waits on an answer to a quit that nobody has given yet, so
+/// an app can tell a [`Event::QuitRequested`] it still has to answer from
+/// one already answered.
+pub fn quit_waiting() -> bool {
+    state().quit.waiting()
+}
+
 /// The app's answer to the [`Event::QuitRequested`] AppKit waits on: `true`
 /// lets AppKit terminate the app, `false` keeps it running and lets a logout
 /// or shutdown know it was cancelled. Only the first answer to a request
@@ -234,13 +241,6 @@ pub fn set_dock_menu(items: Vec<DockItem>) {
 /// winit through `applicationWillTerminate:`, and winit panics when that
 /// arrives while its event handler runs, as it does around iced's `update`,
 /// where the app replies from.
-/// Whether AppKit waits on an answer to a quit that nobody has given yet, so
-/// an app can tell a [`Event::QuitRequested`] it still has to answer from
-/// one already answered.
-pub fn quit_waiting() -> bool {
-    state().quit.waiting()
-}
-
 #[must_use]
 pub fn reply_to_quit(quit: bool) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {

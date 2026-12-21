@@ -104,6 +104,12 @@ mod spike {
             }
             Message::CloseRequested(id) => {
                 println!("window closed; still running");
+                // Nothing can answer from a closed window, so it's a no.
+                if wineo_macos::quit_waiting() {
+                    println!("quit cancelled");
+                    spike.asking = false;
+                    let _ = wineo_macos::reply_to_quit(false);
+                }
                 window::close(id)
             }
             Message::Closed(id) => {
