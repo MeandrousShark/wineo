@@ -104,6 +104,8 @@ mod steam_auto;
 mod steam_nudge;
 mod task;
 #[cfg(test)]
+mod test_child;
+#[cfg(test)]
 #[allow(dead_code)]
 #[path = "../../wineo-core/tests/common/runners.rs"]
 mod test_runners;

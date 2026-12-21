@@ -158,3 +158,37 @@ fn only_the_refused_game_is_linux_only() {
     assert!(mac.linux_only("proton-game"));
     assert!(!mac.linux_only("native-game"));
 }
+
+/// Loads a CrossOver environment with a setting CrossOver lacks on each
+/// list, in a child where the name means CrossOver.
+#[test]
+fn a_crossover_setting_is_linux_only_just_on_the_macos_list() {
+    let test = "linux_only::tests::a_crossover_setting_is_linux_only_just_on_the_macos_list";
+    if !crate::test_child::is(test) {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("CrossOver.app");
+        crate::test_runners::write_fake_crossover(&app, "27.0.0.41303");
+        for platform in ["linux", "macos"] {
+            crate::test_child::run(test, platform, &app);
+        }
+        return;
+    }
+    let capabilities = Capabilities::current();
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().to_owned();
+    let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
+        .unwrap();
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    for (name, setting) in [("plain", ""), ("tuned", "gamemode = true\n")] {
+        fs::write(
+            paths.environment_config(name),
+            format!("{setting}runner = 'crossover'\n{WINE}"),
+        )
+        .unwrap();
+    }
+    let mut app = App::boot_on(paths.clone(), capabilities).0;
+    app.merge(load_read_on(&paths, capabilities).unwrap().cards);
+    assert_eq!(refused(&app, "plain"), None);
+    let wanted = capabilities.is_macos().then_some(Feature::Gamemode);
+    assert_eq!(refused(&app, "tuned"), wanted);
+}

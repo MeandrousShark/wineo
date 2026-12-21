@@ -597,7 +597,11 @@ pub(super) fn load_library_on(
             .expect("the overview lists the snapshot's environments");
         let (error, art) = match loaded {
             Ok(env) => {
-                refused = capabilities::first_refused(capabilities, &env.config, None);
+                // On Linux it would name what CrossOver itself lacks, and
+                // nothing there is Linux only.
+                if capabilities.is_macos() {
+                    refused = capabilities::first_refused(capabilities, &env.config, None);
+                }
                 kind = Some(CardKind::new(&env.config.kind));
                 source = Source::of(&env.config, steam_platform);
                 gog_card = gog.card(paths, env);
