@@ -276,6 +276,9 @@ struct CaptureState {
     stream: UnixStream,
     bytes: VecDeque<u8>,
     total: u64,
+    /// Times the reader's loop has come round.
+    #[cfg(test)]
+    rounds: usize,
 }
 
 struct CaptureSnapshot {
@@ -338,6 +341,8 @@ impl HookCapture {
             stream,
             bytes: VecDeque::with_capacity(HOOK_CAPTURE_LIMIT),
             total: 0,
+            #[cfg(test)]
+            rounds: 0,
         }));
         let done = Arc::new(AtomicBool::new(false));
         let read_state = state.clone();
@@ -349,10 +354,16 @@ impl HookCapture {
                 // Read before draining: whatever was written before the
                 // flag was set is then in the socket for the last drain.
                 let finished = read_done.load(Ordering::Acquire);
-                read_state
-                    .lock()
-                    .map_err(|_| io::Error::other("hook capture lock poisoned"))?
-                    .drain()?;
+                {
+                    let mut state = read_state
+                        .lock()
+                        .map_err(|_| io::Error::other("hook capture lock poisoned"))?;
+                    #[cfg(test)]
+                    {
+                        state.rounds += 1;
+                    }
+                    state.drain()?;
+                }
                 if finished {
                     return Ok(());
                 }

@@ -252,26 +252,25 @@ fn an_idle_capture_reader_does_not_wake() {
 }
 
 #[test]
-fn the_readers_wait_lasts_until_there_is_output() {
-    let (stream, mut writer) = UnixStream::pair().unwrap();
-    stream.set_nonblocking(true).unwrap();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(wait_readable(&stream));
-    });
-    assert_eq!(
-        receiver
-            .recv_timeout(Duration::from_secs(1))
-            .map_err(|error| error.to_string())
-            .map(|_| ()),
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout.to_string()),
-        "the wait ended with nothing to read"
-    );
-    writer.write_all(b"x").unwrap();
-    receiver
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the wait missed the output")
-        .unwrap();
+fn the_readers_loop_stays_put_until_there_is_output() {
+    let capture = HookCapture::new().unwrap();
+    let mut writer = capture.try_clone().unwrap();
+    // Looks at the shared state only, so position() cannot do the read.
+    let wait_for = |what: &str, done: &dyn Fn(&CaptureState) -> bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !done(&capture.state.lock().unwrap()) {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_for("the reader never started", &|state| state.rounds > 0);
+    thread::sleep(Duration::from_secs(1));
+    let rounds = capture.state.lock().unwrap().rounds;
+    assert!(rounds < 3, "{rounds} rounds with nothing to read");
+
+    writer.write_all(b"hello\n").unwrap();
+    wait_for("the reader missed the output", &|state| state.total == 6);
+    assert!(capture.state.lock().unwrap().rounds > rounds);
 }
 
 #[test]
