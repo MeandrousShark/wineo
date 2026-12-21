@@ -1395,6 +1395,8 @@ fn discard_prompt(palette: Palette) -> Element<'static, Event> {
 #[cfg(test)]
 mod art_tests;
 #[cfg(test)]
+mod capability_tests;
+#[cfg(test)]
 mod kind_tests;
 
 #[cfg(test)]

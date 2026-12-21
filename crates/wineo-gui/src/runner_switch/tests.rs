@@ -84,6 +84,15 @@ fn a_failed_start_looks_for_the_other_crossover_only_on_macos() {
 }
 
 #[test]
+fn a_start_that_fails_asks_for_an_offer() {
+    let is_offer = |message: &Message| matches!(message, Message::SwitchOffered(_));
+    let (_root, mut app) = booted(Capabilities::MACOS);
+    let task = app.update(Message::StartFinished("game".into(), Err(not_found())));
+    let ran = crate::sort_control::tests::run_counting(task, false, 1, is_offer);
+    assert!(ran.messages.iter().any(is_offer));
+}
+
+#[test]
 fn the_error_offers_the_button_and_shows_what_it_did() {
     let (_root, mut app) = booted(Capabilities::MACOS);
     let button = tr!("panel-switch-runner", runner = "crossover");
