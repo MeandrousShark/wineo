@@ -3894,6 +3894,8 @@ fn a_save_that_fell_back_to_default_settings_says_so() {
     );
 }
 
+mod cmd_keys;
+
 mod tabs;
 
 mod appearance_tab;

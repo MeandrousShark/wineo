@@ -4,6 +4,9 @@ use iced::advanced::{
 };
 use iced::{Element, Event, Length, Rectangle, Size, Vector};
 
+pub(crate) mod translate;
+pub(crate) use translate::for_platform;
+
 /// Handles Ctrl+1/2/3/4/5, Ctrl+Comma, the active Undo shortcut, and the
 /// zoom keys while they apply, before any child sees them.
 /// A focused text_input inserts the digit and captures the key regardless of
@@ -105,7 +108,7 @@ where
         }
 
         if let Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) = event
-            && *modifiers == crate::modifiers::PRIMARY
+            && *modifiers == crate::modifiers::primary_key()
             && matches!(key.as_ref(), iced::keyboard::Key::Character("z" | "Z"))
             && let Some(message) = &self.on_undo
         {
