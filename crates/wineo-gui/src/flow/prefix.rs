@@ -11,7 +11,7 @@ use wineo_core::environment::EnvironmentIdentity;
 use wineo_core::external_runners::Source;
 use wineo_core::import::{self, ImportRequest, ImportedSettings, Inspection};
 use wineo_core::paths::Paths;
-use wineo_core::runner::Runner;
+use wineo_core::runner::{Family, Runner};
 use wineo_core::runners::{CandidateKind, Runners};
 
 use super::artwork::{
@@ -71,7 +71,7 @@ pub(crate) enum Event {
 struct RunnerChoice {
     selection: String,
     name: String,
-    proton: bool,
+    family: Family,
     launcher: Option<Source>,
 }
 
@@ -79,7 +79,11 @@ impl RunnerChoice {
     fn label(&self) -> String {
         runner_label::noted(
             &format!("{} -> {}", self.selection, self.name),
-            if self.proton { "Proton" } else { "Wine" },
+            match self.family {
+                Family::Proton => "Proton",
+                Family::Wine => "Wine",
+                Family::CrossOver => "CrossOver",
+            },
             self.launcher,
         )
     }
@@ -121,6 +125,7 @@ enum Step {
 
 pub(crate) struct Page {
     paths: Paths,
+    capabilities: Capabilities,
     source: String,
     name: String,
     /// Game or software, asked right after the name; Game to start.
@@ -184,6 +189,7 @@ impl Page {
     pub(crate) fn new_on(paths: Paths, capabilities: Capabilities) -> (Self, Task<Event>) {
         let page = Self {
             paths: paths.clone(),
+            capabilities,
             source: String::new(),
             name: String::new(),
             game: true,
@@ -960,11 +966,9 @@ impl Page {
         if review.arch_missing {
             content = content.push(text(tr!("flow-prefix-arch-missing")).color(palette.warning));
             content = content.push(
-                pick_list(vec![Arch::Win64, Arch::Win32], self.arch, |arch| {
-                    Event::Arch(Some(arch))
-                })
-                .noted_placeholder(tr!("flow-prefix-arch-placeholder"))
-                .wineo_style(palette),
+                pick_list(self.arch_picks(), self.arch, |arch| Event::Arch(Some(arch)))
+                    .noted_placeholder(tr!("flow-prefix-arch-placeholder"))
+                    .wineo_style(palette),
             );
         }
         if !review.inspection.external_dependencies.is_empty() {
@@ -1246,6 +1250,16 @@ impl Page {
         self.error = Some(error.to_string());
     }
 
+    /// The architectures a folder that doesn't record one can be. CrossOver
+    /// has no 32-bit bottles.
+    fn arch_picks(&self) -> Vec<Arch> {
+        if self.capabilities.has(Feature::LinuxRunners) {
+            vec![Arch::Win64, Arch::Win32]
+        } else {
+            vec![Arch::Win64]
+        }
+    }
+
     fn clear_review(&mut self) {
         self.review = None;
         self.recovery_path = None;
@@ -1309,7 +1323,7 @@ fn choice(paths: &Paths, runner: Runner) -> RunnerChoice {
     RunnerChoice {
         selection: runner.selection().to_owned(),
         name: runner.name().to_owned(),
-        proton: runner.is_proton(),
+        family: runner.family(),
         launcher: runner_label::launcher(paths, &runner),
     }
 }
