@@ -610,7 +610,6 @@ fn the_backstop_kills_after_its_bound_and_not_before() {
     let (sent, received) = mpsc::channel();
     let started = Instant::now();
     backstop(Duration::from_millis(100), move || sent.send(()).unwrap());
-    assert!(received.recv_timeout(Duration::from_millis(30)).is_err());
     received.recv_timeout(Duration::from_secs(10)).unwrap();
     assert!(started.elapsed() >= Duration::from_millis(100));
 }
