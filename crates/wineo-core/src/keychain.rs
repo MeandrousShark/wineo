@@ -32,7 +32,7 @@ fn failure(code: i32, describe: impl FnOnce() -> Option<String>) -> KeyringError
             "Keychain is locked and macOS can't ask to unlock it here".to_owned()
         }
         status::USER_CANCELED => "the Keychain prompt was cancelled".to_owned(),
-        status::AUTH_FAILED => "Keychain denied access to the key".to_owned(),
+        status::AUTH_FAILED => "Keychain is locked or denied access to the key".to_owned(),
         _ => match describe() {
             Some(text) => format!("Keychain: {} (error {code})", text.trim_end_matches('.')),
             None => format!("Keychain error {code}"),

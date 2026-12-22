@@ -35,7 +35,10 @@ fn each_failure_reads_plainly() {
     assert_eq!(code(-25308), locked);
     assert_eq!(code(-25315), locked);
     assert_eq!(code(-128), failed("the Keychain prompt was cancelled"));
-    assert_eq!(code(-25293), failed("Keychain denied access to the key"));
+    assert_eq!(
+        code(-25293),
+        failed("Keychain is locked or denied access to the key")
+    );
     assert_eq!(
         code(-25295),
         failed("Keychain: The text macOS has (error -25295)")
