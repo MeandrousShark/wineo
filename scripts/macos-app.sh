@@ -151,8 +151,8 @@ cleanup() {
     if ((!placed)) && present "$old"; then
         # Moved aside, and nothing of ours took its place.
         if present "$app" || ! rename_to "$old" "$app"; then
-            rm -rf -- "$new" "$work/wineo.iconset"
             echo "macos-app: what was at $app is now $old; move it back yourself" >&2
+            rm -rf -- "$new" "$work/wineo.iconset" || true
             exit 1
         fi
     fi
