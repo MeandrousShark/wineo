@@ -821,6 +821,7 @@ pub(crate) mod lock_wait_hooks {
         static ON_WAIT: RefCell<Option<Hook>> = const { RefCell::new(None) };
     }
 
+    #[cfg(test)]
     pub(crate) fn on_wait(hook: impl FnOnce() + 'static) {
         set(None, hook);
     }
