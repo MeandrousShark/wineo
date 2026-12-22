@@ -3,15 +3,24 @@
 # and signs it ad hoc. Runs on an Apple Silicon Mac, with Xcode's command line
 # tools and cargo (which renders the icon).
 #
-# Usage: scripts/macos-app.sh [--binary PATH] [--replace] DIR
+# Usage: scripts/macos-app.sh [--binary PATH] [--replace] [--] DIR
 #
 # Everything is made in a hidden folder inside DIR and moved to DIR/wineo.app
 # at the end, so DIR never holds half an app. With --replace the old app stays
 # where it is until the new one is complete, and comes back if the last move
-# fails. The hidden folder is removed on every exit.
+# fails. The hidden folder is removed on every exit, unless the old app is in
+# it and something else has taken its place: then the script says where it is.
+#
+# It never deletes an app it didn't make, except an old wineo it has already
+# replaced with a complete new one. When it can't tell, it leaves the files,
+# says where they are, and exits 1. What it can't guard against is someone
+# changing DIR on purpose while it runs: each check comes right before the
+# move it guards, but they aren't one step.
 #
 # Exits 2 on bad usage and 1 on any other error.
 set -euo pipefail
+# With it set, cd can pick another folder, and prints where it went.
+unset CDPATH
 
 identifier=io.github.meandrousshark.wineo
 # CrossOver's arm64 bottles need it: CodeWeavers asks for macOS 26.5, and the
@@ -26,7 +35,7 @@ die() {
 
 usage() {
     cat <<'USAGE'
-Usage: macos-app.sh [--binary PATH] [--replace] DIR
+Usage: macos-app.sh [--binary PATH] [--replace] [--] DIR
 
 Writes DIR/wineo.app from a built wineo-gui. DIR must exist.
 
@@ -43,12 +52,20 @@ bad_usage() {
     exit 2
 }
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 binary=$root/target/release/wineo-gui
 replace=0
 dir=''
+options=1
 while [[ $# -gt 0 ]]; do
+    if ((!options)) || [[ $1 != -* ]]; then
+        [[ -z $dir && -n $1 ]] || bad_usage "give one folder"
+        dir=$1
+        shift
+        continue
+    fi
     case $1 in
+        --) options=0 ;;
         -h | --help)
             usage
             exit 0
@@ -59,11 +76,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --replace) replace=1 ;;
-        -*) bad_usage "unknown option $1" ;;
-        *)
-            [[ -z $dir && -n $1 ]] || bad_usage "give one folder"
-            dir=$1
-            ;;
+        *) bad_usage "unknown option $1" ;;
     esac
     shift
 done
@@ -71,20 +84,33 @@ done
 
 [[ $(uname -s) == Darwin ]] || die "wineo.app can only be made on macOS"
 [[ -d $dir ]] || die "$dir isn't a folder"
-dir=$(cd -- "$dir" && pwd)
+# The dot keeps a newline that ends the path, which $() would drop, and with
+# it the difference between two folders.
+real=$(cd -- "$dir" && pwd -P && echo .)
+real=${real%$'\n'.}
+[[ $dir$real != *$'\n'* ]] || die "the folder's path can't hold a newline"
+dir=$real
 [[ -f $binary ]] || die "no wineo-gui at $binary; build it with: cargo build --release -p wineo-gui"
-kind=$(file -b -- "$binary")
+kind=$(file -L -b -- "$binary")
 [[ $kind == "Mach-O 64-bit executable arm64" ]] || die "$binary isn't an arm64 Mac program (it's $kind)"
 
 app=$dir/wineo.app
+present() { [[ -e $1 || -L $1 ]]; }
+# check_ours PATH: refuses an app in $app's place, now at PATH, that isn't
+# ours. A link inside could borrow our identifier for something else.
+check_ours() {
+    local found
+    if [[ -L $1 || ! -d $1 || -L $1/Contents || -L $1/Contents/Info.plist || ! -f $1/Contents/Info.plist ]]; then
+        die "$app isn't an app wineo's script made, so it wasn't replaced"
+    fi
+    found=$(plutil -extract CFBundleIdentifier raw -o - -- "$1/Contents/Info.plist" 2>/dev/null) || found='not known'
+    [[ $found == "$identifier" ]] || die "$app isn't wineo (its identifier is $found), so it wasn't replaced"
+}
 # check_old: refuses an existing app, or, with --replace, one that isn't ours.
 check_old() {
-    local found
-    [[ -e $app || -L $app ]] || return 0
+    present "$app" || return 0
     ((replace)) || die "$app already exists; use --replace to replace it"
-    [[ -d $app && ! -L $app ]] || die "$app isn't an app, so it wasn't replaced"
-    found=$(plutil -extract CFBundleIdentifier raw -o - -- "$app/Contents/Info.plist" 2>/dev/null) || found='not known'
-    [[ $found == "$identifier" ]] || die "$app isn't wineo (its identifier is $found), so it wasn't replaced"
+    check_ours "$app"
 }
 check_old
 
@@ -96,11 +122,8 @@ version=$(awk -F '"' '
 
 # So an app in /Applications opens for every user, whatever the caller's umask.
 umask 022
-# Named here and not by mktemp, whose folder would stay behind if Ctrl+C came
-# before its name was known.
-work=$dir/.wineo-app.$$.$RANDOM
-new=$work/wineo.app
-old=$work/old/wineo.app
+work=''
+placed=0
 
 # rename_to FROM TO: one rename(2). mv would move FROM inside a TO that is
 # there.
@@ -108,19 +131,41 @@ rename_to() {
     LC_ALL=C perl -e 'rename($ARGV[0], $ARGV[1]) or die "macos-app: can\x27t move $ARGV[0] to $ARGV[1]: $!\n"' -- "$1" "$2"
 }
 
+# A Ctrl+C in the middle of making the work folder, or of the last move, would
+# leave cleanup unable to tell whether it happened. So those run with signals
+# held: the command ignores them, and one that came is acted on after.
+held=0
+hold_signals() {
+    trap 'held=130' INT
+    trap 'held=143' HUP TERM
+}
+release_signals() {
+    trap 'exit 130' INT
+    trap 'exit 143' HUP TERM
+    ((held == 0)) || exit "$held"
+}
+
 cleanup() {
     trap '' HUP INT TERM
     [[ -n $work ]] || return 0
-    # The old app was moved aside and nothing took its place.
-    if [[ -d $old && ! -e $app ]] && ! rename_to "$old" "$app"; then
-        echo "macos-app: the old app is in $old; move it back to $app" >&2
-        return
+    if ((!placed)) && present "$old"; then
+        # Moved aside, and nothing of ours took its place.
+        if present "$app" || ! rename_to "$old" "$app"; then
+            rm -rf -- "$new" "$work/wineo.iconset"
+            echo "macos-app: what was at $app is now $old; move it back yourself" >&2
+            exit 1
+        fi
     fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' HUP TERM
+
+hold_signals
+if made=$(trap '' HUP INT TERM && exec mktemp -d "$dir/.wineo-app.XXXXXX"); then work=$made; fi
+new=$work/wineo.app
+old=$work/old/wineo.app
+release_signals
+[[ -n $work ]] || die "can't write in $dir"
 
 # quietly COMMAND...: shows what it printed only when it fails.
 quietly() {
@@ -128,10 +173,6 @@ quietly() {
     output=$("$@" 2>&1) || die "$1 failed: $output"
 }
 
-mkdir -m 700 "$work" || {
-    work='' # not ours to remove
-    die "can't write in $dir"
-}
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources" "$work/old"
 
 # -X leaves extended attributes behind, like a download's quarantine.
@@ -185,7 +226,15 @@ quietly codesign --verify --strict "$new"
 
 # Again, since building took a while.
 check_old
-if [[ -e $app ]]; then rename_to "$app" "$old"; fi
-rename_to "$new" "$app"
+if ((replace)) && present "$app"; then
+    rename_to "$app" "$old"
+    # What was moved, in case something else took the old app's place.
+    check_ours "$old"
+fi
+if present "$app"; then die "something appeared at $app, so it was left alone"; fi
+hold_signals
+if (trap '' HUP INT TERM && rename_to "$new" "$app"); then placed=1; fi
+release_signals
+((placed)) || exit 1
 
 echo "Wrote $app ($version)"
