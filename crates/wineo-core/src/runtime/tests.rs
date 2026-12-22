@@ -304,6 +304,9 @@ fn a_new_holder_replaces_an_earlier_ones_start_time() {
     assert_eq!(record.lock_written, Some(runtime.read_lock().unwrap().1));
     drop(held);
     assert_eq!(runtime.read_start().unwrap(), "");
+    // Later than `lock` on a coarse clock too, or the record left below would
+    // name the next write.
+    std::thread::sleep(Duration::from_millis(20));
 
     // One that can't be recorded doesn't keep the lock from being taken, or
     // leave the earlier start time to be read as this holder's.
@@ -312,6 +315,23 @@ fn a_new_holder_replaces_an_earlier_ones_start_time() {
     fs::set_permissions(&start, fs::Permissions::from_mode(0o400)).unwrap();
     let _held = runtime.try_lock().unwrap().unwrap();
     assert_eq!(runtime.holder().unwrap(), holder(None));
+}
+
+/// A start time whose second line couldn't be written is cleared with the
+/// lock all the same, so none is left behind once the run is over.
+#[test]
+fn a_half_recorded_start_time_is_cleared_with_the_lock() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let pid = std::process::id();
+    let held = runtime
+        .try_lock_with(|_| Err(io::Error::other("no time")))
+        .unwrap()
+        .unwrap();
+    let own = process::start_time(pid).unwrap();
+    assert_eq!(runtime.read_start().unwrap(), format!("{pid} {own}\n"));
+    drop(held);
+    assert_eq!(runtime.read_start().unwrap(), "");
 }
 
 /// Whoever reads while the lock changes hands gets the holder with its start

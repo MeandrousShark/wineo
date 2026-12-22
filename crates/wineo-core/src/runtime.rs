@@ -553,6 +553,14 @@ impl Runtime {
     /// Takes the run lock without blocking and records this process as its
     /// holder. None means something else holds it.
     pub fn try_lock(&self) -> Result<Option<RunLock>> {
+        self.try_lock_with(written)
+    }
+
+    /// `try_lock`, reading when the lock was written through `written`.
+    fn try_lock_with(
+        &self,
+        written: impl Fn(&File) -> io::Result<Written>,
+    ) -> Result<Option<RunLock>> {
         let file = self.open_lock()?;
         let mut attempts = 1;
         while !self.flock(&file, FlockOperation::NonBlockingLockExclusive)? {
@@ -576,12 +584,13 @@ impl Runtime {
         // anything more would keep it from stopping this run.
         file.write_all_at(format!("{pid}\n").as_bytes(), 0)
             .context(failed)?;
-        let start = start.and_then(|(start, end)| {
-            let (seconds, nanos) = written(&file).ok()?;
+        // Kept even when this second line can't be written, so letting go of
+        // the lock still clears the first.
+        let start = start.map(|(start, end)| {
+            if let Ok((seconds, nanos)) = written(&file) {
+                let _ = start.write_all_at(format!("{seconds} {nanos}\n").as_bytes(), end);
+            }
             start
-                .write_all_at(format!("{seconds} {nanos}\n").as_bytes(), end)
-                .ok()?;
-            Some(start)
         });
         Ok(Some(RunLock { file, start }))
     }
