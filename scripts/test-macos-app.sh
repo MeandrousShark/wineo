@@ -181,7 +181,7 @@ if [[ -z $(find "$app" ! -perm -044) && -z $(find "$app" \( -type d -o -name win
 else
     fail "other users can't open the app"
 fi
-files=$(cd "$app" && find . -type f | sort | tr '\n' ' ')
+files=$(cd "$app" && find . -type f | LC_ALL=C sort | tr '\n' ' ')
 if [[ $files == "./Contents/Info.plist ./Contents/MacOS/wineo-gui ./Contents/Resources/wineo.icns ./Contents/_CodeSignature/CodeResources " ]]; then
     pass
 else
