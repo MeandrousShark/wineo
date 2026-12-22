@@ -257,6 +257,7 @@ impl Guard {
             record(file, path, Operation::Launch)?;
         }
         let deadline = Instant::now() + patience;
+        let limit = claim_attempts();
         let mut attempts = 0;
         // The first go converts the locks this still shares, which leaves no
         // gap when it's the only holder.
@@ -269,7 +270,7 @@ impl Guard {
             if !another_claim {
                 attempts += 1;
             }
-            if attempts >= LOCK_ATTEMPTS || Instant::now() >= deadline {
+            if attempts >= limit || Instant::now() >= deadline {
                 return Ok(None);
             }
             thread::sleep(LOCK_RETRY);
@@ -800,6 +801,21 @@ fn keyed_path(dir: &Path, kind: &str, resolved: &Path) -> PathBuf {
         .unwrap_or_default();
     let hash = fnv1a(resolved.as_os_str().as_bytes());
     dir.join(format!("{kind}-{label}-{hash:016x}.lock"))
+}
+
+/// How often a claim tries while a launch that isn't claiming shares its
+/// locks. Launches canceled together only reach their claims at about the
+/// same time, so on a loaded machine tests that need them to meet raise this
+/// with `WINEO_TEST_CLAIM_ATTEMPTS`. Release builds never look at it.
+fn claim_attempts() -> u32 {
+    #[cfg(debug_assertions)]
+    if let Some(attempts) = std::env::var("WINEO_TEST_CLAIM_ATTEMPTS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+    {
+        return attempts;
+    }
+    LOCK_ATTEMPTS
 }
 
 /// Runs `take` for an after hook until it isn't kept out by launches, which

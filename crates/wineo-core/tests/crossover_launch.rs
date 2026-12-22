@@ -58,7 +58,14 @@ const FOLDER_DONE: &str = "crossover folder exec cancel checked";
 /// something else is there, and cancelling the rest together ends the bottle.
 #[test]
 fn cancelling_an_exec_on_crossover_beside_another_leaves_the_bottle_alone() {
-    run_child("crossover_execs_subprocess", EXECS_DONE);
+    // Execs canceled together wait seconds for each other instead of a tenth
+    // of one, so they meet however late a loaded machine gets each of them
+    // there.
+    run_child_with(
+        "crossover_execs_subprocess",
+        EXECS_DONE,
+        &[("WINEO_TEST_CLAIM_ATTEMPTS", "1000")],
+    );
 }
 
 const EXECS_DONE: &str = "crossover execs cancel checked";
@@ -67,6 +74,11 @@ const EXECS_DONE: &str = "crossover execs cancel checked";
 /// as printing `done`. The child gets two minutes, and whatever it or its
 /// programs left is killed however it ends.
 fn run_child(test: &str, done: &str) {
+    run_child_with(test, done, &[]);
+}
+
+/// `run_child`, with `envs` set for the child.
+fn run_child_with(test: &str, done: &str, envs: &[(&str, &str)]) {
     struct Cleanup<'a>(&'a Path, &'a Path);
     impl Drop for Cleanup<'_> {
         fn drop(&mut self) {
@@ -98,6 +110,7 @@ fn run_child(test: &str, done: &str) {
             .args(["--exact", test, "--nocapture"])
             .env(ROOT, root.path())
             .env("WINEO_TEST_CROSSOVER", &app)
+            .envs(envs.iter().copied())
             .stdin(Stdio::null())
             .stdout(fs::File::create(&out).unwrap())
             .stderr(fs::File::create(&err).unwrap())

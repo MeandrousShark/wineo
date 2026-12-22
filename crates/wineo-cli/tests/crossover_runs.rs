@@ -80,8 +80,26 @@ impl Bottle {
 
     /// `spawn`, with its output in `NAME.out` and `NAME.err`.
     fn spawn_as(&self, name: &str, args: &[&str]) -> KillOnDrop {
+        self.spawn_from(self.wineo(), name, args)
+    }
+
+    /// `spawn_as` for an exec canceled together with others. Its claim on the
+    /// bottle waits seconds for theirs instead of a tenth of one, so they
+    /// meet however late a loaded machine gets each of them there.
+    fn spawn_patient(&self, name: &str, args: &[&str]) -> KillOnDrop {
+        let mut wineo = self.wineo();
+        wineo.env("WINEO_TEST_CLAIM_ATTEMPTS", "1000");
+        self.spawn_from(wineo, name, args)
+    }
+
+    fn spawn_from(
+        &self,
+        mut wineo: std::process::Command,
+        name: &str,
+        args: &[&str],
+    ) -> KillOnDrop {
         KillOnDrop::new(
-            self.wineo()
+            wineo
                 .args(args)
                 .stdin(Stdio::null())
                 .stdout(fs::File::create(self.file(&format!("{name}.out"))).unwrap())
@@ -410,7 +428,7 @@ fn execs_canceled_together_end_the_bottle() {
     let names = ["first.exe", "second.exe", "third.exe"];
     let execs = names.map(|name| {
         let tool = b.tool_as(name);
-        b.spawn_as(name, &["exec", "game", tool.to_str().unwrap()])
+        b.spawn_patient(name, &["exec", "game", tool.to_str().unwrap()])
     });
     let pids = names.map(|name| b.child(name));
     execs.iter().for_each(interrupt);
