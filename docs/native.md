@@ -47,6 +47,9 @@ Press Enter to pick 1, or pick a number. Ctrl+C to cancel.
 Choice:
 ```
 
+On a Mac the choices are `Windows program (CrossOver)` and `Native Mac
+program`, and there's no desktop entry question.
+
 The native branch asks for the name, the executable, and art, then the
 target's name and desktop entry. It skips location, runner, arch, and
 installer. Esc at the Wine branch's template question goes back to this one.

@@ -21,7 +21,8 @@ wineo has been tested with CrossOver Preview 27.0. `wineo runners` lists
 what it found, and says why when it skips an app. When an app's
 `Info.plist` isn't XML, its version shows as `unknown version`.
 
-Unless you name a runner, a new environment gets `crossover` when that app
+Unless you, a template, or `defaults.runner` names a CrossOver runner, a new
+environment gets `crossover` when that app
 can be used, or else `crossover-preview`. The name is written to the environment's
 file, so installing the other app later never moves it. To move every
 environment from one to the other:
@@ -60,7 +61,8 @@ wineo import prefix ~/path/to/bottle -n my-game --runner crossover
 
 The bottle is copied, and CrossOver gives the copy its own ID. The original
 stays as it was. `--adopt` uses the bottle where it is instead, but only one
-already inside wineo's prefix folder. Only arm64 bottles import, and `crossover-preview` takes
+already inside wineo's prefix folder. In a portable folder, bottles have to
+sit directly in `DIR/prefixes`. Only arm64 bottles import, and `crossover-preview` takes
 only Preview bottles; convert others in CrossOver first. A bottle doesn't
 work with a Wine or Proton runner, or a Wine prefix with CrossOver.
 
@@ -116,8 +118,8 @@ somewhere else, use a [portable folder](portable.md).
 Your SteamGridDB key goes in your default Keychain (normally `login`), as
 service `wineo` and account `steamgriddb`. macOS may ask before wineo reads
 it. A Keychain that's locked or says no is an error, and wineo never falls
-back to a plain text file then. It uses the file only when there's no
-Keychain at all.
+back to a plain text file then. The file is for a Mac with no Keychain
+at all, and one that's already there is read when the Keychain has no key.
 
 ## The desktop app
 
@@ -142,9 +144,10 @@ It's the app from the [Desktop app guide](gui.md), with these differences:
 - **The file chooser** can't take a file or folder whose name isn't valid
   UTF-8.
 - **Some things aren't shown:** the Downloads and Snapshots pages,
-  winetricks, the store and emulator choices in Add, and in Settings the
-  Stores tab, Launch defaults, RetroArch, the tray, and the GameCube
-  adapter. An environment's Settings leave out launch options, components,
+  winetricks, the Heroic, store, and emulator choices in Add, and in
+  Settings the Stores tab, Launch defaults, RetroArch, the tray, the
+  GameCube adapter, the runner, DXVK, and vkd3d folders, and builds from
+  other launchers. An environment's Settings leave out launch options, components,
   winetricks, and desktop entries. Other controllers work.
 
 An app opened from the Dock or Finder gets a short `PATH`, without
@@ -174,7 +177,7 @@ template's DXVK, are left out, and `new` says so.
 ### Sharing a library with Linux
 
 A [portable folder](portable.md) can hold environments from both systems.
-On a Mac, ones that use a Linux runner or anything in the list above load
+On a Mac, ones that use a Linux runner or need something in the list above load
 and keep their settings, notes, tags, and art, and `wineo rm` works on them,
 but they can't start, update, or install. A native environment starts if its
 program runs on a Mac. The app shows **Linux only** in place of Play. They're
@@ -198,12 +201,11 @@ mkdir -p ~/.local/bin
 cp target/release/wineo ~/.local/bin/
 ```
 
-Make sure `~/.local/bin` is on your `PATH`. Then make the app and copy it
-to `/Applications`:
+Make sure `~/.local/bin` is on your `PATH`. Then make the app in
+`/Applications`:
 
 ```sh
-scripts/macos-app.sh target
-cp -R target/wineo.app /Applications/
+scripts/macos-app.sh /Applications
 ```
 
 The app is signed on your Mac, without an Apple developer account. To
@@ -213,7 +215,7 @@ update, quit wineo and replace both programs:
 git pull
 cargo build --release -p wineo-cli -p wineo-gui
 cp target/release/wineo ~/.local/bin/
-scripts/macos-app.sh --replace target
-rm -r /Applications/wineo.app
-cp -R target/wineo.app /Applications/
+scripts/macos-app.sh --replace /Applications
 ```
+
+The old app stays until the new one is ready.

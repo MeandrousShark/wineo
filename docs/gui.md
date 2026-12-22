@@ -43,7 +43,8 @@ finds the running one on the session bus as
 folders for a library that isn't the default). Without a session bus, it
 runs without this or a tray icon. An app that's quitting lets go as soon
 as the quit can't be undone, so starting it again then opens a fresh one.
-A Mac works the same way, without the session bus or the `XDG_*` folders.
+A Mac also runs one app for each library. It needs no session bus, and
+ignores the `XDG_*` folders.
 
 ## The tray icon
 
