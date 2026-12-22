@@ -53,10 +53,12 @@ pub fn on_hook(at: &'static str, hook: impl FnOnce() + 'static) {
     crate::art::on_test_hook(at, hook);
 }
 
-/// Runs `hook` once, the first time this thread finds a wineo lock held by
-/// someone else. It keeps trying for the lock after that.
-pub fn on_lock_wait(hook: impl FnOnce() + 'static) {
-    crate::operation::lock_wait_hooks::on_wait(hook);
+/// Runs `hook` once, the first time this thread finds the lock that
+/// `Locks::config` takes for `file` held by someone else. It keeps trying for
+/// the lock after that. Waiting on any other lock doesn't run it.
+pub fn on_lock_wait(paths: &Paths, file: &std::path::Path, hook: impl FnOnce() + 'static) {
+    let locks = crate::operation::Locks::new(paths);
+    crate::operation::lock_wait_hooks::on_config_wait(&locks, file, hook);
 }
 
 /// Where this build looks for the CrossOver apps, so a test can show it

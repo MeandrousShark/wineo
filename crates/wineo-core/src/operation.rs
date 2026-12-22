@@ -790,7 +790,7 @@ fn take(file: &File, path: &Path, shared: bool, attempts: u32) -> Result<bool> {
     let mut attempt = 1;
     while !try_flock(file, path, operation)? {
         #[cfg(any(test, feature = "test-support"))]
-        lock_wait_hooks::run_on_wait();
+        lock_wait_hooks::run_on_wait(path);
         if attempt >= attempts {
             return Ok(false);
         }
@@ -802,24 +802,46 @@ fn take(file: &File, path: &Path, shared: bool, attempts: u32) -> Result<bool> {
 
 /// Test-only: a hook that runs once, the first time this thread finds a lock
 /// held by someone else, so a test can tell a writer is waiting on it rather
-/// than guessing with a sleep.
+/// than guessing with a sleep. A hook for one lock is kept until that lock is
+/// the one held.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod lock_wait_hooks {
     use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
 
-    type Hook = Box<dyn FnOnce()>;
+    use super::{Locks, paths};
+
+    struct Hook {
+        /// The lock file it's for, or any when None.
+        lock: Option<PathBuf>,
+        run: Box<dyn FnOnce()>,
+    }
 
     thread_local! {
         static ON_WAIT: RefCell<Option<Hook>> = const { RefCell::new(None) };
     }
 
     pub(crate) fn on_wait(hook: impl FnOnce() + 'static) {
-        ON_WAIT.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+        set(None, hook);
     }
 
-    pub(super) fn run_on_wait() {
-        if let Some(hook) = ON_WAIT.with(|slot| slot.borrow_mut().take()) {
-            hook();
+    /// `on_wait` for only the lock `Locks::config` takes for `file`.
+    pub(crate) fn on_config_wait(locks: &Locks, file: &Path, hook: impl FnOnce() + 'static) {
+        set(Some(locks.config_path(&paths::resolve(file))), hook);
+    }
+
+    fn set(lock: Option<PathBuf>, hook: impl FnOnce() + 'static) {
+        let run = Box::new(hook);
+        ON_WAIT.with(|slot| *slot.borrow_mut() = Some(Hook { lock, run }));
+    }
+
+    pub(super) fn run_on_wait(held: &Path) {
+        let hook = ON_WAIT.with(|slot| {
+            slot.borrow_mut()
+                .take_if(|hook| hook.lock.as_ref().is_none_or(|lock| lock == held))
+        });
+        if let Some(hook) = hook {
+            (hook.run)();
         }
     }
 }

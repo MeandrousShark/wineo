@@ -1020,7 +1020,7 @@ fn browse_write_rechecks_identity_after_art_lock_contention() {
     let held = wineo_core::operation::Locks::new(&paths)
         .config(&art_dir.join(art::ART_FILE))
         .unwrap();
-    let worker = waiting_for_the_art_lock({
+    let worker = waiting_for_the_art_lock(&paths, {
         let paths = paths.clone();
         move || {
             write_art_for(
@@ -1062,16 +1062,19 @@ fn browse_write_rechecks_identity_after_art_lock_contention() {
     assert_eq!(files, saved_files);
 }
 
-/// Runs `write` on another thread and returns once it finds a lock held. It
-/// tries for the lock only after every check it makes before it has passed,
-/// and can't get past it while it's held, so whatever changes from here on is
-/// seen only by the check under the lock.
+/// Runs `write` on another thread and returns once it finds the art lock
+/// held. It tries for the lock only after every check it makes before it has
+/// passed, and can't get past it while it's held, so whatever changes from
+/// here on is seen only by the check under the lock.
 fn waiting_for_the_art_lock<R: Send + 'static>(
+    paths: &Paths,
     write: impl FnOnce() -> R + Send + 'static,
 ) -> std::thread::JoinHandle<R> {
     let (waiting, waits) = std::sync::mpsc::channel();
+    let paths = paths.clone();
     let worker = std::thread::spawn(move || {
-        wineo_core::test_support::on_lock_wait(move || waiting.send(()).unwrap());
+        let record = paths.art_dir("game").join(art::ART_FILE);
+        wineo_core::test_support::on_lock_wait(&paths, &record, move || waiting.send(()).unwrap());
         write()
     });
     waits
@@ -1092,7 +1095,7 @@ fn replaced_while_waiting_for_the_art_lock<R: Send + 'static>(
     let held = wineo_core::operation::Locks::new(paths)
         .config(&art_dir.join(art::ART_FILE))
         .unwrap();
-    let worker = waiting_for_the_art_lock(write);
+    let worker = waiting_for_the_art_lock(paths, write);
     assert!(!worker.is_finished());
     replace_environment(paths);
     drop(held);

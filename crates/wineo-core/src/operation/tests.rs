@@ -18,6 +18,27 @@ fn locks(root: &Path) -> Locks {
 }
 
 #[test]
+fn a_hook_for_one_config_lock_outlasts_a_wait_on_another() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let (wanted, other) = (root.path().join("wanted"), root.path().join("other"));
+    let _held = [
+        locks.config(&wanted).unwrap(),
+        locks.config(&other).unwrap(),
+    ];
+    let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+    lock_wait_hooks::on_config_wait(&locks, &wanted, {
+        let runs = runs.clone();
+        move || runs.set(runs.get() + 1)
+    });
+
+    assert!(locks.config_lock(&other, 2).is_err());
+    assert_eq!(runs.get(), 0);
+    assert!(locks.config_lock(&wanted, 2).is_err());
+    assert_eq!(runs.get(), 1);
+}
+
+#[test]
 fn operations_serialize_as_json_strings_and_round_trip() {
     for operation in [
         Operation::Create,
