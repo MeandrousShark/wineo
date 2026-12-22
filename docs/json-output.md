@@ -560,7 +560,7 @@ The codes are stable:
 | `global_config` | `global_config_invalid`, `default_ignored` |
 | `template` | `template_invalid`, `template_unresolved` |
 | `environment_config` | `environment_config_invalid`, `title_invalid`, `unavailable_on_macos` |
-| `wine` | `runner_missing`, `build_missing`, `prefix_missing`, `prefix_refused`, `prefix_nested`, `winetricks_missing`, `winetricks_unavailable`, `bottle_shared`, `runner_refused` |
+| `wine` | `runner_missing`, `build_missing`, `prefix_missing`, `prefix_refused`, `prefix_nested`, `winetricks_missing`, `winetricks_unavailable`, `bottle_shared`, `runner_refused`, `env_managed` |
 | `target` | `exe_missing`, `cwd_missing`, `gamemode_missing`, `gamescope_missing`, `mangohud_missing`, `wayland_unsupported` |
 | `native_target` | `native_exe_invalid`, `emulated_rom_missing`, `emulated_emulator_missing` |
 | `environment` | `target_ambiguous` |

@@ -40,6 +40,8 @@ names this command, and the desktop app offers a **Move to crossover** or
 
 A CrossOver environment's `prefix` is a bottle. wineo makes it in its own
 prefix folder unless you pass `--dir`, so CrossOver's app doesn't list it.
+Don't point `--dir` into CrossOver's own `Bottles` folder: stopping a game
+ends everything in its bottle, even a program CrossOver's app started.
 
 ```sh
 wineo new -n hades --exe ~/Games/Hades/Hades.exe
@@ -78,7 +80,7 @@ wineo's `[env]`. That includes the graphics backend: setting
 `CX_GRAPHICS_BACKEND` in `[env]` can work, but wineo doesn't promise it.
 
 wineo sets some variables itself. A launch is refused when `[env]` has one
-of them:
+of them, and `wineo validate` reports it:
 `CX_BOTTLE`, `CX_BOTTLE_PATH`, `CX_ROOT`, `CX_ENV`, `CX_DEBUGMSG`,
 `WINEPREFIX`, `WINELOADER`, `WINESERVER`, and `WINEDLLPATH`.
 
@@ -86,9 +88,9 @@ of them:
 
 Stopping a run ends everything in its bottle, including programs a launcher
 left behind. Ctrl+C on `wineo exec`, or Cancel in the app's Run program,
-does too, unless a run of the same environment is going or was lost. Then it
-stops waiting, leaves the bottle alone, and says the program may still be
-open. If wineo lost track of a run and its bottle is still busy, `wineo
+does too, unless something else is using the bottle, like a run or another
+`exec`, or a run of the same environment was lost. Then it stops waiting,
+leaves the bottle alone, and says the program may still be open. If wineo lost track of a run and its bottle is still busy, `wineo
 status NAME` says `Its bottle is still running.`
 
 ## Native Mac programs

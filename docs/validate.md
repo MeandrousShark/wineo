@@ -133,6 +133,8 @@ environment.
 | Environment config | On macOS, something set that [isn't available there](macos.md#what-isnt-available) | error | |
 | Wine environment | On macOS, a runner other than CrossOver | error | |
 | Wine environment | CrossOver bottle used by another environment too | error | |
+| Wine environment | CrossOver bottle its runner can't run | error | convert it in CrossOver first |
+| Wine environment | A variable wineo [sets for CrossOver](macos.md#crossovers-own-settings-win) in the environment's or the global `[env]` | error | remove it |
 | Wine environment | Runner doesn't resolve | error | hint: `wineo runners download`, except on macOS |
 | Wine environment | DXVK or vkd3d build doesn't resolve | error | download it |
 | Wine environment | `winetricks` verbs missing from the prefix's `winetricks.log` | warning | install them, like `start` does |
