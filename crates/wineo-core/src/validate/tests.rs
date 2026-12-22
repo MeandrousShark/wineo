@@ -558,6 +558,26 @@ fn a_runner_that_does_not_resolve_is_an_error_with_a_hint() {
     assert_eq!(f.codes(), [Code::RunnerMissing]);
 }
 
+// On macOS the names look for the real apps, which may be there.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_crossover_runner_has_no_download_hint() {
+    for runner in crate::crossover::NAMES {
+        let f = Fixture::new();
+        f.prefix("game");
+        f.write_config(
+            "game",
+            &format!(
+                "prefix = '{}'\nrunner = '{runner}'\narch = 'win64'\n{HEALTHY}",
+                f.prefix_dir("game").display()
+            ),
+        );
+        let message = f.only(Code::RunnerMissing).message;
+        assert!(message.contains(runner), "{message}");
+        assert!(!message.contains("download"), "{message}");
+    }
+}
+
 #[test]
 fn a_build_that_does_not_resolve_offers_a_download() {
     let f = Fixture::new();
