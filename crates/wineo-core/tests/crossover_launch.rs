@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
 use wineo_core::environment::Environment;
+use wineo_core::installer::{Installer, Outcome, Output};
 use wineo_core::launch::{self, ExecEvent, Launch, Overrides};
 use wineo_core::paths::Paths;
 use wineo_core::runtime::{RunMode, RunState, Runtime};
@@ -33,6 +34,62 @@ fn paths(root: &Path) -> Paths {
 #[test]
 fn starting_on_crossover_launches_through_the_wrapper() {
     run_child("crossover_open_subprocess", DONE);
+}
+
+/// An installer on CrossOver gets full x87 precision, unless the environment
+/// sets the variable itself.
+#[test]
+fn an_installer_on_crossover_gets_full_x87_precision_unless_env_says_otherwise() {
+    run_child("crossover_installer_subprocess", INSTALLER_DONE);
+}
+
+const INSTALLER_DONE: &str = "crossover installer precision checked";
+const FEX: &str = "FEX_X87REDUCEDPRECISION";
+
+#[test]
+fn crossover_installer_subprocess() {
+    let Some(root) = std::env::var_os(ROOT) else {
+        return;
+    };
+    let root = Path::new(&root);
+    let paths = paths(root);
+    for (name, value, expected) in [("plain", None, "0"), ("own", Some("1"), "1")] {
+        ready_bottle(root, &paths, name);
+        if let Some(value) = value {
+            let config = paths.environment_config(name);
+            let text = fs::read_to_string(&config).unwrap();
+            fs::write(&config, format!("{text}\n[env]\n{FEX} = \"{value}\"\n")).unwrap();
+        }
+        let seen = root.join(format!("{name}.seen"));
+        let setup = root.join(format!("{name}-setup.exe"));
+        test_script::write_script(
+            &setup,
+            format!(
+                "#!/bin/sh\nprintf '%s' \"${{{FEX}-unset}}\" >'{}'\n",
+                seen.display()
+            ),
+        );
+        let outcome = Installer::prepare(
+            &paths,
+            &GlobalConfig::default(),
+            name,
+            setup.to_str().unwrap(),
+        )
+        .unwrap()
+        .run(
+            &Token::new(),
+            Duration::from_secs(5),
+            Output::Inherit,
+            |_| {},
+        )
+        .unwrap();
+        assert!(
+            matches!(outcome, Outcome::Finished { exit_code: Some(0) }),
+            "{name}: {outcome:?}"
+        );
+        assert_eq!(fs::read_to_string(&seen).unwrap(), expected, "{name}");
+    }
+    println!("{INSTALLER_DONE}");
 }
 
 /// Cancelling `launch::exec` on CrossOver, asked or forced, ends what it
@@ -110,6 +167,7 @@ fn run_child_with(test: &str, done: &str, envs: &[(&str, &str)]) {
             .args(["--exact", test, "--nocapture"])
             .env(ROOT, root.path())
             .env("WINEO_TEST_CROSSOVER", &app)
+            .env_remove(FEX)
             .envs(envs.iter().copied())
             .stdin(Stdio::null())
             .stdout(fs::File::create(&out).unwrap())
