@@ -204,6 +204,8 @@ install -Dm755 -t ~/.local/bin target/release/wineo target/release/wineo-gui
 
 ### After installing
 
+This part is for Linux; [macOS](docs/macos.md#build-it) has its own steps.
+
 The tarball and source installs put `wineo` in `~/.local/bin`, so make
 sure that's on your `PATH`. The source install doesn't add the desktop app
 to your app menu. To add it, fetch its entry and icon:
@@ -231,7 +233,7 @@ wineo manpages ~/.local/share/man/man1
   to store your SteamGridDB and Steam Web API keys and your GOG login.
   Without one, wineo keeps them in plain text files that only your user can
   read, in `~/.local/share/wineo/`, and warns when it saves one. On a Mac,
-  keys go in Keychain instead.
+  your SteamGridDB key goes in Keychain instead.
 
 ## Features
 
@@ -331,7 +333,8 @@ couple of seconds.
 
 Start it with `wineo-gui`, or from your app menu once it has an entry (see
 [After installing](#after-installing)). Everything it does is covered in
-the [Desktop app guide](docs/gui.md).
+the [Desktop app guide](docs/gui.md), and what's different on a Mac in
+[macOS](docs/macos.md#the-desktop-app).
 
 ## Usage
 

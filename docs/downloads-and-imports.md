@@ -232,8 +232,8 @@ gets no tag. `--as game` or `--as software` answers ahead of time, and in a
 guided import it picks which answer starts selected. Without `--as`, a
 non-guided import is software, as it was before 1.12.
 
-CrossOver bottles import on a Mac, always as a copy unless they're already
-in wineo's prefix folder. See [Bottles](macos.md#bottles).
+CrossOver bottles import on a Mac, as a copy. `--adopt` takes only one
+already in wineo's prefix folder. See [Bottles](macos.md#bottles).
 
 Import preserves prefix files and registry settings without running Wine.
 Symlinks are preserved, with internal absolute links rebased to the copy.

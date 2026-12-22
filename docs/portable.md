@@ -34,11 +34,11 @@ Read-only commands, like `list` and `status`, do not create it.
 
 Wineo still finds runners, DXVK, and vkd3d-proton in their existing host
 locations unless the config points elsewhere; the portable folder does not
-carry them. Runtime records, locks, and logs also stay in the host's XDG
+carry them. Runtime records, locks, and logs also stay in the host's
 state directory, but are isolated per portable root, keyed by its resolved
-path, so an XDG environment and a portable one with the same name never share
+path, so a standard environment and a portable one with the same name never share
 state or a lock by accident. Prefix locks are the exception: they live in one
-host-wide directory keyed by the resolved prefix path, so an XDG and a
+host-wide directory keyed by the resolved prefix path, so a standard and a
 portable environment that touch the same prefix still coordinate.
 
 Because runners and host state are not part of the folder, moving it to
@@ -53,8 +53,8 @@ Paths outside the folder, like external game or runner directories, are kept
 absolute or as `~/...`. Windows target paths are never reinterpreted as Unix
 paths.
 
-A folder can move between Linux and a Mac, but each environment runs only
-where its runner does. See [Sharing a library with Linux](macos.md#sharing-a-library-with-linux).
+A folder can move between Linux and a Mac, but each Wine, Proton, or
+CrossOver environment runs only where its runner does. See [Sharing a library with Linux](macos.md#sharing-a-library-with-linux).
 
 A portable prefix must be a direct child of `DIR/prefixes/`; Wineo refuses a
 new or edited prefix anywhere else, and refuses a `defaults.prefix_root`
@@ -117,7 +117,7 @@ bring the registration, art, and playtime; their program files stay external.
 wineo portable copy hades --to ~/usb/wineo
 ```
 
-`portable copy` copies an environment from the standard XDG layout into a
+`portable copy` copies an environment from the standard layout into a
 portable folder: its config, its full configured prefix tree, its art store,
 its [playtime log](stats.md), and every snapshot for that prefix. The source is only read and is left
 unchanged. Like `clone`, it first waits for wine to exit in the source

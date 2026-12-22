@@ -20,6 +20,9 @@ A sidebar on the left has **Library** at the top. **Trash**, **Checkup**,
 **Settings**. Add opens
 from the Library.
 
+On a Mac, some of these pages and settings aren't there, and a few things
+work differently. See [The desktop app on macOS](macos.md#the-desktop-app).
+
 ## Starting it
 
 Run `wineo-gui`, or open "wineo" from your desktop's app menu. The Arch
@@ -40,6 +43,7 @@ finds the running one on the session bus as
 folders for a library that isn't the default). Without a session bus, it
 runs without this or a tray icon. An app that's quitting lets go as soon
 as the quit can't be undone, so starting it again then opens a fresh one.
+A Mac works the same way, without the session bus or the `XDG_*` folders.
 
 ## The tray icon
 
@@ -1014,7 +1018,8 @@ Exec can run beside a tracked application. It builds a missing prefix and
 reconciles components and desktop entries, but doesn't install declared
 winetricks verbs, apply target wrappers, register a target, or count playtime.
 Output and the exit result stay on the page. Cancel stops only the process
-group wineo started; programs handed off to Wine may remain running. If the
+group wineo started; programs handed off to Wine may remain running.
+[CrossOver](macos.md#stopping) differs. If the
 GUI crashes, the program keeps running and the GUI's locks are released.
 
 Winetricks shows declared verbs as Installed or Missing. **Install missing**

@@ -66,7 +66,8 @@ wineo art key --remove
 `wineo art key` prompts for the key without echoing it, checks it against
 the SteamGridDB API, and saves it to the system keyring. With no keyring available, it saves a `0600` file at
 `$XDG_DATA_HOME/wineo/steamgriddb.key` instead and warns in one line that
-the key is stored in plain text, naming the file. The key file always lives
+the key is stored in plain text, naming the file. (On a Mac, that folder is
+[somewhere else](macos.md#where-files-live).) The key file always lives
 in the host data directory, never in a portable folder. Saving to the
 keyring deletes a leftover key file. Piped stdin is accepted.
 
@@ -90,7 +91,7 @@ the saved key`. A command that needs the key and finds none says to run
 
 On Linux, keyring access needs a Secret Service keyring, such as GNOME
 Keyring or KWallet, on the D-Bus session bus. On a Mac, the keyring is your
-[login Keychain](macos.md#where-files-live).
+[default Keychain](macos.md#where-files-live).
 
 The [Steam Web API key](steam.md#owned-games) works the same way, through
 `wineo import steam --key` and `--remove-key`, with `WINEO_STEAM_KEY` and a
