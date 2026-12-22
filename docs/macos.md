@@ -79,6 +79,16 @@ Variables set in a bottle's own CrossOver settings
 wineo's `[env]`. That includes the graphics backend: setting
 `CX_GRAPHICS_BACKEND` in `[env]` can work, but wineo doesn't promise it.
 
+Installers wineo runs get `FEX_X87REDUCEDPRECISION=0`, unless you set it
+yourself. CrossOver's own default is faster, but it corrupts file paths in
+some older installers, GOG's among them, which then fail with "Path not
+found". Games keep the faster default. If a game has the same trouble, or an
+installer you run with `wineo exec`, turn it off for that environment:
+
+```sh
+wineo set my-game env.FEX_X87REDUCEDPRECISION=0
+```
+
 wineo sets some variables itself. A launch is refused when `[env]` has one
 of them, and `wineo validate` reports it:
 `CX_BOTTLE`, `CX_BOTTLE_PATH`, `CX_ROOT`, `CX_ENV`, `CX_DEBUGMSG`,
