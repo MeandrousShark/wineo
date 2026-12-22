@@ -7,6 +7,7 @@ use wineo_core::config::{Defaults, Hooks, HooksSetting};
 use wineo_core::steamgriddb::KeySource;
 
 use super::*;
+use crate::prompt::Line;
 use crate::test_script::write_script;
 use wineo_core::gamescope::{Gamescope, GamescopeSetting};
 
@@ -210,16 +211,16 @@ fn wizard(
         }),
         transport: Box::new(move || Ok(Box::new(fake.clone()))),
     };
-    let (result, transcript) = wizard_with(world, &access, answers);
+    let (result, transcript) = wizard_with(world, &access, Script::new(answers));
     (result, transcript, lookups.get())
 }
 
 fn wizard_with(
     world: &World,
     access: &Access,
-    answers: &[&str],
+    input: impl Input,
 ) -> (anyhow::Result<ExitCode>, String) {
-    let mut prompt = Prompt::new(Script::new(answers), Vec::new());
+    let mut prompt = Prompt::new(input, Vec::new());
     let mut guided = Guided { registered: None };
     let result = run(
         &world.paths,
@@ -391,43 +392,89 @@ fn back_moves_between_how_art_and_the_review() {
 
 #[test]
 fn the_key_is_read_only_to_fetch_the_art() {
-    // No art, then art for an environment with nothing in it, for a native
-    // one, and for one with an installer, which picks before it runs.
-    for (how, reads) in [
-        ("no art", 0),
-        ("nothing", 1),
-        ("native", 1),
-        ("installer", 1),
-    ] {
+    /// A script that counts the answers it gave.
+    struct Counted(Script, Rc<Cell<usize>>);
+
+    impl Input for Counted {
+        fn line(&mut self, prompt: &str) -> io::Result<Line> {
+            self.1.set(self.1.get() + 1);
+            self.0.line(prompt)
+        }
+    }
+
+    // How each goes on from its name, up to accepting the review, and what
+    // it is asked after that.
+    let windows = ["", "1", "hades", "", "1"];
+    let cases: [(&str, &[&str], &[&str], bool); 5] = [
+        ("no art", &["3", "2", ""], &[], false),
+        ("nothing", &["3", "1", "", ""], &[], true),
+        ("existing", &["2", "PROGRAM", "1", "", ""], &["", ""], true),
+        (
+            "native",
+            &["2", "hades", "/bin/sh", "1", "", ""],
+            &["", ""],
+            true,
+        ),
+        ("installer", &["1", "PROGRAM", "1", "", ""], &["s"], true),
+    ];
+    for (how, to_review, after, wanted) in cases {
         let world = world();
-        let read = Cell::new(0);
+        install_runner(&world);
+        let ran = world._root.path().join("installer-ran");
+        for root in [
+            world.paths.default_runner_root(),
+            world._root.path().join("runners"),
+        ] {
+            write_script(
+                root.join("fake/bin/wine"),
+                format!(
+                    "#!/bin/sh\ncase \"$*\" in\n*game.exe*) : > '{}' ;;\nesac\nexit 0\n",
+                    ran.display()
+                ),
+            );
+        }
+        let program = program(&world);
+        let start: &[&str] = if how == "native" { &[] } else { &windows };
+        let accepted = start.len() + to_review.len();
+        let answers: Vec<&str> = start
+            .iter()
+            .chain(to_review)
+            .chain(after)
+            .map(|answer| {
+                if *answer == "PROGRAM" {
+                    &program
+                } else {
+                    *answer
+                }
+            })
+            .collect();
+        let answered = Rc::new(Cell::new(0));
+        let reads = RefCell::new(Vec::new());
         let access = Access {
             check_key: Box::new(|| {
-                read.set(read.get() + 1);
+                reads.borrow_mut().push(answered.get());
                 KeyCheck::Failed(anyhow::anyhow!("the keyring failed: denied"))
             }),
             key_saved: Box::new(|| saved(found())),
             transport: Box::new(|| panic!("there is no key to connect with")),
         };
-        let program = program(&world);
-        let answers = match how {
-            "no art" => vec!["", "1", "hades", "", "1", "3", "2", ""],
-            "nothing" => vec!["", "1", "hades", "", "1", "3", "1", "", ""],
-            "native" => vec!["2", "hades", "/bin/sh", "1", "", ""],
-            _ => {
-                install_runner(&world);
-                vec!["", "1", "hades", "", "1", "2", &program, "1", "", ""]
-            }
-        };
-        let (_, transcript) = wizard_with(&world, &access, &answers);
-        assert_eq!(read.get(), reads, "{how}: {transcript}");
+        let input = Counted(Script::new(&answers), answered.clone());
+        let (result, transcript) = wizard_with(&world, &access, input);
+        assert!(
+            matches!(&result, Ok(code) if *code == ExitCode::SUCCESS),
+            "{how}: {result:?}\n{transcript}"
+        );
+        // Read once, with the review accepted and nothing asked since.
+        let expected = if wanted { vec![accepted] } else { Vec::new() };
+        assert_eq!(*reads.borrow(), expected, "{how}: {transcript}");
         assert_eq!(
             transcript
                 .matches("warning: the keyring failed: denied, skipping art\n")
                 .count(),
-            reads,
+            expected.len(),
             "{how}: {transcript}"
         );
+        assert_eq!(ran.exists(), how == "installer", "{how}: {transcript}");
         assert!(
             world.paths.environment_config("hades").exists(),
             "{how}: {transcript}"
