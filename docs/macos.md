@@ -189,7 +189,8 @@ stay in the file for the Linux machine.
 
 ## Build it
 
-You need an Apple Silicon Mac, Xcode's command line tools
+You need an Apple Silicon Mac with macOS 26.5 or later (which CrossOver's
+arm64 bottles need), Xcode's command line tools
 (`xcode-select --install`), and a recent stable
 [Rust](https://rustup.rs):
 
@@ -218,4 +219,7 @@ cp target/release/wineo ~/.local/bin/
 scripts/macos-app.sh --replace /Applications
 ```
 
-The old app stays until the new one is ready.
+The old app stays until the new one is ready. If macOS blocks your terminal
+from changing apps, allow it in System Settings, under Privacy & Security,
+App Management. Keychain sees each new build as a different program, so
+expect it to ask about your SteamGridDB key again, even after Always Allow.
