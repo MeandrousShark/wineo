@@ -92,6 +92,8 @@
 # rename.
 
 set -euo pipefail
+# With it set, cd can pick another folder, and prints where it went.
+unset CDPATH
 
 die() {
     echo "acceptance-library: $*" >&2
@@ -100,7 +102,7 @@ die() {
 
 usage() {
     cat <<'EOF'
-Usage: acceptance-library.sh DIR
+Usage: acceptance-library.sh [--] DIR
 
 Writes the standard acceptance-test library into DIR, a WINEO_PORTABLE_DIR
 folder with about eighty games covering every source, tag, favorite, hidden,
@@ -109,6 +111,10 @@ must be an empty folder, and its parent must exist; nothing is deleted or
 overwritten. Then run:
 
   env WINEO_PORTABLE_DIR=DIR wineo-gui
+
+or, on macOS, with the app scripts/macos-app.sh makes:
+
+  env WINEO_PORTABLE_DIR=DIR /Applications/wineo.app/Contents/MacOS/wineo-gui
 
 DIR/host is a throwaway HOME for Add emulated games, which refuses a portable
 folder. Open it with the command printed at the end, which sets HOME, the XDG
@@ -125,6 +131,7 @@ case ${1:-} in
         usage
         exit 0
         ;;
+    --) shift ;;
 esac
 [[ $# -eq 1 && -n $1 ]] || {
     usage >&2
@@ -132,7 +139,10 @@ esac
 }
 
 system=$(uname -s)
+bad_path="the folder's path can't hold a quote, backslash, or control character"
 dir=$1
+# Before any $(), which would drop a newline that ends it.
+[[ $dir != *$'\n'* ]] || die "$bad_path"
 while [[ $dir == */ && $dir != / ]]; do dir=${dir%/}; done
 base=$(basename -- "$dir")
 case $base in
@@ -152,13 +162,17 @@ elif [[ -e $dir ]]; then
 fi
 
 # Where DIR will be. Its parent exists, and DIR itself isn't a symlink.
-real_parent=$(realpath -- "$parent")
+real_parent=$(realpath -- "$parent" && echo .)
+real_parent=${real_parent%$'\n'.}
 final=${real_parent%/}/$base
+# host/'s tekken-3.toml holds the path in a TOML string, which none of these
+# can be in.
+[[ $final != *[\"\\[:cntrl:]]* ]] || die "$bad_path"
 
 # Everything is written into a private folder beside DIR, so nothing else can
 # write into it and a symlink swapped into DIR can't redirect a write. Only
 # this folder is ever removed, and only until the final rename succeeds.
-root=$(mktemp -d -- "$parent/.acceptance-library.XXXXXX") || die "can't make a work folder in $parent"
+root=''
 moved=0
 cleanup() {
     if [[ $moved -eq 0 && -n $root ]]; then
@@ -166,7 +180,14 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+# A signal while the folder is being made waits until its name is known, or it
+# would stay behind.
+held=0
+trap 'held=1' HUP INT TERM
+if made=$(trap '' HUP INT TERM && exec mktemp -d -- "${real_parent%/}/.acceptance-library.XXXXXX"); then root=$made; fi
 trap 'exit 1' HUP INT TERM
+((held == 0)) || exit 1
+[[ -n $root ]] || die "can't make a work folder in $parent"
 
 config=$root/config
 mkdir -p "$config/environments" "$root/games" "$root/stats" "$root/art" "$root/prefixes"
@@ -1073,9 +1094,6 @@ add mac-crossover-preview runner=crossover-preview tags=game title="Mac On Cross
 # Each ROM below says which case it covers.
 host=$root/host
 final_host=$final/host
-# tekken-3.toml holds the path in a TOML string, which none of these can be in.
-[[ $final_host != *[\"\\[:cntrl:]]* ]] ||
-    die "the folder's path can't hold a quote, backslash, or control character"
 mkdir -p "$host/bin" "$host/config/retroarch/cores" "$host/config/wineo/environments" \
     "$host/data" "$host/state" "$host/cache"
 
@@ -1460,15 +1478,16 @@ echo
 echo "Name                         Covers"
 echo "$summary"
 echo
-printf 'Open it with: env WINEO_PORTABLE_DIR=%q wineo-gui\n' "$final"
 if [[ $system == Darwin ]]; then
-    echo "From an app built with scripts/macos-app.sh, the program is wineo.app/Contents/MacOS/wineo-gui."
+    printf 'Open it with: env WINEO_PORTABLE_DIR=%q /Applications/wineo.app/Contents/MacOS/wineo-gui\n' "$final"
+    echo "(scripts/macos-app.sh makes the app.)"
     echo
     echo "The native games run on macOS: Running Test and the Sleeper games stay up 10 minutes."
     echo "The Wine, Steam, GOG, Epic, Amazon, and emulated games show \"Linux only\"."
     echo "$final/host is for Linux: macOS has no emulated or Epic games to try there."
     exit 0
 fi
+printf 'Open it with: env WINEO_PORTABLE_DIR=%q wineo-gui\n' "$final"
 echo
 echo "Add emulated games refuses a portable folder. Try it in the throwaway HOME:"
 # $PATH is meant literally, for the shell the command is pasted into.

@@ -8,8 +8,9 @@
 # Usage: scripts/test-acceptance-library.sh
 # Exits non-zero if any case behaves wrongly.
 set -euo pipefail
+unset CDPATH
 
-script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 script=$script_dir/acceptance-library.sh
 system=$(uname -s)
 
@@ -66,7 +67,10 @@ fi
 # What to do next: the command for the library everywhere, and the one for
 # host/ only on Linux, since macOS ignores XDG_* and offers neither emulated
 # nor Epic games.
-if grep -qxF "Open it with: env WINEO_PORTABLE_DIR=$(realpath -- "$tmp/one") wineo-gui" "$tmp/out"; then
+program=wineo-gui
+if [[ $system == Darwin ]]; then program=/Applications/wineo.app/Contents/MacOS/wineo-gui; fi
+printf -v shown '%q' "$(realpath -- "$tmp/one")"
+if [[ $(grep 'WINEO_PORTABLE_DIR=' "$tmp/out") == "Open it with: env WINEO_PORTABLE_DIR=$shown $program" ]]; then
     pass
 else
     fail "the summary doesn't say how to open the library"
@@ -320,6 +324,19 @@ expect_exit "dot" 1 .
 expect_exit "dot dot" 1 ..
 expect_exit "root" 1 /
 
+# A parent whose name ends in a newline, beside one without it: refused, and
+# not taken for the other.
+mkdir "$tmp/twin" "$tmp/twin"$'\n'
+expect_exit "parent ending in a newline" 1 "$tmp/twin"$'\n/lib'
+if [[ -z $(ls -A "$tmp/twin") && -z $(ls -A "$tmp/twin"$'\n') ]]; then pass; else fail "a parent ending in a newline was written to"; fi
+got=0
+(cd "$tmp/twin"$'\n' && "$script" lib) >/dev/null 2>"$tmp/err" || got=$?
+if [[ $got -eq 1 && -z $(ls -A "$tmp/twin"$'\n') ]] && grep -q "can't hold a quote" "$tmp/err"; then
+    pass
+else
+    fail "a working folder ending in a newline: exit $got"
+fi
+
 # A path the imported emulated game's TOML string can't hold is refused
 # and leaves nothing behind.
 for name in 'quote"d' 'back\slash' $'new\nline' $'tab\there'; do
@@ -461,6 +478,36 @@ for tool in "${tools[@]}"; do
         no_leftovers "$tool failing at call $at" "$tmp/broken"
     done
 done
+
+# Ctrl+C, sent to the whole process group as a terminal does, right after the
+# work folder is made and before the script knows its name.
+cat >"$tmp/stubs/mktemp" <<STUB
+#!/bin/bash
+"$(command -v mktemp)" "\$@"
+kill -INT 0
+STUB
+got=0
+PATH=$tmp/stubs:$PATH FAIL_TOOL='' FAIL_AT=0 perl -e 'setpgrp(0, 0); exec @ARGV' "$script" "$tmp/broken/lib" >/dev/null 2>&1 || got=$?
+if [[ $got -eq 1 && ! -e $tmp/broken/lib ]]; then pass; else fail "Ctrl+C at mktemp: exit $got"; fi
+no_leftovers "Ctrl+C at mktemp" "$tmp/broken"
+
+# A leading dash, in the folder's name and its parent's, a space, and a plus.
+# The parent isn't found through CDPATH either.
+mkdir -p "$tmp/odd/-pa rent+" "$tmp/cdpath/-pa rent+"
+for args in "-- -lib" "-lib2" "-- -pa rent+/lib" "-pa rent+/lib2"; do
+    name=${args#-- }
+    words=("$name")
+    if [[ $name != "$args" ]]; then words=(-- "$name"); fi
+    got=0
+    (cd "$tmp/odd" && CDPATH=$tmp/cdpath "$script" "${words[@]}") >/dev/null 2>"$tmp/err" || got=$?
+    if [[ $got -eq 0 && -f $tmp/odd/$name/config/library.toml ]]; then
+        pass
+    else
+        fail "$args: exit $got: $(cat "$tmp/err")"
+    fi
+done
+if [[ -z $(ls -A "$tmp/cdpath/-pa rent+") ]]; then pass; else fail "the library went through CDPATH"; fi
+no_leftovers "odd names" "$tmp/odd/-pa rent+"
 
 # A relative path works from another folder and lands there.
 mkdir "$tmp/cwd"
