@@ -14,8 +14,8 @@ when both are set. Wineo resolves the selector to an absolute path at
 startup and never searches the current directory or the executable's
 location for one. An empty `WINEO_PORTABLE_DIR` is treated as unset; an empty
 `--portable` is an error. A leading `~/` in either selector expands to the
-home directory. Without a selector, Wineo uses the standard XDG locations as
-before.
+home directory. Without a selector, Wineo uses the standard XDG locations, or
+[Apple's folders](macos.md#where-files-live) on a Mac.
 
 ## Layout
 
@@ -52,6 +52,9 @@ to that root and resolved from it, independent of the current directory.
 Paths outside the folder, like external game or runner directories, are kept
 absolute or as `~/...`. Windows target paths are never reinterpreted as Unix
 paths.
+
+A folder can move between Linux and a Mac, but each environment runs only
+where its runner does. See [Sharing a library with Linux](macos.md#sharing-a-library-with-linux).
 
 A portable prefix must be a direct child of `DIR/prefixes/`; Wineo refuses a
 new or edited prefix anywhere else, and refuses a `defaults.prefix_root`

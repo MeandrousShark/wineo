@@ -43,6 +43,8 @@ as the quit can't be undone, so starting it again then opens a fresh one.
 
 ## The tray icon
 
+On a Mac, [the Dock](macos.md#the-desktop-app) does this instead.
+
 The app puts an icon in the desktop's tray by default (plan 0063); turn it
 off in Settings under **Desktop**. A tray that starts after the app still
 gets it. Clicking the icon shows the window, or brings it forward. Its menu:
@@ -1563,6 +1565,8 @@ The edits that didn't land stay, so you can save again after fixing it. If
 edits, the bar says which, and **Reload** takes what's on disk.
 
 ## Keyboard
+
+On a Mac, use Cmd where these tables say Ctrl.
 
 | Key | Does |
 |---|---|

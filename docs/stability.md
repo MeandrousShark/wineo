@@ -27,6 +27,8 @@ match the docs.
   [Config files](config-files.md).
 - **How settings combine.** The order `[env]` variables and other settings
   merge in: global config, then template, then environment, then target.
+  On macOS, variables set in a CrossOver bottle's own settings win over all
+  of them ([CrossOver's own settings win](macos.md#crossovers-own-settings-win)).
 - **CLI commands and flags.** Names, short forms, and what they do.
 - **Exit codes.** Everything in [Exit codes](exit-codes.md).
 - **`--json` output.** Fields keep their names, types, and meanings, and new
@@ -41,7 +43,8 @@ match the docs.
   `progress` and `notes` JSON fields. The `library.toml` keys that hold
   them aren't promised, like the rest of that file.
 - **Where files live.** The config and data directories, and the
-  [portable folder](portable.md) layout.
+  [portable folder](portable.md) layout. macOS has
+  [its own directories](macos.md#where-files-live).
 - **Environment variables wineo reads.** `WINEO_PORTABLE_DIR`,
   `WINEO_STEAMGRIDDB_KEY`, and `WINEO_STEAM_KEY`.
 - **Hook variables.** The `WINEO_*` variables [hooks](hooks.md) receive, and

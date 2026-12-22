@@ -10,6 +10,8 @@ and desktop entries, works the same for both kinds. `wayland` is Wine-only,
 since it switches Wine's display driver; see [Launch options](launch-options.md).
 So is `winetricks`, since verbs install into a prefix.
 
+On a Mac, a native environment runs a [Mac program](macos.md#native-mac-programs).
+
 ## Creating one
 
 ```

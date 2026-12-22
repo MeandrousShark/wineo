@@ -106,6 +106,9 @@ same precedence as human status: the active operation's runner, then the
 runner saved with the last run, then resolution of the configured value. It
 is `null` if no runner can be resolved.
 
+`bottle_busy` is `true` when a lost run's [CrossOver bottle](macos.md#stopping)
+is still running something, and left out otherwise.
+
 Named status also includes `played`, which is `null` for an environment
 that has never been played, and otherwise has `seconds`, `sessions`, and a
 nullable `last_played`. See [Playtime](stats.md).
@@ -554,10 +557,10 @@ The codes are stable:
 | Area | Codes |
 |---|---|
 | `config` | `deprecated_key` |
-| `global_config` | `global_config_invalid` |
+| `global_config` | `global_config_invalid`, `default_ignored` |
 | `template` | `template_invalid`, `template_unresolved` |
-| `environment_config` | `environment_config_invalid`, `title_invalid` |
-| `wine` | `runner_missing`, `build_missing`, `prefix_missing`, `prefix_refused`, `prefix_nested`, `winetricks_missing`, `winetricks_unavailable` |
+| `environment_config` | `environment_config_invalid`, `title_invalid`, `unavailable_on_macos` |
+| `wine` | `runner_missing`, `build_missing`, `prefix_missing`, `prefix_refused`, `prefix_nested`, `winetricks_missing`, `winetricks_unavailable`, `bottle_shared`, `runner_refused` |
 | `target` | `exe_missing`, `cwd_missing`, `gamemode_missing`, `gamescope_missing`, `mangohud_missing`, `wayland_unsupported` |
 | `native_target` | `native_exe_invalid`, `emulated_rom_missing`, `emulated_emulator_missing` |
 | `environment` | `target_ambiguous` |
