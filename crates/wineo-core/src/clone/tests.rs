@@ -452,7 +452,7 @@ fn a_prefix_change_after_review_is_refused_under_the_lock() {
     let error = execute_reviewed(&paths, &global, &review, &Token::new(), |_| {}).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "the reviewed prefix changed; inspect it again before importing"
+        "the prefix changed since it was checked (is something still running in it?)"
     );
     assert!(!destination.exists());
     assert!(!paths.environment_config("copy").exists());
