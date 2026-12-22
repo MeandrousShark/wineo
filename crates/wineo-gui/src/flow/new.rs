@@ -64,22 +64,29 @@ impl Start {
         }
     }
 
-    fn detail(&self) -> String {
+    fn detail(&self, capabilities: Capabilities) -> String {
         match (self.kind, self.source) {
             (Kind::Windows, Source::Installer) => tr!("new-start-installer-detail"),
             (Kind::Windows, Source::Executable) => tr!("new-start-windows-existing-detail"),
             (Kind::Windows, Source::Empty) => tr!("new-start-windows-empty-detail"),
+            (Kind::Native, Source::Executable) if capabilities.is_macos() => {
+                tr!("new-start-native-existing-detail-mac")
+            }
             (Kind::Native, Source::Executable) => tr!("new-start-native-existing-detail"),
             (Kind::Native, _) => tr!("new-start-native-empty-detail"),
         }
     }
 
     /// What Details is titled for this row.
-    fn heading(&self) -> String {
+    fn heading(&self, capabilities: Capabilities) -> String {
         match (self.kind, self.source) {
             (Kind::Windows, Source::Installer) => tr!("new-title-windows-installer"),
             (Kind::Windows, Source::Executable) => tr!("new-title-windows-existing"),
             (Kind::Windows, Source::Empty) => tr!("new-title-windows-empty"),
+            (Kind::Native, Source::Executable) if capabilities.is_macos() => {
+                tr!("new-title-native-existing-mac")
+            }
+            (Kind::Native, _) if capabilities.is_macos() => tr!("new-title-native-empty-mac"),
             (Kind::Native, Source::Executable) => tr!("new-title-native-existing"),
             (Kind::Native, _) => tr!("new-title-native-empty"),
         }
@@ -142,17 +149,12 @@ pub(crate) enum Kind {
 impl Kind {
     const ALL: [Self; 2] = [Self::Windows, Self::Native];
 
-    fn label(self) -> String {
+    pub(crate) fn label(self, capabilities: Capabilities) -> String {
         match self {
             Self::Windows => tr!("new-kind-windows"),
+            Self::Native if capabilities.is_macos() => tr!("new-kind-native-mac"),
             Self::Native => tr!("new-kind-native"),
         }
-    }
-}
-
-impl std::fmt::Display for Kind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.label())
     }
 }
 
@@ -1913,7 +1915,10 @@ impl Page {
                 return summary.push(wrapped(reason).color(color)).into();
             }
         };
-        summary = summary.push(review_summary(summary_groups(&last.draft, review), palette));
+        summary = summary.push(review_summary(
+            summary_groups(&last.draft, review, self.capabilities),
+            palette,
+        ));
         let mut notes = Vec::new();
         for note in consequences(review) {
             notes.push(wrapped(note).color(palette.warning).into());
@@ -2066,8 +2071,10 @@ impl Page {
         let title = ui::page_title(
             match self.stage {
                 Stage::Choose => tr!("new-title"),
-                Stage::Details => start_of(self.draft.kind, self.draft.source)
-                    .map_or_else(|| tr!("new-title"), Start::heading),
+                Stage::Details => start_of(self.draft.kind, self.draft.source).map_or_else(
+                    || tr!("new-title"),
+                    |start| start.heading(self.capabilities),
+                ),
                 Stage::Working if self.downloading.is_some() => tr!("new-title-downloading"),
                 Stage::Working if self.fetching => tr!("new-title-fetching"),
                 Stage::Working => tr!("new-title-creating"),
@@ -2078,7 +2085,7 @@ impl Page {
         );
         let mut body = column![title].spacing(10).width(Fill);
         match self.stage {
-            Stage::Choose => body = body.push(start_list(palette)),
+            Stage::Choose => body = body.push(start_list(self.capabilities, palette)),
             Stage::Details => {
                 body = body
                     .push(self.details_form(palette, key_available))
@@ -2290,7 +2297,7 @@ fn open_focused_start() -> Task<Event> {
 }
 
 /// The choice page's rows, a section for each kind.
-fn start_list(palette: Palette) -> Element<'static, Event> {
+fn start_list(capabilities: Capabilities, palette: Palette) -> Element<'static, Event> {
     let rows = |kind: Kind| -> Vec<ui::ListRow<'static, Event>> {
         STARTS
             .iter()
@@ -2302,7 +2309,9 @@ fn start_list(palette: Palette) -> Element<'static, Event> {
                     ui::list_row(
                         column![
                             ui::list_row_text(format!("{} - {}", index + 1, start.title())),
-                            text(start.detail()).size(12).color(palette.muted)
+                            text(start.detail(capabilities))
+                                .size(12)
+                                .color(palette.muted)
                         ]
                         .spacing(2),
                         palette,
@@ -2314,7 +2323,7 @@ fn start_list(palette: Palette) -> Element<'static, Event> {
     };
     ui::sectioned_list_group(
         START_LIST,
-        Kind::ALL.map(|kind| (kind.label(), rows(kind))),
+        Kind::ALL.map(|kind| (kind.label(capabilities), rows(kind))),
         palette,
     )
 }
@@ -2353,13 +2362,17 @@ fn review_field(label: String, value: String, palette: Palette) -> Element<'stat
 }
 
 /// The Summary's rows: the draft as it was checked, and what the check found.
-fn summary_groups(draft: &Draft, review: &Review) -> Vec<(String, Vec<(String, String)>)> {
+fn summary_groups(
+    draft: &Draft,
+    review: &Review,
+    capabilities: Capabilities,
+) -> Vec<(String, Vec<(String, String)>)> {
     let mut application = vec![(tr!("new-field-environment"), draft.environment_name())];
     if let Some(title) = draft.target_title() {
         application.insert(0, (tr!("flows-name"), title));
     }
     let mut source = vec![
-        (tr!("new-field-type"), draft.kind.to_string()),
+        (tr!("new-field-type"), draft.kind.label(capabilities)),
         (tr!("new-field-starting-point"), draft.source.to_string()),
     ];
     if !draft.path.is_empty() {

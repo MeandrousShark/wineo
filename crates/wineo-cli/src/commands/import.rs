@@ -370,11 +370,12 @@ fn guided_prefix<I: Input, W: Write>(
                     let path = paths
                         .absolute(&picker::clean_path(text))
                         .map_err(|err| err.to_string())?;
-                    if path.is_dir() {
-                        Ok(path.display().to_string())
-                    } else {
-                        Err(tr!("import-prefix-not-a-directory"))
+                    if !path.is_dir() {
+                        return Err(tr!("import-prefix-not-a-directory"));
                     }
+                    check_bottle(paths, global, &path, runner.as_deref(), arch)
+                        .map_err(|err| format!("{err:#}"))?;
+                    Ok(path.display().to_string())
                 })? {
                     Reply::Value(value) => {
                         source = value;
@@ -601,6 +602,28 @@ fn guided_prefix<I: Input, W: Write>(
             }
         }
     }
+}
+
+/// Refuses a bottle where CrossOver's names aren't reserved, since no runner
+/// there takes one and the runner question would have nothing to offer. It
+/// says what the import would with the runner asked for, or the default.
+fn check_bottle(
+    paths: &Paths,
+    global: &GlobalConfig,
+    source: &std::path::Path,
+    runner: Option<&str>,
+    arch: Option<Arch>,
+) -> anyhow::Result<()> {
+    if wineo_core::crossover::reserved() || !wineo_core::crossover::bottle::marks(source) {
+        return Ok(());
+    }
+    let name = runner.unwrap_or(&global.defaults.runner);
+    if let Ok(runner) = Runners::new(paths, global)?.resolve(name) {
+        import::inspect(source, Some(&runner), arch)?;
+    }
+    // A runner that isn't installed can't take it either.
+    wineo_core::prefix::check_layout_named(name, source)?;
+    Ok(())
 }
 
 pub(crate) fn choose_runner<I: Input, W: Write>(

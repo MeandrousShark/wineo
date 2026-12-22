@@ -47,6 +47,15 @@ fn installer(root: &Path, wine: &str) -> Installer {
     }
 }
 
+/// Full x87 precision is for CrossOver, whose wrapper lowers it.
+#[test]
+fn an_installer_on_wine_gets_no_fex_variable() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = installer(root.path(), "/usr/bin/wine").launch;
+    let command = command(&launch, Output::Inherit).unwrap();
+    assert!(command.get_envs().all(|(key, _)| key != FEX_X87));
+}
+
 #[test]
 fn unresolved_cleanup_holds_recorded_runner_and_component_locks() {
     let root = tempfile::tempdir().unwrap();

@@ -44,6 +44,7 @@ status-pid = pid
 ## status <name>'s values.
 
 status-unresolved = an installer did not finish cleanly, clean it up with `wineo stop { $name }`
+status-lost-run = wineo lost track of the last run, clean it up with `wineo stop { $name }`
 # A winetricks verb the prefix doesn't have.
 status-verb-missing = { $verb } (missing)
 status-on = on

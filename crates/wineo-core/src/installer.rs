@@ -34,6 +34,11 @@ use crate::supervisor::{Notice, Settle, Supervisor, Watched};
 /// reports what it could not confirm, rather than holding on for good.
 const GIVE_UP: Duration = Duration::from_secs(10);
 
+/// CrossOver's wrapper sets this to 1, which speeds up old games but corrupts
+/// the paths Inno Setup installers copy through x87 registers, unless it's
+/// already set. Installers get 0, and a person's own value wins.
+const FEX_X87: &str = "FEX_X87REDUCEDPRECISION";
+
 /// Where an installer's output goes.
 #[derive(Debug, Clone, Copy)]
 pub enum Output<'a> {
@@ -519,6 +524,13 @@ fn launch(
 
 fn command(launch: &Launch, output: Output) -> Result<Command> {
     let mut command = launch.command();
+    if let Host::Wine { runner, .. } = &launch.host
+        && runner.is_crossover()
+        && !launch.env.contains_key(FEX_X87)
+        && std::env::var_os(FEX_X87).is_none()
+    {
+        command.env(FEX_X87, "0");
+    }
     // A group of its own keeps the terminal's Ctrl+C away from the installer,
     // so wineo can ask it to close, and lets a stop reach everything it
     // started. It has no terminal to read from, so it can't stop for input.
