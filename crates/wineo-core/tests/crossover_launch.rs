@@ -466,7 +466,7 @@ fn crossover_open_subprocess() {
     };
     let root = Path::new(&root);
     let paths = paths(root);
-    ready_bottle(root, &paths, "game");
+    let bottle = ready_bottle(root, &paths, "game");
     let environment = Environment::load(&paths, "game").unwrap();
     let launch = Launch::target(
         &paths,
@@ -488,6 +488,21 @@ fn crossover_open_subprocess() {
     let dash = args.iter().position(|arg| arg == "--").unwrap();
     assert_eq!(args[dash + 1..], [r"C:\game.exe"]);
     assert!(args[..dash].contains(&"--no-convert".to_owned()));
+
+    // Opening one the app can't run is refused, whoever opens it.
+    fs::write(
+        bottle.join("cxbottle.conf"),
+        "[Bottle]\n\"WineArch\" = \"win64\"\n",
+    )
+    .unwrap();
+    let refused = Launch::target(
+        &paths,
+        &GlobalConfig::default(),
+        &environment,
+        &Overrides::default(),
+    )
+    .unwrap_err();
+    assert!(refused.to_string().contains("arm64"), "{refused}");
     println!("{DONE}");
 }
 

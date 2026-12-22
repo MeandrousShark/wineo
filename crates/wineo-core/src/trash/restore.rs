@@ -467,6 +467,9 @@ fn check_restored_prefix(paths: &Paths, manifest: &Manifest) -> Result<()> {
         }
     };
     crate::prefix::check_layout_named(&wine.runner, &folder)?;
+    if bottle {
+        crate::crossover::bottle::check_runs_if_made(&wine.runner, &folder)?;
+    }
     Ok(())
 }
 

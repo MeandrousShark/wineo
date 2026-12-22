@@ -191,7 +191,8 @@ pub enum BuildPlan {
 /// that just isn't reachable, like one on an unmounted drive. Changes nothing
 /// on disk. An empty dir outside `prefix_root` can't be told apart from a
 /// mount point, so it is refused with `EmptyPrefix` unless `empty_confirmed`.
-/// So is a missing dir outside `prefix_root` whose parent is empty.
+/// So is a missing dir outside `prefix_root` whose parent is empty, and a
+/// bottle the runner's app can't run.
 pub fn build_plan(
     paths: &Paths,
     prefix_root: &Path,
@@ -201,6 +202,7 @@ pub fn build_plan(
 ) -> Result<BuildPlan> {
     check_layout(runner, dir)?;
     let ready = if runner.is_crossover() {
+        crate::crossover::bottle::check_runs_if_made(runner.name(), dir)?;
         crate::crossover::bottle::is_bottle(dir)
     } else {
         is_prefix(&runner.wine_prefix(dir))

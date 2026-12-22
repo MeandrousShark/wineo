@@ -1253,6 +1253,76 @@ fn validate_messages(f: &Fixture, app: &Path, name: &str, code: &str) -> Vec<Str
         .collect()
 }
 
+/// A bottle the app can't run is refused wherever it's named, in the same
+/// words: by `set prefix=`, a launch, `validate`, and a restore. One not
+/// made yet, and one the app does run, are taken.
+#[test]
+fn a_bottle_the_app_cant_run_is_refused_wherever_its_named() {
+    let ordinary = ARM64.replace("\"Preview\" = \"1\"\n", "");
+    let intel = ARM64.replace("\"arm64\"", "\"win64\"");
+    for (runner, conf, why) in [
+        (
+            "crossover-preview",
+            &ordinary,
+            "isn't a CrossOver Preview bottle, so `crossover-preview` can't run it.",
+        ),
+        ("crossover", &intel, "arm64"),
+    ] {
+        let f = Fixture::new();
+        let app = f.crossover_app();
+        let dir = |name: &str| prefixes(&f).join(name);
+        bottle(&dir("bad"), conf);
+        bottle(&dir("good"), ARM64);
+        hand_written(&f, "game", runner, &dir("unbuilt"));
+        let before = f.created_config("game");
+
+        let set = |name: &str| {
+            let prefix = format!("prefix={}", dir(name).display());
+            run(&f, &app, &["set", "game", &prefix])
+        };
+        let output = set("bad");
+        refused(&output, why);
+        let message = stderr(&output)
+            .lines()
+            .find(|line| line.contains(why))
+            .unwrap()
+            .trim_start_matches("error: ")
+            .to_owned();
+        assert_eq!(f.created_config("game"), before);
+        for name in ["good", "unbuilt"] {
+            assert_success(&set(name));
+        }
+        assert!(validate_messages(&f, &app, "game", "prefix_refused").is_empty());
+
+        // Written by hand, so nothing refused it before now.
+        hand_written(&f, "game", runner, &dir("bad"));
+        assert_eq!(
+            validate_messages(&f, &app, "game", "prefix_refused").len(),
+            1
+        );
+        let path = f.config_dir().join("environments/game.toml");
+        let target = "\n[targets.game]\nexe = 'C:\\game.exe'\ndefault = true\n";
+        fs::write(&path, f.created_config("game") + target).unwrap();
+        fs::write(dir("bad").join("drive_c/game.exe"), "").unwrap();
+        for args in [
+            &["run", "game"][..],
+            &["start", "game"],
+            &["exec", "game", "winecfg"],
+        ] {
+            refused(&run(&f, &app, args), &message);
+        }
+        assert!(!dir("bad").join("fake-crossover.log").exists());
+
+        let removed = run(&f, &app, &["rm", "game"]);
+        assert_success(&removed);
+        refused(&run(&f, &app, &["restore", &trash_id(&removed)]), &message);
+        assert!(f.created_config("game").is_empty());
+        // Once the bottle is one the app runs, the same entry comes back.
+        fs::write(dir("bad").join("cxbottle.conf"), ARM64).unwrap();
+        assert_success(&run(&f, &app, &["restore", &trash_id(&removed)]));
+    }
+}
+
 /// A launch refuses a variable wineo manages on CrossOver, so `validate`
 /// says so in the same words, with the file that sets it, for the
 /// environment's own `[env]` and the global one. Wine takes them.

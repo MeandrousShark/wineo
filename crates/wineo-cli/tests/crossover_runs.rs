@@ -791,10 +791,10 @@ fn cancelling_an_exec_from_a_game_folder_beside_a_crossover_run_leaves_the_bottl
 
 /// CrossOver's own refusals come before the `before` hook too: a variable
 /// wineo manages there, from any `[env]` or `-e`, and a folder where the
-/// bottle should be that isn't one.
+/// bottle should be that isn't one, or that is one the app can't run.
 #[test]
 fn crossover_refusals_come_before_the_before_hook() {
-    for case in ["env", "global", "override", "empty folder"] {
+    for case in ["env", "global", "override", "empty folder", "rosetta"] {
         let b = Bottle::new();
         let mark = b.file("before-ran");
         b.launcher("game.exe", 1);
@@ -810,6 +810,14 @@ fn crossover_refusals_come_before_the_before_hook() {
                 b.configure(&before);
                 args.extend(["-e", "WINEPREFIX=/tmp/other"]);
             }
+            "rosetta" => {
+                b.configure(&before);
+                fs::write(
+                    b.bottle().join("cxbottle.conf"),
+                    "[Bottle]\n\"WineArch\" = \"win64\"\n",
+                )
+                .unwrap();
+            }
             _ => {
                 b.configure(&before);
                 fs::remove_dir_all(b.bottle()).unwrap();
@@ -818,10 +826,10 @@ fn crossover_refusals_come_before_the_before_hook() {
         }
         let output = b.run(&args);
         assert!(!output.status.success(), "{case}");
-        let expected = if case == "empty folder" {
-            "already exists, and CrossOver makes each bottle in a new folder."
-        } else {
-            "is managed by wineo and can't be overridden"
+        let expected = match case {
+            "empty folder" => "already exists, and CrossOver makes each bottle in a new folder.",
+            "rosetta" => "arm64",
+            _ => "is managed by wineo and can't be overridden",
         };
         assert!(
             stderr(&output).contains(expected),

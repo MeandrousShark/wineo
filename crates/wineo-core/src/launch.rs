@@ -1046,6 +1046,9 @@ fn open(
     let prefix = crate::paths::resolve(&environment.prefix(paths)?);
     let (runner, guard) = Runners::new(paths, global)?.resolve_locked(paths, &wine.runner)?;
     prefix::check_layout(&runner, &prefix)?;
+    if runner.is_crossover() {
+        crate::crossover::bottle::check_runs_if_made(runner.name(), &prefix)?;
+    }
     // Wine would silently create a fresh prefix here otherwise.
     if !prefix::is_prefix(&runner.wine_prefix(&prefix)) {
         return Err(Error::MissingPrefix(prefix));

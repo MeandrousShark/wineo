@@ -96,6 +96,16 @@ pub(crate) fn check_runs(runner: &str, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `check_runs` for a folder that may not be a bottle yet, which the next
+/// start then makes in the kind `runner`, a CrossOver name, runs. A folder in
+/// another layout is the layout checks' to refuse.
+pub(crate) fn check_runs_if_made(runner: &str, dir: &Path) -> Result<()> {
+    if is_bottle(dir) {
+        check_runs(runner, dir)?;
+    }
+    Ok(())
+}
+
 /// Refuses a bottle that lets CrossOver add menus or file associations, as
 /// wineo's own never do.
 pub(crate) fn check_menus(dir: &Path) -> Result<()> {

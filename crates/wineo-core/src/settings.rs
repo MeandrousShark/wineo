@@ -207,6 +207,9 @@ pub(crate) fn apply_expecting(
                 }
                 if let Some(runner) = &runner {
                     prefix::check_layout_named(runner, prefix)?;
+                    if crossover {
+                        crate::crossover::bottle::check_runs_if_made(runner, prefix)?;
+                    }
                 }
             }
             // Switching to CrossOver makes the folder a bottle, built or not.
@@ -743,8 +746,8 @@ fn check_runner(
                 }
                 // As import checks one: a bottle this app can't run would
                 // only fail at the next start, on Preview without a word.
-                if new.0.is_crossover() && crate::crossover::bottle::is_bottle(&prefix) {
-                    crate::crossover::bottle::check_runs(new.0.name(), &prefix)?;
+                if new.0.is_crossover() {
+                    crate::crossover::bottle::check_runs_if_made(new.0.name(), &prefix)?;
                 }
             }
             new
