@@ -66,7 +66,7 @@ fn running(paths: &Paths, json_output: bool) -> anyhow::Result<ExitCode> {
     let now = Timestamp::now();
     let tz = LocalZone::new();
     // Something holding an environment is happening now too, and so may be
-    // whatever an unresolved installer left, so both show up here.
+    // whatever a lost run or an unresolved installer left, so all show here.
     let library = library_state::lenient(paths);
     let overview = report::overview(
         paths,
@@ -108,6 +108,11 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         lines.push(label_line(
             &tr!("status-busy"),
             &tr!("status-unresolved", name = report.name.as_str()),
+        ));
+    } else if report.status.lost {
+        lines.push(label_line(
+            &tr!("status-busy"),
+            &tr!("status-lost-run", name = report.name.as_str()),
         ));
     }
     if let Some(run) = &report.status.run {

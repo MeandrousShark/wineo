@@ -657,7 +657,7 @@ fn a_prefix_change_after_review_is_refused_under_the_lock() {
     .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "the reviewed prefix changed; inspect it again before importing"
+        "the prefix changed since it was checked (is something still running in it?)"
     );
     f.assert_unpublished();
 }

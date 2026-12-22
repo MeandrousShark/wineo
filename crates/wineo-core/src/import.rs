@@ -652,7 +652,14 @@ pub(crate) fn ensure_same_review(expected: &Inspection, actual: &Inspection) -> 
         || expected.layout != actual.layout
         || expected.fingerprint != actual.fingerprint
     {
-        bail!("the reviewed prefix changed; inspect it again before importing");
+        // Imports, clones, and portable copies share this, and none can know
+        // why it changed, so it hints at the likely cause.
+        let what = if crate::crossover::bottle::is_bottle(&expected.source_root) {
+            "bottle"
+        } else {
+            "prefix"
+        };
+        bail!("the {what} changed since it was checked (is something still running in it?)");
     }
     Ok(())
 }

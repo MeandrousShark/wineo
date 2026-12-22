@@ -475,6 +475,79 @@ fn a_lost_steam_run_is_cleaned_up_before_its_status_and_the_sweep() {
     }
 }
 
+/// A lost run isn't an installer that never finished, so it isn't
+/// `unresolved`, yet what's running still includes it. An installer's record
+/// is, even one that can't be read, beside a lost run or not.
+#[test]
+fn unresolved_is_the_installers_record_and_a_lost_run_still_shows() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = test_paths(root.path());
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    for (name, lost, record) in [
+        ("both", true, true),
+        ("idle", false, false),
+        ("installer", false, true),
+        ("lost", true, false),
+    ] {
+        fs::write(paths.environment_config(name), "kind = \"native\"\n").unwrap();
+        let runtime = Runtime::new(&paths, name);
+        if lost {
+            let mut run = RunState::running(
+                RunMode::Detached,
+                "app".to_owned(),
+                1,
+                None,
+                &Default::default(),
+            );
+            run.native = true;
+            runtime.write_state(&run).unwrap();
+        }
+        if record {
+            fs::create_dir_all(runtime.dir()).unwrap();
+            fs::write(runtime.operation_path(), "not toml [").unwrap();
+        }
+        let environment = Environment::load(&paths, name).unwrap();
+        let report =
+            EnvironmentReport::load(&paths, &GlobalConfig::default(), &environment).unwrap();
+        assert_eq!(
+            (report.unresolved, report.status.lost),
+            (record, lost),
+            "{name}"
+        );
+        // Either one still blocks what needs the prefix.
+        assert_eq!(
+            runtime.check_resolved(name).is_err(),
+            lost || record,
+            "{name}"
+        );
+    }
+
+    let running = OverviewFilter {
+        running_only: true,
+        ..OverviewFilter::default()
+    };
+    let shown: Vec<_> = overview(&paths, running)
+        .unwrap()
+        .environments
+        .into_iter()
+        .map(|environment| {
+            (
+                environment.name,
+                environment.unresolved,
+                environment.status.lost,
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("both".to_owned(), true, true),
+            ("installer".to_owned(), true, false),
+            ("lost".to_owned(), false, true),
+        ]
+    );
+}
+
 #[test]
 fn only_a_loaded_steam_environment_cleans_up_a_lost_run() {
     let root = tempfile::tempdir().unwrap();

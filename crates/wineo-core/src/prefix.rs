@@ -43,7 +43,7 @@ pub enum Layout {
     Wine,
     /// Proton's compatdata, with the wine prefix in `pfx/`.
     Proton,
-    /// A CrossOver bottle: a folder with `cxbottle.conf`.
+    /// A CrossOver bottle, as `crossover::bottle::is_bottle` tells one.
     Bottle,
 }
 

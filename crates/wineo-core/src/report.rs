@@ -522,9 +522,10 @@ fn bottle_busy(status: &Status) -> bool {
 }
 
 /// Whether an installer left a record behind without anything holding the
-/// environment. Only a momentary answer, like `busy`.
+/// environment, one that can't be read included. A lost run isn't one:
+/// `Status::lost` says that. Only a momentary answer, like `busy`.
 pub fn unresolved(paths: &Paths, name: &str) -> bool {
-    Runtime::new(paths, name).check_resolved(name).is_err()
+    !matches!(Runtime::new(paths, name).read_operation(), Ok(None))
 }
 
 /// Reapers for several apps from one Steam install, or the failure to find them.
@@ -695,6 +696,7 @@ fn overview_from(
                         State::Running | State::Starting | State::SteamRunning
                     )
                     || busy.is_some()
+                    || status.lost
                     || unresolved =>
             {
                 match environment {

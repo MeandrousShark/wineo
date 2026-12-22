@@ -857,3 +857,63 @@ fn crossover_refusals_come_before_the_before_hook() {
         assert!(!mark.exists(), "{case}: the before hook ran");
     }
 }
+
+/// CrossOver's wrapper lowers x87 precision unless the variable is already
+/// set, which corrupts paths in Inno Setup installers, so an installer gets
+/// full precision, a person's own value wins, and nothing else is touched.
+#[test]
+fn only_installers_get_full_x87_precision_on_crossover() {
+    const FEX: &str = "FEX_X87REDUCEDPRECISION";
+    let b = Bottle::new();
+    let seen = b.file("seen");
+    let program = |name: &str| {
+        let exe = b.file("bin").join(name);
+        write_script(
+            &exe,
+            format!(
+                "#!/bin/sh\nprintf '%s' \"${{{FEX}-unset}}\" >'{}'\n",
+                seen.display()
+            ),
+        );
+        exe.to_str().unwrap().to_owned()
+    };
+    let setup = program("setup.exe");
+    program("game.exe");
+    // The variable is inherited only where a case says so.
+    let sees = |args: &[&str], inherited: Option<&str>| {
+        let _ = fs::remove_file(&seen);
+        let mut wineo = b.wineo();
+        wineo.env_remove(FEX);
+        if let Some(value) = inherited {
+            wineo.env(FEX, value);
+        }
+        assert_success(&wineo.args(args).output().unwrap());
+        wait_for("the program to run", || {
+            fs::read_to_string(&seen).is_ok_and(|text| !text.is_empty())
+        });
+        fs::read_to_string(&seen).unwrap()
+    };
+    let new = |name: &'static str| {
+        [
+            "new",
+            "--name",
+            name,
+            "--runner",
+            "crossover",
+            "--install-exe",
+            &setup,
+        ]
+    };
+
+    assert_eq!(sees(&new("plain"), None), "0");
+    assert_eq!(sees(&new("inherited"), Some("1")), "1");
+    b.f.global_config(&format!("stop_timeout = 1\n\n[env]\n{FEX} = \"1\"\n"));
+    assert_eq!(sees(&new("global"), None), "1");
+    b.f.global_config("stop_timeout = 1\n");
+
+    assert_eq!(sees(&["exec", "game", &setup], None), "unset");
+    assert_eq!(sees(&["run", "game"], None), "unset");
+    assert_eq!(sees(&["start", "game"], None), "unset");
+    b.f.wait_for_run_end("game", "exited");
+    b.assert_empty();
+}

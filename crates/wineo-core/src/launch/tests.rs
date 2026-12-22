@@ -74,7 +74,11 @@ fn launch_snapshots_the_concrete_prefix_while_environment_keeps_its_alias() {
 fn opening_a_bottle_with_wine_is_refused() {
     let f = fixture();
     fs::write(f.prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
-    fs::write(f.prefix.join("cxbottle.conf"), "[Bottle]\n").unwrap();
+    fs::write(
+        f.prefix.join("cxbottle.conf"),
+        "[Bottle]\n\"WineArch\" = \"arm64\"\n",
+    )
+    .unwrap();
     let wine_dir = f.prefix.parent().unwrap().join("runners/fake/bin");
     fs::create_dir_all(&wine_dir).unwrap();
     for name in ["wine", "wineserver"] {

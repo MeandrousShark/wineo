@@ -49,6 +49,37 @@ fn paths(root: &Path) -> Paths {
     .unwrap()
 }
 
+/// What changed is named as the person knows it: a CrossOver bottle, or the
+/// prefix of a Wine or Proton environment.
+#[test]
+fn a_change_since_the_check_names_a_bottle_or_a_prefix() {
+    let root = crate::test_script::tempdir();
+    let crossover = Runner::fake_crossover("crossover");
+    for (name, runner, conf) in [
+        (
+            "bottle",
+            Some(&crossover),
+            Some("[Bottle]\n\"WineArch\" = \"arm64\"\n"),
+        ),
+        ("prefix", None, None),
+    ] {
+        let source = root.path().join(name);
+        fs::create_dir_all(source.join("drive_c")).unwrap();
+        fs::write(source.join("system.reg"), "#arch=win64\n").unwrap();
+        if let Some(conf) = conf {
+            fs::write(source.join("cxbottle.conf"), conf).unwrap();
+        }
+        let checked = inspect(&source, runner, None).unwrap();
+        ensure_same_review(&checked, &inspect(&source, runner, None).unwrap()).unwrap();
+        fs::write(source.join("drive_c/save"), "new").unwrap();
+        let error = ensure_same_review(&checked, &inspect(&source, runner, None).unwrap());
+        assert_eq!(
+            error.unwrap_err().to_string(),
+            format!("the {name} changed since it was checked (is something still running in it?)")
+        );
+    }
+}
+
 #[test]
 // The fifo needs mknodat, which only Linux has.
 #[cfg(target_os = "linux")]
