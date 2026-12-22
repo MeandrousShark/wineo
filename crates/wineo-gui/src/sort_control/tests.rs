@@ -794,7 +794,10 @@ fn a_write_that_errors_keeps_the_view_says_why_and_refreshes_the_cache() {
     // The cause is kept and the home directory is shortened.
     assert_eq!(
         notice,
-        "Couldn't save the sort: failed to read ~/.config/wineo/library.toml: Is a directory (os error 21)"
+        format!(
+            "Couldn't save the sort: {}",
+            crate::tests::unreadable_library()
+        )
     );
     assert_eq!(app.shown.library_reads(), reads + 1);
     assert!(app.view_writes.descending.is_none());

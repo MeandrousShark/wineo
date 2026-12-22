@@ -418,7 +418,7 @@ fn a_batch_that_fails_puts_each_game_back_to_its_own_value() {
     assert_eq!(shown(&app, "alpha"), Some(Progress::Playing));
     assert_eq!(shown(&app, "bravo"), Some(Progress::OnHold));
     assert_eq!(shown(&app, "charlie"), None);
-    let reason = "failed to read ~/.config/wineo/library.toml: Is a directory (os error 21)";
+    let reason = crate::tests::unreadable_library();
     assert_eq!(
         notice(&app),
         Some(

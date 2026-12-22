@@ -9,8 +9,8 @@ use std::os::unix::fs::MetadataExt;
 use wineo_core::paths::Paths;
 use wineo_core::trash;
 
-fn fixture() -> (tempfile::TempDir, App) {
-    let root = tempfile::tempdir().unwrap();
+fn fixture() -> (crate::test_script::TempRoot, App) {
+    let root = crate::test_script::tempdir();
     let home = root.path().to_owned();
     let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
         .unwrap();
@@ -79,13 +79,20 @@ fn set_removed_at(paths: &Paths, id: &str, at: &str) {
     fs::write(file, rewritten).unwrap();
 }
 
-/// None when no second filesystem is available, like core's own copy tests.
+/// An app whose trash is on another filesystem than its config, so removals
+/// copy the config, on Linux. None when no second filesystem is available,
+/// like core's own copy tests. A Mac's two folders are always on one, so
+/// there removals rename it.
 pub(crate) fn pending_fixture() -> Option<(tempfile::TempDir, tempfile::TempDir, App)> {
     // Copy failpoints require config and trash metadata on different filesystems.
     let root = tempfile::tempdir().unwrap();
-    let config = tempfile::tempdir_in("/dev/shm").ok().filter(|config| {
-        fs::metadata(root.path()).unwrap().dev() != fs::metadata(config.path()).unwrap().dev()
-    });
+    let config = if cfg!(target_os = "macos") {
+        Some(tempfile::tempdir().unwrap())
+    } else {
+        tempfile::tempdir_in("/dev/shm").ok().filter(|config| {
+            fs::metadata(root.path()).unwrap().dev() != fs::metadata(config.path()).unwrap().dev()
+        })
+    };
     let Some(config) = config else {
         eprintln!("skipping: pending fixtures need /dev/shm on a separate filesystem");
         return None;
@@ -105,21 +112,33 @@ pub(crate) fn pending_fixture() -> Option<(tempfile::TempDir, tempfile::TempDir,
 }
 
 pub(crate) fn interrupted_remove(paths: &Paths, name: &str) -> trash::Entry {
-    trash::set_trash_failpoint(Some("out.after_publish"));
+    let renames = cfg!(target_os = "macos");
+    trash::set_trash_failpoint(Some(if renames {
+        "out.after_rename"
+    } else {
+        "out.after_publish"
+    }));
     let result = trash::remove(paths, name, false);
     trash::set_trash_failpoint(None);
     assert!(result.unwrap_err().to_string().contains("injected"));
     let pending = trash::pending_entries(paths).unwrap();
     let entry = pending.iter().find(|entry| entry.name == name).unwrap();
     // Leave only the retained copy so recovery must restore it and detect collisions.
-    fs::remove_file(paths.environment_config(name)).unwrap();
+    if !renames {
+        fs::remove_file(paths.environment_config(name)).unwrap();
+    }
+    assert!(!paths.environment_config(name).exists());
     let entry = trash::inspect(paths, &entry.id).unwrap();
     assert_eq!(entry.phase, Phase::Removing);
     entry
 }
 
 pub(crate) fn interrupted_restore(paths: &Paths, id: &str) {
-    trash::set_trash_failpoint(Some("return.after_identity_write"));
+    trash::set_trash_failpoint(Some(if cfg!(target_os = "macos") {
+        "gog.before_reclaim"
+    } else {
+        "return.after_identity_write"
+    }));
     let result = trash::restore(paths, id);
     trash::set_trash_failpoint(None);
     assert!(result.unwrap_err().to_string().contains("injected"));
@@ -673,6 +692,9 @@ fn legacy_pending_removing_and_restoring_entries_disable_rows_and_recover() {
     assert!(!app.trash_badge.warning);
 }
 
+// Only a removal that copies leaves the config in both places to choose from,
+// and that takes a trash on another filesystem.
+#[cfg(target_os = "linux")]
 #[test]
 fn real_pending_markers_recover_replaced_sources_and_show_restore_collisions() {
     let Some((_root, _config, mut app)) = pending_fixture() else {
@@ -996,6 +1018,9 @@ fn active_remove_refuses_trash_restore_and_prune() {
     ));
 }
 
+// Only a removal that copies leaves the config in both places to choose from,
+// and that takes a trash on another filesystem.
+#[cfg(target_os = "linux")]
 #[test]
 fn recovery_shows_a_copy_it_kept_in_the_trash() {
     let Some((_root, _config, mut app)) = pending_fixture() else {

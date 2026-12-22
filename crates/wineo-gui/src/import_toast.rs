@@ -102,19 +102,19 @@ impl ImportToast {
         self.shown.as_ref().map(|shown| shown.text.as_str())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn waiting(&self) -> bool {
         self.shown
             .as_ref()
             .is_some_and(|shown| shown.until.is_none())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn expires_at(&self) -> Option<Instant> {
         self.deadline()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn set_deadline(&mut self, until: Instant) {
         if let Some(shown) = &mut self.shown {
             shown.until = Some(until);

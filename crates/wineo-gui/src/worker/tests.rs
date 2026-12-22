@@ -219,6 +219,7 @@ fn hook_capture_stays_bounded_while_a_chatty_hook_runs() {
 }
 
 /// Voluntary context switches of the capture reader thread called `name`.
+#[cfg(target_os = "linux")]
 fn reader_wakeups(name: &str) -> u64 {
     let mut total = 0;
     for task in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
@@ -236,6 +237,8 @@ fn reader_wakeups(name: &str) -> u64 {
     total
 }
 
+// Only Linux counts a thread's switches, in /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_idle_capture_reader_does_not_wake() {
     let capture = HookCapture::named("idle-capture").unwrap();
@@ -246,6 +249,28 @@ fn an_idle_capture_reader_does_not_wake() {
     eprintln!("reader wakeups in 1 s idle: {woke}");
     drop(capture);
     assert!(woke < 5, "reader woke {woke} times while idle");
+}
+
+#[test]
+fn the_readers_loop_stays_put_until_there_is_output() {
+    let capture = HookCapture::new().unwrap();
+    let mut writer = capture.try_clone().unwrap();
+    // Looks at the shared state only, so position() cannot do the read.
+    let wait_for = |what: &str, done: &dyn Fn(&CaptureState) -> bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !done(&capture.state.lock().unwrap()) {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_for("the reader never started", &|state| state.rounds > 0);
+    thread::sleep(Duration::from_secs(1));
+    let rounds = capture.state.lock().unwrap().rounds;
+    assert!(rounds < 3, "{rounds} rounds with nothing to read");
+
+    writer.write_all(b"hello\n").unwrap();
+    wait_for("the reader missed the output", &|state| state.total == 6);
+    assert!(capture.state.lock().unwrap().rounds > rounds);
 }
 
 #[test]

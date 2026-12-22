@@ -179,9 +179,10 @@ mod tests {
         let (root, paths, entry) = removed_over_a_stray();
 
         let notes = restore_entry(&paths, &entry.id).unwrap();
+        let state = crate::wineo_dirs::home_state_dir(std::path::Path::new("~"));
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(
-            notes[0].contains("saved in ~/.local/state/wineo/"),
+            notes[0].contains(&format!("saved in {}/", state.display())),
             "{notes:?}"
         );
         assert!(
@@ -201,6 +202,7 @@ mod tests {
         let error = result.unwrap_err();
         assert!(error.contains("had notes from an environment"), "{error}");
         assert!(error.contains("injected trash interruption"), "{error}");
-        assert!(error.contains("~/.local/state/wineo/"), "{error}");
+        let state = crate::wineo_dirs::home_state_dir(std::path::Path::new("~"));
+        assert!(error.contains(&format!("{}/", state.display())), "{error}");
     }
 }

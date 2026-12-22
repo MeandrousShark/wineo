@@ -1991,7 +1991,7 @@ pub(super) mod tests {
     /// and a Windows one, with Royalty for Linux and Ideology only for
     /// Windows, and Disco Elysium has only a Windows installer.
     pub(in crate::flow) struct World {
-        pub(in crate::flow) root: tempfile::TempDir,
+        pub(in crate::flow) root: crate::test_script::TempRoot,
         pub(in crate::flow) paths: Paths,
         pub(in crate::flow) keyring: TestKeyring,
         pub(in crate::flow) library: Arc<Mutex<Library>>,
@@ -2000,7 +2000,7 @@ pub(super) mod tests {
 
     impl World {
         pub(in crate::flow) fn new() -> Self {
-            let root = tempfile::tempdir().unwrap();
+            let root = crate::test_script::tempdir();
             let home = root.path().to_owned();
             let paths =
                 Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(home.as_os_str())))
@@ -2089,7 +2089,7 @@ pub(super) mod tests {
         }
 
         pub(in crate::flow) fn games(&self) -> PathBuf {
-            fs::canonicalize(self.root.path()).unwrap().join("Games")
+            self.root.path().join("Games")
         }
 
         pub(in crate::flow) fn prepare(

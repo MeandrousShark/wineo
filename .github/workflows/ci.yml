@@ -59,8 +59,7 @@ jobs:
           TERM: xterm-256color
         run: cargo test --workspace --locked --no-fail-fast
 
-  # Grows with the macOS port: for now core and the CLI build and test,
-  # and the app builds.
+  # Core, the CLI, the app, and its macOS crate build and test.
   # Xcode's command line tools on the runner supply the C compiler, and
   # nothing links udev here.
   macos:
@@ -90,7 +89,17 @@ jobs:
           # Lets the suite of fake Wine and umu runners run on the Linux
           # capability list; the macOS refusal tests take it away themselves.
           WINEO_TEST_LINUX_RUNNERS: "1"
-        run: cargo test --locked -p wineo-core -p wineo-cli -p wineo-macos --no-fail-fast
+          # Keeps every test off the login keychain.
+          WINEO_TEST_NO_KEYRING: "1"
+        # A throwaway home, so no test can read or change the runner's own.
+        run: |
+          home=$(mktemp -d)
+          export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          export HOME="$home"
+          export XDG_CONFIG_HOME="$home/config" XDG_STATE_HOME="$home/state"
+          export XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache"
+          cargo test --locked -p wineo-core -p wineo-cli -p wineo-macos -p wineo-gui --no-fail-fast
 
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.

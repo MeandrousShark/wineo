@@ -1020,8 +1020,7 @@ fn browse_write_rechecks_identity_after_art_lock_contention() {
     let held = wineo_core::operation::Locks::new(&paths)
         .config(&art_dir.join(art::ART_FILE))
         .unwrap();
-    let lock = held_lock(&paths);
-    let worker = std::thread::spawn({
+    let worker = waiting_for_the_art_lock(&paths, {
         let paths = paths.clone();
         move || {
             write_art_for(
@@ -1033,7 +1032,6 @@ fn browse_write_rechecks_identity_after_art_lock_contention() {
             )
         }
     });
-    wait_for_lock_waiter(&lock);
     assert!(!worker.is_finished());
     replace_environment(&paths);
     ::image::RgbaImage::from_pixel(8, 12, ::image::Rgba([0, 0, 255, 255]))
@@ -1064,43 +1062,25 @@ fn browse_write_rechecks_identity_after_art_lock_contention() {
     assert_eq!(files, saved_files);
 }
 
-/// The lock files under `paths` this process has open, each with how many
-/// descriptors are open on it.
-fn open_locks(paths: &Paths) -> std::collections::HashMap<std::path::PathBuf, usize> {
-    let locks = fs::canonicalize(paths.locks_dir()).unwrap();
-    let mut open = std::collections::HashMap::new();
-    for entry in fs::read_dir("/proc/self/fd").unwrap().flatten() {
-        // A descriptor closed mid-scan has no link left to read.
-        if let Ok(target) = fs::read_link(entry.path())
-            && target.starts_with(&locks)
-        {
-            *open.entry(target).or_default() += 1;
-        }
-    }
-    open
-}
-
-/// The one lock file this test holds open under `paths`.
-fn held_lock(paths: &Paths) -> (Paths, std::path::PathBuf) {
-    let open = open_locks(paths);
-    assert_eq!(open.len(), 1, "{open:?}");
-    let lock = open.into_keys().next().unwrap();
-    (paths.clone(), lock)
-}
-
-/// Waits until a second descriptor is open on the held lock. A writer opens
-/// it only after every check it makes before the lock has passed, and can't
-/// get past it while the lock is held, so whatever changes from here on is
-/// seen only by the check under the lock.
-fn wait_for_lock_waiter((paths, lock): &(Paths, std::path::PathBuf)) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while open_locks(paths).get(lock).copied().unwrap_or(0) < 2 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the writer never reached the art lock"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+/// Runs `write` on another thread and returns once it finds the art lock
+/// held. It tries for the lock only after every check it makes before it has
+/// passed, and can't get past it while it's held, so whatever changes from
+/// here on is seen only by the check under the lock.
+fn waiting_for_the_art_lock<R: Send + 'static>(
+    paths: &Paths,
+    write: impl FnOnce() -> R + Send + 'static,
+) -> std::thread::JoinHandle<R> {
+    let (waiting, waits) = std::sync::mpsc::channel();
+    let paths = paths.clone();
+    let worker = std::thread::spawn(move || {
+        let record = paths.art_dir("game").join(art::ART_FILE);
+        wineo_core::test_support::on_lock_wait(&paths, &record, move || waiting.send(()).unwrap());
+        write()
+    });
+    waits
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the writer never reached the art lock");
+    worker
 }
 
 /// Runs `write` while the art lock is held elsewhere, replaces the
@@ -1115,9 +1095,7 @@ fn replaced_while_waiting_for_the_art_lock<R: Send + 'static>(
     let held = wineo_core::operation::Locks::new(paths)
         .config(&art_dir.join(art::ART_FILE))
         .unwrap();
-    let lock = held_lock(paths);
-    let worker = std::thread::spawn(write);
-    wait_for_lock_waiter(&lock);
+    let worker = waiting_for_the_art_lock(paths, write);
     assert!(!worker.is_finished());
     replace_environment(paths);
     drop(held);

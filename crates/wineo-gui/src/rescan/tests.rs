@@ -662,6 +662,8 @@ fn the_caches_survive_a_subscription_restart() {
     assert_eq!((reads, parses), (1, 1), "nothing unchanged was read again");
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_rescan_parses_appinfo_once_and_sees_it_change() {
     use wineo_core::source::Platform;

@@ -580,10 +580,12 @@ pub(crate) fn clear(app: &mut App, keyboard: bool) -> Task<Message> {
 /// scrollable would.
 pub(crate) fn wheel(delta: mouse::ScrollDelta, shift: bool) -> Task<Message> {
     // iced's scrollable moves 60 px per line, and swaps a line turn's axes
-    // while Shift is held.
+    // while Shift is held. macOS has already swapped them, so there iced
+    // takes the turn as it comes.
     const LINE: f32 = 60.0;
+    let swap = shift && !cfg!(target_os = "macos");
     let y = match crate::wheel::scale_delta(delta, crate::WHEEL_STEP_SCALE) {
-        mouse::ScrollDelta::Lines { x, .. } if shift => -x * LINE,
+        mouse::ScrollDelta::Lines { x, .. } if swap => -x * LINE,
         mouse::ScrollDelta::Lines { y, .. } => -y * LINE,
         mouse::ScrollDelta::Pixels { y, .. } => -y,
     };
