@@ -245,6 +245,8 @@ fn owned(games: Vec<OwnedGame>, warning: Option<String>) -> Loaded {
 
 /// A cache that is missing or unreadable is the same as none.
 fn read_cache(path: &std::path::Path) -> Option<Cache> {
+    #[cfg(any(test, feature = "test-support"))]
+    crate::read_log::note(path);
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 

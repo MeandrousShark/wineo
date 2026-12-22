@@ -1041,18 +1041,26 @@ fn a_trash_blocked_steam_game_keeps_steams_playtime() {
 
 /// Reads per file name in one `load_library_on`, with and without caches.
 fn refresh_reads(paths: &Paths, files: &[&str]) -> Vec<Vec<usize>> {
+    let refreshes = refresh_reads_and_cards(paths, files);
+    refreshes.into_iter().map(|(reads, _)| reads).collect()
+}
+
+/// `refresh_reads` with the cards each of those loads returned.
+fn refresh_reads_and_cards(paths: &Paths, files: &[&str]) -> Vec<(Vec<usize>, Vec<Card>)> {
     use wineo_core::read_log;
 
     let saved = wineo_core::library::load(paths);
     let mut cache = stats::Cache::new();
     let appinfo = steam::AppInfoCache::new();
-    let mut counts = Vec::new();
+    let mut refreshes = Vec::new();
     for (stats, appinfo) in [(None, None), (Some(&mut cache), Some(&appinfo))] {
         read_log::clear();
-        load_library_on(paths, Capabilities::current(), &saved, stats, appinfo).unwrap();
-        counts.push(files.iter().map(|file| read_log::count(file)).collect());
+        let loaded =
+            load_library_on(paths, Capabilities::current(), &saved, stats, appinfo).unwrap();
+        let reads = files.iter().map(|file| read_log::count(file)).collect();
+        refreshes.push((reads, loaded.cards));
     }
-    counts
+    refreshes
 }
 
 // A Steam card's run state comes from /proc. The macOS list has its own
@@ -1091,18 +1099,19 @@ fn a_refresh_reads_each_config_once() {
         "localconfig.vdf",
         "appinfo.vdf",
     ];
-    let once = vec![1; files.len()];
-    assert_eq!(refresh_reads(&paths, &files), [once.clone(), once]);
-
-    // The cards that were read are whole, so nothing was skipped.
-    let cards = load_library(&paths).unwrap();
-    let whole: Vec<_> = cards
-        .iter()
-        .filter(|card| card.error.is_none())
-        .map(|card| (card.name.as_str(), card.steam.is_some()))
-        .collect();
-    assert_eq!(whole, [("game", true), ("native", false), ("second", true)]);
-    assert_eq!(cards.len(), 6);
+    let refreshes = refresh_reads_and_cards(&paths, &files);
+    assert_eq!(refreshes.len(), 2);
+    for (reads, cards) in refreshes {
+        assert_eq!(reads, vec![1; files.len()]);
+        // The cards that were read are whole, so nothing was skipped.
+        let whole: Vec<_> = cards
+            .iter()
+            .filter(|card| card.error.is_none())
+            .map(|card| (card.name.as_str(), card.steam.is_some()))
+            .collect();
+        assert_eq!(whole, [("game", true), ("native", false), ("second", true)]);
+        assert_eq!(cards.len(), 6);
+    }
 }
 
 /// A library from Linux on a Mac, in its own folders or a portable root's:
@@ -1112,6 +1121,7 @@ fn a_refresh_reads_each_config_once() {
 fn on_the_macos_list_steam_games_keep_their_cards_and_steam_is_never_read() {
     use wineo_core::capabilities::Feature;
     use wineo_core::config::Launcher;
+    use wineo_core::read_log;
     use wineo_core::runtime::{RunMode, RunState, RunStatus, Runtime};
 
     let test =
@@ -1176,8 +1186,21 @@ fn on_the_macos_list_steam_games_keep_their_cards_and_steam_is_never_read() {
         runtime.write_state(&run).unwrap();
         assert!(runtime.status().unwrap().lost);
 
+        let steams = [
+            owned.file_name().unwrap().to_str().unwrap(),
+            "appinfo.vdf",
+            "appmanifest_123.acf",
+            "libraryfolders.vdf",
+            "config.vdf",
+            "loginusers.vdf",
+            "localconfig.vdf",
+        ];
         let load = || load_read_on(&paths, Capabilities::current()).unwrap().cards;
+        read_log::clear();
         let cards = load();
+        for file in steams {
+            assert_eq!(read_log::count(file), 0, "{file}");
+        }
         let card = |name: &str| cards.iter().find(|card| card.name == name).unwrap();
         assert_eq!(cards.len(), 5);
         for name in ["game", "untitled", "named-id", "lost"] {
@@ -1213,14 +1236,6 @@ fn on_the_macos_list_steam_games_keep_their_cards_and_steam_is_never_read() {
         ];
         let once = vec![1; configs.len()];
         assert_eq!(refresh_reads(&paths, &configs), [once.clone(), once]);
-        let steams = [
-            "appinfo.vdf",
-            "appmanifest_123.acf",
-            "libraryfolders.vdf",
-            "config.vdf",
-            "loginusers.vdf",
-            "localconfig.vdf",
-        ];
         let never = vec![0; steams.len()];
         assert_eq!(refresh_reads(&paths, &steams), [never.clone(), never]);
         assert_eq!(fs::read_to_string(&owned).unwrap(), list);
