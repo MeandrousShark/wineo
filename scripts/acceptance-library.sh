@@ -23,7 +23,8 @@
 #   config/library.toml             favorites, hidden, added dates, [view]
 #   stats/NAME.jsonl                playtime and last played
 #   art/NAME/                       posters (grid.png and art.toml)
-#   prefixes/NAME                   minimal fake Wine prefixes
+#   prefixes/NAME                   minimal fake Wine prefixes, a Proton one,
+#                                   and two CrossOver bottles
 #   custom-prefixes/NAME            a fake prefix outside the prefix root
 #   games/NAME.sh                   native stubs
 #   roms/NAME.EXT                   empty fake ROMs for the emulated games
@@ -332,6 +333,11 @@ daily() {
 #   epic_art=APP             with art=, the poster's art.toml source is Epic's
 #                            art for APP instead of a manual file
 #   noprefix                 leave a Wine game's prefix unbuilt
+#   runner=NAME              a Wine game's runner (default wine), which also
+#                            picks its prefix's layout: a bottle for
+#                            crossover and crossover-preview, Proton's pfx/
+#                            for a name with Proton in it
+#   epic_id=APP              the game's id at Epic
 #   prefix_at=PATH           a Wine game's prefix at PATH under DIR instead
 #                            of prefixes/NAME
 #   run=sleep                a native stub that sleeps 600 s instead of exiting
@@ -352,7 +358,7 @@ add() {
     shift
     local kind=wine title='' tags='' gog_id='' heroic_id='' store='' app_id='' added=''
     local sessions='' imported='' art='' prefix=1 favorite=0 hidden=0 run='' target=''
-    local emulator='' system='' rom='' prefix_at='' epic_art='' progress='' notes='' hooks=''
+    local emulator='' system='' rom='' prefix_at='' epic_art='' epic_id='' runner=wine progress='' notes='' hooks=''
     local arg tag first
     for arg in "$@"; do
         case $arg in
@@ -367,6 +373,8 @@ add() {
             sessions=*) sessions=${arg#sessions=} ;;
             imported=*) imported=${arg#imported=} ;;
             art=*) art=${arg#art=} ;;
+            epic_id=*) epic_id=${arg#epic_id=} ;;
+            runner=*) runner=${arg#runner=} ;;
             epic_art=*) epic_art=${arg#epic_art=} ;;
             run=*) run=${arg#run=} ;;
             target=*) target=${arg#target=} ;;
@@ -396,6 +404,8 @@ add() {
     [[ -z $emulator || $kind == native ]] || die "bug: $name is emulated, which only a native game can be"
     [[ -z $emulator || -n $rom ]] || die "bug: $name is emulated but has no rom"
     [[ $rom != *[\"\\/]* ]] || die "bug: $name's rom must be a plain file name"
+    [[ $runner == wine || $kind == wine ]] || die "bug: $name has a runner, which only a Wine game has"
+    [[ $runner =~ ^[A-Za-z0-9-]+$ && $epic_id =~ ^[A-Za-z0-9]*$ ]] || die "bug: $name's runner and epic_id must be plain"
     [[ -z $prefix_at || $kind == wine ]] || die "bug: $name has a prefix path, which only a Wine game has"
     [[ -z $prefix_at || $prefix_at =~ ^[A-Za-z0-9_/-]+$ ]] || die "bug: $name's prefix path must be plain"
     case $hooks in
@@ -411,7 +421,7 @@ add() {
         case $kind in
             wine)
                 echo "prefix = \"$prefix_at\""
-                echo 'runner = "wine"'
+                echo "runner = \"$runner\""
                 echo 'arch = "win64"'
                 ;;
             native) echo 'kind = "native"' ;;
@@ -439,6 +449,9 @@ add() {
         fi
         if [[ -n $gog_id ]]; then
             echo "gog_id = \"$gog_id\""
+        fi
+        if [[ -n $epic_id ]]; then
+            echo "epic_id = \"$epic_id\""
         fi
         if [[ -n $store ]]; then
             echo "store = \"$store\""
@@ -508,6 +521,16 @@ add() {
 
     if [[ $kind == wine && $prefix == 1 ]]; then
         local prefix_dir=$root/$prefix_at
+        case $runner in
+            *Proton*) prefix_dir+=/pfx ;;
+            crossover*)
+                # What wineo reads of a bottle: the file that makes it one, its
+                # architecture, and that CrossOver adds no menus for it.
+                mkdir -p "$prefix_dir"
+                printf '[Bottle]\n"BottleID" = "acceptance-%s"\n"Description" = "wineo: %s"\n"WineArch" = "arm64"\n"Preview" = "1"\n"MenuMode" = "ignore"\n"AssocMode" = "ignore"\n' \
+                    "$name" "$name" >"$prefix_dir/cxbottle.conf"
+                ;;
+        esac
         mkdir -p "$prefix_dir/dosdevices" "$prefix_dir/drive_c/Games/$name"
         printf 'WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n#arch=win64\n' \
             >"$prefix_dir/system.reg"
@@ -1021,6 +1044,28 @@ add hooks-several-lines tags=game title="Hooks Over Several Lines" hooks=multili
 
 # source: Windows; tags: one; hooks: all three on the environment, the default target (game) with its own [hooks] table and the server target with hooks = false, so the section names both targets and each target's body says its hooks are set in the config
 add hooks-target-own tags=game title="Hooks Set On Targets" hooks=own added=2026-11-26T10:04:00Z
+
+# macOS and CrossOver (plan 0078). The same folder opens on both systems. On a
+# Mac every kind Linux brings shows "Linux only" where Play would be and can't
+# start: Steam (steam-*), GOG (gog-*), Heroic imports (heroic-sideload,
+# epic-frozen-garden, amazon-velvet-engine), emulated (emu-*), Wine (wine-*),
+# and the first two games here. The two after them are the reverse.
+# The bottles are made up, and showing them runs nothing. Play on a Mac would
+# hand one to the real CrossOver, with a game that's an empty file; make a real
+# environment with wineo to see one start.
+
+# source: Windows, on Proton; on macOS it shows "Linux only"; on Linux it looks ready, and Play says the runner isn't installed (no such build exists, so nothing downloads or starts)
+add linux-proton runner=GE-Proton99-99 tags=game title="Linux Only On Proton" added=2026-12-21T10:00:00Z
+
+# source: Windows, with an Epic id as a wineo-installed Epic game has; on macOS it shows "Linux only" with no Version, Update, or Finish install; on Linux it's a plain Windows game, since a portable folder has no Epic games
+add linux-epic epic_id=AppLinuxOnly tags=game title="Linux Only From Epic" added=2026-12-21T10:01:00Z
+
+# source: CrossOver; on macOS it looks ready with CrossOver.app installed, and Play offers to move it to crossover-preview when only the Preview is; on Linux it looks ready too, and Play says CrossOver runs on macOS only
+add mac-crossover runner=crossover tags=game title="Mac On CrossOver" added=2026-12-21T10:02:00Z
+
+# source: CrossOver Preview; on macOS it looks ready with CrossOver Preview.app installed; on Linux as above
+add mac-crossover-preview runner=crossover-preview tags=game title="Mac On CrossOver Preview" \
+    added=2026-12-21T10:03:00Z
 
 # Add emulated games (plan 0068 step 6). Imports refuse a portable folder, so
 # these live in DIR/host, a throwaway HOME. The one absolute path, the

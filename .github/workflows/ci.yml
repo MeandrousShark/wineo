@@ -101,6 +101,9 @@ jobs:
           export XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache"
           cargo test --locked -p wineo-core -p wineo-cli -p wineo-macos -p wineo-gui --no-fail-fast
 
+      - name: Acceptance library tests
+        run: scripts/test-acceptance-library.sh
+
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.
   scripts:

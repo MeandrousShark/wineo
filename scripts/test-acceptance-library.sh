@@ -97,6 +97,38 @@ for pattern in 'kind = "proxied"' 'kind = "native"' '^gog_id' '^heroic_id' 'stor
     fi
 done
 
+# The macOS games (plan 0078): one of each kind of environment a Mac refuses
+# that the patterns above don't cover, and one per CrossOver app on a bottle.
+# A bottle is told by cxbottle.conf, and wineo runs only an arm64 one, with
+# Preview set for crossover-preview.
+for name in linux-proton linux-epic mac-crossover mac-crossover-preview; do
+    file=$tmp/one/config/environments/$name.toml
+    prefix=$tmp/one/prefixes/$name
+    case $name in
+        linux-proton) runner=GE-Proton99-99 holds=pfx/system.reg ;;
+        linux-epic) runner=wine holds=system.reg ;;
+        *) runner=${name#mac-} holds=cxbottle.conf ;;
+    esac
+    if grep -qxF "runner = \"$runner\"" "$file" && [[ -f $prefix/$holds ]]; then
+        pass
+    else
+        fail "$name doesn't have the runner $runner and a prefix with $holds"
+    fi
+    if [[ $name != mac-* ]]; then
+        if [[ -e $prefix/cxbottle.conf ]]; then fail "$name is on a bottle"; else pass; fi
+    elif [[ $(sed -n 1p "$prefix/cxbottle.conf") == '[Bottle]' ]] &&
+        grep -qxF '"WineArch" = "arm64"' "$prefix/cxbottle.conf" && grep -qxF '"Preview" = "1"' "$prefix/cxbottle.conf"; then
+        pass
+    else
+        fail "$name's bottle isn't one its CrossOver could run"
+    fi
+done
+if grep -qxF 'epic_id = "AppLinuxOnly"' "$tmp/one/config/environments/linux-epic.toml"; then
+    pass
+else
+    fail "linux-epic has no epic_id"
+fi
+
 # A Wine game keeps its prefix outside the prefix root (plan 0070), for the
 # environment page's Advanced section, and the prefix is built there.
 custom=$tmp/one/config/environments/wine-custom-prefix.toml
