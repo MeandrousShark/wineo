@@ -1618,6 +1618,7 @@ fn bulk_art_is_held_to_the_environment_the_import_registered() {
         fake.icon_only();
         let access = Access {
             check_key: Box::new(|| unreachable!("a batch has its key")),
+            key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
             // The art connects once the game is registered, and a fresh read
             // there would take a replacement for it.
             transport: Box::new(|| {

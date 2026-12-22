@@ -128,11 +128,12 @@ fn start_runs_a_native_program_and_status_shows_it_running() {
     let inherited: Vec<String> = std::env::vars()
         .filter(|(key, _)| key.starts_with("WINE"))
         .map(|(key, value)| format!("{key}={value}"))
-        // The harness's language and CrossOver pins, which wineo inherits
-        // like the rest.
+        // The harness's language, CrossOver, and keyring pins, which wineo
+        // inherits like the rest.
         .chain([
             "WINEO_LANGUAGE=en-US".to_owned(),
             format!("{CROSSOVER_SWITCH}={}", f.no_crossover().display()),
+            "WINEO_TEST_NO_KEYRING=1".to_owned(),
         ])
         .collect();
     for var in log

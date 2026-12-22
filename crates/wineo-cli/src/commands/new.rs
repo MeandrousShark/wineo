@@ -878,6 +878,7 @@ mod tests {
         }
         let access = Access {
             check_key: Box::new(|| saved_key(&paths)),
+            key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
             transport: Box::new(|| Ok(Box::new(fake.clone()))),
         };
         let before = snapshot::Snapshot::capture(root.path()).unwrap();
@@ -987,6 +988,7 @@ mod tests {
                     source: KeySource::Variable,
                 })
             }),
+            key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
             transport: Box::new(|| {
                 connect(&paths);
                 Ok(Box::new(Probe {
@@ -1200,6 +1202,7 @@ mod tests {
                     source: KeySource::Variable,
                 })
             }),
+            key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
             transport: Box::new(|| {
                 Ok(Box::new(Probe {
                     fake: fake.clone(),
@@ -1310,6 +1313,7 @@ mod tests {
                         source: KeySource::Variable,
                     })
                 }),
+                key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
                 transport: Box::new(|| {
                     if replaced {
                         crate::commands::art::fake::replace_environment(&paths, "hades");
@@ -1452,6 +1456,7 @@ mod tests {
                     checked.set(true);
                     KeyCheck::Failed(anyhow::anyhow!("the keyring failed: dismissed"))
                 }),
+                key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
                 transport: Box::new(|| panic!("skipped art must not connect")),
             };
             let before = snapshot::Snapshot::capture(root.path()).unwrap();

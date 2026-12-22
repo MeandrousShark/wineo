@@ -81,7 +81,7 @@ fn status_with(
     keyring: &dyn Keyring,
 ) -> Result<Status, String> {
     key::find_key(paths, lookup, keyring)
-        .map(key_settings::status_of)
+        .map(|found| key_settings::status_of(found.map(|key| key.source)))
         .map_err(one_line)
 }
 

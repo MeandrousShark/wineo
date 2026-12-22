@@ -98,7 +98,7 @@ fn failed_lookup_keeps_id_and_can_retry_on_next_load() {
     assert_eq!(page.looked_up, Some(123));
     let _ = page.update_with_key_availability(
         &paths,
-        Event::GameLoaded(first, 123, Err("offline".into())),
+        Event::GameLoaded(first, 123, Err(LookupError::Other)),
         decodes(),
         true,
     );
@@ -2060,7 +2060,7 @@ fn the_art_page_is_all_from_catalogs() {
         let sequence = page.lookup_sequence;
         let _ = page.update_with_key_availability(
             &paths,
-            Event::GameLoaded(sequence, 123, Err("nettvekk".into())),
+            Event::GameLoaded(sequence, 123, Err(LookupError::Other)),
             decodes(),
             true,
         );
@@ -2681,4 +2681,97 @@ fn a_second_browse_leaves_the_first_one_open() {
         },
         |page| page.chooser_sequence,
     );
+}
+
+#[test]
+fn a_lookup_without_a_usable_key_stays_apart_from_other_failures() {
+    struct Answers(Result<Option<String>, steamgriddb::KeyringError>);
+
+    impl Keyring for Answers {
+        fn get(&self) -> Result<Option<String>, steamgriddb::KeyringError> {
+            self.0.clone()
+        }
+
+        fn set(&self, _key: &str) -> Result<(), steamgriddb::KeyringError> {
+            unreachable!()
+        }
+
+        fn delete(&self) -> Result<bool, steamgriddb::KeyringError> {
+            unreachable!()
+        }
+    }
+
+    let (_root, paths, _page) = fixture();
+    for answer in [
+        Err(steamgriddb::KeyringError::Failed("denied".into())),
+        Err(steamgriddb::KeyringError::Unavailable),
+        Ok(Some(" ".into())),
+        Ok(None),
+    ] {
+        assert_eq!(
+            lookup_game(&paths, 123, |_| None, &Answers(answer.clone())),
+            Err(LookupError::NoKey),
+            "{answer:?}"
+        );
+    }
+    // A key file that can't be read.
+    fs::create_dir_all(steamgriddb::key_file(&paths)).unwrap();
+    assert_eq!(
+        lookup_game(&paths, 123, |_| None, &steamgriddb::NoKeyring),
+        Err(LookupError::Other)
+    );
+}
+
+#[test]
+fn only_a_result_the_page_applies_says_the_key_works() {
+    let (_root, paths, mut page) = fixture();
+    page.game_id = Some(123);
+    let _ = page.update_with_key_availability(&paths, Event::Change, decodes(), true);
+    let _ = page.open_picker(&paths, Kind::Grid);
+    page.writing = true;
+    let search = page.change.as_ref().unwrap().sequence;
+    let visit = page.picker_sequence;
+    let list = page.picker.as_ref().unwrap().list_sequence();
+    let write = page.write_sequence;
+
+    let searched = |sequence| Event::Searched(sequence, Ok(Vec::new()));
+    let listed =
+        |visit, sequence| Event::Picker(visit, art_picker::Event::Listed(sequence, Ok(Vec::new())));
+    let outcome = |error: Option<&str>| WriteOutcome {
+        changed: false,
+        error: error.map(str::to_owned),
+        identity: None,
+    };
+    let used = |sequence, error| Event::Used(sequence, visit, (None, Kind::Grid), outcome(error));
+    let filled = |sequence, error| Event::Filled(sequence, outcome(error), Vec::new());
+    let current = [
+        searched(search),
+        listed(visit, list),
+        used(write, None),
+        filled(write, None),
+    ];
+    for event in &current {
+        assert!(page.used_key(event), "{event:?}");
+    }
+    for event in [
+        searched(search + 1),
+        listed(visit + 1, list),
+        listed(visit, list + 1),
+        used(write + 1, None),
+        filled(write + 1, None),
+        Event::Searched(search, Err("denied".into())),
+        Event::Picker(visit, art_picker::Event::Listed(list, Err("denied".into()))),
+        used(write, Some("denied")),
+        filled(write, Some("denied")),
+        Event::Wrote(write, (None, Kind::Grid), outcome(None)),
+        Event::Change,
+    ] {
+        assert!(!page.used_key(&event), "{event:?}");
+    }
+    page.change = None;
+    page.picker = None;
+    page.writing = false;
+    for event in &current {
+        assert!(!page.used_key(event), "closed: {event:?}");
+    }
 }

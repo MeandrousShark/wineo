@@ -39,8 +39,10 @@ secret-service.workspace = true
 tokio.workspace = true
 zbus.workspace = true
 
-# Process details on macOS, read without `unsafe` (plan 0078, Q5).
+# Keychain on macOS, and process details read without `unsafe` (plan 0078, Q5).
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+security-framework.workspace = true
 sysctl = "0.7.1"
 
 [dev-dependencies]

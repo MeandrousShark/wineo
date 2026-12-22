@@ -11,7 +11,7 @@ mod key_settings;
 mod load;
 mod runner_picker;
 pub(crate) mod steam_key;
-mod steamgriddb;
+pub(crate) mod steamgriddb;
 mod tabs;
 mod theme_colors;
 mod view;
@@ -1315,6 +1315,12 @@ impl App {
                     return Task::none();
                 }
             }
+        }
+        if matches!(
+            event,
+            Event::SteamGridDbKeySaved(.., Ok(_)) | Event::SteamGridDbKeyRemoved(.., Ok(_))
+        ) {
+            self.steamgriddb_key_changed = true;
         }
         if let Some((generation, sequence)) = event.steamgriddb_token() {
             let same_generation = self

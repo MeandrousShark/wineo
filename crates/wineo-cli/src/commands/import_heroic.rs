@@ -795,6 +795,7 @@ mod test_access {
                 lookups.set(lookups.get() + 1);
                 key_check(found)
             }),
+            key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
             transport: Box::new(move || Ok(Box::new(fake.clone()))),
         }
     }

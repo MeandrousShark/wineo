@@ -299,3 +299,9 @@ fn a_clone_over_a_stray_with_notes_saves_them() {
 fn integration_tests_never_search_the_real_applications_folders() {
     assert!(wineo_core::test_support::crossover_search_roots().is_empty());
 }
+
+/// `test-support` keeps them off the real keyring as well.
+#[test]
+fn integration_tests_stay_off_the_real_keyring() {
+    assert!(wineo_core::test_support::stays_off_the_keyring());
+}

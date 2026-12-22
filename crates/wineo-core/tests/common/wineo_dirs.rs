@@ -128,6 +128,12 @@ pub fn no_crossover(root: &Path) -> (&'static str, PathBuf) {
     ("WINEO_TEST_CROSSOVER", root.join("no-crossover"))
 }
 
+/// `WINEO_TEST_NO_KEYRING`, for every `wineo` a test starts, so none can
+/// reach the Secret Service or the login keychain of whoever runs the tests.
+pub fn no_keyring() -> (&'static str, &'static str) {
+    ("WINEO_TEST_NO_KEYRING", "1")
+}
+
 /// Points `command`'s wineo folders under `root`, with `vars`.
 pub fn isolate<'a>(command: &'a mut Command, root: &Path) -> &'a mut Command {
     command.envs(vars(root))

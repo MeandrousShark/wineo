@@ -5881,6 +5881,7 @@ name = "wineo-core"
 version = "1.13.3"
 dependencies = [
  "anyhow",
+ "core-foundation 0.10.1",
  "filetime",
  "flate2",
  "getrandom 0.4.3",
@@ -5890,6 +5891,7 @@ dependencies = [
  "reqwest",
  "rustix 1.1.6",
  "secret-service",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2 0.10.9",
