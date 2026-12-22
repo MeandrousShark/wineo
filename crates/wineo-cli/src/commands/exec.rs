@@ -10,7 +10,7 @@ use signal_hook::consts::SIGINT;
 use wineo_core::config::GlobalConfig;
 use wineo_core::environment::Environment;
 use wineo_core::launch::{self, Host, Launch, Settling, parse_env_assignment};
-use wineo_core::operation::{Locks, Operation};
+use wineo_core::operation::{Guard, Locks, Operation};
 use wineo_core::paths::Paths;
 use wineo_core::process;
 use wineo_core::runtime::{Runtime, exit_code};
@@ -80,7 +80,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         unreachable!("exec launches always run in a prefix");
     };
     let locks = Locks::new(paths);
-    let _guard = locks.acquire(Operation::Launch, &environment.name, &[prefix])?;
+    let mut guard = Some(locks.acquire(Operation::Launch, &environment.name, &[prefix])?);
     Environment::ensure_exists(paths, &environment.name)?;
     Runtime::new(paths, &environment.name).check_resolved(&environment.name)?;
     // Claiming a folder can wait on its state lock, so Ctrl+C still works
@@ -109,12 +109,19 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         // between them still counts.
         let cancellation = Cancellation::new()?;
         let token = &cancellation.token;
-        match run_in_bottle(paths, name, &launch, stop_timeout, &args.program, token)? {
+        let mut bottle = Bottle {
+            paths,
+            name,
+            launch: &launch,
+            program: &args.program,
+            guard: &mut guard,
+        };
+        match run_in_bottle(&mut bottle, stop_timeout, token)? {
             // From a game folder, the folder stays in use until the bottle
             // is idle, as for Wine.
             Wrapped::Exited(code) if !folders.is_empty() => {
                 test_gate();
-                if wait_for_bottle(paths, name, &launch, &args.program, token)? {
+                if wait_for_bottle(&mut bottle, token)? {
                     i32::from(cancel::EXIT)
                 } else {
                     code
@@ -210,16 +217,15 @@ fn note(message: &str) {
 /// the program runs detached in the bottle, so Ctrl+C can't reach it the way
 /// `run_attached` lets it. The wrapper gets a group of its own instead, and
 /// Ctrl+C stops it and ends the bottle's programs with `wineserver -k`, or,
-/// while the environment runs, stops only the wrapper and says the program
-/// may still be open, so the run isn't ended with it.
+/// while the environment runs or something else uses the bottle, stops only
+/// the wrapper and says the program may still be open, so nothing else is
+/// ended with it.
 fn run_in_bottle(
-    paths: &Paths,
-    name: &str,
-    launch: &Launch,
+    exec: &mut Bottle,
     stop_timeout: Duration,
-    program: &str,
     token: &wineo_core::cancel::Token,
 ) -> anyhow::Result<Wrapped> {
+    let launch = exec.launch;
     let mut child = launch
         .command()
         .stdin(Stdio::null())
@@ -239,7 +245,7 @@ fn run_in_bottle(
         None,
         |step| {
             if step.is_some() && bottle.is_none() {
-                bottle = Some(cancel_bottle(paths, name, launch, program));
+                bottle = Some(cancel_bottle(exec));
             }
             Ok::<(), std::convert::Infallible>(())
         },
@@ -283,6 +289,17 @@ fn test_gate() {
     }
 }
 
+/// A CrossOver exec as its cancel needs it.
+struct Bottle<'a> {
+    paths: &'a Paths,
+    name: &'a str,
+    launch: &'a Launch,
+    program: &'a str,
+    /// The exec's own launch locks, gone once a cancel has seen to the
+    /// bottle.
+    guard: &'a mut Option<Guard>,
+}
+
 /// How an exec's CrossOver wrapper ended.
 enum Wrapped {
     Exited(i32),
@@ -291,14 +308,19 @@ enum Wrapped {
 }
 
 /// The bottle half of cancelling an exec on CrossOver: the program runs
-/// detached there, out of the wrapper's group. Notes when a run's game kept
-/// it from being ended, and fails when it couldn't be confirmed ended.
-fn cancel_bottle(paths: &Paths, name: &str, launch: &Launch, program: &str) -> anyhow::Result<()> {
-    match launch::cancel_in_bottle(paths, name, &launch.host) {
+/// detached there, out of the wrapper's group. Notes when a run's game or
+/// another program kept it from being ended, and fails when it couldn't be
+/// confirmed ended.
+fn cancel_bottle(exec: &mut Bottle) -> anyhow::Result<()> {
+    match launch::cancel_in_bottle(exec.paths, exec.name, &exec.launch.host, exec.guard) {
         Ok(Some(launch::BottleCancel::WrapperOnly)) => note(&tr!(
             "exec-crossover-left-open",
-            program = file_name(program),
-            name = name
+            program = file_name(exec.program),
+            name = exec.name
+        )),
+        Ok(Some(launch::BottleCancel::Shared)) => note(&tr!(
+            "exec-crossover-left-open-shared",
+            program = file_name(exec.program)
         )),
         Ok(Some(launch::BottleCancel::Unconfirmed)) => bail!(tr!("exec-crossover-stop-failed")),
         Ok(Some(launch::BottleCancel::Ended) | None) => {}
@@ -313,19 +335,13 @@ fn cancel_bottle(paths: &Paths, name: &str, launch: &Launch, program: &str) -> a
 /// Waits for the bottle to be idle after a CrossOver exec from a game folder
 /// returned. True when Ctrl+C ended the wait, after seeing to the bottle as
 /// a cancel during the wrapper does.
-fn wait_for_bottle(
-    paths: &Paths,
-    name: &str,
-    launch: &Launch,
-    program: &str,
-    token: &wineo_core::cancel::Token,
-) -> anyhow::Result<bool> {
-    let Host::Wine { runner, prefix } = &launch.host else {
+fn wait_for_bottle(exec: &mut Bottle, token: &wineo_core::cancel::Token) -> anyhow::Result<bool> {
+    let Host::Wine { runner, prefix } = &exec.launch.host else {
         return Ok(false);
     };
     match runner.wait_idle_for_copy(prefix, token) {
         Err(wineo_core::error::Error::Canceled(_)) => {
-            cancel_bottle(paths, name, launch, program)?;
+            cancel_bottle(exec)?;
             Ok(true)
         }
         other => {

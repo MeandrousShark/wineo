@@ -310,6 +310,122 @@ fn launches_share_an_environment() {
     drop((first, second));
 }
 
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// A lone launch claims its environment and prefix, and until it's done
+/// anything else, another launch included, is told a program is running.
+#[test]
+fn a_lone_launch_claims_its_environment_and_prefix() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let prefix = root.path().join("prefix");
+    let claimed = locks
+        .acquire(Operation::Launch, "game", &[&prefix])
+        .unwrap()
+        .claim(PATIENCE)
+        .unwrap()
+        .expect("nothing else holds it");
+    for (name, prefixes) in [("game", vec![]), ("other", vec![prefix.as_path()])] {
+        assert!(
+            matches!(
+                locks.acquire(Operation::Launch, name, &prefixes),
+                Err(Error::Busy {
+                    holder: Some(Operation::Launch),
+                    ..
+                })
+            ),
+            "{name}"
+        );
+    }
+    drop(claimed);
+    locks
+        .acquire(Operation::Remove, "game", &[&prefix])
+        .unwrap();
+}
+
+/// Another launch in the environment, or one of another environment on the
+/// same prefix, keeps a claim from succeeding. The claimant lets go of its
+/// locks and the other one keeps its own.
+#[test]
+fn a_launch_beside_another_cant_claim_and_lets_go() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let prefix = root.path().join("prefix");
+    for other in ["game", "other"] {
+        let held = locks.acquire(Operation::Launch, other, &[&prefix]).unwrap();
+        let claim = locks
+            .acquire(Operation::Launch, "game", &[&prefix])
+            .unwrap()
+            .claim(PATIENCE)
+            .unwrap();
+        assert!(claim.is_none(), "{other}");
+        assert!(
+            locks.acquire(Operation::Remove, other, &[&prefix]).is_err(),
+            "{other}"
+        );
+        drop(held);
+        // Nothing of the claimant's is left to block this.
+        locks
+            .acquire(Operation::Remove, "game", &[&prefix])
+            .unwrap();
+    }
+}
+
+/// Launches claiming at the same moment each get their turn, one after the
+/// other: none takes another's hold for something that stays, and one waits
+/// past the usual retries for another that takes its time.
+#[test]
+fn launches_claiming_together_each_get_a_turn() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let prefix = root.path().join("prefix");
+    let inside = std::sync::atomic::AtomicUsize::new(0);
+    for round in 0..10 {
+        let guards: Vec<Guard> = (0..3)
+            .map(|_| {
+                locks
+                    .acquire(Operation::Launch, "game", &[&prefix])
+                    .unwrap()
+            })
+            .collect();
+        let start = std::sync::Barrier::new(guards.len());
+        let hold = LOCK_RETRY * LOCK_ATTEMPTS * 2;
+        thread::scope(|scope| {
+            for guard in guards {
+                scope.spawn(|| {
+                    start.wait();
+                    let claimed = guard.claim(PATIENCE).unwrap();
+                    assert!(claimed.is_some(), "round {round}");
+                    use std::sync::atomic::Ordering::SeqCst;
+                    assert_eq!(inside.fetch_add(1, SeqCst), 0, "round {round}");
+                    thread::sleep(hold);
+                    inside.fetch_sub(1, SeqCst);
+                });
+            }
+        });
+    }
+}
+
+/// A claim waits no longer than its patience for another one.
+#[test]
+fn a_claim_gives_up_on_another_that_never_ends() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let waiter = locks.acquire(Operation::Launch, "game", &[]).unwrap();
+    // As the waiter lets go before it waits.
+    flock(&waiter.files[0].0, FlockOperation::Unlock).unwrap();
+    let _held = locks
+        .acquire(Operation::Launch, "game", &[])
+        .unwrap()
+        .claim(PATIENCE)
+        .unwrap()
+        .expect("nothing else holds it");
+    let patience = LOCK_RETRY * LOCK_ATTEMPTS * 3;
+    let started = Instant::now();
+    assert!(waiter.claim(patience).unwrap().is_none());
+    assert!(started.elapsed() >= patience, "{:?}", started.elapsed());
+}
+
 #[test]
 fn an_exclusive_operation_excludes_everything_else() {
     let root = crate::test_script::tempdir();

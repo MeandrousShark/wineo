@@ -182,6 +182,13 @@ pub mod text {
         format!("{program} may still be open, since {name} is running in the same bottle.")
     }
 
+    /// `exec_left_open` when what else is in the bottle isn't a run of the
+    /// environment, such as another `exec`.
+    pub fn exec_left_open_shared(program: &str) -> String {
+        let program = program.rsplit(['/', '\\']).next().unwrap_or(program);
+        format!("{program} may still be open, since something else is using the same bottle.")
+    }
+
     /// An `exec` canceled on CrossOver whose bottle couldn't be confirmed
     /// empty after `wineserver -k`.
     pub const EXEC_STOP_FAILED: &str = "CrossOver's wrapper could not be confirmed stopped";

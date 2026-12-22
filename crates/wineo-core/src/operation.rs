@@ -12,7 +12,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
@@ -236,6 +236,66 @@ impl Guard {
         }
         Ok(())
     }
+
+    /// Turns a launch's shared locks into exclusive ones, so nothing else is
+    /// in the environment or its prefix and nothing can start there until the
+    /// guard drops. None when something else is there, with this guard's
+    /// locks let go either way.
+    ///
+    /// Two launches doing this at once each let go before waiting, so one
+    /// goes first and the other follows. One that finds the locks held by
+    /// another of these waits for it, up to `patience`.
+    pub(crate) fn claim(mut self, patience: Duration) -> Result<Option<Self>> {
+        assert!(
+            self.operation == Operation::Launch && !self.exclusive,
+            "only a launch's shared locks can be claimed"
+        );
+        // Nobody holds these exclusively while this shares them, so nobody
+        // else's record is written over. Before the claim, so a launch or an
+        // after hook that finds them held never reads an empty record.
+        for (file, path) in &self.files {
+            record(file, path, Operation::Launch)?;
+        }
+        let deadline = Instant::now() + patience;
+        let mut attempts = 0;
+        // The first go converts the locks this still shares, which leaves no
+        // gap when it's the only holder.
+        while let Some(blocked) = self.take_alone()? {
+            let (file, path) = &self.files[blocked];
+            let another_claim = !probe(file, path)?
+                && fs::read_to_string(path).is_ok_and(|text| {
+                    text.split_whitespace().next() == Some(Operation::Launch.as_str())
+                });
+            if !another_claim {
+                attempts += 1;
+            }
+            if attempts >= LOCK_ATTEMPTS || Instant::now() >= deadline {
+                return Ok(None);
+            }
+            thread::sleep(LOCK_RETRY);
+        }
+        self.exclusive = true;
+        for (file, path) in &self.files {
+            record(file, path, Operation::Launch)?;
+        }
+        Ok(Some(self))
+    }
+
+    /// One try at holding every lock exclusively, in the order `acquire`
+    /// takes them. When one is held elsewhere, all are let go and its index
+    /// comes back.
+    fn take_alone(&self) -> Result<Option<usize>> {
+        for (index, (file, path)) in self.files.iter().enumerate() {
+            if !try_flock(file, path, FlockOperation::NonBlockingLockExclusive)? {
+                for (file, path) in &self.files {
+                    try_flock(file, path, FlockOperation::Unlock)?;
+                }
+                return Ok(Some(index));
+            }
+        }
+        Ok(None)
+    }
+
     /// Hands exclusive locks on to another exclusive operation without letting
     /// go of them, so nothing can slip in between. `new` does this to run an
     /// installer in the prefix it has just made.

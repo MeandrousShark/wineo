@@ -53,6 +53,16 @@ fn cancelling_a_folder_exec_on_crossover_after_its_wrapper_sees_to_the_bottle() 
 
 const FOLDER_DONE: &str = "crossover folder exec cancel checked";
 
+/// `launch::exec`, which is the app's Run program, beside another one in the
+/// same bottle: cancelling one leaves the other's program running and says
+/// something else is there, and cancelling the rest together ends the bottle.
+#[test]
+fn cancelling_an_exec_on_crossover_beside_another_leaves_the_bottle_alone() {
+    run_child("crossover_execs_subprocess", EXECS_DONE);
+}
+
+const EXECS_DONE: &str = "crossover execs cancel checked";
+
 /// Runs the child half `test` with a fake CrossOver and checks it got as far
 /// as printing `done`. The child gets two minutes, and whatever it or its
 /// programs left is killed however it ends.
@@ -264,6 +274,88 @@ fn crossover_exec_subprocess() {
         }
     }
     println!("{EXEC_DONE}");
+}
+
+/// The child half of the test with several execs in one bottle.
+#[test]
+fn crossover_execs_subprocess() {
+    let Some(root) = std::env::var_os(ROOT) else {
+        return;
+    };
+    let root = Path::new(&root);
+    let paths = paths(root);
+    ready_bottle(root, &paths, "game");
+    let start = |name: &'static str| {
+        let tool = root.join(format!("{name}.exe"));
+        test_script::write_script(
+            &tool,
+            "#!/bin/sh\necho $$ >\"$0.pid\"\ni=0\nwhile [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\n",
+        );
+        let token = Token::new();
+        let worker = {
+            let (paths, token, tool) = (paths.clone(), token.clone(), tool.clone());
+            std::thread::spawn(move || {
+                let mut lines = Vec::new();
+                let result = launch::exec(
+                    &paths,
+                    "game",
+                    tool.to_str().unwrap(),
+                    &[],
+                    &BTreeMap::new(),
+                    &token,
+                    |event| {
+                        if let ExecEvent::OutputLine(line) = event {
+                            lines.push(line);
+                        }
+                    },
+                );
+                (result.map_err(|err| format!("{err:#}")), lines)
+            })
+        };
+        let pid_file = root.join(format!("{name}.exe.pid"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let pid = loop {
+            if let Some(pid) = fs::read_to_string(&pid_file)
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok())
+            {
+                break pid;
+            }
+            assert!(Instant::now() < deadline, "{name}: the tool never started");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        (token, worker, pid)
+    };
+    let (token, worker, first) = start("first");
+    let others = ["second", "third"].map(start);
+    token.cancel();
+    let (result, lines) = join_within(worker, "first");
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        lines,
+        ["first.exe may still be open, since something else is using the same bottle."]
+    );
+    assert!(test_script::process_running(first));
+    for (_, _, pid) in &others {
+        assert!(test_script::process_running(*pid));
+    }
+
+    for (token, _, _) in &others {
+        token.cancel();
+    }
+    let mut pids = vec![first];
+    for (_, worker, pid) in others {
+        let (result, lines) = join_within(worker, "together");
+        assert!(result.is_ok(), "{result:?}");
+        assert!(lines.is_empty(), "{lines:?}");
+        pids.push(pid);
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while pids.iter().any(|pid| test_script::process_running(*pid)) {
+        assert!(Instant::now() < deadline, "a tool outlived the cancels");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("{EXECS_DONE}");
 }
 
 /// The child half of the folder exec cancel test.

@@ -75,12 +75,17 @@ impl Bottle {
     /// Starts wineo with its output in files, since what an exec leaves
     /// running in the bottle keeps a pipe open after wineo exits.
     fn spawn(&self, args: &[&str]) -> KillOnDrop {
+        self.spawn_as("wineo", args)
+    }
+
+    /// `spawn`, with its output in `NAME.out` and `NAME.err`.
+    fn spawn_as(&self, name: &str, args: &[&str]) -> KillOnDrop {
         KillOnDrop::new(
             self.wineo()
                 .args(args)
                 .stdin(Stdio::null())
-                .stdout(fs::File::create(self.file("wineo.out")).unwrap())
-                .stderr(fs::File::create(self.file("wineo.err")).unwrap())
+                .stdout(fs::File::create(self.file(&format!("{name}.out"))).unwrap())
+                .stderr(fs::File::create(self.file(&format!("{name}.err"))).unwrap())
                 .spawn()
                 .unwrap(),
         )
@@ -89,12 +94,17 @@ impl Bottle {
     /// Writes `bin/tool.exe`, which records its pid in `tool.exe.child` and
     /// runs for 30 seconds at most, so the wrapper waits for it.
     fn tool(&self) -> PathBuf {
-        let tool = self.file("bin/tool.exe");
+        self.tool_as("tool.exe")
+    }
+
+    /// `tool`, as `bin/NAME` with its pid in `NAME.child`.
+    fn tool_as(&self, name: &str) -> PathBuf {
+        let tool = self.file("bin").join(name);
         write_script(
             &tool,
             format!(
                 "#!/bin/sh\necho $$ >'{}'\ni=0\nwhile [ \"$i\" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\n",
-                self.file("tool.exe.child").display()
+                self.file(&format!("{name}.child")).display()
             ),
         );
         tool
@@ -103,11 +113,16 @@ impl Bottle {
     /// Waits for a spawned wineo for up to 20 seconds, for its exit code
     /// and what it wrote to stderr.
     fn finish(&self, child: KillOnDrop) -> (Option<i32>, String) {
+        self.finish_as("wineo", child)
+    }
+
+    /// `finish` for one started with `spawn_as`.
+    fn finish_as(&self, name: &str, child: KillOnDrop) -> (Option<i32>, String) {
         let started = Instant::now();
         let mut child = child;
         loop {
             if let Some(status) = child.try_wait().unwrap() {
-                let err = fs::read_to_string(self.file("wineo.err")).unwrap();
+                let err = fs::read_to_string(self.file(&format!("{name}.err"))).unwrap();
                 return (status.code(), err);
             }
             assert!(
@@ -344,6 +359,108 @@ fn cancelling_an_exec_beside_a_crossover_run_leaves_the_bottle_alone() {
     assert_success(&b.run(&["stop", "game"]));
     assert!(!process_running(game));
     assert!(!process_running(pid));
+    b.assert_empty();
+}
+
+/// Another exec in the bottle is left running by a canceled one, which says
+/// something else is there rather than name a run that isn't. The last one's
+/// cancel then ends the bottle, with what the first left in it.
+#[test]
+fn cancelling_an_exec_beside_another_leaves_the_bottle_alone() {
+    for forced in [false, true] {
+        let b = Bottle::new();
+        let start = |name: &str| {
+            let tool = b.tool_as(name);
+            let exec = b.spawn_as(name, &["exec", "game", tool.to_str().unwrap()]);
+            (exec, b.child(name))
+        };
+        let cancel = if forced { force } else { interrupt };
+        let (first, first_pid) = start("first.exe");
+        let (second, second_pid) = start("second.exe");
+        cancel(&first);
+        let (code, err) = b.finish_as("first.exe", first);
+        assert_eq!(code, Some(130), "{err}");
+        assert!(
+            err.contains(
+                "first.exe may still be open, since something else is using the same bottle."
+            ),
+            "{err}"
+        );
+        assert!(!err.contains("game is running"), "{err}");
+        assert_eq!(b.server_calls("-k"), 0, "{}", b.server_log());
+        assert!(process_running(first_pid) && process_running(second_pid));
+
+        cancel(&second);
+        let (code, err) = b.finish_as("second.exe", second);
+        assert_eq!(code, Some(130), "{err}");
+        assert!(!err.contains("may still be open"), "{err}");
+        assert_eq!(b.server_calls("-k"), 1, "{}", b.server_log());
+        wait_for("both tools to end", || {
+            !process_running(first_pid) && !process_running(second_pid)
+        });
+        b.assert_empty();
+    }
+}
+
+/// Execs canceled at the same moment, as by one closing terminal, don't keep
+/// the bottle going for each other.
+#[test]
+fn execs_canceled_together_end_the_bottle() {
+    let b = Bottle::new();
+    let names = ["first.exe", "second.exe", "third.exe"];
+    let execs = names.map(|name| {
+        let tool = b.tool_as(name);
+        b.spawn_as(name, &["exec", "game", tool.to_str().unwrap()])
+    });
+    let pids = names.map(|name| b.child(name));
+    execs.iter().for_each(interrupt);
+    for (name, exec) in names.into_iter().zip(execs) {
+        let (code, err) = b.finish_as(name, exec);
+        assert_eq!(code, Some(130), "{name}: {err}");
+        assert!(!err.contains("may still be open"), "{name}: {err}");
+    }
+    wait_for("the tools to end", || {
+        pids.iter().all(|pid| !process_running(*pid))
+    });
+    b.assert_empty();
+}
+
+/// An exec from a game folder waiting on its bottle leaves another exec's
+/// program alone too when it's canceled.
+#[test]
+fn cancelling_a_folder_exec_beside_another_leaves_the_bottle_alone() {
+    let b = Bottle::new();
+    let folder = fs::canonicalize(b.f.root.path())
+        .unwrap()
+        .join("Games/Tool");
+    fs::create_dir_all(&folder).unwrap();
+    b.f.gog_folder(&folder, Some("game"), 1_207_658_924, false);
+    let other = b.tool_as("other.exe");
+    let other_exec = b.spawn_as("other", &["exec", "game", other.to_str().unwrap()]);
+    let other_pid = b.child("other.exe");
+    // Hands off and exits, so its exec waits on the bottle.
+    let tool = b.launcher("tool.exe", 300);
+    let exec = b.spawn(&[
+        "exec",
+        "game",
+        tool.to_str().unwrap(),
+        folder.to_str().unwrap(),
+    ]);
+    let pid = b.child("tool.exe");
+    wait_for("the exec to wait on the bottle", || {
+        b.server_calls("-w") >= 1
+    });
+    interrupt(&exec);
+    let (code, err) = b.finish(exec);
+    assert_eq!(code, Some(130), "{err}");
+    assert!(
+        err.contains("tool.exe may still be open, since something else is using the same bottle."),
+        "{err}"
+    );
+    assert_eq!(b.server_calls("-k"), 0, "{}", b.server_log());
+    assert!(process_running(other_pid) && process_running(pid));
+    interrupt(&other_exec);
+    assert_eq!(b.finish_as("other", other_exec).0, Some(130));
     b.assert_empty();
 }
 
