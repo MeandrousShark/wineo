@@ -521,33 +521,9 @@ impl Locks {
     pub(crate) fn after_hook(&self, guard: Option<Guard>, name: &str) -> Result<Guard> {
         let operation = Operation::Hook(Phase::After);
         let prefixes = &[];
-        let mut retry = LOCK_RETRY;
-        let _admission = loop {
-            match self.admissions(name, true, operation, true) {
-                Err(Error::Busy {
-                    holder: Some(Operation::Launch),
-                    ..
-                }) => {
-                    thread::sleep(retry);
-                    retry = drain_backoff(retry);
-                }
-                result => break result?,
-            }
-        };
+        let _admission = drained(|| self.admissions(name, true, operation, true))?;
         drop(guard);
-        let mut retry = LOCK_RETRY;
-        loop {
-            match self.acquire_inner(operation, name, prefixes) {
-                Err(Error::Busy {
-                    holder: Some(Operation::Launch),
-                    ..
-                }) => {
-                    thread::sleep(retry);
-                    retry = drain_backoff(retry);
-                }
-                result => return result,
-            }
-        }
+        drained(|| self.acquire_inner(operation, name, prefixes))
     }
     pub fn new(paths: &Paths) -> Self {
         Self {
@@ -824,6 +800,28 @@ fn keyed_path(dir: &Path, kind: &str, resolved: &Path) -> PathBuf {
         .unwrap_or_default();
     let hash = fnv1a(resolved.as_os_str().as_bytes());
     dir.join(format!("{kind}-{label}-{hash:016x}.lock"))
+}
+
+/// Runs `take` for an after hook until it isn't kept out by launches, which
+/// it waits for however long they last. A canceled exec can hold the locks
+/// alone while it ends its bottle, and its record is empty for a moment as it
+/// takes them and as it lets them go, so a holder that can't be told yet is
+/// asked about again, a limited number of times in a row.
+fn drained<T>(take: impl Fn() -> Result<T>) -> Result<T> {
+    let mut retry = LOCK_RETRY;
+    let mut untold = 0;
+    loop {
+        match take() {
+            Err(Error::Busy {
+                holder: Some(Operation::Launch),
+                ..
+            }) => untold = 0,
+            Err(Error::Busy { holder: None, .. }) if untold < LOCK_ATTEMPTS => untold += 1,
+            result => return result,
+        }
+        thread::sleep(retry);
+        retry = drain_backoff(retry);
+    }
 }
 
 /// The next after hook wait, doubling up to `DRAIN_RETRY_MAX`.

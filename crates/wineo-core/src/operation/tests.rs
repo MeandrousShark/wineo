@@ -406,6 +406,65 @@ fn launches_claiming_together_each_get_a_turn() {
     }
 }
 
+/// An after hook waits out a canceled exec that holds its environment alone,
+/// also when it looks while the exec's record is empty, as it is for a moment
+/// each time the exec takes the locks and lets them go.
+#[test]
+fn an_after_hook_waits_out_a_claim_whose_record_is_empty() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let prefix = root.path().join("prefix");
+    let claimed = locks
+        .acquire(Operation::Launch, "game", &[&prefix])
+        .unwrap()
+        .claim(PATIENCE)
+        .unwrap()
+        .expect("nothing else holds it");
+    let record_as = |claimed: &Guard, text: &str| {
+        for (file, _) in &claimed.files {
+            file.set_len(0).unwrap();
+            file.write_all_at(text.as_bytes(), 0).unwrap();
+        }
+    };
+    record_as(&claimed, "");
+    assert_eq!(locks.busy_with("game").unwrap(), None);
+    thread::scope(|scope| {
+        let hook = scope.spawn(|| locks.after_hook(None, "game"));
+        // Longer than one go at the locks takes, both while the record is
+        // empty and while it isn't.
+        for text in ["", "launch\n", ""] {
+            record_as(&claimed, text);
+            thread::sleep(LOCK_RETRY * LOCK_ATTEMPTS * 4);
+            assert!(!hook.is_finished(), "gave up at {text:?}");
+        }
+        drop(claimed);
+        hook.join().unwrap().unwrap();
+    });
+}
+
+/// An after hook isn't kept waiting by an operation that isn't a launch, or
+/// forever by a holder that never says what it is.
+#[test]
+fn an_after_hook_gives_up_on_a_holder_that_isnt_a_launch() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let held = locks.acquire(Operation::Remove, "game", &[]).unwrap();
+    let holder = |result: Result<Guard>| match result {
+        Err(Error::Busy { holder, .. }) => holder,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        holder(locks.after_hook(None, "game")),
+        Some(Operation::Remove)
+    );
+    for (file, _) in &held.files {
+        file.set_len(0).unwrap();
+    }
+    let began = std::time::Instant::now();
+    assert_eq!(holder(locks.after_hook(None, "game")), None);
+    assert!(began.elapsed() < Duration::from_secs(60));
+}
+
 /// A claim waits no longer than its patience for another one.
 #[test]
 fn a_claim_gives_up_on_another_that_never_ends() {
