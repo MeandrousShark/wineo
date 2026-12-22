@@ -36,6 +36,75 @@ fn the_desktop_entry_checkbox_is_gone_on_macos() {
     assert!(linux.contains(&label), "{linux:?}");
 }
 
+/// A native environment runs the platform's own programs, so what New says
+/// about one names the platform: the choice page, Details, and the Summary.
+#[test]
+fn native_is_named_for_the_platform() {
+    let root = tempfile::tempdir().unwrap();
+    let texts = |capabilities, start: Option<Source>| {
+        let mut page = Page::new_on(paths(root.path()), capabilities).0;
+        if let Some(source) = start {
+            let _ = page.update(Event::Start(Kind::Native, source));
+        }
+        element_texts(page.view_with_key_availability(Palette::DARK, false))
+    };
+    for (capabilities, own, detail, other) in [
+        (
+            Capabilities::MACOS,
+            "Native Mac",
+            "A Mac program already on disk.",
+            "Linux",
+        ),
+        (
+            Capabilities::LINUX,
+            "Native Linux",
+            "A Linux program already on disk.",
+            "Mac",
+        ),
+    ] {
+        let choose = texts(capabilities, None);
+        let existing = texts(capabilities, Some(Source::Executable));
+        let empty = texts(capabilities, Some(Source::Empty));
+        for (shown, expected) in [
+            (&choose, own.to_owned()),
+            (&choose, detail.to_owned()),
+            (
+                &existing,
+                format!("New environment - {own} existing install"),
+            ),
+            (&empty, format!("New environment - Empty {own}")),
+        ] {
+            assert!(shown.contains(&expected), "{expected}: {shown:?}");
+        }
+        for shown in [&choose, &existing, &empty] {
+            assert!(!shown.iter().any(|text| text.contains(other)), "{shown:?}");
+        }
+        let draft = Draft {
+            kind: Kind::Native,
+            ..Draft::default()
+        };
+        let review = Review {
+            runner: None,
+            runner_row: None,
+            template: None,
+            arch: Arch::Win64,
+            prefix: None,
+            adopted: false,
+            omitted_components: false,
+            dropped: None,
+            prerequisite: None,
+        };
+        let summary = summary_groups(&draft, &review, capabilities);
+        assert!(
+            summary
+                .iter()
+                .flat_map(|(_, fields)| fields)
+                .any(|(_, value)| value == own),
+            "{summary:?}"
+        );
+    }
+}
+
 #[test]
 fn win32_is_offered_only_where_linux_runners_are() {
     let root = tempfile::tempdir().unwrap();

@@ -517,10 +517,10 @@ fn an_empty_name_with_an_environment_override_creates_without_a_title() {
         assert_eq!(draft.target_title(), None);
         let review = prepare(&paths, &draft).unwrap();
         let report = perform(&paths, draft, review, Token::new(), |_| {}, |_| {});
-        assert!(report.registered, "{kind}: {:?}", report.notes);
+        assert!(report.registered, "{kind:?}: {:?}", report.notes);
         assert!(
             !read_config(&paths, "my-env").contains("title"),
-            "{kind}: {}",
+            "{kind:?}: {}",
             read_config(&paths, "my-env")
         );
         assert_eq!(card_title_of(&paths, "my-env"), "my-env");
@@ -1629,18 +1629,18 @@ fn the_fetch_runs_after_creation_outside_the_create_lock() {
         let _ = page.update(Event::Name("Hollow Knight".to_owned()));
         let _ = page.update(Event::Runner("fake".to_owned()));
         settle(&mut page);
-        assert!(page.checked().is_ok(), "{kind}: {:?}", page.summary);
+        assert!(page.checked().is_ok(), "{kind:?}: {:?}", page.summary);
         let task = page.update_with_key_availability(Event::Create, true);
         drive(&mut page, task, true);
-        assert_eq!(page.stage, Stage::Finished, "{kind}");
+        assert_eq!(page.stage, Stage::Finished, "{kind:?}");
         let report = page.report.as_ref().unwrap();
-        assert!(report.registered, "{kind}: {:?}", report.notes);
-        assert_eq!(report.art_error, None, "{kind}");
+        assert!(report.registered, "{kind:?}: {:?}", report.notes);
+        assert_eq!(report.art_error, None, "{kind:?}");
         // The identity creation handed back, the id its entry got.
         let created = EnvironmentIdentity::peek(&paths, "hollow-knight");
         assert!(
             created.is_some_and(|identity| identity.id().is_some()),
-            "{kind}"
+            "{kind:?}"
         );
         assert_eq!(
             *calls.lock().unwrap(),
@@ -1650,7 +1650,7 @@ fn the_fetch_runs_after_creation_outside_the_create_lock() {
                 lock: "Ok(None)".to_owned(),
                 identity: created,
             }],
-            "{kind}"
+            "{kind:?}"
         );
     }
 }
@@ -2198,7 +2198,7 @@ fn back_from_untouched_details_or_choose_asks_nothing() {
         assert_eq!(page.stage, Stage::Choose);
         assert!(page.take_action().is_none());
         let _ = page.back();
-        assert!(!page.leave_prompt, "{kind} {source}");
+        assert!(!page.leave_prompt, "{kind:?} {source}");
         assert!(matches!(page.take_action(), Some(Action::Choose)));
     }
 }
@@ -2751,7 +2751,11 @@ fn reasons_for_untouched_fields_are_quiet_until_they_are_touched() {
         (Kind::Native, Source::Executable),
     ] {
         switch(&mut page, kind, source);
-        assert_eq!(page.problem(), quiet("Choose a program"), "{kind} {source}");
+        assert_eq!(
+            page.problem(),
+            quiet("Choose a program"),
+            "{kind:?} {source}"
+        );
     }
     // Typed and cleared, they're errors.
     let _ = page.update(Event::Path("/games/hades.sh".to_owned()));

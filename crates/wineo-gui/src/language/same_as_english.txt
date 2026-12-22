@@ -265,6 +265,7 @@ store-row-version
 new-title
 new-kind-windows
 new-kind-native
+new-kind-native-mac
 new-template
 new-runner-override
 new-arch-override
