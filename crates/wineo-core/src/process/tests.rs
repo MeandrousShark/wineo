@@ -455,6 +455,48 @@ fn a_leader_that_cant_be_checked_after_its_members_makes_the_kill_prove_nothing(
     assert!(status.success(), "{status:?}");
 }
 
+/// A kill tells whether it signaled anything apart from what it proved: one
+/// that stopped partway did, and one whose leader was already dead didn't.
+#[test]
+fn a_kill_tells_whether_it_signaled_anything() {
+    let owned = ready_group("sleep 30 >/dev/null 2>&1 & echo ready; wait");
+    let identity = Identity::of(owned.id()).unwrap();
+    let group = identity.group;
+    let tell = |read: &dyn Fn(u32) -> ProcRead| {
+        let mut signaled = false;
+        let ownership = identity
+            .signal_if_owned_telling(
+                Signal::KILL,
+                &read,
+                &open_group_members,
+                &steady_clock(),
+                &mut signaled,
+            )
+            .unwrap();
+        (ownership, signaled)
+    };
+    assert_eq!(
+        tell(&|_| ProcRead::Unknown),
+        (GroupOwnership::Unknown, false)
+    );
+    let leader_unreadable = |pid| {
+        if pid == group {
+            ProcRead::Unknown
+        } else {
+            read_stat(pid)
+        }
+    };
+    assert_eq!(tell(&leader_unreadable), (GroupOwnership::Unknown, true));
+
+    let whole = ready_group("echo ready; sleep 30; :");
+    let identity = Identity::of(whole.id()).unwrap();
+    let (ownership, signaled) = identity.signal_if_owned_noting(Signal::KILL);
+    assert_eq!(
+        (ownership.unwrap(), signaled),
+        (GroupOwnership::Owned, true)
+    );
+}
+
 /// A group's members as a kill lists them.
 type Listed = Result<Vec<(u32, u64, Member)>, ()>;
 

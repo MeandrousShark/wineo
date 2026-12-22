@@ -44,6 +44,16 @@ struct AroundLeader<C, P, S> {
     sent: S,
 }
 
+/// The real looks.
+fn around_leader()
+-> AroundLeader<impl Fn(Look) -> Option<ClockRead>, impl Fn() -> Option<u64>, impl Fn(bool)> {
+    AroundLeader {
+        clock: os::start_clock_now,
+        pid_max: os::pid_max,
+        sent: |_| {},
+    }
+}
+
 /// Telling a recorded process group apart from one that reused its number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupOwnership {
@@ -168,6 +178,24 @@ impl Identity {
         self.signal_if_owned_by(signal, &read_stat)
     }
 
+    /// `signal_if_owned`, also telling whether any signal was sent. One that
+    /// loses its proof partway answers `Unknown`, or an error, with some
+    /// members already signaled.
+    pub(crate) fn signal_if_owned_noting(
+        &self,
+        signal: Signal,
+    ) -> (io::Result<GroupOwnership>, bool) {
+        let mut signaled = false;
+        let ownership = self.signal_if_owned_telling(
+            signal,
+            &read_stat,
+            &open_group_members,
+            &around_leader(),
+            &mut signaled,
+        );
+        (ownership, signaled)
+    }
+
     /// `signal_if_owned`, re-checking each member just before its signal
     /// with `read`.
     fn signal_if_owned_by(
@@ -185,12 +213,7 @@ impl Identity {
         read: &impl Fn(u32) -> ProcRead,
         list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
     ) -> io::Result<GroupOwnership> {
-        let around = AroundLeader {
-            clock: os::start_clock_now,
-            pid_max: os::pid_max,
-            sent: |_| {},
-        };
-        self.signal_if_owned_clocked(signal, read, list, &around)
+        self.signal_if_owned_clocked(signal, read, list, &around_leader())
     }
 
     /// `signal_if_owned_with`, with the looks around the leader's signal
@@ -205,6 +228,23 @@ impl Identity {
             impl Fn() -> Option<u64>,
             impl Fn(bool),
         >,
+    ) -> io::Result<GroupOwnership> {
+        self.signal_if_owned_telling(signal, read, list, around, &mut false)
+    }
+
+    /// `signal_if_owned_clocked`, setting `signaled` once any signal is
+    /// sent, whatever the answer.
+    fn signal_if_owned_telling(
+        &self,
+        signal: Signal,
+        read: &impl Fn(u32) -> ProcRead,
+        list: &impl Fn(u32) -> Result<Vec<(u32, u64, Member)>, ()>,
+        around: &AroundLeader<
+            impl Fn(Look) -> Option<ClockRead>,
+            impl Fn() -> Option<u64>,
+            impl Fn(bool),
+        >,
+        signaled: &mut bool,
     ) -> io::Result<GroupOwnership> {
         let group = self.group;
         match self.ownership() {
@@ -235,7 +275,6 @@ impl Identity {
         }
 
         let mut seen = BTreeSet::new();
-        let mut signaled = false;
         let mut leader = None;
         for (pid, start_time, member) in members {
             if pid == group {
@@ -253,13 +292,13 @@ impl Identity {
                 None => return Ok(GroupOwnership::Unknown),
             }
             if !member.exited()? {
-                signaled |= member.signal(signal)?;
+                *signaled |= member.signal(signal)?;
             }
             seen.insert((pid, start_time));
         }
         // A member can fork while the others are signalled, and its child
         // was never read. The live leader proves the group for these reads.
-        signaled |= self.resweep(signal, read, list, &mut seen, None, &|| {
+        *signaled |= self.resweep(signal, read, list, &mut seen, None, &|| {
             self.leader_is_recorded()
         });
         let Some((start_time, member)) = leader else {
@@ -282,7 +321,7 @@ impl Identity {
             let sent = member.signal(signal)?;
             (around.sent)(sent);
             let after = before.and_then(|_| (around.clock)(Look::After));
-            signaled |= sent;
+            *signaled |= sent;
             if sent {
                 window = before.zip(after);
             }
@@ -305,10 +344,10 @@ impl Identity {
             && (around.pid_max)().is_some_and(|max| max >= MIN_PID_MAX)
             && let Some(cutoff) = os::cutoff_after(before, after)
         {
-            signaled |= self.resweep(signal, read, list, &mut seen, Some(cutoff), &|| true);
+            *signaled |= self.resweep(signal, read, list, &mut seen, Some(cutoff), &|| true);
         }
 
-        if signaled {
+        if *signaled {
             Ok(GroupOwnership::Owned)
         } else {
             Ok(self.ownership())

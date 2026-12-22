@@ -518,7 +518,8 @@ impl Running {
     }
 }
 
-const STARTED_UNCONFIRMED: &str = "the started hook's processes could not be confirmed stopped";
+pub(crate) const STARTED_UNCONFIRMED: &str =
+    "the started hook's processes could not be confirmed stopped";
 
 /// What the drop says when a member outlived its kills. Dropping has no
 /// channel to return it on, like `launch/orchestration.rs`'s warnings.

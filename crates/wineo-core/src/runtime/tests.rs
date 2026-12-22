@@ -981,8 +981,20 @@ fn a_lost_hook_whose_leader_exits_before_its_kill_settles_in_the_wait() {
     assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
 }
 
-/// A lost hook's member still running when the wait runs out gets the live
-/// stop's warning, and the run is released all the same.
+/// The answer for a hook nothing was signaled in, in its exact words.
+fn assert_left_alone(hook: &HookCleanup, group: u32) {
+    assert_eq!(*hook, HookCleanup::Unverified { group });
+    assert_eq!(
+        hook.warning().unwrap(),
+        format!(
+            "the started hook of the lost run (process group {group}) could not be confirmed as wineo's, so it was left alone"
+        )
+    );
+}
+
+/// A lost hook's member still running when the wait runs out was never
+/// signaled, as its shell had exited, so the warning says it was left alone,
+/// and the run is released all the same.
 #[test]
 fn a_lost_hooks_member_that_outlives_the_wait_is_a_warning() {
     let root = tempfile::tempdir().unwrap();
@@ -992,11 +1004,7 @@ fn a_lost_hooks_member_that_outlives_the_wait_is_a_warning() {
     let lost = runtime
         .clean_up_lost(Duration::from_millis(500), &root.path().join("stats.jsonl"))
         .unwrap();
-    assert_eq!(lost.hook, HookCleanup::Outlived);
-    assert_eq!(
-        lost.hook.warning().as_deref(),
-        Some("the started hook's processes were still running after wineo stopped them")
-    );
+    assert_left_alone(&lost.hook, identity.group);
     assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
     assert_eq!(runtime.read_state().unwrap().unwrap().started, None);
 }
@@ -1088,6 +1096,69 @@ fn an_unsignaled_hooks_wait_ends_soon_once_nothing_proves_the_group() {
         },
     );
     assert_eq!(goes, HookCleanup::Killed);
+}
+
+/// A shell that's dead but not reaped still leads the group, and that
+/// doesn't keep the cleanup waiting out its whole bound for a member nothing
+/// was sent to.
+#[test]
+fn an_unsignaled_hook_with_an_unreaped_shell_is_left_alone_soon() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (_leader, identity) = exited_leader_with("sleep 60");
+    lost_steam_run_with_hook_identity(&runtime, &identity);
+    let began = Instant::now();
+    let lost = runtime
+        .clean_up_lost(Duration::from_secs(40), &root.path().join("stats.jsonl"))
+        .unwrap();
+    let took = began.elapsed();
+    assert_left_alone(&lost.hook, identity.group);
+    assert!(took < Duration::from_secs(20), "{took:?}");
+    assert_eq!(
+        process::group_has_live_members(identity.group),
+        Some(true),
+        "it was signaled"
+    );
+}
+
+/// A kill that lost its proof partway, or failed, after it had signaled
+/// something never says the hook was left alone, and one that signaled
+/// nothing never says wineo stopped it.
+#[test]
+fn a_hook_is_only_left_alone_when_nothing_was_signaled() {
+    let settle = |answer, signaled, bound, live| {
+        settle_hook_kill(
+            7,
+            answer,
+            signaled,
+            Duration::from_millis(bound),
+            || GroupOwnership::Owned,
+            |_| live,
+            |_| live.map(|live: bool| !live),
+        )
+    };
+    let failed = || Err(io::Error::from(io::ErrorKind::PermissionDenied));
+    let left = HookCleanup::Unverified { group: 7 };
+    for answer in [|| Ok(GroupOwnership::Unknown), failed] {
+        for (bound, live, signaled) in [
+            (300, Some(true), HookCleanup::Outlived),
+            (300, Some(false), HookCleanup::Killed),
+            (300, None, HookCleanup::Unconfirmed),
+            (0, Some(true), HookCleanup::Unconfirmed),
+        ] {
+            assert_eq!(settle(answer(), true, bound, live), signaled, "{bound}");
+        }
+        for (bound, live) in [(300, Some(true)), (300, None), (0, Some(true))] {
+            assert_eq!(settle(answer(), false, bound, live), left, "{bound}");
+        }
+    }
+    let owned = || Ok(GroupOwnership::Owned);
+    assert_eq!(settle(owned(), false, 300, Some(true)), left);
+    assert_eq!(settle(owned(), true, 0, Some(true)), HookCleanup::Killed);
+    assert_eq!(
+        HookCleanup::Unconfirmed.warning().unwrap(),
+        "the started hook's processes could not be confirmed stopped"
+    );
 }
 
 /// The hook's wait, with its reads given: a leaderless group that settles
@@ -1673,7 +1744,7 @@ fn a_lost_crossover_run_of_unknown_ownership_never_runs_wineserver() {
 }
 
 /// A lost CrossOver run's started hook whose member outlives the wait gets
-/// the same warning as on Wine, and the game is still ended through the
+/// the same left alone warning as on Wine, and the game is still ended through the
 /// bottle.
 #[test]
 fn a_lost_crossover_runs_hook_that_outlives_the_wait_is_a_warning() {
@@ -1692,11 +1763,7 @@ fn a_lost_crossover_runs_hook_that_outlives_the_wait_is_a_warning() {
     let lost = runtime
         .clean_up_lost(Duration::from_millis(500), &stats_log)
         .unwrap();
-    assert_eq!(lost.hook, HookCleanup::Outlived);
-    assert_eq!(
-        lost.hook.warning().as_deref(),
-        Some("the started hook's processes were still running after wineo stopped them")
-    );
+    assert_left_alone(&lost.hook, hook.group);
     assert_eq!(lost.run, LostRunCleanup::Killed { warning: None });
     assert_eq!(lost_lines(&stats_log), 1);
     drop(wrapper);
