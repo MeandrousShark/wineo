@@ -1295,10 +1295,12 @@ fn a_bottle_the_app_cant_run_is_refused_wherever_its_named() {
         assert!(validate_messages(&f, &app, "game", "prefix_refused").is_empty());
 
         // Written by hand, so nothing refused it before now.
-        hand_written(&f, "game", runner, &dir("bad"));
+        let bad = dir("bad");
+        assert!(message.contains(bad.to_str().unwrap()), "{message}");
+        hand_written(&f, "game", runner, &bad);
         assert_eq!(
             validate_messages(&f, &app, "game", "prefix_refused"),
-            [message.as_str()]
+            [message.replace(bad.to_str().unwrap(), &f.shown(&bad))]
         );
         let path = f.config_dir().join("environments/game.toml");
         let target = "\n[targets.game]\nexe = 'C:\\game.exe'\ndefault = true\n";
@@ -1343,8 +1345,12 @@ fn a_bottle_the_app_cant_run_still_comes_back_from_the_trash() {
     let [message] = &messages[..] else {
         panic!("{messages:?}");
     };
-    assert!(message.contains(dir.to_str().unwrap()), "{message}");
-    refused(&run(&f, &app, &["exec", "game", "winecfg"]), message);
+    let shown = f.shown(&dir);
+    assert!(message.contains(&shown), "{message}");
+    refused(
+        &run(&f, &app, &["exec", "game", "winecfg"]),
+        &message.replace(&shown, dir.to_str().unwrap()),
+    );
 }
 
 /// A launch refuses a variable wineo manages on CrossOver, so `validate`
