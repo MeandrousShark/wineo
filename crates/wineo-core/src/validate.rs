@@ -1701,7 +1701,10 @@ fn check_wine(
             None
         }
         Err(err) => {
-            let message = if Capabilities::current().has(Feature::RunnerDownloads) {
+            // No download gets CrossOver, even where its names aren't reserved.
+            let downloads = Capabilities::current().has(Feature::RunnerDownloads)
+                && !crate::crossover::is_name(&wine.runner);
+            let message = if downloads {
                 format!("{}\nGet one with: wineo runners download", chain(&err))
             } else {
                 chain(&err)

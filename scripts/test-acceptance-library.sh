@@ -2,14 +2,17 @@
 # Runs scripts/acceptance-library.sh into temporary folders and checks the
 # refusals, the game count, that every game is described in the summary, and
 # that two runs write identical libraries. Nothing here touches the real HOME
-# or XDG directories, and no wineo binary is needed.
+# or XDG directories, and no wineo binary is needed. Runs on Linux and macOS,
+# with the bash and tools each comes with.
 #
 # Usage: scripts/test-acceptance-library.sh
 # Exits non-zero if any case behaves wrongly.
 set -euo pipefail
+unset CDPATH
 
-script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 script=$script_dir/acceptance-library.sh
+system=$(uname -s)
 
 tmp=$(mktemp -d)
 # A run that stops mid-case can leave the 0300 folder behind, which rm can't
@@ -47,6 +50,7 @@ expect_exit "too many arguments" 2 "$tmp/a" "$tmp/b"
 # A fresh folder works, and the game count matches the files and the summary.
 expect_exit "new folder" 0 "$tmp/one"
 envs=$(find "$tmp/one/config/environments" -name '*.toml' | wc -l)
+envs=$((envs)) # macOS's wc pads the number
 if [[ $envs -ge 40 ]]; then pass; else fail "only $envs games, wanted at least 40"; fi
 rows=$(awk '/^Name /{t=1; next} t && NF==0{exit} t' "$tmp/out" | wc -l)
 if grep -q "^Wrote $envs games to " "$tmp/out" && [[ $rows -eq $envs ]]; then
@@ -60,6 +64,34 @@ else
     fail "library.toml or the long-running stub is missing"
 fi
 
+# What to do next: the command for the library everywhere, and the one for
+# host/ only on Linux, since macOS ignores XDG_* and offers neither emulated
+# nor Epic games.
+program=wineo-gui
+if [[ $system == Darwin ]]; then program=/Applications/wineo.app/Contents/MacOS/wineo-gui; fi
+printf -v shown '%q' "$(realpath -- "$tmp/one")"
+if [[ $(grep 'WINEO_PORTABLE_DIR=' "$tmp/out") == "Open it with: env WINEO_PORTABLE_DIR=$shown $program" ]]; then
+    pass
+else
+    fail "the summary doesn't say how to open the library"
+fi
+if grep -q 'XDG_CONFIG_HOME=' "$tmp/out"; then host_command=Linux; else host_command=Darwin; fi
+if [[ $host_command == "$system" ]]; then pass; else fail "the command for host/ is wrong for $system"; fi
+
+# The script's own date arithmetic: a run of days over a month's end, and a
+# session that ends on the next day.
+marathon=$tmp/one/stats/wine-marathon-player.jsonl
+if [[ $(wc -l <"$marathon") -eq 40 ]] &&
+    [[ $(sed -n 1p "$marathon") == *'"started_at":"2026-09-20T18:00:00Z","ended_at":"2026-09-21T04:00:00Z"'* ]] &&
+    [[ $(sed -n 12p "$marathon") == *'"started_at":"2026-10-01T18:00:00Z","ended_at":"2026-10-02T04:00:00Z"'* ]] &&
+    [[ $(sed -n 40p "$marathon") == *'"started_at":"2026-10-29T18:00:00Z","ended_at":"2026-10-30T04:00:00Z"'* ]] &&
+    grep -qF '"started_at":"2025-12-30T22:00:00Z","ended_at":"2025-12-30T23:00:00Z"' "$tmp/one/stats/gog-ember-signal.jsonl" &&
+    grep -qF '"started_at":"2026-10-28T21:00:00Z","ended_at":"2026-10-29T00:00:00Z"' "$tmp/one/stats/gog-iron-harbor.jsonl"; then
+    pass
+else
+    fail "the play sessions have wrong dates"
+fi
+
 # Every source detection input is present at least once.
 for pattern in 'kind = "proxied"' 'kind = "native"' '^gog_id' '^heroic_id' 'store = "egs"' 'store = "amazon"' '^\[emulation\]'; do
     if grep -lq "$pattern" "$tmp"/one/config/environments/*.toml; then
@@ -68,6 +100,38 @@ for pattern in 'kind = "proxied"' 'kind = "native"' '^gog_id' '^heroic_id' 'stor
         fail "no game has $pattern"
     fi
 done
+
+# The macOS games (plan 0078): one of each kind of environment a Mac refuses
+# that the patterns above don't cover, and one per CrossOver app on a bottle.
+# A bottle is told by cxbottle.conf, and wineo runs only an arm64 one, with
+# Preview set for crossover-preview.
+for name in linux-proton linux-epic mac-crossover mac-crossover-preview; do
+    file=$tmp/one/config/environments/$name.toml
+    prefix=$tmp/one/prefixes/$name
+    case $name in
+        linux-proton) runner=GE-Proton99-99 holds=pfx/system.reg ;;
+        linux-epic) runner=wine holds=system.reg ;;
+        *) runner=${name#mac-} holds=cxbottle.conf ;;
+    esac
+    if grep -qxF "runner = \"$runner\"" "$file" && [[ -f $prefix/$holds ]]; then
+        pass
+    else
+        fail "$name doesn't have the runner $runner and a prefix with $holds"
+    fi
+    if [[ $name != mac-* ]]; then
+        if [[ -e $prefix/cxbottle.conf ]]; then fail "$name is on a bottle"; else pass; fi
+    elif [[ $(sed -n 1p "$prefix/cxbottle.conf") == '[Bottle]' ]] &&
+        grep -qxF '"WineArch" = "arm64"' "$prefix/cxbottle.conf" && grep -qxF '"Preview" = "1"' "$prefix/cxbottle.conf"; then
+        pass
+    else
+        fail "$name's bottle isn't one its CrossOver could run"
+    fi
+done
+if grep -qxF 'epic_id = "AppLinuxOnly"' "$tmp/one/config/environments/linux-epic.toml"; then
+    pass
+else
+    fail "linux-epic has no epic_id"
+fi
 
 # A Wine game keeps its prefix outside the prefix root (plan 0070), for the
 # environment page's Advanced section, and the prefix is built there.
@@ -177,9 +241,16 @@ no_leftovers() {
     fi
 }
 
-# fingerprint DIR: every path, mode, and content hash under DIR, so a change
-# to a single byte shows.
-fingerprint() { (cd "$1" && find . -printf '%p %m %l\n' -type f -exec sha256sum {} + | sort); }
+# fingerprint DIR: every path, mode, link target, and content hash under DIR,
+# so a change to a single byte shows.
+if [[ $system == Darwin ]]; then
+    paths_and_modes() { find . -exec stat -f '%N %Lp %Y' {} +; }
+    hashes() { find . -type f -exec env LC_ALL=C shasum -a 256 {} +; }
+else
+    paths_and_modes() { find . -printf '%p %m %l\n'; }
+    hashes() { find . -type f -exec sha256sum {} +; }
+fi
+fingerprint() { (cd "$1" && { paths_and_modes && hashes; } | sort); }
 
 # refused LABEL PARENT TARGET...: the script refuses TARGET (and leaves it
 # untouched), without leaving a work folder in PARENT.
@@ -253,17 +324,31 @@ expect_exit "dot" 1 .
 expect_exit "dot dot" 1 ..
 expect_exit "root" 1 /
 
+# A parent whose name ends in a newline, beside one without it: refused, and
+# not taken for the other.
+mkdir "$tmp/twin" "$tmp/twin"$'\n'
+expect_exit "parent ending in a newline" 1 "$tmp/twin"$'\n/lib'
+if [[ -z $(ls -A "$tmp/twin") && -z $(ls -A "$tmp/twin"$'\n') ]]; then pass; else fail "a parent ending in a newline was written to"; fi
+got=0
+(cd "$tmp/twin"$'\n' && "$script" lib) >/dev/null 2>"$tmp/err" || got=$?
+if [[ $got -eq 1 && -z $(ls -A "$tmp/twin"$'\n') ]] && grep -q "can't hold a quote" "$tmp/err"; then
+    pass
+else
+    fail "a working folder ending in a newline: exit $got"
+fi
+
 # A path the imported emulated game's TOML string can't hold is refused
 # and leaves nothing behind.
 for name in 'quote"d' 'back\slash' $'new\nline' $'tab\there'; do
-    expect_exit "unquotable folder name ${name@Q}" 1 "$tmp/$name"
+    printf -v shown '%q' "$name"
+    expect_exit "unquotable folder name $shown" 1 "$tmp/$name"
     if grep -q "can't hold a quote, backslash, or control character" "$tmp/err"; then
         pass
     else
-        fail "${name@Q}: refusal doesn't say why"
+        fail "$shown: refusal doesn't say why"
     fi
-    if [[ -e $tmp/$name ]]; then fail "${name@Q}: the folder was made"; else pass; fi
-    no_leftovers "unquotable folder name ${name@Q}" "$tmp"
+    if [[ -e $tmp/$name ]]; then fail "$shown: the folder was made"; else pass; fi
+    no_leftovers "unquotable folder name $shown" "$tmp"
 done
 
 # A race, reproduced by an exported `ls` that changes DIR right after the
@@ -322,7 +407,8 @@ placeheld() {
     text=$(<"$1/$tekken")
     printf '%s\n' "${text//"$dir"/DIR}"
 }
-if diff -r --exclude=tekken-3.toml "$tmp/one" "$tmp/empty" >/dev/null &&
+all_but_tekken() { fingerprint "$1" | grep -vF "  ./$tekken"; }
+if diff <(all_but_tekken "$tmp/one") <(all_but_tekken "$tmp/empty") >/dev/null &&
     diff <(placeheld "$tmp/one") <(placeheld "$tmp/empty") >/dev/null; then
     pass
 else
@@ -340,6 +426,88 @@ if grep -qxF 'rom = "~/roms/duckstation/Tekken 3 (USA).chd"' "$tmp/one/$tekken";
 else
     fail "$tekken doesn't store its rom under ~"
 fi
+
+# A tool that fails part way stops the script, with an empty DIR left empty and
+# no work folder left. Each tool is a stub that counts its calls and fails one of
+# them: first none, to learn how many there are, then the first and the last.
+# rm is left out, since only the cleanup uses it, and so is macOS's rename,
+# which the races above cover.
+mkdir "$tmp/stubs" "$tmp/calls" "$tmp/broken"
+tools=(uname basename dirname realpath ls mktemp mkdir chmod ln cp cat base64 awk wc)
+if [[ $system != Darwin ]]; then tools+=(mv); fi
+for tool in "${tools[@]}"; do
+    {
+        echo '#!/bin/bash'
+        printf 'tool=%q real=%q calls=%q\n' "$tool" "$(command -v "$tool")" "$tmp/calls"
+        cat <<'STUB'
+n=0
+if [[ -e $calls/$tool ]]; then read -r n <"$calls/$tool"; fi
+echo $((n + 1)) >"$calls/$tool"
+if [[ $FAIL_TOOL == "$tool" && $FAIL_AT -eq $((n + 1)) ]]; then
+    echo "$tool: made to fail" >&2
+    exit 1
+fi
+exec "$real" "$@"
+STUB
+    } >"$tmp/stubs/$tool"
+    chmod +x "$tmp/stubs/$tool"
+done
+# with_failure TOOL N DIR: runs the script into DIR with TOOL's Nth call failing.
+with_failure() {
+    rm -f "$tmp/calls"/*
+    mkdir "$3"
+    FAIL_TOOL=$1 FAIL_AT=$2 PATH=$tmp/stubs:$PATH "$script" "$3" >/dev/null 2>"$tmp/err"
+}
+if with_failure none 0 "$tmp/broken/none"; then pass; else fail "the script fails with counting stubs"; fi
+mkdir "$tmp/counts"
+cp "$tmp/calls"/* "$tmp/counts/"
+for tool in "${tools[@]}"; do
+    if [[ ! -e $tmp/counts/$tool ]]; then
+        fail "$tool is never called, so its stub checks nothing"
+        continue
+    fi
+    for at in 1 "$(cat "$tmp/counts/$tool")"; do
+        if with_failure "$tool" "$at" "$tmp/broken/lib"; then
+            fail "$tool failing at call $at didn't stop the script"
+        elif [[ -n $(ls -A "$tmp/broken/lib") ]] || ! grep -qE "$tool: made to fail|can't list" "$tmp/err"; then
+            fail "$tool failing at call $at left a library, or something else failed first"
+        else
+            pass
+        fi
+        rm -rf "$tmp/broken/lib"
+        no_leftovers "$tool failing at call $at" "$tmp/broken"
+    done
+done
+
+# Ctrl+C, sent to the whole process group as a terminal does, right after the
+# work folder is made and before the script knows its name.
+cat >"$tmp/stubs/mktemp" <<STUB
+#!/bin/bash
+"$(command -v mktemp)" "\$@"
+kill -INT 0
+STUB
+got=0
+PATH=$tmp/stubs:$PATH FAIL_TOOL='' FAIL_AT=0 perl -e 'setpgrp(0, 0); exec @ARGV' "$script" "$tmp/broken/lib" >/dev/null 2>&1 || got=$?
+if [[ $got -eq 1 && ! -e $tmp/broken/lib ]]; then pass; else fail "Ctrl+C at mktemp: exit $got"; fi
+no_leftovers "Ctrl+C at mktemp" "$tmp/broken"
+
+# A leading dash, in the folder's name and its parent's, a space, and a plus.
+# The parent isn't found through CDPATH either.
+mkdir -p "$tmp/odd/-pa rent+" "$tmp/cdpath/-pa rent+"
+for args in "-- -lib" "-lib2" "-- -pa rent+/lib" "-pa rent+/lib2"; do
+    name=${args#-- }
+    words=("$name")
+    if [[ $name != "$args" ]]; then words=(-- "$name"); fi
+    got=0
+    (cd "$tmp/odd" && CDPATH=$tmp/cdpath "$script" "${words[@]}") >/dev/null 2>"$tmp/err" || got=$?
+    if [[ $got -eq 0 && -f $tmp/odd/$name/config/library.toml ]]; then
+        pass
+    else
+        fail "$args: exit $got: $(cat "$tmp/err")"
+    fi
+done
+if [[ -z $(ls -A "$tmp/cdpath/-pa rent+") ]]; then pass; else fail "the library went through CDPATH"; fi
+no_leftovers "odd names" "$tmp/odd/-pa rent+"
 
 # A relative path works from another folder and lands there.
 mkdir "$tmp/cwd"
