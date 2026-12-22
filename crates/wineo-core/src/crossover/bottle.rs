@@ -19,8 +19,22 @@ pub const CONF: &str = "cxbottle.conf";
 pub(crate) const TEMPLATE: &str = "win11_64";
 pub(crate) const ARCH: &str = "arm64";
 
+/// Whether `dir` is a bottle to wineo, the one answer for every check. Where
+/// CrossOver's names are reserved, its `cxbottle.conf` alone says so. On
+/// Linux, CrossOver's own bottles are prefixes Wine and Proton can use, so
+/// only an arm64 one, which they can't run, counts, and any other, one whose
+/// arch can't be read included, is the plain prefix it holds.
 pub fn is_bottle(dir: &Path) -> bool {
-    dir.join(CONF).is_file()
+    is_bottle_by(dir, super::reserved())
+}
+
+fn is_bottle_by(dir: &Path, reserved: bool) -> bool {
+    let conf = dir.join(CONF);
+    conf.is_file()
+        && (reserved
+            || fs::read(&conf).is_ok_and(|text| {
+                setting(&String::from_utf8_lossy(&text), "WineArch").as_deref() == Some(ARCH)
+            }))
 }
 
 /// Whether `dir` is a bottle, or holds one in `pfx/`, which must never pass
@@ -204,6 +218,33 @@ pub(crate) fn left_running(runner: &Runner, dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every folder with a `cxbottle.conf` is a bottle where CrossOver runs,
+    /// and only an arm64 one elsewhere.
+    #[test]
+    fn only_an_arm64_bottle_counts_where_the_names_arent_reserved() {
+        let root = tempfile::tempdir().unwrap();
+        for (conf, elsewhere) in [
+            (&b"[Bottle]\n\"WineArch\" = \"arm64\"\n"[..], true),
+            (
+                b"[Bottle]\n\"Description\" = \"caf\xe9\"\n\"WineArch\" = \"arm64\"\n",
+                true,
+            ),
+            (b"[Bottle]\n\"WineArch\" = \"win64\"\n", false),
+            (b"[Bottle]\n\"WineArch\" = \"win32\"\n", false),
+            (b"[Bottle]\n", false),
+            (b"[EnvironmentVariables]\n\"WineArch\" = \"arm64\"\n", false),
+            (b"", false),
+        ] {
+            fs::write(root.path().join(CONF), conf).unwrap();
+            let shown = String::from_utf8_lossy(conf);
+            assert!(is_bottle_by(root.path(), true), "{shown}");
+            assert_eq!(is_bottle_by(root.path(), false), elsewhere, "{shown}");
+        }
+        fs::remove_file(root.path().join(CONF)).unwrap();
+        assert!(!is_bottle_by(root.path(), true));
+        assert!(!is_bottle_by(root.path(), false));
+    }
 
     #[test]
     fn settings_come_from_the_bottle_section_only() {

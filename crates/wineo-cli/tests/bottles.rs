@@ -1668,3 +1668,179 @@ fn a_clone_cant_nest_with_another_spelling_of_a_named_folder() {
     );
     assert!(!prefixes(&f).join("copy").exists());
 }
+
+/// Where the CrossOver names aren't reserved, which is Linux without the
+/// test switch. A bottle CrossOver made there is the plain Wine or Proton
+/// prefix it holds, and only an arm64 one is refused.
+#[cfg(target_os = "linux")]
+mod on_linux {
+    use super::*;
+
+    const WIN64: &str =
+        "[Bottle]\n\"BottleID\" = \"mine\"\n\"WineArch\" = \"win64\"\n\"MenuMode\" = \"install\"\n";
+    const NO_ARCH: &str = "[Bottle]\n\"BottleID\" = \"mine\"\n";
+    const TARGET: &str = "\n[targets.game]\nexe = \"exit-0\"\ndefault = true\n";
+
+    fn wineo(f: &Fixture) -> Command {
+        let mut command = f.wineo();
+        command.env_remove(CROSSOVER_SWITCH);
+        command
+    }
+
+    fn run(f: &Fixture, args: &[&str]) -> Output {
+        wineo(f).args(args).output().unwrap()
+    }
+
+    /// CrossOver's own folder of bottles, outside wineo's prefix root.
+    fn made(f: &Fixture, name: &str, conf: &str) -> PathBuf {
+        let dir = f.root.path().join("cxoffice").join(name);
+        bottle(&dir, conf);
+        dir
+    }
+
+    fn registered(f: &Fixture, name: &str, runner: &str, prefix: &Path) {
+        hand_written(f, name, runner, prefix);
+        let path = f.config_dir().join(format!("environments/{name}.toml"));
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, text + TARGET).unwrap();
+    }
+
+    fn no_problems(f: &Fixture, name: &str) {
+        let output = run(f, &["validate", name, "--json"]);
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let wine: Vec<_> = json["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|problem| problem["area"] == "wine")
+            .collect();
+        assert!(wine.is_empty(), "{wine:?}");
+    }
+
+    #[test]
+    fn a_bottle_runs_with_wine_and_proton_unless_its_arm64() {
+        let f = Fixture::new();
+        f.install_proton("GE-Proton9-1");
+        for (name, conf) in [("win", WIN64), ("bare", NO_ARCH)] {
+            let dir = made(&f, name, conf);
+            registered(&f, name, "wine", &dir);
+            assert_success(&run(&f, &["run", name]));
+            no_problems(&f, name);
+
+            let compat = f.root.path().join(format!("compat-{name}"));
+            bottle(&compat.join("pfx"), conf);
+            let proton = format!("proton-{name}");
+            registered(&f, &proton, "GE-Proton9-1", &compat);
+            assert_success(&run(&f, &["run", &proton]));
+            no_problems(&f, &proton);
+        }
+
+        let arm = made(&f, "arm", ARM64);
+        registered(&f, "arm", "wine", &arm);
+        let wrong = "holds a CrossOver bottle, but runner wine needs a Wine prefix";
+        refused(&run(&f, &["run", "arm"]), wrong);
+        assert!(!arm.join("fake-pids").exists());
+        let output = run(&f, &["validate", "arm"]);
+        assert!(!output.status.success());
+        assert!(stdout(&output).contains(wrong), "{}", stdout(&output));
+
+        let compat = f.root.path().join("compat-arm");
+        bottle(&compat.join("pfx"), ARM64);
+        registered(&f, "proton-arm", "GE-Proton9-1", &compat);
+        refused(
+            &run(&f, &["run", "proton-arm"]),
+            "holds a CrossOver bottle, but runner GE-Proton9-1 needs a Proton prefix",
+        );
+    }
+
+    #[test]
+    fn new_and_set_take_a_bottle_unless_its_arm64() {
+        let f = Fixture::new();
+        f.install_runner("wine-tkg");
+        let (win, arm) = (made(&f, "win", WIN64), made(&f, "arm", ARM64));
+        let (win, arm) = (win.to_str().unwrap(), arm.to_str().unwrap());
+        assert_success(&run(&f, &["new", "-n", "adopted", "--dir", win]));
+        // Two environments may share one, as they may share any Wine prefix.
+        assert_success(&run(&f, &["new", "-n", "second", "--dir", win]));
+        f.environment("moved", "");
+        assert_success(&run(&f, &["set", "moved", &format!("prefix={win}")]));
+        assert!(f.created_config("moved").contains(win));
+        assert_success(&run(&f, &["set", "moved", "runner=wine-tkg"]));
+        for name in ["adopted", "second", "moved"] {
+            no_problems(&f, name);
+        }
+
+        let wrong = "holds a CrossOver bottle, but runner wine needs a Wine";
+        refused(&run(&f, &["new", "-n", "no", "--dir", arm]), wrong);
+        assert!(f.created_config("no").is_empty());
+        f.environment("stays", "");
+        refused(&run(&f, &["set", "stays", &format!("prefix={arm}")]), wrong);
+        hand_written(&f, "arm", "wine", Path::new(arm));
+        refused(
+            &run(&f, &["set", "arm", "runner=wine-tkg"]),
+            "`arm` runs on wine and `wine-tkg` is a wine runner.",
+        );
+    }
+
+    #[test]
+    fn copies_take_a_bottle_as_it_is_unless_its_arm64() {
+        let f = Fixture::new();
+        let (win, arm) = (made(&f, "win", WIN64), made(&f, "arm", ARM64));
+        let import = |source: &Path, name: &str, adopt: bool| {
+            let mut args = vec!["import", "prefix", source.to_str().unwrap(), "-n", name];
+            args.extend(["--runner", "wine"]);
+            args.extend(adopt.then_some("--adopt"));
+            run(&f, &args)
+        };
+        let copy_to = |name: &str, folder: &Path| {
+            let folder = folder.to_str().unwrap();
+            run(&f, &["portable", "copy", name, "--to", folder])
+        };
+        // CrossOver isn't there to give a copy a new id, as in 1.13.
+        assert_success(&import(&win, "copied", false));
+        assert_eq!(conf(&prefixes(&f).join("copied")), WIN64);
+        assert_success(&import(&win, "adopted", true));
+        assert_success(&run(&f, &["clone", "adopted", "cloned"]));
+        assert_eq!(conf(&prefixes(&f).join("cloned")), WIN64);
+        let folder = f.root.path().join("portable");
+        assert_success(&copy_to("adopted", &folder));
+        assert_eq!(conf(&folder.join("prefixes/adopted")), WIN64);
+
+        let wrong = "holds a CrossOver bottle, but runner wine needs a Wine prefix";
+        refused(&import(&arm, "no", false), wrong);
+        refused(&import(&arm, "no", true), wrong);
+        hand_written(&f, "arm", "wine", &arm);
+        refused(&run(&f, &["clone", "arm", "no"]), wrong);
+        refused(&copy_to("arm", &f.root.path().join("other")), wrong);
+        assert!(f.created_config("no").is_empty());
+        assert!(!prefixes(&f).join("no").exists());
+    }
+
+    #[test]
+    fn a_bottle_comes_back_from_the_trash_unless_its_arm64() {
+        let f = Fixture::new();
+        let win = made(&f, "win", WIN64);
+        registered(&f, "win", "wine", &win);
+        // With its prefix, then without.
+        let removed = run(&f, &["rm", "win", "--include-prefix"]);
+        assert_success(&removed);
+        assert!(!win.exists());
+        assert_success(&run(&f, &["restore", &super::trash_id(&removed)]));
+        assert_eq!(conf(&win), WIN64);
+        let removed = run(&f, &["rm", "win"]);
+        assert_success(&removed);
+        // Another environment on it meanwhile is sharing, not a refusal.
+        registered(&f, "sharer", "wine", &win);
+        assert_success(&run(&f, &["restore", &super::trash_id(&removed)]));
+        assert_success(&run(&f, &["run", "win"]));
+
+        let arm = made(&f, "arm", ARM64);
+        registered(&f, "arm", "wine", &arm);
+        let removed = run(&f, &["rm", "arm"]);
+        assert_success(&removed);
+        refused(
+            &run(&f, &["restore", &super::trash_id(&removed)]),
+            "holds a CrossOver bottle, but runner wine needs a Wine or Proton prefix",
+        );
+    }
+}
