@@ -1254,8 +1254,8 @@ fn validate_messages(f: &Fixture, app: &Path, name: &str, code: &str) -> Vec<Str
 }
 
 /// A bottle the app can't run is refused wherever it's named, in the same
-/// words: by `set prefix=`, a launch, `validate`, and a restore. One not
-/// made yet, and one the app does run, are taken.
+/// words: by `set prefix=`, a launch, `validate`, and a restore that leaves
+/// it where it is. One not made yet, and one the app does run, are taken.
 #[test]
 fn a_bottle_the_app_cant_run_is_refused_wherever_its_named() {
     let ordinary = ARM64.replace("\"Preview\" = \"1\"\n", "");
@@ -1297,8 +1297,8 @@ fn a_bottle_the_app_cant_run_is_refused_wherever_its_named() {
         // Written by hand, so nothing refused it before now.
         hand_written(&f, "game", runner, &dir("bad"));
         assert_eq!(
-            validate_messages(&f, &app, "game", "prefix_refused").len(),
-            1
+            validate_messages(&f, &app, "game", "prefix_refused"),
+            [message.as_str()]
         );
         let path = f.config_dir().join("environments/game.toml");
         let target = "\n[targets.game]\nexe = 'C:\\game.exe'\ndefault = true\n";
@@ -1321,6 +1321,30 @@ fn a_bottle_the_app_cant_run_is_refused_wherever_its_named() {
         fs::write(dir("bad").join("cxbottle.conf"), ARM64).unwrap();
         assert_success(&run(&f, &app, &["restore", &trash_id(&removed)]));
     }
+}
+
+/// A bottle that went to the trash with its environment comes back with it
+/// even when the app can't run it, and then a launch and `validate` name it
+/// where it is.
+#[test]
+fn a_bottle_the_app_cant_run_still_comes_back_from_the_trash() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let dir = prefixes(&f).join("bad");
+    bottle(&dir, &ARM64.replace("\"Preview\" = \"1\"\n", ""));
+    hand_written(&f, "game", "crossover-preview", &dir);
+    let removed = run(&f, &app, &["rm", "game", "--include-prefix"]);
+    assert_success(&removed);
+    assert!(!dir.exists());
+
+    assert_success(&run(&f, &app, &["restore", &trash_id(&removed)]));
+    assert!(dir.join("cxbottle.conf").exists());
+    let messages = validate_messages(&f, &app, "game", "prefix_refused");
+    let [message] = &messages[..] else {
+        panic!("{messages:?}");
+    };
+    assert!(message.contains(dir.to_str().unwrap()), "{message}");
+    refused(&run(&f, &app, &["exec", "game", "winecfg"]), message);
 }
 
 /// A launch refuses a variable wineo manages on CrossOver, so `validate`

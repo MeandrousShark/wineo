@@ -467,7 +467,10 @@ fn check_restored_prefix(paths: &Paths, manifest: &Manifest) -> Result<()> {
         }
     };
     crate::prefix::check_layout_named(&wine.runner, &folder)?;
-    if bottle {
+    // A bottle that comes back with its config is never refused for the app
+    // being unable to run it, or nothing could get it out of the trash. A
+    // launch and `validate` say so once it's back.
+    if bottle && returning.is_none() {
         crate::crossover::bottle::check_runs_if_made(&wine.runner, &folder)?;
     }
     Ok(())
