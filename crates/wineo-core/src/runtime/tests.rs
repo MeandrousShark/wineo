@@ -191,6 +191,163 @@ fn a_holder_line_without_a_start_time_still_names_the_pid() {
     }
 }
 
+/// How wineo 1.13.3 reads the lock file in `Runtime::holder_pid`, copied
+/// from its source.
+fn holder_pid_in_1_13(text: Option<String>) -> Option<u32> {
+    text.and_then(|text| text.trim().parse().ok())
+}
+
+#[test]
+fn wineo_1_13_reads_the_lock_this_version_writes() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let lock = runtime.dir().join("lock");
+    let _held = runtime.try_lock().unwrap().unwrap();
+    let text = fs::read_to_string(&lock).unwrap();
+    assert_eq!(text, format!("{}\n", std::process::id()));
+    assert_eq!(holder_pid_in_1_13(Some(text)), Some(std::process::id()));
+}
+
+/// Writes the lock as `text`, as another release or an earlier holder would,
+/// and returns when it was written, later than anything before it.
+fn write_lock(runtime: &Runtime, text: &str) -> Written {
+    std::thread::sleep(Duration::from_millis(20));
+    let path = runtime.dir().join("lock");
+    fs::create_dir_all(runtime.dir()).unwrap();
+    fs::write(&path, text).unwrap();
+    written(&File::open(&path).unwrap()).unwrap()
+}
+
+fn write_start(runtime: &Runtime, pid: u32, start: u64, lock: Option<Written>) {
+    let mut text = format!("{pid} {start}\n");
+    if let Some((seconds, nanos)) = lock {
+        text.push_str(&format!("{seconds} {nanos}\n"));
+    }
+    fs::write(runtime.dir().join("lock-start"), text).unwrap();
+}
+
+/// A lock an older release or an earlier build left is read as it stands,
+/// whatever start time is beside it.
+#[test]
+fn a_lock_in_either_older_form_still_reads() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    for beside in [None, Some(Some((1, 2))), Some(None)] {
+        if let Some(lock) = beside {
+            write_start(&runtime, 77, 5, lock);
+        }
+        write_lock(&runtime, "4242\n");
+        let holder = |start_time| {
+            Some(Holder {
+                pid: 4242,
+                start_time,
+            })
+        };
+        assert_eq!(runtime.holder().unwrap(), holder(None));
+        write_lock(&runtime, "4242 99\n");
+        assert_eq!(runtime.holder().unwrap(), holder(Some(99)));
+    }
+}
+
+/// The pid of a live process stands for one a dead holder had, which
+/// another process got since: whatever a crash left, the dead holder's start
+/// time never goes to a new holder with that pid.
+#[test]
+fn a_start_time_left_by_an_earlier_holder_never_goes_to_a_new_one() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let child = sleeping_group();
+    let pid = child.id();
+    let now = process::start_time(pid).unwrap();
+    let earlier = now - 1;
+    let line = format!("{pid}\n");
+    let holder = |start_time| Some(Holder { pid, start_time });
+
+    // A crashed holder's own lock keeps its start time, so the process that
+    // has its number now is told apart.
+    let lock = write_lock(&runtime, &line);
+    write_start(&runtime, pid, earlier, Some(lock));
+    assert_eq!(runtime.holder().unwrap(), holder(Some(earlier)));
+
+    // 1.13 takes the lock next, with the same number.
+    write_lock(&runtime, &line);
+    assert_eq!(runtime.holder().unwrap(), holder(None));
+
+    // A holder that died before the lock got its pid, on its own and with
+    // 1.13 taking the lock next.
+    write_lock(&runtime, "");
+    write_start(&runtime, pid, earlier, None);
+    assert_eq!(runtime.holder().unwrap(), None);
+    write_lock(&runtime, &line);
+    assert_eq!(runtime.holder().unwrap(), None);
+
+    // The same record from the process that's running is its own, as it is
+    // between the lock's write and the record's end.
+    write_start(&runtime, pid, now, None);
+    assert_eq!(runtime.holder().unwrap(), holder(Some(now)));
+}
+
+/// Taking the lock over what a crash left replaces both files' contents.
+#[test]
+fn a_new_holder_replaces_an_earlier_ones_start_time() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let pid = std::process::id();
+    let own = process::start_time(pid).unwrap();
+    let lock = write_lock(&runtime, &format!("{pid}\n"));
+    write_start(&runtime, pid, own - 1, Some(lock));
+    let held = runtime.try_lock().unwrap().unwrap();
+    let holder = |start_time| Some(Holder { pid, start_time });
+    assert_eq!(runtime.holder().unwrap(), holder(Some(own)));
+    // The finished record says which write of the lock it belongs to.
+    let record = HolderStart::parse(&runtime.read_start().unwrap()).unwrap();
+    assert_eq!(record.lock_written, Some(runtime.read_lock().unwrap().1));
+    drop(held);
+    assert_eq!(runtime.read_start().unwrap(), "");
+
+    // One that can't be recorded doesn't keep the lock from being taken, or
+    // leave the earlier start time to be read as this holder's.
+    write_start(&runtime, pid, own - 1, Some(lock));
+    let start = runtime.dir().join("lock-start");
+    fs::set_permissions(&start, fs::Permissions::from_mode(0o400)).unwrap();
+    let _held = runtime.try_lock().unwrap().unwrap();
+    assert_eq!(runtime.holder().unwrap(), holder(None));
+}
+
+/// Whoever reads while the lock changes hands gets the holder with its start
+/// time or nobody, never a pid on its own.
+#[test]
+fn a_lock_changing_hands_never_reads_as_a_pid_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let stop = Arc::new(AtomicBool::new(false));
+    let readers: Vec<_> = (0..2)
+        .map(|_| {
+            let (runtime, stop) = (runtime.clone(), stop.clone());
+            thread::spawn(move || {
+                let mut found = 0;
+                while !stop.load(Ordering::Relaxed) {
+                    if let Some(holder) = runtime.holder().unwrap() {
+                        assert_eq!(holder.pid, std::process::id());
+                        assert!(holder.start_time.is_some(), "a pid without its start time");
+                        found += 1;
+                    }
+                }
+                found
+            })
+        })
+        .collect();
+    for _ in 0..3000 {
+        assert!(runtime.try_lock().unwrap().is_some());
+    }
+    let _held = runtime.try_lock().unwrap().unwrap();
+    thread::sleep(Duration::from_millis(100));
+    stop.store(true, Ordering::Relaxed);
+    for reader in readers {
+        assert!(reader.join().unwrap() > 0);
+    }
+}
+
 #[test]
 fn state_round_trips() {
     let root = tempfile::tempdir().unwrap();

@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::os::unix::fs::FileExt;
+use std::io::Read;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -415,16 +416,18 @@ pub struct LostRun {
 const LOCK_ATTEMPTS: u32 = 20;
 const LOCK_RETRY: Duration = Duration::from_millis(5);
 
-/// The process holding a run lock, as it recorded itself: `pid start_time`.
+/// The process holding a run lock, as it recorded itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Holder {
     pub pid: u32,
     /// As `process::start_time` reads it. None from a wineo that recorded
-    /// only its pid, or couldn't read its own start time.
+    /// only its pid, or couldn't record its own start time.
     pub start_time: Option<u64>,
 }
 
 impl Holder {
+    /// The lock file's text: a pid alone, as 1.13 and this version write it.
+    /// Builds between the two put the start time after it.
     fn parse(text: &str) -> Option<Self> {
         let mut words = text.split_whitespace();
         let pid = words.next()?.parse().ok()?;
@@ -435,6 +438,69 @@ impl Holder {
         words.next().is_none().then_some(Self { pid, start_time })
     }
 }
+
+/// When a file was last written, in seconds and nanoseconds.
+type Written = (i64, i64);
+
+fn written(file: &File) -> io::Result<Written> {
+    let metadata = file.metadata()?;
+    Ok((metadata.mtime(), metadata.mtime_nsec()))
+}
+
+/// The run lock holder's start time, kept beside the lock file, which older
+/// releases read whole as a pid. Its first line is `pid start_time`, written
+/// before the lock's pid is, and its second is when that pid was written.
+/// A release that doesn't know this file rewrites the lock without it, so a
+/// start time only counts for the exact write of the lock it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HolderStart {
+    pid: u32,
+    start_time: u64,
+    /// None until the lock's pid is written, or when the holder died first.
+    lock_written: Option<Written>,
+}
+
+impl HolderStart {
+    fn parse(text: &str) -> Option<Self> {
+        let mut lines = text.lines();
+        let (pid, start_time) = lines.next()?.split_once(' ')?;
+        let lock_written = match lines.next() {
+            Some(line) => {
+                let (seconds, nanos) = line.split_once(' ')?;
+                Some((seconds.parse().ok()?, nanos.parse().ok()?))
+            }
+            None => None,
+        };
+        Some(Self {
+            pid: pid.parse().ok()?,
+            start_time: start_time.parse().ok()?,
+            lock_written,
+        })
+    }
+
+    /// The holder of a lock that says `pid`, last written at `written`.
+    fn holder(record: Option<Self>, pid: u32, written: Written) -> Option<Holder> {
+        let start_time = match record.filter(|record| record.pid == pid) {
+            Some(record) => match record.lock_written {
+                Some(at) if at == written => Some(record.start_time),
+                // Still running, so the pid can't be anyone else's.
+                _ if crate::process::start_time(pid) == Some(record.start_time) => {
+                    Some(record.start_time)
+                }
+                // Written since by a release that doesn't record its start.
+                Some(_) => None,
+                // Its writer died before saying whether the lock's pid is
+                // its own, so nobody can be named.
+                None => return None,
+            },
+            None => None,
+        };
+        Some(Holder { pid, start_time })
+    }
+}
+
+/// How many times `holder` reads its two files for two reads that agree.
+const HOLDER_READS: u32 = 10;
 
 /// The runtime state directory of one environment.
 #[derive(Debug, Clone)]
@@ -447,6 +513,8 @@ pub struct Runtime {
 #[derive(Debug)]
 pub struct RunLock {
     file: File,
+    /// The holder's start time beside it, when it could be recorded.
+    start: Option<File>,
 }
 
 impl Drop for RunLock {
@@ -454,6 +522,9 @@ impl Drop for RunLock {
         // Best effort. `stop` only trusts the pid while the lock is held, and
         // a cleared file keeps it from ever reading a pid that was reused.
         let _ = self.file.set_len(0);
+        if let Some(start) = &self.start {
+            let _ = start.set_len(0);
+        }
         // A forked child can hold a copy of the fd, which keeps a flock held on
         // the open file description until it exits or execs. Unlocking
         // explicitly frees it the moment this holder is done, whatever copies
@@ -489,17 +560,44 @@ impl Runtime {
         }
         let path = self.lock_path();
         let pid = std::process::id();
+        let failed = || format!("failed to write {}", path.display());
+        // The old pid goes before the start time beside it changes, and the
+        // new one comes after, so neither is ever read with the other's.
+        file.set_len(0).context(failed)?;
         // The start time lets `stop` tell this process from a later one that
         // got its number after a crash left it in the file. One that can't be
-        // read leaves the pid alone, which `stop` treats as before.
-        let line = match crate::process::start_time(pid) {
-            Some(start) => format!("{pid} {start}\n"),
-            None => format!("{pid}\n"),
+        // recorded leaves the pid alone, which `stop` treats as 1.13's.
+        let start = self.record_start(pid).ok().flatten();
+        // Exactly what 1.13 writes: it reads the whole file as the pid, so
+        // anything more would keep it from stopping this run.
+        file.write_all_at(format!("{pid}\n").as_bytes(), 0)
+            .context(failed)?;
+        let start = start.and_then(|(start, end)| {
+            let (seconds, nanos) = written(&file).ok()?;
+            start
+                .write_all_at(format!("{seconds} {nanos}\n").as_bytes(), end)
+                .ok()?;
+            Some(start)
+        });
+        Ok(Some(RunLock { file, start }))
+    }
+
+    /// Writes the first line of the holder's start time, for a lock whose
+    /// pid is cleared, and returns the file with where the second line goes.
+    /// None when the start time can't be read, with an earlier one cleared.
+    fn record_start(&self, pid: u32) -> io::Result<Option<(File, u64)>> {
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.start_path())?;
+        file.set_len(0)?;
+        let Some(start) = crate::process::start_time(pid) else {
+            return Ok(None);
         };
-        file.set_len(0)
-            .and_then(|()| file.write_all_at(line.as_bytes(), 0))
-            .context(|| format!("failed to write {}", path.display()))?;
-        Ok(Some(RunLock { file }))
+        let line = format!("{pid} {start}\n");
+        file.write_all_at(line.as_bytes(), 0)?;
+        Ok(Some((file, line.len() as u64)))
     }
 
     /// A momentary check, so the answer can be stale by the time it is used.
@@ -532,10 +630,49 @@ impl Runtime {
     /// holder is still writing it, when nothing ran yet, or when the file
     /// doesn't parse.
     pub fn holder(&self) -> Result<Option<Holder>> {
+        // The start time is in a file of its own, so the two are only taken
+        // together when neither changed while they were read.
+        let mut last = None;
+        for _ in 0..HOLDER_READS {
+            let read = (self.read_start()?, self.read_lock()?);
+            let (start, (text, written)) = &read;
+            let Some(holder) = Holder::parse(text) else {
+                return Ok(None);
+            };
+            if holder.start_time.is_some() {
+                return Ok(Some(holder));
+            }
+            if last.as_ref() == Some(&read) {
+                let record = HolderStart::parse(start);
+                return Ok(HolderStart::holder(record, holder.pid, *written));
+            }
+            last = Some(read);
+        }
+        Ok(None)
+    }
+
+    /// The lock file's text and when it was written. A missing file is empty.
+    fn read_lock(&self) -> Result<(String, Written)> {
         let path = self.lock_path();
-        let text = files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?;
-        Ok(text.as_deref().and_then(Holder::parse))
+        let mut file = match File::open(&path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                return Ok((String::new(), (0, 0)));
+            }
+            Err(err) => return Err(err).context(|| format!("failed to read {}", path.display())),
+        };
+        let mut text = String::new();
+        file.read_to_string(&mut text)
+            .and_then(|_| written(&file))
+            .map(|written| (text, written))
+            .context(|| format!("failed to read {}", path.display()))
+    }
+
+    fn read_start(&self) -> Result<String> {
+        let path = self.start_path();
+        files::read_to_string_optional(&path)
+            .map(Option::unwrap_or_default)
+            .context(|| format!("failed to read {}", path.display()))
     }
 
     pub fn status(&self) -> Result<Status> {
@@ -924,6 +1061,10 @@ impl Runtime {
 
     fn lock_path(&self) -> PathBuf {
         self.dir.join("lock")
+    }
+
+    fn start_path(&self) -> PathBuf {
+        self.dir.join("lock-start")
     }
 
     fn state_path(&self) -> PathBuf {
