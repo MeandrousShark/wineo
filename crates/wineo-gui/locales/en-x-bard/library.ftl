@@ -67,6 +67,7 @@ runner-switch-changed = { $name } no longer useth { $from }, so it was passed by
 runner-switch-warned = { $name } is carried to { $to }, but: { $error }
 runner-switch-stale = That changed, so nought was carried.
 panel-unresolved = an installer hath met a most untidy end
+panel-lost-run = wineo hath lost the trail of the last run
 panel-install-interrupted = Its install was cut short. End it ere thou playest.
 panel-update-interrupted = Its last mending was cut short. End it ere thou playest.
 panel-gog-blocked-install = { $owner }'s game folder standeth mid-install. Use End the install on { $owner }.

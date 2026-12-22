@@ -45,6 +45,7 @@ flow-heroic-files-of
 new-title-windows-installer
 new-title-windows-empty
 new-title-native-empty
+new-title-native-empty-mac
 new-start-empty
 new-source-empty
 new-environment
