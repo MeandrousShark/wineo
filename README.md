@@ -9,8 +9,10 @@ games run with Wine or Proton, native Linux games, your Steam library, and
 the GOG games you own. Each one gets its own named environment. For Windows
 software that's a prefix, a runner (Wine or Proton through umu), launch
 targets, and settings, all in plain TOML you can read and edit. Use it from
-the command line or the desktop app. It also runs on Apple Silicon Macs,
-with [your own copy of CrossOver](docs/macos.md) for Windows programs.
+the command line or the desktop app.
+
+It also runs on Apple Silicon Macs, with
+[your own copy of CrossOver](docs/macos.md) for Windows programs.
 
 ![The wineo desktop app's library, a grid of game and app posters](docs/screenshots/library.webp)
 
