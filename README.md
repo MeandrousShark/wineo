@@ -2,14 +2,15 @@
 
 [![Release](https://img.shields.io/github/v/release/MeandrousShark/wineo)](https://github.com/MeandrousShark/wineo/releases)
 [![License](https://img.shields.io/github/license/MeandrousShark/wineo)](LICENSE)
-![Platform: Linux](https://img.shields.io/badge/platform-Linux-blue)
+![Platform: Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-blue)
 
 A launcher and library for Linux, written in Rust, for Windows programs and
 games run with Wine or Proton, native Linux games, your Steam library, and
 the GOG games you own. Each one gets its own named environment. For Windows
 software that's a prefix, a runner (Wine or Proton through umu), launch
 targets, and settings, all in plain TOML you can read and edit. Use it from
-the command line or the desktop app.
+the command line or the desktop app. It also runs on Apple Silicon Macs,
+with [your own copy of CrossOver](docs/macos.md) for Windows programs.
 
 ![The wineo desktop app's library, a grid of game and app posters](docs/screenshots/library.webp)
 
@@ -182,9 +183,14 @@ ca-certificates
 ```
 <!-- fedora-runtime-packages:end -->
 
+### macOS
+
+There are no Mac downloads yet. [Build it from source](docs/macos.md#build-it)
+on an Apple Silicon Mac, and install CrossOver to run Windows programs.
+
 ### From source
 
-You need a recent stable Rust toolchain (the workspace uses the 2024
+On Linux, you need a recent stable Rust toolchain (the workspace uses the 2024
 edition), a C compiler, `pkg-config`, and the udev headers (`libudev-dev`
 on Ubuntu, `systemd-devel` on Fedora, part of `systemd-libs` on Arch) for
 controller support. Build and install both programs:
@@ -197,6 +203,8 @@ install -Dm755 -t ~/.local/bin target/release/wineo target/release/wineo-gui
 ```
 
 ### After installing
+
+This part is for Linux; [macOS](docs/macos.md#build-it) has its own steps.
 
 The tarball and source installs put `wineo` in `~/.local/bin`, so make
 sure that's on your `PATH`. The source install doesn't add the desktop app
@@ -224,7 +232,8 @@ wineo manpages ~/.local/share/man/man1
 - a Secret Service keyring (GNOME Keyring, KWallet) on the D-Bus session bus
   to store your SteamGridDB and Steam Web API keys and your GOG login.
   Without one, wineo keeps them in plain text files that only your user can
-  read, in `~/.local/share/wineo/`, and warns when it saves one.
+  read, in `~/.local/share/wineo/`, and warns when it saves one. On a Mac,
+  your SteamGridDB key goes in Keychain instead.
 
 ## Features
 
@@ -324,7 +333,8 @@ couple of seconds.
 
 Start it with `wineo-gui`, or from your app menu once it has an entry (see
 [After installing](#after-installing)). Everything it does is covered in
-the [Desktop app guide](docs/gui.md).
+the [Desktop app guide](docs/gui.md), and what's different on a Mac in
+[macOS](docs/macos.md#the-desktop-app).
 
 ## Usage
 
@@ -350,6 +360,7 @@ Every command has `--help`. The common ones:
 | Run a command before a launch, while it runs, or after it ends | `wineo set hades 'hooks.before=mount /mnt/games'` |
 | Use gamescope, MangoHud, or Wine Wayland | `wineo set hades mangohud=true wayland=true gamescope.window=fullscreen` |
 | Manage runners and components | `wineo runners`, `wineo dxvk`, `wineo vkd3d` |
+| Move every environment to another runner | `wineo runners switch crossover-preview crossover` |
 | Import a prefix or Heroic games | `wineo import` |
 | Import emulated games | `wineo import roms ~/Games/roms/snes --emulator retroarch --all` |
 | Import installed Steam games | `wineo import steam --all` |
@@ -362,11 +373,13 @@ Every command has `--help`. The common ones:
 
 Configs live in `$XDG_CONFIG_HOME/wineo/`, prefixes and data in
 `$XDG_DATA_HOME/wineo/`, and run state in `$XDG_STATE_HOME/wineo/`, unless
-you pass `--portable DIR` or set it up for a portable folder.
+you pass `--portable DIR` or set it up for a portable folder. A Mac has
+[its own folders](docs/macos.md#where-files-live).
 
 ### More documentation
 
 - [Desktop app](docs/gui.md)
+- [macOS](docs/macos.md)
 - [GUI style guide](docs/gui-style.md)
 - [Config files](docs/config-files.md)
 - [Native Linux games](docs/native.md)
@@ -397,8 +410,8 @@ you pass `--portable DIR` or set it up for a portable folder.
 
 wineo is a Cargo workspace: `wineo-core` holds the environment, config, and
 process logic, `wineo-gog` is the GOG API client (login, owned games, and
-downloads), `wineo-cli` is the `wineo` command, and `wineo-gui` is the
-desktop app. The code rules and checks every change follows are in
+downloads), `wineo-cli` is the `wineo` command, `wineo-gui` is the
+desktop app, and `wineo-macos` is its link to the Mac's Dock. The code rules and checks every change follows are in
 [`AGENTS.md`](AGENTS.md).
 
 ```sh

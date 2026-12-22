@@ -125,11 +125,15 @@ environment.
 | Area | Check | Level | Fix |
 |---|---|---|---|
 | `config.toml` | Syntax, unknown keys, bad values, unsupported `schema_version` | error | |
+| `config.toml` | On macOS, a default it can't use, like `gamemode` or a Linux runner | warning | |
 | Any config | A key under a deprecated name | warning | rename it |
 | Templates | Same parse checks | error | |
 | Templates | Runner or DXVK/vkd3d build that doesn't resolve | warning | |
 | Environment config | Same parse checks | error | |
-| Wine environment | Runner doesn't resolve | error | hint: `wineo runners download` |
+| Environment config | On macOS, something set that [isn't available there](macos.md#what-isnt-available) | error | |
+| Wine environment | On macOS, a runner other than CrossOver | error | |
+| Wine environment | CrossOver bottle used by another environment too | error | |
+| Wine environment | Runner doesn't resolve | error | hint: `wineo runners download`, except on macOS |
 | Wine environment | DXVK or vkd3d build doesn't resolve | error | download it |
 | Wine environment | `winetricks` verbs missing from the prefix's `winetricks.log` | warning | install them, like `start` does |
 | Wine environment | `winetricks` verbs listed, but a Wine runner can't find `winetricks` on `PATH` | error | |
@@ -194,6 +198,9 @@ Some things are left out on purpose:
   error covers them.
 - When the runner doesn't resolve, a missing prefix isn't reported, since
   whether `start` would build it depends on the runner.
+- On macOS, the checks for a feature that isn't available there are skipped,
+  since one error already covers it. That goes for winetricks, launch
+  wrappers, builds, Steam, GOG, Epic, and emulators.
 - An interrupted snapshot restore skips the rest of that environment's
   checks. Recover it first.
 - A leftover state dir that still records a lost run or an unfinished

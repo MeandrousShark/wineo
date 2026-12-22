@@ -133,6 +133,10 @@ isn't every control's default: left uncaptured outside a flow, Ctrl+Enter
 reaches the Library's Enter binding. When a list changes, focus stays on the same row if it is still there and
 moves to the nearest otherwise.
 
+Shortcuts written with Ctrl here are Cmd on a Mac. Code asks
+`modifiers::primary()` or `primary_only()`, never for Ctrl itself, and a
+page or setting macOS can't use is left out, not disabled (plan 0078).
+
 Scrollbars use a thin rail: 6 px wide with a 4 px thumb in the border color
 and no visible track. Outside the Library the thumb is always shown, so a
 short window still signals more content. The Library hides its thumb while
