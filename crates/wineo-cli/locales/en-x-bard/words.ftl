@@ -29,29 +29,29 @@ install-unknown = unknown
 operation-create = forge
 operation-remove = banish
 operation-winetricks = winetricks
-operation-configure = arrange
+operation-configure = configure
 operation-launch = send forth
 operation-install = bring hither
-operation-cleanup = tidy
+operation-cleanup = tidying
 operation-snapshot = snapshot
 operation-copy = copy it out
 operation-trash = trash
 operation-migrate = transplant
 operation-update = mend
-operation-hook-before = runneth its before hook
-operation-hook-after = runneth its after hook
+operation-hook-before = running its before hook
+operation-hook-after = running its after hook
 
 ## Why an environment is busy, after a label.
 
 busy-create = it is being forged
 busy-remove = it is being banished
 busy-winetricks = winetricks runneth
-busy-configure = its prefix is being exchanged
+busy-configure = its prefix is a-changing
 busy-launch = a program runneth in it
 busy-install = an installer runneth in it
 busy-cleanup = what an installer left running is being made to cease
 busy-snapshot = a snapshot operation runneth
-busy-copy = it is being copied out unto a portable folder
-busy-trash = its trash entry is being exchanged
-busy-migrate = a GOG game is being transplanted unto it
+busy-copy = it is being copied out to a portable folder
+busy-trash = its trash entry is a-changing
+busy-migrate = a GOG game is being transplanted to it
 busy-update = its GOG game is being mended

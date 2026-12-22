@@ -331,21 +331,25 @@ fn fish_omits_environment_names_in_other_positions() {
 fn set_global_completes_the_shipped_languages_after_language_equals() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
-    let both = ["language=en-US", "language=en-x-pirate"];
+    let shipped = [
+        "language=en-US",
+        "language=en-x-pirate",
+        "language=en-x-bard",
+    ];
     for words in [
         vec!["wineo", "set", "--global", "language="],
         vec!["wineo", "set", "--global", "steam=native", "language="],
         vec!["wineo", "set", "steam=native", "--global", "language="],
     ] {
         let names = complete(root.path(), "fish", &words);
-        assert_eq!(names, both, "{words:?}");
+        assert_eq!(names, shipped, "{words:?}");
     }
     let names = complete(
         root.path(),
         "fish",
         &["wineo", "set", "--global", "language=en-x"],
     );
-    assert_eq!(names, ["language=en-x-pirate"]);
+    assert_eq!(names, ["language=en-x-pirate", "language=en-x-bard"]);
     for words in [
         vec!["wineo", "set", "--global", "lang"],
         vec!["wineo", "set", "hades", "language="],

@@ -1822,7 +1822,12 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
             .map(ToString::to_string)
             .collect()
     };
-    let listed = ["Follow the system", "English", "English (Pirate)"];
+    let listed = [
+        "Follow the system",
+        "English",
+        "English (Pirate)",
+        "English (Shakespearean)",
+    ];
     assert_eq!(shown(&LanguageChoice::System), listed);
     assert_eq!(shown(&LanguageChoice::of(Some("EN-x-PIRATE"))), listed);
     assert_eq!(
@@ -1831,6 +1836,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
             "Follow the system",
             "English",
             "English (Pirate)",
+            "English (Shakespearean)",
             "de (not in this version)"
         ]
     );
@@ -1846,6 +1852,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
                 "Follow yer system",
                 "English",
                 "English (Pirate)",
+                "English (Shakespearean)",
                 "de (not aboard this version)"
             ]
         );

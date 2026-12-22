@@ -5,10 +5,10 @@ gog-game = GOG game { $id }
 gog-login-needs-terminal = Presenting thyself to GOG needeth a terminal.
 gog-login-browser = Present thyself to GOG in thy browser. If it doth not open, go to:
 gog-login-copy-address = Then quill the address of the page thou landest on.
-gog-login-no-address = No address was entered.
-gog-logged-in = Presented thyself to GOG as { $name }.
-gog-logged-in-account = Presented thyself to GOG as account { $id }.
-gog-login-plain-text = no keyring, so the login is kept in plain text in { $path }
+gog-login-no-address = No address was given.
+gog-logged-in = Presented to GOG as { $name }.
+gog-logged-in-account = Presented to GOG as account { $id }.
+gog-login-plain-text = no keyring, so the login lieth in plain text in { $path }
 gog-logout-none = No GOG login was inscribed.
 gog-logout-removed = Banished the GOG login.
 gog-logout-owned-removed = Banished the owned-games list for account { $id }.
@@ -19,7 +19,7 @@ gog-extras-failed = Could not welcome in GOG playtime and art: { $error }
 
 ## Installing.
 
-gog-install-canceled = The install was forborne.
+gog-install-canceled = Install forborne.
 gog-install-dry-run = Dry run, nought was brought hither.
 gog-install-needs-yes = Bringing hither without a terminal needeth --yes.
 gog-install-bad-id = { $id } is not a GOG game id.
@@ -29,20 +29,20 @@ gog-install-already = Already brought hither as { $name }.
 gog-install-native-flags = { $title } is brought hither natively, so leave out { $flags }.
 gog-install-resume-flags = { $title }'s install did not end, so --game endeth it. Leave out { $flags }.
 gog-install-no-program = { $title } nameth no program to start. Choose one with: wineo setup { $name }
-gog-install-new-native = { " " }(newly forged native environment)
-gog-install-new-windows = { " " }(newly forged Windows environment)
+gog-install-new-native = { " " }(freshly forged native environment)
+gog-install-new-windows = { " " }(freshly forged Windows environment)
 gog-install-heading = Bring hither { $title } ({ $id })
-gog-install-finish-heading = End the cut-short install of { $title } ({ $id })
+gog-install-finish-heading = End the interrupted install of { $title } ({ $id })
 # $label is a product, $detail core's English, and $code a number.
 gog-install-setup-stopped = Setting up { $title } ceased: { $label } hath failed ({ $detail }).
 gog-install-not-started = { $label }'s installer ceased ere bringing anything hither (exit code { $code }).
 gog-install-moved-aside = Moved thy files aside where the game hath files:
-gog-install-kept-changed = Kept these files thou changedst, which the game no longer shippeth:
-gog-install-overwrote = Writ over these files that differed from the game's:
-gog-install-finished = Ended the cut-short install of { $name }.
+gog-install-kept-changed = Kept these files thou didst change, which the game no longer shippeth:
+gog-install-overwrote = Wrote over these files that differed from the game's:
+gog-install-finished = Ended the interrupted install of { $name }.
 gog-install-installed = Brought hither { $title } as { $name }.
 # $id is a GOG product id, for a product the plan has no label for.
-gog-product-fallback = Product { $id } of GOG
+gog-product-fallback = GOG product { $id }
 
 ## Review rows.
 
@@ -66,10 +66,10 @@ gog-review-folder-state = folder state
 ## Listing.
 
 gog-list-in-heroic = within Heroic
-gog-list-imported = welcomed in
+gog-list-imported = imported
 gog-list-heroic-unreadable = Could not read Heroic's games: { $error }
 gog-list-heroic-gog-unreadable = Could not read Heroic's GOG games: { $error }
-gog-list-none = Thou dost not own any GOG games.
+gog-list-none = Thou ownest no GOG games.
 gog-list-column-id = ID
 gog-list-column-environment = ENVIRONMENT
 gog-list-column-track = TRACK
@@ -80,7 +80,7 @@ gog-list-column-update = UPDATE
 gog-migrate-dry-run = Dry run, nought was transplanted.
 gog-migrate-needs-yes = Transplanting without a terminal needeth --yes.
 gog-migrate-not-in-heroic = Heroic hath not GOG game { $id }.
-gog-migrate-install-flags = Heroic hath { $title } brought hither, so --game transplanteth it. Leave out { $flags }.
+gog-migrate-install-flags = Heroic hath { $title } installed, so --game transplanteth it. Leave out { $flags }.
 # $places are folders, joined.
 gog-migrate-places =
     { $count ->
@@ -88,13 +88,13 @@ gog-migrate-places =
        *[other] brought hither in { $count } places: { $places }
     }
 # $conflict is gog-migrate-places.
-gog-migrate-conflict = GOG game { $id } lieth { $conflict }.
+gog-migrate-conflict = GOG game { $id } is { $conflict }.
 gog-migrate-already = Already transplanted. { $name } owneth { $path }.
 gog-migrate-needs-proton = { $title } needeth a Proton runner. Fetch one with: wineo runners download ge-proton
 gog-migrate-needs-wine = { $title } needeth a Wine runner, and Heroic's { $runner } is not brought hither in wineo.
 gog-migrate-heading = Transplant { $title } ({ $id })
 gog-migrate-migrated = Transplanted { $title } as { $name }.
-gog-migrate-heroic-note = Banish it from Heroic's library, without destroying its files, so that both do not mend it.
+gog-migrate-heroic-note = Banish it from Heroic's library, without destroying its files, lest both should mend it.
 gog-migrate-no-games = Heroic hath no GOG games.
 gog-migrate-summary =
     { $total ->
@@ -106,16 +106,16 @@ gog-migrate-already-summary = { $count } already transplanted: { $names }
 gog-migrate-needs-terminal = guided GOG migration needeth a terminal; pass --game <id>, or --all --yes
 gog-migrate-none = Heroic hath no GOG games to transplant.
 # $path is a game's folder.
-gog-forgot = Let go of the GOG state of { $path }.
+gog-forgot = The GOG state of { $path } is forgotten.
 gog-forget-none = No GOG state is inscribed for { $path }.
 
 ## Private branches. $branch is a branch's name.
 
-gog-password-stdin-empty = No watchword was given on standard input.
-gog-password-empty = No watchword entered.
-gog-branch-private-flag = Branch { $branch } lieth behind a watchword. Give its watchword with --password-stdin.
+gog-password-stdin-empty = No password came on standard input.
+gog-password-empty = No password was given.
+gog-branch-private-flag = Branch { $branch } is held private. Give its password with --password-stdin.
 # $command is the command that was run.
-gog-branch-private-command = Branch { $branch } lieth behind a watchword. Give its watchword with: { $command } --password-stdin
+gog-branch-private-command = Branch { $branch } is held private. Give its password with: { $command } --password-stdin
 
 ## The GOG questions. $count is how many games.
 
@@ -131,9 +131,9 @@ gog-migrate-cant = Cannot transplant: { $error }
 gog-install-it = Bring it hither?
 gog-install-finish-it = End it?
 # $label is the game's title.
-gog-run-setup-window = { $label }'s installer did not start. Wilt thou set its own setup window on?
+gog-run-setup-window = { $label }'s installer did not start. Wilt thou set on its own setup window?
 # The labels a pasted login address and a password are typed after.
-gog-login-address = Whereabouts
-gog-password = Watchword
+gog-login-address = Address
+gog-password = Password
 # $branch is a GOG build branch's name and $title the game's.
-gog-branch-password = Branch { $branch } of { $title } lieth behind a watchword. Watchword
+gog-branch-password = Branch { $branch } of { $title } is held private. Password

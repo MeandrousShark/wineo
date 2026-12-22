@@ -31,22 +31,22 @@ platform-emulated = Emulated
 
 ## A program's path, when none was typed.
 
-target-path-empty = Enter the path unto the program.
+target-path-empty = Give the path to the program.
 
 ## What holds an environment, under its panel's actions. Each names the
 ## work core reports by its own word.
 
-busy-with-create = Busy at forging
-busy-with-remove = Busy at banishing
-busy-with-winetricks = Busy at winetricks
-busy-with-configure = Busy at configuring
-busy-with-launch = Busy at sending forth
-busy-with-install = Busy at bringing hither
-busy-with-cleanup = Busy at sweeping up
-busy-with-snapshot = Busy at a snapshot
-busy-with-copy = Busy at copying it out
-busy-with-trash = Busy at the trash
-busy-with-migrate = Busy at migrating
-busy-with-update = Busy at mending
-busy-before-hook = Setting on its before hook
-busy-after-hook = Setting on its after hook
+busy-with-create = Busy with forging
+busy-with-remove = Busy with banishing
+busy-with-winetricks = Busy with winetricks
+busy-with-configure = Busy with configuring
+busy-with-launch = Busy with sending forth
+busy-with-install = Busy with bringing hither
+busy-with-cleanup = Busy with tidying
+busy-with-snapshot = Busy with snapshot
+busy-with-copy = Busy with copying out
+busy-with-trash = Busy with trash
+busy-with-migrate = Busy with transplanting
+busy-with-update = Busy with mending
+busy-before-hook = Running its before hook
+busy-after-hook = Running its after hook

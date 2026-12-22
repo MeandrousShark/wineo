@@ -4,14 +4,14 @@
 ## $reason is core's English.
 
 builds-skipped = passed by, { $reason }
-builds-none = No { $component } builds brought hither. Unfold one into { $dir }
-runners-alias = nickname
-runners-none = No runners brought hither. Unfold one into { $dir }
+builds-none = No { $component } builds are brought hither. Draw one out into { $dir }
+runners-alias = alias
+runners-none = No runners are brought hither. Draw one out into { $dir }
 # $source, $first, $second, and $last are launchers, like Steam; $rest is
 # several of them joined with commas.
-runners-different-one = ({ $source } hath a different build)
-runners-different-two = ({ $first } and { $second } bear different builds)
-runners-different-many = ({ $rest }, and { $last } bear different builds)
+runners-different-one = ({ $source } holdeth a different build)
+runners-different-two = ({ $first } and { $second } hold different builds)
+runners-different-many = ({ $rest }, and { $last } hold different builds)
 runners-unknown-version = version none can tell
 
 ## Removing one. $freed is a size, like 320 MiB.
@@ -24,22 +24,22 @@ remove-build-removed = Banished { $component } build { $name } ({ $freed } freed
 ## Downloading. $provider is a family, like GE-Proton or DXVK, $command a
 ## wineo command, and $path a folder.
 
-download-canceled = Fetch forborne
-download-deprecated = download is outworn; employ { $replacement }
+download-canceled = Download forborne
+download-deprecated = download is outmoded; use { $replacement }
 download-elsewhere = { $provider } fetcheth with wineo { $command }.
 download-more = Further releases: { $command }
 # $received and $total are sizes, like 320 MiB.
 download-progress = Fetched { $received } / { $total }
-download-verifying = Proving the fetch
-download-extracting = Unfolding build
+download-verifying = Proving the download
+download-extracting = Drawing out the build
 download-installed = Brought hither in { $path }
 download-already-installed = Already brought hither in { $path }
-download-latest-picks-up = Environments set to `latest` take this up at their next reckoning.
-download-unpinned-can-select = New and unheld environments can choose this release.
+download-latest-picks-up = Environments set to `latest` shall take this up at their next reconciliation.
+download-unpinned-can-select = Environments that are new or not held fast can choose this release.
 download-asset = { "  " }asset: { $asset } ({ $size })
 # $verification is core's English.
-download-verification = { "  " }proof: { $verification }
-download-destination = { "  " }resting place: { $path }
+download-verification = { "  " }verification: { $verification }
+download-destination = { "  " }destination: { $path }
 
 ## runners update, dxvk update, and vkd3d update. $name and $installed are
 ## builds, $names several joined, and $provider a family, like GE-Proton.
@@ -50,15 +50,15 @@ build-update-installed = Brought hither { $names }.
 build-update-already = Already brought hither: { $names }.
 build-update-downloading = Fetching { $name }
 build-update-canceled = Mending forborne
-build-update-up-to-date = abreast ({ $installed })
+build-update-up-to-date = already the newest ({ $installed })
 build-update-available = { $installed } -> { $available } ({ $size })
 # $error is core's English, and $command what downloads the family.
 build-update-not-installed = { $error }. Fetch it with wineo { $command }.
-build-update-check-failed = Could not look upon { $provider }: { $error }
+build-update-check-failed = Could not look over { $provider }: { $error }
 build-update-check-summary =
     { $total ->
-        [one] Could not look upon { $failed } of { $total } family: { $names }.
-       *[other] Could not look upon { $failed } of { $total } families: { $names }.
+        [one] Could not look over { $failed } of { $total } family: { $names }.
+       *[other] Could not look over { $failed } of { $total } families: { $names }.
     }
 build-update-update-summary =
     { $total ->
@@ -68,36 +68,36 @@ build-update-update-summary =
 # $commands are removal commands, joined.
 build-update-unused =
     { $count ->
-        [one] Nought serveth { $names } now. Banish it with { $commands }.
-       *[other] Nought serveth { $names } now. Banish them with { $commands }.
+        [one] Nought useth { $names } now. Banish it with { $commands }.
+       *[other] Nought useth { $names } now. Banish them with { $commands }.
     }
-download-needs-terminal = guided download needeth a terminal; employ { $commands }
-download-unguided-all = either `wineo runners download <provider>`, `wineo dxvk download`, or `wineo vkd3d download`
+download-needs-terminal = guided download needeth a terminal; use { $commands }
+download-unguided-all = `wineo runners download <provider>`, `wineo dxvk download`, or `wineo vkd3d download`
 
 ## Picking a release to download. $provider is a tool's name, like
 ## GE-Proton, and $error core's English.
 
 download-which-tool = What wouldst thou fetch?
-download-tool-label = Instrument
-download-list-failed = Could not list releases: { $error }
-download-releases = Releases of { $provider }:
+download-tool-label = Tool
+download-list-failed = Could not call the roll of releases: { $error }
+download-releases = { $provider } releases:
 # $page counts from 1.
-download-releases-page = Releases of { $provider } (page { $page }):
-download-release-label = Edition
+download-releases-page = { $provider } releases (page { $page }):
+download-release-label = Release
 # $release is the release's row.
 download-latest-row = { $release }  [newest]
 download-more-choice = further
-download-next-page = Proceed a page
-download-previous-page = Turn back a page
+download-next-page = Next page
+download-previous-page = Previous page
 download-this-release = Fetch this release?
-download-failed = The fetch hath failed: { $error }
+download-failed = Download hath failed: { $error }
 
 ## Questions about builds. $size is how much room it takes.
 
 remove-build-runner-question = Banish runner { $name } ({ $size })?
 # $component is DXVK or vkd3d-proton.
 remove-build-question = Banish { $component } build { $name } ({ $size })?
-external-runners-question = Employ Proton and Wine builds from Steam, Heroic, and Lutris too?
+external-runners-question = Shall wineo use Proton and Wine builds from Steam, Heroic, and Lutris too?
 
 ## Moving every environment from one runner to another. $from and $to are
 ## runner names, $names environment names joined with commas, and $error
@@ -113,7 +113,7 @@ runners-switch-running =
         [one] { $count } runneth still and was passed by: { $names }
        *[other] { $count } run still and were passed by: { $names }
     }
-runners-switch-none = No environment serveth { $from }.
+runners-switch-none = No environment useth { $from }.
 runners-switch-refused = { $name } stayeth on { $from }: { $error }
-runners-switch-changed = { $name } no longer serveth { $from }, so it was passed by.
-runners-switch-warned = { $name } carried to { $to }, but: { $error }
+runners-switch-changed = { $name } no longer useth { $from }, so it was passed by.
+runners-switch-warned = { $name } is carried to { $to }, but: { $error }

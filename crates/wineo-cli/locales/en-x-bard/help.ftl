@@ -45,11 +45,11 @@ help-snapshot-list--env = Environment whose snapshots to call the roll of
 help-snapshot-restore = Call back the inscribed prefix and config
 help-snapshot-restore--env = Environment to call back
 help-snapshot-restore--label = Snapshot to call back
-help-snapshot-restore--yes = Accept the perused call-back without a terminal prompt
+help-snapshot-restore--yes = Accept the perused restore without a terminal prompt
 help-snapshot-remove = Banish a snapshot of a given name
 help-snapshot-remove--env = Environment to which the snapshot belongeth
 help-snapshot-remove--label = Snapshot to banish
-help-snapshot-recover = Wind back an interrupted call-back
+help-snapshot-recover = Wind back an interrupted restore
 help-snapshot-recover--env = Environment to wind back
 
 ## wineo set
@@ -152,9 +152,9 @@ help-runners-update-long =
 help-runners-update--families = ge-proton, proton-cachyos, dxvk, or vkd3d; leave it off for every one that hath a build
 help-runners-update--check = Write out what is newer and fetch nought
 help-runners-update--json = With --check, write out JSON
-help-runners-switch = Move every environment that useth one runner unto another
+help-runners-switch = Carry every environment that useth one runner unto another
 help-runners-switch--from = Runner that the environments do use now
-help-runners-switch--to = Runner to move them unto
+help-runners-switch--to = Runner to carry them unto
 
 ## wineo download
 help-download = Outmoded: use runners download, dxvk download, or vkd3d download
@@ -165,7 +165,7 @@ help-download--version = The upstream release tag, exactly as writ
 
 ## wineo import
 help-import = Copy out or adopt a prefix, with Heroic's launch settings if thou wilt
-help-import-prefix = Copy out or adopt a Wine or Proton prefix already in being
+help-import-prefix = Copy out or adopt a Wine or Proton prefix already there
 help-import-prefix--source = Directory of a prefix, or a Proton compatdata directory
 help-import-prefix--name = Name for the fresh environment
 help-import-prefix--runner = An installed runner, or a runner-family alias
@@ -197,19 +197,19 @@ help-import-steam--name = Name for the fresh environment
 help-import-steam--all = Welcome in every installed Steam game
 help-import-steam--owned = Also welcome in the games thou ownest but hast not installed
 help-import-steam--yes = Pass by the bulk confirmation
-help-import-steam--art = Fetch missing art from SteamGridDB, seeking it by Steam app id
+help-import-steam--art = Fetch absent art from SteamGridDB, seeking it by Steam app id
 help-import-steam--refresh = Fetch the owned games anew, rather than using the inscribed list
 help-import-steam--dry-run = Peruse the import without changing aught
 help-import-steam--key = Inscribe a Steam Web API key, to see the games thou hast not installed
 help-import-steam--remove-key = Destroy the inscribed Steam Web API key
-help-import-gog = Present thyself to GOG, call the roll of thy games, bring them hither, or migrate the ones Heroic installed
+help-import-gog = Present thyself to GOG, call the roll of thy games, bring them hither, or transplant the ones Heroic installed
 help-import-gog--login = Present thyself to GOG in thy browser
 help-import-gog--logout = Banish the inscribed GOG login and its owned-games list
 help-import-gog--list = Call the roll of the games thou ownest on GOG
 help-import-gog--refresh = With --list, fetch the owned games anew, rather than using the inscribed list
 help-import-gog--json = With --list, write out JSON
 help-import-gog--forget = Forget the inscribed state of a game folder that no environment owneth, or of an install that ceased before its environment was forged
-help-import-gog--game = Bring hither a game by GOG id, or migrate it when Heroic hath it
+help-import-gog--game = Bring hither a game by GOG id, or transplant it when Heroic hath it
 help-import-gog--platform = With --game, the platform to bring hither for, Linux when GOG hath a Linux installer
 help-import-gog--track = With --game, galaxy or installer, Galaxy's builds when GOG hath one for a Windows game
 help-import-gog--branch = With --game, bring hither from this Galaxy branch and follow it
@@ -219,7 +219,7 @@ help-import-gog--language = With --game, the language to bring it hither in, a l
 help-import-gog--runner = With --game, the runner that a Windows game's environment getteth
 help-import-gog--arch = With --game, a Windows game's prefix architecture, be it win64 or win32
 help-import-gog--dir = With --game, the folder to bring hither into, rather than the games folder
-help-import-gog--all = Migrate every game that Heroic hath installed
+help-import-gog--all = Transplant every game that Heroic hath installed
 help-import-gog--yes = Pass by the confirmation, and allow running without a terminal
 help-import-gog--dry-run = Peruse the install or migration without changing aught
 help-import-epic = Present thyself to Epic, call the roll of thy games, and bring them hither
@@ -228,7 +228,7 @@ help-import-epic--logout = Take thy leave of Epic, and banish the owned-games li
 help-import-epic--list = Call the roll of the games thou ownest on Epic
 help-import-epic--refresh = With --list, fetch the owned games anew, rather than using the inscribed list
 help-import-epic--json = With --list, write out JSON
-help-import-epic--game = Bring hither a game by its Epic id, or end an install that did not finish
+help-import-epic--game = Bring hither a game by its Epic id, or end an install that did not end
 help-import-epic--forget = Forget a game no environment owneth, leaving its files
 help-import-epic--runner = With --game, the runner that the game's environment getteth
 help-import-epic--arch = With --game, the prefix architecture, be it win64 or win32
@@ -261,12 +261,12 @@ help-update--all = Every GOG and Epic game, which is customary for --check
 help-update--check = Call the roll of the mendings GOG and Epic offer, and alter nought
 help-update--reinstall = Forge a game anew from GOG's current files, even when nought hath changed
 help-update--track = With --reinstall, the track to put the game upon
-help-update--repair = Look at every file of a Galaxy or Epic game, and mend what is missing or damaged
+help-update--repair = Look at every file of a Galaxy or Epic game, and set right what is absent or marred
 help-update--branch = Follow this Galaxy branch from now on, and mend from it
 help-update--password-stdin = With --branch, read the password of the branch from standard input
 help-update--default-branch = Return to the customary Galaxy branch, and mend from it
 help-update--build = Bring hither one of the builds named by --builds, by id or version name, and stay upon it
-help-update--latest = Cease staying upon a build, and mend to the latest of the branch followed
+help-update--latest = Cease staying upon a build, and mend to the newest of the branch followed
 help-update--builds = Call the roll of the builds GOG offereth for a Galaxy game, and alter nought
 help-update--refresh = Fetch GOG's game details anew, rather than using the inscribed copy
 help-update--yes = Pass by the confirmation, and allow running without a terminal
@@ -376,9 +376,9 @@ help-list--json = Write out machine-readable JSON
 help-list--search = Reveal environments whose title, name, or a tag matcheth these words
 
 ## wineo validate
-help-validate = Look at configs and leftover state, and mend what is safe to mend
+help-validate = Look at configs and leftover state, and set right what is safe to set right
 help-validate--name = Environment to look at, rather than everything
-help-validate--fix = Apply every mending without asking
+help-validate--fix = Apply every fix, asking nought
 help-validate--json = Write out the problems as JSON, without asking aught
 
 ## wineo logs
@@ -386,7 +386,7 @@ help-logs = Write out the output of an environment's detached runs
 help-logs--name = Environment whose log to write out
 help-logs--follow = Keep writing out new output as it is writ
 help-logs--lines = Write out only the last N lines
-help-logs--previous = Reveal the run before the latest one
+help-logs--previous = Reveal the run before the newest one
 
 ## wineo run
 help-run = Run an environment attached unto the terminal
@@ -414,4 +414,4 @@ help-completions--shell = Shell for which to forge the script
 
 ## wineo manpages
 help-manpages = Write out man pages for wineo and its commands into a folder
-help-manpages--dir = Folder wherein to write the man pages, forged if missing
+help-manpages--dir = Folder wherein to write the man pages, forged if absent

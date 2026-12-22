@@ -45,34 +45,34 @@ toolbar-more-random = Elect one at random
 
 sort-menu-title = Order by
 sort-menu-group = Gather by
-sort-menu-favorites-first = First the beloved
+sort-menu-favorites-first = Beloved first
 sort-name = Name
-sort-last-played = Most lately played
+sort-last-played = Last played
 sort-playtime = Playtime
-sort-added = Date welcomed in
+sort-added = Date added
 sort-source = Source
 sort-tags = Tags
 sort-a-to-z = A to Z
 sort-z-to-a = Z to A
-sort-most-played = First the most played
-sort-least-played = First the least played
-sort-most-recent = First the freshest
-sort-least-recent = First the stalest
-sort-newest = First the youngest
-sort-oldest = First the eldest
+sort-most-played = Most played first
+sort-least-played = Least played first
+sort-most-recent = Most recent first
+sort-least-recent = Least recent first
+sort-newest = Newest first
+sort-oldest = Oldest first
 
 ## Toasts. Each message is one sentence; several can show together. $name is
 ## an environment's name, $title what the library calls it, and $warning or
 ## $error a message from wineo's core, which stays in English.
 
 toast-removed = Banished { $name } to the trash.
-toast-prefix-kept = Prefix kept so.
+toast-prefix-kept = The prefix abideth.
 toast-desktop-entries-removed =
     { $count ->
         [one] { $count } desktop entry banished.
        *[other] { $count } desktop entries banished.
     }
-toast-snapshots-kept = Snapshots kept so.
+toast-snapshots-kept = The snapshots abide.
 toast-warning = Beware: { $warning }
 toast-restored = Called back { $name }.
 toast-restore-failed = Could not call back { $name }: { $error }
@@ -102,8 +102,8 @@ hint-open = Unfold
 hint-play = Play on
 hint-back = Turn back
 hint-favorite = Beloved
-hint-mark = Brand
-hint-random = Chance
+hint-mark = Mark
+hint-random = At random
 hint-page = Page
 hint-layout = Layout
 hint-full-screen = Full screen
@@ -117,9 +117,9 @@ status-stopping = Ceasing...
 status-force-stopping = Slaying it...
 status-canceling = Forbearing...
 status-building-prefix = Forging the prefix...
-status-asking-epic = Questioning Epic...
-status-asking-steam = Questioning Steam...
-status-waiting-steam = Tarrying for Steam...
-status-after-hook = Setting on its after hook
+status-asking-epic = Asking Epic...
+status-asking-steam = Asking Steam...
+status-waiting-steam = Awaiting Steam...
+status-after-hook = Running its after hook
 status-installing-verb = Bringing hither { $verb }...
 status-installing-step = Bringing hither { $verb } ({ $position } of { $total })...

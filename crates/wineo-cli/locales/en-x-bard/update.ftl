@@ -1,21 +1,21 @@
 # update: GOG and Epic games, checked, updated, and repaired. $name is an
 # environment; $reason and $error are core's English unless said otherwise.
 
-update-password-needs-branch = --password-stdin requireth --branch.
+update-password-needs-branch = --password-stdin needeth --branch.
 # $flag is a flag, like --branch.
 update-flag-galaxy-only = { $flag } serveth Galaxy games, so leave out --track installer.
 update-host-only = GOG and Epic games dwell in the host library. Run this without --portable.
 update-flag-gog-only = { $flag } serveth GOG games.
 update-failed = { $name } hath failed: { $reason }
-update-no-gog-games = No GOG games to look upon.
+update-no-gog-games = No GOG games to look over.
 update-needs-yes = Mending without a terminal needeth --yes.
-update-name-a-game = Name a game to mend, or employ --all.
-update-needs-desktop = Mending a Windows game needeth a graphical session. Run this from the desktop.
-update-interrupted-while = { $name } was cut short while mending
-update-interrupted-while-repairing = { $name } was cut short while making whole
+update-name-a-game = Name a game to mend, or use --all.
+update-needs-desktop = Mending a Windows game needeth a graphical session. Run this from thy desktop.
+update-interrupted-while = { $name } was cut short while being mended
+update-interrupted-while-repairing = { $name } was cut short while being made whole
 update-interrupted = Mending cut short.
-update-install-interrupted = The install was cut short.
-update-repair-interrupted = The repair was cut short.
+update-install-interrupted = Install cut short.
+update-repair-interrupted = Repair cut short.
 update-finish-update = End the interrupted mending with: wineo update { $name }
 update-finish-install = End the interrupted install with: wineo update { $name }
 update-canceled = Mending forborne.
@@ -24,9 +24,9 @@ update-repair-galaxy-only = Only Galaxy games can be made whole. Carry it with: 
 update-skipped = Passed by { $name }: { $reason }
 update-finish-galaxy-install = End the interrupted install with: wineo import gog --game { $id }
 update-game-warning = { $name }: { $warning }
-update-up-to-date = Abreast of the times.
+update-up-to-date = Already the newest.
 update-dry-run = Dry run, nought was mended.
-update-would-fail = { $name }: were like to fail: { $reason }
+update-would-fail = { $name }: would fail: { $reason }
 update-updating = Mending { $name }
 update-updated-summary =
     { $total ->
@@ -34,18 +34,18 @@ update-updated-summary =
        *[other] Mended { $done } of { $total } games.
     }
 # $names are the environments that failed, joined with commas.
-update-failed-summary = { $count } gone awry: { $names }
+update-failed-summary = { $count } did fail: { $names }
 update-setup-stopped = Setting up { $title } ceased: { $label } hath failed ({ $detail }). End it with: wineo update { $name }
 # $label is a product, $code a number.
 update-installer-not-started-finish = { $label }'s installer ne'er started (exit code { $code }). End the mending with: wineo update { $name }
 update-installer-not-started = { $label }'s installer ne'er started (exit code { $code }), so nought changed.
-update-now-owns = { $name } now holdeth { $path }.
-update-moved-aside = Moved the files aside where the new version hath files:
+update-now-owns = { $name } now owneth { $path }.
+update-moved-aside = Moved thy files aside where the new version hath files:
 update-moved-aside-file = { "  " }{ $path } -> { $saved }
 update-kept-changed = Kept these old files thou didst change, which the new version no longer shippeth:
 update-overwrote = Wrote over these files that differed from the new version:
-update-desktop-failed = Could not mend desktop entries: { $error }
-update-main-program = { $name }'s main program now standeth at { $path }.
+update-desktop-failed = Could not mend the desktop entries: { $error }
+update-main-program = { $name }'s main program is henceforth { $path }.
 
 ## The check's table and the review's rows.
 
@@ -56,14 +56,14 @@ update-column-state = STATE
 update-row-finish-install = { "  " }End the interrupted install with: wineo import gog --game { $id }
 update-row-finish-update = { "  " }End the interrupted mending with: wineo update { $name }
 update-state-pinned = held fast
-update-state-up-to-date = abreast
+update-state-up-to-date = already the newest
 update-state-available = mending awaiteth
 update-state-on-gog = mending on GOG
 update-state-cant-compare = cannot compare
 dlc-version-unknown = version none can tell
-dlc-failed = gone awry
+dlc-failed = failed
 dlc-unavailable = not to be had
-dlc-not-installed = not brought hither
+dlc-not-installed = not installed
 update-version-unknown = none can tell
 update-review-folder = folder
 update-review-owner = owner
@@ -81,10 +81,10 @@ update-review-track-move = { $from } -> { $to }
 update-track-galaxy = Galaxy
 update-track-installer = installer
 update-review-record = record
-update-review-record-rebuilt = absent, reforged from Legendary's
+update-review-record-rebuilt = absent, forged anew from Legendary's
 update-review-check = check
-update-review-every-file = each file
-update-review-only-damaged = only what's absent or marred
+update-review-every-file = every last file
+update-review-only-damaged = only what is absent or marred
 
 ## Epic. $command is what finishes the work.
 
@@ -102,18 +102,18 @@ update-epic-updated = Mended { $name }.
 
 ## update --builds. $title is a game's title.
 
-update-builds-none = GOG listeth no Galaxy builds of { $title } that wineo can bring hither.
+update-builds-none = On GOG's roll are no Galaxy builds of { $title } that wineo can bring hither.
 update-builds-column-branch = BRANCH
 update-builds-column-build = BUILD
 update-builds-column-version = VERSION
 update-builds-column-published = PUBLISHED
-update-builds-default-branch = Customary
+update-builds-default-branch = customary
 update-builds-private = GOG also hath private branches. Name one with --branch NAME.
 
 ## GOG logins and unfinished installs.
 
 gog-logged-out = Present thyself to GOG first: wineo import gog --login.
-gog-install-unfinished = { $name }'s GOG install hath not ended.
+gog-install-unfinished = { $name }'s GOG install did not end.
 # $message is the failure, ending in a period, and $command what finishes it.
 gog-finish-hint = { $message } End it with: { $command }
 

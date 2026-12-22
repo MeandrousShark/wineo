@@ -10,16 +10,16 @@ card-last-played-unknown = none can tell
 
 ## A card's state when it can't be read, or something else holds it.
 
-card-state-error = gone awry
-card-state-busy = occupied
+card-state-error = error
+card-state-busy = busy
 card-state-linux-only = Only on Linux
 
 ## The library page itself. $error is what went wrong, from wineo's core,
 ## in English.
 
-library-load-failed = Could not load the library: { $error }
+library-load-failed = Could not summon the library: { $error }
 library-empty = Thy library standeth empty
-library-add-something = Add a game
+library-add-something = Add what thou wilt
 
 ## The panel beside a selected card. $owner is another environment's name.
 
@@ -39,51 +39,51 @@ panel-install-size = Install size
 panel-update = Mend
 panel-playtime = Playtime
 panel-sessions = Sessions
-panel-last-played = Played last
+panel-last-played = Last played
 panel-tags = Tags
 panel-progress = Progress
 panel-version = Version
 panel-version-change = Exchange
 panel-version-unknown = none can tell
-panel-log = Chronicle
+panel-log = Log
 panel-settings = Thy settings
 panel-art = Art
 panel-actions = Actions
 panel-clean-up = Tidy up
-panel-switch-runner = Convey to { $runner }
+panel-switch-runner = Carry to { $runner }
 runner-switch-moved =
     { $count ->
-        [one] Conveyed { $count } environment to { $to }.
-       *[other] Conveyed { $count } environments to { $to }.
+        [one] Carried { $count } environment to { $to }.
+       *[other] Carried { $count } environments to { $to }.
     }
 runner-switch-running =
     { $count ->
         [one] { $count } runneth still and was passed by: { $names }
        *[other] { $count } run still and were passed by: { $names }
     }
-runner-switch-none = No environment serveth { $from }.
+runner-switch-none = No environment useth { $from }.
 runner-switch-refused = { $name } stayeth on { $from }: { $error }
 runner-switch-changed = { $name } no longer useth { $from }, so it was passed by.
-runner-switch-warned = { $name } was conveyed to { $to }, but: { $error }
-runner-switch-stale = That changed, so nought was conveyed.
+runner-switch-warned = { $name } is carried to { $to }, but: { $error }
+runner-switch-stale = That changed, so nought was carried.
 panel-unresolved = an installer hath met a most untidy end
 panel-install-interrupted = Its install was cut short. End it ere thou playest.
 panel-update-interrupted = Its last mending was cut short. End it ere thou playest.
 panel-gog-blocked-install = { $owner }'s game folder standeth mid-install. Use End the install on { $owner }.
 panel-gog-blocked-update = { $owner }'s game folder standeth mid-mending. Use End the mending on { $owner }.
 panel-log-back = Turn back
-panel-log-install = Install chronicle
-panel-log-output = Output of the game
+panel-log-install = Install log
+panel-log-output = Game output
 panel-hook-kill-title = Dispatch the after hook?
 panel-hook-kill = Dispatch it
 panel-after-hook-ended = The after hook hath already ended.
 
 ## A GOG or Epic game's update status in the panel.
 
-update-up-to-date = Abreast of the times
+update-up-to-date = Already the newest
 update-available = Mending awaiteth
-update-on-gog = Mend on GOG
-update-cant-compare = Could not compare
+update-on-gog = Mending on GOG
+update-cant-compare = Cannot compare
 update-pinned = Held fast
 
 ## A game's progress, in the panel, the bar, filters, and sections.
@@ -100,18 +100,18 @@ progress-abandoned = Exeunt
 ## wrong, from wineo's core, in English.
 
 notes-title = Notes
-notes-add = Add unto the notes
+notes-add = Add notes hereto
 notes-edit = Amend
-notes-reload = Read afresh
+notes-reload = Summon anew
 notes-save = Inscribe
 notes-save-anyway = Inscribe anyway
 notes-saving = Inscribing...
 notes-cancel = Forbear
 notes-keep-editing = Keep amending
 notes-discard = Cast away
-notes-discard-question = Cast away the changes to notes?
+notes-discard-question = Cast away thy changes to the notes?
 notes-gone = Not inscribed: 'tis no longer in the library.
-notes-changed-elsewhere = Elsewhere have the notes been changed.
+notes-changed-elsewhere = The notes have been changed elsewhere.
 notes-save-failed = Could not inscribe the notes: { $error }
 
 ## A card's context menu, and what toggling a flag does.
@@ -119,8 +119,8 @@ notes-save-failed = Could not inscribe the notes: { $error }
 menu-settings = Thy settings
 menu-art = Art...
 menu-update = Mend
-menu-version = Revision...
-menu-uninstall = Bear hence
+menu-version = Version...
+menu-uninstall = Take away
 menu-snapshots = Snapshots...
 menu-copy-portable = Copy it out to the portable folder...
 menu-run-program = Set a program on...
@@ -143,17 +143,17 @@ bar-favorite = Beloved
 bar-unfavorite = Unbeloved
 bar-hide = Cloak
 bar-show = Reveal
-bar-clear = Cleanse the selection
+bar-clear = Clear selection
 bar-new-tag = A fresh tag
 
 ## The prompt when closing the window with work still running.
 
 close-question = An operation runneth still. Forbear it and shut wineo?
 close-finishing = Ending the changes...
-close-canceling = Forbearing and awaiting cleanup...
-close-notes-still-saving = Still inscribing notes. Slay it and shut without them.
-close-waiting-for-change = Awaiting the exchange to end...
-close-waiting-for-cleanup = Awaiting cleanup...
+close-canceling = Forbearing, and awaiting the tidying...
+close-notes-still-saving = Still inscribing notes. "Slay it" shutteth wineo without them.
+close-waiting-for-change = Awaiting the change's end...
+close-waiting-for-cleanup = Awaiting the tidying...
 close-force-stop = Slay it
 close-keep-working = Keep toiling
 close-cancel-and-close = Forbear and shut
@@ -166,7 +166,7 @@ filters-store = Store
 filters-platform = Platform
 filters-progress = Progress
 filters-tags = Tags
-filters-clear = Cleanse the filters
+filters-clear = Clear filters
 filters-show-hidden = Reveal hidden ({ $count })
 filters-exclude-hint = Right-click or press X to bar it out.
 
@@ -188,22 +188,22 @@ chip-more =
         [one] { $count } further filter
        *[other] { $count } further filters
     }
-chip-clear-all = Cleanse all filters
+chip-clear-all = Clear all filters
 
 ## Saved filter presets. $name is a preset's name, and $error what went
 ## wrong, from wineo's core, in English.
 
 preset-save-as = Inscribe as preset
 preset-name = Preset name
-preset-name-taken = The name { $name } hath been taken.
+preset-name-taken = The name { $name } is already taken.
 preset-update = Mend "{ $name }"
-preset-rename = Rechristen
+preset-rename = Christen anew
 preset-delete = Destroy
 preset-keep = Keep it so
 preset-delete-question = Destroy "{ $name }"?
 preset-open-checkup = Unfold Checkup
 preset-save-failed = Could not inscribe "{ $name }": { $error }
-preset-rename-failed = Could not rechristen "{ $name }": { $error }
+preset-rename-failed = Could not christen "{ $name }" anew: { $error }
 preset-delete-failed = Could not destroy "{ $name }": { $error }
 
 ## Group by's choices, and the sections they make. Tags, stores, and
@@ -226,20 +226,20 @@ section-hidden = Hidden
 
 ## A card that can't load because of the trash.
 
-card-trash-blocked = Blocked by an unreadable trash entry; unfold Checkup to mend it.
+card-trash-blocked = Blocked by an unreadable trash entry; unfold Checkup to set it right.
 
 ## The list view's column headers, and the coverflow's section counts.
 
 list-title = Title
 list-state = State
 list-playtime = Playtime
-list-last-played = Played last
+list-last-played = Last played
 list-source = Source
 list-tags = Tags
 coverflow-games =
     { $count ->
-        [one] { $count } diversion
-       *[other] { $count } diversions
+        [one] { $count } game
+       *[other] { $count } games
     }
 
 ## The library's empty states and the warning strips over it. $problem is
@@ -253,7 +253,7 @@ empty-all-hidden-count =
     }
 empty-show-hidden = Reveal hidden
 empty-no-matches = Nought matcheth thy filters
-empty-no-matches-hint = Seek anew or cleanse thy filters.
+empty-no-matches-hint = Seek anew, or clear thy filters.
 empty-matches-hidden =
     { $count ->
         [one] { $count } match lieth hidden
@@ -261,17 +261,17 @@ empty-matches-hidden =
     }
 banner-trash-blocks-all = An unreadable trash entry blocketh every environment.
 banner-trash-blocks-one = An unreadable trash entry blocketh { $name }.
-banner-trash-blocks-some = Some environments lie blocked by unreadable trash entries.
+banner-trash-blocks-some = Unreadable trash entries do block some environments.
 banner-open-checkup = Unfold Checkup
-banner-library-newer = { $problem }. Beloved and cloaking are nay until then.
-banner-library-broken = { $problem }. Beloved and cloaking are nay until it is mended.
+banner-library-newer = { $problem }. The beloved and cloaking are off until then.
+banner-library-broken = { $problem }. The beloved and cloaking are off until it is set right.
 
 ## Notices over the library. $title is what the library calls a game,
 ## $titles the games that failed, $count how many did, of $total, and
 ## $error or $reason what went wrong, from wineo's core, in English.
 
-notice-progress-failed = Could not exchange the progress of { $title }: { $error }
-bulk-progress-failed-some = Could not exchange the progress of { $count } of { $total } ({ $titles }): { $reason }
+notice-progress-failed = Could not change the progress of { $title }: { $error }
+bulk-progress-failed-some = Could not change the progress of { $count } of { $total } ({ $titles }): { $reason }
 bulk-tag-failed = Could not tag { $title }: { $reason }
 bulk-untag-failed = Could not untag { $title }: { $reason }
 bulk-favorite-failed = Could not make { $title } beloved: { $reason }
@@ -289,33 +289,33 @@ bulk-show-failed-some = Could not reveal { $count } of { $total } ({ $titles }):
 
 failed-titles-two = { $first }, { $second }
 failed-titles-three = { $first }, { $second }, { $third }
-failed-titles-more = { $first }, { $second }, { $third }, and { $count } others beside
+failed-titles-more = { $first }, { $second }, { $third }, and { $count } more beside
 
 ## Steam games found that wineo hasn't dealt with. $title is a game's name.
 
 steam-new-game = 1 new Steam game hath been sighted: { $title }
 steam-new-games = { $count } new Steam games have been sighted
 steam-import = Welcome in
-steam-dismiss = Send away
+steam-dismiss = Dismiss
 steam-import-failed = Could not welcome in new Steam games: { $error }
-steam-dismiss-failed = Could not send away the Steam games: { $error }
+steam-dismiss-failed = Could not dismiss the Steam games: { $error }
 steam-record-failed = Could not mend the Steam game record: { $error }
 
 ## Why an action on an environment waits. $name is an environment's or a
 ## build's name.
 
-reason-roll-back-restore = Wind back the calling back first.
-reason-changing-files = Occupied: exchanging files.
+reason-roll-back-restore = Wind back the restore first.
+reason-changing-files = Busy: files are a-changing.
 reason-stop-first = Cease it first
 reason-stop-first-clean-up = Cease it first. Use Tidy up in the panel.
-reason-tool-running = Occupied: a tool runneth in this prefix.
-reason-starting-or-stopping = Occupied: starting or ceasing this prefix.
-busy-removing = Occupied: banishing { $name }
-busy-restoring = Occupied: calling back { $name }
-busy-recovering = Occupied: recovering { $name }
-busy-pruning-trash = Occupied: destroying trash entries
-busy-deleting = Occupied: destroying { $name }
-busy-downloading = Occupied: fetching { $name }
-busy-checking-builds = Occupied: looking for newer builds
-busy-fixing = Occupied: mending { $name }
-busy-fixing-problems = Occupied: mending problems
+reason-tool-running = Busy: a tool runneth in this prefix.
+reason-starting-or-stopping = Busy: sending forth or ceasing this prefix.
+busy-removing = Busy: banishing { $name }
+busy-restoring = Busy: calling back { $name }
+busy-recovering = Busy: redeeming { $name }
+busy-pruning-trash = Busy: destroying trash entries
+busy-deleting = Busy: destroying { $name }
+busy-downloading = Busy: fetching { $name }
+busy-checking-builds = Busy: looking for newer builds
+busy-fixing = Busy: setting { $name } right
+busy-fixing-problems = Busy: setting problems right
