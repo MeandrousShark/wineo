@@ -2191,6 +2191,64 @@ fn a_lost_run_that_recorded_no_group_says_it_cant_be_cleaned_up() {
     assert!(f.state("hades").contains("status = \"running\""));
 }
 
+/// A lost run says it was lost, never that an installer didn't finish, and
+/// still shows everywhere as something to clean up. With an installer's
+/// record beside it, the installer is what status names.
+#[test]
+fn a_lost_run_is_told_apart_from_an_unfinished_installer() {
+    let f = Fixture::new();
+    f.environment("app", APP);
+    f.environment("idle", APP);
+    let runtime = f.runtime("app");
+    fs::create_dir_all(runtime.dir()).unwrap();
+    fs::write(
+        runtime.dir().join("state.toml"),
+        "status = \"running\"\nmode = \"detached\"\ntarget = \"app\"\npid = 1\nstarted_at = \"2026-09-16T21:02:11Z\"\n",
+    )
+    .unwrap();
+    let json = |args: &[&str]| -> serde_json::Value {
+        let output = f.run(args);
+        assert_success(&output);
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let lost = "the last run was lost, clean it up with `wineo stop app`";
+    let installer = "an installer did not finish cleanly, clean it up with `wineo stop app`";
+    for (record, shown, hidden) in [(false, lost, installer), (true, installer, lost)] {
+        if record {
+            fs::write(runtime.dir().join("operation.toml"), "not toml [").unwrap();
+        }
+        let status = stdout(&f.run(&["status", "app"]));
+        assert!(status.contains(shown), "{status}");
+        assert!(!status.contains(hidden), "{status}");
+        let named = json(&["status", "app", "--json"]);
+        assert_eq!(named["unresolved"], record, "{named}");
+        assert_eq!(named["lost"], true, "{named}");
+
+        for args in [&["status"][..], &["list"]] {
+            let table = stdout(&f.run(args));
+            let row = table
+                .lines()
+                .find(|line| line.starts_with("app "))
+                .unwrap_or_else(|| panic!("{args:?} leaves out the lost run: {table}"));
+            assert!(row.contains("unresolved"), "{args:?}: {row}");
+        }
+        let running = json(&["status", "--json"]);
+        let running = running["environments"].as_array().unwrap();
+        assert_eq!(running.len(), 1, "{running:?}");
+        assert_eq!(running[0]["name"], "app");
+        assert_eq!(running[0]["unresolved"], record);
+        assert_eq!(running[0]["lost"], true);
+
+        let refused = f.run(&["start", "app"]);
+        assert!(!refused.status.success());
+        assert!(
+            stderr(&refused).contains("`wineo stop app`"),
+            "{}",
+            stderr(&refused)
+        );
+    }
+}
+
 #[test]
 fn dxvk_is_installed_backed_up_and_restored() {
     let f = Fixture::new();

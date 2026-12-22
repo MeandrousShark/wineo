@@ -163,9 +163,11 @@ impl App {
         if kind == tools_page::Kind::Winetricks {
             return self.remove_reason_with(facts, name);
         }
-        if self.cards.iter().any(|card| {
-            self.same_prefix_with(facts, name, &card.name) && (card.lost || card.unresolved)
-        }) {
+        if self
+            .cards
+            .iter()
+            .any(|card| self.same_prefix_with(facts, name, &card.name) && card.needs_cleanup())
+        {
             return Some(tr!("reason-stop-first-clean-up"));
         }
         if self

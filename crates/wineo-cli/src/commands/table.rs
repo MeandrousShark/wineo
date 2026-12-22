@@ -39,7 +39,8 @@ impl Row {
     ) -> Self {
         let state = match busy {
             Some(operation) => words::operation(operation),
-            None if unresolved => tr!("state-unresolved"),
+            // What either left running is still to be cleaned up.
+            None if unresolved || status.lost => tr!("state-unresolved"),
             None => words::state(status.state),
         };
         Self {
@@ -123,6 +124,7 @@ pub fn format_overview(overview: Overview, now: Timestamp, tz: &dyn Zone) -> Gat
             row.progress = environment.progress;
             if environment.busy.is_none()
                 && !environment.unresolved
+                && !environment.status.lost
                 && let Some(install) = row
                     .kind
                     .as_ref()

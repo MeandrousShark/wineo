@@ -212,6 +212,12 @@ impl Card {
             .is_some_and(|epic| epic.unfinished.is_some())
     }
 
+    /// A lost run or an unfinished installer may have left programs running,
+    /// so the panel offers Clean up.
+    pub(super) fn needs_cleanup(&self) -> bool {
+        self.lost || self.unresolved
+    }
+
     /// Finish update takes Play's place for the owner of a GOG game whose
     /// update was interrupted.
     pub(super) fn finish_update(&self) -> bool {
@@ -679,7 +685,7 @@ pub(super) fn load_library_on(
             state: item.status.state,
             lost: item.status.lost,
             prefix,
-            busy: item.busy.is_some() || item.unresolved,
+            busy: item.busy.is_some() || item.status.lost || item.unresolved,
             busy_holder: item.busy,
             unresolved: item.unresolved,
             error,
