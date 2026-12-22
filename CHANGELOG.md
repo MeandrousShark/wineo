@@ -4,6 +4,35 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.14.0 - 2026-12-22
+
+wineo on Apple Silicon Macs, with your own copy of CrossOver (plan 0078, done), and Shakespearean English.
+
+New in this release:
+
+- wineo and the desktop app run on Apple Silicon Macs, built from source for now. See [macOS](docs/macos.md).
+  - Windows programs run in CrossOver bottles that wineo makes, imports, clones, and removes.
+  - Native Mac programs work too.
+  - The desktop app has a Dock menu, Mac shortcuts, and its key in Keychain.
+  - Store games, emulated games, snapshots, and winetricks aren't available on a Mac yet.
+- English (Shakespearean) in the desktop app and the terminal, picked in Settings or with `wineo set --global language=en-x-bard`.
+- `wineo runners switch FROM TO` moves every environment from one runner to another.
+
+Behavior changes:
+
+- On Linux, an arm64 CrossOver bottle is refused as a prefix, since Wine and Proton can't run it there.
+- `unresolved` in `status --json` is only about installers. A run wineo lost track of is `run.lost`, and `status` words the two differently.
+- Quotes in a `prefix=`, runner, `dxvk=`, or `vkd3d=` value are taken literally, so a quoted runner or build name is refused.
+- A keyring that fails on the Art page isn't asked again on a timer.
+- Guided `wineo new` reads the SteamGridDB key only when it fetches art.
+- Stopping a lost `started` hook waits for its processes to go, and warns if some are still running.
+
+Fixes:
+
+- Library and Checkup keys work while the search field isn't on screen.
+- A quit prompt that comes up while the window is hidden in the tray shows the window.
+- Settings can replace a SteamGridDB key it can't read.
+
 ## 1.13.3 - 2026-12-16
 
 1.13.2 was tagged but never published, because its release build couldn't download its build images. Its fix ships here.

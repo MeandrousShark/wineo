@@ -24,14 +24,12 @@ search (plan 0069) in 1.8.0, Settings in tabs (plan 0070) in 1.9.0,
 Stable environment identity (plan 0071) with the GameCube adapter as a
 controller (plan 0072) in 1.10.0, the Epic Games library (plan 0073)
 with Update installed runners (plan 0074) in 1.11.0, Completion status
-and notes (plan 0076) in 1.12.0, and Localization (plan 0075) with Hooks
-in the app and a `started` hook (plan 0077) in 1.13.0. The rest get a plan
-when they come up, and the rows below have the details.
+and notes (plan 0076) in 1.12.0, Localization (plan 0075) with Hooks
+in the app and a `started` hook (plan 0077) in 1.13.0, and macOS with
+CrossOver (plan 0078) with Shakespearean English in 1.14.0. The rest get a
+plan when they come up, and the rows below have the details.
 
-1. macOS with CrossOver: wineo and the desktop app on Apple Silicon Macs,
-   with the user's own licensed CrossOver as the runner, in one release
-   (plan 0078).
-2. One CLI test binary: merge `crates/wineo-cli/tests/*.rs` into a single
+1. One CLI test binary: merge `crates/wineo-cli/tests/*.rs` into a single
    test binary, so a core change relinks one instead of 69. Right after
    macOS, ahead of everything else (maintainer, 2026-12-21). Needs a plan;
    details in the [sketch](sketches/test-build-disk-writes.md).
@@ -118,7 +116,6 @@ the first 1.x releases from 1.0 on:
 | Edit Steam launch options | UX | **4** | 0047 | Set environment variables and wrappers like MangoHud for a Steam game from wineo | Left out of plan 0047 by the maintainer (2026-10-07): only arguments reach a Steam game through `steam -applaunch`. Env vars and wrappers live in Steam's launch options (`VAR=1 %command%` in `localconfig.vdf`), which can only be edited while Steam is closed, and wineo stays read-only toward Steam's files. |
 | Race-free process group waits | Core | **4** | | Stop installer runs, hooks, and Proton run settling from calling a process group empty while a member is still running | The `/proc` group scan can miss a member that forks and exits mid-scan; a real fix likely needs cgroups or pidfds. Parked by the maintainer. Details in the [sketch](sketches/race-free-group-waits.md). |
 | Long environment names | Core | **4** | | Make `rm` and other operations work for a name over 225 bytes | A name can be up to 250 bytes, since `NAME.toml` has to fit in 255, but the restore marker `snapshot-restore-NAME-restore.json` adds 30 around it, so most operations on a longer name fail with "File name too long". Found during plan 0076 (2026-12-02). |
-| macOS port | Compatibility | **3** | | Run wineo and wineo-gui on Apple Silicon Macs with the user's own licensed CrossOver, and later upstream Wine | Unparked by the maintainer (2026-12-10) as "bring your own licensed CrossOver", queued as plan 0078. Upstream Wine on macOS (ARM64 since Wine 11.23) follows once it runs without per-Mac signing. Research, the CrossOver probe, and the live bottle test are in the [sketch](sketches/macos-port.md). |
 | Upstream Wine on macOS | Compatibility | **4** | 0078 | Run Windows programs on a Mac without CrossOver | Left out of plan 0078 (Scope limits). Wine has had an ARM64 macOS build since 11.23, but its loader needs an entitlement Apple restricts, so it runs only with system protections off or per-Mac signing. Waits until that changes. Wine and Proton runners and their downloads stay Linux-only until then. Priority set by the primary session; the maintainer may move it. |
 | Snapshots on macOS | Portability/Data | **4** | 0078 | Snapshot and restore bottles on a Mac, and make clones and portable copies fast | Left out of plan 0078 (Scope limits). APFS copies a file instantly with `clonefile`, where Linux uses reflinks. Priority set by the primary session; the maintainer may move it. |
 | Winetricks through CrossOver | Compatibility | **4** | 0078 | Install Windows components into a bottle | Left out of plan 0078 (Scope limits). Priority set by the primary session; the maintainer may move it. |
