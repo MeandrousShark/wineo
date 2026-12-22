@@ -1001,6 +1001,95 @@ fn a_lost_hooks_member_that_outlives_the_wait_is_a_warning() {
     assert_eq!(runtime.read_state().unwrap().unwrap().started, None);
 }
 
+/// A lost hook whose leader exited before its kill, and is then reaped with
+/// a member still running, was never signaled and can't be told from a
+/// stranger's any more: it's reported as unconfirmed well before the wait
+/// runs out, never as something wineo stopped.
+#[test]
+fn a_lost_hook_whose_leader_goes_before_its_kill_is_left_unconfirmed() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let (leader, identity) = exited_leader_with("sleep 60");
+    // By number, since what cleans the group up needs its leader unreaped.
+    let member = crate::os::pids_maybe_in(identity.group)
+        .unwrap()
+        .into_iter()
+        .find(|pid| {
+            *pid != identity.group
+                && matches!(
+                    crate::os::read_stat(*pid),
+                    crate::os::ProcRead::Found(stat) if stat.group == identity.group
+                )
+        })
+        .expect("the member is running");
+    struct Kill(u32);
+    impl Drop for Kill {
+        fn drop(&mut self) {
+            let pid = rustix::process::Pid::from_raw(self.0 as i32).unwrap();
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        }
+    }
+    let _member = Kill(member);
+    lost_steam_run_with_hook_identity(&runtime, &identity);
+    let reaper = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(300));
+        let mut leader = leader;
+        leader.wait().unwrap();
+    });
+    let began = Instant::now();
+    let lost = runtime
+        .clean_up_lost(Duration::from_secs(30), &root.path().join("stats.jsonl"))
+        .unwrap();
+    let took = began.elapsed();
+    reaper.join().unwrap();
+    assert_eq!(
+        lost.hook,
+        HookCleanup::Unverified {
+            group: identity.group
+        }
+    );
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert!(process::start_time(member).is_some(), "it was signaled");
+    assert_eq!(lost.run, LostRunCleanup::Gone { warning: None });
+}
+
+/// The wait on a group the kill never reached, with its reads given: one
+/// that goes by itself in a moment has nothing to warn about, and one that
+/// loses its leader and stays, or can't be read, is unconfirmed soon.
+#[test]
+fn an_unsignaled_hooks_wait_ends_soon_once_nothing_proves_the_group() {
+    let bound = Duration::from_secs(30);
+    let began = Instant::now();
+    let unverified = HookCleanup::Unverified { group: 7 };
+    for settled in [Some(false), None] {
+        let reads = std::cell::Cell::new(0);
+        let leader_goes = || {
+            reads.set(reads.get() + 1);
+            if reads.get() < 3 {
+                GroupOwnership::Owned
+            } else {
+                GroupOwnership::Unknown
+            }
+        };
+        let left = settle_unsignaled_hook(7, bound, leader_goes, |_| Some(true), |_| settled);
+        assert_eq!(left, unverified, "{settled:?}");
+    }
+    assert!(began.elapsed() < Duration::from_secs(10));
+
+    let reads = std::cell::Cell::new(0);
+    let goes = settle_unsignaled_hook(
+        7,
+        bound,
+        || GroupOwnership::Unknown,
+        |_| Some(true),
+        |_| {
+            reads.set(reads.get() + 1);
+            Some(reads.get() > 2)
+        },
+    );
+    assert_eq!(goes, HookCleanup::Killed);
+}
+
 /// The hook's wait, with its reads given: a leaderless group that settles
 /// after the live grace is a kill, members live at the bound are a warning,
 /// and a group that can't be read at all stays unverified.

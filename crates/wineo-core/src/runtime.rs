@@ -1106,18 +1106,22 @@ fn end_lost_hook(run: &RunState, bound: Duration) -> HookCleanup {
             // for nothing, so nothing can be found still running either.
             Ok(GroupOwnership::Owned) if bound.is_zero() => HookCleanup::Killed,
             Ok(GroupOwnership::Unknown) if bound.is_zero() => unverified,
-            // An `Unknown` here can be a leader that died a moment before
-            // the rest of its group, which the wait rides out.
-            Ok(GroupOwnership::Owned | GroupOwnership::Unknown) => {
-                let group = identity.group;
-                settle_lost_hook(
-                    group,
-                    bound,
-                    move || identity.ownership(),
-                    crate::process::group_has_live_members,
-                    crate::process::leaderless_group_settled,
-                )
-            }
+            Ok(GroupOwnership::Owned) => settle_lost_hook(
+                identity.group,
+                bound,
+                || identity.ownership(),
+                crate::process::group_has_live_members,
+                crate::process::leaderless_group_settled,
+            ),
+            // A leader that exited just before its kill, so nothing was
+            // signaled.
+            Ok(GroupOwnership::Unknown) => settle_unsignaled_hook(
+                identity.group,
+                bound,
+                || identity.ownership(),
+                crate::process::group_has_live_members,
+                crate::process::leaderless_group_settled,
+            ),
             Err(_) => unverified,
         },
     }
@@ -1149,6 +1153,32 @@ fn settle_lost_hook(
             Some(false) => HookCleanup::Killed,
             None => HookCleanup::Unverified { group },
         },
+    }
+}
+
+/// `settle_lost_hook` for a group its kill never reached. A leader not yet
+/// reaped still proves the group is the hook's, and it's waited for as if
+/// killed. Once the leader is gone nothing does, so the group only gets the
+/// live stop's graces to go by itself, and one still there is left alone as
+/// unverified: what runs in it may be a stranger's, and wineo stopped nothing.
+fn settle_unsignaled_hook(
+    group: u32,
+    bound: Duration,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> HookCleanup {
+    let graces = runner::Graces {
+        until: runner::Graces::lost(bound).until,
+        ..runner::Graces::LIVE
+    };
+    let waited = runner::wait_for_owned_group_within(group, graces, &ownership, &live, settled);
+    match waited {
+        Ok(()) => HookCleanup::Killed,
+        Err(_) if ownership() == GroupOwnership::Owned && live(group) == Some(true) => {
+            HookCleanup::Outlived
+        }
+        Err(_) => HookCleanup::Unverified { group },
     }
 }
 
