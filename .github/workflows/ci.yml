@@ -104,6 +104,11 @@ jobs:
       - name: Acceptance library tests
         run: scripts/test-acceptance-library.sh
 
+      # After the tests, so the CLI they built is there to start a game from
+      # inside a bundle.
+      - name: Mac app script tests
+        run: scripts/test-macos-app.sh
+
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.
   scripts:
@@ -127,6 +132,11 @@ jobs:
 
       - name: Acceptance library tests
         run: scripts/test-acceptance-library.sh
+
+      # Only the refusals: making the app needs macOS, where the macos job
+      # runs the rest.
+      - name: Mac app script tests
+        run: scripts/test-macos-app.sh
 
       - name: Tarball tests
         run: scripts/test-tarball.sh
