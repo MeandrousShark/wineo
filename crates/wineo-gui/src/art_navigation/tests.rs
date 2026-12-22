@@ -1404,7 +1404,8 @@ fn set_key_available(app: &mut App, available: bool) {
 
 #[test]
 fn a_lookup_the_keyring_stopped_waits_until_the_key_may_work() {
-    let recoveries: [(&str, fn(&mut App)); 3] = [
+    type Recovery = (&'static str, fn(&mut App));
+    let recoveries: [Recovery; 3] = [
         ("a new key", save_key_late),
         ("the key coming back", |app| {
             set_key_available(app, false);
