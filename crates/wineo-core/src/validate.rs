@@ -176,6 +176,7 @@ codes! {
     PrefixNested => "prefix_nested", Level::Error, Area::Wine;
     BottleShared => "bottle_shared", Level::Error, Area::Wine;
     RunnerRefused => "runner_refused", Level::Error, Area::Wine;
+    EnvManaged => "env_managed", Level::Error, Area::Wine;
     UnavailableOnMacos => "unavailable_on_macos", Level::Error, Area::EnvironmentConfig;
     ExeMissing => "exe_missing", Level::Error, Area::Target;
     CwdMissing => "cwd_missing", Level::Error, Area::Target;
@@ -1589,6 +1590,7 @@ fn check_one(
             return Ok(());
         }
     }
+    check_managed_env(paths, global, &environment, report);
     let wine = check_wine(paths, global, &environment, &refused, report);
     check_targets(paths, global, &environment, &wine, &refused, report);
     if !refused.contains(&Feature::Emulators) {
@@ -1631,6 +1633,36 @@ fn check_capabilities(
         }
     }
     refused
+}
+
+/// Variables wineo manages on CrossOver, which a launch refuses, each with
+/// the file whose `[env]` sets it.
+fn check_managed_env(
+    paths: &Paths,
+    global: &GlobalConfig,
+    environment: &Environment,
+    report: &mut Report,
+) {
+    if !environment
+        .config
+        .wine()
+        .is_some_and(|wine| crate::crossover::names_crossover(&wine.runner))
+    {
+        return;
+    }
+    for (path, env) in [
+        (&paths.global_config(), &global.env),
+        (&environment.path, &environment.config.env),
+    ] {
+        for err in launch::crossover_env_errors(env.keys()) {
+            report.push(Problem::new(
+                Code::EnvManaged,
+                Some(&environment.name),
+                format!("{}: {err}", path.display()),
+                None,
+            ));
+        }
+    }
 }
 
 fn check_proxied_steam(

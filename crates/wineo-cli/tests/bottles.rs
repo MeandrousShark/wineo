@@ -1236,6 +1236,53 @@ fn restore_and_set_prefix_check_the_folder() {
     assert!(!f.created_config("bottled").contains("loose"));
 }
 
+/// The error `validate NAME` gives with `code`, if any.
+fn validate_messages(f: &Fixture, app: &Path, name: &str, code: &str) -> Vec<String> {
+    let output = run(f, app, &["validate", name, "--json"]);
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    json["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|problem| problem["code"] == code)
+        .map(|problem| {
+            assert_eq!(problem["level"], "error");
+            assert_eq!(problem["area"], "wine");
+            problem["message"].as_str().unwrap().to_owned()
+        })
+        .collect()
+}
+
+/// A launch refuses a variable wineo manages on CrossOver, so `validate`
+/// says so in the same words, with the file that sets it, for the
+/// environment's own `[env]` and the global one. Wine takes them.
+#[test]
+fn validate_names_a_managed_variable_on_crossover_and_its_file() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.global_config("[env]\nCX_BOTTLE = 'other'\nFINE = '1'\n");
+    f.environment_with_runner(
+        "game",
+        "crossover",
+        "[env]\nCX_ROOT = '/tmp'\nDXVK_HUD = '1'\n",
+    );
+    f.environment_with_runner("plain", "wine", "[env]\nCX_ROOT = '/tmp'\n");
+    let messages = validate_messages(&f, &app, "game", "env_managed");
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    for (message, file, key) in [
+        (&messages[0], "config.toml", "CX_BOTTLE"),
+        (&messages[1], "environments/game.toml", "CX_ROOT"),
+    ] {
+        let end = format!("{file}: {key} is managed by wineo and can't be overridden");
+        assert!(message.ends_with(&end), "{message}");
+    }
+    refused(
+        &run(&f, &app, &["exec", "game", "winecfg"]),
+        "is managed by wineo and can't be overridden",
+    );
+    assert!(validate_messages(&f, &app, "plain", "env_managed").is_empty());
+}
+
 /// A bottle is a bottle by its `cxbottle.conf` alone, so `rm` takes one
 /// with nothing else in it.
 #[test]

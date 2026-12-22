@@ -864,12 +864,15 @@ pub(crate) fn check_crossover_env(
     let keys = (global.env.keys())
         .chain(environment.config.env.keys())
         .chain(overrides.env.keys());
-    for key in keys {
-        if crate::crossover::MANAGED.contains(&key.as_str()) {
-            return Err(managed(key));
-        }
-    }
-    Ok(())
+    crossover_env_errors(keys).next().map_or(Ok(()), Err)
+}
+
+/// The refusal for each of `keys` that wineo manages on CrossOver.
+pub(crate) fn crossover_env_errors<'a>(
+    keys: impl Iterator<Item = &'a String>,
+) -> impl Iterator<Item = Error> {
+    keys.filter(|key| crate::crossover::MANAGED.contains(&key.as_str()))
+        .map(|key| managed(key))
 }
 
 /// A global default for `feature`, which a platform without it ignores, so
