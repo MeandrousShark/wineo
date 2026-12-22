@@ -99,6 +99,7 @@ mkdir "$tmp/twin" "$tmp/twin"$'\n' "$tmp/work" "$tmp/work/-apps" "$tmp/cdpath" "
 echo keep >"$tmp/work/-apps/wineo.app"
 refused "a newline at the end" 1 "can't hold a newline" --binary "$program" "$tmp/twin"$'\n'
 if (
+    failures=0 # only this subshell's own
     cd "$tmp/work"
     export CDPATH=$tmp/cdpath
     refused "a leading dash" 1 "$tmp/work/-apps/wineo.app already exists" --binary "$program" -- -apps
