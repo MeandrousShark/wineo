@@ -1,0 +1,16 @@
+schema_version = 1
+
+[environments.desktop]
+added = 2026-12-22T23:01:02.131570846Z
+id = "51695c5dd0e8941336babc6c2cfc2b62"
+
+[environments.external]
+added = 2026-12-22T23:01:02.175039057Z
+id = "d2351d700461dfd512b89209598fa6fe"
+
+[environments.steam-game]
+added = 2026-12-22T23:01:02.20113346Z
+id = "1a458c7d8b4c4e7eb17c723951c73930"
+
+[steam.games]
+1086940 = "imported"
