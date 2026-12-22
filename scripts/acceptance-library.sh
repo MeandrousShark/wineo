@@ -56,6 +56,12 @@
 # the distro cores in /usr/lib*/libretro still show up beside them. The
 # SteamGridDB key still comes from the real keyring.
 #
+# On macOS the library is the same, byte for byte, and host/ is no use there:
+# wineo ignores XDG_* and doesn't offer emulated or Epic games, so the script
+# prints no command for it. The native stubs run there (Running Test, the
+# Sleeper games, Hooks On A Native Game). A Wine, Steam, GOG, Epic, Amazon, or
+# emulated game can't, and shows "Linux only".
+#
 # Each game below has a `# source:` comment saying what it covers, and the
 # summary table printed at the end is built from those comments, so the two
 # can't disagree. Dates are fixed, so every run writes the same library; the
@@ -80,7 +86,9 @@
 #   - Run state (exited, failed, stopped, lost). It lives in host XDG state.
 #     Starting the long-running game below creates a small folder there.
 #
-# Needs bash, GNU date, base64, mktemp, realpath, and mv -T (coreutils).
+# Needs only bash (macOS's 3.2 will do) and the system's own tools: coreutils
+# and awk on Linux, and what macOS ships with there, where Perl does the final
+# rename.
 
 set -euo pipefail
 
@@ -103,7 +111,8 @@ overwritten. Then run:
 
 DIR/host is a throwaway HOME for Add emulated games, which refuses a portable
 folder. Open it with the command printed at the end, which sets HOME, the XDG
-folders, and PATH to DIR/host. DIR/host can't be moved afterwards.
+folders, and PATH to DIR/host. DIR/host can't be moved afterwards. It's for
+Linux only; the rest of the library works on macOS too.
 
 Options:
   -h, --help   show this help
@@ -121,6 +130,7 @@ esac
     exit 2
 }
 
+system=$(uname -s)
 dir=$1
 while [[ $dir == */ && $dir != / ]]; do dir=${dir%/}; done
 base=$(basename -- "$dir")
@@ -139,6 +149,10 @@ elif [[ -e $dir ]]; then
     listing=$(ls -A -- "$dir" 2>&1) || die "can't list $dir, so can't tell it is empty (nothing was changed)"
     [[ -z $listing ]] || die "$dir is not empty; use a new or empty folder (nothing is deleted)"
 fi
+
+# Where DIR will be. Its parent exists, and DIR itself isn't a symlink.
+real_parent=$(realpath -- "$parent")
+final=${real_parent%/}/$base
 
 # Everything is written into a private folder beside DIR, so nothing else can
 # write into it and a symlink swapped into DIR can't redirect a write. Only
@@ -255,17 +269,49 @@ hook_marker() {
     printf '%s\n' "echo \"\$(date +%T) $1 \$WINEO_HOOK \${WINEO_END:-}${2:+ $2}\" >>\"\${WINEO_PORTABLE_DIR:-/tmp}/hook-markers.log\""
 }
 
-# iso EPOCH: a UTC timestamp in the form the logs and library.toml use.
-iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+# The date helpers do their own arithmetic, since GNU and BSD date share no way
+# to read a date. They answer in REPLY instead of printing, because bash goes
+# on when a command substitution inside another command's arguments fails.
 
-# daily FIRST_DAY COUNT SECONDS: COUNT sessions at 18:00 UTC on consecutive
-# days, in the START@SECONDS form `add` takes, for big playtimes.
+# epoch TIMESTAMP: REPLY is the seconds since 1970 of a YYYY-MM-DDTHH:MM:SSZ
+# time. Years count from March, so a leap day is the last day of its year.
+epoch() {
+    [[ $1 =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$ ]] ||
+        die "bug: bad timestamp $1"
+    local y=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[3]}))
+    local clock=$((10#${BASH_REMATCH[4]} * 3600 + 10#${BASH_REMATCH[5]} * 60 + 10#${BASH_REMATCH[6]}))
+    if ((m <= 2)); then y=$((y - 1)) m=$((m + 12)); fi
+    # 719469 days from 0000-03-01, plus the one d starts at, to 1970-01-01.
+    REPLY=$(((365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + d - 719469) * 86400 + clock))
+}
+
+# iso EPOCH: REPLY is the UTC timestamp in the form the logs and library.toml
+# use.
+iso() {
+    local days=$(($1 / 86400 + 719468)) clock=$(($1 % 86400)) era doe yoe doy y m d
+    era=$((days / 146097))
+    doe=$((days % 146097))
+    yoe=$(((doe - doe / 1460 + doe / 36524 - doe / 146096) / 365))
+    doy=$((doe - (365 * yoe + yoe / 4 - yoe / 100)))
+    m=$(((5 * doy + 2) / 153))
+    d=$((doy - (153 * m + 2) / 5 + 1))
+    y=$((era * 400 + yoe + m / 10))
+    m=$(((m + 2) % 12 + 1))
+    printf -v REPLY '%04d-%02d-%02dT%02d:%02d:%02dZ' \
+        "$y" "$m" "$d" $((clock / 3600)) $((clock / 60 % 60)) $((clock % 60))
+}
+
+# daily FIRST_DAY COUNT SECONDS: REPLY is COUNT sessions at 18:00 UTC on
+# consecutive days, in the START@SECONDS form `add` takes, for big playtimes.
 daily() {
-    local i out=''
+    local i first out=''
+    epoch "$1T18:00:00Z"
+    first=$REPLY
     for ((i = 0; i < $2; i++)); do
-        out+="$(iso "$(date -u -d "$1 18:00 UTC + $i days" +%s)")@$3 "
+        iso $((first + i * 86400))
+        out+="$REPLY@$3 "
     done
-    printf '%s' "$out"
+    REPLY=$out
 }
 
 # add NAME [OPTION...]
@@ -514,8 +560,10 @@ add() {
         for session in $sessions; do
             start=${session%@*}
             seconds=${session#*@}
+            epoch "$start"
+            iso $((REPLY + seconds))
             printf '{"target":"game","started_at":"%s","ended_at":"%s","seconds":%d,"end":"exited"}\n' \
-                "$start" "$(iso $(($(date -u -d "$start" +%s) + seconds)))" "$seconds" >>"$log"
+                "$start" "$REPLY" "$seconds" >>"$log"
         done
     fi
 
@@ -637,7 +685,8 @@ add native-stellar-odyssey kind=native favorite hidden added=2026-08-30T20:00:00
 # source: Native; tags: one; RUNNING GAME. Select it in the app and press Play
 # (the stub sleeps for 10 minutes, then exits by itself; Stop ends it sooner).
 # Starting it writes run state under ~/.local/state/wineo/.portable/ in the
-# real HOME, nowhere else.
+# real HOME (on macOS, ~/Library/Application Support/wineo/state/.portable/),
+# nowhere else.
 add long-running-test kind=native tags=game title="Running Test (sleeps 10 min)" run=sleep \
     added=2026-11-05T23:00:00Z
 
@@ -665,9 +714,10 @@ add emu-unknown-emulator kind=native emulator=someday-emu system=switch rom="Hol
 
 # Plain Wine games (Windows).
 
+daily 2026-09-20 40 36000
 # source: Windows; tags: one; 400 h of play, last played in late October
 add wine-marathon-player tags=game added=2025-06-10T12:00:00Z art=4 \
-    sessions="$(daily 2026-09-20 40 36000)"
+    sessions="$REPLY"
 
 # source: Windows; tags: one; not installed (prefix not built)
 add wine-broken-foundry tags=game added=2026-10-25T12:00:00Z noprefix
@@ -754,9 +804,10 @@ add wine-played-today tags=game added=2026-10-05T09:00:00Z sessions="2026-11-06T
 # source: Windows; tags: one; last played a year ago
 add wine-played-year-ago tags=game added=2025-10-01T09:00:00Z sessions="2025-11-07T20:00:00Z@14400"
 
+daily 2026-09-25 12 1500
 # source: Windows; tags: one; last played about a month ago, 12 sessions of 25 minutes
 add wine-played-month-ago tags=game added=2026-08-01T09:00:00Z \
-    sessions="$(daily 2026-09-25 12 1500)"
+    sessions="$REPLY"
 
 # source: Windows; tags: none; last played 10 days ago
 add wine-played-ten-days-ago added=2026-07-01T09:00:00Z sessions="2026-10-27T20:00:00Z@4000"
@@ -976,7 +1027,7 @@ add hooks-target-own tags=game title="Hooks Set On Targets" hooks=own added=2026
 # imported game's ROM argument, is where DIR will be after the final rename.
 # Each ROM below says which case it covers.
 host=$root/host
-final_host=$(realpath -- "$parent")/$base/host
+final_host=$final/host
 # tekken-3.toml holds the path in a TOML string, which none of these can be in.
 [[ $final_host != *[\"\\[:cntrl:]]* ]] ||
     die "the folder's path can't hold a quote, backslash, or control character"
@@ -1342,13 +1393,22 @@ EOF
 # Give the folder the mode a plain mkdir would, since mktemp made it 700.
 chmod "$(printf '%03o' $((0777 & ~$(umask))))" "$root"
 
-# One rename(2): it replaces an empty folder or a missing name, and refuses a
-# non-empty folder, a symlink, or a file, whatever happened since the check.
-if ! failure=$(mv -T -- "$root" "$dir" 2>&1); then
+# rename_over FROM TO: one rename(2), which replaces an empty folder or a
+# missing name, and refuses a non-empty folder, a symlink, or a file. macOS's
+# mv has no -T, and would move FROM inside a folder that is there.
+rename_over() {
+    if [[ $system == Darwin ]]; then
+        LC_ALL=C /usr/bin/perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\n"' -- "$1" "$2"
+    else
+        mv -T -- "$1" "$2"
+    fi
+}
+
+# The rename refuses whatever happened to DIR since the check.
+if ! failure=$(rename_over "$root" "$dir" 2>&1); then
     die "can't move the library into $dir; it may have changed since the check or be a mount point, so nothing was written there ($failure)"
 fi
 moved=1
-final=$(realpath -- "$dir")
 
 echo "Wrote $games games to $final"
 echo
@@ -1356,6 +1416,14 @@ echo "Name                         Covers"
 echo "$summary"
 echo
 printf 'Open it with: env WINEO_PORTABLE_DIR=%q wineo-gui\n' "$final"
+if [[ $system == Darwin ]]; then
+    echo "From an app built with scripts/macos-app.sh, the program is wineo.app/Contents/MacOS/wineo-gui."
+    echo
+    echo "The native games run on macOS: Running Test and the Sleeper games stay up 10 minutes."
+    echo "The Wine, Steam, GOG, Epic, Amazon, and emulated games show \"Linux only\"."
+    echo "$final/host is for Linux: macOS has no emulated or Epic games to try there."
+    exit 0
+fi
 echo
 echo "Add emulated games refuses a portable folder. Try it in the throwaway HOME:"
 # $PATH is meant literally, for the shell the command is pasted into.
