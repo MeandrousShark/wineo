@@ -451,27 +451,21 @@ fn check_restored_prefix(paths: &Paths, manifest: &Manifest) -> Result<()> {
     let returning = manifest
         .payloads
         .iter()
-        .find(|payload| payload.kind == Kind::Prefix);
+        .any(|payload| payload.kind == Kind::Prefix);
+    if returning {
+        // A returning bottle may not be named by another environment either.
+        // It's never refused for its layout or the app being unable to run
+        // it, or nothing could get it out of the trash. A launch and
+        // `validate` say so once it's back.
+        environment::check_destination(paths, &manifest.name, &prefix)?;
+        return Ok(());
+    }
+    // The prefix stayed in place, so it has to suit the runner.
     let bottle = crate::crossover::names_crossover(&wine.runner);
-    // The folder that will be the prefix: the one coming back from the
-    // trash, or the one already in place. Its layout has to suit the runner.
-    let folder = match returning {
-        Some(payload) => {
-            // A returning bottle may not be named by another environment either.
-            environment::check_destination(paths, &manifest.name, &prefix)?;
-            resolved(paths, &payload.retained)?
-        }
-        None => {
-            environment::check_prefix_for(paths, &manifest.name, &prefix, bottle)?;
-            prefix.clone()
-        }
-    };
-    crate::prefix::check_layout_named(&wine.runner, &folder)?;
-    // A bottle that comes back with its config is never refused for the app
-    // being unable to run it, or nothing could get it out of the trash. A
-    // launch and `validate` say so once it's back.
-    if bottle && returning.is_none() {
-        crate::crossover::bottle::check_runs_if_made(&wine.runner, &folder)?;
+    environment::check_prefix_for(paths, &manifest.name, &prefix, bottle)?;
+    crate::prefix::check_layout_named(&wine.runner, &prefix)?;
+    if bottle {
+        crate::crossover::bottle::check_runs_if_made(&wine.runner, &prefix)?;
     }
     Ok(())
 }

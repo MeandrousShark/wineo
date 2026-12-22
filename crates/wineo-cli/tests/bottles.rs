@@ -1353,6 +1353,51 @@ fn a_bottle_the_app_cant_run_still_comes_back_from_the_trash() {
     );
 }
 
+/// So does a prefix of a layout its runner can't use, either way round.
+#[test]
+fn a_prefix_of_the_wrong_layout_still_comes_back_from_the_trash() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let (bottled, plain) = (prefixes(&f).join("bottled"), prefixes(&f).join("plain"));
+    bottle(&bottled, ARM64);
+    bottle(&plain, ARM64);
+    fs::remove_file(plain.join("cxbottle.conf")).unwrap();
+    for (name, runner, dir, wrong) in [
+        (
+            "bottled",
+            "wine",
+            &bottled,
+            "holds a CrossOver bottle, but runner wine needs a Wine prefix",
+        ),
+        (
+            "plain",
+            "crossover",
+            &plain,
+            "holds a Wine prefix, but runner crossover needs a CrossOver bottle",
+        ),
+    ] {
+        hand_written(&f, name, runner, dir);
+        let config = f.created_config(name);
+        let removed = run(&f, &app, &["rm", name, "--include-prefix"]);
+        assert_success(&removed);
+        assert!(!dir.exists());
+
+        // Another environment naming the folder meanwhile still stops it.
+        hand_written(&f, "taker", runner, dir);
+        let restore = || run(&f, &app, &["restore", &trash_id(&removed)]);
+        refused(&restore(), "taker");
+        assert!(!dir.exists());
+        fs::remove_file(f.config_dir().join("environments/taker.toml")).unwrap();
+        assert_success(&restore());
+        assert!(dir.join("system.reg").exists());
+        assert_eq!(f.created_config(name), config);
+        refused(&run(&f, &app, &["exec", name, "winecfg"]), wrong);
+        let output = run(&f, &app, &["validate", name]);
+        assert!(!output.status.success());
+        assert!(stdout(&output).contains(wrong), "{}", stdout(&output));
+    }
+}
+
 /// A launch refuses a variable wineo manages on CrossOver, so `validate`
 /// says so in the same words, with the file that sets it, for the
 /// environment's own `[env]` and the global one. Wine takes them.
@@ -1817,7 +1862,7 @@ mod on_linux {
     }
 
     #[test]
-    fn a_bottle_comes_back_from_the_trash_unless_its_arm64() {
+    fn a_bottle_comes_back_from_the_trash_unless_an_arm64_one_stayed_put() {
         let f = Fixture::new();
         let win = made(&f, "win", WIN64);
         registered(&f, "win", "wine", &win);
@@ -1836,6 +1881,20 @@ mod on_linux {
 
         let arm = made(&f, "arm", ARM64);
         registered(&f, "arm", "wine", &arm);
+        let config = f.created_config("arm");
+        // Coming back with its config, it's only a launch that can't use it.
+        let removed = run(&f, &["rm", "arm", "--include-prefix"]);
+        assert_success(&removed);
+        assert!(!arm.exists());
+        assert_success(&run(&f, &["restore", &super::trash_id(&removed)]));
+        assert_eq!(conf(&arm), ARM64);
+        assert_eq!(f.created_config("arm"), config);
+        let wrong = "holds a CrossOver bottle, but runner wine needs a Wine prefix";
+        refused(&run(&f, &["run", "arm"]), wrong);
+        let output = run(&f, &["validate", "arm"]);
+        assert!(!output.status.success());
+        assert!(stdout(&output).contains(wrong), "{}", stdout(&output));
+
         let removed = run(&f, &["rm", "arm"]);
         assert_success(&removed);
         refused(
