@@ -2211,7 +2211,7 @@ fn a_lost_run_is_told_apart_from_an_unfinished_installer() {
         assert_success(&output);
         serde_json::from_slice(&output.stdout).unwrap()
     };
-    let lost = "the last run was lost, clean it up with `wineo stop app`";
+    let lost = "wineo lost track of the last run, clean it up with `wineo stop app`";
     let installer = "an installer did not finish cleanly, clean it up with `wineo stop app`";
     for (record, shown, hidden) in [(false, lost, installer), (true, installer, lost)] {
         if record {
