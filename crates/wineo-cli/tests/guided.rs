@@ -1211,6 +1211,76 @@ fn guided_import_of_a_bottle_without_an_arch_offers_only_crossover() {
     assert!(!f.registered("bottle"));
 }
 
+/// Where nothing can run a bottle, an arm64 one is refused at the first
+/// question, in the words the command with every flag uses, and another
+/// folder can be given instead.
+#[cfg(target_os = "linux")]
+#[test]
+fn guided_import_refuses_an_arm64_bottle_at_the_source_on_linux() {
+    let f = Fixture::new();
+    let plain = guided_prefix_source(&f);
+    let source = f.root.path().join("bottle");
+    fs::create_dir_all(source.join("drive_c")).unwrap();
+    fs::copy(plain.join("system.reg"), source.join("system.reg")).unwrap();
+    let conf = |arch: &str| {
+        let text = format!("[Bottle]\n\"WineArch\" = \"{arch}\"\n");
+        fs::write(source.join("cxbottle.conf"), text).unwrap();
+    };
+    conf("arm64");
+    let import = |args: &[&str]| {
+        let mut command = f.wineo();
+        command
+            .env_remove(CROSSOVER_SWITCH)
+            .args(["import", "prefix"])
+            .arg(&source)
+            .args(args);
+        command
+    };
+    let flags = import(&["-n", "bottle", "--runner", "wine"])
+        .output()
+        .unwrap();
+    assert!(!flags.status.success());
+    let flags = stderr(&flags);
+    let refusal = flags.trim().strip_prefix("error: ").unwrap();
+    assert!(refusal.contains("holds a CrossOver bottle"), "{refusal}");
+
+    let missing = "holds a CrossOver bottle, but runner gone needs a Wine or Proton prefix";
+    for (args, refusal) in [
+        (&[][..], refusal),
+        (&["--runner", "wine"], refusal),
+        (&["--runner", "gone"], missing),
+    ] {
+        let mut pty = Pty::spawn(import(args));
+        pty.expect("Existing prefix [");
+        pty.send("");
+        pty.expect(refusal);
+        pty.expect("Existing prefix [");
+        pty.send(plain.to_str().unwrap());
+        pty.expect("Install name [prefix]: ");
+        pty.ctrl_c();
+        let (status, output) = pty.finish();
+        assert_eq!(status.code(), Some(130), "{output}");
+    }
+
+    // Any other bottle is a plain prefix, with Wine to pick.
+    conf("win64");
+    let mut pty = Pty::spawn(import(&[]));
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [bottle]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
+    pty.expect("Mode [1]: ");
+    pty.send("2");
+    pty.expect("Which runner?");
+    pty.expect(") wine");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    assert!(!f.registered("bottle"));
+}
+
 /// A wine prefix for the guided import tests to point at.
 fn guided_prefix_source(f: &Fixture) -> PathBuf {
     let source = f.root.path().join("prefix");
