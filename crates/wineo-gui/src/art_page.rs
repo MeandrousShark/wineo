@@ -118,8 +118,9 @@ pub(crate) enum Event {
 /// What stopped a game lookup, which decides whether it retries on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LookupError {
-    /// The keyring kept the key back, and asking again could prompt again.
-    Keyring,
+    /// No key to use: the keyring kept it back, or none is really saved.
+    /// Waiting doesn't change that, and asking again could prompt again.
+    NoKey,
     Other,
 }
 
@@ -253,7 +254,7 @@ pub(crate) struct Page {
     pub(crate) lookup_sequence: u64,
     /// The wait before retrying the last failed lookup, zero after success.
     lookup_backoff: Duration,
-    /// The keyring stopped the last lookup, so none starts until `key_ready`.
+    /// The last lookup had no key to use, so none starts until `key_ready`.
     key_refused: bool,
     /// `key_ready` came during a lookup that may have asked before it.
     key_ready: bool,
@@ -405,6 +406,15 @@ impl Page {
         self.lookup_backoff
     }
 
+    /// The sequence of the search Change is running.
+    #[cfg(test)]
+    pub(crate) fn searching(&self) -> Option<u64> {
+        self.change
+            .as_ref()
+            .filter(|change| change.searching)
+            .map(|change| change.sequence)
+    }
+
     pub(crate) fn leave(&mut self) {
         self.load_sequence = self.load_sequence.wrapping_add(1);
         self.loading = false;
@@ -508,7 +518,7 @@ impl Page {
         decodes: Arc<tokio::sync::Semaphore>,
         key_available: bool,
     ) -> Step {
-        let key_worked = used_key(&event);
+        let key_worked = self.used_key(&event);
         let mut step = self.handle(paths, event, decodes, key_available);
         if key_worked {
             let lookup = self.key_ready(paths, key_available);
@@ -726,7 +736,7 @@ impl Page {
                         }
                         Step::none()
                     }
-                    Err(LookupError::Keyring) => {
+                    Err(LookupError::NoKey) => {
                         self.looked_up = None;
                         self.lookup_backoff = Duration::ZERO;
                         self.key_refused = !self.key_ready;
@@ -1213,6 +1223,29 @@ impl Page {
                 Event::GameLoaded(sequence, id, result)
             },
         )
+    }
+
+    /// Whether `event` is the result of something that needed the key and got
+    /// it. One the page drops doesn't count, since it may be from before the
+    /// keyring stopped a lookup.
+    fn used_key(&self, event: &Event) -> bool {
+        match event {
+            Event::Searched(sequence, Ok(_)) => self
+                .change
+                .as_ref()
+                .is_some_and(|change| change.sequence == *sequence),
+            Event::Picker(visit, art_picker::Event::Listed(sequence, Ok(_))) => {
+                *visit == self.picker_sequence
+                    && self
+                        .picker
+                        .as_ref()
+                        .is_some_and(|picker| picker.list_sequence() == *sequence)
+            }
+            Event::Used(sequence, _, _, result) | Event::Filled(sequence, result, _) => {
+                self.writing && *sequence == self.write_sequence && result.error.is_none()
+            }
+            _ => false,
+        }
     }
 
     /// The keyring may give the key now: a new one was saved, or something
@@ -1769,22 +1802,13 @@ fn lookup_game(
     keyring: &dyn Keyring,
 ) -> Result<Option<Game>, LookupError> {
     let key = steamgriddb::require_key(paths, lookup, keyring).map_err(|error| match error {
-        wineo_core::Error::Keyring(_) => LookupError::Keyring,
+        wineo_core::Error::Keyring(_) | wineo_core::Error::NoSteamGridDbKey => LookupError::NoKey,
         _ => LookupError::Other,
     })?;
     let https = Https::new().map_err(|_| LookupError::Other)?;
     Api::new(&https, &key.value)
         .game(id)
         .map_err(|_| LookupError::Other)
-}
-
-/// Whether `event` is the result of something that needed the key and got it.
-fn used_key(event: &Event) -> bool {
-    match event {
-        Event::Searched(_, Ok(_)) | Event::Picker(_, art_picker::Event::Listed(_, Ok(_))) => true,
-        Event::Used(_, _, _, result) | Event::Filled(_, result, _) => result.error.is_none(),
-        _ => false,
-    }
 }
 
 #[cfg(test)]

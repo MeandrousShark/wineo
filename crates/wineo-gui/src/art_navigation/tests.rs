@@ -1397,6 +1397,23 @@ fn save_key_late(app: &mut App) {
     ));
 }
 
+/// Opens Change on `name`'s page and starts a search, giving its sequence.
+fn search(app: &mut App, name: &str) -> u64 {
+    send_art(app, name, art_page::Event::Change);
+    send_art(app, name, art_page::Event::Search);
+    app.art_pages[name]
+        .searching()
+        .expect("a search is running")
+}
+
+fn finish_search(app: &mut App, name: &str, sequence: u64) {
+    send_art(
+        app,
+        name,
+        art_page::Event::Searched(sequence, Ok(Vec::new())),
+    );
+}
+
 fn set_key_available(app: &mut App, available: bool) {
     let sequence = app.steamgriddb_sequence + 1;
     let _ = app.update(Message::SteamGridDbKeyPresenceLoaded(sequence, available));
@@ -1412,7 +1429,8 @@ fn a_lookup_the_keyring_stopped_waits_until_the_key_may_work() {
             set_key_available(app, true);
         }),
         ("a search that worked", |app| {
-            send_art(app, "game", art_page::Event::Searched(0, Ok(Vec::new())));
+            let sequence = search(app, "game");
+            finish_search(app, "game", sequence);
         }),
     ];
     for (recovery, recover) in recoveries {
@@ -1420,17 +1438,29 @@ fn a_lookup_the_keyring_stopped_waits_until_the_key_may_work() {
         set_key_available(&mut app, true);
         open_looking_up(&mut app, "game");
         let asked = lookups(&app, "game");
-        fail_lookup(&mut app, "game", art_page::LookupError::Keyring);
+        fail_lookup(&mut app, "game", art_page::LookupError::NoKey);
         assert_eq!(app.art_pages["game"].lookup_backoff(), Duration::ZERO);
 
         send_art(&mut app, "game", art_page::Event::RetryLookup(asked, 77));
         reload(&mut app, "game");
         set_key_available(&mut app, true);
+        let failed = search(&mut app, "game");
         send_art(
             &mut app,
             "game",
-            art_page::Event::Searched(0, Err("denied".into())),
+            art_page::Event::Searched(failed, Err("denied".into())),
         );
+        // These began before the text changed, or Change closed.
+        let old_text = search(&mut app, "game");
+        send_art(
+            &mut app,
+            "game",
+            art_page::Event::SearchText("hades".into()),
+        );
+        finish_search(&mut app, "game", old_text);
+        let closed = search(&mut app, "game");
+        send_art(&mut app, "game", art_page::Event::CancelChange);
+        finish_search(&mut app, "game", closed);
         assert_eq!(lookups(&app, "game"), asked, "nothing asks again");
 
         recover(&mut app);
@@ -1448,9 +1478,9 @@ fn a_key_saved_while_a_lookup_waits_on_the_old_one_is_tried_once() {
     let asked = lookups(&app, "game");
     save_key_late(&mut app);
     assert_eq!(lookups(&app, "game"), asked, "the first is still running");
-    fail_lookup(&mut app, "game", art_page::LookupError::Keyring);
+    fail_lookup(&mut app, "game", art_page::LookupError::NoKey);
     assert_eq!(lookups(&app, "game"), asked + 1);
-    fail_lookup(&mut app, "game", art_page::LookupError::Keyring);
+    fail_lookup(&mut app, "game", art_page::LookupError::NoKey);
     assert_eq!(lookups(&app, "game"), asked + 1);
 }
 
@@ -1492,7 +1522,7 @@ fn opening_a_page_again_asks_once_more_after_the_keyring_stopped_its_lookup() {
     let (_root, mut app) = fixture();
     set_key_available(&mut app, true);
     open_looking_up(&mut app, "game");
-    fail_lookup(&mut app, "game", art_page::LookupError::Keyring);
+    fail_lookup(&mut app, "game", art_page::LookupError::NoKey);
     send_art(&mut app, "game", art_page::Event::Back);
     let closed = lookups(&app, "game");
     let _ = app.update(Message::ContextArt("game".into()));

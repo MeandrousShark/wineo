@@ -364,7 +364,6 @@ impl Picker {
         self.images.get(image_index)
     }
 
-    #[cfg(test)]
     pub(crate) fn list_sequence(&self) -> u64 {
         self.list_sequence
     }

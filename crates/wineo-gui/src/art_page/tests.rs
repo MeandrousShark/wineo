@@ -2706,12 +2706,12 @@ fn a_second_browse_leaves_the_first_one_open() {
 }
 
 #[test]
-fn a_keyring_failure_during_a_lookup_stays_apart_from_the_others() {
-    struct Refusing;
+fn a_lookup_without_a_usable_key_stays_apart_from_other_failures() {
+    struct Answers(Result<Option<String>, steamgriddb::KeyringError>);
 
-    impl Keyring for Refusing {
+    impl Keyring for Answers {
         fn get(&self) -> Result<Option<String>, steamgriddb::KeyringError> {
-            Err(steamgriddb::KeyringError::Failed("denied".into()))
+            self.0.clone()
         }
 
         fn set(&self, _key: &str) -> Result<(), steamgriddb::KeyringError> {
@@ -2724,10 +2724,20 @@ fn a_keyring_failure_during_a_lookup_stays_apart_from_the_others() {
     }
 
     let (_root, paths, _page) = fixture();
-    assert_eq!(
-        lookup_game(&paths, 123, |_| None, &Refusing),
-        Err(LookupError::Keyring)
-    );
+    for answer in [
+        Err(steamgriddb::KeyringError::Failed("denied".into())),
+        Err(steamgriddb::KeyringError::Unavailable),
+        Ok(Some(" ".into())),
+        Ok(None),
+    ] {
+        assert_eq!(
+            lookup_game(&paths, 123, |_| None, &Answers(answer.clone())),
+            Err(LookupError::NoKey),
+            "{answer:?}"
+        );
+    }
+    // A key file that can't be read.
+    fs::create_dir_all(steamgriddb::key_file(&paths)).unwrap();
     assert_eq!(
         lookup_game(&paths, 123, |_| None, &steamgriddb::NoKeyring),
         Err(LookupError::Other)
@@ -2735,29 +2745,55 @@ fn a_keyring_failure_during_a_lookup_stays_apart_from_the_others() {
 }
 
 #[test]
-fn only_a_result_that_needed_the_key_and_got_it_says_the_key_works() {
-    let spot = || (None, Kind::Grid);
+fn only_a_result_the_page_applies_says_the_key_works() {
+    let (_root, paths, mut page) = fixture();
+    page.game_id = Some(123);
+    let _ = page.update_with_key_availability(&paths, Event::Change, decodes(), true);
+    let _ = page.open_picker(&paths, Kind::Grid);
+    page.writing = true;
+    let search = page.change.as_ref().unwrap().sequence;
+    let visit = page.picker_sequence;
+    let list = page.picker.as_ref().unwrap().list_sequence();
+    let write = page.write_sequence;
+
+    let searched = |sequence| Event::Searched(sequence, Ok(Vec::new()));
+    let listed =
+        |visit, sequence| Event::Picker(visit, art_picker::Event::Listed(sequence, Ok(Vec::new())));
     let outcome = |error: Option<&str>| WriteOutcome {
         changed: false,
         error: error.map(str::to_owned),
         identity: None,
     };
-    for event in [
-        Event::Searched(1, Ok(Vec::new())),
-        Event::Picker(1, art_picker::Event::Listed(1, Ok(Vec::new()))),
-        Event::Used(1, 1, spot(), outcome(None)),
-        Event::Filled(1, outcome(None), Vec::new()),
-    ] {
-        assert!(used_key(&event), "{event:?}");
+    let used = |sequence, error| Event::Used(sequence, visit, (None, Kind::Grid), outcome(error));
+    let filled = |sequence, error| Event::Filled(sequence, outcome(error), Vec::new());
+    let current = [
+        searched(search),
+        listed(visit, list),
+        used(write, None),
+        filled(write, None),
+    ];
+    for event in &current {
+        assert!(page.used_key(event), "{event:?}");
     }
     for event in [
-        Event::Searched(1, Err("denied".into())),
-        Event::Picker(1, art_picker::Event::Listed(1, Err("denied".into()))),
-        Event::Used(1, 1, spot(), outcome(Some("denied"))),
-        Event::Filled(1, outcome(Some("denied")), Vec::new()),
-        Event::Wrote(1, spot(), outcome(None)),
+        searched(search + 1),
+        listed(visit + 1, list),
+        listed(visit, list + 1),
+        used(write + 1, None),
+        filled(write + 1, None),
+        Event::Searched(search, Err("denied".into())),
+        Event::Picker(visit, art_picker::Event::Listed(list, Err("denied".into()))),
+        used(write, Some("denied")),
+        filled(write, Some("denied")),
+        Event::Wrote(write, (None, Kind::Grid), outcome(None)),
         Event::Change,
     ] {
-        assert!(!used_key(&event), "{event:?}");
+        assert!(!page.used_key(&event), "{event:?}");
+    }
+    page.change = None;
+    page.picker = None;
+    page.writing = false;
+    for event in &current {
+        assert!(!page.used_key(event), "closed: {event:?}");
     }
 }
