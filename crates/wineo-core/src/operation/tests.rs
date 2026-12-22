@@ -453,16 +453,21 @@ fn an_after_hook_gives_up_on_a_holder_that_isnt_a_launch() {
         Err(Error::Busy { holder, .. }) => holder,
         other => panic!("{other:?}"),
     };
+    let began = std::time::Instant::now();
     assert_eq!(
         holder(locks.after_hook(None, "game")),
         Some(Operation::Remove)
     );
+    let named = began.elapsed();
     for (file, _) in &held.files {
         file.set_len(0).unwrap();
     }
     let began = std::time::Instant::now();
     assert_eq!(holder(locks.after_hook(None, "game")), None);
-    assert!(began.elapsed() < Duration::from_secs(60));
+    let untold = began.elapsed();
+    assert!(untold < Duration::from_secs(60), "{untold:?}");
+    // One that says what it is was taken at its word at once.
+    assert!(named < untold / 2, "{named:?} {untold:?}");
 }
 
 /// A claim waits no longer than its patience for another one.
