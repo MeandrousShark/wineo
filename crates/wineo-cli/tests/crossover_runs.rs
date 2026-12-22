@@ -703,7 +703,9 @@ fn an_exec_cancel_whose_kill_cant_run_says_so() {
 }
 
 /// A Ctrl+C between a folder exec's wrapper exiting and its wait on the
-/// bottle still counts: the bottle is ended, and the exit is 130.
+/// bottle still counts: the bottle is ended, and the exit is 130. The gate
+/// that reaches that moment is read only in debug builds.
+#[cfg(debug_assertions)]
 #[test]
 fn an_exec_cancel_between_the_wrapper_and_the_bottle_wait_ends_the_bottle() {
     let b = Bottle::new();

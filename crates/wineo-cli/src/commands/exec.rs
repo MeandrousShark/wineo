@@ -272,20 +272,24 @@ fn run_in_bottle(
 }
 
 /// For tests, which can't otherwise reach the moment between a CrossOver
-/// exec's wrapper and its bottle wait: with `WINEO_TEST_EXEC_BOTTLE_GATE`
-/// set to a path, exec makes that file there and waits, ten seconds at most,
-/// for it to go. Unpromised, like every `WINEO_TEST_*` variable.
+/// exec's wrapper and its bottle wait: in debug builds, with
+/// `WINEO_TEST_EXEC_BOTTLE_GATE` set to a path, exec makes that file there
+/// and waits, ten seconds at most, for it to go. Unpromised, like every
+/// `WINEO_TEST_*` variable.
 fn test_gate() {
-    let Some(gate) = std::env::var_os("WINEO_TEST_EXEC_BOTTLE_GATE") else {
-        return;
-    };
-    let gate = std::path::Path::new(&gate);
-    if std::fs::write(gate, "").is_err() {
-        return;
-    }
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while gate.exists() && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+    #[cfg(debug_assertions)]
+    {
+        let Some(gate) = std::env::var_os("WINEO_TEST_EXEC_BOTTLE_GATE") else {
+            return;
+        };
+        let gate = std::path::Path::new(&gate);
+        if std::fs::write(gate, "").is_err() {
+            return;
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while gate.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
