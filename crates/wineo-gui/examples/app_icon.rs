@@ -42,7 +42,8 @@ fn main() -> anyhow::Result<()> {
         for (pixels, suffix) in [(points, ""), (points * 2, "@2x")] {
             let file = dir.join(format!("icon_{points}x{points}{suffix}.png"));
             let png = render(&tree, pixels)?.encode_png()?;
-            std::fs::write(&file, png).with_context(|| format!("can't write {}", file.display()))?;
+            std::fs::write(&file, png)
+                .with_context(|| format!("can't write {}", file.display()))?;
         }
     }
     Ok(())
