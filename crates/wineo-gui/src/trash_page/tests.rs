@@ -87,7 +87,7 @@ pub(crate) fn pending_fixture() -> Option<(tempfile::TempDir, tempfile::TempDir,
     // Copy failpoints require config and trash metadata on different filesystems.
     let root = tempfile::tempdir().unwrap();
     let config = if cfg!(target_os = "macos") {
-        tempfile::tempdir().ok()
+        Some(tempfile::tempdir().unwrap())
     } else {
         tempfile::tempdir_in("/dev/shm").ok().filter(|config| {
             fs::metadata(root.path()).unwrap().dev() != fs::metadata(config.path()).unwrap().dev()
