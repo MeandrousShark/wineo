@@ -79,7 +79,8 @@ hiding a real prefix on an unmounted drive:
 |---|---|
 | A prefix of the runner's own layout | Nothing to build, already there |
 | A prefix of the other layout (Wine vs. Proton) | Refused |
-| A CrossOver bottle (a folder with `cxbottle.conf`), with any other runner | Refused, and so is a Wine or Proton prefix with CrossOver |
+| On macOS, a CrossOver bottle (a folder with `cxbottle.conf`) with any other runner | Refused, and so is a Wine or Proton prefix with CrossOver |
+| On Linux, an arm64 CrossOver bottle | Refused, since Wine and Proton can't run it there. Any other bottle counts as the Wine or Proton prefix it holds |
 | Missing, but its parent exists and isn't empty | Built |
 | Missing, under wineo's prefix root | Built, making parent dirs if needed |
 | Missing, outside the prefix root, and its parent is missing too | Refused |

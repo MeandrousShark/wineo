@@ -257,7 +257,11 @@ fn only_real_languages_are_listed() {
         .collect();
     assert_eq!(
         listed,
-        [("en-US", "English"), ("en-x-pirate", "English (Pirate)")]
+        [
+            ("en-US", "English"),
+            ("en-x-pirate", "English (Pirate)"),
+            ("en-x-bard", "English (Shakespearean)")
+        ]
     );
     assert_eq!(
         find("en-x-pseudo").map(|language| language.listed),
@@ -601,7 +605,24 @@ fn shared_helpers_speak_pirate() {
 }
 
 #[test]
-fn every_shared_catalog_parses_and_pirate_matches_english() {
+fn shared_helpers_speak_shakespearean() {
+    let now = ts("2026-09-26T20:00:00Z");
+    with_language("en-x-bard", || {
+        assert_eq!(
+            shared::relative(now, ts("2026-09-24T20:00:00Z")),
+            "2 days past"
+        );
+        assert_eq!(
+            shared::day_label(now, ts("2026-09-25T09:00:00Z"), &TimeZone::UTC),
+            "yesterday eve"
+        );
+        assert_eq!(shared::size(1536 * 1024), "1.5 MiB");
+        assert_eq!((shared::yes(), shared::no()), ("yea".into(), "nay".into()));
+    });
+}
+
+#[test]
+fn every_shared_catalog_parses_and_matches_english() {
     assert_eq!(check::catalogs(SHARED), Vec::<String>::new());
 }
 
@@ -665,7 +686,8 @@ fn the_catalog_check_finds_each_kind_of_problem() {
         ),
         "{problems:#?}"
     );
-    assert!(!has(&problems, "yes-again"), "{problems:#?}");
+    // Shakespearean English has no catalog here, so it misses this one.
+    assert!(!has(&problems, "en-x-pirate: yes-again"), "{problems:#?}");
 }
 
 #[test]
@@ -679,7 +701,9 @@ fn a_language_with_no_catalog_misses_every_message() {
         check::catalogs(&[english]),
         [
             "en-x-pirate: first is missing",
-            "en-x-pirate: second is missing"
+            "en-x-pirate: second is missing",
+            "en-x-bard: first is missing",
+            "en-x-bard: second is missing"
         ]
     );
 }

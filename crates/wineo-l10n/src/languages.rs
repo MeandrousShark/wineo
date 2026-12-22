@@ -17,7 +17,7 @@ pub struct Language {
 
 const PSEUDO: &str = "en-x-pseudo";
 
-pub(crate) static LANGUAGES: [Language; 3] = [
+pub(crate) static LANGUAGES: [Language; 4] = [
     Language {
         tag: "en-US",
         base: "en-US",
@@ -28,6 +28,14 @@ pub(crate) static LANGUAGES: [Language; 3] = [
         tag: "en-x-pirate",
         base: "en",
         name: "English (Pirate)",
+        listed: true,
+    },
+    Language {
+        // A private-use subtag holds at most eight letters, which rules out
+        // `shakespeare`.
+        tag: "en-x-bard",
+        base: "en",
+        name: "English (Shakespearean)",
         listed: true,
     },
     Language {

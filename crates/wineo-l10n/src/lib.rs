@@ -73,6 +73,7 @@ macro_rules! tr {
 const SHARED: &[Catalog] = &[
     catalog!("en-US", "shared.ftl"),
     catalog!("en-x-pirate", "shared.ftl"),
+    catalog!("en-x-bard", "shared.ftl"),
 ];
 
 struct Registry {
