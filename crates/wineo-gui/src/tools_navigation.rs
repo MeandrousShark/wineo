@@ -163,9 +163,11 @@ impl App {
         if kind == tools_page::Kind::Winetricks {
             return self.remove_reason_with(facts, name);
         }
-        if self.cards.iter().any(|card| {
-            self.same_prefix_with(facts, name, &card.name) && (card.lost || card.unresolved)
-        }) {
+        if self
+            .cards
+            .iter()
+            .any(|card| self.same_prefix_with(facts, name, &card.name) && card.needs_cleanup())
+        {
             return Some(tr!("reason-stop-first-clean-up"));
         }
         if self
@@ -224,7 +226,8 @@ impl App {
     }
 
     pub(crate) fn open_snapshots(&mut self, name: Option<String>) -> Task<Message> {
-        if self.feature_navigation_blocked()
+        if !self.can(wineo_core::capabilities::Feature::Snapshots)
+            || self.feature_navigation_blocked()
             || name.as_deref().is_some_and(|name| {
                 self.cards
                     .iter()
@@ -344,7 +347,12 @@ impl App {
     }
 
     pub(crate) fn open_tool(&mut self, name: String, kind: tools_page::Kind) -> Task<Message> {
-        if self.feature_navigation_blocked() || !self.wine_actions(&name) {
+        if self.feature_navigation_blocked()
+            || !self.wine_actions(&name)
+            || self.linux_only(&name)
+            || (kind == tools_page::Kind::Winetricks
+                && !self.can(wineo_core::capabilities::Feature::Winetricks))
+        {
             return Task::none();
         }
         self.enter_feature(Some(&name));

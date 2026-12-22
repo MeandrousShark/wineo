@@ -824,17 +824,7 @@ fn steps_a_leftover_record_shows_done_still_run_for_a_new_install() {
 #[test]
 fn a_run_directory_cmd_cant_be_given_is_refused_clearly() {
     let mut fx = Fixture::new();
-    let home = fx._root.path().to_owned();
-    let state = home.join("Zoë's state");
-    fx.paths = Paths::select(
-        move |key| match key {
-            "HOME" => Some(home.clone().into_os_string()),
-            "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
-            _ => None,
-        },
-        None,
-    )
-    .unwrap();
+    fx.paths = odd_state_paths(fx._root.path());
     fx.content.add_build(scripted("100"));
     with_setup(&fx, None, None);
     let error = fx.apply(&fx.plan()).unwrap_err();
@@ -844,6 +834,37 @@ fn a_run_directory_cmd_cant_be_given_is_refused_clearly() {
     );
     assert!(fx.ran().is_empty());
     assert!(fx.state().journal.is_some());
+}
+
+/// Paths for the fixture whose state folder has a name `cmd` can't be
+/// given. Linux moves only the state folder, with `XDG_STATE_HOME`.
+#[cfg(target_os = "linux")]
+fn odd_state_paths(home: &Path) -> Paths {
+    let home = home.to_owned();
+    let state = home.join("Zoë's state");
+    Paths::select(
+        move |key| match key {
+            "HOME" => Some(home.clone().into_os_string()),
+            "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
+            _ => None,
+        },
+        None,
+    )
+    .unwrap()
+}
+
+/// macOS has no `XDG_STATE_HOME`, and its state folder is under HOME with
+/// the rest of wineo's, so all of them move under an odd HOME.
+#[cfg(not(target_os = "linux"))]
+fn odd_state_paths(home: &Path) -> Paths {
+    let odd = home.join("Zoë's home");
+    fs::create_dir_all(&odd).unwrap();
+    fs::rename(home.join("Library"), odd.join("Library")).unwrap();
+    Paths::select(
+        move |key| (key == "HOME").then(|| odd.clone().into_os_string()),
+        None,
+    )
+    .unwrap()
 }
 
 /// Set for the copy of the test binary that runs with a decoy `cmd` in its

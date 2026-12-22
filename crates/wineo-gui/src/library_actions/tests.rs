@@ -280,6 +280,7 @@ fn a_failed_write_reverts_the_card_to_the_file_and_says_why() {
     let (_root, mut app) = loaded();
     // A directory where the file should be fails the write.
     fs::create_dir_all(app.paths.library_file()).unwrap();
+    let reason = crate::tests::unreadable_library();
     let reads = app.shown.library_reads();
     let _ = toggle(&mut app, "bravo", Flag::Favorite);
     assert!(flag(&app, "bravo", Flag::Favorite));
@@ -287,9 +288,7 @@ fn a_failed_write_reverts_the_card_to_the_file_and_says_why() {
     assert!(!flag(&app, "bravo", Flag::Favorite));
     assert_eq!(
         notice(&app),
-        Some(
-            "Couldn't add Bravo to favorites: failed to read ~/.config/wineo/library.toml: Is a directory (os error 21)"
-        )
+        Some(format!("Couldn't add Bravo to favorites: {reason}").as_str())
     );
     assert_eq!(app.shown.library_reads(), reads + 1);
     assert!(!app.flag_writes.pending());
@@ -301,9 +300,7 @@ fn a_failed_write_reverts_the_card_to_the_file_and_says_why() {
     assert!(shown(&app).contains(&"charlie"));
     assert_eq!(
         notice(&app),
-        Some(
-            "Couldn't hide charlie: failed to read ~/.config/wineo/library.toml: Is a directory (os error 21)"
-        )
+        Some(format!("Couldn't hide charlie: {reason}").as_str())
     );
 }
 

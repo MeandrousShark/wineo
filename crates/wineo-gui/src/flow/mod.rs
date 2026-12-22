@@ -21,6 +21,7 @@ pub(crate) use gog_update::logged_out;
 
 use iced::widget::{column, container, scrollable, text};
 use iced::{Element, Fill, Task, keyboard};
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::paths::Paths;
 
 use crate::focus_button::ListRows;
@@ -53,6 +54,53 @@ const CHOICE_IDS: [&str; 7] = [
     "add-epic",
     "add-emulated",
 ];
+
+/// What each Add choice needs, in `CHOICE_IDS` order. Where it's missing,
+/// the choice, its digit key, and its focus row are gone.
+const CHOICE_NEEDS: [Option<Feature>; 7] = [
+    None,
+    None,
+    Some(Feature::HeroicImport),
+    Some(Feature::Steam),
+    Some(Feature::Gog),
+    Some(Feature::Epic),
+    Some(Feature::Emulators),
+];
+
+/// The Add choices with their place in `CHOICE_IDS`, that `capabilities`
+/// has.
+fn choices_shown(capabilities: Capabilities) -> impl Iterator<Item = usize> {
+    (0..CHOICE_IDS.len())
+        .filter(move |index| CHOICE_NEEDS[*index].is_none_or(|feature| capabilities.has(feature)))
+}
+
+/// The Add choice an event opens, if it is one.
+fn choice_index(event: &Event) -> Option<usize> {
+    Some(match event {
+        Event::New => 0,
+        Event::Prefix => 1,
+        Event::Heroic => 2,
+        Event::Steam => 3,
+        Event::Gog => 4,
+        Event::Epic => 5,
+        Event::Emulated => 6,
+        _ => return None,
+    })
+}
+
+/// The Add choices, before one is picked.
+pub(crate) struct Chooser {
+    paths: Paths,
+    capabilities: Capabilities,
+}
+
+impl Chooser {
+    /// Whether `event` is a choice this platform offers.
+    pub(crate) fn offers(&self, event: &Event) -> bool {
+        choice_index(event)
+            .is_some_and(|index| choices_shown(self.capabilities).any(|shown| shown == index))
+    }
+}
 
 /// One Add choice: its name, with what it does underneath.
 fn choice<'a>(
@@ -173,7 +221,7 @@ macro_rules! on_page {
 }
 
 pub(crate) enum Page {
-    Choose(Paths),
+    Choose(Chooser),
     New(Box<new::Page>),
     Prefix(Box<prefix::Page>),
     Clone(Box<clone::Page>),
@@ -187,8 +235,17 @@ pub(crate) enum Page {
 }
 
 impl Page {
+    /// The Add choices with the Linux list, as tests build them.
+    #[cfg(test)]
     pub(crate) fn choose(paths: Paths) -> Self {
-        Self::Choose(paths)
+        Self::choose_on(paths, Capabilities::LINUX)
+    }
+
+    pub(crate) fn choose_on(paths: Paths, capabilities: Capabilities) -> Self {
+        Self::Choose(Chooser {
+            paths,
+            capabilities,
+        })
     }
 
     pub(crate) fn clone(paths: Paths, name: String) -> (Self, Task<Event>) {
@@ -261,15 +318,19 @@ impl Page {
     }
 
     /// The page a Choose event opens, with its first task.
-    fn open(paths: &Paths, event: &Event) -> Option<(Self, Task<Event>)> {
+    fn open(
+        paths: &Paths,
+        capabilities: Capabilities,
+        event: &Event,
+    ) -> Option<(Self, Task<Event>)> {
         let paths = paths.clone();
         Some(match event {
             Event::New => {
-                let (page, task) = new::Page::new(paths);
+                let (page, task) = new::Page::new_on(paths, capabilities);
                 (Self::New(Box::new(page)), task.map(Event::from))
             }
             Event::Prefix => {
-                let (page, task) = prefix::Page::new(paths);
+                let (page, task) = prefix::Page::new_on(paths, capabilities);
                 (Self::Prefix(Box::new(page)), task.map(Event::from))
             }
             Event::Heroic => {
@@ -297,8 +358,9 @@ impl Page {
     }
 
     pub(crate) fn update(&mut self, event: Event, key_available: bool) -> Task<Event> {
-        if let Self::Choose(paths) = self
-            && let Some((next, task)) = Self::open(paths, &event)
+        if let Self::Choose(chooser) = self
+            && chooser.offers(&event)
+            && let Some((next, task)) = Self::open(&chooser.paths, chooser.capabilities, &event)
         {
             *self = next;
             return task;
@@ -390,63 +452,52 @@ impl Page {
             Self::Emulated(page) => page.view(palette, width, key_available).map(Event::from),
             Self::Epic(page) => page.view_at(palette, width).map(Event::from),
             Self::EpicUpdate(page) => page.view(palette).map(Event::from),
-            Self::Choose(_) => container(
+            Self::Choose(chooser) => container(
                 column![
                     secondary_button(tr!("flows-back"), palette).on_press(Event::Back),
                     text(tr!("flows-add-title")).size(28),
                     scrollable(list_group(
                         CHOICE_LIST,
-                        [
-                            choice(
-                                CHOICE_IDS[0],
-                                tr!("flows-add-new"),
-                                tr!("flows-add-new-detail"),
-                                Event::New,
-                                palette,
-                            ),
-                            choice(
-                                CHOICE_IDS[1],
-                                tr!("flows-add-prefix"),
-                                tr!("flows-add-prefix-detail"),
-                                Event::Prefix,
-                                palette,
-                            ),
-                            choice(
-                                CHOICE_IDS[2],
-                                tr!("flows-add-heroic"),
-                                tr!("flows-add-heroic-detail"),
-                                Event::Heroic,
-                                palette,
-                            ),
-                            choice(
-                                CHOICE_IDS[3],
-                                tr!("flows-add-steam"),
-                                tr!("flows-add-steam-detail"),
-                                Event::Steam,
-                                palette,
-                            ),
-                            choice(
-                                CHOICE_IDS[4],
-                                tr!("flows-add-gog"),
-                                tr!("flows-add-gog-detail"),
-                                Event::Gog,
-                                palette,
-                            ),
-                            choice(
-                                CHOICE_IDS[5],
-                                tr!("flows-add-epic"),
-                                tr!("flows-add-epic-detail"),
-                                Event::Epic,
-                                palette,
-                            ),
-                            choice(
-                                CHOICE_IDS[6],
-                                tr!("flows-add-emulated"),
-                                tr!("flows-add-emulated-detail"),
-                                Event::Emulated,
-                                palette,
-                            ),
-                        ],
+                        choices_shown(chooser.capabilities).map(|index| {
+                            let (title, detail, event) = match index {
+                                0 => (
+                                    tr!("flows-add-new"),
+                                    tr!("flows-add-new-detail"),
+                                    Event::New,
+                                ),
+                                1 => (
+                                    tr!("flows-add-prefix"),
+                                    tr!("flows-add-prefix-detail"),
+                                    Event::Prefix,
+                                ),
+                                2 => (
+                                    tr!("flows-add-heroic"),
+                                    tr!("flows-add-heroic-detail"),
+                                    Event::Heroic,
+                                ),
+                                3 => (
+                                    tr!("flows-add-steam"),
+                                    tr!("flows-add-steam-detail"),
+                                    Event::Steam,
+                                ),
+                                4 => (
+                                    tr!("flows-add-gog"),
+                                    tr!("flows-add-gog-detail"),
+                                    Event::Gog,
+                                ),
+                                5 => (
+                                    tr!("flows-add-epic"),
+                                    tr!("flows-add-epic-detail"),
+                                    Event::Epic,
+                                ),
+                                _ => (
+                                    tr!("flows-add-emulated"),
+                                    tr!("flows-add-emulated-detail"),
+                                    Event::Emulated,
+                                ),
+                            };
+                            choice(CHOICE_IDS[index], title, detail, event, palette)
+                        }),
                         palette,
                     ))
                     .wineo_style(palette),
@@ -481,9 +532,11 @@ impl Page {
     /// The choice list the page shows, if any, for where focus lands.
     pub(crate) fn rows(&self) -> Option<ListRows> {
         match self {
-            Self::Choose(_) => Some(ListRows {
+            Self::Choose(chooser) => Some(ListRows {
                 list: CHOICE_LIST,
-                ids: CHOICE_IDS.map(str::to_owned).to_vec(),
+                ids: choices_shown(chooser.capabilities)
+                    .map(|index| CHOICE_IDS[index].to_owned())
+                    .collect(),
                 focus: None,
             }),
             Self::New(page) => page.rows(),

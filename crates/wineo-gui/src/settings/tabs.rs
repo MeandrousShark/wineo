@@ -68,6 +68,18 @@ impl Tab {
 }
 
 impl Page {
+    /// Whether the global page has `tab` on this platform.
+    pub(crate) fn tab_shown(&self, tab: Tab) -> bool {
+        tab != Tab::Stores || self.stores_shown()
+    }
+
+    pub(crate) fn shown_tabs(&self) -> Vec<Tab> {
+        Tab::ALL
+            .into_iter()
+            .filter(|tab| self.tab_shown(*tab))
+            .collect()
+    }
+
     /// Remembers where `tab` is scrolled to. The view names the tab it was
     /// built for, since a switch can be handled before a scroll queued
     /// against the earlier view.
@@ -79,7 +91,7 @@ impl Page {
 
     /// Switching only changes what shows, so the draft and its count stay.
     pub(super) fn select_tab(&mut self, tab: Tab) -> super::Step {
-        if !self.global || self.leave_prompt || self.tab == tab {
+        if !self.global || self.leave_prompt || self.tab == tab || !self.tab_shown(tab) {
             return super::Step::none();
         }
         self.tab = tab;
@@ -103,10 +115,21 @@ impl Page {
 /// others, so nothing shifts when it moves. They wrap onto more lines in a narrow window rather than
 /// cutting a label short.
 /// `active` is false while a prompt covers the page.
+#[cfg(test)]
 pub(super) fn bar(selected: Tab, active: bool, palette: Palette) -> Element<'static, Message> {
+    bar_of(&Tab::ALL, selected, active, palette)
+}
+
+/// `bar` with only `shown`, the tabs this platform has.
+pub(super) fn bar_of(
+    shown: &[Tab],
+    selected: Tab,
+    active: bool,
+    palette: Palette,
+) -> Element<'static, Message> {
     let mut tabs = row![].spacing(4);
     let mut ids = Vec::new();
-    for tab in Tab::ALL {
+    for &tab in shown {
         let on = tab == selected;
         let press = Message::Settings(Event::Tab(tab));
         let label = button(

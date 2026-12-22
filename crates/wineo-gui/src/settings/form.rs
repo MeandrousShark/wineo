@@ -36,6 +36,15 @@ impl Switch {
             Switch::Wayland => tr!("settings-switch-wayland"),
         }
     }
+    /// What a platform needs to show the switch.
+    pub(crate) fn feature(self) -> wineo_core::capabilities::Feature {
+        use wineo_core::capabilities::Feature;
+        match self {
+            Switch::Gamemode => Feature::Gamemode,
+            Switch::Mangohud => Feature::Mangohud,
+            Switch::Wayland => Feature::Wayland,
+        }
+    }
 }
 
 /// Where a switch's value comes from.

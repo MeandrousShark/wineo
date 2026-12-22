@@ -41,9 +41,9 @@ fn reconcile(paths: &Paths, name: &str) -> Result<Option<String>> {
     if desktop::supported(paths).is_ok() {
         let owned = desktop::list(paths)?;
         for target in desktop::requested_targets(&environment) {
-            let shortcut = paths
-                .applications_dir()
-                .join(format!("wineo-{name}-{target}.desktop"));
+            let Some(shortcut) = desktop::entry_path(paths, name, &target) else {
+                continue;
+            };
             if fs::symlink_metadata(&shortcut).is_ok()
                 && !owned.iter().any(|entry| {
                     entry.path == shortcut && entry.environment == name && entry.target == *target
@@ -453,9 +453,19 @@ fn check_restored_prefix(paths: &Paths, manifest: &Manifest) -> Result<()> {
         .iter()
         .any(|payload| payload.kind == Kind::Prefix);
     if returning {
+        // A returning bottle may not be named by another environment either.
+        // It's never refused for its layout or the app being unable to run
+        // it, or nothing could get it out of the trash. A launch and
+        // `validate` say so once it's back.
         environment::check_destination(paths, &manifest.name, &prefix)?;
-    } else {
-        environment::check_nesting(paths, &manifest.name, &prefix)?;
+        return Ok(());
+    }
+    // The prefix stayed in place, so it has to suit the runner.
+    let bottle = crate::crossover::names_crossover(&wine.runner);
+    environment::check_prefix_for(paths, &manifest.name, &prefix, bottle)?;
+    crate::prefix::check_layout_named(&wine.runner, &prefix)?;
+    if bottle {
+        crate::crossover::bottle::check_runs_if_made(&wine.runner, &prefix)?;
     }
     Ok(())
 }

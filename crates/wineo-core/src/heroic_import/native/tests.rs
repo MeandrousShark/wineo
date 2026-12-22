@@ -274,11 +274,13 @@ fn apply_native_registers_the_environment_and_carries_playtime() {
     );
     let log = fs::read_to_string(paths.stats_log("dusklight")).unwrap();
     assert!(log.contains("600"), "{log}");
+    // Desktop entries are Linux-only.
     let changes = registered.finish(&paths, &global).unwrap();
-    assert!(
+    assert_eq!(
         changes
             .iter()
             .any(|change| matches!(change, crate::desktop::Change::Wrote { .. })),
+        cfg!(target_os = "linux"),
         "{changes:?}"
     );
     // The same name can't be registered twice.

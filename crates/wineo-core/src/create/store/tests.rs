@@ -222,6 +222,8 @@ fn a_cancel_stops_the_lookup_between_requests() {
     assert!(fitted.downloads.is_empty());
 }
 
+// Downloads are refused off Linux x86_64 before a cancel could matter.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_cancel_before_a_download_says_nothing_about_it() {
     let root = tempfile::tempdir().unwrap();
@@ -283,6 +285,8 @@ fn a_pinned_build_that_isnt_installed_still_refuses() {
     );
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_steam_proton_is_picked_and_nothing_is_downloaded() {
     let root = tempfile::tempdir().unwrap();

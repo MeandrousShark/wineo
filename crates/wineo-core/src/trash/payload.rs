@@ -218,6 +218,7 @@ pub(super) fn move_out(paths: &Paths, manifest: &mut Manifest, index: usize) -> 
         delete_owned(&source)?;
     } else {
         rename_owned(&source, &destination)?;
+        failpoint("out.after_rename")?;
     }
     manifest.payloads[index].step = Step::Retained;
     write_manifest(paths, manifest)

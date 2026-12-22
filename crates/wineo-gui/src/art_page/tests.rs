@@ -98,7 +98,7 @@ fn failed_lookup_keeps_id_and_can_retry_on_next_load() {
     assert_eq!(page.looked_up, Some(123));
     let _ = page.update_with_key_availability(
         &paths,
-        Event::GameLoaded(first, 123, Err("offline".into())),
+        Event::GameLoaded(first, 123, Err(LookupError::Other)),
         decodes(),
         true,
     );
@@ -481,6 +481,7 @@ fn late_lookup_and_preview_results_are_discarded_after_leaving() {
     assert!(page.rows.get(&spot).unwrap().preview.is_none());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn changing_icon_art_reconciles_the_desktop_entry() {
     let (root, paths, _page) = fixture();
@@ -657,6 +658,7 @@ fn picker_cancel_keeps_prior_art_and_refused_format_keeps_cores_message() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn picker_use_icon_reconciles_desktop_entries() {
     let (root, paths, page) = fixture();
@@ -1018,8 +1020,7 @@ fn browse_write_rechecks_identity_after_art_lock_contention() {
     let held = wineo_core::operation::Locks::new(&paths)
         .config(&art_dir.join(art::ART_FILE))
         .unwrap();
-    let lock = held_lock(&paths);
-    let worker = std::thread::spawn({
+    let worker = waiting_for_the_art_lock(&paths, {
         let paths = paths.clone();
         move || {
             write_art_for(
@@ -1031,7 +1032,6 @@ fn browse_write_rechecks_identity_after_art_lock_contention() {
             )
         }
     });
-    wait_for_lock_waiter(&lock);
     assert!(!worker.is_finished());
     replace_environment(&paths);
     ::image::RgbaImage::from_pixel(8, 12, ::image::Rgba([0, 0, 255, 255]))
@@ -1062,43 +1062,25 @@ fn browse_write_rechecks_identity_after_art_lock_contention() {
     assert_eq!(files, saved_files);
 }
 
-/// The lock files under `paths` this process has open, each with how many
-/// descriptors are open on it.
-fn open_locks(paths: &Paths) -> std::collections::HashMap<std::path::PathBuf, usize> {
-    let locks = fs::canonicalize(paths.locks_dir()).unwrap();
-    let mut open = std::collections::HashMap::new();
-    for entry in fs::read_dir("/proc/self/fd").unwrap().flatten() {
-        // A descriptor closed mid-scan has no link left to read.
-        if let Ok(target) = fs::read_link(entry.path())
-            && target.starts_with(&locks)
-        {
-            *open.entry(target).or_default() += 1;
-        }
-    }
-    open
-}
-
-/// The one lock file this test holds open under `paths`.
-fn held_lock(paths: &Paths) -> (Paths, std::path::PathBuf) {
-    let open = open_locks(paths);
-    assert_eq!(open.len(), 1, "{open:?}");
-    let lock = open.into_keys().next().unwrap();
-    (paths.clone(), lock)
-}
-
-/// Waits until a second descriptor is open on the held lock. A writer opens
-/// it only after every check it makes before the lock has passed, and can't
-/// get past it while the lock is held, so whatever changes from here on is
-/// seen only by the check under the lock.
-fn wait_for_lock_waiter((paths, lock): &(Paths, std::path::PathBuf)) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while open_locks(paths).get(lock).copied().unwrap_or(0) < 2 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the writer never reached the art lock"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+/// Runs `write` on another thread and returns once it finds the art lock
+/// held. It tries for the lock only after every check it makes before it has
+/// passed, and can't get past it while it's held, so whatever changes from
+/// here on is seen only by the check under the lock.
+fn waiting_for_the_art_lock<R: Send + 'static>(
+    paths: &Paths,
+    write: impl FnOnce() -> R + Send + 'static,
+) -> std::thread::JoinHandle<R> {
+    let (waiting, waits) = std::sync::mpsc::channel();
+    let paths = paths.clone();
+    let worker = std::thread::spawn(move || {
+        let record = paths.art_dir("game").join(art::ART_FILE);
+        wineo_core::test_support::on_lock_wait(&paths, &record, move || waiting.send(()).unwrap());
+        write()
+    });
+    waits
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the writer never reached the art lock");
+    worker
 }
 
 /// Runs `write` while the art lock is held elsewhere, replaces the
@@ -1113,9 +1095,7 @@ fn replaced_while_waiting_for_the_art_lock<R: Send + 'static>(
     let held = wineo_core::operation::Locks::new(paths)
         .config(&art_dir.join(art::ART_FILE))
         .unwrap();
-    let lock = held_lock(paths);
-    let worker = std::thread::spawn(write);
-    wait_for_lock_waiter(&lock);
+    let worker = waiting_for_the_art_lock(paths, write);
     assert!(!worker.is_finished());
     replace_environment(paths);
     drop(held);
@@ -1918,6 +1898,7 @@ fn a_page_whose_library_cant_take_an_id_keeps_its_fingerprint_and_still_writes()
     assert_eq!(fs::read(paths.library_file()).unwrap(), before);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn entries_left_for_an_unreadable_library_are_said_only_off_a_portable_root() {
     for portable in [false, true] {
@@ -2079,7 +2060,7 @@ fn the_art_page_is_all_from_catalogs() {
         let sequence = page.lookup_sequence;
         let _ = page.update_with_key_availability(
             &paths,
-            Event::GameLoaded(sequence, 123, Err("nettvekk".into())),
+            Event::GameLoaded(sequence, 123, Err(LookupError::Other)),
             decodes(),
             true,
         );
@@ -2266,6 +2247,7 @@ fn a_fill_canceled_after_a_kind_was_stored_still_reports_the_change() {
     assert_eq!(notes[0].0, Kind::Grid);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_fill_canceled_after_an_icon_was_stored_reconciles_the_desktop_entries() {
     let (root, paths, page) = fixture();
@@ -2393,6 +2375,7 @@ fn a_fill_that_finds_nothing_changes_nothing() {
     assert_eq!(notes.len(), 4, "{notes:?}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_fill_that_stores_an_icon_reconciles_desktop_entries() {
     let (root, paths, page) = fixture();
@@ -2684,4 +2667,111 @@ fn a_fill_says_the_library_couldnt_be_read_and_stores_nothing() {
     assert_eq!(outcome.error, Some(library_unreadable("stored")));
     assert!(!paths.art_dir("game").join("icon.png").exists());
     assert_eq!(art::saved_game(&paths, "game").unwrap(), None);
+}
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let (_root, paths, mut page) = fixture();
+    snapshot(&mut page, &paths);
+    crate::picker::tests::browse_twice(
+        &mut page,
+        |page| {
+            page.update(&paths, Event::Browse(Kind::Grid), decodes())
+                .task
+        },
+        |page| page.chooser_sequence,
+    );
+}
+
+#[test]
+fn a_lookup_without_a_usable_key_stays_apart_from_other_failures() {
+    struct Answers(Result<Option<String>, steamgriddb::KeyringError>);
+
+    impl Keyring for Answers {
+        fn get(&self) -> Result<Option<String>, steamgriddb::KeyringError> {
+            self.0.clone()
+        }
+
+        fn set(&self, _key: &str) -> Result<(), steamgriddb::KeyringError> {
+            unreachable!()
+        }
+
+        fn delete(&self) -> Result<bool, steamgriddb::KeyringError> {
+            unreachable!()
+        }
+    }
+
+    let (_root, paths, _page) = fixture();
+    for answer in [
+        Err(steamgriddb::KeyringError::Failed("denied".into())),
+        Err(steamgriddb::KeyringError::Unavailable),
+        Ok(Some(" ".into())),
+        Ok(None),
+    ] {
+        assert_eq!(
+            lookup_game(&paths, 123, |_| None, &Answers(answer.clone())),
+            Err(LookupError::NoKey),
+            "{answer:?}"
+        );
+    }
+    // A key file that can't be read.
+    fs::create_dir_all(steamgriddb::key_file(&paths)).unwrap();
+    assert_eq!(
+        lookup_game(&paths, 123, |_| None, &steamgriddb::NoKeyring),
+        Err(LookupError::Other)
+    );
+}
+
+#[test]
+fn only_a_result_the_page_applies_says_the_key_works() {
+    let (_root, paths, mut page) = fixture();
+    page.game_id = Some(123);
+    let _ = page.update_with_key_availability(&paths, Event::Change, decodes(), true);
+    let _ = page.open_picker(&paths, Kind::Grid);
+    page.writing = true;
+    let search = page.change.as_ref().unwrap().sequence;
+    let visit = page.picker_sequence;
+    let list = page.picker.as_ref().unwrap().list_sequence();
+    let write = page.write_sequence;
+
+    let searched = |sequence| Event::Searched(sequence, Ok(Vec::new()));
+    let listed =
+        |visit, sequence| Event::Picker(visit, art_picker::Event::Listed(sequence, Ok(Vec::new())));
+    let outcome = |error: Option<&str>| WriteOutcome {
+        changed: false,
+        error: error.map(str::to_owned),
+        identity: None,
+    };
+    let used = |sequence, error| Event::Used(sequence, visit, (None, Kind::Grid), outcome(error));
+    let filled = |sequence, error| Event::Filled(sequence, outcome(error), Vec::new());
+    let current = [
+        searched(search),
+        listed(visit, list),
+        used(write, None),
+        filled(write, None),
+    ];
+    for event in &current {
+        assert!(page.used_key(event), "{event:?}");
+    }
+    for event in [
+        searched(search + 1),
+        listed(visit + 1, list),
+        listed(visit, list + 1),
+        used(write + 1, None),
+        filled(write + 1, None),
+        Event::Searched(search, Err("denied".into())),
+        Event::Picker(visit, art_picker::Event::Listed(list, Err("denied".into()))),
+        used(write, Some("denied")),
+        filled(write, Some("denied")),
+        Event::Wrote(write, (None, Kind::Grid), outcome(None)),
+        Event::Change,
+    ] {
+        assert!(!page.used_key(&event), "{event:?}");
+    }
+    page.change = None;
+    page.picker = None;
+    page.writing = false;
+    for event in &current {
+        assert!(!page.used_key(event), "closed: {event:?}");
+    }
 }

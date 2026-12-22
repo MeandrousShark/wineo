@@ -304,7 +304,7 @@ fn import_progress_flushes_before_blocked_copy_and_completes_same_line() {
         }
     }
 
-    let root = tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let source_root = root.path().join("source-runners");
     fake_wine_runner(&source_root, "wine-tkg");
     let reviewed = import::inspect_runner_copy(source_root.join("wine-tkg")).unwrap();
@@ -1586,12 +1586,16 @@ fn bulk_art_uses_the_heroic_title_before_the_desktop_entry() {
     );
     assert_eq!(err, "");
     assert!(paths.art_dir("alpha").join("icon.png").exists());
-    let entries: Vec<String> = fs::read_dir(paths.applications_dir())
-        .unwrap()
-        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
-        .collect();
-    assert_eq!(entries.len(), 1);
-    assert!(entries[0].contains("\nX-Wineo-Icon=art:"), "{}", entries[0]);
+    // Desktop entries are Linux-only.
+    #[cfg(target_os = "linux")]
+    {
+        let entries: Vec<String> = fs::read_dir(paths.applications_dir())
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].contains("\nX-Wineo-Icon=art:"), "{}", entries[0]);
+    }
 }
 
 #[test]
@@ -1614,6 +1618,7 @@ fn bulk_art_is_held_to_the_environment_the_import_registered() {
         fake.icon_only();
         let access = Access {
             check_key: Box::new(|| unreachable!("a batch has its key")),
+            key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
             // The art connects once the game is registered, and a fresh read
             // there would take a replacement for it.
             transport: Box::new(|| {

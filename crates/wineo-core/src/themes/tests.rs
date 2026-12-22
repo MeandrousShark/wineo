@@ -4,13 +4,13 @@ use std::os::unix::fs::MetadataExt;
 use super::*;
 
 struct Fixture {
-    _root: tempfile::TempDir,
+    _root: crate::test_script::TempRoot,
     paths: Paths,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let home = root.path().join("home");
         let paths = Paths::from_lookup(move |key| {
             (key == "HOME").then(|| OsString::from(home.as_os_str()))
@@ -81,9 +81,12 @@ fn built_in_ids_and_kinds_are_in_the_plans_order() {
 #[test]
 fn the_themes_folder_follows_the_selected_root() {
     let fixture = Fixture::new();
-    assert!(fixture.paths.themes_dir().ends_with(".config/wineo/themes"));
+    assert_eq!(
+        fixture.paths.themes_dir(),
+        crate::test_dirs::home_config_dir(&fixture._root.path().join("home")).join("themes")
+    );
 
-    let portable = tempfile::tempdir().unwrap();
+    let portable = crate::test_script::tempdir();
     let home = portable.path().join("home");
     let usb = portable.path().join("usb");
     let paths = Paths::select(

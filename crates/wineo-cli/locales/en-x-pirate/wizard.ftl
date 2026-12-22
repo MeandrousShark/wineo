@@ -8,6 +8,8 @@ wizard-none = nary a one
 wizard-kind-question = What manner o' environment?
 wizard-kind-wine = Windows program, through Wine or Proton
 wizard-kind-native = Native Linux program, no Wine needed
+wizard-kind-crossover = Windows program, through CrossOver
+wizard-kind-native-mac = Native Mac program, no CrossOver needed
 # What Enter does, after "Press Enter to".
 wizard-kind-enter = take 1
 
@@ -20,6 +22,7 @@ wizard-template-label = Which template
 wizard-template-broken = Can't make use o' { $note }
 # $sets is the list of what the template sets, from the wizard-sets messages.
 wizard-template-row-proton = { $name } ({ $sets }; no DXVK or vkd3d-proton, Proton brings its own)
+wizard-template-row-crossover = { $name } ({ $sets }; without what CrossOver can't carry)
 
 ## What a template sets, joined with commas. $tool is gamemode, mangohud,
 ## wayland, or gamescope.
@@ -136,3 +139,4 @@ wizard-created = Built { $name }.
 wizard-created-adopted = Built { $name }, usin' the prefix already at { $dir }.
 wizard-building-proton = Buildin' a Proton prefix in { $dir }, which takes a good while
 wizard-building-wine = Buildin' a wine prefix in { $dir }, which takes a few seconds
+wizard-building-bottle = Buildin' a CrossOver bottle in { $dir }, which takes about ten seconds

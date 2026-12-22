@@ -268,7 +268,7 @@ fn steam_all_skips_an_app_imported_between_review_and_apply() {
     let steam = steam_root(&f, NATIVE_STEAM);
     add_game(&steam, "10", "Hades II");
     add_game(&steam, "20", "Stardew Valley");
-    let locks = f.root.path().join("state/wineo/.locks");
+    let locks = f.state_dir().join(".locks");
     fs::create_dir_all(&locks).unwrap();
     let lock = fs::File::create(locks.join("steam-10.lock")).unwrap();
     flock(&lock, FlockOperation::LockExclusive).unwrap();
@@ -312,7 +312,7 @@ fn steam_all_skips_an_app_imported_between_review_and_apply() {
         stderr(&output)
     );
     assert!(!f.config_dir().join("environments/hades-ii.toml").exists());
-    assert!(!f.root.path().join("data/wineo/art/hades-ii").exists());
+    assert!(!f.data_dir().join("art/hades-ii").exists());
     assert_eq!(fs::read(existing).unwrap(), before);
 }
 
@@ -337,7 +337,7 @@ fn assert_bulk_summary_after_apply_race(failing_game: bool) {
     if failing_game {
         add_game(&steam, "40", "Broken Game");
     }
-    let locks = f.root.path().join("state/wineo/.locks");
+    let locks = f.state_dir().join(".locks");
     fs::create_dir_all(&locks).unwrap();
     let lock = fs::File::create(locks.join("steam-10.lock")).unwrap();
     flock(&lock, FlockOperation::LockExclusive).unwrap();
@@ -424,7 +424,7 @@ fn steam_single_and_bulk_dry_runs_write_nothing() {
         "{}",
         stdout(&output)
     );
-    assert!(!single.root.path().join("state/wineo/.locks").exists());
+    assert!(!single.state_dir().join(".locks").exists());
 
     let bulk = Fixture::new();
     add_game(&steam_root(&bulk, NATIVE_STEAM), "20", "Stardew Valley");
@@ -435,7 +435,7 @@ fn steam_single_and_bulk_dry_runs_write_nothing() {
         "{}",
         stdout(&output)
     );
-    assert!(!bulk.root.path().join("state/wineo/.locks").exists());
+    assert!(!bulk.state_dir().join(".locks").exists());
 }
 
 #[test]
@@ -469,7 +469,7 @@ fn steam_import_copies_valid_cached_art_and_skips_invalid_images() {
 
     let output = run_at_home(&f, &["import", "steam", "--game", "10"]);
     assert_success(&output);
-    let art = f.root.path().join("data/wineo/art/hades-ii");
+    let art = f.data_dir().join("art/hades-ii");
     assert_eq!(fs::read(art.join("grid.png")).unwrap(), PNG);
     assert!(!art.join("hero.png").exists());
     let warning = format!("{}{}", stdout(&output), stderr(&output));
@@ -485,7 +485,7 @@ fn steam_import_with_art_without_a_key_succeeds_without_fetching() {
     let output = run_at_home(&f, &["import", "steam", "--game", "10", "--art"]);
     assert_success(&output);
     assert!(f.config_dir().join("environments/hades-ii.toml").is_file());
-    assert!(!f.root.path().join("data/wineo/steamgriddb.key").exists());
+    assert!(!f.data_dir().join("steamgriddb.key").exists());
 }
 
 #[test]

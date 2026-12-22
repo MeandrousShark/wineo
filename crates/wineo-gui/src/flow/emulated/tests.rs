@@ -1329,6 +1329,8 @@ fn a_one_core_folder_keeps_its_picks_through_back_and_next() {
     assert_eq!(page.grid.chosen, picked);
 }
 
+// APFS refuses a name that isn't UTF-8, so there's no such file to pick.
+#[cfg(target_os = "linux")]
 #[test]
 fn two_names_that_arent_utf8_are_picked_apart() {
     use std::os::unix::ffi::OsStrExt;
@@ -1813,4 +1815,17 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
         }
         sweep.done();
     });
+}
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let temp = TempDir::new().unwrap();
+    let paths = paths(temp.path(), false);
+    let mut page = open(&paths, &host(temp.path()));
+    let _ = page.update(Event::Other, false);
+    crate::picker::tests::browse_twice(
+        &mut page,
+        |page| page.update(Event::BrowseOtherFile, false),
+        |page| page.picker_sequence,
+    );
 }

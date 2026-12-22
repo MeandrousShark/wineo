@@ -88,10 +88,10 @@ fn create_file(dir: &OwnedFd, name: &str, mode: u32) -> rustix::io::Result<File>
         dir,
         name,
         OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::from_raw_mode(mode),
+        crate::os::mode(mode),
     )?;
     // The umask may have narrowed the mode, and the mode is what's recorded.
-    rustix::fs::fchmod(&fd, Mode::from_raw_mode(mode))?;
+    rustix::fs::fchmod(&fd, crate::os::mode(mode))?;
     Ok(File::from(fd))
 }
 
@@ -201,11 +201,11 @@ pub fn stage(
     for entry in entries.iter().filter(|e| e.kind == EntryType::Directory) {
         copier.check_cancel()?;
         let (parent, leaf) = open_parent(&root, &entry.path)?;
-        rustix::fs::mkdirat(&parent, leaf, Mode::from_raw_mode(entry.mode))
+        rustix::fs::mkdirat(&parent, leaf, crate::os::mode(entry.mode))
             .with_context(|| format!("failed to create {} in staging", entry.path))?;
         let dir = open_dir_at(&parent, leaf)
             .with_context(|| format!("failed to open {} in staging", entry.path))?;
-        rustix::fs::fchmod(&dir, Mode::from_raw_mode(entry.mode))
+        rustix::fs::fchmod(&dir, crate::os::mode(entry.mode))
             .with_context(|| format!("failed to set {}'s mode", entry.path))?;
         staged.push(winning(
             &entry.path,
@@ -240,7 +240,7 @@ pub fn stage(
             .with_context(|| format!("failed to sync {} in staging", entry.path))?;
         let stat = rustix::fs::fstat(&file)
             .with_context(|| format!("failed to check {} in staging", entry.path))?;
-        written.insert(entry.path.as_str(), (stat.st_dev, stat.st_ino));
+        written.insert(entry.path.as_str(), (crate::os::device(&stat), stat.st_ino));
         staged.push(WinningEntry {
             size: Some(size),
             md5: Some(md5),
@@ -390,9 +390,9 @@ fn open_piece(root: &OwnedFd, piece: &str, declared: u64, identity: (u64, u64)) 
     };
     let stat =
         rustix::fs::fstat(&fd).with_context(|| format!("failed to check {piece} in staging"))?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
+    if crate::os::file_type(&stat) != FileType::RegularFile
         || u64::try_from(stat.st_size).ok() != Some(declared)
-        || (stat.st_dev, stat.st_ino) != identity
+        || (crate::os::device(&stat), stat.st_ino) != identity
     {
         return Err(changed().into());
     }
@@ -458,7 +458,7 @@ pub(crate) fn remove_at(dir: &OwnedFd, name: &CStr) -> Result<()> {
         Err(Errno::NOENT) => return Ok(()),
         Err(error) => return Err(error.into()),
     };
-    if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+    if crate::os::file_type(&stat) != FileType::Directory {
         rustix::fs::unlinkat(dir, name, AtFlags::empty())?;
         return Ok(());
     }

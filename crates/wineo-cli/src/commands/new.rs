@@ -15,6 +15,7 @@ use wineo_core::launch::{self, Launch};
 use wineo_core::paths::Paths;
 use wineo_core::prefix;
 use wineo_core::programs::Listing;
+use wineo_core::runner::Family;
 use wineo_core::steamgriddb::Key;
 use wineo_core::supervisor::{Notice, Watched};
 
@@ -40,7 +41,14 @@ pub struct Args {
     #[arg(long, conflicts_with = "interactive")]
     dry_run: bool,
 
-    /// Prefix directory, defaults to ~/.local/share/wineo/prefixes/<name>, or DIR/prefixes/<name> with --portable
+    #[cfg_attr(
+        target_os = "linux",
+        doc = "Prefix directory, defaults to ~/.local/share/wineo/prefixes/<name>, or DIR/prefixes/<name> with --portable"
+    )]
+    #[cfg_attr(
+        target_os = "macos",
+        doc = "Prefix directory, defaults to ~/Library/Application Support/wineo/data/prefixes/<name>, or DIR/prefixes/<name> with --portable"
+    )]
     #[arg(long, value_name = "PATH", value_hint = clap::ValueHint::DirPath)]
     dir: Option<String>,
 
@@ -385,18 +393,17 @@ impl Hooks for WineHooks<'_> {
             CreateEvent::Warning(warning) => {
                 eprintln!("{}", tr!("warning-line", message = warning.to_string()));
             }
-            CreateEvent::TemplateComponentsOmitted { runner } => eprintln!(
-                "{}",
-                tr!("new-components-omitted", runner = runner.to_string())
-            ),
+            CreateEvent::TemplateComponentsOmitted { runner } => {
+                eprintln!("{}", components_omitted(&runner))
+            }
             CreateEvent::BuildingPrefix { dir, runner } => {
                 let dir = paths
                     .contract(&dir)
                     .unwrap_or_else(|_| dir.display().to_string());
-                if runner.is_proton() {
-                    eprintln!("{}", tr!("new-proton-prefix", dir = dir));
-                } else {
-                    eprintln!("{}", tr!("new-wine-prefix", dir = dir));
+                match runner.family() {
+                    Family::Proton => eprintln!("{}", tr!("new-proton-prefix", dir = dir)),
+                    Family::Wine => eprintln!("{}", tr!("new-wine-prefix", dir = dir)),
+                    Family::CrossOver => eprintln!("{}", tr!("new-bottle", dir = dir)),
                 }
             }
             CreateEvent::Saved => drop(self.cancellation.take()),
@@ -529,11 +536,7 @@ fn dry_run(
         }
         let runner = plan.runner();
         if plan.template_components_omitted() {
-            writeln!(
-                err,
-                "{}",
-                tr!("new-components-omitted", runner = runner.name())
-            )?;
+            writeln!(err, "{}", components_omitted(runner.name()))?;
         }
         writeln!(out, "{}", tr!("new-dry", name = name))?;
         let prefix = paths.contract(plan.prefix())?;
@@ -803,6 +806,15 @@ fn installed(prefix: &Path) -> Option<Listing> {
     wineo_core::programs::scan(&wine_prefix).ok()
 }
 
+/// What `new` says when a template's picks are left out for `runner`.
+pub(crate) fn components_omitted(runner: &str) -> String {
+    if wineo_core::crossover::names_crossover(runner) {
+        tr!("new-crossover-omitted", runner = runner)
+    } else {
+        tr!("new-components-omitted", runner = runner)
+    }
+}
+
 #[cfg(test)]
 use crate::snapshot;
 
@@ -866,6 +878,7 @@ mod tests {
         }
         let access = Access {
             check_key: Box::new(|| saved_key(&paths)),
+            key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
             transport: Box::new(|| Ok(Box::new(fake.clone()))),
         };
         let before = snapshot::Snapshot::capture(root.path()).unwrap();
@@ -975,6 +988,7 @@ mod tests {
                     source: KeySource::Variable,
                 })
             }),
+            key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
             transport: Box::new(|| {
                 connect(&paths);
                 Ok(Box::new(Probe {
@@ -1001,6 +1015,8 @@ mod tests {
         }
     }
 
+    // Desktop entries are Linux-only.
+    #[cfg(target_os = "linux")]
     impl Run {
         fn entry(&self) -> String {
             fs::read_to_string(
@@ -1030,8 +1046,11 @@ mod tests {
             Some(7)
         );
         assert!(run.paths.art_dir("hades").join("icon.png").is_file());
-        let entry = run.entry();
-        assert!(entry.contains("\nIcon=wineo-hades-hades\n"), "{entry}");
+        #[cfg(target_os = "linux")]
+        {
+            let entry = run.entry();
+            assert!(entry.contains("\nIcon=wineo-hades-hades\n"), "{entry}");
+        }
         assert!(
             run.out.starts_with(&format!(
                 "{TOP_PICK}icon: fetched SteamGridDB 1\ngrid: nothing found\n"
@@ -1055,8 +1074,11 @@ mod tests {
             wineo_core::art::saved_game(&run.paths, "hades").unwrap(),
             None
         );
-        let entry = run.entry();
-        assert!(!entry.contains("Icon="), "{entry}");
+        #[cfg(target_os = "linux")]
+        {
+            let entry = run.entry();
+            assert!(!entry.contains("Icon="), "{entry}");
+        }
         assert_eq!(run.out, "");
     }
 
@@ -1180,6 +1202,7 @@ mod tests {
                     source: KeySource::Variable,
                 })
             }),
+            key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
             transport: Box::new(|| {
                 Ok(Box::new(Probe {
                     fake: fake.clone(),
@@ -1290,6 +1313,7 @@ mod tests {
                         source: KeySource::Variable,
                     })
                 }),
+                key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
                 transport: Box::new(|| {
                     if replaced {
                         crate::commands::art::fake::replace_environment(&paths, "hades");
@@ -1432,6 +1456,7 @@ mod tests {
                     checked.set(true);
                     KeyCheck::Failed(anyhow::anyhow!("the keyring failed: dismissed"))
                 }),
+                key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
                 transport: Box::new(|| panic!("skipped art must not connect")),
             };
             let before = snapshot::Snapshot::capture(root.path()).unwrap();

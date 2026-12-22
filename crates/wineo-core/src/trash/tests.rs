@@ -342,6 +342,40 @@ fn native_restore_with_malformed_global_config_completes() {
 }
 
 #[test]
+fn a_desktop_target_whose_exe_is_gone_restores_without_a_desktop() {
+    let f = Fixture::new();
+    let text = "kind = 'native'\n[targets.game]\nexe = '/nonexistent/game'\ndesktop = true\n";
+    f.config("game", text);
+    let entry = remove(&f.paths, "game", false).unwrap();
+
+    let restored = restore(&f.paths, &entry.id);
+    // Linux says which entry it couldn't make; macOS has none to make.
+    if cfg!(target_os = "linux") {
+        let error = restored.unwrap_err().to_string();
+        assert!(
+            error.contains("desktop entry game was not created"),
+            "{error}"
+        );
+    } else {
+        restored.unwrap();
+    }
+    assert_eq!(
+        fs::read_to_string(f.paths.environment_config("game")).unwrap(),
+        text
+    );
+    // The missing exe is still validate's to report.
+    let report = crate::validate::check_environment(&f.paths, "game").unwrap();
+    assert!(
+        report.problems.iter().any(|problem| {
+            problem.code == crate::validate::Code::NativeExeInvalid
+                && problem.message.contains("/nonexistent/game")
+        }),
+        "{:?}",
+        report.problems
+    );
+}
+
+#[test]
 fn wine_restore_with_malformed_global_config_completes() {
     let f = Fixture::new();
     let prefix = f.wine("game");
@@ -427,7 +461,7 @@ fn restore_holds_build_locks_through_payload_publication() {
     let bin = f.paths.default_runner_root().join("build/bin");
     fs::create_dir_all(&bin).unwrap();
     for program in ["wine", "wineserver"] {
-        std::os::unix::fs::symlink("/bin/true", bin.join(program)).unwrap();
+        std::os::unix::fs::symlink(crate::test_script::true_program(), bin.join(program)).unwrap();
     }
     let entry = remove(&f.paths, "game", true).unwrap();
     assert!(!prefix.exists());
@@ -514,10 +548,13 @@ fn canceling_removal_during_the_wine_wait_leaves_everything_untouched() {
             f.paths.snapshot_root(&prefix, "game").join("snapshot"),
             "snapshot",
         ),
+        // Desktop entries are Linux-only.
+        #[cfg(target_os = "linux")]
         (
             f.paths.applications_dir().join("wineo-game-game.desktop"),
             "[Desktop Entry]\nX-Wineo-Environment=game\nX-Wineo-Target=game\n",
         ),
+        #[cfg(target_os = "linux")]
         (
             f.paths
                 .icons_dir()
@@ -2116,6 +2153,8 @@ fn missing_retained_storage_never_counts_as_a_successful_prune() {
     assert!(prune_reviewed(&f.paths, &reviewed)[0].1.is_ok());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_unrelated_desktop_shortcut_is_not_overwritten_on_restore() {
     let f = Fixture::new();

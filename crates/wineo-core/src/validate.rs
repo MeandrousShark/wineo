@@ -17,6 +17,7 @@ use std::time::Duration;
 use serde::{Serialize, Serializer};
 
 use crate::art::{self, Kind as ArtKind};
+use crate::capabilities::{self, Capabilities, Feature};
 use crate::components::{Builds, Component, LATEST};
 use crate::config::{EnvironmentConfig, GlobalConfig, Kind, title_problem};
 use crate::deprecated;
@@ -161,6 +162,7 @@ macro_rules! codes {
 
 codes! {
     GlobalConfigInvalid => "global_config_invalid", Level::Error, Area::GlobalConfig;
+    DefaultIgnored => "default_ignored", Level::Warning, Area::GlobalConfig;
     TemplateInvalid => "template_invalid", Level::Error, Area::Template;
     TemplateUnresolved => "template_unresolved", Level::Warning, Area::Template;
     EnvironmentConfigInvalid => "environment_config_invalid", Level::Error, Area::EnvironmentConfig;
@@ -172,6 +174,10 @@ codes! {
     PrefixMissing => "prefix_missing", Level::Warning, Area::Wine;
     PrefixRefused => "prefix_refused", Level::Error, Area::Wine;
     PrefixNested => "prefix_nested", Level::Error, Area::Wine;
+    BottleShared => "bottle_shared", Level::Error, Area::Wine;
+    RunnerRefused => "runner_refused", Level::Error, Area::Wine;
+    EnvManaged => "env_managed", Level::Error, Area::Wine;
+    UnavailableOnMacos => "unavailable_on_macos", Level::Error, Area::EnvironmentConfig;
     ExeMissing => "exe_missing", Level::Error, Area::Target;
     CwdMissing => "cwd_missing", Level::Error, Area::Target;
     GamemodeMissing => "gamemode_missing", Level::Error, Area::Target;
@@ -555,6 +561,7 @@ pub fn check_all(paths: &Paths) -> Result<Report> {
         }
     }
     check_nesting(paths, None, &names, &mut report);
+    check_bottles(paths, None, &names, &mut report);
     check_gog(
         paths,
         None,
@@ -619,6 +626,7 @@ pub fn check_environment(paths: &Paths, name: &str) -> Result<Report> {
     check_one(paths, &global, name, &entries, &exports, &mut report)?;
     let names = environment::names(paths)?;
     check_nesting(paths, Some(name), &names, &mut report);
+    check_bottles(paths, Some(name), &names, &mut report);
     check_gog(
         paths,
         Some(name),
@@ -672,6 +680,40 @@ fn check_nesting(paths: &Paths, selected: Option<&str>, names: &[String], report
             .to_string(),
             None,
         ));
+    }
+}
+
+/// Environments on one CrossOver bottle, which can't be shared (Q15), once
+/// per pair on the second name. A pair counts when either one claims it
+/// (`crossover::bottle::claims`), so it's found before the bottle is made.
+fn check_bottles(paths: &Paths, selected: Option<&str>, names: &[String], report: &mut Report) {
+    let pending = crate::trash::PendingScan::new(paths);
+    let prefixes: Vec<(String, PathBuf, bool)> = names
+        .iter()
+        .filter_map(|name| {
+            let environment = Environment::load_with_pending(paths, name, &pending).ok()?;
+            let runner = environment.config.wine()?.runner.clone();
+            let prefix = crate::paths::resolve(&environment.prefix(paths).ok()?);
+            let crossover = crate::crossover::bottle::claims(&runner, &prefix);
+            Some((name.clone(), prefix, crossover))
+        })
+        .collect();
+    for (index, (first, prefix, first_crossover)) in prefixes.iter().enumerate() {
+        for (second, other, second_crossover) in &prefixes[index + 1..] {
+            // The same rule `environment::check_prefix_for` refuses by.
+            if !crate::paths::same_place(prefix, other)
+                || !(*first_crossover || *second_crossover)
+                || selected.is_some_and(|selected| selected != first && selected != second)
+            {
+                continue;
+            }
+            report.push(Problem::new(
+                Code::BottleShared,
+                Some(second),
+                crate::crossover::text::bottle_shared(prefix, first),
+                None,
+            ));
+        }
     }
 }
 
@@ -791,7 +833,8 @@ fn check_gog(
     device_of: DeviceOf<'_>,
     report: &mut Report,
 ) {
-    if paths.portable_root().is_some() {
+    // GOG games live in the host's library, which a Mac doesn't have.
+    if paths.portable_root().is_some() || !Capabilities::current().has(Feature::Gog) {
         return;
     }
     // A state that can't be read may be the selected environment's, unless
@@ -975,7 +1018,7 @@ fn check_epic(
 ) {
     use epic::game::{self, GameError};
 
-    if paths.portable_root().is_some() {
+    if paths.portable_root().is_some() || !Capabilities::current().has(Feature::Epic) {
         return;
     }
     // An environment in the trash owns nothing until it comes back.
@@ -1301,6 +1344,7 @@ fn check_global(paths: &Paths, report: &mut Report) -> GlobalConfig {
                 &global.deprecated,
                 report,
             );
+            check_ignored_defaults(Capabilities::current(), &global, report);
             global
         }
         Err(err) => {
@@ -1312,6 +1356,37 @@ fn check_global(paths: &Paths, report: &mut Report) -> GlobalConfig {
             ));
             GlobalConfig::default()
         }
+    }
+}
+
+/// Global defaults a platform without their feature ignores, so a
+/// `config.toml` shared with Linux still works: each gets a note.
+fn check_ignored_defaults(capabilities: Capabilities, global: &GlobalConfig, report: &mut Report) {
+    let on = |set: Option<bool>| set == Some(true);
+    let mut ignored: Vec<&str> = [
+        ("gamemode", Feature::Gamemode, on(global.gamemode)),
+        ("mangohud", Feature::Mangohud, on(global.mangohud)),
+        ("wayland", Feature::Wayland, on(global.wayland)),
+        (
+            "external_runners",
+            Feature::ExternalRunners,
+            on(global.external_runners),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, feature, set)| *set && !capabilities.has(*feature))
+    .map(|(key, _, _)| key)
+    .collect();
+    if global.defaults.ignored_runner.is_some() {
+        ignored.push("defaults.runner");
+    }
+    for key in ignored {
+        report.push(Problem::new(
+            Code::DefaultIgnored,
+            None,
+            format!("{key} is ignored on macOS."),
+            None,
+        ));
     }
 }
 
@@ -1378,8 +1453,12 @@ fn check_template(
             None
         }
     };
-    // Proton bundles its own, so `new` leaves the template's picks out.
-    if runner.as_ref().is_some_and(Runner::is_proton) {
+    // Proton bundles its own, and CrossOver picks its graphics in the
+    // bottle, so `new` leaves the template's picks out (`for_runner`).
+    if runner.as_ref().is_some_and(|runner| match runner.family() {
+        runner::Family::Proton | runner::Family::CrossOver => true,
+        runner::Family::Wine => false,
+    }) {
         return;
     }
     for (component, asked) in [
@@ -1491,11 +1570,14 @@ fn check_one(
         path,
         config,
     };
+    let refused = check_capabilities(Capabilities::current(), &environment, report);
     match &environment.config.kind {
         Kind::Wine(_) | Kind::Native => {}
         Kind::Proxied(_) => {
             check_runtime(paths, name, report)?;
-            check_proxied_steam(paths, global, &environment, report);
+            if !refused.contains(&Feature::Steam) {
+                check_proxied_steam(paths, global, &environment, report);
+            }
             check_desktop(
                 paths,
                 global,
@@ -1508,13 +1590,79 @@ fn check_one(
             return Ok(());
         }
     }
-    let wine = check_wine(paths, global, &environment, report);
-    check_targets(paths, global, &environment, &wine, report);
-    check_emulation(paths, &environment, flatpak_exports, report);
+    check_managed_env(paths, global, &environment, report);
+    let wine = check_wine(paths, global, &environment, &refused, report);
+    check_targets(paths, global, &environment, &wine, &refused, report);
+    if !refused.contains(&Feature::Emulators) {
+        check_emulation(paths, &environment, flatpak_exports, report);
+    }
     check_runtime(paths, name, report)?;
     check_desktop(paths, global, &environment, &wine, entries, report)?;
     check_art(paths, name, report);
     Ok(())
+}
+
+/// What an environment or one of its targets turns on that this platform,
+/// or CrossOver, can't do: one problem per feature, and the features, so the
+/// checks that would look for their Linux programs are skipped. A Wine or
+/// Proton runner is left to `check_wine`, which says so in its place.
+fn check_capabilities(
+    capabilities: Capabilities,
+    environment: &Environment,
+    report: &mut Report,
+) -> BTreeSet<Feature> {
+    let config = &environment.config;
+    let crossover = config
+        .wine()
+        .is_some_and(|wine| crate::crossover::names_crossover(&wine.runner));
+    let refused: BTreeSet<Feature> = std::iter::once(None)
+        .chain(config.targets.values().map(Some))
+        .flat_map(|target| capabilities::wanted(config, target))
+        .filter(|feature| {
+            !capabilities.has(*feature) || (crossover && capabilities::crossover_lacks(*feature))
+        })
+        .collect();
+    for feature in &refused {
+        if *feature != Feature::LinuxRunners {
+            report.push(Problem::new(
+                Code::UnavailableOnMacos,
+                Some(&environment.name),
+                format!("{}: {}", feature.label(), capabilities::NOT_ON_MACOS),
+                None,
+            ));
+        }
+    }
+    refused
+}
+
+/// Variables wineo manages on CrossOver, which a launch refuses, each with
+/// the file whose `[env]` sets it.
+fn check_managed_env(
+    paths: &Paths,
+    global: &GlobalConfig,
+    environment: &Environment,
+    report: &mut Report,
+) {
+    if !environment
+        .config
+        .wine()
+        .is_some_and(|wine| crate::crossover::names_crossover(&wine.runner))
+    {
+        return;
+    }
+    for (path, env) in [
+        (&paths.global_config(), &global.env),
+        (&environment.path, &environment.config.env),
+    ] {
+        for err in launch::crossover_env_errors(env.keys()) {
+            report.push(Problem::new(
+                Code::EnvManaged,
+                Some(&environment.name),
+                format!("{}: {err}", path.display()),
+                None,
+            ));
+        }
+    }
 }
 
 fn check_proxied_steam(
@@ -1568,6 +1716,7 @@ fn check_wine(
     paths: &Paths,
     global: &GlobalConfig,
     environment: &Environment,
+    refused: &BTreeSet<Feature>,
     report: &mut Report,
 ) -> WineState {
     let Some(wine) = environment.config.wine() else {
@@ -1579,11 +1728,20 @@ fn check_wine(
     let runner = match Runners::new(paths, global).and_then(|runners| runners.resolve(&wine.runner))
     {
         Ok(runner) => Some(runner),
+        Err(err @ Error::OnlyCrossOver) => {
+            push(Code::RunnerRefused, err.to_string());
+            None
+        }
         Err(err) => {
-            push(
-                Code::RunnerMissing,
-                format!("{}\nGet one with: wineo runners download", chain(&err)),
-            );
+            // No download gets CrossOver, even where its names aren't reserved.
+            let downloads = Capabilities::current().has(Feature::RunnerDownloads)
+                && !crate::crossover::is_name(&wine.runner);
+            let message = if downloads {
+                format!("{}\nGet one with: wineo runners download", chain(&err))
+            } else {
+                chain(&err)
+            };
+            push(Code::RunnerMissing, message);
             None
         }
     };
@@ -1624,7 +1782,8 @@ fn check_wine(
     }
 
     if let Some(runner) = &runner
-        && !runner.is_proton()
+        && runner.family() == runner::Family::Wine
+        && !refused.contains(&Feature::Components)
     {
         let wanted = Wanted::from_config(&environment.config);
         // A prefix that already has the pinned builds doesn't need them
@@ -1662,7 +1821,7 @@ fn check_wine(
         }
     }
 
-    if !environment.config.winetricks.is_empty() {
+    if !environment.config.winetricks.is_empty() && !refused.contains(&Feature::Winetricks) {
         if let Some(runner) = &runner
             && let Err(err) = winetricks::check_available(runner)
         {
@@ -1788,6 +1947,7 @@ fn check_targets(
     global: &GlobalConfig,
     environment: &Environment,
     wine: &WineState,
+    refused: &BTreeSet<Feature>,
     report: &mut Report,
 ) {
     let name = environment.name.as_str();
@@ -1840,6 +2000,14 @@ fn check_targets(
             );
         }
 
+        // What this platform can't do is already one problem each.
+        if refused.contains(&Feature::Gamemode)
+            || refused.contains(&Feature::Gamescope)
+            || refused.contains(&Feature::Mangohud)
+            || refused.contains(&Feature::Wayland)
+        {
+            continue;
+        }
         if launch::gamemode(global, environment, Some(target))
             && runner::find_on_path(launch::GAMEMODE).is_none()
         {
@@ -1938,6 +2106,22 @@ fn check_desktop(
     report: &mut Report,
 ) -> Result<()> {
     let name = environment.name.as_str();
+    // A launch skips them, so this is the one place they're refused.
+    if !Capabilities::current().has(Feature::DesktopEntries) {
+        if !desktop::requested_targets(environment).is_empty() {
+            report.push(Problem::new(
+                Code::UnavailableOnMacos,
+                Some(name),
+                format!(
+                    "{}: {}",
+                    Feature::DesktopEntries.label(),
+                    capabilities::NOT_ON_MACOS
+                ),
+                None,
+            ));
+        }
+        return Ok(());
+    }
     if paths.portable_root().is_some() {
         if !desktop::requested_targets(environment).is_empty() {
             report.push(Problem::new(

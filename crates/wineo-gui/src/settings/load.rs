@@ -175,7 +175,7 @@ pub(crate) fn snapshot_global(paths: &Paths) -> Snapshot {
             values.desktop = texts.desktop.unwrap_or_default();
             values.coverflow_fullscreen = texts.coverflow_fullscreen.unwrap_or_default();
             values.input = texts.input.clone().unwrap_or_default();
-            let (runners, _) = runner_choices(paths, &config, &config.defaults.runner);
+            let (runners, _) = runner_choices(paths, &config, &values.runner);
             Content::Global(Box::new(GlobalLoaded {
                 values,
                 appearance: texts.appearance.clone().unwrap_or_default(),
@@ -872,22 +872,31 @@ pub(crate) fn save_task(
 
 pub(crate) fn open_task(path: PathBuf) -> Task<Message> {
     task::blocking_value(
-        move || {
-            // Waited on here, so the child is reaped rather than left a zombie.
-            std::process::Command::new("xdg-open")
-                .arg(&path)
-                .status()
-                .map_err(|error| tr!("settings-open-failed", error = error.to_string()))
-                .and_then(|status| {
-                    if status.success() {
-                        Ok(())
-                    } else {
-                        Err(tr!("settings-open-status", status = status.to_string()))
-                    }
-                })
-        },
+        move || run_opener(crate::open::command(&path)),
         |result| Message::Settings(Event::Opened(result.and_then(|opened| opened))),
     )
+}
+
+/// Runs an opener and says which one failed, since each platform has its
+/// own. Waited on, so the child is reaped rather than left a zombie.
+fn run_opener(mut opener: std::process::Command) -> Result<(), String> {
+    let program = opener.get_program().to_string_lossy().into_owned();
+    let status = opener.status().map_err(|error| {
+        tr!(
+            "settings-open-failed",
+            program = program.as_str(),
+            error = error.to_string()
+        )
+    })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(tr!(
+            "settings-open-status",
+            program = program.as_str(),
+            status = status.to_string()
+        ))
+    }
 }
 
 pub(crate) fn scan_task(
@@ -925,4 +934,23 @@ pub(crate) fn resolve_task(
             ))
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::run_opener;
+
+    #[test]
+    fn a_failed_opener_is_named_by_the_program_that_ran() {
+        assert_eq!(run_opener(Command::new("true")), Ok(()));
+        let failed = run_opener(Command::new("false")).unwrap_err();
+        assert!(failed.starts_with("false failed: "), "{failed}");
+        let missing = run_opener(Command::new("/nonexistent/open")).unwrap_err();
+        assert!(
+            missing.starts_with("Failed to run /nonexistent/open: "),
+            "{missing}"
+        );
+    }
 }

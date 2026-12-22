@@ -3,6 +3,7 @@ use std::process::ExitCode;
 use anyhow::bail;
 use clap::Subcommand;
 use clap_complete::ArgValueCompleter;
+use wineo_core::capabilities::Feature;
 use wineo_core::config::{GlobalConfig, Kind};
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
@@ -63,6 +64,18 @@ enum Command {
         #[arg(add = ArgValueCompleter::new(crate::completion::environments))]
         env: String,
     },
+}
+
+impl Args {
+    /// What the subcommand needs that some platforms don't have. Listing and
+    /// removing only read and delete what's saved, and recovering an
+    /// interrupted restore puts saved bytes back, so they work anywhere.
+    pub fn needs(&self) -> Option<Feature> {
+        match self.command {
+            Command::Create { .. } | Command::Restore { .. } => Some(Feature::Snapshots),
+            Command::List { .. } | Command::Remove { .. } | Command::Recover { .. } => None,
+        }
+    }
 }
 
 pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode> {

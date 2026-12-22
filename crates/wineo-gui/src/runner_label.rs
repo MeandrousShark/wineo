@@ -5,6 +5,7 @@ use std::fmt;
 
 use iced::widget::{Space, column, row, text};
 use iced::{Center, Element, Fill};
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::config::GlobalConfig;
 use wineo_core::external_runners::Source;
 use wineo_core::paths::Paths;
@@ -96,9 +97,12 @@ impl fmt::Display for Choice {
 }
 
 /// Whether to ask about other launchers' builds: only until it's answered,
-/// and never in a portable folder, which doesn't use them.
-pub(crate) fn offer(paths: &Paths, global: &GlobalConfig) -> bool {
-    global.external_runners.is_none() && paths.portable_root().is_none()
+/// never in a portable folder, which doesn't use them, and only where the
+/// platform has them, as the terminal's `external_runners::due` decides.
+pub(crate) fn offer(paths: &Paths, global: &GlobalConfig, capabilities: Capabilities) -> bool {
+    capabilities.has(Feature::ExternalRunners)
+        && global.external_runners.is_none()
+        && paths.portable_root().is_none()
 }
 
 pub(crate) fn answer(paths: &Paths, on: bool) -> Result<(), String> {
@@ -201,7 +205,7 @@ mod tests {
             );
             laid.run(Box::new(focusable::focus::<()>(iced::widget::Id::new(id))));
             // The flow's submit gets it, and nothing is answered.
-            let (messages, status) = press(&mut laid, Named::Enter, Modifiers::CTRL);
+            let (messages, status) = press(&mut laid, Named::Enter, Modifiers::COMMAND);
             assert!(messages.is_empty(), "{id}");
             assert_eq!(status, Status::Ignored, "{id}");
             for key in [Named::Enter, Named::Space] {

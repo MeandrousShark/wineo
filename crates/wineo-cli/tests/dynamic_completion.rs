@@ -6,9 +6,11 @@ use std::process::Command;
 #[path = "../../wineo-core/tests/common/test_script.rs"]
 mod test_script;
 use test_script::write_script;
+#[path = "../../wineo-core/tests/common/wineo_dirs.rs"]
+mod wineo_dirs;
 
 fn write_environment(root: &Path, name: &str, contents: &str) {
-    let dir = root.join("config/wineo/environments");
+    let dir = wineo_dirs::config_dir(root).join("environments");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join(format!("{name}.toml")), contents).unwrap();
 }
@@ -34,6 +36,9 @@ fn complete_in(
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_STATE_HOME", root.join("state"))
+        .envs(wineo_dirs::macos_home(root))
+        .envs([wineo_dirs::no_crossover(root)])
+        .envs([wineo_dirs::no_keyring()])
         .env_remove("WINEO_PORTABLE_DIR")
         .env("WINEO_LANGUAGE", "en-US")
         .env("COMPLETE", shell)
@@ -122,7 +127,7 @@ fn list_tag_completion_is_sorted_deduplicated_and_skips_broken_configs() {
 #[test]
 fn removal_completes_only_installed_build_names() {
     let root = tempfile::tempdir().unwrap();
-    let runner_bin = root.path().join("data/wineo/runners/wine-tkg/bin");
+    let runner_bin = wineo_dirs::data_dir(root.path()).join("runners/wine-tkg/bin");
     fs::create_dir_all(&runner_bin).unwrap();
     for name in ["wine", "wineserver"] {
         let path = runner_bin.join(name);
@@ -130,7 +135,7 @@ fn removal_completes_only_installed_build_names() {
     }
     symlink(
         "wine-tkg",
-        root.path().join("data/wineo/runners/wine-linked"),
+        wineo_dirs::data_dir(root.path()).join("runners/wine-linked"),
     )
     .unwrap();
     for (component, name, dirs, marker) in [
@@ -138,9 +143,7 @@ fn removal_completes_only_installed_build_names() {
         ("vkd3d", "vkd3d-2.14", ["x64", "x86"], "d3d12.dll"),
     ] {
         for dir in dirs {
-            let path = root
-                .path()
-                .join("data/wineo")
+            let path = wineo_dirs::data_dir(root.path())
                 .join(component)
                 .join(name)
                 .join(dir);
@@ -149,8 +152,7 @@ fn removal_completes_only_installed_build_names() {
         }
         symlink(
             name,
-            root.path()
-                .join("data/wineo")
+            wineo_dirs::data_dir(root.path())
                 .join(component)
                 .join(format!("{component}-linked")),
         )
@@ -199,7 +201,9 @@ fn removal_completes_only_installed_build_names() {
 fn removal_aliases_complete_and_hidden_spellings_stay_out() {
     let root = tempfile::tempdir().unwrap();
     for dir in ["x64", "x32"] {
-        let path = root.path().join("data/wineo/dxvk/dxvk-2.7").join(dir);
+        let path = wineo_dirs::data_dir(root.path())
+            .join("dxvk/dxvk-2.7")
+            .join(dir);
         fs::create_dir_all(&path).unwrap();
         fs::write(path.join("dxgi.dll"), b"build").unwrap();
     }
@@ -235,6 +239,9 @@ fn trash_ids_complete_for_restore_and_prune() {
         .env("XDG_CONFIG_HOME", root.path().join("config"))
         .env("XDG_DATA_HOME", root.path().join("data"))
         .env("XDG_STATE_HOME", root.path().join("state"))
+        .envs(wineo_dirs::macos_home(root.path()))
+        .envs([wineo_dirs::no_crossover(root.path())])
+        .envs([wineo_dirs::no_keyring()])
         .env_remove("WINEO_PORTABLE_DIR")
         .env("WINEO_LANGUAGE", "en-US")
         .output()
@@ -324,21 +331,25 @@ fn fish_omits_environment_names_in_other_positions() {
 fn set_global_completes_the_shipped_languages_after_language_equals() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
-    let both = ["language=en-US", "language=en-x-pirate"];
+    let shipped = [
+        "language=en-US",
+        "language=en-x-pirate",
+        "language=en-x-bard",
+    ];
     for words in [
         vec!["wineo", "set", "--global", "language="],
         vec!["wineo", "set", "--global", "steam=native", "language="],
         vec!["wineo", "set", "steam=native", "--global", "language="],
     ] {
         let names = complete(root.path(), "fish", &words);
-        assert_eq!(names, both, "{words:?}");
+        assert_eq!(names, shipped, "{words:?}");
     }
     let names = complete(
         root.path(),
         "fish",
         &["wineo", "set", "--global", "language=en-x"],
     );
-    assert_eq!(names, ["language=en-x-pirate"]);
+    assert_eq!(names, ["language=en-x-pirate", "language=en-x-bard"]);
     for words in [
         vec!["wineo", "set", "--global", "lang"],
         vec!["wineo", "set", "hades", "language="],
@@ -439,6 +450,9 @@ fn zsh_wrapper_completes_on_first_autoload() {
     let root = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_wineo"))
         .env("XDG_CONFIG_HOME", root.path().join("config"))
+        .envs(wineo_dirs::macos_home(root.path()))
+        .envs([wineo_dirs::no_crossover(root.path())])
+        .envs([wineo_dirs::no_keyring()])
         .env("WINEO_LANGUAGE", "en-US")
         .args(["completions", "zsh"])
         .output()
@@ -473,6 +487,9 @@ fn fish_shell_sources_live_environment_and_target_completion() {
         .env("XDG_CONFIG_HOME", root.path().join("config"))
         .env("XDG_DATA_HOME", root.path().join("data"))
         .env("XDG_STATE_HOME", root.path().join("state"))
+        .envs(wineo_dirs::macos_home(root.path()))
+        .envs([wineo_dirs::no_crossover(root.path())])
+        .envs([wineo_dirs::no_keyring()])
         .env_remove("WINEO_PORTABLE_DIR")
         .env("WINEO_LANGUAGE", "en-US")
         .output()
@@ -966,7 +983,7 @@ fn update_completes_gog_and_epic_games_only() {
 }
 
 fn write_library(root: &Path, text: &str) {
-    let dir = root.join("config/wineo");
+    let dir = wineo_dirs::config_dir(root);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("library.toml"), text).unwrap();
 }

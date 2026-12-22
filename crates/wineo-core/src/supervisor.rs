@@ -12,8 +12,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, setsid, waitid};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, setsid, waitid};
 use serde::{Deserialize, Serialize};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::exfiltrator::raw::WithRawSiginfo;
@@ -51,6 +50,39 @@ pub fn dispatch_if_supervise() -> Option<Result<()>> {
 /// How often a kill repeats until the run ends. A program that was still
 /// starting up can be invisible to wineserver the first time.
 const KILL_RETRY: Duration = Duration::from_secs(1);
+
+/// How long kills go on after the first one when none could prove what they
+/// reach, such as a run whose identity was never recorded. Well inside the
+/// 10 s a `stop` waits past the grace period, so it sees the run left lost
+/// rather than timing out.
+const UNKNOWN_GIVE_UP: Duration = Duration::from_secs(5);
+
+/// What a stop's kills have come back with, for giving up on one whose kills
+/// can never say what they reach.
+#[derive(Debug, Default)]
+struct KillProof {
+    returned: usize,
+    all_unknown: bool,
+}
+
+impl KillProof {
+    fn record(&mut self, result: &Result<GroupOwnership>) {
+        let unknown = matches!(result, Ok(GroupOwnership::Unknown));
+        self.all_unknown = unknown && (self.returned == 0 || self.all_unknown);
+        self.returned += 1;
+    }
+
+    /// True once `UNKNOWN_GIVE_UP` has passed since the first kill and every
+    /// kill since came back `Unknown`. Never while one is still out, since it
+    /// may yet prove what it reaches.
+    fn gives_up(&self, kill_out: bool, killed_at: Option<Instant>, now: Instant) -> bool {
+        self.returned > 0
+            && self.all_unknown
+            && !kill_out
+            && killed_at
+                .is_some_and(|since| now.saturating_duration_since(since) >= UNKNOWN_GIVE_UP)
+    }
+}
 
 enum Event {
     Exited(io::Result<ExitStatus>),
@@ -368,6 +400,7 @@ impl Supervisor {
         let asks = CloseGuard(TrackedChild::default());
         let kills = CloseGuard(TrackedChild::default());
         let mut kill_out = false;
+        let mut proof = KillProof::default();
         let mut rekill_waiting = false;
         let mut forced = false;
         let lost = || Err(Error::Unsettled("lost track of the program".to_owned()));
@@ -422,6 +455,18 @@ impl Supervisor {
                         continue;
                     }
                     Event::WaitFailed(error) => break Err(error),
+                    // umu's exit ends an unidentified Proton run, but during
+                    // a stop nothing confirmed what it left, so the run stays
+                    // live for `stop` to clean up as lost.
+                    Event::Idle(Ok(()))
+                        if escalation.stopping()
+                            && matches!(settle, Settle::Idle)
+                            && host.idles_unwatched(identity.as_ref()) =>
+                    {
+                        break Err(Error::Unsettled(
+                            "no complete process identity was recorded".to_owned(),
+                        ));
+                    }
                     Event::Idle(result) => break result,
                     Event::Stop => {
                         let step = escalation.request(false, Instant::now());
@@ -436,6 +481,7 @@ impl Supervisor {
                     Event::StopTimeout => escalation.poll(Instant::now()),
                     Event::Killed(result) => {
                         kill_out = false;
+                        proof.record(&result);
                         match result {
                             Ok(GroupOwnership::Owned | GroupOwnership::Gone) => {}
                             Ok(GroupOwnership::Unknown) => {
@@ -464,6 +510,12 @@ impl Supervisor {
                 Some(step @ (Step::Kill | Step::Rekill)) => {
                     if step == Step::Kill {
                         watched(Watched::Notice(Notice::Killing));
+                    }
+                    if proof.gives_up(kill_out, escalation.killed_at(), Instant::now()) {
+                        break Err(Error::Unsettled(
+                            "process-group ownership could not be confirmed, so the stop gave up"
+                                .to_owned(),
+                        ));
                     }
                     if let Some(limit) = give_up
                         && escalation
@@ -1059,44 +1111,61 @@ impl Reporter {
 /// Asks whatever owns a run to stop it, SIGTERM for a clean stop or SIGUSR1 to
 /// force it, then waits for the run to end. Returns false if nothing was running.
 pub fn stop(runtime: &Runtime, force: bool, timeout: Duration) -> Result<bool> {
-    stop_with_after(runtime, force, timeout, false)
+    Ok(stop_with_after(runtime, force, timeout, false)?.is_some())
 }
 
+/// What `stop_with_after` found once it had signalled the run's holder.
+#[derive(Debug)]
+pub(crate) struct Signalled {
+    /// The run state as read just after the signal, while the holder still
+    /// held the lock. None when the lock went before any holder was
+    /// signalled, or the state couldn't be read.
+    pub run: Option<RunState>,
+}
+
+/// `stop`, returning None when nothing was running.
 pub(crate) fn stop_with_after(
     runtime: &Runtime,
     force: bool,
     timeout: Duration,
     has_after: bool,
-) -> Result<bool> {
+) -> Result<Option<Signalled>> {
     if !runtime.is_running()? {
-        return Ok(false);
+        return Ok(None);
     }
     let deadline = Instant::now() + timeout;
     let timed_out = || Error::StillRunning(timeout.as_secs());
     let signal = if force { Signal::USR1 } else { Signal::TERM };
     loop {
         if !runtime.is_running()? {
-            return Ok(true);
+            return Ok(Some(Signalled { run: None }));
         }
-        // The pid is missing for a moment while a new holder starts up.
-        if let Some(raw) = runtime.holder_pid()?
-            && let Some(pid) = i32::try_from(raw).ok().and_then(Pid::from_raw)
+        // The pid is missing for a moment while a new holder starts up. The
+        // holder may exit and its number go to another process between
+        // reading it and signalling, so the lock is checked again once the
+        // process is pinned. A crashed holder's line stays in the file until
+        // the next holder rewrites it, so the pinned process must also have
+        // the recorded start time. False when it's already gone, so the lock
+        // is about to be released.
+        if let Some(holder) = runtime.holder()?
+            && crate::process::signal_pinned(holder.pid, signal, || {
+                Ok(runtime.is_running()?
+                    && runtime.holder()? == Some(holder)
+                    && holder
+                        .start_time
+                        .is_none_or(|start| crate::process::start_time(holder.pid) == Some(start)))
+            })?
         {
-            match kill_process(pid, signal) {
-                Ok(()) => break,
-                // Already gone, so the lock is about to be released.
-                Err(Errno::SRCH) => {}
-                Err(err) => {
-                    return Err(io::Error::from(err))
-                        .context(|| format!("failed to signal process {raw}"));
-                }
-            }
+            break;
         }
         if Instant::now() >= deadline {
             return Err(timed_out());
         }
         thread::sleep(Duration::from_millis(50));
     }
+    let signalled = Signalled {
+        run: runtime.read_state().ok().flatten(),
+    };
     while runtime.is_running()? {
         // The after handoff retains the run lock only until its exclusive
         // guard is ready. The program's deadline ends with its recorded end.
@@ -1105,14 +1174,14 @@ pub(crate) fn stop_with_after(
                 .read_state()?
                 .is_some_and(|run| run.status != RunStatus::Running)
         {
-            return Ok(true);
+            return Ok(Some(signalled));
         }
         if Instant::now() >= deadline {
             return Err(timed_out());
         }
         thread::sleep(Duration::from_millis(50));
     }
-    Ok(true)
+    Ok(Some(signalled))
 }
 
 #[cfg(test)]
@@ -1122,7 +1191,9 @@ mod tests {
     use super::*;
     use crate::process::Identity;
     use crate::runner::Runner;
-    use crate::test_script::{KillOnDrop, kill_fake_programs, write_script};
+    use crate::test_script::{
+        KillOnDrop, kill_fake_programs, process_exists, process_running, write_script,
+    };
 
     /// Records itself in `forest-pids` so the fixture can end it. `-w` holds
     /// until idle-release, and `-k` until kill-release, then counts as landed.
@@ -1253,6 +1324,29 @@ done
             (watching, events)
         }
 
+        /// `watch` with no give-up and the program's identity left out, as
+        /// a run whose details couldn't be read records it.
+        fn watch_unidentified(&self, token: &Token) -> (JoinHandle<Ending>, Receiver<Watched>) {
+            let supervisor = Supervisor::with_token(token);
+            let host = self.host.clone();
+            let (child, _) = gone_program();
+            let (sender, notices) = mpsc::channel();
+            let watching = thread::spawn(move || {
+                supervisor.watch(
+                    &host,
+                    None,
+                    child,
+                    Duration::ZERO,
+                    Settle::Idle,
+                    None,
+                    move |watched| {
+                        let _ = sender.send(watched);
+                    },
+                )
+            });
+            (watching, notices)
+        }
+
         fn kills(&self) -> Vec<String> {
             let text = std::fs::read_to_string(self.prefix.join("kills")).unwrap_or_default();
             text.lines().map(str::to_owned).collect()
@@ -1286,10 +1380,7 @@ done
         /// run that takes over the prefix.
         fn assert_asks_ended(&self) {
             let leader = self.asks().remove(0);
-            assert!(
-                !Path::new("/proc").join(&leader).exists(),
-                "{leader} survived"
-            );
+            assert!(!process_exists(pid(&leader)), "{leader} survived");
             for pid in self.asks() {
                 self.wait_until_gone(&pid);
             }
@@ -1304,8 +1395,8 @@ done
 
         /// The kill was ended, not left to land later.
         fn assert_kills_ended(&self) {
-            for pid in self.kills() {
-                assert!(!Path::new("/proc").join(&pid).exists(), "{pid} survived");
+            for kill in self.kills() {
+                assert!(!process_exists(pid(&kill)), "{kill} survived");
             }
             assert!(!self.prefix.join("kill-landed").exists());
         }
@@ -1326,11 +1417,14 @@ done
     }
 
     /// An orphan can stay a zombie for a moment, which can't ask anything.
-    fn running(pid: &str) -> bool {
-        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-            let state = stat.rsplit_once(") ").map(|(_, rest)| rest);
-            !state.is_some_and(|state| state.starts_with('Z'))
-        })
+    fn running(recorded: &str) -> bool {
+        process_running(pid(recorded))
+    }
+
+    fn pid(recorded: &str) -> u32 {
+        recorded
+            .parse()
+            .unwrap_or_else(|_| panic!("not a pid: {recorded:?}"))
     }
 
     #[test]
@@ -1465,6 +1559,161 @@ done
         assert!(matches!(ending.settled, Err(Error::StillRunning(_))));
         assert!(ending.stopped);
         f.assert_kills_ended();
+    }
+
+    /// Unreadable process details leave every kill unable to say what it
+    /// reaches, so the stop gives up rather than retrying for good.
+    #[test]
+    fn a_stop_whose_kills_never_prove_ownership_gives_up() {
+        let f = HungKill::new();
+        let token = Token::new();
+        let (watching, notices) = f.watch_unidentified(&token);
+        let began = Instant::now();
+        token.force();
+        let ending = bounded_join(watching, UNKNOWN_GIVE_UP * 3);
+        let elapsed = began.elapsed();
+        f.release("idle-release");
+        assert!(
+            matches!(&ending.settled, Err(Error::Unsettled(message))
+                if message == "process-group ownership could not be confirmed, so the stop gave up"),
+            "{:?}",
+            ending.settled
+        );
+        assert!(ending.stopped);
+        assert!(elapsed >= UNKNOWN_GIVE_UP, "{elapsed:?}");
+        // Nothing could be proved, so `wineserver -k` never ran.
+        assert!(f.kills().is_empty());
+        assert!(notices.try_iter().any(|watched| matches!(
+            watched,
+            Watched::Notice(Notice::Warning(Error::Unsettled(message)))
+                if message == "process-group ownership could not be confirmed"
+        )));
+    }
+
+    /// Kills that reach the run keep going past the give-up for unknown
+    /// ones, since the run is still being stopped.
+    #[test]
+    fn a_stop_whose_kills_prove_ownership_never_gives_up() {
+        let f = HungKill::new();
+        f.release("kill-release");
+        let token = Token::new();
+        let (watching, _notices, _events) = f.watch(&token, None);
+        token.force();
+        let deadline = Instant::now() + UNKNOWN_GIVE_UP + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            assert!(!watching.is_finished(), "the stop gave up");
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(f.kills().len() > 1, "{:?}", f.kills());
+        f.release("idle-release");
+        let ending = bounded_join(watching, Duration::from_secs(10));
+        assert!(ending.settled.is_ok(), "{:?}", ending.settled);
+    }
+
+    #[test]
+    fn a_stop_gives_up_only_when_every_kill_came_back_unknown() {
+        let first = Instant::now();
+        let later = first + UNKNOWN_GIVE_UP;
+        let unknown = || Ok(GroupOwnership::Unknown);
+        let mut proof = KillProof::default();
+        assert!(
+            !proof.gives_up(false, Some(first), later),
+            "no kill came back"
+        );
+        proof.record(&unknown());
+        assert!(!proof.gives_up(false, Some(first), later - Duration::from_millis(1)));
+        assert!(proof.gives_up(false, Some(first), later));
+        // A kill still out may yet prove what it reaches.
+        assert!(!proof.gives_up(true, Some(first), later));
+
+        for other in [
+            Ok(GroupOwnership::Owned),
+            Ok(GroupOwnership::Gone),
+            Err(Error::Unsettled("failed".to_owned())),
+        ] {
+            let mut proof = KillProof::default();
+            proof.record(&unknown());
+            proof.record(&other);
+            proof.record(&unknown());
+            assert!(!proof.gives_up(false, Some(first), later), "{other:?}");
+            let mut proof = KillProof::default();
+            proof.record(&other);
+            proof.record(&unknown());
+            assert!(!proof.gives_up(false, Some(first), later), "{other:?}");
+        }
+    }
+
+    /// A Proton run whose identity couldn't be read ends with umu, but when
+    /// umu exits during a stop, nothing confirmed what it left running.
+    #[test]
+    fn an_unidentified_proton_run_that_ends_during_a_stop_stays_unsettled() {
+        let root = tempfile::tempdir().unwrap();
+        let host = Host::Wine {
+            runner: Runner::proton("proton".to_owned(), root.path().to_owned()),
+            prefix: root.path().join("prefix"),
+        };
+        let token = Token::new();
+        let supervisor = Supervisor::with_token(&token);
+        let child = Command::new("sleep")
+            .arg("0.3")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let watching = {
+            let host = host.clone();
+            thread::spawn(move || {
+                supervisor.watch(
+                    &host,
+                    None,
+                    child,
+                    Duration::ZERO,
+                    Settle::Idle,
+                    None,
+                    |_| {},
+                )
+            })
+        };
+        token.force();
+        let ending = bounded_join(watching, Duration::from_secs(10));
+        assert!(ending.stopped);
+        assert!(
+            matches!(&ending.settled, Err(Error::Unsettled(message))
+                if message == "no complete process identity was recorded"),
+            "{:?}",
+            ending.settled
+        );
+
+        // Without a stop, umu's exit still ends the run as it always has.
+        let token = Token::new();
+        let supervisor = Supervisor::with_token(&token);
+        let child = Command::new("true").process_group(0).spawn().unwrap();
+        let watching = thread::spawn(move || {
+            supervisor.watch(
+                &host,
+                None,
+                child,
+                Duration::ZERO,
+                Settle::Idle,
+                None,
+                |_| {},
+            )
+        });
+        let ending = bounded_join(watching, Duration::from_secs(10));
+        assert!(!ending.stopped);
+        assert!(ending.settled.is_ok(), "{:?}", ending.settled);
+    }
+
+    /// Joins a watch, failing rather than hanging past `limit`.
+    fn bounded_join(watching: JoinHandle<Ending>, limit: Duration) -> Ending {
+        let deadline = Instant::now() + limit;
+        while !watching.is_finished() {
+            assert!(
+                Instant::now() < deadline,
+                "the watch didn't end within {limit:?}"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        watching.join().unwrap()
     }
 
     /// With no grace, the timeout's kill is due on the pass right after the
@@ -1655,8 +1904,47 @@ done
         let result = stop_with_after(&runtime, false, Duration::from_millis(50), true);
         let _ = child.kill();
         child.wait().unwrap();
-        assert!(result.unwrap());
+        assert!(result.unwrap().is_some());
         assert!(runtime.is_running().unwrap());
+    }
+
+    /// A crashed holder's line stays in the lock until the next holder
+    /// rewrites it, and its number can go to another process meanwhile.
+    #[test]
+    fn stop_never_signals_a_process_without_the_holders_start_time() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        let _lock = runtime.try_lock().unwrap().unwrap();
+        let mut child = KillOnDrop::new(Command::new("sleep").arg("30").spawn().unwrap());
+        let start = crate::process::start_time(child.id()).unwrap();
+        let lock = runtime.dir().join("lock");
+        std::fs::write(&lock, format!("{} {}\n", child.id(), start + 1)).unwrap();
+        let result = stop(&runtime, false, Duration::from_millis(200));
+        assert!(matches!(result, Err(Error::StillRunning(_))));
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "a stranger was signalled"
+        );
+
+        std::fs::write(&lock, format!("{} {start}\n", child.id())).unwrap();
+        // The test holds the lock, so stop times out after signalling.
+        let result = stop(&runtime, false, Duration::from_millis(200));
+        assert!(matches!(result, Err(Error::StillRunning(_))));
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(child.wait().unwrap().signal(), Some(15));
+    }
+
+    #[test]
+    fn stop_still_signals_a_holder_that_recorded_only_its_pid() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        let _lock = runtime.try_lock().unwrap().unwrap();
+        let mut child = KillOnDrop::new(Command::new("sleep").arg("30").spawn().unwrap());
+        std::fs::write(runtime.dir().join("lock"), format!("{}\n", child.id())).unwrap();
+        let result = stop(&runtime, false, Duration::from_millis(200));
+        assert!(matches!(result, Err(Error::StillRunning(_))));
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(child.wait().unwrap().signal(), Some(15));
     }
 
     #[test]

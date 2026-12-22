@@ -126,7 +126,8 @@ fn hooks_after_variables_and_portable_root() {
 
 #[test]
 fn hooks_run_in_home_capture_output_and_report_nonzero_exit() {
-    let root = tempfile::tempdir().unwrap();
+    // Canonical, since `pwd` prints macOS's /private/var for /var.
+    let root = crate::test_script::tempdir();
     let paths = paths(root.path(), false);
     let locks = Locks::new(&paths);
     let guard = locks
@@ -313,6 +314,7 @@ fn hooks_kill_now_rejects_stale_identity_and_leaves_live_child() {
     let mut spawned = Spawned {
         child,
         finished: false,
+        gave_up: false,
     };
     let running = Identity {
         group: spawned.child.id(),
@@ -347,6 +349,7 @@ fn hooks_cancel_escalates_when_process_inspection_is_unknown() {
     let mut spawned = Spawned {
         child,
         finished: false,
+        gave_up: false,
     };
     let running = Identity {
         group: spawned.child.id(),
@@ -408,14 +411,13 @@ fn hooks_normal_exit_leaves_background_child_running() {
         .trim()
         .parse()
         .unwrap();
-    struct Cleanup(u32);
-    impl Drop for Cleanup {
+    struct Cleanup<'a>(&'a Path, u32);
+    impl Drop for Cleanup<'_> {
         fn drop(&mut self) {
-            let _ =
-                rustix::process::kill_process(Pid::from_raw(self.0 as i32).unwrap(), Signal::KILL);
+            crate::test_script::kill_owned(self.0, self.1);
         }
     }
-    let _cleanup = Cleanup(child);
+    let _cleanup = Cleanup(root.path(), child);
     assert!(matches!(outcome, Outcome::Finished(status) if status.success()));
     assert!(process::start_time(child).is_some());
     assert!(rustix::process::test_kill_process(Pid::from_raw(child as i32).unwrap()).is_ok());
@@ -502,10 +504,7 @@ fn wait_for_pid(path: &Path) -> u32 {
 }
 
 fn gone(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
-        stat.rsplit_once(") ")
-            .is_some_and(|(_, fields)| fields.starts_with('Z'))
-    })
+    !crate::test_script::process_running(pid)
 }
 
 fn wait_gone(pid: u32) {
@@ -518,22 +517,20 @@ fn wait_gone(pid: u32) {
 
 /// Live processes of a started hook run from `home`: they alone carry
 /// `WINEO_HOOK=started` with it as their working folder.
+#[cfg(target_os = "linux")]
 fn leftovers(home: &Path) -> Vec<u32> {
     let home = fs::canonicalize(home).unwrap();
-    fs::read_dir("/proc")
+    crate::test_script::processes_with_environment(&["WINEO_HOOK=started"])
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
-        .filter(|&pid| {
-            let environ = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
-            !gone(pid)
-                && environ
-                    .split(|byte| *byte == 0)
-                    .any(|entry| entry == b"WINEO_HOOK=started")
-                && fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|cwd| cwd == home)
-        })
+        .filter(|&pid| crate::test_script::process_cwd(pid).is_some_and(|cwd| cwd == home))
         .collect()
+}
+
+/// macOS shows no environment while SIP is on, but `home` is the test's
+/// own folder, so only its hooks work there.
+#[cfg(not(target_os = "linux"))]
+fn leftovers(home: &Path) -> Vec<u32> {
+    crate::test_script::processes_in(home)
 }
 
 /// Every test that starts a long-lived hook ends here: nothing of the hook's
@@ -546,9 +543,7 @@ fn sweep(home: &Path) {
         left = leftovers(home);
     }
     for &pid in &left {
-        if let Some(pid) = Pid::from_raw(pid as i32) {
-            let _ = rustix::process::kill_process(pid, Signal::KILL);
-        }
+        crate::test_script::kill_if(pid, || leftovers(home).contains(&pid));
     }
     assert!(left.is_empty(), "the started hook left {left:?} running");
 }
@@ -698,4 +693,216 @@ fn dropping_the_started_hook_kills_its_group() {
     wait_gone(child);
     assert!(!root.path().join("termed").exists());
     sweep(root.path());
+}
+
+/// Stands in for reading a group with a member stuck in uninterruptible
+/// sleep, which no test can make: one is always left.
+fn always_a_member_left(_group: u32) -> Option<bool> {
+    Some(true)
+}
+
+/// A started hook whose stop gave up on a stuck member has spent its kill
+/// bound twice over, once waiting after its kill and once giving up, so the
+/// drop that ends `stop` kills once more and reaps without a third wait.
+#[test]
+fn a_started_hook_that_gave_up_is_dropped_without_another_wait() {
+    let child = Command::new("sleep")
+        .arg("60")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let running = Running {
+        identity: Identity::of(child.id()),
+        child,
+        finished: false,
+        gave_up: false,
+        members: always_a_member_left,
+    };
+    let started = Instant::now();
+    let stopped = running.stop(Duration::from_secs(30), true, || false);
+    let elapsed = started.elapsed();
+    assert!(
+        matches!(&stopped, Err(Error::Unsettled(message)) if message == STARTED_UNCONFIRMED),
+        "{stopped:?}"
+    );
+    // Two bounds and their polling. A third would take ten seconds more, so
+    // the margin is wide enough for a slow scheduler and still catches it.
+    let limit = process::CLEANUP_BOUND * 2 + Duration::from_secs(7);
+    assert!(elapsed < limit, "took {elapsed:?}");
+}
+
+/// A short bound for the outlive tests, so nothing waits the real one.
+const OUTLIVE_BOUND: Duration = Duration::from_millis(300);
+
+/// A test's limit, wide enough that only a wait ignoring the bound reaches it.
+const OUTLIVE_LIMIT: Duration = Duration::from_secs(20);
+
+/// Whether the child was reaped, which `waitid` can only see by failing:
+/// an exited child nothing waited for still answers. Looked at this way so
+/// the test never reaps what the code under test should have.
+fn reaped(child: &Child) -> bool {
+    process::leader_exited(child).is_err()
+}
+
+/// A `sleep` leading its own group in `dir`, killed with its group when the
+/// guard drops unless it was already reaped, so a failed assertion leaves
+/// nothing behind.
+struct Held(Child);
+
+impl Held {
+    fn new(dir: &Path) -> Self {
+        Self(
+            Command::new("sleep")
+                .arg("60")
+                .current_dir(dir)
+                .process_group(0)
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if !reaped(&self.0)
+            && let Some(pid) = Pid::from_raw(self.0.id() as i32)
+        {
+            let _ = rustix::process::kill_process_group(pid, Signal::KILL);
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+/// Nothing is left running in `dir`, for up to 5 s.
+fn nothing_left_in(dir: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut left = crate::test_script::processes_in(dir);
+    while !left.is_empty() && Instant::now() < deadline {
+        thread::sleep(POLL);
+        left = crate::test_script::processes_in(dir);
+    }
+    assert!(left.is_empty(), "left {left:?} running");
+}
+
+/// Runs `body` with a held leader on another thread, failing if it outlasts
+/// the limit and killing the leader's group first, so a regression that
+/// ignores the bound fails instead of hanging the suite. Afterwards nothing
+/// of the leader is left.
+fn with_held<T: Send + 'static>(body: impl FnOnce(&mut Child) -> T + Send + 'static) -> T {
+    let dir = crate::test_script::tempdir();
+    let held = Held::new(dir.path());
+    let group = held.0.id();
+    let (sender, finished) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        let mut held = held;
+        let value = body(&mut held.0);
+        // The code under test must have reaped it, not this check.
+        assert!(reaped(&held.0), "the leader was left unreaped");
+        let _ = sender.send(value);
+    });
+    let value = match finished.recv_timeout(OUTLIVE_LIMIT) {
+        Ok(value) => value,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            if let Some(group) = Pid::from_raw(group as i32) {
+                let _ = rustix::process::kill_process_group(group, Signal::KILL);
+            }
+            panic!("the test didn't finish within {OUTLIVE_LIMIT:?}");
+        }
+        // Disconnected means the body panicked; join hands its panic on.
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match worker.join() {
+            Err(panic) => std::panic::resume_unwind(panic),
+            Ok(()) => unreachable!("the body ended without an answer or a panic"),
+        },
+    };
+    worker.join().unwrap();
+    nothing_left_in(dir.path());
+    value
+}
+
+/// The line the drop writes when a member outlived its cleanup.
+const OUTLIVED_LINE: &str =
+    "warning: the started hook's processes were still running after wineo stopped them.\n";
+
+/// What `end_started_and_warn` writes for a fresh held leader.
+fn written(gave_up: bool, members: impl Fn(u32) -> Option<bool> + Send + 'static) -> String {
+    with_held(move |child| {
+        let mut out = Vec::new();
+        end_started_and_warn(child, gave_up, OUTLIVE_BOUND, members, &mut out);
+        String::from_utf8(out).unwrap()
+    })
+}
+
+#[test]
+fn a_started_hook_with_a_member_alive_at_the_bound_warns() {
+    assert_eq!(written(false, always_a_member_left), OUTLIVED_LINE);
+}
+
+#[test]
+fn a_started_hook_with_no_member_left_doesnt_warn() {
+    assert_eq!(written(false, |_| Some(false)), "");
+}
+
+#[test]
+fn a_started_hook_whose_members_cant_be_read_doesnt_warn() {
+    assert_eq!(written(false, |_| None), "");
+}
+
+/// Its stop already returned an error, so the drop adds nothing.
+#[test]
+fn a_started_hook_that_gave_up_doesnt_warn() {
+    assert_eq!(written(true, always_a_member_left), "");
+}
+
+/// A stderr that can't be written to must not panic the drop.
+#[test]
+fn a_warning_that_cant_be_written_is_dropped_quietly() {
+    #[derive(Default)]
+    struct Closed {
+        writes: usize,
+    }
+    impl Write for Closed {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            self.writes += 1;
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+    let writes = with_held(|child| {
+        let mut closed = Closed::default();
+        end_started_and_warn(
+            child,
+            false,
+            OUTLIVE_BOUND,
+            always_a_member_left,
+            &mut closed,
+        );
+        closed.writes
+    });
+    // The warning was really attempted, so the quiet drop isn't vacuous.
+    assert!(writes > 0);
+}
+
+/// Alive for a read that runs past the bound, so it is out of time by the
+/// next step, and gone at the bound: the last read inside it is stale by
+/// then, so only a read at it can tell. Counted, so the wait can't have
+/// ended early and passed without ever reading at the bound.
+#[test]
+fn a_member_that_went_as_the_bound_ran_out_doesnt_warn() {
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = reads.clone();
+    let out = written(false, move |_| {
+        if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            thread::sleep(OUTLIVE_BOUND + Duration::from_millis(200));
+            Some(true)
+        } else {
+            Some(false)
+        }
+    });
+    assert_eq!(out, "");
+    // One alive read inside the bound, and one at it.
+    assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
 }

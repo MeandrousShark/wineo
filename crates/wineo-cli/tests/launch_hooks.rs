@@ -115,11 +115,26 @@ fn signal_pid(pid: u32, signal: &str) {
     assert!(sent.success());
 }
 
+/// Resumes a stopped process if a wait fails, so it can't stay stopped with
+/// the fixture's cleanup waiting on it.
+struct Resume(u32);
+
+impl Drop for Resume {
+    fn drop(&mut self) {
+        if !thread::panicking() {
+            return;
+        }
+        let _ = Command::new("kill")
+            .args(["-CONT", &self.0.to_string()])
+            .status();
+    }
+}
+
 fn signal_batch(pid: u32, signal_name: &str) {
     signal_pid(pid, "-STOP");
+    let _resume = Resume(pid);
     wait_for("signal recipient to suspend", || {
-        fs::read_to_string(format!("/proc/{pid}/status"))
-            .is_ok_and(|status| status.lines().any(|line| line.starts_with("State:\tT")))
+        process_state(pid) == Some('T')
     });
     signal_pid(pid, signal_name);
     signal_pid(pid, signal_name);
@@ -141,35 +156,24 @@ fn wait_for_forced_run(run: &mut Child) {
     assert_eq!(run.wait().unwrap().code(), Some(137));
 }
 
+#[cfg(target_os = "linux")]
 fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
     let expected_state = format!("XDG_STATE_HOME={}", f.root.path().join("state").display());
-    let entries = fs::read_dir("/proc").ok()?;
-    for entry in entries.flatten() {
-        let Some(pid) = entry
-            .file_name()
-            .to_str()
-            .and_then(|name| name.parse::<u32>().ok())
-        else {
-            continue;
-        };
-        let Ok(command_line) = fs::read(entry.path().join("cmdline")) else {
-            continue;
-        };
-        let args: Vec<_> = command_line.split(|byte| *byte == 0).collect();
-        if !args.get(1).is_some_and(|arg| *arg == b"__supervise") {
-            continue;
-        }
-        let Ok(environment) = fs::read(entry.path().join("environ")) else {
-            continue;
-        };
-        if environment
-            .split(|byte| *byte == 0)
-            .any(|value| value == expected_state.as_bytes())
-        {
-            return Some(pid);
-        }
-    }
-    None
+    processes_with_environment(&[&expected_state])
+        .into_iter()
+        // As a whole word, since `ps` joins the arguments with spaces and the
+        // executable's path may hold some.
+        .find(|&pid| process_command_line(pid).is_some_and(|line| has_word(&line, "__supervise")))
+}
+
+/// macOS shows no environment while SIP is on, so the supervisor is the
+/// run lock's holder, checked to be one by its command line.
+#[cfg(not(target_os = "linux"))]
+fn detached_supervisor_pid(f: &Fixture) -> Option<u32> {
+    let pid = f.runtime("app").holder_pid().ok()??;
+    process_command_line(pid)
+        .is_some_and(|line| has_word(&line, "__supervise"))
+        .then_some(pid)
 }
 
 fn gate_hook(marker: &std::path::Path, release: &std::path::Path) -> String {
@@ -861,6 +865,7 @@ fn stop_during_attached_run_after_waits_for_the_hook() {
     assert_success(&run.wait_with_output().unwrap());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn sigint_interrupts_a_slow_stop_without_hooks() {
     // Ignored signals survive exec, and hook-less stop relies on SIGINT's
@@ -917,7 +922,7 @@ fn hookless_launch_creates_only_the_existing_operation_lock_files() {
     assert_success(&f.run(&["start", "app"]));
     wait_for("stubborn game to run", || f.fake_program_running("app"));
 
-    let lock_dir = f.root.path().join("state/wineo/.locks");
+    let lock_dir = f.state_dir().join(".locks");
     let mut files: Vec<_> = fs::read_dir(&lock_dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -942,7 +947,7 @@ fn hookless_launch_creates_only_the_existing_operation_lock_files() {
             .any(|file| file.starts_with("admit-") || file.starts_with("launch-")),
         "hook-less launch made reservation locks: {files:?}"
     );
-    assert!(f.root.path().join("state/wineo/app/lock").is_file());
+    assert!(f.state_dir().join("app/lock").is_file());
     assert_success(&f.run(&["stop", "app"]));
 }
 

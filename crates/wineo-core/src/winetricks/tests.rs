@@ -358,11 +358,21 @@ fn token_cancels_from_another_thread_and_cleans_partial_work() {
     )))
     .unwrap();
     // A shell can't trap a signal it started with ignored, and a test run
-    // launched with `&` from a script ignores SIGINT. `env` puts it back to
-    // the default before the child test starts the fake.
-    let output = Command::new("env")
-        .arg("--default-signal=INT")
-        .arg(std::env::current_exe().unwrap())
+    // launched with `&` from a script ignores SIGINT. GNU `env` puts it back
+    // to the default before the child test starts the fake. BSD `env` and
+    // `ps` can neither reset nor show it, so on macOS this test needs SIGINT
+    // at its default from the start, or it fails with the partial file left.
+    #[cfg(target_os = "linux")]
+    let mut child = {
+        let mut command = Command::new("env");
+        command
+            .arg("--default-signal=INT")
+            .arg(std::env::current_exe().unwrap());
+        command
+    };
+    #[cfg(not(target_os = "linux"))]
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    let output = child
         .args([
             "--exact",
             "winetricks::tests::token_cancel_child",
@@ -467,9 +477,8 @@ fn wait_until(mut ready: impl FnMut() -> bool) {
 fn wait_for_settle(prefix: &Path) {
     let pid = prefix.join("leader-pid");
     wait_until(|| fs::read_to_string(&pid).is_ok_and(|text| text.ends_with('\n')));
-    let pid = fs::read_to_string(&pid).unwrap();
-    let stat = format!("/proc/{}/stat", pid.trim());
-    wait_until(|| fs::read_to_string(&stat).is_ok_and(|text| text.contains(") Z ")));
+    let pid = fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
+    wait_until(|| crate::test_script::process_state(pid) == Some('Z'));
     thread::sleep(Duration::from_millis(200));
 }
 
@@ -569,4 +578,32 @@ fn proton_settle_without_an_identity_has_nothing_to_wait_for() {
     )
     .unwrap();
     leader.wait().unwrap();
+}
+
+/// Winetricks on CrossOver is refused by both the availability check and the
+/// environment merge, rather than looking for Wine's winetricks or passing
+/// Wine's managed keys.
+#[test]
+fn winetricks_on_crossover_is_refused_until_it_arrives() {
+    let runner = Runner::fake_crossover("crossover");
+    let not_yet = "Not available on macOS.";
+    assert_eq!(check_available(&runner).unwrap_err().to_string(), not_yet);
+    let environment = crate::environment::Environment {
+        name: "app".to_owned(),
+        path: std::path::PathBuf::from("/app.toml"),
+        config: crate::config::EnvironmentConfig::parse(
+            std::path::Path::new("/app.toml"),
+            "prefix = \"/p\"\nrunner = \"crossover\"\narch = \"win64\"\n",
+        )
+        .unwrap(),
+    };
+    let err = merged_env(
+        &runner,
+        &GlobalConfig::default(),
+        &environment,
+        &BTreeMap::new(),
+    )
+    .unwrap_err();
+    assert_eq!(err.to_string(), not_yet);
+    assert!(check_available(&Runner::fake_proton("GE-Proton")).is_ok());
 }

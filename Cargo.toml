@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/wineo-core", "crates/wineo-cli", "crates/wineo-gog", "crates/wineo-gui", "crates/wineo-l10n"]
+members = ["crates/wineo-core", "crates/wineo-cli", "crates/wineo-gog", "crates/wineo-gui", "crates/wineo-l10n", "crates/wineo-macos"]
 # A path patch under the root would otherwise join the workspace, and with it
 # the workspace lints and `cargo test --workspace`.
 exclude = ["third_party/cosmic-text", "third_party/hexf-parse"]
@@ -15,6 +15,7 @@ repository = "https://github.com/MeandrousShark/wineo"
 wineo-core = { path = "crates/wineo-core" }
 wineo-gog = { path = "crates/wineo-gog" }
 wineo-l10n = { path = "crates/wineo-l10n" }
+wineo-macos = { path = "crates/wineo-macos" }
 anstream = "1.0"
 anstyle = "1.0"
 anyhow = "1"
@@ -29,15 +30,18 @@ tar = "0.4"
 xz2 = "0.1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 zstd = "0.14"
+# What security-framework takes an item's bytes in.
+core-foundation = "0.10"
 clap = { version = "4.6", features = ["derive"] }
 clap_complete = { version = "4.6", features = ["unstable-dynamic"] }
 clap_mangen = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico"] }
 md-5 = "0.10"
 jiff = { version = "0.2", features = ["serde"] }
-rustix = { version = "1.1", features = ["event", "fs", "param", "process", "stdio"] }
+rustix = { version = "1.1", features = ["event", "fs", "param", "process", "stdio", "time"] }
 rustyline = { version = "18", default-features = false, features = ["custom-bindings"] }
 secret-service = { version = "5.2", default-features = false, features = ["rt-tokio-crypto-rust"] }
+security-framework = "3.7"
 serde = { version = "1", features = ["derive"] }
 shlex = "2"
 signal-hook = "0.4"

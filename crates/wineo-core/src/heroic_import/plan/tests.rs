@@ -1,7 +1,7 @@
 use crate::test_script::write_script;
 use std::fs;
 
-use tempfile::tempdir;
+use crate::test_script::tempdir;
 
 use super::*;
 use crate::heroic::{
@@ -123,7 +123,7 @@ fn resolution_of<'a>(plan: &'a GamePlan, field: &str) -> &'a Resolution {
 
 #[test]
 fn wayland_and_hdr_use_the_chosen_runner_without_overriding_heroic_env() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runners = root.path().join("runners");
     let wine = fake_wine_runner(&runners, "wine-tkg");
     let mut imported = reviewed_import(root.path());
@@ -180,7 +180,7 @@ fn wayland_and_hdr_use_the_chosen_runner_without_overriding_heroic_env() {
 
 #[test]
 fn hdr_carried_with_wayland_is_not_a_finding_any_more() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runners = root.path().join("runners");
     fake_proton_runner(&runners, "proton-test");
     write_script(
@@ -205,7 +205,7 @@ fn hdr_carried_with_wayland_is_not_a_finding_any_more() {
 
 #[test]
 fn review_evidence_survives_bulk_defaults_and_reaches_the_log() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.args = vec!["one word".to_owned(), "say\"hello".to_owned()];
@@ -257,7 +257,7 @@ fn review_evidence_survives_bulk_defaults_and_reaches_the_log() {
 
 #[test]
 fn resolved_layout_conflicts_do_not_reappear_as_current_errors() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.issues = ["wineVersion", "winePrefix", "WINEPREFIX"]
@@ -282,7 +282,7 @@ fn resolved_layout_conflicts_do_not_reappear_as_current_errors() {
 
 #[test]
 fn covered_proton_settings_are_suppressed() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runners_root = root.path().join("runners");
     fake_proton_runner(&runners_root, "GE-Proton9-20");
     let proton = Runners::at(runners_root.clone())
@@ -340,7 +340,7 @@ fn covered_proton_settings_are_suppressed() {
 
 #[test]
 fn carry_over_components_sets_dxvk_and_vkd3d_for_a_wine_runner() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let wine = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     for field in ["autoInstallDxvk", "autoInstallVkd3d"] {
@@ -364,7 +364,7 @@ fn carry_over_components_sets_dxvk_and_vkd3d_for_a_wine_runner() {
 
 #[test]
 fn carry_over_components_leaves_a_proton_choice_alone() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runners_root = root.path().join("runners");
     fake_proton_runner(&runners_root, "GE-Proton9-20");
     let proton = Runners::at(runners_root).resolve("GE-Proton9-20").unwrap();
@@ -381,7 +381,7 @@ fn carry_over_components_leaves_a_proton_choice_alone() {
 
 #[test]
 fn settings_record_heroic_id_and_desktop_choice() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut plan = planned(root.path(), reviewed_import(root.path()), &runner);
     plan.set_desktop_enabled(true);
@@ -401,7 +401,7 @@ fn settings_record_heroic_id_and_desktop_choice() {
 
 #[test]
 fn edited_paths_expand_home_and_preserve_prefix_relative_paths() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let paths = paths(root.path());
     let prefix = root.path().join("prefix");
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
@@ -447,7 +447,7 @@ fn edited_paths_expand_home_and_preserve_prefix_relative_paths() {
 
 #[test]
 fn a_blank_prefix_import_gets_no_findings() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut plan = planned(root.path(), reviewed_import(root.path()), &runner);
     plan.resolve(Policy::Defaults);
@@ -458,7 +458,7 @@ fn a_blank_prefix_import_gets_no_findings() {
 
 #[test]
 fn defaults_drop_conflicts_and_omit_unsupported_but_keep_attention_as_a_warning() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.issues = vec![
@@ -493,7 +493,7 @@ fn defaults_drop_conflicts_and_omit_unsupported_but_keep_attention_as_a_warning(
 
 #[test]
 fn defaults_name_eac_and_battleye_specifically() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.issues = vec![
@@ -511,7 +511,7 @@ fn defaults_name_eac_and_battleye_specifically() {
 
 #[test]
 fn defaults_reject_invalid_settings_with_their_message() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.issues = vec![issue(
@@ -529,7 +529,7 @@ fn defaults_reject_invalid_settings_with_their_message() {
 
 #[test]
 fn defaults_skip_invalid_launcher_args_unless_someone_corrects_them() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.launcher_args = "-a \"oops".to_owned();
@@ -562,7 +562,7 @@ fn defaults_skip_invalid_launcher_args_unless_someone_corrects_them() {
 
 #[test]
 fn strict_blocks_everything_but_external_and_wayland_attention() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.issues = vec![
@@ -610,7 +610,7 @@ fn strict_blocks_everything_but_external_and_wayland_attention() {
 
 #[test]
 fn strict_blocks_launcher_args_instead_of_asking() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.issues = vec![issue(
@@ -626,7 +626,7 @@ fn strict_blocks_launcher_args_instead_of_asking() {
 
 #[test]
 fn missing_settings_block_under_defaults_too() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.issues = vec![issue(HeroicIssueKind::Missing, "exe", "no executable set")];
@@ -641,7 +641,7 @@ fn missing_settings_block_under_defaults_too() {
 
 #[test]
 fn warnings_come_in_the_order_they_are_shown() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.issues = vec![
@@ -688,7 +688,7 @@ fn warnings_come_in_the_order_they_are_shown() {
 
 #[test]
 fn renaming_moves_a_default_destination_and_leaves_a_chosen_one() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let paths = paths(root.path());
     let global = GlobalConfig::default();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
@@ -727,7 +727,7 @@ fn renaming_moves_a_default_destination_and_leaves_a_chosen_one() {
 
 #[test]
 fn adopting_and_copying_switch_the_destination() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let paths = paths(root.path());
     let global = GlobalConfig::default();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
@@ -752,7 +752,7 @@ fn adopting_and_copying_switch_the_destination() {
 
 #[test]
 fn environment_entries_are_validated() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut plan = planned(root.path(), reviewed_import(root.path()), &runner);
     plan.set_environment(["A=1", "B=two=2"]).unwrap();
@@ -776,7 +776,7 @@ fn environment_entries_are_validated() {
 
 #[test]
 fn a_missing_build_is_told_apart_from_other_failures() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let paths = paths(root.path());
     let global = GlobalConfig::default();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
@@ -808,7 +808,7 @@ fn a_missing_build_is_told_apart_from_other_failures() {
 
 #[test]
 fn import_log_records_every_field_and_link() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let source =
         HeroicSource::from_config_dir_with_home(root.path().join("heroic"), root.path().to_owned());
@@ -839,7 +839,7 @@ fn import_log_records_every_field_and_link() {
 
 #[test]
 fn plans_keep_heroics_report_untouched() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.issues = vec![issue(
@@ -858,7 +858,7 @@ fn plans_keep_heroics_report_untouched() {
 
 #[test]
 fn launch_setting_edits_fix_only_their_own_findings() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runner = fake_wine_runner(&root.path().join("runners"), "wine-tkg");
     let mut imported = reviewed_import(root.path());
     imported.env.insert("OLD".to_owned(), "value".to_owned());
@@ -896,7 +896,7 @@ fn launch_setting_edits_fix_only_their_own_findings() {
 
 #[test]
 fn explicit_wayland_and_hdr_edits_follow_the_selected_runner() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let runners = root.path().join("runners");
     fake_proton_runner(&runners, "proton-test");
     write_script(

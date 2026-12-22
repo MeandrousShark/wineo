@@ -24,6 +24,11 @@ run-stopping = Stopping { $name }, press Ctrl+C again to force it
 # $program is a program's file name.
 exec-waiting = Waiting for programs { $program } started. Press Ctrl+C to stop them.
 exec-force-hint = Press Ctrl+C again to force them to stop.
+# Ctrl+C on an exec in a CrossOver bottle that a run of $name also uses.
+exec-crossover-left-open = { $program } may still be open, since { $name } is running in the same bottle.
+# The same, when what else is in the bottle isn't a run, such as another exec.
+exec-crossover-left-open-shared = { $program } may still be open, since something else is using the same bottle.
+exec-crossover-stop-failed = CrossOver's wrapper could not be confirmed stopped
 
 ## logs. $path is a file.
 
@@ -42,6 +47,7 @@ winetricks-killing = Killing everything left in the prefix
 
 build-proton-prefix = Creating a Proton prefix for { $name } in { $dir }, this takes a while
 build-wine-prefix = Creating a wine prefix for { $name } in { $dir }, this takes a few seconds
+build-bottle = Creating a CrossOver bottle for { $name } in { $dir }, this takes about ten seconds
 
 ## install and uninstall, through Steam. $title is a game's title.
 

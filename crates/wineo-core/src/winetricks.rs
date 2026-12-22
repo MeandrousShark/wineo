@@ -28,7 +28,7 @@ use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
 use crate::prefix;
 use crate::process::{self, Escalation};
-use crate::runner::{self, Runner, with_menu_builder_disabled};
+use crate::runner::{self, Family, Runner, with_menu_builder_disabled};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
 
@@ -187,6 +187,8 @@ fn context(
 ) -> anyhow::Result<OperationContext> {
     let (runner, build_guard) =
         Runners::new(paths, &global)?.resolve_locked(paths, &environment.wine()?.runner)?;
+    // Plan 0078 step 9 refuses winetricks on CrossOver for good.
+    runner.not_on_crossover()?;
     let prefix = environment.prefix(paths)?;
     Ok(OperationContext {
         global,
@@ -531,10 +533,10 @@ pub fn merged_env(
     overrides: &BTreeMap<String, String>,
 ) -> anyhow::Result<BTreeMap<String, String>> {
     let env = merge_env(runner, global, environment, overrides)?;
-    let managed: &[&str] = if runner.is_proton() {
-        &MANAGED_PROTON
-    } else {
-        &MANAGED
+    let managed: &[&str] = match runner.family() {
+        Family::Proton => &MANAGED_PROTON,
+        Family::Wine => &MANAGED,
+        Family::CrossOver => return Err(Error::Unavailable.into()),
     };
     if let Some(key) = managed.iter().find(|key| env.contains_key(**key)) {
         bail!("{key} is managed by wineo for this command and can't be overridden");
@@ -544,8 +546,12 @@ pub fn merged_env(
 
 /// Check availability before building a missing prefix, as the CLI does today.
 pub fn check_available(runner: &Runner) -> anyhow::Result<()> {
-    if !runner.is_proton() {
-        runner::find_on_path("winetricks").ok_or(Error::ProgramNotFound("winetricks"))?;
+    match runner.family() {
+        Family::Wine => {
+            runner::find_on_path("winetricks").ok_or(Error::ProgramNotFound("winetricks"))?;
+        }
+        Family::Proton => {}
+        Family::CrossOver => runner.not_on_crossover()?,
     }
     Ok(())
 }
@@ -586,6 +592,7 @@ fn run_with_output(
     to_stderr: bool,
     mut events: impl FnMut(WinetricksEvent),
 ) -> anyhow::Result<ExitStatus> {
+    runner.not_on_crossover()?;
     // umu ships winetricks and runs it inside the container.
     let mut command = if runner.is_proton() {
         let mut command = runner.command(prefix, &[])?;
@@ -662,18 +669,25 @@ fn run_with_output(
         }
         anyhow::Ok(())
     });
+    // The third value: the stop gave up, so it already killed the group
+    // until none was left or its bound ran out.
     let failed = match stopped {
         Ok(Ok(ended)) => Ok(ended),
-        Ok(Err((err, ended))) => Err((err, ended == process::Ended::Stopped)),
+        Ok(Err((err, ended))) => Err((err, ended == process::Ended::Stopped, true)),
         Err(err) => Err((
             anyhow::Error::from(err).context("failed to stop the winetricks process group"),
+            false,
             false,
         )),
     };
     let ended = match failed {
         Ok(ended) => ended,
-        Err((err, settled)) => {
-            let reaped = process::kill_and_reap(&mut child);
+        Err((err, settled, gave_up)) => {
+            let reaped = if gave_up {
+                process::kill_once_and_reap(&mut child)
+            } else {
+                process::kill_and_reap(&mut child)
+            };
             return Err(if settled && reaped {
                 err
             } else {
@@ -798,10 +812,11 @@ fn settle(
     let (sender, idle) = mpsc::channel();
     let (waiting_runner, waiting_prefix) = (runner.clone(), prefix.to_owned());
     thread::spawn(move || {
-        let result = match (waiting_runner.is_proton(), &identity) {
-            (true, Some(_)) => runner::wait_for_live_group(identity.as_ref(), true),
-            (true, None) => Ok(()),
-            (false, _) => waiting_runner.wait_idle(&waiting_prefix),
+        let result = match (waiting_runner.family(), &identity) {
+            (Family::Proton, Some(_)) => runner::wait_for_live_group(identity.as_ref(), true),
+            (Family::Proton, None) => Ok(()),
+            // CrossOver never gets here: winetricks refuses it before running.
+            (Family::Wine | Family::CrossOver, _) => waiting_runner.wait_idle(&waiting_prefix),
         };
         let _ = sender.send(result);
     });

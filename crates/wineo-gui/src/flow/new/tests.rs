@@ -43,6 +43,7 @@ fn ready_review() -> Review {
         prefix: Some(PathBuf::from("/prefixes/test-game")),
         adopted: false,
         omitted_components: false,
+        dropped: None,
         prerequisite: None,
     }
 }
@@ -516,10 +517,10 @@ fn an_empty_name_with_an_environment_override_creates_without_a_title() {
         assert_eq!(draft.target_title(), None);
         let review = prepare(&paths, &draft).unwrap();
         let report = perform(&paths, draft, review, Token::new(), |_| {}, |_| {});
-        assert!(report.registered, "{kind}: {:?}", report.notes);
+        assert!(report.registered, "{kind:?}: {:?}", report.notes);
         assert!(
             !read_config(&paths, "my-env").contains("title"),
-            "{kind}: {}",
+            "{kind:?}: {}",
             read_config(&paths, "my-env")
         );
         assert_eq!(card_title_of(&paths, "my-env"), "my-env");
@@ -904,6 +905,8 @@ fn the_offer_shows_for_a_game_only_while_unanswered_and_not_portable() {
     assert!(!page.offer_shown());
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn answering_the_offer_saves_it_hides_it_and_relists_runners() {
     let root = tempfile::tempdir().unwrap();
@@ -944,11 +947,14 @@ fn answering_the_offer_saves_it_hides_it_and_relists_runners() {
 }
 
 /// The Summary's runner row, if its last check found one.
+#[cfg(target_os = "linux")]
 fn runner_row(page: &Page) -> Option<String> {
     let review = page.summary.as_ref()?.found.as_ref().ok()?;
     review.runner_row.clone()
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_late_answer_to_the_offer_always_rechecks_the_summary() {
     let root = tempfile::tempdir().unwrap();
@@ -1013,6 +1019,8 @@ fn a_late_answer_to_the_offer_always_rechecks_the_summary() {
     assert!(page.error.is_none());
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_review_runner_row_names_another_launchers_build() {
     let root = tempfile::tempdir().unwrap();
@@ -1056,7 +1064,16 @@ fn fake_proton(paths: &Paths, name: &str) {
 /// What a download must not change in a Review: everything but the runner
 /// row and its prerequisite. Naming every field means a new one has to be
 /// listed here or the build fails.
-fn without_the_runner(review: Review) -> (Option<Template>, Arch, Option<PathBuf>, bool, bool) {
+type Kept = (
+    Option<Template>,
+    Arch,
+    Option<PathBuf>,
+    bool,
+    bool,
+    Option<(String, Vec<&'static str>)>,
+);
+
+fn without_the_runner(review: Review) -> Kept {
     let Review {
         runner: _,
         runner_row: _,
@@ -1066,8 +1083,9 @@ fn without_the_runner(review: Review) -> (Option<Template>, Arch, Option<PathBuf
         prefix,
         adopted,
         omitted_components,
+        dropped,
     } = review;
-    (template, arch, prefix, adopted, omitted_components)
+    (template, arch, prefix, adopted, omitted_components, dropped)
 }
 
 /// A Windows draft that asks for a Proton build that isn't installed, with a
@@ -1186,6 +1204,8 @@ fn a_missing_runner_changes_only_its_own_row_after_the_download() {
     assert_eq!(without_the_runner(before), without_the_runner(after));
 }
 
+// Core resolves runner aliases only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_missing_alias_is_filled_in_the_same_way_and_stays_after_the_download() {
     let (before, after) = before_and_after_a_download("GE-Proton-Latest", DXVK, false);
@@ -1609,18 +1629,18 @@ fn the_fetch_runs_after_creation_outside_the_create_lock() {
         let _ = page.update(Event::Name("Hollow Knight".to_owned()));
         let _ = page.update(Event::Runner("fake".to_owned()));
         settle(&mut page);
-        assert!(page.checked().is_ok(), "{kind}: {:?}", page.summary);
+        assert!(page.checked().is_ok(), "{kind:?}: {:?}", page.summary);
         let task = page.update_with_key_availability(Event::Create, true);
         drive(&mut page, task, true);
-        assert_eq!(page.stage, Stage::Finished, "{kind}");
+        assert_eq!(page.stage, Stage::Finished, "{kind:?}");
         let report = page.report.as_ref().unwrap();
-        assert!(report.registered, "{kind}: {:?}", report.notes);
-        assert_eq!(report.art_error, None, "{kind}");
+        assert!(report.registered, "{kind:?}: {:?}", report.notes);
+        assert_eq!(report.art_error, None, "{kind:?}");
         // The identity creation handed back, the id its entry got.
         let created = EnvironmentIdentity::peek(&paths, "hollow-knight");
         assert!(
             created.is_some_and(|identity| identity.id().is_some()),
-            "{kind}"
+            "{kind:?}"
         );
         assert_eq!(
             *calls.lock().unwrap(),
@@ -1630,7 +1650,7 @@ fn the_fetch_runs_after_creation_outside_the_create_lock() {
                 lock: "Ok(None)".to_owned(),
                 identity: created,
             }],
-            "{kind}"
+            "{kind:?}"
         );
     }
 }
@@ -1665,6 +1685,7 @@ fn skip_back_and_esc_cancel_the_fetch_and_land_on_finished() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_desktop_entry_is_reapplied_after_a_fetch_but_not_after_a_skip() {
     let root = tempfile::tempdir().unwrap();
@@ -1997,7 +2018,7 @@ fn ctrl_enter_on_details_keeps_the_fetch_the_checkbox_shows() {
     // The creation's task comes back unrun.
     let _ = app.update(crate::Message::Key(
         iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
-        iced::keyboard::Modifiers::CTRL,
+        iced::keyboard::Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     let page = new_page(&app);
@@ -2177,7 +2198,7 @@ fn back_from_untouched_details_or_choose_asks_nothing() {
         assert_eq!(page.stage, Stage::Choose);
         assert!(page.take_action().is_none());
         let _ = page.back();
-        assert!(!page.leave_prompt, "{kind} {source}");
+        assert!(!page.leave_prompt, "{kind:?} {source}");
         assert!(matches!(page.take_action(), Some(Action::Choose)));
     }
 }
@@ -2519,7 +2540,7 @@ fn a_held_ctrl_enter_submits_once() {
     let ctrl_enter = |repeat| {
         pressed_with(
             iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
-            iced::keyboard::Modifiers::CTRL,
+            iced::keyboard::Modifiers::COMMAND,
             repeat,
         )
     };
@@ -2730,7 +2751,11 @@ fn reasons_for_untouched_fields_are_quiet_until_they_are_touched() {
         (Kind::Native, Source::Executable),
     ] {
         switch(&mut page, kind, source);
-        assert_eq!(page.problem(), quiet("Choose a program"), "{kind} {source}");
+        assert_eq!(
+            page.problem(),
+            quiet("Choose a program"),
+            "{kind:?} {source}"
+        );
     }
     // Typed and cleared, they're errors.
     let _ = page.update(Event::Path("/games/hades.sh".to_owned()));
@@ -4191,9 +4216,13 @@ fn art_lands_after_a_target_was_added_to_the_new_environment() {
     // The art landed, and the desktop entry was refreshed to use it.
     assert!(paths.art_dir(&name).join("icon.png").exists());
     assert_eq!(wineo_core::art::saved_game(&paths, &name).unwrap(), Some(7));
-    let entry = std::fs::read_to_string(paths.applications_dir().join("wineo-hades-hades.desktop"))
-        .unwrap();
-    assert!(entry.contains("\nIcon=wineo-hades-hades\n"), "{entry}");
+    #[cfg(target_os = "linux")]
+    {
+        let entry =
+            std::fs::read_to_string(paths.applications_dir().join("wineo-hades-hades.desktop"))
+                .unwrap();
+        assert!(entry.contains("\nIcon=wineo-hades-hades\n"), "{entry}");
+    }
 }
 
 #[test]
@@ -4952,4 +4981,17 @@ fn the_new_environment_pick_list_labels_are_from_catalogs_under_pseudo() {
         sweep.labels("templates", &templates, &["gaming"]);
         sweep.done();
     });
+}
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let mut page = page();
+    let _ = page.update(Event::Start(Kind::Windows, Source::Executable));
+    for browse in [|| Event::Browse, || Event::BrowsePrefix] {
+        crate::picker::tests::browse_twice(
+            &mut page,
+            |page| page.update(browse()),
+            |page| page.picker_sequence,
+        );
+    }
 }

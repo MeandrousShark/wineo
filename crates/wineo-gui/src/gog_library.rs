@@ -257,7 +257,7 @@ pub(crate) fn check_task(
     }
     crate::task::blocking(
         move || {
-            let keyring = wineo_core::secret_service::SecretServiceKeyring::gog();
+            let keyring = wineo_core::key_store::SystemKeyring::gog();
             let client = wineo_core::gog::client_from_env().map_err(|error| error.to_string())?;
             check_with(&paths, &keyring, client)
         },
@@ -460,6 +460,9 @@ pub(crate) fn local_changes(
 /// Checks `name` again once an update changed it. Logged out, or in a
 /// portable session, there is nothing to check.
 pub(crate) fn recheck(app: &mut crate::App, name: String) -> iced::Task<crate::Message> {
+    if !app.can(wineo_core::capabilities::Feature::Gog) {
+        return iced::Task::none();
+    }
     let generation = app.gog_updates.asked(&name);
     let paths = app.paths.clone();
     if paths.portable_root().is_some() {
@@ -468,7 +471,7 @@ pub(crate) fn recheck(app: &mut crate::App, name: String) -> iced::Task<crate::M
     let checked = name.clone();
     crate::task::blocking(
         move || {
-            let keyring = wineo_core::secret_service::SecretServiceKeyring::gog();
+            let keyring = wineo_core::key_store::SystemKeyring::gog();
             let client = wineo_core::gog::client_from_env().map_err(|error| error.to_string())?;
             recheck_with(&paths, &keyring, client, &checked)
         },

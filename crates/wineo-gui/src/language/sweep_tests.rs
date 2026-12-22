@@ -622,7 +622,7 @@ fn the_shared_pick_list_labels_are_all_from_catalogs() {
             crate::flow::new::Kind::Windows,
             crate::flow::new::Kind::Native,
         ]
-        .map(|kind| kind.to_string());
+        .map(|kind| kind.label(wineo_core::capabilities::Capabilities::LINUX));
         sweep.labels("kinds", &kinds, &[]);
         let sources = [
             crate::flow::new::Source::Empty,

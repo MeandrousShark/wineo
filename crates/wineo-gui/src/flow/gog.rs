@@ -28,9 +28,8 @@ use wineo_core::gog::migrate::{
 };
 use wineo_core::heroic::{HeroicGogGame, HeroicSource, gog_games};
 use wineo_core::heroic_import::{self, Policy, RunnerSuggestion};
-use wineo_core::key_store::Keyring;
+use wineo_core::key_store::{Keyring, SystemKeyring};
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb;
 
 use super::Action;
@@ -1207,7 +1206,7 @@ fn load_listing(paths: &Paths) -> Result<Listing, String> {
     }
     let sources = heroic_import::sources(paths, None).map_err(|error| error.to_string())?;
     let mut listing = listing_from(paths, &sources);
-    let keyring = SecretServiceKeyring::gog();
+    let keyring = SystemKeyring::gog();
     match wineo_core::gog::client_from_env() {
         Ok(client) => add_owned(paths, &keyring, client, &mut listing),
         Err(error) => listing.owned_note = Some(error.to_string()),
@@ -1565,7 +1564,7 @@ pub(super) fn import_extras(
     token: &Token,
 ) -> Extras {
     let mut out = Extras::default();
-    let keyring = SecretServiceKeyring::gog();
+    let keyring = SystemKeyring::gog();
     // Playtime needs the login and art doesn't, so a login that can't be read
     // only costs the playtime.
     let mut session = match wineo_core::gog::client_from_env() {
@@ -1596,7 +1595,7 @@ pub(super) fn import_extras(
     let key = match steamgriddb::find_key(
         paths,
         |name| std::env::var_os(name),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     ) {
         Ok(key) => key.map(|key| key.value),
         Err(error) => {

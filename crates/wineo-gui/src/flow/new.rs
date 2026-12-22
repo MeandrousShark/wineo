@@ -9,6 +9,7 @@ use iced::futures::channel::mpsc::unbounded;
 use iced::widget::{button, checkbox, column, container, row, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::config::{Arch, GamescopeSetting, GlobalConfig, title_problem};
 use wineo_core::create::{self, AfterInstall, CreateEvent, CreateRequest, Stepped, TargetOutcome};
 use wineo_core::desktop;
@@ -22,7 +23,7 @@ use wineo_core::name;
 use wineo_core::paths::Paths;
 use wineo_core::programs;
 use wineo_core::runner::Runner;
-use wineo_core::runners::Runners;
+use wineo_core::runners::{CandidateKind, Runners};
 use wineo_core::runtime::Runtime;
 use wineo_core::supervisor::{Notice, Watched};
 use wineo_core::targets::{self, Batch, Spec, Written};
@@ -63,22 +64,29 @@ impl Start {
         }
     }
 
-    fn detail(&self) -> String {
+    fn detail(&self, capabilities: Capabilities) -> String {
         match (self.kind, self.source) {
             (Kind::Windows, Source::Installer) => tr!("new-start-installer-detail"),
             (Kind::Windows, Source::Executable) => tr!("new-start-windows-existing-detail"),
             (Kind::Windows, Source::Empty) => tr!("new-start-windows-empty-detail"),
+            (Kind::Native, Source::Executable) if capabilities.is_macos() => {
+                tr!("new-start-native-existing-detail-mac")
+            }
             (Kind::Native, Source::Executable) => tr!("new-start-native-existing-detail"),
             (Kind::Native, _) => tr!("new-start-native-empty-detail"),
         }
     }
 
     /// What Details is titled for this row.
-    fn heading(&self) -> String {
+    fn heading(&self, capabilities: Capabilities) -> String {
         match (self.kind, self.source) {
             (Kind::Windows, Source::Installer) => tr!("new-title-windows-installer"),
             (Kind::Windows, Source::Executable) => tr!("new-title-windows-existing"),
             (Kind::Windows, Source::Empty) => tr!("new-title-windows-empty"),
+            (Kind::Native, Source::Executable) if capabilities.is_macos() => {
+                tr!("new-title-native-existing-mac")
+            }
+            (Kind::Native, _) if capabilities.is_macos() => tr!("new-title-native-empty-mac"),
             (Kind::Native, Source::Executable) => tr!("new-title-native-existing"),
             (Kind::Native, _) => tr!("new-title-native-empty"),
         }
@@ -141,17 +149,12 @@ pub(crate) enum Kind {
 impl Kind {
     const ALL: [Self; 2] = [Self::Windows, Self::Native];
 
-    fn label(self) -> String {
+    pub(crate) fn label(self, capabilities: Capabilities) -> String {
         match self {
             Self::Windows => tr!("new-kind-windows"),
+            Self::Native if capabilities.is_macos() => tr!("new-kind-native-mac"),
             Self::Native => tr!("new-kind-native"),
         }
-    }
-}
-
-impl std::fmt::Display for Kind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.label())
     }
 }
 
@@ -205,6 +208,9 @@ pub(crate) struct Review {
     prefix: Option<PathBuf>,
     adopted: bool,
     omitted_components: bool,
+    /// What a CrossOver runner can't use from the template, by key, and the
+    /// runner's name: more than the components Proton leaves out.
+    dropped: Option<(String, Vec<&'static str>)>,
     prerequisite: Option<Prerequisite>,
 }
 
@@ -462,12 +468,22 @@ pub(crate) struct Page {
     /// Set while an answer to the offer is being saved.
     answering: bool,
     offer_sequence: u64,
+    /// The app's capability list, which decides the choices and checkboxes
+    /// Details offers.
+    capabilities: Capabilities,
 }
 
 impl Page {
+    /// The page with the Linux list, as tests build it.
+    #[cfg(test)]
     pub(crate) fn new(paths: Paths) -> (Self, Task<Event>) {
+        Self::new_on(paths, Capabilities::LINUX)
+    }
+
+    pub(crate) fn new_on(paths: Paths, capabilities: Capabilities) -> (Self, Task<Event>) {
         let mut page = Self {
             paths,
+            capabilities,
             draft: Draft::default(),
             picked: false,
             fetch_choice: None,
@@ -510,8 +526,11 @@ impl Page {
 
     fn load_options(&mut self) -> Task<Event> {
         self.generation = self.generation.wrapping_add(1);
-        let paths = self.paths.clone();
-        task::blocking(move || read_options(&paths), Event::Options)
+        let (paths, capabilities) = (self.paths.clone(), self.capabilities);
+        task::blocking(
+            move || read_options_on(&paths, capabilities),
+            Event::Options,
+        )
     }
 
     /// The question shows for a game, which is where Steam, Heroic, and
@@ -1288,11 +1307,14 @@ impl Page {
                 return self.edited();
             }
             Event::BrowsePrefix if self.stage == Stage::Details => {
+                let Some(turn) = picker::turn() else {
+                    return Task::none();
+                };
+
                 self.picker_sequence = self.picker_sequence.wrapping_add(1);
                 let sequence = self.picker_sequence;
-                return Task::perform(picker::pick(tr!("new-pick-prefix"), true), move |result| {
-                    Event::PrefixPicked(sequence, result)
-                });
+                return picker::pick(turn, tr!("new-pick-prefix"), true)
+                    .map(move |result| Event::PrefixPicked(sequence, result));
             }
             Event::PrefixPicked(sequence, result)
                 if sequence == self.picker_sequence && self.stage == Stage::Details =>
@@ -1342,12 +1364,14 @@ impl Page {
                 return self.edited();
             }
             Event::Browse if matches!(self.stage, Stage::Details | Stage::Target) => {
+                let Some(turn) = picker::turn() else {
+                    return Task::none();
+                };
+
                 self.picker_sequence = self.picker_sequence.wrapping_add(1);
                 let sequence = self.picker_sequence;
-                return Task::perform(
-                    picker::pick(tr!("new-pick-program"), false),
-                    move |result| Event::Picked(sequence, result),
-                );
+                return picker::pick(turn, tr!("new-pick-program"), false)
+                    .map(move |result| Event::Picked(sequence, result));
             }
             Event::Picked(sequence, result) if sequence == self.picker_sequence => match result {
                 Ok(Some(path)) => {
@@ -1626,9 +1650,9 @@ impl Page {
                 self.answering = true;
                 self.offer_sequence = self.offer_sequence.wrapping_add(1);
                 let sequence = self.offer_sequence;
-                let paths = self.paths.clone();
+                let (paths, capabilities) = (self.paths.clone(), self.capabilities);
                 return task::blocking(
-                    move || answer_offer(&paths, on),
+                    move || answer_offer_on(&paths, on, capabilities),
                     move |result| Event::Offered(sequence, result),
                 );
             }
@@ -1724,7 +1748,9 @@ impl Page {
                 ]
                 .spacing(8),
             );
-            if self.draft.source == Source::Executable {
+            if self.draft.source == Source::Executable
+                && self.capabilities.has(Feature::DesktopEntries)
+            {
                 form = form.push(
                     checkbox(self.draft.desktop)
                         .label(tr!("flows-create-desktop-entry"))
@@ -1761,12 +1787,15 @@ impl Page {
                 ));
             }
             if let Some(template) = &self.template_preview {
-                let effects = template_effects(template, &self.draft);
-                let mut summary = column![text(tr!("new-template-sets")).size(12)].spacing(2);
-                for effect in effects {
-                    summary = summary.push(text(effect).size(12));
+                let effects = template_effects_on(template, &self.draft, self.capabilities);
+                // Nothing left that CrossOver can use needs no heading.
+                if self.capabilities.has(Feature::LinuxRunners) || !effects.is_empty() {
+                    let mut summary = column![text(tr!("new-template-sets")).size(12)].spacing(2);
+                    for effect in effects {
+                        summary = summary.push(text(effect).size(12));
+                    }
+                    form = form.push(summary);
                 }
-                form = form.push(summary);
             }
             form = form.push(self.art_offer_view(palette, key_available));
             form = form.push(
@@ -1817,18 +1846,17 @@ impl Page {
                         .color(palette.muted),
                     );
                 }
-                options_body = options_body.push(text(tr!("new-arch-override"))).push(
-                    pick_list(
-                        [
-                            ArchPick::Default,
-                            ArchPick::Arch(Arch::Win64),
-                            ArchPick::Arch(Arch::Win32),
-                        ],
-                        Some(self.draft.arch.map_or(ArchPick::Default, ArchPick::Arch)),
-                        ArchPick::event,
-                    )
-                    .wineo_style(palette),
-                );
+                // CrossOver has no architecture to choose.
+                if self.capabilities.has(Feature::LinuxRunners) {
+                    options_body = options_body.push(text(tr!("new-arch-override"))).push(
+                        pick_list(
+                            self.arch_picks(),
+                            Some(self.draft.arch.map_or(ArchPick::Default, ArchPick::Arch)),
+                            ArchPick::event,
+                        )
+                        .wineo_style(palette),
+                    );
+                }
                 options_body = options_body.push(text(tr!("new-prefix-override"))).push(
                     row![
                         text_input(&tr!("new-prefix-default-path"), &self.draft.prefix)
@@ -1887,7 +1915,10 @@ impl Page {
                 return summary.push(wrapped(reason).color(color)).into();
             }
         };
-        summary = summary.push(review_summary(summary_groups(&last.draft, review), palette));
+        summary = summary.push(review_summary(
+            summary_groups(&last.draft, review, self.capabilities),
+            palette,
+        ));
         let mut notes = Vec::new();
         for note in consequences(review) {
             notes.push(wrapped(note).color(palette.warning).into());
@@ -1924,14 +1955,17 @@ impl Page {
         let mut note = column![].spacing(8).width(Fill);
         match prerequisite {
             Prerequisite::Runner(name) => {
-                note = note.push(
-                    wrapped(tr!("new-runner-unavailable", runner = name.as_str()))
-                        .color(palette.warning),
-                );
-                if name != "Proton-CachyOS-Latest" {
+                let downloads = self.capabilities.has(Feature::RunnerDownloads);
+                let missing = if downloads {
+                    tr!("new-runner-unavailable", runner = name.as_str())
+                } else {
+                    tr!("new-runner-missing", runner = name.as_str())
+                };
+                note = note.push(wrapped(missing).color(palette.warning));
+                if downloads && name != "Proton-CachyOS-Latest" {
                     note = note.push(download(tr!("new-download-ge-proton"), Provider::GeProton));
                 }
-                if name != "GE-Proton-Latest" {
+                if downloads && name != "GE-Proton-Latest" {
                     note = note.push(download(
                         tr!("new-download-cachyos"),
                         Provider::ProtonCachyos,
@@ -1957,7 +1991,9 @@ impl Page {
                     Provider::GeProton => tr!("new-download-ge-proton"),
                     Provider::ProtonCachyos => tr!("new-download-cachyos"),
                 };
-                note = note.push(download(label, *provider));
+                if self.capabilities.has(Feature::Components) {
+                    note = note.push(download(label, *provider));
+                }
             }
         }
         note.into()
@@ -2035,8 +2071,10 @@ impl Page {
         let title = ui::page_title(
             match self.stage {
                 Stage::Choose => tr!("new-title"),
-                Stage::Details => start_of(self.draft.kind, self.draft.source)
-                    .map_or_else(|| tr!("new-title"), Start::heading),
+                Stage::Details => start_of(self.draft.kind, self.draft.source).map_or_else(
+                    || tr!("new-title"),
+                    |start| start.heading(self.capabilities),
+                ),
                 Stage::Working if self.downloading.is_some() => tr!("new-title-downloading"),
                 Stage::Working if self.fetching => tr!("new-title-fetching"),
                 Stage::Working => tr!("new-title-creating"),
@@ -2047,7 +2085,7 @@ impl Page {
         );
         let mut body = column![title].spacing(10).width(Fill);
         match self.stage {
-            Stage::Choose => body = body.push(start_list(palette)),
+            Stage::Choose => body = body.push(start_list(self.capabilities, palette)),
             Stage::Details => {
                 body = body
                     .push(self.details_form(palette, key_available))
@@ -2119,11 +2157,13 @@ impl Page {
                     ]
                     .spacing(8),
                 );
-                body = body.push(
-                    checkbox(self.target_desktop)
-                        .label(tr!("flows-create-desktop-entry"))
-                        .on_toggle(Event::TargetDesktop),
-                );
+                if self.capabilities.has(Feature::DesktopEntries) {
+                    body = body.push(
+                        checkbox(self.target_desktop)
+                            .label(tr!("flows-create-desktop-entry"))
+                            .on_toggle(Event::TargetDesktop),
+                    );
+                }
                 footer = Some(self.target_strip(palette));
             }
             Stage::Finished => {
@@ -2257,7 +2297,7 @@ fn open_focused_start() -> Task<Event> {
 }
 
 /// The choice page's rows, a section for each kind.
-fn start_list(palette: Palette) -> Element<'static, Event> {
+fn start_list(capabilities: Capabilities, palette: Palette) -> Element<'static, Event> {
     let rows = |kind: Kind| -> Vec<ui::ListRow<'static, Event>> {
         STARTS
             .iter()
@@ -2269,7 +2309,9 @@ fn start_list(palette: Palette) -> Element<'static, Event> {
                     ui::list_row(
                         column![
                             ui::list_row_text(format!("{} - {}", index + 1, start.title())),
-                            text(start.detail()).size(12).color(palette.muted)
+                            text(start.detail(capabilities))
+                                .size(12)
+                                .color(palette.muted)
                         ]
                         .spacing(2),
                         palette,
@@ -2281,7 +2323,7 @@ fn start_list(palette: Palette) -> Element<'static, Event> {
     };
     ui::sectioned_list_group(
         START_LIST,
-        Kind::ALL.map(|kind| (kind.label(), rows(kind))),
+        Kind::ALL.map(|kind| (kind.label(capabilities), rows(kind))),
         palette,
     )
 }
@@ -2320,13 +2362,17 @@ fn review_field(label: String, value: String, palette: Palette) -> Element<'stat
 }
 
 /// The Summary's rows: the draft as it was checked, and what the check found.
-fn summary_groups(draft: &Draft, review: &Review) -> Vec<(String, Vec<(String, String)>)> {
+fn summary_groups(
+    draft: &Draft,
+    review: &Review,
+    capabilities: Capabilities,
+) -> Vec<(String, Vec<(String, String)>)> {
     let mut application = vec![(tr!("new-field-environment"), draft.environment_name())];
     if let Some(title) = draft.target_title() {
         application.insert(0, (tr!("flows-name"), title));
     }
     let mut source = vec![
-        (tr!("new-field-type"), draft.kind.to_string()),
+        (tr!("new-field-type"), draft.kind.label(capabilities)),
         (tr!("new-field-starting-point"), draft.source.to_string()),
     ];
     if !draft.path.is_empty() {
@@ -2364,7 +2410,31 @@ fn consequences(review: &Review) -> Vec<String> {
     if review.omitted_components {
         notes.push(tr!("new-omitted"));
     }
+    if let Some((runner, keys)) = &review.dropped {
+        notes.push(tr!(
+            "new-dropped",
+            runner = runner.as_str(),
+            list = dropped_list(keys)
+        ));
+    }
     notes
+}
+
+/// The template keys a runner leaves out, as the effects list names them.
+fn dropped_list(keys: &[&str]) -> String {
+    keys.iter()
+        .map(|key| match *key {
+            "dxvk" => "DXVK",
+            "vkd3d" => "vkd3d-proton",
+            "winetricks" => "winetricks",
+            "gamemode" => "GameMode",
+            "mangohud" => "MangoHud",
+            "wayland" => "Wayland",
+            "gamescope" => "Gamescope",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `consequences`, shorter, for the strip beside Create.
@@ -2375,6 +2445,13 @@ fn pinned_consequences(review: &Review) -> Vec<String> {
     }
     if review.omitted_components {
         notes.push(tr!("new-omitted-short"));
+    }
+    if let Some((runner, keys)) = &review.dropped {
+        notes.push(tr!(
+            "new-dropped-short",
+            runner = runner.as_str(),
+            list = dropped_list(keys)
+        ));
     }
     notes
 }
@@ -2422,6 +2499,18 @@ enum ArchPick {
     Arch(Arch),
 }
 
+impl Page {
+    /// The architecture choices. CrossOver has no 32-bit bottles, so
+    /// `win32` is gone where only CrossOver runs Windows programs.
+    fn arch_picks(&self) -> Vec<ArchPick> {
+        let mut picks = vec![ArchPick::Default, ArchPick::Arch(Arch::Win64)];
+        if self.capabilities.has(Feature::LinuxRunners) {
+            picks.push(ArchPick::Arch(Arch::Win32));
+        }
+        picks
+    }
+}
+
 impl ArchPick {
     fn event(self) -> Event {
         match self {
@@ -2456,24 +2545,44 @@ impl std::fmt::Display for Pick {
     }
 }
 
+#[cfg(test)]
 fn read_options(paths: &Paths) -> Result<Options, String> {
+    read_options_on(paths, Capabilities::LINUX)
+}
+
+fn read_options_on(paths: &Paths, capabilities: Capabilities) -> Result<Options, String> {
     let global = GlobalConfig::load(paths).map_err(|e| e.to_string())?;
     let available = Runners::new(paths, &global).map_err(|e| e.to_string())?;
     let mut runners = vec![
         Choice::plain(global.defaults.runner.clone()),
         Choice::plain(Runner::SYSTEM),
     ];
+    let listing = available.list().map_err(|e| e.to_string())?;
     runners.extend(
-        available
-            .list()
-            .map_err(|e| e.to_string())?
+        listing
             .runners
             .iter()
             .map(|runner| Choice::of(paths, runner)),
     );
+    if !capabilities.has(Feature::LinuxRunners) {
+        // The CrossOver apps that are there, which the listing never has.
+        runners.extend(
+            available
+                .candidates(&listing)
+                .into_iter()
+                .filter(|candidate| {
+                    candidate.kind == CandidateKind::CrossOver && candidate.runner.is_ok()
+                })
+                .map(|candidate| Choice::plain(candidate.name)),
+        );
+    }
     // A listed build knows its launcher, so it wins over the plain default.
     runners.sort_by(|a, b| a.name.cmp(&b.name).then(b.launcher.cmp(&a.launcher)));
     runners.dedup_by(|a, b| a.name == b.name);
+    // Only CrossOver runs Windows programs where Wine and Proton can't.
+    if !capabilities.has(Feature::LinuxRunners) {
+        runners.retain(|choice| wineo_core::crossover::is_name(&choice.name));
+    }
     let templates = Templates::new(paths)
         .list()
         .map_err(|e| e.to_string())?
@@ -2483,39 +2592,67 @@ fn read_options(paths: &Paths) -> Result<Options, String> {
     Ok(Options {
         fetch_kinds: !global.art.fetch.kinds().is_empty(),
         prefix_root: global.prefix_root(paths).map_err(|e| e.to_string())?,
-        offer: runner_label::offer(paths, &global),
+        offer: runner_label::offer(paths, &global, capabilities),
         runner: global.defaults.runner,
         templates,
         runners,
-        arch: global.defaults.arch,
+        // What `prepare` gives every CrossOver environment.
+        arch: if capabilities.has(Feature::LinuxRunners) {
+            global.defaults.arch
+        } else {
+            Arch::Win64
+        },
     })
 }
 
+#[cfg(test)]
 fn answer_offer(paths: &Paths, on: bool) -> Result<Options, String> {
-    runner_label::answer(paths, on)?;
-    read_options(paths)
+    answer_offer_on(paths, on, Capabilities::LINUX)
 }
 
+fn answer_offer_on(paths: &Paths, on: bool, capabilities: Capabilities) -> Result<Options, String> {
+    runner_label::answer(paths, on)?;
+    read_options_on(paths, capabilities)
+}
+
+#[cfg(test)]
 fn template_effects(template: &Template, draft: &Draft) -> Vec<String> {
+    template_effects_on(template, draft, Capabilities::LINUX)
+}
+
+fn template_effects_on(
+    template: &Template,
+    draft: &Draft,
+    capabilities: Capabilities,
+) -> Vec<String> {
     let mut effects = Vec::new();
+    let linux = capabilities.has(Feature::LinuxRunners);
     if !draft.runner.is_empty() {
         effects.push(tr!(
             "new-sets-runner-override",
             runner = draft.runner.as_str()
         ));
-    } else if let Some(runner) = &template.runner {
+    } else if let Some(runner) = template
+        .runner
+        .as_ref()
+        // Where only CrossOver runs, another runner falls back to the default.
+        .filter(|runner| linux || wineo_core::crossover::is_name(runner))
+    {
         effects.push(if runner == "proton" {
             tr!("new-sets-runner-proton")
         } else {
             tr!("new-sets-runner", runner = runner.as_str())
         });
     }
-    if draft.arch.is_none()
+    if linux
+        && draft.arch.is_none()
         && let Some(arch) = template.arch
     {
         effects.push(tr!("new-sets-arch", arch = arch.to_string()));
     }
-    if template.dxvk.is_some() || template.vkd3d.is_some() {
+    if capabilities.has(Feature::Components)
+        && (template.dxvk.is_some() || template.vkd3d.is_some())
+    {
         let mut components = Vec::new();
         if let Some(dxvk) = &template.dxvk {
             components.push(format!("DXVK {dxvk}"));
@@ -2529,13 +2666,13 @@ fn template_effects(template: &Template, draft: &Draft) -> Vec<String> {
         .gamescope
         .as_ref()
         .map(|gamescope| !matches!(gamescope, GamescopeSetting::Off));
-    for (feature, enabled) in [
-        ("GameMode", template.gamemode),
-        ("Wayland", template.wayland),
-        ("MangoHud", template.mangohud),
-        ("Gamescope", gamescope),
+    for (feature, enabled, needs) in [
+        ("GameMode", template.gamemode, Feature::Gamemode),
+        ("Wayland", template.wayland, Feature::Wayland),
+        ("MangoHud", template.mangohud, Feature::Mangohud),
+        ("Gamescope", gamescope, Feature::Gamescope),
     ] {
-        if let Some(enabled) = enabled {
+        if let Some(enabled) = enabled.filter(|_| capabilities.has(needs)) {
             effects.push(tr!(
                 "new-sets-feature",
                 feature = feature,
@@ -2569,7 +2706,7 @@ fn template_effects(template: &Template, draft: &Draft) -> Vec<String> {
     if let Some(value) = &template.store {
         effects.push(tr!("new-sets-store", value = value.as_str()));
     }
-    if !template.winetricks.is_empty() {
+    if !template.winetricks.is_empty() && capabilities.has(Feature::Winetricks) {
         effects.push(tr!(
             "new-sets-winetricks",
             list = template.winetricks.join(", ")
@@ -2611,6 +2748,7 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
             prefix: None,
             adopted: false,
             omitted_components: false,
+            dropped: None,
             prerequisite: None,
         });
     }
@@ -2660,7 +2798,8 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
         Err(error) => return Err(error.to_string()),
     };
     let proton = runner.as_ref().is_none_or(Runner::is_proton);
-    let arch = if proton {
+    let crossover = runner.as_ref().is_some_and(Runner::is_crossover);
+    let arch = if proton || crossover {
         Arch::Win64
     } else {
         draft
@@ -2682,6 +2821,12 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
     }
     .prefix_dir(paths, &global)
     .map_err(|error| error.to_string())?;
+    // Core's plan makes the same checks at Create.
+    if let Some(runner) = runner.as_ref().filter(|_| crossover) {
+        wineo_core::prefix::check_new(runner, &prefix)
+            .and_then(|()| wineo_core::environment::check_prefix_for(paths, name, &prefix, true))
+            .map_err(|error| error.to_string())?;
+    }
     let actual = match &runner {
         Some(runner) => runner.wine_prefix(&prefix),
         None => prefix.join("pfx"),
@@ -2713,10 +2858,16 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
             ));
         }
     }
-    let omitted_components = template.as_ref().is_some_and(|template| match &runner {
-        Some(runner) => template.for_runner(runner).1,
-        None => template.dxvk.is_some() || template.vkd3d.is_some(),
+    let dropped = template.as_ref().and_then(|template| {
+        let runner = runner.as_ref().filter(|runner| runner.is_crossover())?;
+        let keys = template.dropped_on(runner);
+        (!keys.is_empty()).then(|| (runner.name().to_owned(), keys))
     });
+    let omitted_components = dropped.is_none()
+        && template.as_ref().is_some_and(|template| match &runner {
+            Some(runner) => template.for_runner(runner).1,
+            None => template.dxvk.is_some() || template.vkd3d.is_some(),
+        });
     let prerequisite = match &runner {
         None => Some(Prerequisite::Runner(runner_name)),
         Some(runner) => match &template {
@@ -2754,6 +2905,7 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
         prefix: Some(prefix),
         adopted,
         omitted_components,
+        dropped,
         prerequisite,
     })
 }
@@ -2948,8 +3100,12 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
                 path = dir.display().to_string()
             )),
             CreateEvent::Saved => progress(tr!("new-registered")),
-            CreateEvent::TemplateComponentsOmitted { .. } => {
-                progress(tr!("new-components-omitted"))
+            CreateEvent::TemplateComponentsOmitted { runner } => {
+                progress(if wineo_core::crossover::names_crossover(&runner) {
+                    tr!("new-settings-omitted", runner = runner)
+                } else {
+                    tr!("new-components-omitted")
+                })
             }
             CreateEvent::Components(changes) => {
                 progress(tr!("new-component-changes", count = changes.len()))
@@ -3057,3 +3213,6 @@ impl std::fmt::Display for TemplateChoice {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod capability_tests;

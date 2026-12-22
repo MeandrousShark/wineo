@@ -794,7 +794,10 @@ fn a_write_that_errors_keeps_the_view_says_why_and_refreshes_the_cache() {
     // The cause is kept and the home directory is shortened.
     assert_eq!(
         notice,
-        "Couldn't save the sort: failed to read ~/.config/wineo/library.toml: Is a directory (os error 21)"
+        format!(
+            "Couldn't save the sort: {}",
+            crate::tests::unreadable_library()
+        )
     );
     assert_eq!(app.shown.library_reads(), reads + 1);
     assert!(app.view_writes.descending.is_none());
@@ -1179,6 +1182,17 @@ fn with_toast(app: &mut App) {
 }
 
 #[test]
+fn the_primary_key_and_n_open_add_when_no_menu_is_open() {
+    let (_root, mut app) = loaded();
+    let _ = app.update(Message::Key(
+        Key::Character("n".into()),
+        Modifiers::COMMAND,
+        iced::event::Status::Ignored,
+    ));
+    assert!(app.flow.is_some());
+}
+
+#[test]
 fn shortcuts_wait_while_the_menu_is_open() {
     let (_root, mut app) = loaded();
     with_toast(&mut app);
@@ -1186,19 +1200,19 @@ fn shortcuts_wait_while_the_menu_is_open() {
 
     let _ = app.update(Message::Key(
         Key::Character("n".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     assert!(app.flow.is_none(), "Ctrl+N");
 
-    crate::shortcuts::tests::press(&mut app, "2", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "2", Modifiers::COMMAND);
     assert_eq!(app.section, crate::sidebar::Section::Library, "Ctrl+2");
 
     // The shortcut layer publishes Undo before any key handler sees Ctrl+Z.
     let _ = app.update(Message::Undo);
     let _ = app.update(Message::Key(
         Key::Character("z".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     assert!(app.change.is_none(), "Undo");
@@ -1314,7 +1328,7 @@ fn try_to_start_work(app: &mut App) {
     let _ = app.update(Message::Add);
     let _ = app.update(Message::Key(
         Key::Character("n".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
     ));
     key(app, Named::Enter);
@@ -1335,7 +1349,7 @@ fn a_quiet_close_takes_the_input_while_it_waits() {
     assert!(app.close_quietly && app.close_by.is_some());
     try_to_start_work(&mut app);
     let _ = app.update(Message::Sort(Event::FlipDirection));
-    crate::shortcuts::tests::press(&mut app, "3", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "3", Modifiers::COMMAND);
     assert!(app.operation.is_none());
     assert!(app.flow.is_none());
     assert!(app.query.descending);
@@ -1644,4 +1658,20 @@ fn a_pick_made_while_a_write_runs_is_written_when_it_finishes() {
     assert!(app.view_writes.sort.is_none());
     let view = wineo_core::library::load(&app.paths).view;
     assert_eq!((view.sort, view.descending), (SortKey::Name, false));
+}
+
+/// A second quit request while a quit waits on `library.toml` writes
+/// (macOS: a logout during that wait) leaves the wait to finish; the exit's
+/// last step answers both.
+#[test]
+fn a_dock_quit_during_the_write_wait_doesnt_cut_it_short() {
+    let (_root, mut app) = loaded();
+    crate::dock::tests::dock(&mut app);
+    let _stalled = app.update(Message::Sort(Event::FlipDirection));
+    let _ = app.update(Message::Dock(crate::dock::Event::Quit));
+    assert!(app.closing && app.close_quietly && app.close_by.is_some());
+    assert!(!app.exiting);
+    let _ = app.update(Message::Dock(crate::dock::Event::Quit));
+    assert!(!app.exiting, "the writes still get their wait");
+    assert!(app.dock.quit_asked && app.dock.answers.is_empty());
 }

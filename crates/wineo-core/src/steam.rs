@@ -17,7 +17,13 @@ pub mod key;
 mod log_tail;
 pub mod owned;
 mod placement;
+#[cfg(target_os = "linux")]
 pub mod process;
+// The reaper scan reads /proc and signals through pidfds.
+#[cfg(not(target_os = "linux"))]
+#[path = "steam/process_unsupported.rs"]
+pub mod process;
+mod reaper;
 pub mod vdf;
 
 #[cfg(test)]
@@ -39,7 +45,7 @@ pub use discovery::{Discovery, PendingGame, discover};
 pub use placement::{Placement, place};
 pub use process::{
     Baseline, ClientState, Reaper, baseline, client_state, eligible_reapers, matching_reapers,
-    open_reaper, reapers_by_app, stop_tree, wait_pidfd_exit,
+    open_reaper, reaper_exited, reapers_by_app, stop_tree, wait_pidfd_exit,
 };
 use vdf::{Object, Value};
 
@@ -118,6 +124,11 @@ pub fn active_for(
 ) -> Option<Install> {
     #[cfg(any(test, feature = "test-support"))]
     crate::read_log::note(&paths.home().join(".steam/root"));
+    // A copied Steam folder on a platform without Steam is never looked in,
+    // so nothing scans for or stops a Steam game there.
+    if !crate::capabilities::Capabilities::current().has(crate::capabilities::Feature::Steam) {
+        return None;
+    }
     active_install(&installs(paths.home()), global.steam).cloned()
 }
 

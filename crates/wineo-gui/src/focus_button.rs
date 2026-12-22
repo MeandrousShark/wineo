@@ -448,7 +448,7 @@ where
             }) if self.enabled
                 && state.focused
                 && !(self.leaves_submit
-                    && modifiers.control()
+                    && crate::modifiers::primary(*modifiers)
                     && *key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)) =>
             {
                 shell.publish(self.on_press.clone());

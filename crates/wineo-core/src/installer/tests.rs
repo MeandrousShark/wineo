@@ -27,7 +27,7 @@ fn installer(root: &Path, wine: &str) -> Installer {
                 runner: Runner::wine_build(
                     "fake".to_owned(),
                     PathBuf::from(wine),
-                    PathBuf::from("/bin/true"),
+                    crate::test_script::true_program().to_owned(),
                 ),
                 prefix,
             },
@@ -47,6 +47,15 @@ fn installer(root: &Path, wine: &str) -> Installer {
     }
 }
 
+/// Full x87 precision is for CrossOver, whose wrapper lowers it.
+#[test]
+fn an_installer_on_wine_gets_no_fex_variable() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = installer(root.path(), "/usr/bin/wine").launch;
+    let command = command(&launch, Output::Inherit).unwrap();
+    assert!(command.get_envs().all(|(key, _)| key != FEX_X87));
+}
+
 #[test]
 fn unresolved_cleanup_holds_recorded_runner_and_component_locks() {
     let root = tempfile::tempdir().unwrap();
@@ -55,7 +64,7 @@ fn unresolved_cleanup_holds_recorded_runner_and_component_locks() {
     let dir = paths.default_runner_root().join("recorded/bin");
     fs::create_dir_all(&dir).unwrap();
     for program in ["wine", "wineserver"] {
-        std::os::unix::fs::symlink("/bin/true", dir.join(program)).unwrap();
+        std::os::unix::fs::symlink(crate::test_script::true_program(), dir.join(program)).unwrap();
     }
     let runner = Runners::new(&paths, &global)
         .unwrap()
@@ -124,6 +133,43 @@ fn unresolved_cleanup_holds_recorded_runner_and_component_locks() {
     );
 }
 
+/// A CrossOver app isn't a managed build, so an installer recorded on one
+/// neither locks it during cleanup nor counts as using a build.
+#[test]
+fn an_installer_on_crossover_holds_no_runner_lock() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let record = OperationState {
+        operation: Operation::Install,
+        program: "setup.exe".to_owned(),
+        runner: Runner::fake_crossover("crossover"),
+        prefix: root.path().join("prefix"),
+        pid: None,
+        group: None,
+        boot_id: None,
+        leader_start: None,
+        started_at: Timestamp::now(),
+    };
+    Runtime::new(&paths, "hades")
+        .write_operation(&record)
+        .unwrap();
+    assert_eq!(unresolved_builds(&paths).unwrap(), Vec::new());
+    let cleaned = clean_up_with(
+        &paths,
+        &GlobalConfig::default(),
+        "hades",
+        Duration::from_secs(1),
+        |_| {
+            assert!(
+                build_lock::try_exclusive(&paths, build_lock::Kind::Runner, "crossover")?.is_some()
+            );
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(cleaned, Some(Cleaned::Unresolved));
+}
+
 #[test]
 fn an_installer_that_cannot_start_leaves_no_record() {
     let root = tempfile::tempdir().unwrap();
@@ -142,14 +188,17 @@ fn an_installer_that_cannot_start_leaves_no_record() {
 #[test]
 fn a_finished_installer_clears_its_record() {
     let root = tempfile::tempdir().unwrap();
-    let outcome = installer(root.path(), "/bin/true")
-        .run(
-            &Token::new(),
-            Duration::from_secs(1),
-            Output::Inherit,
-            |_| {},
-        )
-        .unwrap();
+    let outcome = installer(
+        root.path(),
+        crate::test_script::true_program().to_str().unwrap(),
+    )
+    .run(
+        &Token::new(),
+        Duration::from_secs(1),
+        Output::Inherit,
+        |_| {},
+    )
+    .unwrap();
     assert!(
         matches!(outcome, Outcome::Finished { exit_code: Some(0) }),
         "{outcome:?}"
@@ -393,4 +442,165 @@ fn cleanup_does_not_remove_an_unreadable_operation_record() {
         fs::read_to_string(runtime.dir().join("operation.toml")).unwrap(),
         text
     );
+}
+
+/// An installer record on CrossOver whose wrapper is an unreaped zombie
+/// while what the installer started runs on detached in the bottle:
+/// cleanup kills the group it recorded and ends the rest through the
+/// bottle's wineserver, then clears the record.
+#[test]
+fn cleanup_after_a_crossover_installer_ends_what_it_left_in_the_bottle() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let bottle = crate::runtime::tests::Bottle::new(root.path());
+    let (mut wrapper, identity) = bottle.hand_off();
+    let runtime = Runtime::new(&paths, "hades");
+    let record = OperationState {
+        operation: Operation::Install,
+        program: "setup.exe".to_owned(),
+        runner: bottle.runner.clone(),
+        prefix: bottle.bottle.clone(),
+        pid: Some(identity.group),
+        group: Some(identity.group),
+        boot_id: Some(identity.boot_id.clone()),
+        leader_start: Some(identity.leader_start),
+        started_at: Timestamp::now(),
+    };
+    runtime.write_operation(&record).unwrap();
+
+    let cleaned = clean_up(
+        &paths,
+        &GlobalConfig::default(),
+        "hades",
+        Duration::from_secs(10),
+    )
+    .unwrap();
+    assert_eq!(cleaned, Some(Cleaned::Stopped));
+    assert!(
+        bottle
+            .server_calls()
+            .iter()
+            .any(|call| call.starts_with("-k ")),
+        "{:?}",
+        bottle.server_calls()
+    );
+    assert!(runtime.read_operation().unwrap().is_none());
+    wrapper.wait().unwrap();
+    bottle.assert_empty();
+}
+
+/// An installer record on CrossOver whose wrapper is gone: cleanup ends the
+/// bottle through its wineserver, which only a CrossOver record does for a
+/// gone group, and says what it found by `-k0`: something still running,
+/// nothing left, or, when it can't tell, something stopped.
+#[test]
+fn cleanup_after_a_crossover_installer_whose_wrapper_is_gone_asks_the_bottle() {
+    for (left, cleaned_as) in [
+        ("running", Cleaned::Stopped),
+        ("idle", Cleaned::Gone),
+        ("unclear", Cleaned::Stopped),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        let bottle = crate::runtime::tests::Bottle::new(root.path());
+        let (mut wrapper, identity) = if left == "idle" {
+            bottle.hand_off_for(1)
+        } else {
+            bottle.hand_off()
+        };
+        wrapper.wait().unwrap();
+        match left {
+            "idle" => bottle.wait_idle(),
+            "unclear" => bottle.unclear(),
+            _ => {}
+        }
+        let runtime = Runtime::new(&paths, "hades");
+        runtime
+            .write_operation(&OperationState {
+                operation: Operation::Install,
+                program: "setup.exe".to_owned(),
+                runner: bottle.runner.clone(),
+                prefix: bottle.bottle.clone(),
+                pid: Some(identity.group),
+                group: Some(identity.group),
+                boot_id: Some(identity.boot_id.clone()),
+                leader_start: Some(identity.leader_start),
+                started_at: Timestamp::now(),
+            })
+            .unwrap();
+
+        let cleaned = clean_up(
+            &paths,
+            &GlobalConfig::default(),
+            "hades",
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert_eq!(cleaned, Some(cleaned_as), "{left}");
+        assert!(
+            bottle
+                .server_calls()
+                .iter()
+                .any(|call| call.starts_with("-k ")),
+            "{left}: {:?}",
+            bottle.server_calls()
+        );
+        assert!(runtime.read_operation().unwrap().is_none(), "{left}");
+        drop(wrapper);
+        bottle.assert_empty();
+    }
+}
+
+/// A CrossOver installer's wrapper read as owned, then gone by the time of
+/// its kill, as one handing off can be: cleanup still ends the bottle
+/// through its wineserver, as for a group gone from the start.
+#[test]
+fn cleanup_after_a_crossover_installer_whose_wrapper_exits_before_its_kill_ends_the_bottle() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let bottle = crate::runtime::tests::Bottle::new(root.path());
+    let (wrapper, identity) = bottle.hand_off();
+    let runtime = Runtime::new(&paths, "hades");
+    runtime
+        .write_operation(&OperationState {
+            operation: Operation::Install,
+            program: "setup.exe".to_owned(),
+            runner: bottle.runner.clone(),
+            prefix: bottle.bottle.clone(),
+            pid: Some(identity.group),
+            group: Some(identity.group),
+            boot_id: Some(identity.boot_id.clone()),
+            leader_start: Some(identity.leader_start),
+            started_at: Timestamp::now(),
+        })
+        .unwrap();
+    let wrapper = std::cell::RefCell::new(wrapper);
+
+    let cleaned = clean_up_killing(
+        &paths,
+        &GlobalConfig::default(),
+        "hades",
+        Duration::from_secs(10),
+        |_| Ok(()),
+        |target| {
+            // Read as owned a moment ago; the wrapper exits now.
+            wrapper.borrow_mut().wait().unwrap();
+            target
+                .runner
+                .kill_owned(&target.prefix, target.identity().as_ref())
+        },
+    )
+    .unwrap();
+    assert_eq!(cleaned, Some(Cleaned::Stopped));
+    assert!(
+        bottle
+            .server_calls()
+            .iter()
+            .any(|call| call.starts_with("-k ")),
+        "{:?}",
+        bottle.server_calls()
+    );
+    assert!(runtime.read_operation().unwrap().is_none());
+    drop(wrapper);
+    bottle.assert_empty();
 }

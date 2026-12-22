@@ -277,8 +277,12 @@ fn a_file_whose_name_changes_case_is_updated_where_it_is() {
     fx.update();
     assert_eq!(fx.read("bin/Game.exe"), "MZ the game itself, version two");
     assert_eq!(fx.read("Data/core.dat"), "core data, several chunks long");
-    assert!(!fx.folder.join("BIN").exists());
-    assert!(!fx.folder.join("data").exists());
+    // Listed, because a case-insensitive filesystem finds BIN as bin.
+    let names: Vec<_> = fs::read_dir(&fx.folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(!names.iter().any(|name| name == "BIN" || name == "data"));
     // Gone from the new build, and deleted.
     assert!(!fx.folder.join("Data/big.dat").exists());
     assert!(!fx.folder.join("saves").exists());

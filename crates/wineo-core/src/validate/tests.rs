@@ -334,6 +334,7 @@ impl Fixture {
         self.paths.stats_log(name)
     }
 
+    #[cfg(target_os = "linux")]
     fn stray_entry(&self, environment: &str, target: &str) -> (PathBuf, PathBuf) {
         let entry = self
             .paths
@@ -415,6 +416,13 @@ fn a_bad_gog_language_is_a_global_config_error() {
     assert_eq!(f.codes(), []);
 }
 
+/// The config folder as messages show it, with the fixture's root as home.
+fn tilde_config() -> String {
+    crate::test_dirs::config_dir(Path::new("~"))
+        .display()
+        .to_string()
+}
+
 #[test]
 fn a_broken_global_config_is_an_error_and_the_rest_is_still_checked() {
     let f = Fixture::new();
@@ -425,7 +433,7 @@ fn a_broken_global_config_is_an_error_and_the_rest_is_still_checked() {
     assert!(
         problem
             .message
-            .starts_with("invalid config ~/config/wineo/config.toml: "),
+            .starts_with(&format!("invalid config {}/config.toml: ", tilde_config())),
         "{}",
         problem.message
     );
@@ -548,6 +556,26 @@ fn a_runner_that_does_not_resolve_is_an_error_with_a_hint() {
     assert!(problem.message.contains("wineo runners download"));
     // The prefix is still there to check `C:\` paths against.
     assert_eq!(f.codes(), [Code::RunnerMissing]);
+}
+
+// On macOS the names look for the real apps, which may be there.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_crossover_runner_has_no_download_hint() {
+    for runner in crate::crossover::NAMES {
+        let f = Fixture::new();
+        f.prefix("game");
+        f.write_config(
+            "game",
+            &format!(
+                "prefix = '{}'\nrunner = '{runner}'\narch = 'win64'\n{HEALTHY}",
+                f.prefix_dir("game").display()
+            ),
+        );
+        let message = f.only(Code::RunnerMissing).message;
+        assert!(message.contains(runner), "{message}");
+        assert!(!message.contains("download"), "{message}");
+    }
 }
 
 #[test]
@@ -1183,6 +1211,8 @@ fn implicit_steam_target_art_validates_cleanly() {
     assert_eq!(f.codes(), []);
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn proxied_validate_checks_pending_desktop_entries_and_fixes_them() {
     let f = Fixture::new();
@@ -1278,7 +1308,10 @@ fn a_state_dir_without_an_environment_is_removed() {
     assert_eq!(f.codes(), [Code::StateDirStray]);
     assert_eq!(
         problem.message,
-        "state dir ~/state/wineo/oldgame has no environment"
+        format!(
+            "state dir {}/oldgame has no environment",
+            crate::test_dirs::state_dir(Path::new("~")).display()
+        )
     );
     assert_eq!(problem.environment, None);
     assert_eq!(problem.stray.as_deref(), Some("oldgame"));
@@ -1324,6 +1357,8 @@ fn a_state_dir_still_tracking_a_run_is_kept() {
     assert!(f.paths.runtime_dir("oldgame").exists());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_desktop_entry_without_an_environment_is_removed_with_its_icons() {
     let f = Fixture::new();
@@ -1340,6 +1375,8 @@ fn a_desktop_entry_without_an_environment_is_removed_with_its_icons() {
     assert_eq!(f.codes(), []);
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn out_of_date_desktop_entries_are_rewritten() {
     let f = Fixture::new();
@@ -1362,6 +1399,8 @@ fn out_of_date_desktop_entries_are_rewritten() {
     assert!(!entry.exists());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_native_environments_entries_are_checked_too() {
     let f = Fixture::new();
@@ -1379,6 +1418,8 @@ fn a_native_environments_entries_are_checked_too() {
     assert_eq!(f.codes(), []);
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn checking_every_environment_reads_the_desktop_entries_once() {
     let f = Fixture::new();
@@ -1403,6 +1444,8 @@ fn checking_every_environment_reads_the_desktop_entries_once() {
 #[test]
 fn portable_mode_checks_only_its_own_root_and_skips_desktop_checks() {
     let f = Fixture::new();
+    // The host's entries are Linux-only.
+    #[cfg(target_os = "linux")]
     f.stray_entry("oldgame", "oldgame");
     let usb = f.root.join("usb");
     let paths = Fixture::xdg(&f.root, Some(&usb));
@@ -1539,6 +1582,9 @@ fn a_fix_on_a_busy_environment_fails_without_stopping_the_others() {
     f.native("idle", "");
     f.lost_run("idle");
     fs::create_dir_all(f.paths.runtime_dir("oldgame")).unwrap();
+    // Desktop entries are Linux-only.
+    let desktop = cfg!(target_os = "linux");
+    #[cfg(target_os = "linux")]
     f.stray_entry("gone", "gone");
 
     let locks = Locks::new(&f.paths);
@@ -1551,7 +1597,7 @@ fn a_fix_on_a_busy_environment_fails_without_stopping_the_others() {
         .iter()
         .filter_map(|p| p.fix.as_ref())
         .collect();
-    assert_eq!(fixes.len(), 4);
+    assert_eq!(fixes.len(), 3 + usize::from(desktop));
     let results: Vec<(String, std::result::Result<(), String>)> = fixes
         .into_iter()
         .map(|fix| {
@@ -1561,21 +1607,21 @@ fn a_fix_on_a_busy_environment_fails_without_stopping_the_others() {
             (fix.label(), result)
         })
         .collect();
-    assert_eq!(
-        results,
-        [
-            ("Clean up idle's lost run".to_owned(), Ok(())),
-            (
-                "Clean up tool's lost run".to_owned(),
-                Err("environment `tool` is busy: it is being created".to_owned())
-            ),
-            (
-                "Remove oldgame's leftover state".to_owned(),
-                Err("environment `oldgame` is busy: a snapshot operation is running".to_owned())
-            ),
-            ("Remove gone's desktop entry".to_owned(), Ok(())),
-        ]
-    );
+    let mut expected = vec![
+        ("Clean up idle's lost run".to_owned(), Ok(())),
+        (
+            "Clean up tool's lost run".to_owned(),
+            Err("environment `tool` is busy: it is being created".to_owned()),
+        ),
+        (
+            "Remove oldgame's leftover state".to_owned(),
+            Err("environment `oldgame` is busy: a snapshot operation is running".to_owned()),
+        ),
+    ];
+    if desktop {
+        expected.push(("Remove gone's desktop entry".to_owned(), Ok(())));
+    }
+    assert_eq!(results, expected);
     assert!(f.paths.runtime_dir("oldgame").exists());
     assert!(Runtime::new(&f.paths, "tool").status().unwrap().lost);
 }
@@ -1599,6 +1645,10 @@ fn fixes_leave_the_users_configs_byte_for_byte_unchanged() {
         )
         .unwrap();
     fs::create_dir_all(f.paths.runtime_dir("oldgame")).unwrap();
+    // Desktop entries are Linux-only: the stray one and the game's outdated
+    // one are two of the fixes.
+    let desktop = cfg!(target_os = "linux");
+    #[cfg(target_os = "linux")]
     f.stray_entry("gone", "gone");
     let before = f.user_configs();
 
@@ -1608,7 +1658,12 @@ fn fixes_leave_the_users_configs_byte_for_byte_unchanged() {
         .iter()
         .filter_map(|p| p.fix.as_ref())
         .collect();
-    assert_eq!(fixes.len(), 7, "{:#?}", report.problems);
+    assert_eq!(
+        fixes.len(),
+        5 + 2 * usize::from(desktop),
+        "{:#?}",
+        report.problems
+    );
     for fix in fixes {
         apply(&f.paths, fix, no_download).unwrap();
     }
@@ -1848,8 +1903,9 @@ fn check_environment_reports_only_pairs_that_include_it() {
 
 // The JSON output depends on these values, so changing one is a contract change.
 #[rustfmt::skip]
-    const RECORDED_CODES: [(Code, &str, &str, &str); 60] = [
+    const RECORDED_CODES: [(Code, &str, &str, &str); 65] = [
         (Code::GlobalConfigInvalid, "global_config_invalid", "error", "global_config"),
+        (Code::DefaultIgnored, "default_ignored", "warning", "global_config"),
         (Code::TemplateInvalid, "template_invalid", "error", "template"),
         (Code::TemplateUnresolved, "template_unresolved", "warning", "template"),
         (Code::EnvironmentConfigInvalid, "environment_config_invalid", "error", "environment_config"),
@@ -1861,6 +1917,10 @@ fn check_environment_reports_only_pairs_that_include_it() {
         (Code::PrefixMissing, "prefix_missing", "warning", "wine"),
         (Code::PrefixRefused, "prefix_refused", "error", "wine"),
         (Code::PrefixNested, "prefix_nested", "error", "wine"),
+        (Code::BottleShared, "bottle_shared", "error", "wine"),
+        (Code::RunnerRefused, "runner_refused", "error", "wine"),
+        (Code::EnvManaged, "env_managed", "error", "wine"),
+        (Code::UnavailableOnMacos, "unavailable_on_macos", "error", "environment_config"),
         (Code::ExeMissing, "exe_missing", "error", "target"),
         (Code::CwdMissing, "cwd_missing", "error", "target"),
         (Code::GamemodeMissing, "gamemode_missing", "error", "target"),
@@ -1995,6 +2055,10 @@ fn checking_changes_nothing_on_disk() {
     f.lost_run("game");
     f.unresolved_installer("game", Some(4242));
     fs::create_dir_all(f.paths.runtime_dir("oldgame")).unwrap();
+    // Desktop entries are Linux-only: the stray one and the game's outdated
+    // one are two of the problems.
+    let desktop = cfg!(target_os = "linux");
+    #[cfg(target_os = "linux")]
     f.stray_entry("gone", "gone");
     let art = f.art_dir("game");
     fs::create_dir_all(&art).unwrap();
@@ -2006,7 +2070,11 @@ fn checking_changes_nothing_on_disk() {
 
     let before = tree(&f.root);
     let report = f.check();
-    assert!(report.problems.len() >= 6, "{:#?}", report.problems);
+    assert!(
+        report.problems.len() >= 4 + 2 * usize::from(desktop),
+        "{:#?}",
+        report.problems
+    );
     check_environment(&f.paths, "game").unwrap();
     assert_eq!(tree(&f.root), before);
 }
@@ -2375,7 +2443,10 @@ fn deprecated_keys_are_reported_in_every_kind_of_config() {
     assert_eq!(global.environment, None);
     assert_eq!(
         global.message,
-        "~/config/wineo/config.toml: `test_old_stop_timeout` is deprecated since wineo 0.0.0; use `stop_timeout`"
+        format!(
+            "{}/config.toml: `test_old_stop_timeout` is deprecated since wineo 0.0.0; use `stop_timeout`",
+            tilde_config()
+        )
     );
     assert_eq!(
         global.fix,
@@ -3333,6 +3404,8 @@ mod epic_games {
     }
 
     #[test]
+    // The fake Legendary only works on Linux.
+    #[cfg(target_os = "linux")]
     fn legendary_that_is_too_old_or_unusable_is_named() {
         let f = Fixture::new();
         epic(&f, "fowl", APP);

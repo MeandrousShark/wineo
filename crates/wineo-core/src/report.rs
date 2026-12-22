@@ -71,6 +71,10 @@ pub struct EnvironmentReport {
     pub progress: Option<Progress>,
     #[serde(skip)]
     pub notes: Option<Arc<str>>,
+    /// A lost CrossOver run's bottle still runs something, by `wineserver
+    /// -k0`. False when it's idle, when that can't be told, and for every
+    /// other run.
+    pub bottle_busy: bool,
 }
 
 /// What an environment runs on, for `status` and `list`.
@@ -453,7 +457,9 @@ impl EnvironmentReport {
                 source: summary.source,
                 playtime_unknown: summary.playtime_unknown,
             });
+        let bottle_busy = bottle_busy(&status);
         Ok(Self {
+            bottle_busy,
             dxvk: components.0,
             vkd3d: components.1,
             unresolved: busy.is_none() && unresolved(paths, &environment.name),
@@ -501,10 +507,25 @@ impl EnvironmentReport {
     }
 }
 
+/// Whether a lost CrossOver run's bottle still runs something. Only `-k0`
+/// saying so counts: a probe that can't tell claims nothing.
+fn bottle_busy(status: &Status) -> bool {
+    let Some(run) = status.run.as_ref().filter(|_| status.lost) else {
+        return false;
+    };
+    match (&run.runner, &run.prefix) {
+        (Some(runner), Some(prefix)) if runner.is_crossover() => {
+            crate::crossover::bottle::in_use(runner, prefix).unwrap_or(false)
+        }
+        _ => false,
+    }
+}
+
 /// Whether an installer left a record behind without anything holding the
-/// environment. Only a momentary answer, like `busy`.
+/// environment, one that can't be read included. A lost run isn't one:
+/// `Status::lost` says that. Only a momentary answer, like `busy`.
 pub fn unresolved(paths: &Paths, name: &str) -> bool {
-    Runtime::new(paths, name).check_resolved(name).is_err()
+    !matches!(Runtime::new(paths, name).read_operation(), Ok(None))
 }
 
 /// Reapers for several apps from one Steam install, or the failure to find them.
@@ -535,8 +556,13 @@ impl<'a> SteamProbe<'a> {
         }
     }
 
-    /// None when the global config can't be read or Steam isn't installed.
+    /// None when the global config can't be read or Steam isn't installed,
+    /// and on a platform without Steam, where a Steam game from a portable
+    /// root is never looked for in the process table.
     fn install(&self) -> Option<&crate::steam::Install> {
+        if !crate::capabilities::Capabilities::current().has(crate::capabilities::Feature::Steam) {
+            return None;
+        }
         self.steam.install()
     }
 
@@ -670,6 +696,7 @@ fn overview_from(
                         State::Running | State::Starting | State::SteamRunning
                     )
                     || busy.is_some()
+                    || status.lost
                     || unresolved =>
             {
                 match environment {

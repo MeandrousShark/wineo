@@ -159,15 +159,19 @@ fn same_named_environments_keep_separate_runs() {
     wait_for("the portable program", || prefix.join("fake-pids").exists());
     assert!(!f.fake_program_running("hades"));
     assert_eq!(f.state("hades"), "");
-    let supervisor = format!("__supervise\0--portable\0{}\0", dir.display());
-    let carried = fs::read_dir("/proc").unwrap().flatten().any(|entry| {
-        fs::read(entry.path().join("cmdline"))
-            .is_ok_and(|cmdline| String::from_utf8_lossy(&cmdline).ends_with(&supervisor))
-    });
-    assert!(
-        carried,
-        "no supervisor was started with the portable folder"
-    );
+    // The supervisor's arguments are read from /proc, which only Linux has.
+    #[cfg(target_os = "linux")]
+    {
+        let supervisor = format!("__supervise\0--portable\0{}\0", dir.display());
+        let carried = fs::read_dir("/proc").unwrap().flatten().any(|entry| {
+            fs::read(entry.path().join("cmdline"))
+                .is_ok_and(|cmdline| String::from_utf8_lossy(&cmdline).ends_with(&supervisor))
+        });
+        assert!(
+            carried,
+            "no supervisor was started with the portable folder"
+        );
+    }
     assert!(stdout(&portable(&["status", "hades"])).contains("running"));
     assert!(!stdout(&f.run(&["status", "hades"])).contains("running"));
 
@@ -192,7 +196,7 @@ fn reflink_supported(dir: &Path) -> bool {
         .create_new(true)
         .open(&destination)
         .unwrap();
-    let supported = rustix::fs::ioctl_ficlone(&output, &input).is_ok();
+    let supported = common::reflinks(&output, &input);
     fs::remove_file(source).unwrap();
     fs::remove_file(destination).unwrap();
     supported

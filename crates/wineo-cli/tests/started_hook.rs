@@ -4,6 +4,7 @@
 mod common;
 
 use std::fs;
+#[cfg(target_os = "linux")]
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,8 @@ use std::process::{Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+// The fake Steam client needs /proc, so Steam tests only run on Linux.
+#[cfg(target_os = "linux")]
 use common::steam::SteamFixture;
 use common::*;
 use rustix::process::{Pid, Signal, kill_process};
@@ -31,9 +34,16 @@ fn toml_string(value: &str) -> String {
 const GAME: &str = "#!/bin/sh\ni=0\nwhile [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n";
 /// Exits by itself after a second.
 const QUICK: &str = "#!/bin/sh\nsleep 1\n";
-/// Ignores requests to close, so only a kill ends it.
-const STUBBORN: &str =
-    "#!/bin/sh\ntrap '' TERM\ni=0\nwhile [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n";
+/// Ignores requests to close, so only a kill ends it. Says so in
+/// `NAME-game.ready` once it does; see `ignoring_term`.
+const STUBBORN: &str = "#!/bin/sh\ntrap '' TERM\n: >\"$0.ready\"\ni=0\nwhile [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n";
+
+/// Waits for the stubborn game `name` to ignore TERM. The hook can start
+/// before the game's shell gets that far, so a stop sent then would end it.
+fn ignoring_term(f: &Fixture, name: &str) {
+    let ready = f.root.path().join("bin").join(format!("{name}-game.ready"));
+    wait_for("the game to ignore TERM", || ready.exists());
+}
 
 /// A native environment running `program`, with `hooks` as its config's
 /// hook lines.
@@ -53,7 +63,14 @@ fn native(f: &Fixture, name: &str, program: &str, hooks: &str) {
 }
 
 fn started(command: &str) -> String {
-    format!("[hooks]\nstarted = {}\n", toml_string(command))
+    format!("[hooks]\nstarted = {}\n", toml_string(&in_state(command)))
+}
+
+/// `command` run from the fixture's state folder, so `leftovers` can find
+/// what a started hook leaves on macOS, where no environment shows. wineo
+/// ignores `XDG_STATE_HOME` there, so nothing else makes the folder.
+fn in_state(command: &str) -> String {
+    format!("mkdir -p \"$XDG_STATE_HOME\" && cd \"$XDG_STATE_HOME\" || exit 1; {command}")
 }
 
 fn stop_timeout(f: &Fixture, seconds: u32) {
@@ -145,10 +162,7 @@ fn read_pid(path: &Path) -> Option<u32> {
 
 /// A zombie can't run, so it counts as gone.
 fn alive(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|stat| stat.rsplit_once(") ").map(|(_, fields)| fields.to_owned()))
-        .is_some_and(|fields| !fields.starts_with('Z'))
+    process_running(pid)
 }
 
 fn kill(pid: u32) {
@@ -188,21 +202,20 @@ fn finish(child: KillOnDrop, limit: Duration) -> Output {
 
 /// Processes a started hook of this fixture left. Hooks and their children
 /// alone carry `WINEO_HOOK=started` with the fixture's state folder.
-fn leftovers(root: &Path) -> Vec<u32> {
+#[cfg(target_os = "linux")]
+fn leftovers(root: &Path) -> Vec<(u32, String)> {
     let state = format!("XDG_STATE_HOME={}", root.join("state").display());
-    fs::read_dir("/proc")
+    processes_with_environment(&["WINEO_HOOK=started", &state])
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
-        .filter(|&pid| {
-            let environ = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
-            let entries: Vec<&[u8]> = environ.split(|byte| *byte == 0).collect();
-            alive(pid)
-                && entries.contains(&&b"WINEO_HOOK=started"[..])
-                && entries.contains(&state.as_bytes())
-        })
+        .map(|pid| (pid, "has the hook's environment".to_owned()))
         .collect()
+}
+
+/// Hooks and their children alone work in the fixture's state folder, which
+/// `started` moves them to.
+#[cfg(not(target_os = "linux"))]
+fn leftovers(root: &Path) -> Vec<(u32, String)> {
+    processes_in_explained(&root.join("state"))
 }
 
 /// Every test that starts a long-lived hook ends here: nothing of the hook's
@@ -214,10 +227,19 @@ fn sweep(root: &Path) {
         thread::sleep(Duration::from_millis(50));
         left = leftovers(root);
     }
-    for &pid in &left {
-        kill(pid);
+    // Read before the kills below take them away.
+    let found: Vec<String> = left
+        .iter()
+        .map(|(pid, how)| format!("{} ({how})", describe(*pid)))
+        .collect();
+    for &(pid, _) in &left {
+        kill_if(pid, || leftovers(root).iter().any(|(left, _)| *left == pid));
     }
-    assert!(left.is_empty(), "the started hook left {left:?} running");
+    assert!(
+        left.is_empty(),
+        "the started hook left these running:\n{}",
+        found.join("\n")
+    );
 }
 
 fn state_value<'a>(state: &'a str, key: &str) -> Option<&'a str> {
@@ -244,15 +266,16 @@ fn started_runs_once_the_program_is_recorded_and_is_gone_before_after() {
         let state_file = f.runtime("app").dir().join("state.toml");
         let program = format!("#!/bin/sh\n{}\nsleep 1\n", append("program"));
         let before = append("before");
-        let started = format!(
+        let started = in_state(&format!(
             "cp {} {}; {}; {}",
             quoted(&state_file),
             quoted(&at_start),
             append("started"),
             hook.command(Term::End)
-        );
+        ));
+        // Not knowing counts as alive, so it fails the test.
         let after = format!(
-            "live() {{ [ -e /proc/$1 ] && ! grep -q '^State:.Z' /proc/$1/status 2>/dev/null; }}; if live $(cat {}) || live $(cat {}); then {}; else {}; fi",
+            "{STATE_OF}live() {{ s=$(state_of \"$1\"); case $?/$s in 0/Z*|1/*) return 1 ;; esac; }}; if live $(cat {}) || live $(cat {}); then {}; else {}; fi",
             quoted(&hook.pid_file()),
             quoted(&hook.child_file()),
             append("after-with-started-alive"),
@@ -535,6 +558,7 @@ fn restart_waits_for_a_game_and_a_hook_that_take_their_whole_timeouts() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     assert_success(&f.run(&["start", "app"]));
     let first = hook.pid();
+    ignoring_term(&f, "app");
     let restart = f.run(&["restart", "app"]);
     assert_success(&restart);
     assert!(
@@ -580,6 +604,7 @@ fn a_game_killed_by_its_timeout_leaves_the_hook_its_term_and_full_grace() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     assert_success(&f.run(&["start", "app"]));
     hook.pid();
+    ignoring_term(&f, "app");
     let stop = spawn(&f, &["stop", "app"]);
     wait_for("the hook's TERM", || hook.termed().exists());
     let termed = Instant::now();
@@ -598,6 +623,7 @@ fn a_game_killed_by_its_timeout_in_run_leaves_the_hook_its_term_and_full_grace()
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     let run = spawn(&f, &["run", "app"]);
     hook.pid();
+    ignoring_term(&f, "app");
     let stop = spawn(&f, &["stop", "app"]);
     wait_for("the hook's TERM", || hook.termed().exists());
     let termed = Instant::now();
@@ -621,6 +647,7 @@ fn stop_force_kills_the_hook_at_once_before_and_after_the_game_ended() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     assert_success(&f.run(&["start", "app"]));
     hook.pid();
+    ignoring_term(&f, "app");
     hook.child();
     let begun = Instant::now();
     assert_success(&f.run(&["stop", "--force", "app"]));
@@ -671,15 +698,21 @@ fn ctrl_c_twice_in_run_kills_the_hook_at_once() {
     native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
     let run = spawn(&f, &["run", "app"]);
     hook.pid();
+    ignoring_term(&f, "app");
     hook.child();
     interrupt(&run);
     thread::sleep(Duration::from_millis(500));
+    let termed_early = hook.termed().exists();
     interrupt(&run);
     let begun = Instant::now();
-    finish(run, Duration::from_secs(10));
+    let output = finish(run, Duration::from_secs(10));
     assert!(begun.elapsed() < Duration::from_secs(10));
     assert!(!hook.alive());
-    assert!(!hook.termed().exists());
+    assert!(
+        !hook.termed().exists(),
+        "the hook got a TERM (before the second Ctrl+C: {termed_early}): {}",
+        stderr(&output)
+    );
     sweep(f.root.path());
 }
 
@@ -701,6 +734,7 @@ fn stop_waits_for_the_hook_when_the_config_broke_or_dropped_it() {
                 native(&f, "app", STUBBORN, &started(&hook.command(Term::Ignore)));
                 assert_success(&f.run(&["start", "app"]));
                 hook.pid();
+                ignoring_term(&f, "app");
                 fs::write(f.config_dir().join("environments/app.toml"), config).unwrap();
                 let stopped = f.run(&["stop", "app"]);
                 assert_success(&stopped);
@@ -765,6 +799,7 @@ fn a_hook_the_run_state_cant_record_is_killed_with_a_warning() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_steam_hook_the_run_state_cant_record_is_killed_with_a_warning() {
     let s = SteamFixture::new();
@@ -913,7 +948,7 @@ fn a_lost_hook_that_left_only_a_child_is_a_warning_and_nothing_is_signaled() {
         alive(child),
         "a hook that couldn't be verified was signaled"
     );
-    kill(child);
+    kill_owned(&f.root.path().join("state"), child);
     assert_no_record(&f, "app");
     assert!(f.state("app").contains("status = \"stopped\""));
     let restarted = f.run(&["start", "app"]);
@@ -922,6 +957,7 @@ fn a_lost_hook_that_left_only_a_child_is_a_warning_and_nothing_is_signaled() {
     sweep(f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 fn steam_hook(s: &SteamFixture) -> Hook {
     let hook = Hook::new(&s.f, "hook");
     s.config(&started(&format!(
@@ -932,6 +968,7 @@ fn steam_hook(s: &SteamFixture) -> Hook {
     hook
 }
 
+#[cfg(target_os = "linux")]
 fn wait_for_claim(s: &SteamFixture) {
     wait_for("the claim", || {
         let state = s.f.state("civ");
@@ -939,6 +976,7 @@ fn wait_for_claim(s: &SteamFixture) {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_steam_hook_runs_at_the_claim_and_for_an_adopted_game() {
     let s = SteamFixture::new();
@@ -985,6 +1023,7 @@ fn a_steam_hook_runs_at_the_claim_and_for_an_adopted_game() {
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_attached_steam_run_stops_its_hook_once_the_game_exits() {
     let s = SteamFixture::new();
@@ -1016,6 +1055,7 @@ fn an_attached_steam_run_stops_its_hook_once_the_game_exits() {
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_lost_steam_runs_hook_is_ended_by_stop_and_by_status() {
     // `stop` ends the hook, then the game that Steam still runs.
@@ -1055,6 +1095,7 @@ fn a_lost_steam_runs_hook_is_ended_by_stop_and_by_status() {
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_lost_steam_runs_hook_is_ended_by_validate_fix() {
     let s = SteamFixture::new();
@@ -1082,6 +1123,7 @@ fn a_lost_steam_runs_hook_is_ended_by_validate_fix() {
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn status_logs_a_lost_steam_hook_it_cant_verify() {
     let s = SteamFixture::new();
@@ -1111,12 +1153,13 @@ fn status_logs_a_lost_steam_hook_it_cant_verify() {
         alive(child),
         "a hook that couldn't be verified was signaled"
     );
-    kill(child);
+    kill_owned(&s.f.root.path().join("state"), child);
     assert_no_record(&s.f, "civ");
     assert_success(&s.run(&["stop", "civ"]));
     sweep(s.f.root.path());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_second_launch_of_a_running_steam_game_leaves_its_hook_alone() {
     let s = SteamFixture::new();
@@ -1190,7 +1233,7 @@ fn a_started_only_environment_takes_no_locks_and_gets_the_wine_prefix() {
         fs::read_to_string(&prefix).unwrap(),
         f.root.path().join("prefixes/app").display().to_string()
     );
-    let lock_dir = f.root.path().join("state/wineo/.locks");
+    let lock_dir = f.state_dir().join(".locks");
     let files: Vec<_> = fs::read_dir(&lock_dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

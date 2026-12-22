@@ -8,7 +8,9 @@ use wineo_core::environment::EnvironmentIdentity;
 use tempfile::tempdir;
 
 use super::view::{hook_marker, shared_prefix_note, skip_reason};
-use super::work::{Hook, PROGRESS_INTERVAL, grouped, runner_line};
+#[cfg(target_os = "linux")]
+use super::work::runner_line;
+use super::work::{Hook, PROGRESS_INTERVAL, grouped};
 use super::*;
 use crate::flow::import_grid::import_label;
 use std::time::Duration;
@@ -16,6 +18,7 @@ use wineo_core::gamescope::Filter;
 use wineo_core::heroic::{HeroicSharedPrefix, SettingsReview};
 use wineo_core::heroic_import::{Entry, SkipReason, Warning};
 use wineo_core::import;
+#[cfg(target_os = "linux")]
 use wineo_core::runners::Runners;
 
 fn paths(root: &std::path::Path) -> Paths {
@@ -817,7 +820,7 @@ fn mouse_back_and_reopening_show_no_ring_until_a_key() {
     assert!(page.grid.focus_ring(page.grid.focus.unwrap()));
 
     // Leaving from the grid closes the page, and Add opens a fresh one.
-    let mut flow = super::super::Page::Choose(page.paths.clone());
+    let mut flow = super::super::Page::choose(page.paths.clone());
     let _ = flow.update(super::super::Event::Heroic, false);
     let super::super::Page::Heroic(reopened) = &mut flow else {
         panic!("expected the Heroic page");
@@ -1340,7 +1343,7 @@ fn grid_keys_toggle_select_all_and_import() {
     let _ = key(
         &mut page,
         Key::Character("a".into()),
-        keyboard::Modifiers::CTRL,
+        keyboard::Modifiers::COMMAND,
     );
     assert_eq!(chosen(&page), ["dawn", "dusk", "noon"]);
     // Other keys, like Escape for Back, are left to the flow.
@@ -1349,6 +1352,22 @@ fn grid_keys_toggle_select_all_and_import() {
     assert_eq!(page.step, Step::Details);
     assert!(page.draft.batch);
     assert!(key(&mut page, Key::Named(Named::Space), none).is_none());
+}
+
+#[test]
+fn the_primary_key_with_enter_is_left_to_the_flows_submit_on_the_grid() {
+    let root = tempdir().unwrap();
+    let mut page = grid_page(root.path());
+    let step = page.step;
+    assert!(
+        page.key(
+            &Key::Named(Named::Enter),
+            keyboard::Modifiers::COMMAND,
+            900.0
+        )
+        .is_none()
+    );
+    assert_eq!(page.step, step);
 }
 
 #[test]
@@ -1662,6 +1681,8 @@ fn answer_single(page: &mut Page) {
     assert!(!page.offer_shown());
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_answer_for_one_game_does_not_change_the_next_games_runner() {
     let root = tempdir().unwrap();
@@ -1735,6 +1756,8 @@ fn an_answer_landing_on_a_native_game_reads_no_runner_choices() {
     assert_eq!(page.step, Step::Details);
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn answering_yes_uses_heroics_build_in_place_for_a_single_game() {
     let root = tempdir().unwrap();
@@ -1770,6 +1793,8 @@ fn answering_keeps_a_runner_the_person_chose_for_a_single_game() {
     assert_eq!(page.draft.runner, "my-proton");
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn answering_keeps_a_picked_batch_runner_even_when_it_was_the_default() {
     let root = tempdir().unwrap();
@@ -1830,6 +1855,8 @@ fn a_late_answer_leaves_an_open_review_alone() {
     assert!(!page.answering);
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_runner_step_asks_once_and_answering_relists_in_place() {
     let root = tempdir().unwrap();
@@ -1873,6 +1900,8 @@ fn the_runner_step_asks_once_and_answering_relists_in_place() {
     assert_eq!(page.draft.runner, "GE-Proton11-3");
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_review_names_the_launcher_of_a_build_used_in_place() {
     let root = tempdir().unwrap();
@@ -1985,12 +2014,12 @@ fn ctrl_enter(app: &mut crate::App, tree: Tree) {
     let size = iced::Size::new(1200.0, 800.0);
     let key = Key::Named(Named::Enter);
     let mut laid = crate::layout_probe::relay_out(app.view(), tree, size);
-    let (published, status) = press_key(&mut laid, key.clone(), Modifiers::CTRL);
+    let (published, status) = press_key(&mut laid, key.clone(), Modifiers::COMMAND);
     let mut tree = laid.into_tree();
     for message in published {
         let _ = app.update(message);
     }
-    let task = app.update(crate::Message::Key(key, Modifiers::CTRL, status));
+    let task = app.update(crate::Message::Key(key, Modifiers::COMMAND, status));
     // Opening a folder that isn't listed answers after a disk check, so what
     // the task sends can start a task of its own. Two rounds reach it.
     let mut task = task;
@@ -2613,6 +2642,7 @@ fn heroic_art_retry_reuses_the_imports_identity() {
     assert!(!page.paths.art_dir(&name).join("grid.png").exists());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_batch_leaves_a_replacements_desktop_entries_alone() {
     for replaced in [false, true] {
@@ -2677,12 +2707,14 @@ fn drive_all(page: &mut Page, task: iced::Task<Event>) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn entry_count(paths: &Paths) -> usize {
     fs::read_dir(paths.applications_dir())
         .map(|dir| dir.count())
         .unwrap_or(0)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_replacement_right_after_the_art_leaves_its_entries_alone() {
     for replaced in [false, true] {
@@ -2708,6 +2740,7 @@ fn a_replacement_right_after_the_art_leaves_its_entries_alone() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_unreadable_library_before_the_entries_says_so_and_writes_none() {
     let root = tempdir().unwrap();
@@ -2799,12 +2832,14 @@ fn an_import_with_no_identity_keeps_its_first_art_steps_for_retry() {
 }
 
 /// A registered Dusk with desktop entries on, and its global config.
+#[cfg(target_os = "linux")]
 fn batch_dusk(root: &std::path::Path) -> (Paths, GlobalConfig, Arc<Registered>) {
     let (page, registered) = registered_dusk_with(root, true, |_| {});
     let global = GlobalConfig::load(&page.paths).unwrap();
     (page.paths.clone(), global, registered)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_batch_game_replaced_during_its_art_keeps_its_entries_alone() {
     for replaced in [false, true] {
@@ -2835,6 +2870,7 @@ fn a_batch_game_replaced_during_its_art_keeps_its_entries_alone() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_batch_game_whose_library_breaks_says_so_and_writes_no_entries() {
     let root = tempdir().unwrap();
@@ -3076,4 +3112,21 @@ fn the_gamescope_scope_labels_are_from_catalogs_under_pseudo() {
         sweep.labels("gamescope scopes", &scopes, &["fsr"]);
         sweep.done();
     });
+}
+
+#[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let root = tempdir().unwrap();
+    let (mut page, _) = Page::new(paths(root.path()));
+    for browse in [
+        || Event::BrowseSource,
+        || Event::BrowseExecutable,
+        || Event::BrowseWorkingDirectory,
+    ] {
+        crate::picker::tests::browse_twice(
+            &mut page,
+            |page| page.update(browse()),
+            |page| page.picker_sequence,
+        );
+    }
 }

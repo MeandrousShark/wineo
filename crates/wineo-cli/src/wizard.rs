@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use wineo_core::cancel::Token;
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::config::{Arch, ArtFetch, GlobalConfig};
 use wineo_core::create::{self, AfterInstall, CreateEvent, CreateRequest, Stepped};
 use wineo_core::environment::{Environment, EnvironmentIdentity};
@@ -19,7 +20,7 @@ use wineo_core::launch::Launch;
 use wineo_core::paths::Paths;
 use wineo_core::prefix;
 use wineo_core::programs::{Program, Source};
-use wineo_core::runner::Runner;
+use wineo_core::runner::{Family, Runner};
 use wineo_core::runners::{CandidateKind, Runners};
 use wineo_core::runtime::Runtime;
 use wineo_core::steamgriddb::Key;
@@ -160,8 +161,9 @@ pub fn run<I: Input, W: Write>(
         art: None,
         art_asked: false,
     };
-    // Looked up once, so going back and forth never raises a keyring prompt again.
-    let mut key: Option<Option<Key>> = None;
+    // Looked up once, so going back and forth never raises a keyring prompt
+    // again. The key itself is read when the art is fetched.
+    let mut has_key: Option<bool> = None;
     // A template from the command line isn't asked about, but going back
     // still reaches the question.
     let mut step = if prefill.native || prefill.template.is_some() {
@@ -269,20 +271,17 @@ pub fn run<I: Input, W: Write>(
                     step = Step::Review;
                     continue;
                 }
-                let found = match &key {
+                let found = match has_key {
                     Some(found) => found,
                     None => {
-                        let check = (access.check_key)();
+                        let check = (access.key_saved)();
                         if let Some(line) = check.skip_line() {
                             prompt.say(line)?;
                         }
-                        key.insert(match check {
-                            KeyCheck::Found(found) => Some(found),
-                            KeyCheck::Missing | KeyCheck::Failed(_) => None,
-                        })
+                        *has_key.insert(matches!(check, KeyCheck::Found(_)))
                     }
                 };
-                if found.is_none() {
+                if !found {
                     step = Step::Review;
                     continue;
                 }
@@ -299,19 +298,19 @@ pub fn run<I: Input, W: Write>(
             }
             Step::Review if answers.native => match review_native(prompt, &answers)? {
                 Reply::Value(()) => break None,
-                Reply::Back if key.as_ref().is_some_and(Option::is_some) => step = Step::Art,
+                Reply::Back if has_key == Some(true) => step = Step::Art,
                 Reply::Back => step = Step::Exe,
             },
             Step::Review => match review(prompt, paths, global, &answers)? {
                 Reply::Value(chosen) => break Some(chosen),
-                Reply::Back if key.as_ref().is_some_and(Option::is_some) => step = Step::Art,
+                Reply::Back if has_key == Some(true) => step = Step::Art,
                 Reply::Back => step = Step::How,
             },
         }
     };
 
     let global = reloaded.as_ref().unwrap_or(loaded);
-    let art = key.flatten().zip(answers.art.clone());
+    let art = answers.art.clone();
     let Some((runner, arch, dir)) = chosen else {
         let name = answers.name.expect("named before the review");
         let exe = answers.exe.expect("chosen before the review");
@@ -434,8 +433,13 @@ fn shown_template(template: Option<&(String, Template)>, runner: Option<&Runner>
         runner: None,
         ..template.clone()
     };
-    match runner.map(|runner| template.for_runner(runner)) {
-        Some((fitted, true)) => tr!(
+    match runner.map(|runner| (runner, template.for_runner(runner))) {
+        Some((runner, (fitted, true))) if runner.is_crossover() => tr!(
+            "wizard-template-row-crossover",
+            name = name.as_str(),
+            sets = describe_template(&fitted)
+        ),
+        Some((_, (fitted, true))) => tr!(
             "wizard-template-row-proton",
             name = name.as_str(),
             sets = describe_template(&fitted)
@@ -511,10 +515,17 @@ fn describe_template(template: &Template) -> String {
 
 /// Wine or native. Asked first, since it decides every question after it.
 fn ask_kind<I: Input, W: Write>(prompt: &mut Prompt<I, W>) -> anyhow::Result<bool> {
-    let choices = numbered([
-        (tr!("wizard-kind-wine"), false),
-        (tr!("wizard-kind-native"), true),
-    ]);
+    let choices = if Capabilities::current().is_macos() {
+        numbered([
+            (tr!("wizard-kind-crossover"), false),
+            (tr!("wizard-kind-native-mac"), true),
+        ])
+    } else {
+        numbered([
+            (tr!("wizard-kind-wine"), false),
+            (tr!("wizard-kind-native"), true),
+        ])
+    };
     let (heading, enter) = (tr!("wizard-kind-question"), tr!("wizard-kind-enter"));
     match prompt.review(&heading, None, &enter, &choices, false)? {
         Reply::Value(native) => Ok(native.unwrap_or(false)),
@@ -605,9 +616,11 @@ fn ask_location<I: Input, W: Write>(
             )),
         }
     })?;
+    // A bottle is never adopted, so the settings say why instead.
     if let Reply::Value(dir) = &reply
         && let Ok(absolute) = paths.absolute(dir)
         && prefix::holds_prefix(&absolute)
+        && !wineo_core::crossover::bottle::is_bottle(&absolute)
     {
         prompt.say(tr!("wizard-location-existing"))?;
     }
@@ -716,10 +729,14 @@ fn settings<I: Input, W: Write>(
             entries.push((tr!("wizard-settings-accept"), Change::Accept));
         }
         entries.push((tr!("wizard-settings-runner"), Change::Runner));
-        if adopted.is_none() {
+        // CrossOver has only win64 bottles, so there's nothing to pick.
+        let crossover = runner.as_ref().is_ok_and(Runner::is_crossover);
+        if adopted.is_none() && !crossover {
             entries.push((tr!("wizard-settings-arch"), Change::Arch));
         }
-        entries.push((tr!("wizard-settings-download"), Change::Download));
+        if Capabilities::current().has(Feature::RunnerDownloads) {
+            entries.push((tr!("wizard-settings-download"), Change::Download));
+        }
         let label = prompt::choice_label();
         match prompt.choose(&heading, &label, &numbered(entries), Some("1"), true)? {
             Reply::Back => return Ok(Reply::Back),
@@ -777,6 +794,19 @@ fn combination_problem(
         )
     {
         return Some(tr!("wizard-proton-win64"));
+    }
+    // A bottle is always made new, in a folder that isn't there yet, and is
+    // always win64. Only an arch asked for in this run counts, as for
+    // Proton, so a shared win32 default doesn't block it.
+    if runner.is_crossover() {
+        if answers.arch_asked
+            && let Err(err) = create::check_arch(runner, Some(arch))
+        {
+            return Some(err.to_string());
+        }
+        if let Err(err) = prefix::check_new(runner, dir) {
+            return Some(err.to_string());
+        }
     }
     // The layout decides which kind of runner an existing prefix is for.
     let wine_prefix = runner.wine_prefix(dir);
@@ -873,7 +903,13 @@ fn pick_runner<I: Input, W: Write>(
     let listing = runners.list()?;
     let mut entries = Vec::new();
     let mut unusable = Vec::new();
-    for candidate in runners.candidates(&listing) {
+    // A platform without Linux runners offers only CrossOver.
+    let linux = Capabilities::current().has(Feature::LinuxRunners);
+    for candidate in runners
+        .candidates(&listing)
+        .into_iter()
+        .filter(|candidate| linux || candidate.kind == CandidateKind::CrossOver)
+    {
         match (candidate.kind, candidate.runner) {
             (CandidateKind::System, Ok(runner)) => entries.push((
                 tr!("wizard-runner-system", runner = describe_runner(&runner)),
@@ -886,8 +922,10 @@ fn pick_runner<I: Input, W: Write>(
             (_, Err(err)) => unusable.push(err.to_string()),
         }
     }
-    for (name, reason) in &listing.skipped {
-        unusable.push(format!("{name}: {}", reason.as_str()));
+    if linux {
+        for (name, reason) in &listing.skipped {
+            unusable.push(format!("{name}: {}", reason.as_str()));
+        }
     }
     let mut heading = tr!("wizard-runner-question");
     if !unusable.is_empty() {
@@ -1015,8 +1053,8 @@ struct Creating {
     arch: Arch,
     template: Option<Template>,
     how: How,
-    /// The key and search term when art is to be fetched.
-    art: Option<(Key, String)>,
+    /// The search term when art is to be fetched.
+    art: Option<String>,
     kinds: ArtFetch,
 }
 
@@ -1032,7 +1070,7 @@ fn review<I: Input, W: Write>(
     let runner = Runners::new(paths, global)?
         .resolve(answers.runner.as_deref().expect("chosen in the settings"))?;
     let adopted = adopted_arch(&runner, &dir);
-    let arch = if runner.is_proton() {
+    let arch = if runner.is_proton() || runner.is_crossover() {
         Arch::Win64
     } else {
         adopted.unwrap_or(answers.arch.unwrap_or(global.defaults.arch))
@@ -1145,7 +1183,7 @@ fn create_native<I: Input, W: Write>(
     access: &Access,
     name: &str,
     exe: String,
-    art: Option<(Key, String)>,
+    art: Option<String>,
 ) -> anyhow::Result<ExitCode> {
     let (environment, identity) =
         match Environment::create_native(paths, global, name, None, false, |warning| {
@@ -1159,8 +1197,8 @@ fn create_native<I: Input, W: Write>(
         };
     guided.registered = Some(name.to_owned());
     prompt.say(tr!("wizard-created", name = name))?;
-    if let Some((key, term)) = &art {
-        fetch_art(paths, global, prompt, access, (name, identity), key, term)?;
+    if let Some(term) = &art {
+        fetch_art(paths, global, prompt, access, (name, identity), term)?;
     }
     let mut native_env = global.env.clone();
     native_env.extend(environment.config.env.clone());
@@ -1222,18 +1260,21 @@ fn create<I: Input, W: Write>(
     // the installer's wait, and the download once the installer has ended.
     // Without one the whole fetch comes once the environment is unlocked.
     let picked = match (&art, &how) {
-        (Some((key, term)), How::Installer(_)) => access
-            .pick(
-                key,
-                &AutoFetch {
-                    env: &name,
-                    term,
-                    kinds,
-                },
-                Pick::Ask(&mut *prompt),
-                &mut crate::output::stderr(),
-            )?
-            .map(|picked| (key, picked)),
+        (Some(term), How::Installer(_)) => match art_key(prompt, access)? {
+            Some(key) => access
+                .pick(
+                    &key,
+                    &AutoFetch {
+                        env: &name,
+                        term,
+                        kinds,
+                    },
+                    Pick::Ask(&mut *prompt),
+                    &mut crate::output::stderr(),
+                )?
+                .map(|picked| (key, picked)),
+            None => None,
+        },
         _ => None,
     };
     let mut hooks = WizardHooks {
@@ -1288,10 +1329,10 @@ fn create<I: Input, W: Write>(
         ..
     } = created;
     let global = &global;
-    if let (Some((key, term)), How::Existing(_) | How::Nothing) = (&art, &how) {
+    if let (Some(term), How::Existing(_) | How::Nothing) = (&art, &how) {
         // The create lock is released, so a slow SteamGridDB only holds up
         // this command.
-        fetch_art(paths, global, prompt, access, (&name, identity), key, term)?;
+        fetch_art(paths, global, prompt, access, (&name, identity), term)?;
     }
 
     let step = match ended_early(paths, &name, prompt, step, picked.is_some())? {
@@ -1478,10 +1519,10 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
                 eprintln!("{}", tr!("warning-line", message = warning.as_str()))
             }
             CreateEvent::BuildingPrefix { runner, .. } => {
-                let _ = self.prompt.say(if runner.is_proton() {
-                    tr!("wizard-building-proton", dir = shown)
-                } else {
-                    tr!("wizard-building-wine", dir = shown)
+                let _ = self.prompt.say(match runner.family() {
+                    Family::Proton => tr!("wizard-building-proton", dir = shown),
+                    Family::Wine => tr!("wizard-building-wine", dir = shown),
+                    Family::CrossOver => tr!("wizard-building-bottle", dir = shown),
                 });
             }
             CreateEvent::Saved => {
@@ -1528,6 +1569,21 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
     }
 }
 
+/// The key to fetch art with, or None after saying why there is no art.
+fn art_key<I: Input, W: Write>(
+    prompt: &mut Prompt<I, W>,
+    access: &Access,
+) -> io::Result<Option<Key>> {
+    let check = (access.check_key)();
+    if let Some(line) = check.skip_line() {
+        prompt.say(line)?;
+    }
+    Ok(match check {
+        KeyCheck::Found(key) => Some(key),
+        KeyCheck::Missing | KeyCheck::Failed(_) => None,
+    })
+}
+
 /// Fetches art into the environment `identity` is, the identity its creation
 /// returned.
 fn fetch_art<I: Input, W: Write>(
@@ -1536,9 +1592,11 @@ fn fetch_art<I: Input, W: Write>(
     prompt: &mut Prompt<I, W>,
     access: &Access,
     (name, identity): (&str, Option<EnvironmentIdentity>),
-    key: &Key,
     term: &str,
 ) -> anyhow::Result<()> {
+    let Some(key) = art_key(prompt, access)? else {
+        return Ok(());
+    };
     let request = AutoFetch {
         env: name,
         term,
@@ -1546,7 +1604,7 @@ fn fetch_art<I: Input, W: Write>(
     };
     access.fetch(
         paths,
-        key,
+        &key,
         &request,
         identity,
         Pick::Ask(prompt),

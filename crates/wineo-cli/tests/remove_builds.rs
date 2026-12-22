@@ -103,12 +103,9 @@ fn removing_builds_without_a_terminal_needs_yes() {
     f.install_build("vkd3d", "2.0", &["x64", "x86"]);
 
     for (args, path) in [
-        (
-            &["runners", "remove", "wine-tkg"][..],
-            "data/wineo/runners/wine-tkg",
-        ),
-        (&["dxvk", "remove", "2.0"][..], "data/wineo/dxvk/2.0"),
-        (&["vkd3d", "remove", "2.0"][..], "data/wineo/vkd3d/2.0"),
+        (&["runners", "remove", "wine-tkg"][..], "runners/wine-tkg"),
+        (&["dxvk", "remove", "2.0"][..], "dxvk/2.0"),
+        (&["vkd3d", "remove", "2.0"][..], "vkd3d/2.0"),
     ] {
         let refused = f.run(args);
         assert!(!refused.status.success());
@@ -118,7 +115,7 @@ fn removing_builds_without_a_terminal_needs_yes() {
             "{}",
             stderr(&refused)
         );
-        assert!(f.root.path().join(path).exists());
+        assert!(f.data_dir().join(path).exists());
     }
 }
 
@@ -133,17 +130,17 @@ fn yes_removes_runners_and_components_with_one_line_success() {
     for (args, path, expected) in [
         (
             &["runners", "remove", "wine-tkg", "--yes"][..],
-            "data/wineo/runners/wine-tkg",
+            "runners/wine-tkg",
             "Removed runner wine-tkg (",
         ),
         (
             &["dxvk", "remove", "2.0", "--yes"][..],
-            "data/wineo/dxvk/2.0",
+            "dxvk/2.0",
             "Removed DXVK build 2.0 (",
         ),
         (
             &["vkd3d", "remove", "2.0", "--yes"][..],
-            "data/wineo/vkd3d/2.0",
+            "vkd3d/2.0",
             "Removed vkd3d-proton build 2.0 (",
         ),
     ] {
@@ -156,7 +153,7 @@ fn yes_removes_runners_and_components_with_one_line_success() {
             stdout(&removed)
         );
         assert!(stdout(&removed).contains("freed)"), "{}", stdout(&removed));
-        assert!(!f.root.path().join(path).exists());
+        assert!(!f.data_dir().join(path).exists());
     }
 }
 
@@ -192,7 +189,7 @@ fn retrying_interrupted_removal_sweeps_the_last_build_for_each_kind() {
                 f.install_build(kind, name, &["x64", "x86"]);
             }
 
-            let root = f.root.path().join("data/wineo").join(root);
+            let root = f.data_dir().join(root);
             let build = root.join(name);
             let staged = root.join(format!(".wineo-remove-{name}-ABC123"));
             fs::create_dir(&staged).unwrap();
@@ -229,19 +226,11 @@ fn yes_refuses_builds_used_by_an_environment() {
     for (args, path, name) in [
         (
             &["runners", "remove", "wine-tkg", "--yes"][..],
-            "data/wineo/runners/wine-tkg",
+            "runners/wine-tkg",
             "wine-tkg",
         ),
-        (
-            &["dxvk", "remove", "2.0", "--yes"][..],
-            "data/wineo/dxvk/2.0",
-            "2.0",
-        ),
-        (
-            &["vkd3d", "remove", "2.0", "--yes"][..],
-            "data/wineo/vkd3d/2.0",
-            "2.0",
-        ),
+        (&["dxvk", "remove", "2.0", "--yes"][..], "dxvk/2.0", "2.0"),
+        (&["vkd3d", "remove", "2.0", "--yes"][..], "vkd3d/2.0", "2.0"),
     ] {
         let refused = f.run(args);
         assert!(!refused.status.success());
@@ -250,7 +239,7 @@ fn yes_refuses_builds_used_by_an_environment() {
             "{}",
             stderr(&refused)
         );
-        assert!(f.root.path().join(path).exists());
+        assert!(f.data_dir().join(path).exists());
     }
 }
 
@@ -287,7 +276,7 @@ fn terminal_removal_shows_size_and_accepts_confirmation() {
         .expect("the confirmation includes the build size");
     assert!(!shown_size.trim().is_empty(), "{output}");
     assert!(output.contains("Removed runner wine-tkg ("), "{output}");
-    assert!(!f.root.path().join("data/wineo/runners/wine-tkg").exists());
+    assert!(!f.data_dir().join("runners/wine-tkg").exists());
 }
 
 #[test]
@@ -307,7 +296,7 @@ fn empty_terminal_confirmation_keeps_the_build() {
         output.contains("Canceled. Nothing was removed."),
         "{output}"
     );
-    assert!(f.root.path().join("data/wineo/runners/wine-tkg").exists());
+    assert!(f.data_dir().join("runners/wine-tkg").exists());
 }
 
 #[test]
@@ -317,20 +306,10 @@ fn declining_terminal_confirmation_keeps_all_builds() {
             "runner",
             "wine-tkg",
             &["runners", "remove", "wine-tkg"][..],
-            "data/wineo/runners/wine-tkg",
+            "runners/wine-tkg",
         ),
-        (
-            "dxvk",
-            "2.0",
-            &["dxvk", "remove", "2.0"][..],
-            "data/wineo/dxvk/2.0",
-        ),
-        (
-            "vkd3d",
-            "2.0",
-            &["vkd3d", "remove", "2.0"][..],
-            "data/wineo/vkd3d/2.0",
-        ),
+        ("dxvk", "2.0", &["dxvk", "remove", "2.0"][..], "dxvk/2.0"),
+        ("vkd3d", "2.0", &["vkd3d", "remove", "2.0"][..], "vkd3d/2.0"),
     ] {
         for (response, eof) in [("n", false), ("Ctrl+D", true)] {
             let f = Fixture::new();
@@ -357,7 +336,7 @@ fn declining_terminal_confirmation_keeps_all_builds() {
                 "{kind}, {response}: {output}"
             );
             assert!(
-                f.root.path().join(path).exists(),
+                f.data_dir().join(path).exists(),
                 "{kind}, {response}: {path} was removed"
             );
         }
@@ -369,10 +348,10 @@ fn malformed_configs_refuse_removal_before_the_terminal_prompt() {
     let f = Fixture::new();
     f.install_runner("wine-tkg");
     f.environment_with_runner("broken", "wine", "");
-    let config = f.root.path().join("config/wineo/environments/broken.toml");
+    let config = f.config_dir().join("environments/broken.toml");
     std::fs::write(&config, "runner = [invalid").unwrap();
     f.write_template("broken", "not valid TOML");
-    let template = f.root.path().join("config/wineo/templates/broken.toml");
+    let template = f.config_dir().join("templates/broken.toml");
     let mut command = f.wineo();
     command.args(["runners", "remove", "wine-tkg"]);
     let pty = Pty::spawn(command);
@@ -388,7 +367,7 @@ fn malformed_configs_refuse_removal_before_the_terminal_prompt() {
     for path in [&config, &template] {
         assert!(output.contains(&path.display().to_string()), "{output}");
     }
-    assert!(f.root.path().join("data/wineo/runners/wine-tkg").exists());
+    assert!(f.data_dir().join("runners/wine-tkg").exists());
 
     std::fs::remove_file(&config).unwrap();
     std::fs::remove_file(&template).unwrap();
@@ -399,7 +378,7 @@ fn malformed_configs_refuse_removal_before_the_terminal_prompt() {
     pty.send("y");
     let (status, output) = pty.finish();
     assert!(status.success(), "{output}");
-    assert!(!f.root.path().join("data/wineo/runners/wine-tkg").exists());
+    assert!(!f.data_dir().join("runners/wine-tkg").exists());
 }
 
 #[test]
@@ -407,10 +386,10 @@ fn yes_refuses_removal_when_a_config_is_malformed() {
     let f = Fixture::new();
     f.write_template("gaming", "schema_version = 1\ngamemode = true\n");
     f.environment_with_runner("broken", "wine", "");
-    let config = f.root.path().join("config/wineo/environments/broken.toml");
+    let config = f.config_dir().join("environments/broken.toml");
     std::fs::write(&config, "runner = [invalid").unwrap();
     f.write_template("broken", "not valid TOML");
-    let template = f.root.path().join("config/wineo/templates/broken.toml");
+    let template = f.config_dir().join("templates/broken.toml");
     f.install_runner("wine-tkg");
     f.install_build("dxvk", "2.0", &["x64", "x32"]);
     f.install_build("vkd3d", "2.0", &["x64", "x86"]);
@@ -418,18 +397,10 @@ fn yes_refuses_removal_when_a_config_is_malformed() {
         (
             ["runners", "remove", "wine-tkg", "--yes"],
             "wine-tkg",
-            "data/wineo/runners/wine-tkg",
+            "runners/wine-tkg",
         ),
-        (
-            ["dxvk", "remove", "2.0", "--yes"],
-            "2.0",
-            "data/wineo/dxvk/2.0",
-        ),
-        (
-            ["vkd3d", "remove", "2.0", "--yes"],
-            "2.0",
-            "data/wineo/vkd3d/2.0",
-        ),
+        (["dxvk", "remove", "2.0", "--yes"], "2.0", "dxvk/2.0"),
+        (["vkd3d", "remove", "2.0", "--yes"], "2.0", "vkd3d/2.0"),
     ] {
         let refused = f.run(&args);
         assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
@@ -444,7 +415,7 @@ fn yes_refuses_removal_when_a_config_is_malformed() {
             assert!(errors.contains(&config.display().to_string()), "{errors}");
         }
         assert!(stdout(&refused).is_empty());
-        assert!(f.root.path().join(path).exists(), "{path} was removed");
+        assert!(f.data_dir().join(path).exists(), "{path} was removed");
     }
 
     std::fs::remove_file(&config).unwrap();

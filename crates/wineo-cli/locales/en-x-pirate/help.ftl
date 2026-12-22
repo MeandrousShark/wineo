@@ -13,7 +13,7 @@ help-new = Build an environment, askin' what it needs unless ye give it a name
 help-new--name = What to call the environment. Without one, wineo asks ye for everythin'
 help-new--interactive = Ask for everythin' even with a name, startin' from the flags ye gave
 help-new--dry-run = Look over what would be built without changin' a thing
-help-new--dir = Prefix directory, ~/.local/share/wineo/prefixes/<name> unless ye say otherwise, or DIR/prefixes/<name> with --portable
+help-new--dir = Prefix directory, { $data }/prefixes/<name> unless ye say otherwise, or DIR/prefixes/<name> with --portable
 help-new--runner = Runner to build the prefix with, wine unless ye say otherwise
 help-new--template = Template to borrow settin's from, like gaming
 help-new--arch = Prefix architecture, win64 or win32, take yer pick
@@ -152,6 +152,9 @@ help-runners-update-long =
 help-runners-update--families = ge-proton, proton-cachyos, dxvk, or vkd3d; leave it off for every one that has a build
 help-runners-update--check = Print what be newer an' haul down nothin'
 help-runners-update--json = With --check, print it all as JSON
+help-runners-switch = Move every environment sailin' with one runner over to another
+help-runners-switch--from = Runner the environments sail with now
+help-runners-switch--to = Runner to move 'em aboard
 
 ## wineo download
 help-download = Deprecated, so steer for runners download, dxvk download, or vkd3d download

@@ -2217,7 +2217,7 @@ pub(super) fn open_regular(dir: &OwnedFd, leaf: &str, path: &str) -> Result<Opti
         Err(error) => return Err(error).with_context(|| format!("failed to open {path}")),
     };
     let stat = rustix::fs::fstat(&fd).with_context(|| format!("failed to check {path}"))?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+    if crate::os::file_type(&stat) != FileType::RegularFile {
         return Ok(None);
     }
     Ok(Some(File::from(fd)))

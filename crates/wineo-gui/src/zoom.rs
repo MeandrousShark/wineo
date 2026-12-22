@@ -64,7 +64,7 @@ impl Event {
 /// What a zoom key does, if it is one: Ctrl with `=` or `+` (Shift and the
 /// keypad give the same key) zooms in, with `-` out, and with `0` resets.
 pub(crate) fn key(key: &keyboard::Key, modifiers: Modifiers) -> Option<Key> {
-    if !modifiers.control() || modifiers.alt() || modifiers.logo() {
+    if !crate::modifiers::primary_only(modifiers) || modifiers.alt() {
         return None;
     }
     match key.as_ref() {
@@ -179,9 +179,9 @@ impl Zoom {
         }
     }
 
-    /// Ctrl came up: a partial trackpad step doesn't carry over.
+    /// The primary key came up: a partial trackpad step doesn't carry over.
     pub(crate) fn modifiers_changed(&mut self, modifiers: Modifiers) {
-        if !modifiers.control() {
+        if !crate::modifiers::primary(modifiers) {
             self.pixels = 0.0;
         }
     }

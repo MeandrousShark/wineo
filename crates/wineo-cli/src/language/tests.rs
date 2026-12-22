@@ -9,7 +9,7 @@ fn source() -> &'static Path {
 }
 
 #[test]
-fn every_catalog_parses_and_pirate_english_has_every_message() {
+fn every_catalog_parses_and_has_every_english_message() {
     assert_eq!(check::catalogs(CATALOGS), Vec::<String>::new());
 }
 
@@ -34,7 +34,7 @@ fn no_code_branches_on_display_text() {
 #[test]
 fn every_catalog_file_is_registered() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
-    for tag in ["en-US", "en-x-pirate"] {
+    for tag in ["en-US", "en-x-pirate", "en-x-bard"] {
         for file in std::fs::read_dir(root.join(tag)).unwrap() {
             let name = format!("{tag}/{}", file.unwrap().file_name().to_string_lossy());
             assert!(
@@ -165,17 +165,17 @@ fn nothing_to_translate(text: &str) -> bool {
     !outside.chars().any(char::is_alphanumeric)
 }
 
-/// Every message the pirate catalog leaves word for word as en-US, give or
+/// Every message `tag`'s catalog leaves word for word as en-US, give or
 /// take a pirate suffix, which is how a string nobody translated would look.
 /// Messages with nothing to translate count on neither side.
-fn same_as_english() -> (Vec<String>, usize) {
+fn same_as_english(tag: &str) -> (Vec<String>, usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
     let mut same = Vec::new();
     let mut total = 0;
     for file in std::fs::read_dir(root.join("en-US")).unwrap() {
         let name = file.unwrap().file_name();
         let english = messages(&root.join("en-US").join(&name));
-        let pirate = messages(&root.join("en-x-pirate").join(&name));
+        let translated = messages(&root.join(tag).join(&name));
         let english: Vec<_> = english
             .iter()
             .filter(|(_, text)| !nothing_to_translate(text))
@@ -185,9 +185,9 @@ fn same_as_english() -> (Vec<String>, usize) {
             english
                 .into_iter()
                 .filter(|(id, text)| {
-                    pirate
-                        .get(id.as_str())
-                        .is_some_and(|pirate| without_suffixes(pirate) == without_suffixes(text))
+                    translated.get(id.as_str()).is_some_and(|translated| {
+                        without_suffixes(translated) == without_suffixes(text)
+                    })
                 })
                 .map(|(id, _)| id.clone()),
         );
@@ -196,9 +196,12 @@ fn same_as_english() -> (Vec<String>, usize) {
     (same, total)
 }
 
-fn allowed_same() -> Vec<String> {
-    include_str!("same_as_english.txt")
-        .lines()
+const SAME: &str = include_str!("same_as_english.txt");
+/// What Shakespearean English also leaves plain, beside `SAME`.
+const SAME_BARD: &str = include_str!("same_as_english_bard.txt");
+
+fn listed(list: &str) -> Vec<String> {
+    list.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(str::to_owned)
@@ -209,6 +212,8 @@ fn allowed_same() -> Vec<String> {
 /// glossary keeps names English, so the list is the real check: this only
 /// catches it growing past what names explain.
 const MOST_SAME_PER_MILLE: usize = 250;
+/// Shakespearean English keeps field labels plain too, so it gets more room.
+const MOST_SAME_BARD_PER_MILLE: usize = 350;
 
 #[test]
 fn a_pirate_suffix_alone_still_reads_as_english() {
@@ -255,8 +260,8 @@ fn only_placeables_and_punctuation_leave_nothing_to_translate() {
 
 #[test]
 fn pirate_english_reads_differently_unless_the_message_is_a_listed_bare_name() {
-    let (same, total) = same_as_english();
-    let allowed = allowed_same();
+    let (same, total) = same_as_english("en-x-pirate");
+    let allowed = listed(SAME);
     let unlisted: Vec<_> = same.iter().filter(|id| !allowed.contains(id)).collect();
     assert!(
         unlisted.is_empty(),
@@ -271,5 +276,32 @@ fn pirate_english_reads_differently_unless_the_message_is_a_listed_bare_name() {
         allowed.len() * 1000 <= total * MOST_SAME_PER_MILLE,
         "{} of {total} messages are listed as the same as en-US",
         allowed.len()
+    );
+}
+
+#[test]
+fn shakespearean_english_reads_differently_unless_the_message_is_listed() {
+    let (same, total) = same_as_english("en-x-bard");
+    let (shared, own) = (listed(SAME), listed(SAME_BARD));
+    let unlisted: Vec<_> = same
+        .iter()
+        .filter(|id| !shared.contains(id) && !own.contains(id))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "these Shakespearean messages match en-US word for word; flavor them, or list a bare name in same_as_english_bard.txt: {unlisted:?}"
+    );
+    let stale: Vec<_> = own
+        .iter()
+        .filter(|id| !same.contains(id) || shared.contains(id))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "these listed messages now differ, are gone, have nothing to translate, or are in same_as_english.txt; take them off the list: {stale:?}"
+    );
+    assert!(
+        same.len() * 1000 <= total * MOST_SAME_BARD_PER_MILLE,
+        "{} of {total} messages are the same as en-US",
+        same.len()
     );
 }

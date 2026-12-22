@@ -1,8 +1,9 @@
+#[cfg(target_os = "linux")]
 use crate::test_script::write_script;
 use std::fs;
 use std::path::Path;
 
-use tempfile::tempdir;
+use crate::test_script::tempdir;
 
 use super::*;
 use crate::config::Defaults;
@@ -23,7 +24,7 @@ fn global(root: &Path) -> GlobalConfig {
 
 #[test]
 fn runner_copy_preflight_checks_access_and_kind() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let mut imported = reviewed_import(root.path());
     imported.runner.source = Some(root.path().join("missing"));
     assert!(inspect_copyable_runner(&imported).is_err());
@@ -38,7 +39,7 @@ fn runner_copy_preflight_checks_access_and_kind() {
 
 #[test]
 fn an_installed_runner_of_the_right_kind_is_used() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = global(root.path());
     let paths = paths(root.path());
     fake_wine_runner(&root.path().join("wineo-runners"), "wine-tkg");
@@ -68,7 +69,7 @@ fn an_installed_runner_of_the_right_kind_is_used() {
 
 #[test]
 fn heroics_own_copy_is_offered_when_wineo_lacks_it() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = global(root.path());
     let paths = paths(root.path());
     let heroic_tools = root.path().join("heroic-tools");
@@ -137,7 +138,7 @@ fn copy_receipt(source: &Path, method: &str) -> String {
 
 #[test]
 fn a_runner_copied_from_heroic_is_used() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = global(root.path());
     let paths = paths(root.path());
     let source = root.path().join("heroic-tools/GE-Proton-latest");
@@ -150,7 +151,7 @@ fn a_runner_copied_from_heroic_is_used() {
 
 #[test]
 fn a_same_named_runner_copied_from_elsewhere_is_not_heroics() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = global(root.path());
     let paths = paths(root.path());
     let other = root.path().join("elsewhere/GE-Proton-latest");
@@ -167,7 +168,7 @@ fn a_same_named_runner_copied_from_elsewhere_is_not_heroics() {
 
 #[test]
 fn a_same_named_runner_without_a_usable_receipt_is_not_heroics() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = global(root.path());
     let paths = paths(root.path());
     let imported = copied_proton(root.path(), None);
@@ -181,7 +182,7 @@ fn a_same_named_runner_without_a_usable_receipt_is_not_heroics() {
 
 #[test]
 fn a_copy_that_cannot_be_made_says_why() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = global(root.path());
     let paths = paths(root.path());
     let mut imported = reviewed_import(root.path());
@@ -202,7 +203,7 @@ fn a_copy_that_cannot_be_made_says_why() {
 
 #[test]
 fn a_named_runner_that_is_installed_is_used_as_named() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = global(root.path());
     let paths = paths(root.path());
     fake_wine_runner(&root.path().join("wineo-runners"), "wine-tkg");
@@ -233,9 +234,11 @@ fn heroic_game(root: &Path, name: &str) -> HeroicImport {
     imported
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn heroics_build_is_used_in_place_when_scanning_is_on() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = scanning(root.path());
     let paths = paths(root.path());
     let imported = heroic_game(root.path(), "GE-Proton-latest");
@@ -249,7 +252,7 @@ fn heroics_build_is_used_in_place_when_scanning_is_on() {
 
 #[test]
 fn heroics_build_is_still_copied_when_scanning_is_off() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let paths = paths(root.path());
     let imported = heroic_game(root.path(), "GE-Proton-latest");
     let unset = global(root.path());
@@ -268,7 +271,7 @@ fn heroics_build_is_still_copied_when_scanning_is_off() {
 
 #[test]
 fn heroics_build_is_still_copied_in_a_portable_folder() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let home = root.path().as_os_str().to_owned();
     let portable = root.path().join("portable");
     let paths =
@@ -279,9 +282,11 @@ fn heroics_build_is_still_copied_in_a_portable_folder() {
     assert!(matches!(suggestion, RunnerSuggestion::Copy(_)));
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_same_named_build_in_wineos_root_wins_over_heroics() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = scanning(root.path());
     let paths = paths(root.path());
     let imported = heroic_game(root.path(), "GE-Proton-latest");
@@ -298,9 +303,11 @@ fn a_same_named_build_in_wineos_root_wins_over_heroics() {
     assert_eq!(fs::read_dir(&wineo).unwrap().count(), 1);
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_folder_name_wineo_cannot_use_is_known_by_its_derived_name() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = scanning(root.path());
     let paths = paths(root.path());
     let imported = heroic_game(root.path(), "Proton 9.0");
@@ -312,7 +319,7 @@ fn a_folder_name_wineo_cannot_use_is_known_by_its_derived_name() {
 
 #[test]
 fn a_build_outside_the_scanned_folders_is_still_copied() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = scanning(root.path());
     let paths = paths(root.path());
     let mut imported = heroic_game(root.path(), "GE-Proton-latest");
@@ -325,7 +332,7 @@ fn a_build_outside_the_scanned_folders_is_still_copied() {
 
 #[test]
 fn heroics_build_of_the_wrong_kind_is_not_used_in_place() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = scanning(root.path());
     let paths = paths(root.path());
     let mut imported = heroic_game(root.path(), "GE-Proton-latest");
@@ -334,6 +341,8 @@ fn heroics_build_of_the_wrong_kind_is_not_used_in_place() {
     assert!(!matches!(suggestion, RunnerSuggestion::Use(_)));
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_alias_named_folder_is_never_used_in_place() {
     // Each folder is called an alias name, or derives to one, and wineo
@@ -350,7 +359,7 @@ fn an_alias_named_folder_is_never_used_in_place() {
             "proton-cachyos-11.0-20260703-slr-x86_64",
         ),
     ] {
-        let root = tempdir().unwrap();
+        let root = tempdir();
         let global = scanning(root.path());
         let paths = paths(root.path());
         let imported = heroic_game(root.path(), folder);
@@ -374,9 +383,11 @@ fn an_alias_named_folder_is_never_used_in_place() {
     }
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_wine_named_folder_is_never_used_in_place() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = scanning(root.path());
     let paths = paths(root.path());
     // `wine` would resolve to the system wine.
@@ -403,11 +414,13 @@ fn a_wine_named_folder_is_never_used_in_place() {
     assert!(matches!(suggestion, RunnerSuggestion::Copy(_)));
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_build_reached_through_a_symlink_is_still_heroics() {
     use std::os::unix::fs::symlink;
 
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = scanning(root.path());
     let paths = paths(root.path());
     let mut imported = heroic_game(root.path(), "GE-Proton-latest");
@@ -431,7 +444,7 @@ fn a_build_reached_through_a_symlink_is_still_heroics() {
 
 #[test]
 fn a_broken_same_named_build_in_wineos_root_is_not_used() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let global = scanning(root.path());
     let paths = paths(root.path());
     let imported = heroic_game(root.path(), "GE-Proton-latest");
@@ -441,13 +454,15 @@ fn a_broken_same_named_build_in_wineos_root_is_not_used() {
     assert!(matches!(suggestion, RunnerSuggestion::Copy(_)));
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_scanning_import_registers_heroics_name_and_copies_nothing() {
     use crate::cancel::Token;
     use crate::heroic::HeroicSource;
     use crate::heroic_import::{Options, apply, plan_game};
 
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let home = root.path();
     let prefix = home.join("heroic-prefix");
     fs::create_dir_all(prefix.join("drive_c/Games")).unwrap();

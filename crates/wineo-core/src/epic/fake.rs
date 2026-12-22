@@ -20,11 +20,7 @@ mod epic_install;
 
 pub(crate) const CODE: &str = "0123456789abcdef0123456789abcdef";
 
-pub(crate) fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/epic-fixtures/legendary-0.21.1")
-        .join(name)
-}
+pub(crate) use super::fixture;
 
 /// Stops a test whose fake Legendary has to hear an interrupt. Inherited
 /// SIGINT ignored, the shell and Python in the fake never heed it, so the

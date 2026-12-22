@@ -2,8 +2,8 @@ use std::ffi::OsString;
 
 use iced::Task;
 use wineo_core::download::{Https, Transport};
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb::{self, KeySource, Keyring};
 
 use super::Event;
@@ -68,7 +68,7 @@ pub(crate) fn status(paths: &Paths) -> Result<Status, String> {
     status_with(
         paths,
         |key| std::env::var_os(key),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
 }
 
@@ -77,7 +77,7 @@ fn status_with(
     lookup: impl Fn(&str) -> Option<OsString>,
     keyring: &dyn Keyring,
 ) -> Result<Status, String> {
-    steamgriddb::find_key(paths, &lookup, keyring)
+    steamgriddb::find_source(paths, lookup, keyring)
         .map(key_settings::status_of)
         .map_err(one_line)
 }
@@ -92,8 +92,7 @@ fn save_with(
     if !steamgriddb::check_key(transport, key).map_err(one_line)? {
         return Err(tr!("settings-steamgriddb-key-rejected"));
     }
-    let override_note =
-        key_settings::overridden(steamgriddb::find_key(paths, &lookup, keyring).map_err(one_line)?);
+    let override_note = steamgriddb::overridden(lookup);
     let saved = steamgriddb::save_key(paths, keyring, key).map_err(one_line)?;
     Ok(key_settings::saved(
         saved,
@@ -108,8 +107,7 @@ fn remove_with(
     keyring: &dyn Keyring,
 ) -> Result<Removed, String> {
     let removed = steamgriddb::remove_key(paths, keyring).map_err(one_line)?;
-    let override_note =
-        key_settings::overridden(steamgriddb::find_key(paths, &lookup, keyring).map_err(one_line)?);
+    let override_note = steamgriddb::overridden(lookup);
     Ok(key_settings::removed(
         &removed,
         override_note,
@@ -152,7 +150,7 @@ pub(crate) fn save_task(
     Task::perform(
         task::join(
             move || {
-                let keyring = SecretServiceKeyring::steamgriddb();
+                let keyring = SystemKeyring::steamgriddb();
                 let transport = Https::new().map_err(one_line)?;
                 save_with(
                     &paths,
@@ -184,7 +182,7 @@ pub(crate) fn remove_task(
     Task::perform(
         task::join(
             move || {
-                let keyring = SecretServiceKeyring::steamgriddb();
+                let keyring = SystemKeyring::steamgriddb();
                 remove_with(&paths, |name| std::env::var_os(name), &keyring)
             },
             one_line,
@@ -251,6 +249,47 @@ mod tests {
             self.check()?;
             Ok(self.key.borrow_mut().take().is_some())
         }
+    }
+
+    /// A keyring whose key macOS or the user won't let wineo read.
+    struct Unreadable(RefCell<Option<&'static str>>);
+
+    impl Keyring for Unreadable {
+        fn get(&self) -> Result<Option<String>, KeyringError> {
+            Err(KeyringError::Failed("denied".to_owned()))
+        }
+
+        fn exists(&self) -> Result<bool, KeyringError> {
+            Ok(self.0.borrow().is_some())
+        }
+
+        fn set(&self, _key: &str) -> Result<(), KeyringError> {
+            self.0.replace(Some("new"));
+            Ok(())
+        }
+
+        fn delete(&self) -> Result<bool, KeyringError> {
+            Ok(self.0.take().is_some())
+        }
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_read_still_shows_and_can_be_replaced_and_removed() {
+        let (_root, paths) = setup();
+        let keyring = Unreadable(RefCell::new(Some("old")));
+        let status = status_with(&paths, lookup(&[]), &keyring).unwrap();
+        assert_eq!(status.source, Some(KeySource::Keyring));
+        assert!(status.available());
+
+        let saved = save_with(&paths, lookup(&[]), &keyring, &TestTransport(200), "new").unwrap();
+        assert_eq!(saved.status.source, Some(KeySource::Keyring));
+        assert!(!saved.status.override_note);
+        assert_eq!(*keyring.0.borrow(), Some("new"));
+
+        let removed = remove_with(&paths, lookup(&[]), &keyring).unwrap();
+        assert_eq!(removed.result, "Removed the SteamGridDB key");
+        let status = status_with(&paths, lookup(&[]), &keyring).unwrap();
+        assert_eq!(status.source, None);
     }
 
     struct TestTransport(u16);

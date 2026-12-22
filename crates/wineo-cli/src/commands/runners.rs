@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 use clap::Subcommand;
+use wineo_core::capabilities::Feature;
 use wineo_core::config::GlobalConfig;
 use wineo_core::external_runners::Source;
 use wineo_core::paths::Paths;
@@ -30,6 +31,18 @@ enum Action {
     /// Download newer builds of what wineo downloaded
     #[command(long_about = UPDATE_ABOUT)]
     Update(super::build_update::Args),
+    /// Move every environment that uses one runner to another
+    Switch(SwitchArgs),
+}
+
+#[derive(clap::Args)]
+struct SwitchArgs {
+    /// Runner the environments use now
+    #[arg(value_name = "FROM")]
+    from: String,
+    /// Runner to move them to
+    #[arg(value_name = "TO")]
+    to: String,
 }
 
 const UPDATE_ABOUT: &str = "Download the newest release of each family wineo has a build of: \
@@ -63,6 +76,16 @@ struct Row {
     last: String,
 }
 
+impl Args {
+    /// What the action needs that some platforms don't have.
+    pub fn needs(&self) -> Option<Feature> {
+        match self.action {
+            Some(Action::Download(_) | Action::Update(_)) => Some(Feature::RunnerDownloads),
+            Some(Action::Remove(_) | Action::Switch(_)) | None => None,
+        }
+    }
+}
+
 pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode> {
     match args.action {
         Some(Action::Remove(args)) => {
@@ -78,6 +101,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         }
         Some(Action::Download(args)) => return super::download::run_runners(paths, args, verbose),
         Some(Action::Update(args)) => return super::build_update::run(paths, args),
+        Some(Action::Switch(args)) => return switch(paths, &args.from, &args.to),
         None => {}
     }
 
@@ -85,9 +109,13 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
     let runners = Runners::new(paths, &global)?;
     let listing = runners.list()?;
 
+    let candidates = runners.candidates(&listing);
+    // A usable CrossOver app is a runner a Mac can use without extracting one.
+    let crossover = candidates
+        .iter()
+        .any(|candidate| candidate.kind == CandidateKind::CrossOver && candidate.runner.is_ok());
     // The system wine leads, since that is what every config starts out using.
-    let mut rows: Vec<_> = runners
-        .candidates(&listing)
+    let mut rows: Vec<_> = candidates
         .into_iter()
         .map(|candidate| match (candidate.kind, candidate.runner) {
             (CandidateKind::System, Ok(runner)) => Row {
@@ -106,6 +134,18 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                 source: runner.owner(paths).to_string(),
                 detail: version(&runner),
                 last: different_note(&listing.different_builds(runner.name())),
+            },
+            // An app, not a folder in the runners root, so its path goes last
+            // like the system wine's.
+            (CandidateKind::CrossOver, Ok(runner)) => Row {
+                name: candidate.name,
+                kind: runner.kind_name().to_owned(),
+                source: String::new(),
+                detail: version(&runner),
+                last: runner
+                    .app()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default(),
             },
             (CandidateKind::Alias, Ok(runner)) => Row {
                 name: candidate.name,
@@ -177,7 +217,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         println!("{}", line.trim_end());
     }
 
-    if listing.runners.is_empty() {
+    if listing.runners.is_empty() && !crossover {
         eprintln!(
             "{}",
             tr!("runners-none", dir = runners.root().display().to_string())
@@ -215,4 +255,64 @@ fn version(runner: &Runner) -> String {
     runner
         .version()
         .unwrap_or_else(|| tr!("runners-unknown-version"))
+}
+
+/// Moves the environments, then says how many and which were left: one line
+/// on stdout, and one on stderr for each `set` refused. Exits 1 when any was
+/// refused, after the rest moved.
+fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<ExitCode> {
+    let switched = wineo_core::runners::switch::switch(paths, from, to)?;
+    if switched.is_empty() {
+        println!("{}", tr!("runners-switch-none", from = from));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut line = tr!(
+        "runners-switch-moved",
+        count = switched.moved.len(),
+        to = to
+    );
+    if !switched.running.is_empty() {
+        line.push(' ');
+        line.push_str(&tr!(
+            "runners-switch-running",
+            count = switched.running.len(),
+            names = switched.running.join(", ")
+        ));
+    }
+    println!("{line}");
+    for name in &switched.changed {
+        println!(
+            "{}",
+            tr!("runners-switch-changed", name = name.as_str(), from = from)
+        );
+    }
+    for (name, error) in &switched.warned {
+        eprintln!(
+            "{}",
+            tr!(
+                "runners-switch-warned",
+                name = name.as_str(),
+                to = to,
+                error = format!("{error:#}")
+            )
+        );
+    }
+    for (name, error) in &switched.refused {
+        eprintln!(
+            "{}",
+            tr!(
+                "runners-switch-refused",
+                name = name.as_str(),
+                from = from,
+                error = format!("{error:#}")
+            )
+        );
+    }
+    Ok(
+        if switched.refused.is_empty() && switched.warned.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        },
+    )
 }

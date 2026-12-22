@@ -219,6 +219,7 @@ fn hook_capture_stays_bounded_while_a_chatty_hook_runs() {
 }
 
 /// Voluntary context switches of the capture reader thread called `name`.
+#[cfg(target_os = "linux")]
 fn reader_wakeups(name: &str) -> u64 {
     let mut total = 0;
     for task in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
@@ -236,6 +237,8 @@ fn reader_wakeups(name: &str) -> u64 {
     total
 }
 
+// Only Linux counts a thread's switches, in /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_idle_capture_reader_does_not_wake() {
     let capture = HookCapture::named("idle-capture").unwrap();
@@ -246,6 +249,28 @@ fn an_idle_capture_reader_does_not_wake() {
     eprintln!("reader wakeups in 1 s idle: {woke}");
     drop(capture);
     assert!(woke < 5, "reader woke {woke} times while idle");
+}
+
+#[test]
+fn the_readers_loop_stays_put_until_there_is_output() {
+    let capture = HookCapture::new().unwrap();
+    let mut writer = capture.try_clone().unwrap();
+    // Looks at the shared state only, so position() cannot do the read.
+    let wait_for = |what: &str, done: &dyn Fn(&CaptureState) -> bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !done(&capture.state.lock().unwrap()) {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_for("the reader never started", &|state| state.rounds > 0);
+    thread::sleep(Duration::from_secs(1));
+    let rounds = capture.state.lock().unwrap().rounds;
+    assert!(rounds < 3, "{rounds} rounds with nothing to read");
+
+    writer.write_all(b"hello\n").unwrap();
+    wait_for("the reader missed the output", &|state| state.total == 6);
+    assert!(capture.state.lock().unwrap().rounds > rounds);
 }
 
 #[test]
@@ -495,4 +520,23 @@ fn launch_notes_wrap_core_warnings_in_pirate_english() {
         launch_note(&warning).as_deref(),
         Some("Warning: gamemode missing")
     );
+}
+
+/// The switch button's own error is told by its type: the same words on
+/// another error, or any other failure, don't offer it.
+#[test]
+fn only_the_other_crossover_error_needs_the_switch() {
+    use wineo_core::Error;
+    let needs = |error: anyhow::Error| start_failed(&error, PanelError::from_error(&error));
+    let words = "use the other one";
+    let typed = anyhow::Error::from(Error::OtherCrossOver(words.into()));
+    assert_eq!(
+        needs(typed),
+        (PanelError::from_error(&anyhow::anyhow!(words)), true)
+    );
+    let wrapped = anyhow::Error::from(Error::OtherCrossOver(words.into())).context("starting");
+    assert!(needs(wrapped).1);
+    assert!(!needs(Error::CrossOver(words.into()).into()).1);
+    assert!(!needs(Error::AlreadyRunning("game".into()).into()).1);
+    assert!(!needs(anyhow::anyhow!(words)).1);
 }

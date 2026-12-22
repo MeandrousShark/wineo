@@ -1,0 +1,180 @@
+# Shakespearean messages that may read exactly like en-US, beside the ones in
+# same_as_english.txt: labels, state words, names, and labels with values that
+# stay in plain English so they're understood at once. A few are short prompts
+# or buttons with no natural Shakespearean wording. Grouped by file.
+
+# art.ftl
+art-ignored-recorded
+art-key-ask-steamgriddb
+art-key-ask-steam
+
+# builds.ftl
+runners-alias
+download-verification
+download-destination
+download-unguided-all
+download-tool-label
+download-releases
+download-releases-page
+download-release-label
+download-next-page
+download-previous-page
+
+# copies.ftl
+review-copy-to
+snapshot-review-current-runner
+snapshot-review-saved-runner
+snapshot-review-config-unchanged
+clone-review-change
+
+# environments.ftl
+templates-built-in
+transfer-links
+links-external
+links-snapshot-external
+links-not-included
+
+# epic.ftl
+epic-state-unfinished
+epic-login-code
+
+# frame.ftl
+join-and
+
+# gog.ftl
+gog-product-fallback
+gog-list-imported
+gog-migrate-conflict
+gog-login-address
+gog-password
+
+# import.ftl
+import-would-fail
+import-steam-unreadable-manifest
+import-heroic-source
+import-heroic-log
+import-heroic-runner-dependency
+heroic-variables
+heroic-wayland-requested
+heroic-runner-copy
+heroic-setting
+heroic-tool
+roms-cores-for
+roms-what-core
+roms-what-folder
+roms-custom
+import-where-label
+import-where-steam
+import-where-gog
+import-where-epic
+import-where-roms
+import-as-label
+import-as-game
+import-as-software
+import-mode-label
+import-destination-label
+import-arch-label
+heroic-game-label
+heroic-edit-mode
+heroic-review-adopt
+heroic-edit-exe
+heroic-edit-cwd
+heroic-edit-args
+heroic-edit-env-item
+heroic-edit-name
+heroic-runner-name
+steam-review-art-cache
+roms-core-in
+roms-core-label
+roms-system-label
+roms-emulator-label
+roms-folder-label
+roms-choice-all
+
+# library.ftl
+trash-prefix-included
+trash-unreadable
+prune-entry
+prune-entry-with-prefix
+prune-entry-unreadable
+prune-pruned
+
+# new.ftl
+new-dry-prefix-new
+
+# picker.ftl
+picker-programs
+picker-row-target
+picker-row-targets
+picker-source-shortcut
+picker-source-exe
+picker-target-label
+picker-target-name
+picker-argument
+picker-desktop-name
+
+# prompt.ftl
+answer-yes-key
+
+# setup.ftl
+setup-targets
+setup-target-desktop
+
+# status.ftl
+status-header-exited
+status-header-exited-code
+status-header-failed
+status-header-failed-code
+status-header-stopped
+status-pid-exited
+status-pid-exited-code
+table-started
+table-ended
+list-and
+stats-untagged
+stats-played-by-value
+stats-running-suffix
+
+# update.ftl
+update-would-fail
+dlc-failed
+dlc-not-installed
+
+# validate.ftl
+validate-group-ok
+validate-level-error
+validate-level-warning
+validate-errors
+validate-warnings
+validate-errors-and-warnings
+
+# wizard.ftl
+wizard-kind-native
+wizard-kind-native-mac
+wizard-template-label
+wizard-sets-runner
+wizard-sets-before-hook
+wizard-sets-after-hook
+wizard-sets-both-hooks
+wizard-sets-started-hook
+wizard-sets-before-started-hooks
+wizard-sets-started-after-hooks
+wizard-sets-all-hooks
+wizard-sets-gameid
+wizard-sets-store
+wizard-sets-env
+wizard-name-label
+wizard-location-label
+wizard-arch-label
+wizard-runner-label
+wizard-how-installer-label
+wizard-how-exe-label
+wizard-art-label
+wizard-review-installer
+wizard-review-existing
+wizard-review-native
+
+# words.ftl
+operation-configure
+operation-hook-before
+operation-hook-after

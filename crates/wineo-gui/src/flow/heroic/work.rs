@@ -21,6 +21,7 @@ use wineo_core::runners::Runners;
 use crate::flow::{artwork, posters};
 use crate::language::tr;
 use crate::runner_label::{self, Choice};
+use wineo_core::capabilities::Capabilities;
 
 use super::{BatchOptions, Draft, Prepared, Refreshed, Review};
 
@@ -101,7 +102,8 @@ pub(super) fn prepare_game(
         runners: names,
         suggested,
         runner,
-        offer: runner_label::offer(paths, &global),
+        // Heroic import is only offered on the Linux list.
+        offer: runner_label::offer(paths, &global, Capabilities::LINUX),
         arguments,
         unparsed_arguments,
         working_directory,
@@ -175,7 +177,7 @@ pub(super) fn batch_options(paths: &Paths) -> Result<BatchOptions, String> {
         runner,
         runners: choices,
         art_fetch_enabled: !global.art.fetch.kinds().is_empty(),
-        offer: runner_label::offer(paths, &global),
+        offer: runner_label::offer(paths, &global, Capabilities::LINUX),
     })
 }
 

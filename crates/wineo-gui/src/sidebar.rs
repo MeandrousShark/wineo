@@ -1,6 +1,7 @@
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Center, Element, Fill, Task, border};
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::paths::Paths;
 use wineo_core::trash::{self, Entry, PendingEntry, Phase, Unreadable};
 
@@ -31,6 +32,16 @@ impl Section {
             Self::Downloads => tr!("sidebar-downloads"),
             Self::Snapshots => tr!("sidebar-snapshots"),
             Self::Settings => tr!("sidebar-settings"),
+        }
+    }
+
+    /// Whether the sidebar has this section on a platform with
+    /// `capabilities`. A missing one has no row, and nothing reaches it.
+    pub(crate) fn shown(self, capabilities: Capabilities) -> bool {
+        match self {
+            Self::Downloads => capabilities.has(Feature::RunnerDownloads),
+            Self::Snapshots => capabilities.has(Feature::Snapshots),
+            _ => true,
         }
     }
 }
@@ -81,7 +92,7 @@ impl TrashBadge {
 }
 
 pub(crate) fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Section> {
-    if !modifiers.control() || modifiers.alt() || modifiers.logo() || modifiers.shift() {
+    if !crate::modifiers::primary_only(modifiers) || modifiers.alt() || modifiers.shift() {
         return None;
     }
     match key.as_ref() {
@@ -129,7 +140,7 @@ impl App {
     }
 
     pub(crate) fn navigate_section(&mut self, section: Section) -> Task<Message> {
-        if self.sidebar_blocked() {
+        if self.sidebar_blocked() || !section.shown(self.capabilities) {
             return Task::none();
         }
         // Reopening would reload the page and discard its edits.
@@ -272,8 +283,12 @@ impl App {
                 Space::new().height(Fill),
                 self.sidebar_row(Section::Trash, blocked),
                 self.sidebar_row(Section::Checkup, blocked),
-                self.sidebar_row(Section::Downloads, blocked),
-                self.sidebar_row(Section::Snapshots, blocked),
+                Section::Downloads
+                    .shown(self.capabilities)
+                    .then(|| self.sidebar_row(Section::Downloads, blocked)),
+                Section::Snapshots
+                    .shown(self.capabilities)
+                    .then(|| self.sidebar_row(Section::Snapshots, blocked)),
                 divider(),
                 self.sidebar_row(Section::Settings, blocked),
             ]
@@ -305,7 +320,7 @@ mod tests {
     }
 
     fn key(app: &mut App, digit: &str) {
-        crate::shortcuts::tests::press(app, digit, Modifiers::CTRL);
+        crate::shortcuts::tests::press(app, digit, Modifiers::COMMAND);
     }
 
     #[test]
@@ -336,12 +351,12 @@ mod tests {
         for digit in ["1", "2", "3", "4"] {
             let _ = app.update(Message::Key(
                 Key::Character(digit.into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 Status::Captured,
             ));
             let _ = app.update(Message::KeyWithFocus(
                 Key::Character(digit.into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 Status::Captured,
                 true,
             ));
@@ -349,8 +364,8 @@ mod tests {
         }
         for modifiers in [
             Modifiers::empty(),
-            Modifiers::CTRL | Modifiers::ALT,
-            Modifiers::CTRL | Modifiers::SHIFT,
+            Modifiers::COMMAND | Modifiers::ALT,
+            Modifiers::COMMAND | Modifiers::SHIFT,
         ] {
             assert_eq!(shortcut(&Key::Character("2".into()), modifiers), None);
         }
@@ -360,26 +375,26 @@ mod tests {
     fn control_comma_ignores_captured_keys_and_extra_modifiers() {
         let (_root, mut app) = fixture();
         assert_eq!(
-            shortcut(&Key::Character(",".into()), Modifiers::CTRL),
+            shortcut(&Key::Character(",".into()), Modifiers::COMMAND),
             Some(Section::Settings)
         );
         let _ = app.update(Message::Key(
             Key::Character(",".into()),
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             Status::Captured,
         ));
         let _ = app.update(Message::KeyWithFocus(
             Key::Character(",".into()),
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             Status::Captured,
             true,
         ));
         assert!(app.settings.is_none());
         for modifiers in [
             Modifiers::empty(),
-            Modifiers::CTRL | Modifiers::ALT,
-            Modifiers::CTRL | Modifiers::SHIFT,
-            Modifiers::CTRL | Modifiers::LOGO,
+            Modifiers::COMMAND | Modifiers::ALT,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Modifiers::COMMAND | crate::modifiers::OTHER,
         ] {
             assert_eq!(shortcut(&Key::Character(",".into()), modifiers), None);
             app.search = "game".into();
@@ -421,7 +436,7 @@ mod tests {
                 key(&mut app, digit);
                 let _ = app.update(Message::KeyWithFocus(
                     Key::Character(digit.into()),
-                    Modifiers::CTRL,
+                    Modifiers::COMMAND,
                     Status::Ignored,
                     false,
                 ));
@@ -442,7 +457,7 @@ mod tests {
             key(&mut app, digit);
             let _ = app.update(Message::KeyWithFocus(
                 Key::Character(digit.into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 Status::Ignored,
                 false,
             ));
@@ -571,7 +586,7 @@ mod tests {
             }
             let _ = app.update(Message::Key(
                 Key::Character("n".into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 Status::Ignored,
             ));
             assert!(app.flow.is_none());

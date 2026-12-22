@@ -4,12 +4,16 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
+#[cfg(target_os = "linux")]
 use std::sync::{Arc, Mutex, PoisonError};
 
 use iced::futures::{SinkExt, Stream};
 use jiff::Timestamp;
+#[cfg(target_os = "linux")]
 use ksni::TrayMethods;
-use tokio::sync::{mpsc, watch};
+#[cfg(target_os = "linux")]
+use tokio::sync::mpsc;
+use tokio::sync::watch;
 use unicode_segmentation::UnicodeSegmentation;
 use wineo_core::paths::Paths;
 use wineo_core::report::{self, OverviewFilter};
@@ -26,7 +30,9 @@ pub(crate) const STOP_ROWS: usize = 8;
 /// Longer names are cut to this many characters, ellipsis included.
 const NAME_LIMIT: usize = 40;
 
+#[cfg(target_os = "linux")]
 pub(crate) const ID: &str = "wineo-gui";
+#[cfg(target_os = "linux")]
 pub(crate) const TITLE: &str = "wineo";
 
 pub(crate) fn open() -> String {
@@ -66,10 +72,13 @@ pub(crate) struct Menu {
     pub(crate) language: &'static str,
 }
 
-/// One Play or Stop row: the environment it acts on and its menu label.
+/// One Play or Stop row: the environment it acts on, its title as the
+/// library shows it, and its tray menu label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Row {
     pub(crate) name: String,
+    /// For the Dock menu, which words it without the tray's escaping.
+    pub(crate) title: String,
     pub(crate) label: String,
 }
 
@@ -77,6 +86,7 @@ impl Row {
     pub(crate) fn play(name: &str, title: &str) -> Self {
         Self {
             name: name.to_owned(),
+            title: title.to_owned(),
             label: tr!("tray-play", title = menu_text(title)),
         }
     }
@@ -84,6 +94,7 @@ impl Row {
     pub(crate) fn stop(name: &str, title: &str) -> Self {
         Self {
             name: name.to_owned(),
+            title: title.to_owned(),
             label: tr!("tray-stop", title = menu_text(title)),
         }
     }
@@ -98,7 +109,8 @@ pub(crate) enum Entry {
 
 impl Menu {
     /// Every entry top to bottom, with a separator only between groups that
-    /// have rows.
+    /// have rows. Only the tray draws them; the Dock menu has its own rows.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(crate) fn entries(&self) -> Vec<Entry> {
         let mut entries = vec![
             Entry::Item(open(), Event::Open),
@@ -146,15 +158,19 @@ impl Menu {
 /// A name cut to `NAME_LIMIT` characters with an ellipsis, with `_` doubled
 /// since dbusmenu reads a single one as a mnemonic.
 pub(crate) fn menu_text(name: &str) -> String {
+    cut_name(name).replace('_', "__")
+}
+
+/// A name cut to `NAME_LIMIT` characters with an ellipsis.
+pub(crate) fn cut_name(name: &str) -> String {
     let characters: Vec<&str> = name.graphemes(true).collect();
-    let cut = if characters.len() > NAME_LIMIT {
+    if characters.len() > NAME_LIMIT {
         let mut cut = characters[..NAME_LIMIT - 1].concat().trim_end().to_owned();
         cut.push('…');
         cut
     } else {
         name.to_owned()
-    };
-    cut.replace('_', "__")
+    }
 }
 
 /// A click in the tray, or the host coming or going.
@@ -219,15 +235,18 @@ impl Default for Tray {
 
 /// The tray service while it's up, so an exit can take the icon down and
 /// wait for that instead of leaving it to the subscription's drop.
+#[cfg(target_os = "linux")]
 #[derive(Clone, Default)]
 pub(crate) struct Running(Arc<Mutex<Option<ksni::Handle<Item>>>>);
 
+#[cfg(target_os = "linux")]
 impl std::fmt::Debug for Running {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Running")
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Running {
     fn set(&self, handle: Option<ksni::Handle<Item>>) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = handle;
@@ -245,8 +264,22 @@ impl Running {
     }
 }
 
+/// No tray on macOS (plan 0078, Q18), so there's never an icon to take down.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Running {}
+
+#[cfg(target_os = "macos")]
+impl Running {
+    pub(crate) fn stop(&self) -> Option<std::future::Ready<()>> {
+        None
+    }
+}
+
 /// The tray service's subscription. Its identity never changes, so it runs
 /// once for as long as it's subscribed.
+// macOS's stand-in service reads neither.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) struct Service {
     pub(crate) menu: watch::Receiver<Menu>,
     pub(crate) running: Running,
@@ -258,6 +291,7 @@ impl Hash for Service {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn service(service: &Service) -> impl Stream<Item = Message> + use<> {
     use iced::futures::StreamExt;
     events(
@@ -268,8 +302,19 @@ pub(crate) fn service(service: &Service) -> impl Stream<Item = Message> + use<> 
     .map(Message::Tray)
 }
 
+/// macOS has no tray (plan 0078, Q18) and never subscribes to this; the Dock
+/// takes its place. It reads as a desktop without a tray host.
+#[cfg(target_os = "macos")]
+pub(crate) fn service(_service: &Service) -> impl Stream<Item = Message> + use<> {
+    iced::stream::channel(1, async |mut output| {
+        let _ = output.send(Message::Tray(Event::Available(false))).await;
+        std::future::pending::<()>().await;
+    })
+}
+
 /// Serves the tray until the stream is dropped, with the menu `menu` holds,
 /// and yields its clicks. The first event says whether a host is there.
+#[cfg(target_os = "linux")]
 pub(crate) fn events(
     mut menu: watch::Receiver<Menu>,
     icons: Vec<ksni::Icon>,
@@ -318,8 +363,10 @@ pub(crate) fn events(
 
 /// Takes the icon down when the stream goes, say when the setting is
 /// turned off.
+#[cfg(target_os = "linux")]
 struct Shutdown(ksni::Handle<Item>, Running);
 
+#[cfg(target_os = "linux")]
 impl Drop for Shutdown {
     fn drop(&mut self) {
         self.1.set(None);
@@ -327,18 +374,21 @@ impl Drop for Shutdown {
     }
 }
 
+#[cfg(target_os = "linux")]
 struct Item {
     menu: Menu,
     send: mpsc::UnboundedSender<Event>,
     icons: Vec<ksni::Icon>,
 }
 
+#[cfg(target_os = "linux")]
 impl Item {
     fn send(&self, event: Event) {
         let _ = self.send.send(event);
     }
 }
 
+#[cfg(target_os = "linux")]
 impl ksni::Tray for Item {
     fn id(&self) -> String {
         ID.to_owned()

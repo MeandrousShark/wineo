@@ -10,7 +10,7 @@ use common::*;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
 fn art(f: &Fixture) -> PathBuf {
-    f.root.path().join("data/wineo/art/hades")
+    f.data_dir().join("art/hades")
 }
 
 fn image(f: &Fixture, name: &str, bytes: &[u8]) -> String {
@@ -79,7 +79,7 @@ fn set_refuses_bad_files_kinds_and_spots() {
     );
     let refused = f.run(&["art", "set", "nope", "icon", &png]);
     assert!(!refused.status.success());
-    assert!(!f.root.path().join("data/wineo/art").exists());
+    assert!(!f.data_dir().join("art").exists());
 }
 
 #[test]
@@ -164,7 +164,7 @@ warning: art for unknown target `old`
 #[test]
 fn key_removal_and_empty_input_never_reach_the_network() {
     let f = Fixture::new();
-    let file = f.root.path().join("data/wineo/steamgriddb.key");
+    let file = f.data_dir().join("steamgriddb.key");
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, "abc\n").unwrap();
 
@@ -185,6 +185,50 @@ fn key_removal_and_empty_input_never_reach_the_network() {
     assert!(!empty.status.success());
     assert_eq!(stderr(&empty), "error: no key entered\n");
     assert!(!file.exists());
+}
+
+/// The tripwire makes a `wineo` that would use the real keyring fail. The
+/// fixture's never do, and the same commands without its switch show that
+/// they'd ask for one and that the tripwire works.
+#[test]
+fn the_fixtures_commands_never_pick_the_real_keyring() {
+    assert!(wineo_core::test_support::stays_off_the_keyring());
+    let f = Fixture::new();
+    f.environment("hades", "[targets.server]\nexe = \"server.exe\"\n");
+    let (switch, _) = wineo_dirs::no_keyring();
+    let tripped = "the keyring failed: a shipped wineo would have used the real one here";
+    for args in [
+        &["art", "key", "--remove"][..],
+        &["art", "fetch", "hades"],
+        &["import", "steam", "--remove-key"],
+    ] {
+        // Steam's commands are refused on macOS before they ask.
+        if cfg!(target_os = "macos") && args.contains(&"steam") {
+            continue;
+        }
+        let run = |command: &mut std::process::Command| {
+            command
+                .env(wineo_core::test_support::KEYRING_TRIPWIRE, "1")
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        for mut command in [f.wineo(), f.wineo_at_home()] {
+            let output = run(&mut command);
+            assert!(
+                !stderr(&output).contains(tripped),
+                "{args:?}: {}",
+                stderr(&output)
+            );
+        }
+        let output = run(f.wineo().env_remove(switch));
+        assert!(!output.status.success(), "{args:?}");
+        assert!(
+            stderr(&output).contains(tripped),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+    }
 }
 
 #[test]
@@ -273,6 +317,8 @@ fn fetch_stops_before_the_network_without_a_key_or_a_spot() {
 /// A 1x1 PNG that decodes, unlike `PNG`, which only has the magic.
 const REAL_PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDAT\x78\x9c\x63\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99\x3d\x1d\0\0\0\0IEND\xae\x42\x60\x82";
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn icon_art_reaches_the_desktop_entry_right_away() {
     let f = Fixture::new();

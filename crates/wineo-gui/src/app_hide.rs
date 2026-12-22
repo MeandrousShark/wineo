@@ -17,8 +17,8 @@ impl App {
     pub(crate) fn hide_for_start(&mut self, name: &str, outcome: StartOutcome) -> Task<Message> {
         if outcome != StartOutcome::Started
             || !self.joins_the_hide()
-            // Without a tray to come back from, the window stays.
-            || !self.tray_shown()
+            // Without the Dock or a tray to come back from, the window stays.
+            || !self.window_comes_back()
             // A close question needs the window to be answered.
             || self.close_prompt
             || self.closing

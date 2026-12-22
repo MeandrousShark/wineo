@@ -118,7 +118,7 @@ fn library_keys_work_while_the_field_is_away() {
     assert_eq!(window.focused(&app), ids(SEARCH_ID));
     window.press(&mut app, Named::Escape);
     assert!(!app.search_open);
-    reported(&mut app, &mut window, character("f"), Modifiers::CTRL);
+    reported(&mut app, &mut window, character("f"), Modifiers::COMMAND);
     assert!(app.search_dropdown_shown(), "Ctrl+F");
     window.press(&mut app, Named::Escape);
 
@@ -131,7 +131,7 @@ fn library_keys_work_while_the_field_is_away() {
     );
     assert!(app.selected.is_some(), "an arrow");
     let layout = app.layout;
-    reported(&mut app, &mut window, character("l"), Modifiers::CTRL);
+    reported(&mut app, &mut window, character("l"), Modifiers::COMMAND);
     assert_ne!(app.layout, layout, "Ctrl+L");
 }
 
@@ -144,7 +144,7 @@ fn slash_and_ctrl_f_open_it_too() {
     assert_eq!(window.focused(&app), ids(SEARCH_ID));
     window.press(&mut app, Named::Escape);
     assert!(!app.search_open);
-    shortcut(&mut app, &mut window, "f", Modifiers::CTRL);
+    shortcut(&mut app, &mut window, "f", Modifiers::COMMAND);
     assert!(app.search_dropdown_shown());
     assert_eq!(window.focused(&app), ids(SEARCH_ID));
 }
@@ -325,6 +325,17 @@ fn tab_and_shift_tab_out_of_the_field_close_it_and_move_on_from_the_icon() {
     window.key(&mut app, Named::Tab, Modifiers::SHIFT);
     assert!(!app.search_open);
     assert_eq!(window.focused(&app), ids(crate::grid::ADD_ID));
+}
+
+#[test]
+fn a_primary_key_tab_neither_closes_the_field_nor_moves_focus() {
+    let (_root, mut app) = library(200);
+    let mut window = Window::new(&mut app);
+    opened_with(&mut app, &mut window, "g");
+    let before = window.focused(&app);
+    window.key(&mut app, Named::Tab, Modifiers::COMMAND);
+    assert!(app.search_open);
+    assert_eq!(window.focused(&app), before);
 }
 
 #[test]

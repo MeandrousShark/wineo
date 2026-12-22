@@ -12,9 +12,9 @@ use wineo_core::cancel::Token;
 use wineo_core::config::ArtFetch;
 use wineo_core::download::{Https, Lazy, Transport};
 use wineo_core::environment::{Currency, Environment, EnvironmentIdentity};
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
-use wineo_core::steamgriddb::{self, Api, Game, KEY_VAR, Key, Keyring, Removed, Saved};
+use wineo_core::steamgriddb::{self, Api, Game, KEY_VAR, Key, KeySource, Keyring, Removed, Saved};
 
 use crate::cancel;
 use crate::commands::desktop;
@@ -199,7 +199,7 @@ fn apply_desktop_for(
 }
 
 fn keyring() -> Box<dyn Keyring> {
-    Box::new(SecretServiceKeyring::steamgriddb())
+    Box::new(SystemKeyring::steamgriddb())
 }
 
 fn key(paths: &Paths, keyring: &dyn Keyring, remove: bool) -> anyhow::Result<()> {
@@ -495,15 +495,16 @@ fn game_name(game: &Game) -> String {
 #[cfg(test)]
 pub const NO_KEY_NOTE: &str = "note: run `wineo art key` to fetch art from SteamGridDB";
 
-/// Whether `new` and `import` can offer art.
-pub enum KeyCheck {
-    Found(Key),
+/// Whether `new` and `import` can offer art. `K` is what was looked for: the
+/// key itself, or only where one is saved.
+pub enum KeyCheck<K = Key> {
+    Found(K),
     Missing,
     /// The lookup failed, like a dismissed keyring prompt.
     Failed(anyhow::Error),
 }
 
-impl KeyCheck {
+impl<K> KeyCheck<K> {
     /// The unstyled line to print instead of offering art, or None with a key.
     pub fn skip_line(&self) -> Option<String> {
         match self {
@@ -541,8 +542,26 @@ fn check_key_with(
     lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
     keyring: &dyn Keyring,
 ) -> KeyCheck {
-    match steamgriddb::find_key(paths, lookup, keyring) {
-        Ok(Some(key)) => KeyCheck::Found(key),
+    checked(steamgriddb::find_key(paths, lookup, keyring))
+}
+
+/// Whether there is a key, for a question that comes before it is needed.
+/// The key isn't read, which macOS may ask the user about.
+fn check_key_saved(paths: &Paths) -> KeyCheck<KeySource> {
+    check_key_saved_with(paths, |var| std::env::var_os(var), &*keyring())
+}
+
+fn check_key_saved_with(
+    paths: &Paths,
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+    keyring: &dyn Keyring,
+) -> KeyCheck<KeySource> {
+    checked(steamgriddb::find_source(paths, lookup, keyring))
+}
+
+fn checked<K>(found: wineo_core::Result<Option<K>>) -> KeyCheck<K> {
+    match found {
+        Ok(Some(found)) => KeyCheck::Found(found),
         Ok(None) => KeyCheck::Missing,
         Err(err) => KeyCheck::Failed(err.into()),
     }
@@ -567,6 +586,7 @@ pub enum Pick<'a, I, W> {
 /// stand in for.
 pub struct Access<'a> {
     pub check_key: Box<dyn Fn() -> KeyCheck + 'a>,
+    pub key_saved: Box<dyn Fn() -> KeyCheck<KeySource> + 'a>,
     pub transport: Box<dyn Fn() -> anyhow::Result<Box<dyn Transport>> + 'a>,
 }
 
@@ -577,6 +597,7 @@ impl<'a> Access<'a> {
         let https = Lazy::new();
         Self {
             check_key: Box::new(|| check_key(paths)),
+            key_saved: Box::new(|| check_key_saved(paths)),
             transport: Box::new(move || Ok(Box::new(https.https()?.clone()))),
         }
     }
@@ -1215,7 +1236,7 @@ pub(crate) mod fake {
     /// exits 3 unless that entry ends holding the new id.
     pub(crate) fn replace_environment_command(paths: &Paths, name: &str) -> String {
         format!(
-            "cp '{0}' '{0}.new' && mv '{0}.new' '{0}' && sed -i 's/^id = \".*\"$/id = \"{1}\"/' '{2}' && grep -q '^id = \"{1}\"$' '{2}' || exit 3",
+            "cp '{0}' '{0}.new' && mv '{0}.new' '{0}' && sed 's/^id = \".*\"$/id = \"{1}\"/' '{2}' > '{2}.new' && mv '{2}.new' '{2}' && grep -q '^id = \"{1}\"$' '{2}' || exit 3",
             paths.environment_config(name).display(),
             "0123456789abcdef0123456789abcdef",
             paths.library_file().display(),

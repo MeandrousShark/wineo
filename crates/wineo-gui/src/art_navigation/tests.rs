@@ -1,6 +1,7 @@
 use super::*;
 use iced::event::Status;
 use std::fs;
+use std::time::Duration;
 use wineo_core::art::{self, Kind};
 use wineo_core::config::GlobalConfig;
 use wineo_core::environment::Environment;
@@ -472,7 +473,6 @@ fn late_lookup_and_preview_results_after_close_are_dropped() {
 
 #[test]
 fn a_failed_game_lookup_retries_with_backoff_until_it_succeeds_or_closes() {
-    use std::time::Duration;
     let (_root, mut app) = fixture();
     art::save_game(&app.paths, "game", 77).unwrap();
     let _ = app.update(Message::SteamGridDbKeyPresenceLoaded(1, true));
@@ -489,7 +489,7 @@ fn a_failed_game_lookup_retries_with_backoff_until_it_succeeds_or_closes() {
         let sequence = app.art_pages["game"].lookup_sequence;
         send(
             &mut app,
-            art_page::Event::GameLoaded(sequence, 77, Err("offline".into())),
+            art_page::Event::GameLoaded(sequence, 77, Err(art_page::LookupError::Other)),
         );
         expected = art_page::next_backoff(expected);
         assert_eq!(app.art_pages["game"].lookup_backoff(), expected);
@@ -1337,4 +1337,195 @@ fn a_game_saved_after_closing_began_starts_no_fill() {
     );
     assert!(!app.art_pages["game"].busy());
     assert!(!app.art_busy());
+}
+
+/// `name`'s Art page open and loaded, with game 77 saved for it.
+fn open_looking_up(app: &mut App, name: &str) {
+    art::save_game(&app.paths, name, 77).unwrap();
+    let _ = app.update(Message::ContextArt(name.into()));
+    reload(app, name);
+}
+
+fn reload(app: &mut App, name: &str) {
+    let snapshot = art_page::load_snapshot(&app.paths, name);
+    let sequence = app.art_pages[name].load_sequence;
+    send_art(app, name, art_page::Event::Loaded(sequence, snapshot));
+}
+
+fn send_art(app: &mut App, name: &str, event: art_page::Event) {
+    let generation = app.art_pages[name].generation;
+    let _ = app.update(Message::ArtPage(name.into(), generation, event));
+}
+
+fn lookups(app: &App, name: &str) -> u64 {
+    app.art_pages[name].lookup_sequence
+}
+
+/// The running lookup of `name`'s game ends with `error`.
+fn fail_lookup(app: &mut App, name: &str, error: art_page::LookupError) {
+    let sequence = lookups(app, name);
+    send_art(
+        app,
+        name,
+        art_page::Event::GameLoaded(sequence, 77, Err(error)),
+    );
+}
+
+/// A key save finishes after its Settings page closed, and the check for a
+/// key that follows finds one, as before the save.
+fn save_key_late(app: &mut App) {
+    use crate::settings::{Event, steamgriddb};
+    let sequence = app.steamgriddb_sequence + 1;
+    app.steamgriddb_sequence = sequence;
+    app.steamgriddb_pending.insert((900, sequence));
+    let _ = app.update(Message::Settings(Event::SteamGridDbKeySaved(
+        900,
+        sequence,
+        None,
+        Ok(steamgriddb::Saved {
+            status: steamgriddb::Status {
+                source: Some(wineo_core::steamgriddb::KeySource::Keyring),
+                override_note: false,
+            },
+            warning: None,
+            result: None,
+        }),
+    )));
+    let _ = app.update(Message::SteamGridDbKeyPresenceLoaded(
+        app.steamgriddb_sequence,
+        true,
+    ));
+}
+
+/// Opens Change on `name`'s page and starts a search, giving its sequence.
+fn search(app: &mut App, name: &str) -> u64 {
+    send_art(app, name, art_page::Event::Change);
+    send_art(app, name, art_page::Event::Search);
+    app.art_pages[name]
+        .searching()
+        .expect("a search is running")
+}
+
+fn finish_search(app: &mut App, name: &str, sequence: u64) {
+    send_art(
+        app,
+        name,
+        art_page::Event::Searched(sequence, Ok(Vec::new())),
+    );
+}
+
+fn set_key_available(app: &mut App, available: bool) {
+    let sequence = app.steamgriddb_sequence + 1;
+    let _ = app.update(Message::SteamGridDbKeyPresenceLoaded(sequence, available));
+}
+
+#[test]
+fn a_lookup_the_keyring_stopped_waits_until_the_key_may_work() {
+    type Recovery = (&'static str, fn(&mut App));
+    let recoveries: [Recovery; 3] = [
+        ("a new key", save_key_late),
+        ("the key coming back", |app| {
+            set_key_available(app, false);
+            set_key_available(app, true);
+        }),
+        ("a search that worked", |app| {
+            let sequence = search(app, "game");
+            finish_search(app, "game", sequence);
+        }),
+    ];
+    for (recovery, recover) in recoveries {
+        let (_root, mut app) = fixture();
+        set_key_available(&mut app, true);
+        open_looking_up(&mut app, "game");
+        let asked = lookups(&app, "game");
+        fail_lookup(&mut app, "game", art_page::LookupError::NoKey);
+        assert_eq!(app.art_pages["game"].lookup_backoff(), Duration::ZERO);
+
+        send_art(&mut app, "game", art_page::Event::RetryLookup(asked, 77));
+        reload(&mut app, "game");
+        set_key_available(&mut app, true);
+        let failed = search(&mut app, "game");
+        send_art(
+            &mut app,
+            "game",
+            art_page::Event::Searched(failed, Err("denied".into())),
+        );
+        // These began before the text changed, or Change closed.
+        let old_text = search(&mut app, "game");
+        send_art(
+            &mut app,
+            "game",
+            art_page::Event::SearchText("hades".into()),
+        );
+        finish_search(&mut app, "game", old_text);
+        let closed = search(&mut app, "game");
+        send_art(&mut app, "game", art_page::Event::CancelChange);
+        finish_search(&mut app, "game", closed);
+        assert_eq!(lookups(&app, "game"), asked, "nothing asks again");
+
+        recover(&mut app);
+        assert_eq!(lookups(&app, "game"), asked + 1, "{recovery}");
+        reload(&mut app, "game");
+        assert_eq!(lookups(&app, "game"), asked + 1, "one lookup at a time");
+    }
+}
+
+#[test]
+fn a_key_saved_while_a_lookup_waits_on_the_old_one_is_tried_once() {
+    let (_root, mut app) = fixture();
+    set_key_available(&mut app, true);
+    open_looking_up(&mut app, "game");
+    let asked = lookups(&app, "game");
+    save_key_late(&mut app);
+    assert_eq!(lookups(&app, "game"), asked, "the first is still running");
+    fail_lookup(&mut app, "game", art_page::LookupError::NoKey);
+    assert_eq!(lookups(&app, "game"), asked + 1);
+    fail_lookup(&mut app, "game", art_page::LookupError::NoKey);
+    assert_eq!(lookups(&app, "game"), asked + 1);
+}
+
+#[test]
+fn a_new_key_leaves_other_failed_lookups_to_their_timer() {
+    let (_root, mut app) = fixture();
+    set_key_available(&mut app, true);
+    open_looking_up(&mut app, "game");
+    let asked = lookups(&app, "game");
+    fail_lookup(&mut app, "game", art_page::LookupError::Other);
+    save_key_late(&mut app);
+    assert_eq!(lookups(&app, "game"), asked);
+    send_art(&mut app, "game", art_page::Event::RetryLookup(asked, 77));
+    assert_eq!(lookups(&app, "game"), asked + 1);
+}
+
+#[test]
+fn a_key_appearing_looks_up_only_the_game_on_screen() {
+    let (_root, mut app) = fixture();
+    open_looking_up(&mut app, "game");
+    send_art(&mut app, "game", art_page::Event::Back);
+    open_looking_up(&mut app, "other");
+    assert_eq!(app.art_page.as_deref(), Some("other"));
+    let closed = lookups(&app, "game");
+    let shown = lookups(&app, "other");
+    set_key_available(&mut app, true);
+    assert_eq!(lookups(&app, "game"), closed);
+    assert_eq!(lookups(&app, "other"), shown + 1);
+
+    // Opening the closed one looks its game up then.
+    send_art(&mut app, "other", art_page::Event::Back);
+    let _ = app.update(Message::ContextArt("game".into()));
+    reload(&mut app, "game");
+    assert_eq!(lookups(&app, "game"), closed + 1);
+}
+
+#[test]
+fn opening_a_page_again_asks_once_more_after_the_keyring_stopped_its_lookup() {
+    let (_root, mut app) = fixture();
+    set_key_available(&mut app, true);
+    open_looking_up(&mut app, "game");
+    fail_lookup(&mut app, "game", art_page::LookupError::NoKey);
+    send_art(&mut app, "game", art_page::Event::Back);
+    let closed = lookups(&app, "game");
+    let _ = app.update(Message::ContextArt("game".into()));
+    reload(&mut app, "game");
+    assert_eq!(lookups(&app, "game"), closed + 1);
 }

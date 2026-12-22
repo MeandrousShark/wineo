@@ -17,7 +17,7 @@ use crate::error::{Error, Result};
 use crate::files;
 use crate::name;
 use crate::paths::Paths;
-use crate::runner::Runner;
+use crate::runner::{Family, Runner};
 use crate::runners::Runners;
 
 /// Shipped templates, used when no file of the same name is installed. `latest`
@@ -67,8 +67,15 @@ impl Template {
     /// The runner this template asks for, by name, with `proton` resolved to
     /// the newest Proton build installed or `fallback` when there is none.
     /// None when it asks for no runner at all.
+    /// On a platform without Linux runners, one that isn't CrossOver is
+    /// replaced by `fallback` too, so the gaming template works on a Mac.
     pub fn runner_name(&self, runners: &Runners, fallback: &str) -> Result<Option<String>> {
+        let linux = crate::capabilities::Capabilities::current()
+            .has(crate::capabilities::Feature::LinuxRunners);
         match self.runner.as_deref() {
+            Some(name) if !linux && !crate::crossover::is_name(name) => {
+                Ok(Some(fallback.to_owned()))
+            }
             Some(NEWEST_PROTON) => Ok(Some(match runners.newest_proton()? {
                 Some(runner) => runner.name().to_owned(),
                 None => fallback.to_owned(),
@@ -79,15 +86,60 @@ impl Template {
 
     /// The template as it applies on `runner`. Proton bundles its own DXVK
     /// and vkd3d-proton, so a template's picks of those are left out for it.
-    /// The flag says whether anything was.
+    /// CrossOver picks its graphics backend in the bottle and runs no
+    /// wrappers or winetricks, so everything it can't do is left out there
+    /// (`dropped_on` names them). The flag says whether anything was.
     pub fn for_runner(&self, runner: &Runner) -> (Template, bool) {
         let mut fitted = self.clone();
-        if runner.is_proton() && (fitted.dxvk.is_some() || fitted.vkd3d.is_some()) {
-            fitted.dxvk = None;
-            fitted.vkd3d = None;
-            return (fitted, true);
+        let dropped = self.dropped_on(runner);
+        for key in &dropped {
+            match *key {
+                "dxvk" => fitted.dxvk = None,
+                "vkd3d" => fitted.vkd3d = None,
+                "winetricks" => fitted.winetricks.clear(),
+                "gamemode" => fitted.gamemode = None,
+                "mangohud" => fitted.mangohud = None,
+                "wayland" => fitted.wayland = None,
+                "gamescope" => fitted.gamescope = None,
+                _ => unreachable!("dropped_on names only these"),
+            }
         }
-        (fitted, false)
+        (fitted, !dropped.is_empty())
+    }
+
+    /// The keys `for_runner` leaves out on `runner`, in the order a config
+    /// lists them.
+    pub fn dropped_on(&self, runner: &Runner) -> Vec<&'static str> {
+        let mut dropped = Vec::new();
+        let components = match runner.family() {
+            Family::Proton | Family::CrossOver => true,
+            Family::Wine => false,
+        };
+        if components {
+            dropped.extend(self.dxvk.as_ref().map(|_| "dxvk"));
+            dropped.extend(self.vkd3d.as_ref().map(|_| "vkd3d"));
+        }
+        if runner.family() == Family::CrossOver {
+            // Turned off is harmless, so only what asks for something goes.
+            let on = |set: Option<bool>| set == Some(true);
+            for (key, asks) in [
+                ("winetricks", !self.winetricks.is_empty()),
+                ("gamemode", on(self.gamemode)),
+                ("mangohud", on(self.mangohud)),
+                ("wayland", on(self.wayland)),
+                (
+                    "gamescope",
+                    self.gamescope
+                        .as_ref()
+                        .is_some_and(|setting| setting.on().is_some()),
+                ),
+            ] {
+                if asks {
+                    dropped.push(key);
+                }
+            }
+        }
+        dropped
     }
 
     /// Adds everything the template sets to a new environment's config.

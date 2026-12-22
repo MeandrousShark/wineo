@@ -259,7 +259,7 @@ where
                 *modifiers = iced::keyboard::Modifiers::empty();
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if over => {
-                if modifiers.control()
+                if crate::modifiers::primary(*modifiers)
                     && let Some(on_zoom) = self.zoom.on_zoom
                 {
                     shell.publish(on_zoom(*delta));

@@ -4,6 +4,10 @@
 //! The game runs under a fake wine that never prints its arguments, so
 //! only the game's command line can hold them.
 
+// The fake Legendary and its sweep read /proc and signal through pidfds, so
+// these tests only run on Linux.
+#![cfg(target_os = "linux")]
+
 mod common;
 
 use std::fs;
@@ -101,10 +105,7 @@ fn launch_calls(epic: &Epic) -> usize {
 }
 
 fn pids_file(epic: &Epic) -> PathBuf {
-    epic.f
-        .root
-        .path()
-        .join(format!("data/wineo/prefixes/{NAME}/fake-pids"))
+    epic.f.data_dir().join(format!("prefixes/{NAME}/fake-pids"))
 }
 
 /// The running game's arguments, read from its process, waiting for a game

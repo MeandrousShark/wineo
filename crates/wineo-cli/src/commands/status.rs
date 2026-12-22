@@ -66,7 +66,7 @@ fn running(paths: &Paths, json_output: bool) -> anyhow::Result<ExitCode> {
     let now = Timestamp::now();
     let tz = LocalZone::new();
     // Something holding an environment is happening now too, and so may be
-    // whatever an unresolved installer left, so both show up here.
+    // whatever a lost run or an unresolved installer left, so all show here.
     let library = library_state::lenient(paths);
     let overview = report::overview(
         paths,
@@ -99,12 +99,20 @@ fn running(paths: &Paths, json_output: bool) -> anyhow::Result<ExitCode> {
 /// Renders the full `status <name>` block, including its trailing newline.
 fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     let mut lines = vec![header(report, now, tz)];
+    if report.bottle_busy {
+        lines.push(format!("{:LABEL_INDENT$}{}", "", tr!("status-bottle-busy")));
+    }
     if let Some(operation) = report.busy {
         lines.push(label_line(&tr!("status-busy"), &words::busy(operation)));
     } else if report.unresolved {
         lines.push(label_line(
             &tr!("status-busy"),
             &tr!("status-unresolved", name = report.name.as_str()),
+        ));
+    } else if report.status.lost {
+        lines.push(label_line(
+            &tr!("status-busy"),
+            &tr!("status-lost-run", name = report.name.as_str()),
         ));
     }
     if let Some(run) = &report.status.run {

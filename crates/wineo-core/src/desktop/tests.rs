@@ -2,6 +2,11 @@ use super::*;
 use std::ffi::OsString;
 use std::os::unix::fs::symlink;
 
+/// Where an entry goes, which tests always have, being Linux-only.
+fn entry_path(paths: &Paths, environment: &str, target: &str) -> PathBuf {
+    super::entry_path(paths, environment, target).unwrap()
+}
+
 /// An XDG root, an environment config, and a prefix holding its executable.
 struct Fixture {
     _root: tempfile::TempDir,
@@ -360,7 +365,8 @@ fn an_emulated_game_is_a_game_and_other_native_programs_are_not() {
         fs::write(
             &path,
             format!(
-                "kind = 'native'\n{emulation}[targets.prime]\nexe = '/bin/true'\ndesktop = true\n"
+                "kind = 'native'\n{emulation}[targets.prime]\nexe = '{}'\ndesktop = true\n",
+                crate::test_script::true_program().display()
             ),
         )
         .unwrap();
@@ -1028,7 +1034,10 @@ fn proxied_entry_does_not_replace_or_remove_a_native_name_collision() {
     fs::create_dir_all(native_config.parent().unwrap()).unwrap();
     fs::write(
         &native_config,
-        "kind = 'native'\n[targets.foo-steam]\nexe = '/bin/true'\ndesktop = true\n",
+        format!(
+            "kind = 'native'\n[targets.foo-steam]\nexe = '{}'\ndesktop = true\n",
+            crate::test_script::true_program().display()
+        ),
     )
     .unwrap();
     let native = Environment::load(&fixture.paths, "x").unwrap();

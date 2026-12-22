@@ -27,6 +27,45 @@ const GROUP_POLL_MAX: Duration = Duration::from_secs(1);
 /// Long enough for killed members to become zombies, and too short to wait
 /// out anything still running, which stays unconfirmed.
 const LEADERLESS_GRACE: Duration = Duration::from_millis(200);
+/// How long a group wait keeps going through reads that say nothing, since
+/// one can fail for a moment, like a macOS process table that grew while it
+/// was read. Giving up at once would end a stop before its kill.
+const UNREADABLE_GRACE: Duration = Duration::from_secs(1);
+
+/// How long a group wait gives a group that lost its leader, and reads that
+/// say nothing, before calling the group unconfirmed, and when it gives up
+/// whatever it is waiting for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Graces {
+    pub leaderless: Duration,
+    pub unreadable: Duration,
+    /// None for a wait its caller bounds, or that has none.
+    pub until: Option<Instant>,
+}
+
+impl Graces {
+    /// For waits with an owner still around to stop the run in order.
+    pub const LIVE: Self = Self {
+        leaderless: LEADERLESS_GRACE,
+        unreadable: UNREADABLE_GRACE,
+        until: None,
+    };
+
+    /// For cleaning up after a lost run, which waits out its whole `bound`.
+    /// Its group has no live leader by the time its kill lands, so a member
+    /// still exiting reads as leaderless, and on a loaded Mac one can take
+    /// longer than `LEADERLESS_GRACE` to go. Nothing is signaled while it
+    /// waits, so waiting longer only delays the answer. The wait ends when
+    /// `bound` from now runs out, as its caller's does, so a wait run on a
+    /// thread of its own doesn't go on polling after the cleanup returned.
+    pub fn lost(bound: Duration) -> Self {
+        Self {
+            leaderless: bound,
+            unreadable: bound,
+            until: Instant::now().checked_add(bound),
+        }
+    }
+}
 /// How long `wait_idle_noting` waits quietly. A prefix with nothing running
 /// answers well within this.
 const IDLE_NOTE_AFTER: Duration = Duration::from_millis(250);
@@ -69,11 +108,32 @@ impl Eq for Runner {}
 
 /// Proton is driven entirely through umu, so it shares no executables with a
 /// plain wine build rather than being another way to reach the same ones.
+/// CrossOver is reached through its own wrapper, which takes a bottle rather
+/// than `WINEPREFIX`; `wineserver` is its arm64 server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Kind {
-    Wine { wine: PathBuf, wineserver: PathBuf },
-    Proton { root: PathBuf },
+    Wine {
+        wine: PathBuf,
+        wineserver: PathBuf,
+    },
+    Proton {
+        root: PathBuf,
+    },
+    CrossOver {
+        app: PathBuf,
+        wine: PathBuf,
+        wineserver: PathBuf,
+    },
+}
+
+/// Which kind of runner a `Runner` is, for callers that act differently on
+/// each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    Wine,
+    Proton,
+    CrossOver,
 }
 
 impl Runner {
@@ -86,6 +146,7 @@ impl Runner {
         self.directory.as_deref().or_else(|| match &self.kind {
             Kind::Proton { root } => Some(root.as_path()),
             Kind::Wine { wine, .. } => wine.parent(),
+            Kind::CrossOver { app, .. } => Some(app.as_path()),
         })
     }
 
@@ -163,6 +224,23 @@ impl Runner {
         }
     }
 
+    /// A CrossOver app, by the runner name that found it. The caller has
+    /// checked the app's layout.
+    pub(crate) fn crossover(name: String, app: PathBuf) -> Self {
+        let bin = app.join("Contents/SharedSupport/CrossOver/bin");
+        Self {
+            name,
+            selection: None,
+            directory: None,
+            source: Source::Wineo,
+            kind: Kind::CrossOver {
+                wine: bin.join("wine"),
+                wineserver: bin.join("wineserver-arm64"),
+                app,
+            },
+        }
+    }
+
     /// A runner whose `wine` and `wineserver` both resolve to `true` on PATH,
     /// so tests can run real commands without wine installed.
     #[cfg(test)]
@@ -170,6 +248,16 @@ impl Runner {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let true_bin = find_in_path(&path, "true").expect("`true` must be on PATH");
         Self::wine_build(name.to_owned(), true_bin.clone(), true_bin)
+    }
+
+    /// A CrossOver runner whose app isn't there, for tests that only need its
+    /// kind or its command line.
+    #[cfg(test)]
+    pub(crate) fn fake_crossover(name: &str) -> Self {
+        Self::crossover(
+            name.to_owned(),
+            PathBuf::from("/Applications/CrossOver.app"),
+        )
     }
 
     /// A Proton runner pointing nowhere, for tests that only need its kind.
@@ -186,6 +274,15 @@ impl Runner {
         match self.kind {
             Kind::Wine { .. } => "wine",
             Kind::Proton { .. } => "proton",
+            Kind::CrossOver { .. } => "crossover",
+        }
+    }
+
+    pub fn family(&self) -> Family {
+        match self.kind {
+            Kind::Wine { .. } => Family::Wine,
+            Kind::Proton { .. } => Family::Proton,
+            Kind::CrossOver { .. } => Family::CrossOver,
         }
     }
 
@@ -193,10 +290,31 @@ impl Runner {
         matches!(self.kind, Kind::Proton { .. })
     }
 
+    /// The CrossOver app folder. None for any other kind.
+    pub fn app(&self) -> Option<&Path> {
+        match &self.kind {
+            Kind::CrossOver { app, .. } => Some(app),
+            Kind::Wine { .. } | Kind::Proton { .. } => None,
+        }
+    }
+
+    pub fn is_crossover(&self) -> bool {
+        matches!(self.kind, Kind::CrossOver { .. })
+    }
+
+    /// Refuses work CrossOver can't do, which only exists on macOS, with the
+    /// platform's one message.
+    pub(crate) fn not_on_crossover(&self) -> Result<()> {
+        if self.is_crossover() {
+            return Err(Error::Unavailable);
+        }
+        Ok(())
+    }
+
     /// What wineo actually spawns, for naming it in an error.
     pub fn launcher(&self) -> &'static str {
         match self.kind {
-            Kind::Wine { .. } => "wine",
+            Kind::Wine { .. } | Kind::CrossOver { .. } => "wine",
             Kind::Proton { .. } => UMU,
         }
     }
@@ -207,22 +325,28 @@ impl Runner {
     /// Proton that is decided at umu's exit by whether anything is still live
     /// in its process group (`Host::outlived_by`).
     pub fn outlives_program(&self) -> bool {
-        !self.is_proton()
+        match self.family() {
+            // CrossOver's wrapper returns when a launcher hands off, as Wine's does.
+            Family::Wine | Family::CrossOver => true,
+            Family::Proton => false,
+        }
     }
 
     /// The resolved executables, for handing to a program that runs wine
     /// itself. Absolute, so a different PATH can't select another build.
-    /// None for Proton, which has no wine wineo is meant to run directly.
+    /// None for Proton, which has no wine wineo is meant to run directly, and
+    /// for CrossOver, whose wrapper takes a bottle rather than `WINEPREFIX`.
     pub fn wine_path(&self) -> Option<&Path> {
         match &self.kind {
             Kind::Wine { wine, .. } => Some(wine),
-            Kind::Proton { .. } => None,
+            Kind::Proton { .. } | Kind::CrossOver { .. } => None,
         }
     }
 
+    /// CrossOver's arm64 wineserver takes `WINEPREFIX` the way Wine's does.
     pub fn wineserver_path(&self) -> Option<&Path> {
         match &self.kind {
-            Kind::Wine { wineserver, .. } => Some(wineserver),
+            Kind::Wine { wineserver, .. } | Kind::CrossOver { wineserver, .. } => Some(wineserver),
             Kind::Proton { .. } => None,
         }
     }
@@ -231,7 +355,8 @@ impl Runner {
     /// the compatdata directory and keeps its prefix in `pfx/` under it.
     pub fn wine_prefix(&self, prefix: &Path) -> PathBuf {
         match self.kind {
-            Kind::Wine { .. } => prefix.to_owned(),
+            // A CrossOver environment's prefix is the bottle itself.
+            Kind::Wine { .. } | Kind::CrossOver { .. } => prefix.to_owned(),
             Kind::Proton { .. } => prefix.join("pfx"),
         }
     }
@@ -252,6 +377,7 @@ impl Runner {
             }
             Kind::Proton { root } => std::fs::read(root.join("proton"))
                 .is_ok_and(|script| contains(&script, b"PROTON_ENABLE_WAYLAND")),
+            Kind::CrossOver { .. } => false,
         }
     }
 
@@ -259,9 +385,37 @@ impl Runner {
     /// through umu. The caller appends the program and its arguments. Also
     /// blocks wine's own menu builder, unless the inherited environment already
     /// opts back in. `prefix` is the configured directory, not `wine_prefix`:
-    /// umu makes `pfx/` underneath it itself.
+    /// umu makes `pfx/` underneath it itself. CrossOver's command ends in
+    /// the `--` that closes the wrapper's options, so the program has to be a
+    /// Windows path (`crossover::windows_path`) or a built-in name.
     pub fn command(&self, prefix: &Path, wrappers: &[OsString]) -> Result<Command> {
+        self.command_with(prefix, wrappers, |key| std::env::var(key).ok())
+    }
+
+    /// `command`, with `inherited` reading wineo's own environment.
+    fn command_with(
+        &self,
+        prefix: &Path,
+        wrappers: &[OsString],
+        inherited: impl Fn(&str) -> Option<String>,
+    ) -> Result<Command> {
         let mut command = match &self.kind {
+            Kind::CrossOver { wine, .. } => {
+                if !wrappers.is_empty() {
+                    // Every wrapper is refused on CrossOver before a launch
+                    // gets here.
+                    return Err(Error::Unavailable);
+                }
+                let dll = with_menu_builder_disabled(inherited("WINEDLLOVERRIDES").as_deref());
+                let debugmsg = inherited("WINEDEBUG");
+                return Ok(crate::crossover::command(
+                    wine,
+                    prefix,
+                    &dll,
+                    debugmsg.as_deref(),
+                    None,
+                ));
+            }
             Kind::Wine { wine, .. } => wrapped(wine, wrappers),
             Kind::Proton { root } => {
                 let umu = find_umu().ok_or(Error::ProgramNotFound(UMU))?;
@@ -270,21 +424,41 @@ impl Runner {
                 command
             }
         };
-        let overrides =
-            with_menu_builder_disabled(std::env::var("WINEDLLOVERRIDES").ok().as_deref());
+        let overrides = with_menu_builder_disabled(inherited("WINEDLLOVERRIDES").as_deref());
         command
             .env("WINEPREFIX", prefix)
             .env("WINEDLLOVERRIDES", overrides);
         Ok(command)
     }
 
+    /// CrossOver's wrapper bound to the bottle `prefix`, up to the `--` before
+    /// the program (`crossover::command`). None for any other kind.
+    pub(crate) fn crossover_command(
+        &self,
+        prefix: &Path,
+        dll: &str,
+        debugmsg: Option<&str>,
+        workdir: Option<&Path>,
+    ) -> Option<Command> {
+        match &self.kind {
+            Kind::CrossOver { wine, .. } => Some(crate::crossover::command(
+                wine, prefix, dll, debugmsg, workdir,
+            )),
+            Kind::Wine { .. } | Kind::Proton { .. } => None,
+        }
+    }
+
     /// A `wineserver` invocation bound to `prefix`. Proton has no wineserver
     /// wineo can reach, so its runs are ended through the process group instead.
     fn wineserver(&self, prefix: &Path) -> Option<Command> {
-        let wineserver = self.wineserver_path()?;
-        let mut command = Command::new(wineserver);
-        command.env("WINEPREFIX", self.wine_prefix(prefix));
-        Some(command)
+        match &self.kind {
+            Kind::Proton { .. } => None,
+            Kind::Wine { wineserver, .. } | Kind::CrossOver { wineserver, .. } => {
+                let mut command = Command::new(wineserver);
+                command.env("WINEPREFIX", self.wine_prefix(prefix));
+                Some(command)
+            }
+        }
     }
 
     /// Blocks until every process in the prefix has exited and wineserver has
@@ -407,7 +581,19 @@ impl Runner {
 
     /// Requires the recorded process-group identity before it can confirm that
     /// the group is gone.
-    pub fn wait_settled_owned(&self, prefix: &Path, identity: Option<&Identity>) -> Result<()> {
+    pub fn wait_settled_owned(
+        &self,
+        prefix: &Path,
+        identity: Option<&Identity>,
+        graces: Graces,
+    ) -> Result<()> {
+        self.wait_server_gone(prefix)?;
+        wait_for_recorded_group_within(identity, graces)
+    }
+
+    /// `wineserver -w` for a runner that has one: the part of
+    /// [`wait_settled_owned`](Self::wait_settled_owned) before the group's.
+    pub(crate) fn wait_server_gone(&self, prefix: &Path) -> Result<()> {
         if let Some(mut command) = self.wineserver(prefix) {
             let status = on_its_own(command.arg("-w"))
                 .status()
@@ -416,7 +602,7 @@ impl Runner {
                 return Err(Error::Unsettled(format!("wineserver -w failed ({status})")));
             }
         }
-        wait_for_recorded_group(identity)
+        Ok(())
     }
 
     /// Settlement for the owner that still holds the live operation lock.
@@ -440,9 +626,13 @@ impl Runner {
     /// Asks running programs to close: a Windows logoff for wine, SIGTERM to
     /// umu's process group for Proton, which has no wineserver to talk to.
     pub fn end_session(&self, prefix: &Path, group: Option<u32>) -> Result<()> {
-        if self.is_proton() {
-            signal_group(group, Signal::TERM)?;
-            return Ok(());
+        match self.family() {
+            Family::Proton => {
+                signal_group(group, Signal::TERM)?;
+                return Ok(());
+            }
+            // CrossOver logs off through its wrapper, as the plan's stop does.
+            Family::Wine | Family::CrossOver => {}
         }
         on_its_own(
             self.command(prefix, &[])?
@@ -462,8 +652,9 @@ impl Runner {
         identity: Option<&Identity>,
         tracked: &TrackedChild,
     ) -> Result<GroupOwnership> {
-        if self.is_proton() {
-            return signal_tracked_group(identity, Signal::TERM, tracked);
+        match self.family() {
+            Family::Proton => return signal_tracked_group(identity, Signal::TERM, tracked),
+            Family::Wine | Family::CrossOver => {}
         }
         let ownership = crate::process::group_ownership(identity);
         if ownership != GroupOwnership::Owned {
@@ -480,8 +671,12 @@ impl Runner {
 
     /// Kills whatever is left without giving programs a chance to clean up.
     pub fn kill(&self, prefix: &Path, group: Option<u32>) -> Result<Killed> {
-        let Some(mut command) = self.wineserver(prefix) else {
-            return signal_group(group, Signal::KILL);
+        let mut command = match (self.family(), self.wineserver(prefix)) {
+            (Family::Proton, _) => return signal_group(group, Signal::KILL),
+            (Family::Wine | Family::CrossOver, Some(command)) => command,
+            (Family::Wine | Family::CrossOver, None) => {
+                unreachable!("Wine and CrossOver always have a wineserver")
+            }
         };
         on_its_own(command.arg("-k"))
             .status()
@@ -534,10 +729,13 @@ impl Runner {
         if ownership != GroupOwnership::Owned {
             return Ok(ownership);
         }
-        if self.is_proton() {
-            return identity
-                .signal_if_owned(Signal::KILL)
-                .context(|| "failed to signal tracked process group".to_owned());
+        match self.family() {
+            Family::Proton => {
+                return identity
+                    .signal_if_owned(Signal::KILL)
+                    .context(|| "failed to signal tracked process group".to_owned());
+            }
+            Family::Wine | Family::CrossOver => {}
         }
         self.kill(prefix, Some(identity.group))?;
         Ok(GroupOwnership::Owned)
@@ -552,8 +750,9 @@ impl Runner {
         identity: Option<&Identity>,
         tracked: &TrackedChild,
     ) -> Result<GroupOwnership> {
-        if self.is_proton() {
-            return signal_tracked_group(identity, Signal::KILL, tracked);
+        match self.family() {
+            Family::Proton => return signal_tracked_group(identity, Signal::KILL, tracked),
+            Family::Wine | Family::CrossOver => {}
         }
         let Some(identity) = identity else {
             return Ok(GroupOwnership::Unknown);
@@ -590,6 +789,7 @@ impl Runner {
                 let version = text.split_whitespace().next_back()?.to_owned();
                 (!version.is_empty()).then_some(version)
             }
+            Kind::CrossOver { app, .. } => crate::crossover::version(app),
         }
     }
 }
@@ -606,6 +806,11 @@ fn signal_group(group: Option<u32>, signal: Signal) -> Result<Killed> {
     match kill_process_group(pid, signal) {
         Ok(()) => Ok(Killed::Done),
         Err(Errno::SRCH) => Ok(Killed::Gone),
+        // macOS refuses a group left with only zombies, which have nothing
+        // left to kill.
+        Err(Errno::PERM) if crate::os::refused_for_zombies(pid.as_raw_nonzero().get() as u32) => {
+            Ok(Killed::Gone)
+        }
         Err(err) => {
             Err(io::Error::from(err)).context(|| format!("failed to signal process group {pid:?}"))
         }
@@ -640,13 +845,18 @@ pub(crate) fn signal_tracked_group(
 /// Waits for a recorded group to be gone, for cleaning up after a run whose
 /// owner died. Only an identified group can be confirmed.
 pub fn wait_for_recorded_group(identity: Option<&Identity>) -> Result<()> {
+    wait_for_recorded_group_within(identity, Graces::LIVE)
+}
+
+/// [`wait_for_recorded_group`], giving up on the group after `graces`.
+pub fn wait_for_recorded_group_within(identity: Option<&Identity>, graces: Graces) -> Result<()> {
     let Some(identity) = identity else {
         return Err(Error::Unsettled(
             "no complete process identity was recorded".to_owned(),
         ));
     };
     // Callers bound this with a timeout, so it keeps a steady cadence.
-    wait_for_owned_group(identity, GROUP_POLL)
+    wait_for_owned_group(identity, GROUP_POLL, graces)
 }
 
 pub(crate) fn wait_for_live_group(identity: Option<&Identity>, unbounded: bool) -> Result<()> {
@@ -655,7 +865,7 @@ pub(crate) fn wait_for_live_group(identity: Option<&Identity>, unbounded: bool) 
             "no complete process identity was recorded".to_owned(),
         ));
     };
-    wait_for_owned_group(identity, live_poll_cap(unbounded))
+    wait_for_owned_group(identity, live_poll_cap(unbounded), Graces::LIVE)
 }
 
 /// Back off only in a wait with no deadline, where the run can last a whole
@@ -677,39 +887,143 @@ fn backed_off(poll: Duration, max: Duration) -> Duration {
 
 /// Polls until an owned group has nothing live left. A killed group can lose
 /// its leader a moment before the rest, which leaves ownership unknown, so it
-/// gets `LEADERLESS_GRACE` to finish exiting.
-fn wait_for_owned_group(identity: &Identity, max_poll: Duration) -> Result<()> {
-    let group = identity.group;
-    let leaderless_deadline = Instant::now() + LEADERLESS_GRACE;
+/// gets the leaderless grace from then to finish exiting.
+fn wait_for_owned_group(identity: &Identity, max_poll: Duration, graces: Graces) -> Result<()> {
+    wait_for_owned_group_graced(
+        identity.group,
+        max_poll,
+        graces,
+        || identity.ownership(),
+        crate::process::group_has_live_members,
+        crate::process::leaderless_group_settled,
+    )
+}
+
+/// `wait_for_owned_group` with its reads given: the group's ownership,
+/// whether it has live members, and whether a leaderless one has settled.
+#[cfg(test)]
+fn wait_for_owned_group_by(
+    group: u32,
+    max_poll: Duration,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> Result<()> {
+    wait_for_owned_group_graced(group, max_poll, Graces::LIVE, ownership, live, settled)
+}
+
+/// `wait_for_owned_group_by` at the steady cadence a bounded wait keeps,
+/// giving up after `graces`.
+pub(crate) fn wait_for_owned_group_within(
+    group: u32,
+    graces: Graces,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> Result<()> {
+    wait_for_owned_group_graced(group, GROUP_POLL, graces, ownership, live, settled)
+}
+
+/// `wait_for_owned_group_by`, giving up after `graces`.
+fn wait_for_owned_group_graced(
+    group: u32,
+    max_poll: Duration,
+    graces: Graces,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> Result<()> {
+    // Counted from the read that finds the leader gone, since a wait can
+    // start long before its kill lands, and started over if the leader
+    // reads as present again.
+    let mut leaderless_deadline = None;
+    let mut unreadable_since = None;
+    let mut last = None;
     let mut poll = GROUP_POLL;
     loop {
-        match identity.ownership() {
+        if graces.until.is_some_and(|until| Instant::now() >= until) {
+            return Err(Error::Unsettled(
+                "process-group ownership could not be confirmed in time".to_owned(),
+            ));
+        }
+        let ownership = ownership();
+        // Reads that said nothing about one state don't count against the
+        // other.
+        if last.is_some_and(|last| last != ownership) {
+            unreadable_since = None;
+        }
+        last = Some(ownership);
+        match ownership {
             GroupOwnership::Gone => return Ok(()),
-            GroupOwnership::Owned => match crate::process::group_has_live_members(group) {
-                Some(false) => return Ok(()),
-                Some(true) => {
-                    std::thread::sleep(poll);
-                    poll = backed_off(poll, max_poll);
+            GroupOwnership::Owned => {
+                leaderless_deadline = None;
+                let read_at = Instant::now();
+                match live(group) {
+                    Some(false) => return Ok(()),
+                    Some(true) => {
+                        unreadable_since = None;
+                        pause(poll, graces.until);
+                        poll = backed_off(poll, max_poll);
+                    }
+                    None => unreadable(
+                        &mut unreadable_since,
+                        read_at,
+                        graces,
+                        "process-group members could not be inspected",
+                    )?,
                 }
-                None => {
-                    return Err(Error::Unsettled(
-                        "process-group members could not be inspected".to_owned(),
-                    ));
+            }
+            GroupOwnership::Unknown => {
+                // Only a read begun before the deadline can be followed by
+                // another, so a slow one that runs past it gets one more, and
+                // the first is always in time.
+                let read_at = Instant::now();
+                let deadline = *leaderless_deadline.get_or_insert(read_at + graces.leaderless);
+                match settled(group) {
+                    Some(true) => return Ok(()),
+                    Some(false) if read_at < deadline => {
+                        unreadable_since = None;
+                        pause(GROUP_POLL, graces.until);
+                    }
+                    Some(false) => {
+                        return Err(Error::Unsettled(
+                            "process-group ownership could not be confirmed".to_owned(),
+                        ));
+                    }
+                    None => unreadable(
+                        &mut unreadable_since,
+                        read_at,
+                        graces,
+                        "process-group ownership could not be confirmed",
+                    )?,
                 }
-            },
-            GroupOwnership::Unknown => match crate::process::leaderless_group_settled(group) {
-                Some(true) => return Ok(()),
-                Some(false) if Instant::now() < leaderless_deadline => {
-                    std::thread::sleep(GROUP_POLL);
-                }
-                _ => {
-                    return Err(Error::Unsettled(
-                        "process-group ownership could not be confirmed".to_owned(),
-                    ));
-                }
-            },
+            }
         }
     }
+}
+
+/// Waits a moment after a read begun at `read_at` that said nothing, or
+/// fails with `message` once reads begun since `since` for the unreadable
+/// grace have said nothing, so a slow read is judged by when it began.
+fn unreadable(
+    since: &mut Option<Instant>,
+    read_at: Instant,
+    graces: Graces,
+    message: &str,
+) -> Result<()> {
+    if read_at.saturating_duration_since(*since.get_or_insert(read_at)) >= graces.unreadable {
+        return Err(Error::Unsettled(message.to_owned()));
+    }
+    pause(GROUP_POLL, graces.until);
+    Ok(())
+}
+
+/// Sleeps for `wait`, cut short at `until`.
+fn pause(wait: Duration, until: Option<Instant>) {
+    let left = until.map_or(wait, |until| {
+        wait.min(until.saturating_duration_since(Instant::now()))
+    });
+    std::thread::sleep(left);
 }
 
 /// `program`, or `wrappers... program` when something like gamemoderun
@@ -768,6 +1082,29 @@ fn on_its_own(command: &mut Command) -> &mut Command {
     quietly(command).process_group(0)
 }
 
+/// The test-only switch that lets Linux runners (Wine, Proton, umu) run on
+/// macOS. Unpromised, like every `WINEO_TEST_*` variable.
+#[cfg(debug_assertions)]
+const LINUX_RUNNERS_SWITCH: &str = "WINEO_TEST_LINUX_RUNNERS";
+
+/// Whether a Linux runner may run here: always on Linux, and on macOS only
+/// with `WINEO_TEST_LINUX_RUNNERS=1`. Nothing refuses on it yet. The macOS
+/// refusals (plan 0078 step 9) gate on this, so the suite of fake Wine and
+/// umu runners keeps covering the Darwin process layer, while their own
+/// tests leave it unset.
+pub fn linux_runners_allowed() -> bool {
+    // Read only in debug builds, like the other test overrides.
+    #[cfg(debug_assertions)]
+    let switch = std::env::var_os(LINUX_RUNNERS_SWITCH);
+    #[cfg(not(debug_assertions))]
+    let switch: Option<std::ffi::OsString> = None;
+    linux_runners_allowed_by(switch.as_deref())
+}
+
+fn linux_runners_allowed_by(switch: Option<&OsStr>) -> bool {
+    cfg!(target_os = "linux") || switch == Some(OsStr::new("1"))
+}
+
 /// Looks `program` up on the current PATH.
 pub fn find_on_path(program: &str) -> Option<PathBuf> {
     find_in_path(&std::env::var_os("PATH").unwrap_or_default(), program)
@@ -806,6 +1143,318 @@ mod tests {
 
     use super::*;
 
+    /// A CrossOver command is the wrapper on the bottle with the menu builder
+    /// off, and a launch wrapper in front of it is refused until runs arrive.
+    #[test]
+    fn a_crossover_command_runs_the_wrapper_and_refuses_launch_wrappers() {
+        let runner = Runner::fake_crossover("crossover");
+        let command = runner
+            .command_with(Path::new("/bottles/game"), &[], |_| None)
+            .unwrap();
+        assert_eq!(
+            command.get_program(),
+            "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine"
+        );
+        let args = |command: &Command| -> Vec<String> {
+            command
+                .get_args()
+                .map(|arg| arg.to_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(
+            args(&command),
+            [
+                "--bottle",
+                "/bottles/game",
+                "--no-gui",
+                "--no-convert",
+                "--dll",
+                "winemenubuilder.exe=d",
+                "--"
+            ]
+        );
+        // What wineo inherited becomes the flags, and a menu builder
+        // override of its own is kept.
+        let inherited = runner
+            .command_with(Path::new("/bottles/game"), &[], |key| match key {
+                "WINEDLLOVERRIDES" => Some("winemenubuilder.exe=n".to_owned()),
+                "WINEDEBUG" => Some("-all".to_owned()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            args(&inherited)[4..],
+            ["--dll", "winemenubuilder.exe=n", "--debugmsg", "-all", "--"]
+        );
+        let prefix = command
+            .get_envs()
+            .find(|(key, _)| *key == "WINEPREFIX")
+            .map(|(_, value)| value);
+        assert_eq!(prefix, Some(None), "the wrapper sets the bottle itself");
+
+        let err = runner
+            .command(Path::new("/bottles/game"), &[OsString::from("gamemoderun")])
+            .unwrap_err();
+        assert_eq!(err.to_string(), "Not available on macOS.");
+    }
+
+    #[test]
+    fn linux_runners_run_on_linux_and_on_macos_only_with_the_switch() {
+        let linux = cfg!(target_os = "linux");
+        assert_eq!(linux_runners_allowed_by(None), linux);
+        assert_eq!(linux_runners_allowed_by(Some(OsStr::new("0"))), linux);
+        assert_eq!(linux_runners_allowed_by(Some(OsStr::new(""))), linux);
+        assert!(linux_runners_allowed_by(Some(OsStr::new("1"))));
+    }
+
+    /// macOS refuses a signal to a group of only zombies with `EPERM`, which
+    /// the group's end has nothing left to kill. Linux delivers it.
+    #[test]
+    fn a_group_of_only_zombies_is_signalled_without_an_error() {
+        let child = crate::test_script::KillOnDrop::group(
+            std::process::Command::new("sh")
+                .args(["-c", "exit 0"])
+                .process_group(0)
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !crate::process::leader_exited(child.child()).unwrap() {
+            assert!(Instant::now() < deadline, "the leader never exited");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let expected = if cfg!(target_os = "macos") {
+            Killed::Gone
+        } else {
+            Killed::Done
+        };
+        for signal in [Signal::TERM, Signal::KILL] {
+            assert_eq!(
+                signal_group(Some(child.id()), signal).unwrap(),
+                expected,
+                "{signal:?}"
+            );
+        }
+    }
+
+    /// A read that fails for a moment doesn't end the wait, which would end
+    /// a stop before its kill. One that keeps failing still does.
+    #[test]
+    fn a_group_wait_rides_out_reads_that_fail_for_a_moment() {
+        let reads = std::cell::Cell::new(0);
+        let flaky = |_| {
+            reads.set(reads.get() + 1);
+            (reads.get() > 3).then_some(false)
+        };
+        let owned = || GroupOwnership::Owned;
+        let never = |_| -> Option<bool> { panic!("the group was owned") };
+        wait_for_owned_group_by(1, GROUP_POLL, owned, flaky, never).unwrap();
+        assert_eq!(reads.get(), 4);
+
+        let leaderless = || GroupOwnership::Unknown;
+        reads.set(0);
+        let settles = |_| {
+            reads.set(reads.get() + 1);
+            (reads.get() > 3).then_some(true)
+        };
+        wait_for_owned_group_by(1, GROUP_POLL, leaderless, never, settles).unwrap();
+
+        let began = Instant::now();
+        let broken = wait_for_owned_group_by(1, GROUP_POLL, owned, |_| None, never);
+        assert!(matches!(broken, Err(Error::Unsettled(_))), "{broken:?}");
+        assert!(began.elapsed() >= UNREADABLE_GRACE);
+        // A live read in between starts the grace over. Timed from that read,
+        // not from the start, since a slow runner stretches every poll.
+        reads.set(0);
+        let read_at = std::cell::Cell::new(None);
+        let mostly_broken = |_| {
+            reads.set(reads.get() + 1);
+            if reads.get() == 2 {
+                read_at.set(Some(Instant::now()));
+                Some(true)
+            } else {
+                None
+            }
+        };
+        let broken = wait_for_owned_group_by(1, GROUP_POLL, owned, mostly_broken, never);
+        assert!(broken.is_err());
+        let since_read = read_at.get().expect("the live read happened").elapsed();
+        assert!(
+            since_read >= UNREADABLE_GRACE,
+            "gave up {since_read:?} after it"
+        );
+
+        // So does a leaderless read that says the group is still settling.
+        reads.set(0);
+        let read_at = std::cell::Cell::new(None);
+        let began = Instant::now();
+        let settling_once = |_| {
+            reads.set(reads.get() + 1);
+            if reads.get() == 2 {
+                read_at.set(Some(Instant::now()));
+                Some(false)
+            } else {
+                None
+            }
+        };
+        let broken = wait_for_owned_group_by(1, GROUP_POLL, leaderless, never, settling_once);
+        assert!(broken.is_err());
+        let read_at = read_at.get().expect("the settling read happened");
+        // A runner too slow to reach that read within the leaderless grace
+        // ends the wait at it, by design, and can't show the reset.
+        if read_at - began < LEADERLESS_GRACE {
+            let since_read = read_at.elapsed();
+            assert!(
+                since_read >= UNREADABLE_GRACE,
+                "gave up {since_read:?} after it"
+            );
+        }
+    }
+
+    /// A wait that starts well before its kill lands still gives the group
+    /// the whole leaderless grace, from the first read that found the
+    /// leader gone.
+    #[test]
+    fn the_leaderless_grace_counts_from_the_first_read_without_the_leader() {
+        let reads = std::cell::Cell::new(0);
+        // Each owned read waits a poll, so the leader goes after more than
+        // the whole grace.
+        let ownership = || {
+            reads.set(reads.get() + 1);
+            if reads.get() <= 4 {
+                GroupOwnership::Owned
+            } else {
+                GroupOwnership::Unknown
+            }
+        };
+        let settled_reads = std::cell::Cell::new(0);
+        let settles_second = |_| {
+            settled_reads.set(settled_reads.get() + 1);
+            Some(settled_reads.get() > 1)
+        };
+        let began = Instant::now();
+        let waited =
+            wait_for_owned_group_by(1, GROUP_POLL, ownership, |_| Some(true), settles_second);
+        assert!(began.elapsed() > LEADERLESS_GRACE);
+        waited.unwrap();
+        assert_eq!(settled_reads.get(), 2);
+    }
+
+    /// A read begun before the deadline that only answers after it doesn't
+    /// end the wait: one more read follows, and finds a group that settled
+    /// right at the deadline. Timed from the first read, however late a
+    /// stalled runner makes it.
+    #[test]
+    fn a_group_settling_at_the_leaderless_deadline_gets_a_read_after_it() {
+        let starts = std::cell::RefCell::new(Vec::<Instant>::new());
+        let settled = |_| {
+            let start = Instant::now();
+            let first = *starts.borrow().first().unwrap_or(&start);
+            starts.borrow_mut().push(start);
+            let settles_at = first + LEADERLESS_GRACE;
+            if start >= settles_at {
+                return Some(true);
+            }
+            // A slow read, still saying what it saw when it began.
+            let answered = settles_at + Duration::from_millis(100);
+            std::thread::sleep(answered.saturating_duration_since(Instant::now()));
+            Some(false)
+        };
+        let never = |_| -> Option<bool> { panic!("the group was never owned") };
+        wait_for_owned_group_by(1, GROUP_POLL, || GroupOwnership::Unknown, never, settled).unwrap();
+        let starts = starts.into_inner();
+        assert_eq!(starts.len(), 2, "{starts:?}");
+        assert!(starts[1] >= starts[0] + LEADERLESS_GRACE);
+    }
+
+    /// A slow ownership read doesn't eat into the grace: it counts from the
+    /// settlement read that follows.
+    #[test]
+    fn the_leaderless_grace_starts_at_the_settlement_read() {
+        let ownership = || {
+            std::thread::sleep(LEADERLESS_GRACE + Duration::from_millis(100));
+            GroupOwnership::Unknown
+        };
+        let reads = std::cell::Cell::new(0);
+        let settles_second = |_| {
+            reads.set(reads.get() + 1);
+            Some(reads.get() > 1)
+        };
+        let never = |_| -> Option<bool> { panic!("the group was never owned") };
+        wait_for_owned_group_by(1, GROUP_POLL, ownership, never, settles_second).unwrap();
+        assert_eq!(reads.get(), 2);
+    }
+
+    /// The leader reading as present again starts the grace over, so an
+    /// earlier read that couldn't find it doesn't use up the grace its
+    /// real exit gets.
+    #[test]
+    fn the_leaderless_grace_starts_over_once_the_leader_reads_present() {
+        let reads = std::cell::Cell::new(0);
+        // Leaderless once, then owned for longer than the grace, then gone.
+        let ownership = || {
+            reads.set(reads.get() + 1);
+            match reads.get() {
+                1 => GroupOwnership::Unknown,
+                2..=5 => GroupOwnership::Owned,
+                _ => GroupOwnership::Unknown,
+            }
+        };
+        let settled_reads = std::cell::Cell::new(0);
+        let settles_third = |_| {
+            settled_reads.set(settled_reads.get() + 1);
+            Some(settled_reads.get() > 2)
+        };
+        wait_for_owned_group_by(1, GROUP_POLL, ownership, |_| Some(true), settles_third).unwrap();
+        assert_eq!(settled_reads.get(), 3);
+    }
+
+    /// Reads that said nothing while the group was owned don't count
+    /// against the leaderless one, nor the other way round.
+    #[test]
+    fn unreadable_time_starts_over_when_ownership_changes() {
+        for owned_first in [true, false] {
+            let began = Instant::now();
+            let switched = move || began.elapsed() >= Duration::from_millis(700);
+            let ownership = || match (owned_first, switched()) {
+                (true, false) | (false, true) => GroupOwnership::Owned,
+                _ => GroupOwnership::Unknown,
+            };
+            // Nothing readable until well after the first state's reads
+            // would have used up the grace.
+            let readable = move || began.elapsed() >= Duration::from_millis(1500);
+            let live = |_| readable().then_some(false);
+            let settled = |_| readable().then_some(true);
+            wait_for_owned_group_by(1, GROUP_POLL, ownership, live, settled)
+                .unwrap_or_else(|err| panic!("owned first: {owned_first}: {err:?}"));
+        }
+    }
+
+    /// A read that says nothing is judged by when it began, so one begun
+    /// inside the unreadable grace that answers after it gets one more.
+    #[test]
+    fn a_slow_settlement_read_that_says_nothing_is_judged_by_when_it_began() {
+        // The second read, begun a poll after the first, answers only once
+        // the grace has passed since the first; the third settles.
+        let starts = std::cell::RefCell::new(Vec::<Instant>::new());
+        let settled = |_| {
+            let mut starts = starts.borrow_mut();
+            starts.push(Instant::now());
+            match starts.len() {
+                1 => None,
+                2 => {
+                    let answered = starts[0] + UNREADABLE_GRACE + Duration::from_millis(100);
+                    drop(starts);
+                    std::thread::sleep(answered.saturating_duration_since(Instant::now()));
+                    None
+                }
+                _ => Some(true),
+            }
+        };
+        let never = |_| -> Option<bool> { panic!("the group was never owned") };
+        wait_for_owned_group_by(1, GROUP_POLL, || GroupOwnership::Unknown, never, settled).unwrap();
+    }
+
     #[test]
     fn group_polling_backs_off_to_the_cap() {
         let sequence = |max| {
@@ -826,8 +1475,8 @@ mod tests {
 
     #[test]
     fn finds_first_executable_on_path() {
-        let first = tempfile::tempdir().unwrap();
-        let second = tempfile::tempdir().unwrap();
+        let first = crate::test_script::tempdir();
+        let second = crate::test_script::tempdir();
         // Not executable, so it must be skipped.
         fs::write(first.path().join("wine"), "").unwrap();
         let wine = second.path().join("wine");
@@ -851,7 +1500,7 @@ mod tests {
 
     #[test]
     fn canceling_a_copy_idle_wait_does_not_kill_the_source_prefix() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let server = root.path().join("wineserver");
         let started = root.path().join("started");
         let killed = root.path().join("killed");
@@ -887,7 +1536,7 @@ mod tests {
 
     #[test]
     fn a_wine_build_supports_wayland_when_it_ships_the_driver() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let build = |name: &str, lib: Option<&str>| {
             let dir = root.path().join(name);
             touch(&dir.join("bin/wine"), "");
@@ -908,7 +1557,7 @@ mod tests {
 
     #[test]
     fn a_proton_build_supports_wayland_when_its_script_knows_the_variable() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_script::tempdir();
         let build = |name: &str, script: Option<&str>| {
             let dir = root.path().join(name);
             fs::create_dir_all(&dir).unwrap();

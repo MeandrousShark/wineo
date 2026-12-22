@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
@@ -15,9 +16,10 @@ use crate::cancel::Token;
 use crate::config::GlobalConfig;
 use crate::environment::Environment;
 use crate::error::Error;
-use crate::operation::{Locks, Operation};
+use crate::operation::{Guard, Locks, Operation};
 use crate::paths::Paths;
 use crate::process::{Ended, Escalation, Step};
+use crate::runner::Runner;
 use crate::runtime::{Runtime, exit_code};
 use crate::supervisor::{Notice, Settle, Supervisor, Watched};
 
@@ -59,6 +61,15 @@ pub enum ExecEvent {
 /// the folder's in-use lock, so a launcher that hands off to the game keeps
 /// the folder in use until the game quits. Canceling then asks the
 /// prefix's programs to close, and forcing kills them, like `wineo stop`.
+///
+/// On CrossOver the program runs detached in the bottle, so a folder's exec
+/// waits for its wrapper and then for the bottle to be idle. A cancel at any
+/// point, including one raised from the `Exited` event, sees to the bottle
+/// as any CrossOver exec cancel does: with nothing else in the environment
+/// or its prefix its wineserver ends the bottle, and with a run, running or
+/// lost, or another exec there, only the wait stops and the program may
+/// still be open. The folder stays in use until then, while the launch and
+/// prefix locks go once the bottle is seen to.
 pub fn exec(
     paths: &Paths,
     name: &str,
@@ -95,7 +106,16 @@ pub fn exec(
         ExecResolution::ExplicitPaths,
     )?;
     let prefix = launch.host.prefix().expect("exec always runs in a prefix");
-    let _guard = Locks::new(paths).acquire(Operation::Launch, name, &[prefix])?;
+    let bottle = Bottle {
+        paths,
+        name,
+        program,
+        guard: RefCell::new(Some(Locks::new(paths).acquire(
+            Operation::Launch,
+            name,
+            &[prefix],
+        )?)),
+    };
     Environment::ensure_exists(paths, name)?;
     Runtime::new(paths, name).check_resolved(name)?;
     let folders = super::orchestration::protect_as(paths, &environment, &launch, token, "exec")?;
@@ -104,7 +124,16 @@ pub fn exec(
     })?;
     check_cancel(token)?;
     if folders.is_empty() {
-        return run(&launch, global.stop_timeout, token, &mut events);
+        return run(&launch, global.stop_timeout, token, &bottle, &mut events);
+    }
+    if launch.host.runner().is_some_and(Runner::is_crossover) {
+        let status = run(&launch, global.stop_timeout, token, &bottle, &mut events)?;
+        // A cancel after the wrapper exited, even one from its `Exited`
+        // event, still sees to the bottle: the wait takes it at once.
+        if !bottle.seen_to() {
+            wait_for_bottle(&launch.host, token, &bottle, &mut events)?;
+        }
+        return Ok(status);
     }
     run_settled(
         &launch,
@@ -268,6 +297,146 @@ pub fn watch_settled(
     }
 }
 
+/// What cancelling an `exec` on CrossOver did besides stopping the wrapper,
+/// which is all of it the exec's process group holds: the program runs
+/// detached in the bottle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BottleCancel {
+    /// Nothing else was in the environment or its prefix, so `wineserver -k`
+    /// ended the bottle's programs.
+    Ended,
+    /// A run holds the bottle, or one was lost there, so ending its programs
+    /// would end the run's too. Only the wrapper is stopped, and the program
+    /// may still be open.
+    WrapperOnly,
+    /// `WrapperOnly`, but what else is in the bottle isn't a run of the
+    /// environment: another exec, or something else holding its prefix.
+    Shared,
+    /// `wineserver -k` ran, but the bottle still runs something, or couldn't
+    /// be asked.
+    Unconfirmed,
+}
+
+/// The bottle half of cancelling an `exec` of `name` on `host`. None when
+/// the host isn't CrossOver, or `guard` is already gone.
+///
+/// `guard` is the exec's own from `Operation::Launch`, taken here. The bottle
+/// is only ended once it's the sole holder of the environment and the prefix,
+/// and it stays that, with the run lock, through the kill, so nothing can
+/// start in the bottle in the meantime. It's let go afterwards, since a
+/// canceled exec still ending its wrapper mustn't keep another cancel from
+/// the bottle.
+pub fn cancel_in_bottle(
+    paths: &Paths,
+    name: &str,
+    host: &Host,
+    guard: &mut Option<Guard>,
+) -> Result<Option<BottleCancel>, Error> {
+    let Host::Wine { runner, prefix } = host else {
+        return Ok(None);
+    };
+    if !runner.is_crossover() {
+        return Ok(None);
+    }
+    let Some(guard) = guard.take() else {
+        return Ok(None);
+    };
+    let runtime = Runtime::new(paths, name);
+    let Some(_alone) = guard.claim(GIVE_UP)? else {
+        return Ok(Some(if runtime.is_running()? {
+            BottleCancel::WrapperOnly
+        } else {
+            BottleCancel::Shared
+        }));
+    };
+    let Some(_lock) = runtime.try_lock()? else {
+        return Ok(Some(BottleCancel::WrapperOnly));
+    };
+    // A run still marked running with its lock free was lost, and what it
+    // started may still run in the bottle, whoever owns it now.
+    if runtime
+        .read_state()?
+        .is_some_and(|run| run.status == crate::runtime::RunStatus::Running)
+    {
+        return Ok(Some(BottleCancel::WrapperOnly));
+    }
+    // A `-k` that couldn't even run proves nothing ended.
+    if runner.kill(prefix, None).is_err() {
+        return Ok(Some(BottleCancel::Unconfirmed));
+    }
+    Ok(Some(
+        match crate::crossover::bottle::in_use(runner, prefix) {
+            Ok(false) => BottleCancel::Ended,
+            Ok(true) | Err(_) => BottleCancel::Unconfirmed,
+        },
+    ))
+}
+
+/// What a canceled exec needs to reach a CrossOver bottle, and its locks.
+struct Bottle<'a> {
+    paths: &'a Paths,
+    name: &'a str,
+    program: &'a str,
+    /// Held until the exec ends, or a cancel has seen to the bottle.
+    guard: RefCell<Option<Guard>>,
+}
+
+impl Bottle<'_> {
+    /// Whether a cancel has seen to the bottle already.
+    fn seen_to(&self) -> bool {
+        self.guard.borrow().is_none()
+    }
+
+    /// Ends the bottle's programs or says why it didn't, as lines among the
+    /// program's output, the way the CLI prints them. False when the bottle
+    /// still runs something after its kill.
+    fn cancel(&self, host: &Host, events: &mut impl FnMut(ExecEvent)) -> bool {
+        let mut guard = self.guard.borrow_mut();
+        match cancel_in_bottle(self.paths, self.name, host, &mut guard) {
+            Ok(Some(BottleCancel::WrapperOnly)) => events(ExecEvent::OutputLine(
+                crate::crossover::text::exec_left_open(self.program, self.name),
+            )),
+            Ok(Some(BottleCancel::Shared)) => events(ExecEvent::OutputLine(
+                crate::crossover::text::exec_left_open_shared(self.program),
+            )),
+            Ok(Some(BottleCancel::Unconfirmed)) => return false,
+            Ok(Some(BottleCancel::Ended) | None) => {}
+            Err(err) => events(ExecEvent::OutputLine(format!(
+                "warning: {}",
+                crate::error::chain(&err)
+            ))),
+        }
+        true
+    }
+}
+
+/// Keeps a CrossOver exec from a game folder going until its bottle is
+/// idle, so the folder stays in use while what it started runs. A cancel
+/// here sees to the bottle as one during the wrapper does: a run's game is
+/// never ended.
+fn wait_for_bottle(
+    host: &Host,
+    token: &Token,
+    bottle: &Bottle,
+    events: &mut impl FnMut(ExecEvent),
+) -> anyhow::Result<()> {
+    let Host::Wine { runner, prefix } = host else {
+        return Ok(());
+    };
+    match runner.wait_idle_for_copy(prefix, token) {
+        Err(Error::Canceled(_)) => {
+            events(ExecEvent::Stopping);
+            if !bottle.cancel(host, events) {
+                return Err(
+                    Error::Unsettled(crate::crossover::text::EXEC_STOP_FAILED.to_owned()).into(),
+                );
+            }
+            Ok(())
+        }
+        other => Ok(other?),
+    }
+}
+
 fn check_cancel(token: &Token) -> anyhow::Result<()> {
     if token.is_canceled() {
         return Err(Error::Canceled("exec").into());
@@ -279,6 +448,7 @@ fn run(
     launch: &Launch,
     stop_timeout: u32,
     token: &Token,
+    bottle: &Bottle,
     events: &mut impl FnMut(ExecEvent),
 ) -> anyhow::Result<ExitStatus> {
     // Descendants can inherit output past the immediate child's exit. A file
@@ -296,6 +466,10 @@ fn run(
     crate::process::quiet_core_dumps(&child);
     events(ExecEvent::Started);
     let mut escalation = Escalation::new(Duration::from_secs(stop_timeout.into()), None);
+    // A forced cancel starts at the kill, so the bottle is seen to on
+    // whichever step comes first.
+    let mut bottle_done = false;
+    let mut bottle_stopped = true;
     // Output lands in a file, which has nothing to wait on.
     let stopped = crate::process::stop_group(
         &child,
@@ -310,21 +484,31 @@ fn run(
                 Some(Step::Kill) => events(ExecEvent::Killing),
                 Some(Step::Rekill) => {}
             }
+            if !std::mem::replace(&mut bottle_done, true) {
+                bottle_stopped = bottle.cancel(&launch.host, events);
+            }
             Ok(())
         },
     );
+    // The third value: the stop gave up, so it already killed the group
+    // until none was left or its bound ran out.
     let failed = match stopped {
         Ok(Ok(ended)) => Ok(ended),
-        Ok(Err((err, ended))) => Err((anyhow::Error::from(err), ended == Ended::Stopped)),
+        Ok(Err((err, ended))) => Err((anyhow::Error::from(err), ended == Ended::Stopped, true)),
         Err(err) => Err((
             anyhow::Error::from(err).context("failed to stop exec process group"),
+            false,
             false,
         )),
     };
     let ended = match failed {
         Ok(ended) => ended,
-        Err((err, settled)) => {
-            let reaped = crate::process::kill_and_reap(&mut child);
+        Err((err, settled, gave_up)) => {
+            let reaped = if gave_up {
+                crate::process::kill_once_and_reap(&mut child)
+            } else {
+                crate::process::kill_and_reap(&mut child)
+            };
             return Err(if settled && reaped {
                 err
             } else {
@@ -335,6 +519,9 @@ fn run(
     let status = child.wait().context("failed to wait for exec")?;
     if ended == Ended::Unconfirmed {
         return Err(Error::Unsettled(UNCONFIRMED.to_owned()).into());
+    }
+    if !bottle_stopped {
+        return Err(Error::Unsettled(crate::crossover::text::EXEC_STOP_FAILED.to_owned()).into());
     }
     // Read only what is present now; handed-off programs can keep writing,
     // and must not extend the lifetime of this worker.

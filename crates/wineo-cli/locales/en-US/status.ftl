@@ -13,6 +13,8 @@ status-header-running = { $name }: running since { $at } ({ $ago })
 status-header-running-attached = { $name }: running attached since { $at } ({ $ago })
 status-header-failed-lost = { $name }: failed, wineo lost track of the run started at { $at } ({ $ago })
 status-header-stopped-lost = { $name }: stopped, wineo lost track of the run at { $at } ({ $ago })
+# Under the header of a lost CrossOver run whose bottle still runs something.
+status-bottle-busy = Its bottle is still running.
 status-header-exited = { $name }: exited at { $at } ({ $ago })
 status-header-exited-code = { $name }: exited with code { $code } at { $at } ({ $ago })
 status-header-failed = { $name }: failed at { $at } ({ $ago })
@@ -42,6 +44,7 @@ status-pid = pid
 ## status <name>'s values.
 
 status-unresolved = an installer did not finish cleanly, clean it up with `wineo stop { $name }`
+status-lost-run = wineo lost track of the last run, clean it up with `wineo stop { $name }`
 # A winetricks verb the prefix doesn't have.
 status-verb-missing = { $verb } (missing)
 status-on = on

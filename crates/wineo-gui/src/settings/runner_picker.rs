@@ -5,6 +5,8 @@ use iced::advanced::text::{self, Paragraph};
 use iced::widget::{container, text as label};
 use iced::{Element, Font, Size, alignment, border};
 
+use wineo_core::capabilities::{Capabilities, Feature};
+
 use super::Event;
 use super::load::RunnerChoice;
 use crate::Message;
@@ -28,15 +30,31 @@ impl fmt::Display for OptionLabel {
     }
 }
 
+/// The runners `capabilities` can use: only the CrossOver apps that work
+/// where Wine and Proton runners aren't available, plus whatever is set now.
+/// `proton` is unknown for one that doesn't resolve.
+pub(super) fn offered<'a>(
+    runners: &'a [RunnerChoice],
+    selected: &'a str,
+    capabilities: Capabilities,
+) -> impl Iterator<Item = &'a RunnerChoice> {
+    let linux = capabilities.has(Feature::LinuxRunners);
+    runners.iter().filter(move |choice| {
+        linux
+            || choice.name == selected
+            || (wineo_core::crossover::is_name(&choice.name) && choice.proton.is_some())
+    })
+}
+
 pub(super) fn picker(
     runners: &[RunnerChoice],
     selected: &str,
+    capabilities: Capabilities,
     locked: bool,
     palette: Palette,
     on_pick: fn(RunnerChoice) -> Event,
 ) -> Element<'static, Message> {
-    let options: Vec<_> = runners
-        .iter()
+    let options: Vec<_> = offered(runners, selected, capabilities)
         .map(|choice| OptionLabel {
             choice: choice.clone(),
             label: fit(&crate::runner_label::labeled(&choice.name, choice.launcher)),

@@ -12,7 +12,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
@@ -236,6 +236,67 @@ impl Guard {
         }
         Ok(())
     }
+
+    /// Turns a launch's shared locks into exclusive ones, so nothing else is
+    /// in the environment or its prefix and nothing can start there until the
+    /// guard drops. None when something else is there, with this guard's
+    /// locks let go either way.
+    ///
+    /// Two launches doing this at once each let go before waiting, so one
+    /// goes first and the other follows. One that finds the locks held by
+    /// another of these waits for it, up to `patience`.
+    pub(crate) fn claim(mut self, patience: Duration) -> Result<Option<Self>> {
+        assert!(
+            self.operation == Operation::Launch && !self.exclusive,
+            "only a launch's shared locks can be claimed"
+        );
+        // Nobody holds these exclusively while this shares them, so nobody
+        // else's record is written over. Before the claim, so a launch or an
+        // after hook that finds them held never reads an empty record.
+        for (file, path) in &self.files {
+            record(file, path, Operation::Launch)?;
+        }
+        let deadline = Instant::now() + patience;
+        let limit = claim_attempts();
+        let mut attempts = 0;
+        // The first go converts the locks this still shares, which leaves no
+        // gap when it's the only holder.
+        while let Some(blocked) = self.take_alone()? {
+            let (file, path) = &self.files[blocked];
+            let another_claim = !probe(file, path)?
+                && fs::read_to_string(path).is_ok_and(|text| {
+                    text.split_whitespace().next() == Some(Operation::Launch.as_str())
+                });
+            if !another_claim {
+                attempts += 1;
+            }
+            if attempts >= limit || Instant::now() >= deadline {
+                return Ok(None);
+            }
+            thread::sleep(LOCK_RETRY);
+        }
+        self.exclusive = true;
+        for (file, path) in &self.files {
+            record(file, path, Operation::Launch)?;
+        }
+        Ok(Some(self))
+    }
+
+    /// One try at holding every lock exclusively, in the order `acquire`
+    /// takes them. When one is held elsewhere, all are let go and its index
+    /// comes back.
+    fn take_alone(&self) -> Result<Option<usize>> {
+        for (index, (file, path)) in self.files.iter().enumerate() {
+            if !try_flock(file, path, FlockOperation::NonBlockingLockExclusive)? {
+                for (file, path) in &self.files {
+                    try_flock(file, path, FlockOperation::Unlock)?;
+                }
+                return Ok(Some(index));
+            }
+        }
+        Ok(None)
+    }
+
     /// Hands exclusive locks on to another exclusive operation without letting
     /// go of them, so nothing can slip in between. `new` does this to run an
     /// installer in the prefix it has just made.
@@ -461,33 +522,9 @@ impl Locks {
     pub(crate) fn after_hook(&self, guard: Option<Guard>, name: &str) -> Result<Guard> {
         let operation = Operation::Hook(Phase::After);
         let prefixes = &[];
-        let mut retry = LOCK_RETRY;
-        let _admission = loop {
-            match self.admissions(name, true, operation, true) {
-                Err(Error::Busy {
-                    holder: Some(Operation::Launch),
-                    ..
-                }) => {
-                    thread::sleep(retry);
-                    retry = drain_backoff(retry);
-                }
-                result => break result?,
-            }
-        };
+        let _admission = drained(|| self.admissions(name, true, operation, true))?;
         drop(guard);
-        let mut retry = LOCK_RETRY;
-        loop {
-            match self.acquire_inner(operation, name, prefixes) {
-                Err(Error::Busy {
-                    holder: Some(Operation::Launch),
-                    ..
-                }) => {
-                    thread::sleep(retry);
-                    retry = drain_backoff(retry);
-                }
-                result => return result,
-            }
-        }
+        drained(|| self.acquire_inner(operation, name, prefixes))
     }
     pub fn new(paths: &Paths) -> Self {
         Self {
@@ -766,6 +803,43 @@ fn keyed_path(dir: &Path, kind: &str, resolved: &Path) -> PathBuf {
     dir.join(format!("{kind}-{label}-{hash:016x}.lock"))
 }
 
+/// How often a claim tries while a launch that isn't claiming shares its
+/// locks. Launches canceled together only reach their claims at about the
+/// same time, so on a loaded machine tests that need them to meet raise this
+/// with `WINEO_TEST_CLAIM_ATTEMPTS`. Release builds never look at it.
+fn claim_attempts() -> u32 {
+    #[cfg(debug_assertions)]
+    if let Some(attempts) = std::env::var("WINEO_TEST_CLAIM_ATTEMPTS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+    {
+        return attempts;
+    }
+    LOCK_ATTEMPTS
+}
+
+/// Runs `take` for an after hook until it isn't kept out by launches, which
+/// it waits for however long they last. A canceled exec can hold the locks
+/// alone while it ends its bottle, and its record is empty for a moment as it
+/// takes them and as it lets them go, so a holder that can't be told yet is
+/// asked about again, a limited number of times in a row.
+fn drained<T>(take: impl Fn() -> Result<T>) -> Result<T> {
+    let mut retry = LOCK_RETRY;
+    let mut untold = 0;
+    loop {
+        match take() {
+            Err(Error::Busy {
+                holder: Some(Operation::Launch),
+                ..
+            }) => untold = 0,
+            Err(Error::Busy { holder: None, .. }) if untold < LOCK_ATTEMPTS => untold += 1,
+            result => return result,
+        }
+        thread::sleep(retry);
+        retry = drain_backoff(retry);
+    }
+}
+
 /// The next after hook wait, doubling up to `DRAIN_RETRY_MAX`.
 fn drain_backoff(retry: Duration) -> Duration {
     (retry * 2).min(DRAIN_RETRY_MAX)
@@ -789,8 +863,8 @@ fn take(file: &File, path: &Path, shared: bool, attempts: u32) -> Result<bool> {
     };
     let mut attempt = 1;
     while !try_flock(file, path, operation)? {
-        #[cfg(test)]
-        lock_wait_hooks::run_on_wait();
+        #[cfg(any(test, feature = "test-support"))]
+        lock_wait_hooks::run_on_wait(path);
         if attempt >= attempts {
             return Ok(false);
         }
@@ -802,24 +876,47 @@ fn take(file: &File, path: &Path, shared: bool, attempts: u32) -> Result<bool> {
 
 /// Test-only: a hook that runs once, the first time this thread finds a lock
 /// held by someone else, so a test can tell a writer is waiting on it rather
-/// than guessing with a sleep.
-#[cfg(test)]
+/// than guessing with a sleep. A hook for one lock is kept until that lock is
+/// the one held.
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) mod lock_wait_hooks {
     use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
 
-    type Hook = Box<dyn FnOnce()>;
+    use super::{Locks, paths};
+
+    struct Hook {
+        /// The lock file it's for, or any when None.
+        lock: Option<PathBuf>,
+        run: Box<dyn FnOnce()>,
+    }
 
     thread_local! {
         static ON_WAIT: RefCell<Option<Hook>> = const { RefCell::new(None) };
     }
 
+    #[cfg(test)]
     pub(crate) fn on_wait(hook: impl FnOnce() + 'static) {
-        ON_WAIT.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+        set(None, hook);
     }
 
-    pub(super) fn run_on_wait() {
-        if let Some(hook) = ON_WAIT.with(|slot| slot.borrow_mut().take()) {
-            hook();
+    /// `on_wait` for only the lock `Locks::config` takes for `file`.
+    pub(crate) fn on_config_wait(locks: &Locks, file: &Path, hook: impl FnOnce() + 'static) {
+        set(Some(locks.config_path(&paths::resolve(file))), hook);
+    }
+
+    fn set(lock: Option<PathBuf>, hook: impl FnOnce() + 'static) {
+        let run = Box::new(hook);
+        ON_WAIT.with(|slot| *slot.borrow_mut() = Some(Hook { lock, run }));
+    }
+
+    pub(super) fn run_on_wait(held: &Path) {
+        let hook = ON_WAIT.with(|slot| {
+            slot.borrow_mut()
+                .take_if(|hook| hook.lock.as_ref().is_none_or(|lock| lock == held))
+        });
+        if let Some(hook) = hook {
+            (hook.run)();
         }
     }
 }

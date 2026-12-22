@@ -103,9 +103,8 @@ pub(crate) fn plain_text_warning(path: &Path) -> String {
     )
 }
 
-/// The status of the key a provider found, if any.
-pub(crate) fn status_of<S: KeyStatus>(found: Option<Key>) -> S {
-    let source = found.map(|key| key.source);
+/// The status of the key found in `source`, or of none.
+pub(crate) fn status_of<S: KeyStatus>(source: Option<KeySource>) -> S {
     S::new(source, source == Some(KeySource::Variable))
 }
 

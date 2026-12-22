@@ -9,8 +9,8 @@ use super::*;
 use crate::operation::lock_wait_hooks;
 use crate::settings::update;
 
-fn setup() -> (tempfile::TempDir, Paths) {
-    let root = tempfile::tempdir().unwrap();
+fn setup() -> (crate::test_script::TempRoot, Paths) {
+    let root = crate::test_script::tempdir();
     let home = root.path().to_owned();
     let paths =
         Paths::from_lookup(move |key| (key == "HOME").then(|| OsString::from(home.as_os_str())))

@@ -10,7 +10,9 @@ new-title-windows-installer = New environment - Windows installer
 new-title-windows-existing = New environment - Windows existing install
 new-title-windows-empty = New environment - Empty Windows
 new-title-native-existing = New environment - Native Linux existing install
+new-title-native-existing-mac = New environment - Native Mac existing install
 new-title-native-empty = New environment - Empty Native Linux
+new-title-native-empty-mac = New environment - Empty Native Mac
 new-title-downloading = Downloading prerequisite
 new-title-fetching = Getting artwork
 new-title-creating = Creating environment
@@ -21,11 +23,13 @@ new-title-finished = Environment created
 
 new-kind-windows = Windows
 new-kind-native = Native Linux
+new-kind-native-mac = Native Mac
 new-start-installer = Run an installer
 new-start-installer-detail = Set up a prefix, then run its setup.
 new-start-existing = Existing install
 new-start-windows-existing-detail = A program already on disk.
 new-start-native-existing-detail = A Linux program already on disk.
+new-start-native-existing-detail-mac = A Mac program already on disk.
 new-start-empty = Empty
 new-start-windows-empty-detail = A prefix to fill later.
 new-start-native-empty-detail = Register it, add a target later.
@@ -100,6 +104,8 @@ new-adopted = This compatible existing prefix will be registered in place.
 new-adopted-short = This will register the existing prefix in place.
 new-omitted = This Proton runner bundles DXVK and vkd3d-proton, so the template's component picks will be omitted.
 new-omitted-short = Proton's own DXVK and vkd3d-proton replace the template's.
+new-dropped = { $runner } can't use the template's { $list }, so they're left out.
+new-dropped-short = Left out for { $runner }: { $list }.
 
 ## Why Create is off.
 
@@ -122,6 +128,7 @@ new-no-provider = No download provider for { $component }
 ## own name.
 
 new-runner-unavailable = Runner { $runner } is unavailable. Choose a provider to download its latest release:
+new-runner-missing = { $runner } isn't installed.
 new-component-missing-latest = Missing { $provider } latest release. Download it before creating this environment?
 new-component-missing-build = Missing { $provider } exact build { $build }. Download it before creating this environment?
 new-download-ge-proton = Download GE-Proton
@@ -141,6 +148,7 @@ new-cleaning-up = Cleaning up installer...
 new-registered = Environment registered
 new-native-registered = Native environment registered
 new-components-omitted = Template components bundled by Proton were omitted
+new-settings-omitted = Left out template settings { $runner } can't use
 new-component-changes =
     { $count ->
         [one] Applied { $count } component change

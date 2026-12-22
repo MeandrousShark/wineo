@@ -179,13 +179,13 @@ pub(crate) fn key(
     modifiers: iced::keyboard::Modifiers,
     status: iced::event::Status,
 ) -> Option<Task<Message>> {
-    use iced::keyboard::{Key, Modifiers, key::Named};
+    use iced::keyboard::{Key, key::Named};
     if app.settings.is_some() || app.art_page.is_some() {
         return None;
     }
     if status != iced::event::Status::Captured
         && app.toast.is_some()
-        && modifiers == Modifiers::CTRL
+        && modifiers == crate::modifiers::primary_key()
         && matches!(key.as_ref(), Key::Character("z" | "Z"))
     {
         return Some(app.undo_remove());
@@ -488,9 +488,9 @@ impl App {
         if let Some(other) = self.cards.iter().find(|card| {
             card.name != name
                 && self.same_prefix_with(facts, name, &card.name)
-                && (card.lost || card.unresolved || card.active() || card.busy)
+                && (card.needs_cleanup() || card.active() || card.busy)
         }) {
-            return Some(if other.lost || other.unresolved {
+            return Some(if other.needs_cleanup() {
                 tr!("reason-stop-first-clean-up")
             } else {
                 tr!("reason-stop-first")
@@ -504,7 +504,7 @@ impl App {
             return Some(tr!("reason-stop-first"));
         }
         let card = self.cards.iter().find(|card| card.name == name)?;
-        if card.lost || card.unresolved {
+        if card.needs_cleanup() {
             Some(tr!("reason-stop-first-clean-up"))
         } else if card.active()
             || card.busy

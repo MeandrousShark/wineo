@@ -276,6 +276,15 @@ pub fn prepare(
 ) -> anyhow::Result<PreparedLaunch> {
     let global = GlobalConfig::load(paths)?;
     let environment = Environment::load(paths, name)?;
+    // What this platform or CrossOver can't do is refused first, before a
+    // lost Steam run is looked at or any hook runs. A target that doesn't
+    // resolve has no hooks to run.
+    super::check_capabilities(
+        &environment,
+        resolve_target(&environment, overrides.target.as_deref())
+            .ok()
+            .map(|(_, target)| target),
+    )?;
     // Before anything else, so no hook runs for a launch that can't happen.
     let steam_baseline = if let Kind::Proxied(proxied) = &environment.config.kind {
         super::check_steam_overrides(&environment, overrides)?;
@@ -375,6 +384,15 @@ pub fn prepare(
             steam: steam_hook.clone(),
         }
     });
+    // CrossOver's own refusals come before the hook too: a variable wineo
+    // manages there, and a folder where the bottle should be that isn't one.
+    if configured.is_some_and(|hooks| hooks.before.is_some())
+        && let Some((runner, prefix)) = &wine
+        && runner.is_crossover()
+    {
+        super::check_crossover_env(&global, &environment, overrides)?;
+        crate::prefix::build_plan(paths, &global.prefix_root(paths)?, runner, prefix, false)?;
+    }
     if let Some(before) = configured.and_then(|hooks| hooks.before.as_deref()) {
         let (target_name, target) = selected.expect("hooks have a selected target");
         let prefixes: Vec<&Path> = wine

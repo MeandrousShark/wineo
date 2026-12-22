@@ -1,19 +1,36 @@
 //! `wineo runners update`, against a fake release catalog.
 
+// Runner downloads are only supported on Linux x86_64, so off Linux most of
+// this file's tests are compiled out and what only they use goes unused.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 use std::fs;
+use std::process::Output;
+
+// The Ctrl+C tests signal through a pidfd and look for leftovers in /proc,
+// so they and what only they use are Linux-only.
+#[cfg(target_os = "linux")]
 use std::io::{BufRead, BufReader};
+#[cfg(target_os = "linux")]
 use std::path::Path;
-use std::process::{Output, Stdio};
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
+#[cfg(target_os = "linux")]
 use std::sync::mpsc;
+#[cfg(target_os = "linux")]
 use std::thread;
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use wineo_core::download::InstallLock;
 
 mod common;
+#[cfg(target_os = "linux")]
+use common::KillOnDrop;
 use common::releases_api::{ReleasesApi, Repo, component_archive, proton_archive};
-use common::{Fixture, KillOnDrop, assert_success, stderr, stdout, write_script};
+use common::{Fixture, assert_success, stderr, stdout, write_script};
 
 const CACHYOS: &str = "proton-cachyos-10.0-20261101-slr-x86_64";
 
@@ -50,7 +67,7 @@ fn update(f: &Fixture, api: &ReleasesApi, args: &[&str]) -> Output {
 }
 
 fn runner_root(f: &Fixture) -> std::path::PathBuf {
-    f.root.path().join("data/wineo/runners")
+    f.data_dir().join("runners")
 }
 
 /// A GE-Proton build and a DXVK build, each with a newer release ready to
@@ -72,6 +89,8 @@ fn downloadable(f: &Fixture, api: &ReleasesApi) {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn check_prints_the_table_and_downloads_nothing() {
     let (f, api) = example();
@@ -90,6 +109,8 @@ fn check_prints_the_table_and_downloads_nothing() {
     assert!(api.downloads().is_empty());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn check_json_is_pinned_exactly() {
     let (f, api) = example();
@@ -113,6 +134,8 @@ fn check_json_is_pinned_exactly() {
     assert_eq!(stderr(&output), "");
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn check_json_puts_a_family_that_fails_in_errors_and_exits_1() {
     let (f, api) = example();
@@ -144,6 +167,8 @@ fn check_json_puts_a_family_that_fails_in_errors_and_exits_1() {
     assert_eq!(stderr(&output), "");
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn check_reports_a_family_it_couldnt_check_and_exits_1() {
     let (f, api) = example();
@@ -178,6 +203,8 @@ fn json_without_check_is_refused() {
     assert!(api.requests().is_empty());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn check_exits_0_with_updates_waiting_and_changes_nothing() {
     let (f, api) = example();
@@ -186,9 +213,11 @@ fn check_exits_0_with_updates_waiting_and_changes_nothing() {
     assert!(stdout(&output).contains("->"), "{}", stdout(&output));
     assert!(api.downloads().is_empty());
     assert!(!runner_root(&f).join("GE-Proton10-27").exists());
-    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+    assert!(!f.data_dir().join("dxvk/dxvk-2.7.1").exists());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_named_family_that_isnt_installed_is_an_error_with_a_hint() {
     let f = Fixture::new();
@@ -209,6 +238,8 @@ fn a_named_family_that_isnt_installed_is_an_error_with_a_hint() {
     assert!(api.requests().is_empty(), "{:?}", api.requests());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_family_named_twice_is_checked_once_and_unknown_names_are_refused() {
     let (f, api) = example();
@@ -222,6 +253,8 @@ fn a_family_named_twice_is_checked_once_and_unknown_names_are_refused() {
     assert!(stderr(&output).contains("ge-proton"), "{}", stderr(&output));
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn nothing_installed_says_so_and_exits_0() {
     let f = Fixture::new();
@@ -241,6 +274,8 @@ fn nothing_installed_says_so_and_exits_0() {
     assert!(api.requests().is_empty(), "{:?}", api.requests());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_update_installs_the_newer_builds_beside_the_old_ones() {
     let f = Fixture::new();
@@ -275,7 +310,7 @@ fn an_update_installs_the_newer_builds_beside_the_old_ones() {
             .is_file()
     );
     assert!(runner_root(&f).join("GE-Proton10-20/proton").is_file());
-    let dxvk = f.root.path().join("data/wineo/dxvk");
+    let dxvk = f.data_dir().join("dxvk");
     assert!(dxvk.join("dxvk-2.7.1/x64/dxgi.dll").is_file());
     assert!(dxvk.join("dxvk-2.6/x64/dxgi.dll").is_file());
 
@@ -291,6 +326,8 @@ fn an_update_installs_the_newer_builds_beside_the_old_ones() {
     assert_eq!(api.downloads().len(), 2);
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_older_builds_line_names_every_unused_one_and_skips_those_in_use() {
     let f = Fixture::new();
@@ -318,6 +355,8 @@ fn the_older_builds_line_names_every_unused_one_and_skips_those_in_use() {
     assert!(!text.contains("GE-Proton10-20 now"), "{text}");
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_older_builds_line_is_left_out_when_a_config_cant_be_read() {
     let f = Fixture::new();
@@ -345,6 +384,8 @@ fn the_older_builds_line_is_left_out_when_a_config_cant_be_read() {
     );
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_older_builds_line_is_left_out_for_another_launchers_folder() {
     let f = Fixture::new();
@@ -374,6 +415,8 @@ fn the_older_builds_line_is_left_out_for_another_launchers_folder() {
     assert!(!text.contains("Nothing uses"), "{text}");
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn one_family_failing_leaves_the_rest_running_and_exits_1() {
     let f = Fixture::new();
@@ -394,9 +437,11 @@ fn one_family_failing_leaves_the_rest_running_and_exits_1() {
         "{text}"
     );
     assert!(runner_root(&f).join("GE-Proton10-27/proton").is_file());
-    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+    assert!(!f.data_dir().join("dxvk/dxvk-2.7.1").exists());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_family_another_run_is_downloading_fails_with_its_name() {
     let f = Fixture::new();
@@ -418,6 +463,7 @@ fn a_family_another_run_is_downloading_fails_with_its_name() {
 
 /// A process whose environment names this fixture's data folder, which only
 /// a wineo the test started has.
+#[cfg(target_os = "linux")]
 fn leftovers(root: &Path) -> Vec<String> {
     let marker = format!("XDG_DATA_HOME={}", root.join("data").display());
     fs::read_dir("/proc")
@@ -436,6 +482,7 @@ fn leftovers(root: &Path) -> Vec<String> {
 
 /// Runs `wineo runners update`, waits for `started` on stderr, sends Ctrl+C,
 /// runs `after`, and returns the exit code with everything it printed.
+#[cfg(target_os = "linux")]
 fn interrupted(
     f: &Fixture,
     api: &ReleasesApi,
@@ -489,6 +536,7 @@ fn interrupted(
     (status.unwrap().code(), text)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn ctrl_c_stops_the_download_and_exits_130() {
     let f = Fixture::new();
@@ -515,6 +563,7 @@ fn ctrl_c_stops_the_download_and_exits_130() {
     assert_eq!(leftovers(f.root.path()), Vec::<String>::new());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_download_that_fails_after_ctrl_c_is_part_of_the_cancel_not_an_error() {
     let f = Fixture::new();
@@ -538,7 +587,7 @@ fn a_download_that_fails_after_ctrl_c_is_part_of_the_cancel_not_an_error() {
     assert!(!text.contains("error:"), "{text}");
     assert!(!text.contains("Couldn't"), "{text}");
     assert!(runner_root(&f).join("GE-Proton10-27/proton").is_file());
-    assert!(!f.root.path().join("data/wineo/dxvk/dxvk-2.7.1").exists());
+    assert!(!f.data_dir().join("dxvk/dxvk-2.7.1").exists());
     assert_eq!(leftovers(f.root.path()), Vec::<String>::new());
 }
 
@@ -622,6 +671,8 @@ impl Family {
     }
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_family_update_checks_only_its_family_like_runners_update_does() {
     for family in &FAMILIES {
@@ -646,6 +697,8 @@ fn a_family_update_checks_only_its_family_like_runners_update_does() {
     }
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_family_update_downloads_its_family_alone_and_says_what_runners_update_says() {
     for family in &FAMILIES {
@@ -659,9 +712,7 @@ fn a_family_update_downloads_its_family_alone_and_says_what_runners_update_says(
             stderr(&own)
         );
         assert!(
-            f.root
-                .path()
-                .join("data/wineo")
+            f.data_dir()
                 .join(family.command)
                 .join(family.newer)
                 .is_dir()
@@ -677,6 +728,8 @@ fn a_family_update_downloads_its_family_alone_and_says_what_runners_update_says(
     }
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_family_update_with_none_installed_says_how_to_get_one() {
     for (family, label) in [(&FAMILIES[0], "DXVK"), (&FAMILIES[1], "vkd3d-proton")] {

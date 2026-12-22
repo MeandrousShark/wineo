@@ -323,7 +323,8 @@ fn heroic_bulk_asks_once_for_desktop_entries_and_confirmation() {
                     .path()
                     .join(format!("data/applications/wineo-{name}-{name}.desktop"))
                     .exists(),
-                accept
+                // Desktop entries are Linux-only.
+                accept && cfg!(target_os = "linux")
             );
         }
         assert_eq!(
@@ -450,8 +451,7 @@ fn heroic_runner_copy_preserves_dependencies_and_survives_later_cancellation() {
         assert!(output.contains(external.to_str().unwrap()), "{output}");
         assert!(output.contains("Beta"), "{output}");
         if !cancel {
-            let log =
-                fs::read_to_string(f.root.path().join("state/wineo/.imports/alpha.log")).unwrap();
+            let log = fs::read_to_string(f.state_dir().join(".imports/alpha.log")).unwrap();
             assert!(log.contains(external.to_str().unwrap()), "{log}");
             assert!(log.contains("Beta"), "{log}");
         }
@@ -460,7 +460,7 @@ fn heroic_runner_copy_preserves_dependencies_and_survives_later_cancellation() {
             "{output}"
         );
         assert_eq!(f.registered("alpha"), !cancel);
-        let copy = f.root.path().join("data/wineo/runners/heroic-wine");
+        let copy = f.data_dir().join("runners/heroic-wine");
         assert_eq!(fs::read(copy.join("bin/wine")).unwrap(), original);
         assert_eq!(fs::read(source.join("bin/wine")).unwrap(), original);
         assert!(copy.join("bin/wineserver").is_file());
@@ -516,9 +516,11 @@ fn setup_adds_targets_from_what_is_installed() {
     assert!(!output.contains("Save these changes?"), "{output}");
     assert!(!output.contains("Changes to app:"), "{output}");
     assert!(!output.contains("done adding"), "{output}");
+    // Desktop entries are Linux-only.
     let entries = f.root.path().join("data/applications");
-    assert!(entries.join("wineo-app-hades.desktop").exists());
-    assert!(entries.join("wineo-app-config.desktop").exists());
+    let linux = cfg!(target_os = "linux");
+    assert_eq!(entries.join("wineo-app-hades.desktop").exists(), linux);
+    assert_eq!(entries.join("wineo-app-config.desktop").exists(), linux);
 }
 
 #[test]
@@ -924,12 +926,7 @@ fn guided_new_makes_an_empty_environment_with_nothing_switched_on() {
     for key in ["dxvk", "vkd3d", "gamemode", "gameid", "[targets"] {
         assert!(!config.contains(key), "{key} in {config}");
     }
-    assert!(
-        f.root
-            .path()
-            .join("data/wineo/prefixes/game/system.reg")
-            .exists()
-    );
+    assert!(f.data_dir().join("prefixes/game/system.reg").exists());
 }
 
 #[test]
@@ -1133,6 +1130,155 @@ fn guided_import_prefix_walks_forward_and_back_through_every_question() {
     assert_eq!(status.code(), Some(130), "{output}");
     assert!(output.contains("Import canceled"), "{output}");
     assert!(!f.registered("prefix"));
+}
+
+/// A bottle is offered only CrossOver's runners, and no Proton download.
+#[test]
+fn guided_import_of_a_bottle_offers_only_crossover() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let source = f.root.path().join("bottle");
+    fs::create_dir_all(source.join("drive_c")).unwrap();
+    fs::write(
+        source.join("system.reg"),
+        "WINE REGISTRY Version 2\n\n#arch=win64\n",
+    )
+    .unwrap();
+    write_bottle_conf(&source, "bottle");
+    let mut command = f.wineo();
+    command
+        .env(CROSSOVER_SWITCH, &app)
+        .args(["import", "prefix"])
+        .arg(&source);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [bottle]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
+    pty.expect("Mode [1]: ");
+    pty.send("");
+    pty.expect("Copy destination [");
+    pty.send("");
+    pty.expect("Which runner?");
+    pty.expect("Runner");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    assert!(offered.contains("crossover-preview"), "{offered}");
+    assert!(!offered.contains(") wine"), "{offered}");
+    assert!(!offered.contains("Download a Proton runner"), "{offered}");
+    assert!(!f.registered("bottle"));
+}
+
+/// The bottle marker comes first, so a bottle whose registry says no
+/// architecture still offers only CrossOver.
+#[test]
+fn guided_import_of_a_bottle_without_an_arch_offers_only_crossover() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let source = f.root.path().join("bottle");
+    fs::create_dir_all(source.join("drive_c")).unwrap();
+    fs::write(source.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    write_bottle_conf(&source, "bottle");
+    let mut command = f.wineo();
+    command
+        .env(CROSSOVER_SWITCH, &app)
+        .args(["import", "prefix"])
+        .arg(&source);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [bottle]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
+    pty.expect("Mode [1]: ");
+    pty.send("");
+    pty.expect("Copy destination [");
+    pty.send("");
+    pty.expect("Which runner?");
+    pty.expect("Runner");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    assert!(offered.contains("crossover-preview"), "{offered}");
+    assert!(!offered.contains(") wine"), "{offered}");
+    assert!(!offered.contains("Download a Proton runner"), "{offered}");
+    assert!(!f.registered("bottle"));
+}
+
+/// Where nothing can run a bottle, an arm64 one is refused at the first
+/// question, in the words the command with every flag uses, and another
+/// folder can be given instead.
+#[cfg(target_os = "linux")]
+#[test]
+fn guided_import_refuses_an_arm64_bottle_at_the_source_on_linux() {
+    let f = Fixture::new();
+    let plain = guided_prefix_source(&f);
+    let source = f.root.path().join("bottle");
+    fs::create_dir_all(source.join("drive_c")).unwrap();
+    fs::copy(plain.join("system.reg"), source.join("system.reg")).unwrap();
+    let conf = |arch: &str| {
+        let text = format!("[Bottle]\n\"WineArch\" = \"{arch}\"\n");
+        fs::write(source.join("cxbottle.conf"), text).unwrap();
+    };
+    conf("arm64");
+    let import = |args: &[&str]| {
+        let mut command = f.wineo();
+        command
+            .env_remove(CROSSOVER_SWITCH)
+            .args(["import", "prefix"])
+            .arg(&source)
+            .args(args);
+        command
+    };
+    let flags = import(&["-n", "bottle", "--runner", "wine"])
+        .output()
+        .unwrap();
+    assert!(!flags.status.success());
+    let flags = stderr(&flags);
+    let refusal = flags.trim().strip_prefix("error: ").unwrap();
+    assert!(refusal.contains("holds a CrossOver bottle"), "{refusal}");
+
+    let missing = "holds a CrossOver bottle, but runner gone needs a Wine or Proton prefix";
+    for (args, refusal) in [
+        (&[][..], refusal),
+        (&["--runner", "wine"], refusal),
+        (&["--runner", "gone"], missing),
+    ] {
+        let mut pty = Pty::spawn(import(args));
+        pty.expect("Existing prefix [");
+        pty.send("");
+        pty.expect(refusal);
+        pty.expect("Existing prefix [");
+        pty.send(plain.to_str().unwrap());
+        pty.expect("Install name [prefix]: ");
+        pty.ctrl_c();
+        let (status, output) = pty.finish();
+        assert_eq!(status.code(), Some(130), "{output}");
+    }
+
+    // Any other bottle is a plain prefix, with Wine to pick.
+    conf("win64");
+    let mut pty = Pty::spawn(import(&[]));
+    pty.expect("Existing prefix [");
+    pty.send("");
+    pty.expect("Install name [bottle]: ");
+    pty.send("");
+    pty.expect("Game or software [1]: ");
+    pty.send("");
+    pty.expect("Mode [1]: ");
+    pty.send("2");
+    pty.expect("Which runner?");
+    pty.expect(") wine");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    assert!(!f.registered("bottle"));
 }
 
 /// A wine prefix for the guided import tests to point at.
@@ -1470,17 +1616,21 @@ fn guided_existing_executable_keeps_external_paths_and_argument_boundaries() {
     let config =
         wineo_core::config::EnvironmentConfig::parse(&config_path, &f.config("external")).unwrap();
     let target = config.targets.get("my-game").unwrap();
-    assert_eq!(target.exe, exe.to_str().unwrap());
+    assert_eq!(target.exe, f.shown(&exe));
     assert_eq!(target.args, ["--profile", "two words"]);
-    assert_eq!(target.cwd.as_deref(), directory.to_str());
+    assert_eq!(target.cwd.as_deref(), Some(f.shown(&directory).as_str()));
     assert_eq!(fs::read(&exe).unwrap(), b"existing executable");
+    #[cfg(target_os = "linux")]
     let desktop = f
         .root
         .path()
         .join("data/applications/wineo-external-my-game.desktop");
-    assert!(desktop.exists());
-    let before = f.config("external");
+    #[cfg(target_os = "linux")]
     let desktop_before = fs::read(&desktop).unwrap();
+    // Desktop entries are Linux-only, so on macOS none appears anywhere.
+    #[cfg(not(target_os = "linux"))]
+    assert_no_desktop_entries(f.root.path());
+    let before = f.config("external");
     for _ in 0..2 {
         let mut pty = f.setup("external");
         pty.expect("Choice [5]: ");
@@ -1488,7 +1638,29 @@ fn guided_existing_executable_keeps_external_paths_and_argument_boundaries() {
         let (status, output) = pty.finish();
         assert!(status.success(), "{output}");
         assert_eq!(f.config("external"), before);
+        #[cfg(target_os = "linux")]
         assert_eq!(fs::read(&desktop).unwrap(), desktop_before);
+        #[cfg(not(target_os = "linux"))]
+        assert_no_desktop_entries(f.root.path());
+    }
+}
+
+/// Fails on any `.desktop` file under `dir`.
+#[cfg(not(target_os = "linux"))]
+fn assert_no_desktop_entries(dir: &std::path::Path) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if entry.file_type().unwrap().is_dir() {
+            assert_no_desktop_entries(&path);
+        } else {
+            assert!(
+                path.extension()
+                    .is_none_or(|extension| extension != "desktop"),
+                "{}",
+                path.display()
+            );
+        }
     }
 }
 
@@ -1547,7 +1719,7 @@ fn a_missing_build_is_explained_with_a_way_back() {
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
     assert!(!f.registered("game"));
-    assert!(!f.root.path().join("data/wineo/prefixes/game").exists());
+    assert!(!f.data_dir().join("prefixes/game").exists());
 }
 
 #[test]
@@ -1684,7 +1856,7 @@ fn guided_new_skips_the_programs_after_a_canceled_installer() {
     pty.expect("Create it? [Y/n]: ");
     pty.send("");
     pty.expect("Running it now. Ctrl+C asks it to close.");
-    let pids = f.root.path().join("data/wineo/prefixes/game/fake-pids");
+    let pids = f.data_dir().join("prefixes/game/fake-pids");
     wait_for("the installer to start", || pids.exists());
     pty.interrupt();
     pty.expect("The installer was canceled.");
@@ -1719,12 +1891,7 @@ fn guided_new_reports_recovery_when_the_installer_disappears_after_creation() {
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(1), "{output}");
     assert!(f.registered("game"));
-    assert!(
-        f.root
-            .path()
-            .join("data/wineo/prefixes/game/system.reg")
-            .is_file()
-    );
+    assert!(f.data_dir().join("prefixes/game/system.reg").is_file());
     assert!(!f.runtime("game").operation_path().exists());
 }
 
@@ -1754,12 +1921,7 @@ fn guided_new_reports_recovery_when_the_installer_cannot_spawn_after_creation() 
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(1), "{output}");
     assert!(f.registered("game"));
-    assert!(
-        f.root
-            .path()
-            .join("data/wineo/prefixes/game/system.reg")
-            .is_file()
-    );
+    assert!(f.data_dir().join("prefixes/game/system.reg").is_file());
     assert!(!f.runtime("game").operation_path().exists());
 }
 
@@ -1784,7 +1946,7 @@ fn canceling_after_creation_keeps_the_environment() {
     assert_eq!(status.code(), Some(130), "{output}");
     assert!(f.registered("game"));
     let installer_log = fs::read(f.runtime("game").install_log_path()).unwrap();
-    let prefix = f.root.path().join("data/wineo/prefixes/game");
+    let prefix = f.data_dir().join("prefixes/game");
     fs::create_dir_all(prefix.join("dosdevices")).unwrap();
     symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
     let mut pty = f.setup("game");
@@ -1808,11 +1970,13 @@ fn canceling_after_creation_keeps_the_environment() {
         installer_log
     );
     assert_eq!(f.config("unrelated"), unrelated);
-    assert!(
+    // Desktop entries are Linux-only.
+    assert_eq!(
         f.root
             .path()
             .join("data/applications/wineo-game-game.desktop")
-            .exists()
+            .exists(),
+        cfg!(target_os = "linux")
     );
 }
 
@@ -1842,7 +2006,7 @@ fn a_registered_name_offers_setup_instead() {
 #[test]
 fn a_failed_creation_says_nothing_was_registered() {
     let f = Fixture::new();
-    let bin = f.root.path().join("data/wineo/runners/broken/bin");
+    let bin = f.data_dir().join("runners/broken/bin");
     fs::create_dir_all(&bin).unwrap();
     for (file, script) in [
         (
@@ -1865,7 +2029,7 @@ fn a_failed_creation_says_nothing_was_registered() {
     assert!(!output.contains("Kept game"), "{output}");
     assert!(!output.contains("wineo setup game"), "{output}");
     assert!(!f.registered("game"));
-    assert!(!f.root.path().join("data/wineo/prefixes/game").exists());
+    assert!(!f.data_dir().join("prefixes/game").exists());
 }
 
 #[test]
@@ -1949,14 +2113,14 @@ fn hand_written(f: &Fixture, prefix: &std::path::Path) -> String {
 #[test]
 fn setup_builds_a_missing_prefix_and_picks_from_it() {
     let f = Fixture::new();
-    let prefix = f.root.path().join("data/wineo/prefixes/app");
+    let prefix = f.data_dir().join("prefixes/app");
     let text = hand_written(&f, &prefix);
     let mut pty = f.setup("app");
     pty.expect("Its prefix doesn't exist yet.\n  1) Skip for now\n\nPress Enter to create it, or pick a number. Esc or Ctrl+C to cancel.\nChoice: ");
     pty.send("");
     pty.expect(&format!(
         "Creating a wine prefix for app in {}, this takes a few seconds",
-        prefix.display()
+        f.shown(&prefix)
     ));
     pty.expect("No targets yet.");
     pty.expect("Choice [1]: ");
@@ -1989,7 +2153,7 @@ fn setup_builds_a_missing_prefix_and_picks_from_it() {
 #[test]
 fn setup_can_skip_building_a_missing_prefix() {
     let f = Fixture::new();
-    let prefix = f.root.path().join("data/wineo/prefixes/app");
+    let prefix = f.data_dir().join("prefixes/app");
     let text = hand_written(&f, &prefix);
     let mut pty = f.setup("app");
     pty.expect("Its prefix doesn't exist yet.");
@@ -2074,7 +2238,7 @@ fn guided_new_makes_a_native_environment_asking_only_what_it_needs() {
     pty.expect("note: run `wineo art key` to fetch art from SteamGridDB");
     pty.expect("Ready to create dusk:");
     pty.expect("  kind      native");
-    pty.expect(&format!("  program   use {}", exe.display()));
+    pty.expect(&format!("  program   use {}", f.shown(&exe)));
     pty.expect("  art       none");
     pty.expect("Create it? [Y/n]: ");
     pty.send("");
@@ -2096,19 +2260,23 @@ fn guided_new_makes_a_native_environment_asking_only_what_it_needs() {
     assert!(config.contains("kind = \"native\""), "{config}");
     assert!(!config.contains("prefix"), "{config}");
     assert!(
-        config.contains(&format!("exe = \"{}\"", exe.display())),
+        config.contains(&format!("exe = \"{}\"", f.shown(&exe))),
         "{config}"
     );
-    let entry = f
-        .root
-        .path()
-        .join("data/applications/wineo-dusk-dusklight.desktop");
-    let text = fs::read_to_string(entry).unwrap();
-    assert!(
-        text.contains("Exec=wineo start dusk --target dusklight"),
-        "{text}"
-    );
-    assert!(!f.root.path().join("data/wineo/prefixes/dusk").exists());
+    // Desktop entries are Linux-only.
+    #[cfg(target_os = "linux")]
+    {
+        let entry = f
+            .root
+            .path()
+            .join("data/applications/wineo-dusk-dusklight.desktop");
+        let text = fs::read_to_string(entry).unwrap();
+        assert!(
+            text.contains("Exec=wineo start dusk --target dusklight"),
+            "{text}"
+        );
+    }
+    assert!(!f.data_dir().join("prefixes/dusk").exists());
 }
 
 #[test]
@@ -2190,7 +2358,7 @@ fn guided_new_with_exe_prefills_and_picks_the_wine_existing_target() {
     pty.expect(&format!("Executable [{}]: ", exe.display()));
     pty.send("");
     pty.expect("Ready to create palworld:");
-    pty.expect(&format!("program   use {}", exe.display()));
+    pty.expect(&format!("program   use {}", f.shown(&exe)));
     pty.expect("Create it? [Y/n]: ");
     pty.send("");
     pty.expect("Created palworld.");
@@ -2204,7 +2372,7 @@ fn guided_new_with_exe_prefills_and_picks_the_wine_existing_target() {
     assert!(status.success(), "{output}");
     assert!(
         f.config("palworld")
-            .contains(&format!("exe = \"{}\"", exe.display())),
+            .contains(&format!("exe = \"{}\"", f.shown(&exe))),
         "{}",
         f.config("palworld")
     );
@@ -2368,11 +2536,11 @@ fn validate(f: &Fixture, args: &[&str]) -> Pty {
     Pty::spawn(command)
 }
 
-/// Waits for the review of the fixes a stray state dir and entry offer.
+/// Waits for the review of the fixes two stray state dirs offer.
 fn validate_review(pty: &mut Pty) {
     pty.expect("2 warnings.\n");
     pty.expect("  1) Remove oldgame's leftover state\n");
-    pty.expect("  2) Remove gone's desktop entry\n");
+    pty.expect("  2) Remove retired's leftover state\n");
     pty.expect("Numbers skip those fixes, like 1 3 4.\n");
     pty.expect("Press Enter to fix them, or pick numbers. Ctrl+C to cancel.");
     pty.expect("Choice: ");
@@ -2382,7 +2550,7 @@ fn validate_review(pty: &mut Pty) {
 fn validate_fixes_everything_on_enter() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let mut pty = validate(&f, &[]);
     validate_review(&mut pty);
     pty.send("");
@@ -2390,32 +2558,32 @@ fn validate_fixes_everything_on_enter() {
     let (status, _) = pty.finish();
     assert_eq!(status.code(), Some(0));
     assert!(!state.exists());
-    assert!(!entry.exists());
+    assert!(!other.exists());
 }
 
 #[test]
 fn validate_skips_a_fix_picked_by_number() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let mut pty = validate(&f, &[]);
     validate_review(&mut pty);
     pty.send("1");
-    pty.expect("  1) Remove gone's desktop entry\n");
+    pty.expect("  1) Remove retired's leftover state\n");
     pty.expect("Choice: ");
     pty.send("");
     pty.expect("Fixed 1 problem. 1 warning left.");
     let (status, _) = pty.finish();
     assert_eq!(status.code(), Some(0));
     assert!(state.exists());
-    assert!(!entry.exists());
+    assert!(!other.exists());
 }
 
 #[test]
 fn ctrl_c_at_the_validate_review_fixes_nothing() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let mut pty = validate(&f, &[]);
     validate_review(&mut pty);
     pty.ctrl_c();
@@ -2423,7 +2591,7 @@ fn ctrl_c_at_the_validate_review_fixes_nothing() {
     let (status, _) = pty.finish();
     assert_eq!(status.code(), Some(130));
     assert!(state.exists());
-    assert!(entry.exists());
+    assert!(other.exists());
 }
 
 #[test]
@@ -2461,7 +2629,7 @@ fn validate_skips_every_fix_numbered_on_one_line() {
 fn a_bad_token_at_the_validate_review_asks_again_without_skipping() {
     let f = Fixture::new();
     let state = f.stray_state("oldgame");
-    let entry = f.stray_entry("gone");
+    let other = f.stray_state("retired");
     let mut pty = validate(&f, &[]);
     validate_review(&mut pty);
     pty.send("1 x");
@@ -2475,7 +2643,7 @@ fn a_bad_token_at_the_validate_review_asks_again_without_skipping() {
     let (status, _) = pty.finish();
     assert_eq!(status.code(), Some(0));
     assert!(!state.exists());
-    assert!(!entry.exists());
+    assert!(!other.exists());
 }
 
 const OFFER: &str = "Use Proton and Wine builds from Steam, Heroic, and Lutris too? [Y/n]: ";
@@ -2501,6 +2669,8 @@ fn pick_gaming(pty: &mut Pty) {
     pty.send("2");
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn picking_the_gaming_template_asks_once_and_the_runner_choice_sees_a_yes() {
     let f = Fixture::new();
@@ -2713,6 +2883,8 @@ fn pick_heroic_game_and_name(pty: &mut Pty) {
     pty.send("");
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn heroic_import_asks_before_the_runner_and_a_yes_uses_heroics_build_in_place() {
     let f = Fixture::new();
@@ -2731,12 +2903,7 @@ fn heroic_import_asks_before_the_runner_and_a_yes_uses_heroics_build_in_place() 
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
     assert!(!output.contains("Runner ["), "{output}");
-    assert!(
-        !f.root
-            .path()
-            .join("data/wineo/runners/heroic-wine")
-            .exists()
-    );
+    assert!(!f.data_dir().join("runners/heroic-wine").exists());
 }
 
 #[test]
@@ -2758,6 +2925,8 @@ fn heroic_import_with_a_no_still_copies_the_runner() {
     );
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn heroic_import_skips_the_question_when_answered_flagged_or_all() {
     // Already answered.
@@ -2840,6 +3009,8 @@ fn heroic_import_skips_the_question_when_answered_flagged_or_all() {
     assert_eq!(f.global_text(), "");
 }
 
+// External-runner discovery is Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn removing_a_launchers_build_at_a_terminal_refuses_before_any_prompt() {
     let f = Fixture::new();
@@ -3137,4 +3308,319 @@ fn bulk_steam_import_no_cancels_and_yes_imports() {
         assert_eq!(status.code(), Some(if yes { 0 } else { 130 }), "{output}");
         assert_eq!(f.config_dir().join("environments/alpha.toml").exists(), yes);
     }
+}
+
+/// On the macOS list, guided `new` asks for a CrossOver program or a Mac one,
+/// offers only CrossOver's runners, no arch to change and no downloads, and
+/// a folder that's already there is explained rather than adopted.
+#[test]
+fn guided_new_on_macos_offers_only_what_crossover_can_do() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    let taken = f.root.path().join("taken");
+    fs::create_dir_all(&taken).unwrap();
+    let mut command = f.wineo();
+    command
+        .env(CROSSOVER_SWITCH, &app)
+        .env_remove("WINEO_TEST_LINUX_RUNNERS")
+        .arg("new");
+    if !cfg!(target_os = "macos") {
+        command.env("WINEO_TEST_PLATFORM", "macos");
+    }
+    let mut pty = Pty::spawn(command);
+    pty.expect("What kind of environment?");
+    pty.expect("Windows program (CrossOver)");
+    pty.expect("Native Mac program");
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Template [1]: ");
+    pty.send("1");
+    pty.expect("Install name: ");
+    pty.send("game");
+    pty.expect("Prefix location [");
+    pty.send(&taken.display().to_string());
+    pty.expect("Settings for game:");
+    pty.expect("already exists, and CrossOver makes each bottle in a new folder");
+    pty.expect("Choice [1]: ");
+    pty.send("1");
+    pty.expect("Which runner?");
+    pty.expect("Runner");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    let card = &output[output.find("Settings for game:").unwrap()..];
+    let card = &card[..card.find("Which runner?").unwrap()];
+    assert!(card.contains("crossover"), "{card}");
+    assert!(!card.contains("Use these"), "{card}");
+    assert!(!card.contains("Change the arch"), "{card}");
+    assert!(!card.contains("Download a runner"), "{card}");
+    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    assert!(offered.contains("crossover-preview"), "{offered}");
+    assert!(!offered.contains("the system wine"), "{offered}");
+    assert!(!f.registered("game"));
+}
+
+/// On the macOS list the gaming template asks nothing about other
+/// launchers' builds, lands on CrossOver instead of Proton, and makes a
+/// bottle with nothing CrossOver can't use, so the game can start.
+#[test]
+fn guided_gaming_on_macos_makes_a_bottle_without_what_crossover_cant_use() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    // A Proton build a portable root brought along isn't the newest Proton
+    // the template asks for here.
+    f.install_proton("GE-Proton9-1");
+    let mut command = f.wineo_at_home();
+    command
+        .env(CROSSOVER_SWITCH, &app)
+        .env_remove("WINEO_TEST_LINUX_RUNNERS")
+        .arg("new");
+    if !cfg!(target_os = "macos") {
+        command.env("WINEO_TEST_PLATFORM", "macos");
+    }
+    let mut pty = Pty::spawn(command);
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Template [1]: ");
+    pty.send("2");
+    pty.expect("Install name: ");
+    pty.send("game");
+    pty.expect("Prefix location [");
+    pty.send("");
+    pty.expect("  template  gaming (");
+    pty.expect("; without what CrossOver can't use)");
+    pty.expect("Choice [1]: ");
+    pty.send("1");
+    pty.expect("Choice [1]: ");
+    pty.send("3");
+    pty.expect("Create it? [Y/n]: ");
+    pty.send("");
+    pty.expect("Creating a CrossOver bottle in");
+    pty.expect("Add a target later with");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    assert!(!output.contains("Use Proton and Wine builds"), "{output}");
+    let config = f.config("game");
+    assert!(config.contains("runner = \"crossover\""), "{config}");
+    for key in ["gamemode", "dxvk", "vkd3d"] {
+        assert!(!config.contains(key), "{key}: {config}");
+    }
+    assert!(config.contains("tags = [\"game\"]"), "{config}");
+    assert!(!f.global_text().contains("external_runners"));
+}
+
+/// `wineo` on the macOS list, whatever OS runs the test.
+fn on_macos(mut command: Command) -> Command {
+    // Keeps the closed loopback ports from going through a proxy.
+    for key in ["http_proxy", "https_proxy", "all_proxy"] {
+        command.env_remove(key).env_remove(key.to_uppercase());
+    }
+    command.env("no_proxy", "*").env("NO_PROXY", "*");
+    command.env_remove("WINEO_TEST_LINUX_RUNNERS");
+    if !cfg!(target_os = "macos") {
+        command.env("WINEO_TEST_PLATFORM", "macos");
+    }
+    command
+}
+
+/// Desktop entries are Linux-only, so on the macOS list a target added by
+/// guided `new` or `setup` starts without one and isn't offered one, and the
+/// new environment passes `validate`.
+#[test]
+fn guided_targets_on_macos_get_no_desktop_entry() {
+    let f = Fixture::new();
+    let exe = native_game(&f);
+    let mut command = on_macos(f.wineo());
+    command.arg("new");
+    let mut pty = Pty::spawn(command);
+    pty.expect("Choice: ");
+    pty.send("2");
+    pty.expect("Install name: ");
+    pty.send("dusk");
+    pty.expect("Executable, as a path or a name on PATH: ");
+    pty.send(&format!("'{}'", exe.display()));
+    pty.expect("Create it? [Y/n]: ");
+    pty.send("");
+    pty.expect("Adding \"dusklight\":");
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Save these changes?");
+    pty.expect("Choice: ");
+    pty.send("");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    let card = &output[output.find("Adding \"dusklight\":").unwrap()..];
+    assert!(card.contains("  desktop      no"), "{card}");
+    assert!(!card.contains("desktop entry"), "{card}");
+    assert!(
+        !f.config("dusk").contains("desktop"),
+        "{}",
+        f.config("dusk")
+    );
+
+    let other = f.root.path().join("games/other.sh");
+    write_script(&other, "#!/bin/sh\nexit 0\n");
+    let mut command = on_macos(f.wineo());
+    command.args(["setup", "dusk"]);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Choice [");
+    pty.send("1");
+    pty.expect("Executable, as a path or a name on PATH: ");
+    pty.send(other.to_str().unwrap());
+    pty.expect("Adding \"other\":");
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Choice [4]: ");
+    pty.send("");
+    pty.expect("Default: ");
+    pty.send("1");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    let config = f.config("dusk");
+    assert!(config.contains("[targets.other]"), "{config}");
+    assert!(!config.contains("desktop"), "{config}");
+
+    let validate = on_macos(f.wineo()).arg("validate").output().unwrap();
+    assert!(
+        validate.status.success(),
+        "{}{}",
+        stdout(&validate),
+        stderr(&validate)
+    );
+}
+
+/// On the macOS list a Wine prefix has no runner it can use, and a folder
+/// wineo can't tell is offered only CrossOver, with no Proton download.
+#[test]
+fn guided_import_on_macos_offers_only_crossover_and_no_download() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.install_proton("GE-Proton9-1");
+    let source = f.root.path().join("prefix");
+    fs::create_dir_all(source.join("drive_c")).unwrap();
+    fs::write(
+        source.join("system.reg"),
+        "WINE REGISTRY Version 2\n\n#arch=win64\n",
+    )
+    .unwrap();
+    let walk = |source: &std::path::Path| {
+        let mut command = on_macos(f.wineo_at_home());
+        command
+            .env(CROSSOVER_SWITCH, &app)
+            .args(["import", "prefix"])
+            .arg(source);
+        let mut pty = Pty::spawn(command);
+        pty.expect("Existing prefix [");
+        pty.send("");
+        pty.expect("Install name [");
+        pty.send("");
+        pty.expect("Game or software [1]: ");
+        pty.send("");
+        pty.expect("Mode [1]: ");
+        pty.send("");
+        pty.expect("Copy destination [");
+        pty.send("");
+        pty
+    };
+    let pty = walk(&source);
+    let (status, output) = pty.finish();
+    assert!(!status.success(), "{output}");
+    assert!(
+        output.contains("Only CrossOver runs Windows programs on macOS."),
+        "{output}"
+    );
+    assert!(!output.contains("Which runner?"), "{output}");
+
+    let unknown = f.root.path().join("unknown");
+    fs::create_dir_all(unknown.join("drive_c")).unwrap();
+    let mut pty = walk(&unknown);
+    pty.expect("Which runner?");
+    pty.expect("Runner");
+    pty.ctrl_c();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(130), "{output}");
+    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    assert!(offered.contains("crossover"), "{offered}");
+    assert!(!offered.contains("GE-Proton"), "{offered}");
+    assert!(!offered.contains(") wine"), "{offered}");
+    assert!(!offered.contains("Download a Proton runner"), "{offered}");
+    assert!(!f.registered("prefix") && !f.registered("unknown"));
+}
+
+/// A shared win32 default isn't something asked for in this run, so on
+/// CrossOver it neither blocks the settings nor makes a win32 bottle.
+#[test]
+fn guided_new_on_crossover_ignores_a_shared_win32_default() {
+    let f = Fixture::new();
+    let app = f.crossover_app();
+    f.global_config("[defaults]\narch = \"win32\"\n");
+    let mut command = on_macos(f.wineo_at_home());
+    command.env(CROSSOVER_SWITCH, &app).arg("new");
+    let mut pty = Pty::spawn(command);
+    pty.expect("Choice: ");
+    pty.send("");
+    pty.expect("Template [1]: ");
+    pty.send("1");
+    pty.expect("Install name: ");
+    pty.send("game");
+    pty.expect("Prefix location [");
+    pty.send("");
+    pty.expect("Settings for game:");
+    pty.expect("Use these");
+    pty.expect("Choice [1]: ");
+    pty.send("1");
+    pty.expect("Choice [1]: ");
+    pty.send("3");
+    pty.expect("Create it? [Y/n]: ");
+    pty.send("");
+    pty.expect("Add a target later with");
+    let (status, output) = pty.finish();
+    assert!(status.success(), "{output}");
+    let config = f.config("game");
+    assert!(config.contains("runner = \"crossover\""), "{config}");
+    assert!(config.contains("arch = \"win64\""), "{config}");
+}
+
+/// A GOG or Epic game from a portable root made on Linux says what it is
+/// before `setup` looks at its missing prefix or offers to build it.
+#[test]
+fn setup_on_macos_refuses_a_store_game_before_its_prefix() {
+    let f = Fixture::new();
+    let missing = f.root.path().join("missing");
+    let dir = f.config_dir().join("environments");
+    fs::create_dir_all(&dir).unwrap();
+    for (name, id, runner) in [
+        ("gog", "gog_id = \"1094900106\"", "wine"),
+        ("epic", "epic_id = \"Fortnite\"", "GE-Proton9-1"),
+    ] {
+        fs::write(
+            dir.join(format!("{name}.toml")),
+            format!(
+                "{id}\nprefix = \"{}\"\nrunner = \"{runner}\"\narch = \"win64\"\n",
+                missing.display()
+            ),
+        )
+        .unwrap();
+        let mut command = on_macos(f.wineo_at_home());
+        command.args(["setup", name]);
+        let (status, output) = Pty::spawn(command).finish();
+        assert!(!status.success(), "{output}");
+        assert!(
+            output.contains("Not available on macOS."),
+            "{name}: {output}"
+        );
+        assert!(!output.contains("Build"), "{name}: {output}");
+    }
+    assert!(!missing.exists());
+    // A Steam game says what it is before setup says it has no targets.
+    fs::write(
+        dir.join("civ.toml"),
+        "kind = \"proxied\"\nlauncher = \"steam\"\napp_id = \"289070\"\n",
+    )
+    .unwrap();
+    let mut command = on_macos(f.wineo_at_home());
+    command.args(["setup", "civ"]);
+    let (status, output) = Pty::spawn(command).finish();
+    assert!(!status.success(), "{output}");
+    assert!(output.contains("Not available on macOS."), "civ: {output}");
 }

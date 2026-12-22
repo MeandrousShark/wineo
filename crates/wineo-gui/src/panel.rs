@@ -29,6 +29,7 @@ use crate::{App, Message, Operation, OperationKind, worker};
 
 const PANEL_WIDTH: f32 = 420.0;
 const PANEL_ACTION_WIDTH: f32 = 82.0;
+const PANEL_SWITCH_ID: &str = "panel-switch-runner";
 pub(crate) const LOG_ID: &str = "panel-log";
 const LOG_LINES: usize = 2000;
 pub(crate) const PANEL_PLAY_ID: &str = "panel-play";
@@ -221,6 +222,7 @@ pub(crate) fn winetricks_status(event: &WinetricksEvent) -> Option<String> {
 
 pub(crate) fn play_enabled(card: &Card, operation_busy: bool, target: Option<&str>) -> bool {
     card.error.is_none()
+        && card.refused.is_none()
         && !card.busy
         && !card.active()
         && card.install_allows_play()
@@ -232,7 +234,12 @@ pub(crate) fn play_enabled(card: &Card, operation_busy: bool, target: Option<&st
 
 /// Install hands off to Steam, so it only waits on another Steam request.
 pub(crate) fn install_enabled(card: &Card, request_busy: bool) -> bool {
-    card.error.is_none() && !card.busy && !card.active() && card.installable() && !request_busy
+    card.error.is_none()
+        && card.refused.is_none()
+        && !card.busy
+        && !card.active()
+        && card.installable()
+        && !request_busy
 }
 
 impl App {
@@ -243,11 +250,22 @@ impl App {
 
     pub(crate) fn gog_update_enabled_with(&self, facts: &dyn Facts, card: &Card) -> bool {
         card.error.is_none()
+            && card.refused.is_none()
             && !card.busy
             && !card.active()
             && self.operation.is_none()
             && !self.management_busy()
             && self.remove_reason_with(facts, &card.name).is_none()
+    }
+
+    /// The badge a poster and a list row show for store work.
+    pub(crate) fn store_badge(&self, card: &Card) -> Option<crate::gog_library::Badge> {
+        if card.refused.is_some() {
+            return None;
+        }
+        crate::gog_library::badge(card.gog.as_ref(), self.gog_updates.status(&card.name)).or_else(
+            || crate::epic_library::badge(card.epic.as_ref(), self.epic_updates.status(&card.name)),
+        )
     }
 
     /// Whether the menu offers Update for an Epic game: the background check
@@ -256,10 +274,9 @@ impl App {
         self.epic_updates
             .status(name)
             .is_some_and(crate::epic_library::updatable)
-            && self
-                .cards
-                .iter()
-                .any(|card| card.name == name && card.epic.is_some() && !card.epic_unfinished())
+            && self.cards.iter().any(|card| {
+                card.name == name && card.epic_here().is_some() && !card.epic_unfinished()
+            })
     }
 
     /// Whether the menu offers Update: a GOG game, on either track, the
@@ -271,7 +288,7 @@ impl App {
             && self
                 .cards
                 .iter()
-                .any(|card| card.name == name && card.gog.is_some() && !card.finish_update())
+                .any(|card| card.name == name && card.gog_here().is_some() && !card.finish_update())
     }
 }
 
@@ -285,6 +302,8 @@ fn busy_notice(card: &Card, operation_busy: bool) -> Option<(String, bool)> {
         Some((crate::words::busy_with(*holder), false))
     } else if card.unresolved {
         Some((tr!("panel-unresolved"), !operation_busy))
+    } else if card.lost {
+        Some((tr!("panel-lost-run"), !operation_busy))
     } else {
         None
     }
@@ -356,12 +375,12 @@ impl App {
         if self.tray_card_gone(&name) {
             return self.show_window();
         }
-        // The menu never offers a hidden card, so a click that raced its
-        // update goes to the card rather than starting it.
+        // The menu never offers a hidden or Linux-only card, so a click that
+        // raced its update goes to the card rather than starting it.
         if self
             .cards
             .iter()
-            .any(|card| card.name == name && card.hidden)
+            .any(|card| card.name == name && (card.hidden || card.refused.is_some()))
         {
             return self.tray_blocked(name, crate::tray::play_blocked());
         }
@@ -522,7 +541,8 @@ impl App {
             return worker::stop(self.paths.clone(), name, true);
         }
         let cleanup = card.busy_holder.is_none()
-            && (card.unresolved || self.panel_error.as_ref().is_some_and(|error| error.cleanup));
+            && (card.needs_cleanup()
+                || self.panel_error.as_ref().is_some_and(|error| error.cleanup));
         let own_start = self.operation.as_ref().is_some_and(|operation| {
             operation.name == card.name && operation.kind == OperationKind::Start
         });
@@ -935,7 +955,9 @@ impl App {
         let mut actions = row![].spacing(8).align_y(Center);
         let mut target_picker: Option<Element<'_, Message>> = None;
         if card.error.is_none() {
-            let play = if card.installable() {
+            let play = if card.refused.is_some() {
+                crate::linux_only::panel_label(palette)
+            } else if card.installable() {
                 panel_action_button(
                     tr!("panel-install"),
                     palette.primary,
@@ -1059,7 +1081,7 @@ impl App {
                     inner = inner.push(text(warning).size(14).color(palette.warning));
                 }
             }
-            if let Some(note) = card.gog.as_ref().and_then(|gog| gog.blocked_note()) {
+            if let Some(note) = card.gog_here().and_then(|gog| gog.blocked_note()) {
                 inner = inner.push(text(note).size(14).color(palette.warning));
             }
             if let Some(gog) = card.gog.as_ref().filter(|_| card.finish_update()) {
@@ -1076,7 +1098,8 @@ impl App {
                         .color(palette.warning),
                 );
             }
-            if !card.epic_unfinished()
+            if card.refused.is_none()
+                && !card.epic_unfinished()
                 && let Some(status) = self.epic_updates.status(&card.name)
             {
                 // The menu's Update goes to GOG when GOG has one, so Epic's row only
@@ -1100,7 +1123,8 @@ impl App {
                     palette,
                 ));
             }
-            if !card.finish_update()
+            if card.refused.is_none()
+                && !card.finish_update()
                 && let Some(status) = self.gog_updates.status(&card.name)
             {
                 inner = inner.push(update_row(
@@ -1259,12 +1283,27 @@ impl App {
                         .color(palette.foreground),
                 );
             }
-            if error.cleanup && !card.unresolved && card.busy_holder.is_none() && !operation_busy {
+            if error.cleanup
+                && !card.needs_cleanup()
+                && card.busy_holder.is_none()
+                && !operation_busy
+            {
                 box_content = box_content.push(panel_secondary_button(
                     tr!("panel-clean-up"),
                     palette,
                     PANEL_CLEANUP_ID,
                     Message::CleanUp,
+                ));
+            }
+            if let Some(offer) = self.switch_shown()
+                && !self.runner_switch_running()
+                && !operation_busy
+            {
+                box_content = box_content.push(panel_secondary_button(
+                    tr!("panel-switch-runner", runner = offer.to.as_str()),
+                    palette,
+                    PANEL_SWITCH_ID,
+                    Message::SwitchRunner,
                 ));
             }
             inner = inner.push(
@@ -1325,7 +1364,7 @@ fn panel_action_button(
 
 /// Play, Stop, and Log share one width; a longer label like Finish update
 /// grows its button to fit on one line instead of wrapping.
-fn panel_action_width(label: &str) -> f32 {
+pub(crate) fn panel_action_width(label: &str) -> f32 {
     // The accent button's padding on both sides, and a pixel of slack so
     // rounding never wraps the last letter.
     const PADDING: f32 = 2.0 * 16.0 + 2.0;
@@ -1508,6 +1547,7 @@ mod tests {
             panel_art: HashMap::new(),
             gog: None,
             epic: None,
+            refused: None,
         }
     }
 
@@ -1804,6 +1844,76 @@ mod tests {
         }
         assert!(pirate.contains(&"treasure-map".to_owned()), "{pirate:?}");
         assert!(pirate.contains(&"game, co-op".to_owned()), "{pirate:?}");
+    }
+
+    /// A lost run says so beside Clean up, which stops it as it always did,
+    /// and blocks Play and removal. An installer's record beside it is what
+    /// the panel names, with one Clean up for both.
+    #[test]
+    fn a_lost_run_offers_clean_up_without_blaming_an_installer() {
+        use wineo_core::runtime::{RunMode, RunState, Runtime};
+
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().to_owned();
+        let paths = wineo_core::paths::Paths::from_lookup(move |key| {
+            (key == "HOME").then(|| home.as_os_str().to_owned())
+        })
+        .unwrap();
+        std::fs::create_dir_all(paths.environments_dir()).unwrap();
+        std::fs::write(
+            paths.environment_config("game"),
+            "kind = 'native'\n[targets.game]\nexe = '/bin/true'\ndefault = true\n",
+        )
+        .unwrap();
+        let runtime = Runtime::new(&paths, "game");
+        let mut run = RunState::running(
+            RunMode::Detached,
+            "game".to_owned(),
+            1,
+            None,
+            &Default::default(),
+        );
+        run.native = true;
+        runtime.write_state(&run).unwrap();
+
+        let size = iced::Size::new(420.0, 900.0);
+        let (lost, installer) = (tr!("panel-lost-run"), tr!("panel-unresolved"));
+        let clean_up = tr!("panel-clean-up");
+        for (record, shown, hidden) in [(false, &lost, &installer), (true, &installer, &lost)] {
+            if record {
+                std::fs::write(runtime.operation_path(), "not toml [").unwrap();
+            }
+            let mut app = crate::tests::app();
+            app.paths = paths.clone();
+            app.cards = crate::library::load_library(&paths).unwrap();
+            app.selected = Some("game".into());
+            let card = &app.cards[0];
+            assert_eq!((card.lost, card.unresolved), (true, record));
+            assert!(card.busy);
+            assert!(!play_enabled(card, false, Some("game")));
+            assert_eq!(
+                app.remove_reason("game"),
+                Some(tr!("reason-stop-first-clean-up"))
+            );
+            // A start refused for the lost run offers no second Clean up.
+            app.panel_error = Some(PanelError::from_error(&anyhow::Error::new(Error::LostRun(
+                "game".into(),
+            ))));
+            let texts = crate::layout_probe::texts(app.panel(&app.cards[0]), size);
+            assert!(texts.contains(shown), "{texts:?}");
+            assert!(!texts.contains(hidden), "{texts:?}");
+            let buttons = texts.iter().filter(|text| **text == clean_up).count();
+            assert_eq!(buttons, 1, "{texts:?}");
+            let pressed =
+                crate::layout_probe::click_text(app.panel(&app.cards[0]), size, &clean_up);
+            assert_eq!(pressed, ["CleanUp"]);
+
+            app.panel_error = None;
+            let _ = app.update(Message::CleanUp);
+            let operation = app.operation.as_ref().expect("Clean up stops the run");
+            assert_eq!(operation.kind, OperationKind::Stop);
+            assert_eq!(operation.name, "game");
+        }
     }
 
     #[test]

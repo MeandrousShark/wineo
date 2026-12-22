@@ -34,6 +34,11 @@ use crate::supervisor::{Notice, Settle, Supervisor, Watched};
 /// reports what it could not confirm, rather than holding on for good.
 const GIVE_UP: Duration = Duration::from_secs(10);
 
+/// CrossOver's wrapper sets this to 1, which speeds up old games but corrupts
+/// the paths Inno Setup installers copy through x87 registers, unless it's
+/// already set. Installers get 0, and a person's own value wins.
+const FEX_X87: &str = "FEX_X87REDUCEDPRECISION";
+
 /// Where an installer's output goes.
 #[derive(Debug, Clone, Copy)]
 pub enum Output<'a> {
@@ -519,6 +524,13 @@ fn launch(
 
 fn command(launch: &Launch, output: Output) -> Result<Command> {
     let mut command = launch.command();
+    if let Host::Wine { runner, .. } = &launch.host
+        && runner.is_crossover()
+        && !launch.env.contains_key(FEX_X87)
+        && std::env::var_os(FEX_X87).is_none()
+    {
+        command.env(FEX_X87, "0");
+    }
     // A group of its own keeps the terminal's Ctrl+C away from the installer,
     // so wineo can ask it to close, and lets a stop reach everything it
     // started. It has no terminal to read from, so it can't stop for input.
@@ -568,6 +580,23 @@ fn clean_up_with(
     timeout: Duration,
     locked: impl FnOnce(&OperationState) -> Result<()>,
 ) -> Result<Option<Cleaned>> {
+    clean_up_killing(paths, global, name, timeout, locked, |target| {
+        target
+            .runner
+            .kill_owned(&target.prefix, target.identity().as_ref())
+    })
+}
+
+/// `clean_up_with`, with the kill of a group read as owned given, so a test
+/// can have it find the group gone by then.
+fn clean_up_killing(
+    paths: &Paths,
+    global: &GlobalConfig,
+    name: &str,
+    timeout: Duration,
+    locked: impl FnOnce(&OperationState) -> Result<()>,
+    kill_owned: impl FnOnce(&OperationState) -> Result<process::GroupOwnership>,
+) -> Result<Option<Cleaned>> {
     let runtime = Runtime::new(paths, name);
     let Some(target) = cleanup_target(&runtime)? else {
         return Ok(None);
@@ -577,12 +606,14 @@ fn clean_up_with(
     let Some(target) = cleanup_target(&runtime)? else {
         return Ok(None);
     };
-    let _runner_guard = if target.runner.name() == crate::runner::Runner::SYSTEM {
-        None
-    } else {
-        // Cleanup uses the recorded runner even after its build directory is gone.
-        build_lock::shared(paths, build_lock::Kind::Runner, target.runner.name()).ok()
-    };
+    // Neither the system wine nor a CrossOver app is a managed build.
+    let _runner_guard =
+        if target.runner.name() == crate::runner::Runner::SYSTEM || target.runner.is_crossover() {
+            None
+        } else {
+            // Cleanup uses the recorded runner even after its build directory is gone.
+            build_lock::shared(paths, build_lock::Kind::Runner, target.runner.name()).ok()
+        };
     // Build discovery must not prevent cleanup of the recorded operation.
     let environment = Environment::load(paths, name).ok();
     let wine = environment
@@ -599,16 +630,20 @@ fn clean_up_with(
     locked(&target)?;
     let cleaned = match target.group_ownership() {
         process::GroupOwnership::Unknown => return Ok(Some(Cleaned::Unresolved)),
+        process::GroupOwnership::Gone if target.runner.is_crossover() => {
+            end_crossover_bottle(&target, timeout)?
+        }
         process::GroupOwnership::Gone => {
             settle(&target, timeout)?;
             Cleaned::Gone
         }
         process::GroupOwnership::Owned => {
-            match target
-                .runner
-                .kill_owned(&target.prefix, target.identity().as_ref())?
-            {
+            match kill_owned(&target)? {
                 process::GroupOwnership::Unknown => return Ok(Some(Cleaned::Unresolved)),
+                // Gone by the time of the kill, as a wrapper handing off can be.
+                process::GroupOwnership::Gone if target.runner.is_crossover() => {
+                    end_crossover_bottle(&target, timeout)?
+                }
                 process::GroupOwnership::Gone => {
                     settle(&target, timeout)?;
                     Cleaned::Gone
@@ -649,7 +684,7 @@ pub fn unresolved_builds(paths: &Paths) -> Result<Vec<(String, build_lock::Kind,
         if record.operation != Operation::Install {
             continue;
         }
-        if record.runner.name() != crate::runner::Runner::SYSTEM {
+        if record.runner.name() != crate::runner::Runner::SYSTEM && !record.runner.is_crossover() {
             references.push((
                 name.clone(),
                 build_lock::Kind::Runner,
@@ -683,6 +718,21 @@ fn cleanup_target(runtime: &Runtime) -> Result<Option<OperationState>> {
 }
 
 /// Waits for a kill to take, giving up after `timeout` rather than hanging.
+/// Cleans up after a CrossOver installer whose group is gone. CrossOver runs
+/// the installer apart from the group it recorded, in a bottle nothing else
+/// shares, so a gone group says nothing about it: the bottle's wineserver
+/// ends it, as for a lost run.
+fn end_crossover_bottle(target: &OperationState, timeout: Duration) -> Result<Cleaned> {
+    let left_running = crate::crossover::bottle::left_running(&target.runner, &target.prefix);
+    target.runner.kill(&target.prefix, None)?;
+    settle(target, timeout)?;
+    Ok(if left_running {
+        Cleaned::Stopped
+    } else {
+        Cleaned::Gone
+    })
+}
+
 fn settle(record: &OperationState, timeout: Duration) -> Result<()> {
     let (sender, settled) = mpsc::channel();
     let (runner, prefix, identity) = (
@@ -691,7 +741,11 @@ fn settle(record: &OperationState, timeout: Duration) -> Result<()> {
         record.identity(),
     );
     thread::spawn(move || {
-        let _ = sender.send(runner.wait_settled_owned(&prefix, identity.as_ref()));
+        let _ = sender.send(runner.wait_settled_owned(
+            &prefix,
+            identity.as_ref(),
+            crate::runner::Graces::LIVE,
+        ));
     });
     settled
         .recv_timeout(timeout)

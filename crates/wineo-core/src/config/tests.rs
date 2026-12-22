@@ -1633,3 +1633,18 @@ fn unknown_retroarch_keys_are_refused() {
         );
     }
 }
+
+/// On macOS an unset `defaults.runner` is whichever CrossOver app qualifies,
+/// and `wine` when neither does. Linux never looks.
+#[test]
+fn the_default_runner_is_crossover_on_macos_when_one_qualifies() {
+    assert_eq!(
+        default_runner_by(true, || Some("crossover-preview")),
+        "crossover-preview"
+    );
+    assert_eq!(default_runner_by(true, || None), DEFAULT_RUNNER);
+    assert_eq!(
+        default_runner_by(false, || panic!("Linux looks for no app")),
+        DEFAULT_RUNNER
+    );
+}

@@ -109,6 +109,7 @@ fn launch_button_label_uses_the_exact_game_tag() {
         panel_art: HashMap::new(),
         gog: None,
         epic: None,
+        refused: None,
     };
 
     assert_eq!(card(vec!["game"]).launch_button_label(), "Play");
@@ -276,6 +277,8 @@ fn an_emulated_card_shows_its_emulator_and_says_play_without_a_tag() {
     assert_eq!(card("prime").tags, ["gamecube"]);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_cards_read_live_state_title_size_proton_and_implicit_art() {
     let root = tempfile::tempdir().unwrap();
@@ -358,6 +361,8 @@ fn steam_cards_read_live_state_title_size_proton_and_implicit_art() {
     assert!(card.install_warning().is_some());
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_cards_run_on_windows_only_when_steam_shows_proton() {
     use wineo_core::source::Platform;
@@ -430,6 +435,8 @@ fn steam_cards_run_on_windows_only_when_steam_shows_proton() {
     assert_eq!(platforms(&paths), [None, windows, None, None, None]);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_install_progress_flows_from_the_manifest_to_the_card() {
     let root = tempfile::tempdir().unwrap();
@@ -515,6 +522,8 @@ fn load_library_reads_each_trash_manifest_once() {
     assert_eq!(wineo_core::trash::take_manifest_reads(), 5);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn load_library_never_reads_the_owned_list() {
     let root = tempfile::tempdir().unwrap();
@@ -555,6 +564,8 @@ fn load_library_never_reads_the_owned_list() {
     assert_eq!(fs::read_dir(cache.parent().unwrap()).unwrap().count(), 1);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_steam_card_with_a_name_for_an_id_has_no_manifest_and_so_no_placement() {
     // Manifests are found by digit-only ids, so an id like this is never
@@ -896,6 +907,8 @@ fn played_steam_library(root: &std::path::Path) -> Paths {
     paths
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     let root = tempfile::tempdir().unwrap();
@@ -926,6 +939,8 @@ fn a_bad_global_config_is_no_install_and_unknown_playtime_on_one_card() {
     assert!(bad.playtime_unknown);
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_cleans_up_a_lost_steam_run_and_shows_it_stopped() {
     use wineo_core::config::Launcher;
@@ -1024,22 +1039,33 @@ fn a_trash_blocked_steam_game_keeps_steams_playtime() {
     assert_eq!(card.playtime(), wineo_l10n::shared::duration_hm(3600));
 }
 
-/// Reads per file name in one `load_library_with`, with and without caches.
+/// Reads per file name in one `load_library_on`, with and without caches.
 fn refresh_reads(paths: &Paths, files: &[&str]) -> Vec<Vec<usize>> {
+    let refreshes = refresh_reads_and_cards(paths, files);
+    refreshes.into_iter().map(|(reads, _)| reads).collect()
+}
+
+/// `refresh_reads` with the cards each of those loads returned.
+fn refresh_reads_and_cards(paths: &Paths, files: &[&str]) -> Vec<(Vec<usize>, Vec<Card>)> {
     use wineo_core::read_log;
 
     let saved = wineo_core::library::load(paths);
     let mut cache = stats::Cache::new();
     let appinfo = steam::AppInfoCache::new();
-    let mut counts = Vec::new();
+    let mut refreshes = Vec::new();
     for (stats, appinfo) in [(None, None), (Some(&mut cache), Some(&appinfo))] {
         read_log::clear();
-        load_library_with(paths, &saved, stats, appinfo).unwrap();
-        counts.push(files.iter().map(|file| read_log::count(file)).collect());
+        let loaded =
+            load_library_on(paths, Capabilities::current(), &saved, stats, appinfo).unwrap();
+        let reads = files.iter().map(|file| read_log::count(file)).collect();
+        refreshes.push((reads, loaded.cards));
     }
-    counts
+    refreshes
 }
 
+// A Steam card's run state comes from /proc. The macOS list has its own
+// test, below.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_reads_each_config_once() {
     let root = tempfile::tempdir().unwrap();
@@ -1073,8 +1099,155 @@ fn a_refresh_reads_each_config_once() {
         "localconfig.vdf",
         "appinfo.vdf",
     ];
-    let once = vec![1; files.len()];
-    assert_eq!(refresh_reads(&paths, &files), [once.clone(), once]);
+    let refreshes = refresh_reads_and_cards(&paths, &files);
+    assert_eq!(refreshes.len(), 2);
+    for (reads, cards) in refreshes {
+        assert_eq!(reads, vec![1; files.len()]);
+        // The cards that were read are whole, so nothing was skipped.
+        let whole: Vec<_> = cards
+            .iter()
+            .filter(|card| card.error.is_none())
+            .map(|card| (card.name.as_str(), card.steam.is_some()))
+            .collect();
+        assert_eq!(whole, [("game", true), ("native", false), ("second", true)]);
+        assert_eq!(cards.len(), 6);
+    }
+}
+
+/// A library from Linux on a Mac, in its own folders or a portable root's:
+/// its Steam games still get cards, from their configs alone, while Steam's
+/// folder and the owned list, copied along, are left alone.
+#[test]
+fn on_the_macos_list_steam_games_keep_their_cards_and_steam_is_never_read() {
+    use wineo_core::capabilities::Feature;
+    use wineo_core::config::Launcher;
+    use wineo_core::read_log;
+    use wineo_core::runtime::{RunMode, RunState, RunStatus, Runtime};
+
+    let test =
+        "library::tests::on_the_macos_list_steam_games_keep_their_cards_and_steam_is_never_read";
+    if !crate::test_child::is(test) {
+        let root = tempfile::tempdir().unwrap();
+        crate::test_child::run(test, "macos", &root.path().join("no-crossover"));
+        return;
+    }
+    assert!(Capabilities::current().is_macos());
+    for portable in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        // Steam, with 123 installed as "Live title".
+        played_steam_library(root.path());
+        write_appinfo(root.path(), &[game(123, Some("windows"))]);
+        let home = root.path().to_owned();
+        let folder = root.path().join("portable");
+        let paths = Paths::select(
+            move |key| (key == "HOME").then(|| home.as_os_str().to_owned()),
+            portable.then_some(folder.as_path()),
+        )
+        .unwrap();
+        fs::create_dir_all(paths.environments_dir()).unwrap();
+        fs::write(paths.global_config(), "").unwrap();
+        let steam = "kind = 'proxied'\nlauncher = 'steam'\n";
+        for (name, text) in [
+            (
+                "game",
+                format!("{steam}app_id = '123'\ntitle = 'Saved title'\n"),
+            ),
+            ("untitled", format!("{steam}app_id = '124'\n")),
+            ("named-id", format!("{steam}app_id = 'AbC'\n")),
+            ("lost", format!("{steam}app_id = '125'\n")),
+            ("broken", "not toml [".to_owned()),
+        ] {
+            fs::write(paths.environment_config(name), text).unwrap();
+        }
+        let art_dir = paths.art_dir("game");
+        fs::create_dir_all(&art_dir).unwrap();
+        for name in ["grid.png", "hero.png", "logo.png"] {
+            fs::write(art_dir.join(name), b"art").unwrap();
+        }
+        // A saved key and a stale owned list naming the untitled game:
+        // loading the list would retitle its card, or rewrite the file.
+        let key = wineo_core::steam::key::key_file(&paths);
+        fs::create_dir_all(key.parent().unwrap()).unwrap();
+        fs::write(&key, "SECRET\n").unwrap();
+        let owned = paths.steam_owned_cache(76_561_197_960_265_729);
+        fs::create_dir_all(owned.parent().unwrap()).unwrap();
+        let list = r#"{"fetched_at":1,"games":[{"app_id":"124","name":"From the owned list"}]}"#;
+        fs::write(&owned, list).unwrap();
+        let modified = fs::metadata(&owned).unwrap().modified().unwrap();
+        let runtime = Runtime::new(&paths, "lost");
+        let mut run = RunState::running(
+            RunMode::Detached,
+            "steam".to_owned(),
+            1,
+            None,
+            &Default::default(),
+        );
+        run.launcher = Some(Launcher::Steam);
+        runtime.write_state(&run).unwrap();
+        assert!(runtime.status().unwrap().lost);
+
+        let steams = [
+            owned.file_name().unwrap().to_str().unwrap(),
+            "appinfo.vdf",
+            "appmanifest_123.acf",
+            "libraryfolders.vdf",
+            "config.vdf",
+            "loginusers.vdf",
+            "localconfig.vdf",
+        ];
+        let load = || load_read_on(&paths, Capabilities::current()).unwrap().cards;
+        read_log::clear();
+        let cards = load();
+        for file in steams {
+            assert_eq!(read_log::count(file), 0, "{file}");
+        }
+        let card = |name: &str| cards.iter().find(|card| card.name == name).unwrap();
+        assert_eq!(cards.len(), 5);
+        for name in ["game", "untitled", "named-id", "lost"] {
+            let card = card(name);
+            assert_eq!(card.error, None, "{name}");
+            assert_eq!(card.kind, Some(CardKind::Proxied), "{name}");
+            assert_eq!(card.refused, Some(Feature::Steam), "{name}");
+            let details = card.steam.as_ref().unwrap();
+            assert_eq!((details.size, &details.proton), (None, &None), "{name}");
+            assert_eq!(card.source.platform, None, "{name}");
+        }
+        let error = wineo_core::environment::Environment::load(&paths, "broken").unwrap_err();
+        assert_eq!(card("broken").error, Some(error.to_string()));
+        assert_eq!(card("game").display_title, "Saved title");
+        assert!(card("game").art.is_some());
+        assert!(card("game").panel_art["steam"].hero.is_some());
+        assert!(card("game").panel_art["steam"].logo.is_some());
+        assert_eq!(card("untitled").display_title, "untitled");
+        assert_eq!(card("named-id").steam.as_ref().unwrap().app_id, "AbC");
+
+        assert_eq!(card("lost").state, State::Stopped);
+        assert!(!card("lost").lost);
+        let run = runtime.read_state().unwrap().unwrap();
+        assert_eq!((run.status, run.lost), (RunStatus::Stopped, true));
+
+        let configs = [
+            "game.toml",
+            "untitled.toml",
+            "named-id.toml",
+            "lost.toml",
+            "broken.toml",
+            "config.toml",
+        ];
+        let once = vec![1; configs.len()];
+        assert_eq!(refresh_reads(&paths, &configs), [once.clone(), once]);
+        let never = vec![0; steams.len()];
+        assert_eq!(refresh_reads(&paths, &steams), [never.clone(), never]);
+        assert_eq!(fs::read_to_string(&owned).unwrap(), list);
+        assert_eq!(fs::metadata(&owned).unwrap().modified().unwrap(), modified);
+
+        // A global config that can't be read costs no game its card.
+        fs::write(paths.global_config(), "not toml [").unwrap();
+        let cards = load();
+        let card = cards.iter().find(|card| card.name == "game").unwrap();
+        assert_eq!(card.error, None);
+        assert_eq!(card.display_title, "Saved title");
+    }
 }
 
 #[test]
@@ -1113,6 +1286,8 @@ fn a_refresh_with_no_steam_install_only_looks_for_one() {
     assert_eq!(loaded.discovery, steam::Discovery::default());
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_with_imported_games_reads_each_steam_file_once() {
     let root = tempfile::tempdir().unwrap();
@@ -1233,6 +1408,7 @@ fn placed_library(root: &std::path::Path) -> Paths {
     paths
 }
 
+#[cfg(target_os = "linux")]
 fn placements(paths: &Paths) -> Vec<(Option<wineo_core::source::Platform>, Option<String>)> {
     let cards = load_library(paths).unwrap();
     ["native", "windows", "stale", "nolist", "unknown"]
@@ -1244,6 +1420,8 @@ fn placements(paths: &Paths) -> Vec<(Option<wineo_core::source::Platform>, Optio
         .to_vec()
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn steam_games_land_under_native_or_windows_from_appinfo() {
     use wineo_core::source::Platform::{Native, Windows};
@@ -1288,6 +1466,8 @@ fn appinfo_reads(paths: &Paths, stats: &mut stats::Cache, appinfo: &steam::AppIn
     read_log::count("appinfo.vdf")
 }
 
+// A Steam card's run state comes from /proc.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_parses_appinfo_only_when_its_file_changes() {
     let root = tempfile::tempdir().unwrap();

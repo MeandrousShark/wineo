@@ -61,7 +61,9 @@ held)
     exit 0
     ;;
 forest)
-    sleep 60 &
+    # In the prefix, as the shared fakes start theirs, so macOS fixtures can
+    # tell it from a stranger.
+    (cd "$WINEPREFIX" 2>/dev/null; exec sleep 60) &
     printf '%s %s\n' "$$" "$!" >"$WINEPREFIX/forest-pids"
     wait
     ;;
@@ -69,7 +71,7 @@ esac
 "#;
 
 struct Fixture {
-    root: tempfile::TempDir,
+    root: test_script::TempRoot,
     paths: Paths,
     prefix: PathBuf,
 }
@@ -92,7 +94,7 @@ impl Drop for Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
+        let root = test_script::tempdir();
         let paths = paths(root.path());
         let prefix = paths.default_prefix_root().join("app");
         let runner = paths.default_runner_root().join("fake/bin");
@@ -441,6 +443,7 @@ fn nonzero_exit_is_a_status_and_locks_are_released() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn exec_children_get_a_soft_core_limit_of_one() {
     let own = fs::read_to_string("/proc/self/limits").unwrap();

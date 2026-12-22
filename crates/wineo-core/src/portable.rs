@@ -114,7 +114,11 @@ pub fn inspect_with(
     let config = EnvironmentConfig::parse(&source_path, &source_config)?;
     let wine = config.require_wine(name)?;
     let configured_root = from.config_path(&wine.prefix)?;
-    let (runner, _runner_guard) = if import::root_layout_ambiguous(&configured_root) {
+    // A bottle is checked against its runner, which has to be CrossOver,
+    // and so is an environment that names CrossOver.
+    let (runner, _runner_guard) = if import::root_layout_ambiguous(&configured_root)
+        || crate::crossover::bottle::claims(&wine.runner, &configured_root)
+    {
         let (runner, guard) = Runners::new(from, global)?.resolve_locked(from, &wine.runner)?;
         (Some(runner), guard)
     } else {
@@ -318,6 +322,12 @@ pub fn execute_reviewed_with(
     }
     Runtime::new(from, name).check_quiet(name)?;
     Runtime::new(to, name).check_quiet(name)?;
+    // Resolved before copying, since a copied bottle needs cxbottle after.
+    let bottle = if crate::crossover::bottle::is_bottle(&reviewed.source_root) {
+        Some(Runners::new(from, global)?.resolve_locked(from, &reviewed.runner)?)
+    } else {
+        None
+    };
     import::check_cancelled(cancel)?;
 
     if reviewed.destination.exists() {
@@ -385,6 +395,9 @@ pub fn execute_reviewed_with(
             true,
         )?;
         fs::write(&saved_path, relocated)?;
+        // macOS has no `syncfs` to cover the rewrite once it's published.
+        #[cfg(target_os = "macos")]
+        crate::os::sync_written(&saved_path)?;
         import::validate_staged_prefix(
             &staged.join("prefix"),
             &destination_snapshots.join(label).join("prefix"),
@@ -468,6 +481,9 @@ pub fn execute_reviewed_with(
         );
     }
     staging.publish_part(&staged_prefix, &reviewed.destination)?;
+    if let Some((runner, _)) = &bottle {
+        import::restore_copied_bottle(runner, &reviewed.destination)?;
+    }
     published.push(reviewed.destination.clone());
     let result = (|| -> Result<()> {
         if !reviewed.snapshots.is_empty() {
@@ -983,7 +999,7 @@ fn storage(sample: &Path, folder: &Path) -> Storage {
     else {
         return Storage::Unknown;
     };
-    if rustix::fs::ioctl_ficlone(output.as_file(), &input).is_ok() {
+    if crate::os::reflink(output.as_file(), &input).is_ok() {
         Storage::Reflink
     } else {
         Storage::FullCopy

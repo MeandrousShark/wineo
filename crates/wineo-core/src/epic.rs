@@ -14,11 +14,36 @@ pub mod legendary;
 pub mod own_copy;
 pub mod owned;
 mod run;
+// Finds Legendary's leftover segments through /proc and /dev/shm.
+#[cfg(target_os = "linux")]
 mod shm;
 pub mod update;
 
-#[cfg(test)]
+/// macOS keeps POSIX shared memory out of the filesystem, so there's nothing
+/// to find or remove.
+#[cfg(not(target_os = "linux"))]
+mod shm {
+    use std::collections::BTreeSet;
+    use std::ffi::OsString;
+
+    pub(crate) fn held_by_group(_group: u32) -> BTreeSet<OsString> {
+        BTreeSet::new()
+    }
+
+    pub(crate) fn remove(_names: &BTreeSet<OsString>) {}
+}
+
+// The fake Legendary reads /proc and kills by pidfd, so it only runs on Linux.
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) mod fake;
+
+/// A recorded Legendary output, for tests on every system.
+#[cfg(test)]
+pub(crate) fn fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/epic-fixtures/legendary-0.21.1")
+        .join(name)
+}
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;

@@ -18,6 +18,27 @@ fn locks(root: &Path) -> Locks {
 }
 
 #[test]
+fn a_hook_for_one_config_lock_outlasts_a_wait_on_another() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let (wanted, other) = (root.path().join("wanted"), root.path().join("other"));
+    let _held = [
+        locks.config(&wanted).unwrap(),
+        locks.config(&other).unwrap(),
+    ];
+    let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+    lock_wait_hooks::on_config_wait(&locks, &wanted, {
+        let runs = runs.clone();
+        move || runs.set(runs.get() + 1)
+    });
+
+    assert!(locks.config_lock(&other, 2).is_err());
+    assert_eq!(runs.get(), 0);
+    assert!(locks.config_lock(&wanted, 2).is_err());
+    assert_eq!(runs.get(), 1);
+}
+
+#[test]
 fn operations_serialize_as_json_strings_and_round_trip() {
     for operation in [
         Operation::Create,
@@ -82,7 +103,7 @@ fn operation_state_reads_legacy_toml_representations() {
 
 #[test]
 fn hook_locks_are_exclusive_and_busy_messages_name_the_phase() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("prefix");
     for phase in [Phase::Before, Phase::After] {
@@ -122,7 +143,7 @@ fn hook_locks_are_exclusive_and_busy_messages_name_the_phase() {
 
 #[test]
 fn after_handoff_does_not_wait_for_another_environment_sharing_the_prefix() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("prefix");
     let other = locks
@@ -163,7 +184,7 @@ fn after_handoff_does_not_wait_for_another_environment_sharing_the_prefix() {
 
 #[test]
 fn hook_group_records_identity_and_ignores_stale_contents() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let held = locks
         .acquire(Operation::Hook(Phase::Before), "hades", &[])
@@ -186,7 +207,7 @@ fn hook_group_records_identity_and_ignores_stale_contents() {
 
 #[test]
 fn hook_stop_requests_match_the_phase_and_ignore_an_old_before_request() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let guard = locks
         .acquire(Operation::Hook(Phase::After), "app", &[])
@@ -225,7 +246,7 @@ fn hook_stop_requests_match_the_phase_and_ignore_an_old_before_request() {
 
 #[test]
 fn pinned_after_force_ignores_a_stale_request_on_a_later_run() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let guard = locks
         .acquire(Operation::Hook(Phase::After), "app", &[])
@@ -277,7 +298,7 @@ fn hook_operations_round_trip_in_toml() {
 
 #[test]
 fn launches_share_an_environment() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("p");
     let first = locks
@@ -289,9 +310,189 @@ fn launches_share_an_environment() {
     drop((first, second));
 }
 
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// A lone launch claims its environment and prefix, and until it's done
+/// anything else, another launch included, is told a program is running.
+#[test]
+fn a_lone_launch_claims_its_environment_and_prefix() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let prefix = root.path().join("prefix");
+    let claimed = locks
+        .acquire(Operation::Launch, "game", &[&prefix])
+        .unwrap()
+        .claim(PATIENCE)
+        .unwrap()
+        .expect("nothing else holds it");
+    for (name, prefixes) in [("game", vec![]), ("other", vec![prefix.as_path()])] {
+        assert!(
+            matches!(
+                locks.acquire(Operation::Launch, name, &prefixes),
+                Err(Error::Busy {
+                    holder: Some(Operation::Launch),
+                    ..
+                })
+            ),
+            "{name}"
+        );
+    }
+    drop(claimed);
+    locks
+        .acquire(Operation::Remove, "game", &[&prefix])
+        .unwrap();
+}
+
+/// Another launch in the environment, or one of another environment on the
+/// same prefix, keeps a claim from succeeding. The claimant lets go of its
+/// locks and the other one keeps its own.
+#[test]
+fn a_launch_beside_another_cant_claim_and_lets_go() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let prefix = root.path().join("prefix");
+    for other in ["game", "other"] {
+        let held = locks.acquire(Operation::Launch, other, &[&prefix]).unwrap();
+        let claim = locks
+            .acquire(Operation::Launch, "game", &[&prefix])
+            .unwrap()
+            .claim(PATIENCE)
+            .unwrap();
+        assert!(claim.is_none(), "{other}");
+        assert!(
+            locks.acquire(Operation::Remove, other, &[&prefix]).is_err(),
+            "{other}"
+        );
+        drop(held);
+        // Nothing of the claimant's is left to block this.
+        locks
+            .acquire(Operation::Remove, "game", &[&prefix])
+            .unwrap();
+    }
+}
+
+/// Launches claiming at the same moment each get their turn, one after the
+/// other: none takes another's hold for something that stays, and one waits
+/// past the usual retries for another that takes its time.
+#[test]
+fn launches_claiming_together_each_get_a_turn() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let prefix = root.path().join("prefix");
+    let inside = std::sync::atomic::AtomicUsize::new(0);
+    for round in 0..10 {
+        let guards: Vec<Guard> = (0..3)
+            .map(|_| {
+                locks
+                    .acquire(Operation::Launch, "game", &[&prefix])
+                    .unwrap()
+            })
+            .collect();
+        let start = std::sync::Barrier::new(guards.len());
+        let hold = LOCK_RETRY * LOCK_ATTEMPTS * 2;
+        thread::scope(|scope| {
+            for guard in guards {
+                scope.spawn(|| {
+                    start.wait();
+                    let claimed = guard.claim(PATIENCE).unwrap();
+                    assert!(claimed.is_some(), "round {round}");
+                    use std::sync::atomic::Ordering::SeqCst;
+                    assert_eq!(inside.fetch_add(1, SeqCst), 0, "round {round}");
+                    thread::sleep(hold);
+                    inside.fetch_sub(1, SeqCst);
+                });
+            }
+        });
+    }
+}
+
+/// An after hook waits out a canceled exec that holds its environment alone,
+/// also when it looks while the exec's record is empty, as it is for a moment
+/// each time the exec takes the locks and lets them go.
+#[test]
+fn an_after_hook_waits_out_a_claim_whose_record_is_empty() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let prefix = root.path().join("prefix");
+    let claimed = locks
+        .acquire(Operation::Launch, "game", &[&prefix])
+        .unwrap()
+        .claim(PATIENCE)
+        .unwrap()
+        .expect("nothing else holds it");
+    let record_as = |claimed: &Guard, text: &str| {
+        for (file, _) in &claimed.files {
+            file.set_len(0).unwrap();
+            file.write_all_at(text.as_bytes(), 0).unwrap();
+        }
+    };
+    record_as(&claimed, "");
+    assert_eq!(locks.busy_with("game").unwrap(), None);
+    thread::scope(|scope| {
+        let hook = scope.spawn(|| locks.after_hook(None, "game"));
+        // Longer than one go at the locks takes, both while the record is
+        // empty and while it isn't.
+        for text in ["", "launch\n", ""] {
+            record_as(&claimed, text);
+            thread::sleep(LOCK_RETRY * LOCK_ATTEMPTS * 4);
+            assert!(!hook.is_finished(), "gave up at {text:?}");
+        }
+        drop(claimed);
+        hook.join().unwrap().unwrap();
+    });
+}
+
+/// An after hook isn't kept waiting by an operation that isn't a launch, or
+/// forever by a holder that never says what it is.
+#[test]
+fn an_after_hook_gives_up_on_a_holder_that_isnt_a_launch() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let held = locks.acquire(Operation::Remove, "game", &[]).unwrap();
+    let holder = |result: Result<Guard>| match result {
+        Err(Error::Busy { holder, .. }) => holder,
+        other => panic!("{other:?}"),
+    };
+    let began = std::time::Instant::now();
+    assert_eq!(
+        holder(locks.after_hook(None, "game")),
+        Some(Operation::Remove)
+    );
+    let named = began.elapsed();
+    for (file, _) in &held.files {
+        file.set_len(0).unwrap();
+    }
+    let began = std::time::Instant::now();
+    assert_eq!(holder(locks.after_hook(None, "game")), None);
+    let untold = began.elapsed();
+    assert!(untold < Duration::from_secs(60), "{untold:?}");
+    // One that says what it is was taken at its word at once.
+    assert!(named < untold / 2, "{named:?} {untold:?}");
+}
+
+/// A claim waits no longer than its patience for another one.
+#[test]
+fn a_claim_gives_up_on_another_that_never_ends() {
+    let root = tempfile::tempdir().unwrap();
+    let locks = locks(root.path());
+    let waiter = locks.acquire(Operation::Launch, "game", &[]).unwrap();
+    // As the waiter lets go before it waits.
+    flock(&waiter.files[0].0, FlockOperation::Unlock).unwrap();
+    let _held = locks
+        .acquire(Operation::Launch, "game", &[])
+        .unwrap()
+        .claim(PATIENCE)
+        .unwrap()
+        .expect("nothing else holds it");
+    let patience = LOCK_RETRY * LOCK_ATTEMPTS * 3;
+    let started = Instant::now();
+    assert!(waiter.claim(patience).unwrap().is_none());
+    assert!(started.elapsed() >= patience, "{:?}", started.elapsed());
+}
+
 #[test]
 fn an_exclusive_operation_excludes_everything_else() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("p");
 
@@ -326,7 +527,7 @@ fn an_exclusive_operation_excludes_everything_else() {
 
 #[test]
 fn a_launch_blocks_an_exclusive_operation() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("p");
     let held = locks
@@ -350,7 +551,7 @@ fn a_launch_blocks_an_exclusive_operation() {
 
 #[test]
 fn different_environments_do_not_block_each_other() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let held = locks
         .acquire(
@@ -369,7 +570,7 @@ fn different_environments_do_not_block_each_other() {
 
 #[test]
 fn two_names_for_one_prefix_still_exclude_each_other() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("prefix");
     fs::create_dir_all(&prefix).unwrap();
@@ -392,7 +593,7 @@ fn two_names_for_one_prefix_still_exclude_each_other() {
 
 #[test]
 fn a_prefix_that_does_not_exist_yet_still_gets_one_lock() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let missing = root.path().join("later/prefix");
     let alias = root.path().join("later/../later/prefix");
@@ -401,7 +602,7 @@ fn a_prefix_that_does_not_exist_yet_still_gets_one_lock() {
 
 #[test]
 fn busy_with_reports_only_exclusive_holders() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("p");
     assert_eq!(locks.busy_with("notepad").unwrap(), None);
@@ -425,7 +626,7 @@ fn busy_with_reports_only_exclusive_holders() {
 
 #[test]
 fn a_failed_acquire_holds_nothing() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("p");
     // Holds the prefix under another name, so the name lock is free and the
@@ -444,7 +645,7 @@ fn a_failed_acquire_holds_nothing() {
 
 #[test]
 fn relabeling_keeps_the_locks_and_changes_what_others_see() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("p");
     let mut held = locks
@@ -474,7 +675,7 @@ fn relabeling_keeps_the_locks_and_changes_what_others_see() {
 
 #[test]
 fn relabel_never_lets_go_of_the_lock() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("p");
     let mut held = locks
@@ -502,7 +703,7 @@ fn relabel_never_lets_go_of_the_lock() {
 
 #[test]
 fn guard_releases_its_locks_even_if_a_forked_child_still_holds_the_fd() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("p");
     let held = locks
@@ -525,7 +726,7 @@ fn guard_releases_its_locks_even_if_a_forked_child_still_holds_the_fd() {
 
 #[test]
 fn config_guard_releases_its_lock_even_if_a_forked_child_still_holds_the_fd() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let config = root.path().join("environments/notepad.toml");
     let held = locks.config(&config).unwrap();
@@ -538,7 +739,7 @@ fn config_guard_releases_its_lock_even_if_a_forked_child_still_holds_the_fd() {
 
 #[test]
 fn probe_releases_its_lock_even_if_a_forked_child_still_holds_the_fd() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let path = root.path().join("probe.lock");
     let file = open(&path).unwrap();
     // Stands in for a forked child's copy of the fd, kept alive past the probe.
@@ -552,7 +753,7 @@ fn probe_releases_its_lock_even_if_a_forked_child_still_holds_the_fd() {
 
 #[test]
 fn a_config_lock_excludes_another_writer_of_the_same_file() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let config = root.path().join("environments/notepad.toml");
     let held = locks.config(&config).unwrap();
@@ -573,7 +774,7 @@ fn a_config_lock_excludes_another_writer_of_the_same_file() {
 
 #[test]
 fn a_config_write_waits_for_the_one_before_it() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let config = root.path().join("config.toml");
     let held = locks.config(&config).unwrap();
@@ -590,7 +791,7 @@ fn a_config_write_waits_for_the_one_before_it() {
 // the environment's operation lock the whole time.
 #[test]
 fn config_locks_are_independent_of_operation_locks() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     let prefix = root.path().join("p");
     let config = root.path().join("environments/notepad.toml");
@@ -607,14 +808,17 @@ fn locks_live_outside_the_runtime_dirs() {
         Paths::from_lookup(|key| (key == "HOME").then(|| std::ffi::OsString::from("/home/me")))
             .unwrap();
     let locks = Locks::new(&paths);
-    assert_eq!(locks.dir, Path::new("/home/me/.local/state/wineo/.locks"));
+    assert_eq!(
+        locks.dir,
+        crate::test_dirs::home_state_dir(Path::new("/home/me")).join(".locks")
+    );
     // `.locks` is not a valid environment name, so it can never be one.
     assert!(!crate::name::is_valid(".locks"));
 }
 
 #[test]
 fn interrupted_restore_blocks_ordinary_operation_after_locking() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let locks = locks(root.path());
     fs::create_dir_all(&locks.dir).unwrap();
     fs::write(
@@ -651,7 +855,7 @@ fn rooted(root: &Path, portable: Option<&Path>) -> Paths {
 
 #[test]
 fn prefix_locks_are_shared_across_roots_and_name_locks_are_not() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let xdg = Locks::new(&rooted(root.path(), None));
     let portable = Locks::new(&rooted(root.path(), Some(&root.path().join("usb"))));
     let prefix = root.path().join("prefix");
@@ -678,7 +882,7 @@ fn prefix_locks_are_shared_across_roots_and_name_locks_are_not() {
 
 #[test]
 fn a_portable_restore_marker_is_found_inside_the_folder() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let usb = root.path().join("usb");
     let paths = rooted(root.path(), Some(&usb));
     let marker = paths.restore_marker("game");
@@ -712,7 +916,7 @@ fn the_same_path_always_hashes_the_same() {
 
 #[test]
 fn a_config_lock_keeps_the_target_it_was_keyed_on() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_script::tempdir();
     let target = root.path().join("dotfiles/game.toml");
     fs::create_dir_all(target.parent().unwrap()).unwrap();
     fs::write(&target, "").unwrap();

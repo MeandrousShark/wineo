@@ -1,7 +1,7 @@
 use crate::test_script::write_script;
 use std::fs;
 
-use tempfile::tempdir;
+use crate::test_script::tempdir;
 
 use super::*;
 use crate::config::Defaults;
@@ -61,7 +61,7 @@ fn plan(paths: &Paths, global: &GlobalConfig, source: &HeroicSource) -> GamePlan
 
 #[test]
 fn apply_registers_the_plan_and_carries_playtime() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     fs::write(
         source.config_dir().join("store/timestamp.json"),
@@ -105,19 +105,20 @@ fn apply_registers_the_plan_and_carries_playtime() {
     let log = fs::read_to_string(paths.stats_log("alpha")).unwrap();
     assert!(log.contains("5400"), "{log}");
 
-    // The desktop entry is written by the second call.
+    // The desktop entry is written by the second call, on Linux.
     let changes = registered.finish(&paths, &global).unwrap();
-    assert!(
+    assert_eq!(
         changes
             .iter()
             .any(|change| matches!(change, Change::Wrote { .. })),
+        cfg!(target_os = "linux"),
         "{changes:?}"
     );
 }
 
 #[test]
 fn broken_library_does_not_block_heroic_windows_import() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     let plan = plan(&paths, &global, &source);
     let library = paths.library_file();
@@ -146,7 +147,7 @@ fn broken_library_does_not_block_heroic_windows_import() {
 
 #[test]
 fn apply_carries_heroic_scripts_into_validated_hooks() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     let before = "/Heroic scripts/before.sh";
     let after = "/Heroic scripts/after.sh";
@@ -197,7 +198,7 @@ fn apply_carries_heroic_scripts_into_validated_hooks() {
 fn apply_reloads_and_runs_a_safely_quoted_heroic_script_path() {
     use std::process::Command;
 
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     let script = root.path().join("script ' $ ;\nname.sh");
     let marker = root.path().join("script-ran");
@@ -239,7 +240,7 @@ fn apply_reloads_and_runs_a_safely_quoted_heroic_script_path() {
 
 #[test]
 fn apply_can_adopt_and_leaves_the_prefix_where_it_is() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     let plan = plan_game(
         &paths,
@@ -266,7 +267,7 @@ fn apply_can_adopt_and_leaves_the_prefix_where_it_is() {
 
 #[test]
 fn apply_refuses_when_heroic_changed_since_the_game_was_inspected() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     let plan = plan(&paths, &global, &source);
     fs::write(
@@ -284,7 +285,7 @@ fn apply_refuses_when_heroic_changed_since_the_game_was_inspected() {
 
 #[test]
 fn a_canceled_apply_leaves_nothing_behind() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     let plan = plan(&paths, &global, &source);
     let token = Token::new();
@@ -303,7 +304,7 @@ fn a_canceled_apply_leaves_nothing_behind() {
 
 #[test]
 fn an_unreadable_playtime_is_reported_not_fatal() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     fs::write(source.config_dir().join("store/timestamp.json"), "not json").unwrap();
     let plan = plan(&paths, &global, &source);
@@ -314,7 +315,7 @@ fn an_unreadable_playtime_is_reported_not_fatal() {
 
 #[test]
 fn import_log_appends_a_timestamped_section_each_time() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let body = "Heroic game: Game (game)\n  desktop entry: Game\n";
     let paths = paths(root.path());
     let log_path = write_import_log(&paths, "game", body).unwrap();
@@ -346,7 +347,7 @@ fn tree(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
 #[test]
 fn a_heroic_poster_is_stored_as_manual_grid_art_that_fetching_keeps() {
     const JPEG: &[u8] = b"\xff\xd8\xff\xe0 poster";
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     let cache = source.config_dir().join("images-cache");
     fs::create_dir_all(&cache).unwrap();
@@ -401,7 +402,7 @@ fn a_heroic_poster_is_stored_as_manual_grid_art_that_fetching_keeps() {
 fn a_poster_is_judged_by_its_signature_alone() {
     // Callers decode posters first; this pins down why they must.
     const CORRUPT: &[u8] = b"\xff\xd8\xff\xe0 corrupt body";
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     let plan = plan(&paths, &global, &source);
     let registered = apply(&paths, &global, &source, &plan, &Token::new(), |_| {}).unwrap();
@@ -423,7 +424,7 @@ fn a_poster_is_judged_by_its_signature_alone() {
 
 #[test]
 fn a_missing_or_unusable_poster_is_skipped() {
-    let root = tempdir().unwrap();
+    let root = tempdir();
     let (paths, global, source) = library(root.path());
     let plan = plan(&paths, &global, &source);
     let registered = apply(&paths, &global, &source, &plan, &Token::new(), |_| {}).unwrap();

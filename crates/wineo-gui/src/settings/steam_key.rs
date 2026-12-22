@@ -5,9 +5,8 @@ use std::ffi::OsString;
 
 use iced::Task;
 use wineo_core::config::GlobalConfig;
-use wineo_core::key_store::{KeySource, Keyring};
+use wineo_core::key_store::{KeySource, Keyring, SystemKeyring};
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steam::api::SteamApi;
 use wineo_core::steam::{self, key, owned};
 
@@ -62,8 +61,8 @@ impl KeyStatus for Status {
     }
 }
 
-fn keyring() -> SecretServiceKeyring {
-    SecretServiceKeyring::steam()
+fn keyring() -> SystemKeyring {
+    SystemKeyring::steam()
 }
 
 fn overridden(
@@ -82,7 +81,7 @@ fn status_with(
     keyring: &dyn Keyring,
 ) -> Result<Status, String> {
     key::find_key(paths, lookup, keyring)
-        .map(key_settings::status_of)
+        .map(|found| key_settings::status_of(found.map(|key| key.source)))
         .map_err(one_line)
 }
 

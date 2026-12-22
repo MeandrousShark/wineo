@@ -13,8 +13,8 @@ use wineo_core::config::{ArtFetch, GlobalConfig};
 use wineo_core::desktop;
 use wineo_core::download::{Https, Lazy, Transport};
 use wineo_core::environment::{Currency, EnvironmentIdentity};
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb::{self, Api, Game};
 
 use crate::art_page::kind_key;
@@ -175,13 +175,19 @@ impl Draft {
                 );
             }
             Event::Browse(kind) => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let local = self.local.entry(kind).or_default();
                 local.chooser_sequence = local.chooser_sequence.wrapping_add(1);
                 let sequence = local.chooser_sequence;
-                return Task::perform(
-                    crate::picker::pick(tr!("flow-artwork-select", kind = kind_key(kind)), false),
-                    move |r| Event::Picked(kind, sequence, r),
-                );
+                return crate::picker::pick(
+                    turn,
+                    tr!("flow-artwork-select", kind = kind_key(kind)),
+                    false,
+                )
+                .map(move |r| Event::Picked(kind, sequence, r));
             }
             Event::Picked(kind, sequence, result) => {
                 if self.local.entry(kind).or_default().chooser_sequence != sequence {
@@ -1016,7 +1022,7 @@ fn fetch_preview(
     let key = steamgriddb::require_key(
         paths,
         |key| std::env::var_os(key),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
     .map_err(|e| e.to_string())?;
     let https = Https::new().map_err(|e| e.to_string())?;
@@ -1053,7 +1059,7 @@ fn search_with(paths: &Paths, term: &str, https: &Lazy<Https>) -> Result<Vec<Gam
     let key = steamgriddb::require_key(
         paths,
         |key| std::env::var_os(key),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
     .map_err(|e| e.to_string())?;
     let https = https.https().map_err(|e| e.to_string())?;
@@ -1072,7 +1078,7 @@ fn fetch(
     let connected = steamgriddb::require_key(
         paths,
         |key| std::env::var_os(key),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
     .map_err(|e| e.to_string())
     .and_then(|key| Ok((https.https().map_err(|e| e.to_string())?, key)));
@@ -1146,7 +1152,7 @@ pub(crate) fn fetch_default(
         let key = steamgriddb::require_key(
             paths,
             |key| std::env::var_os(key),
-            &SecretServiceKeyring::steamgriddb(),
+            &SystemKeyring::steamgriddb(),
         )
         .map_err(|e| e.to_string())?;
         let https = https.https().map_err(|e| e.to_string())?;

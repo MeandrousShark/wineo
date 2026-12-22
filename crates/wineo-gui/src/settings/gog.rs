@@ -8,9 +8,8 @@ use std::path::{Path, PathBuf};
 use iced::Task;
 use wineo_core::gog::account::{self, KEY_SPEC};
 use wineo_core::gog::api::{Client, Endpoints};
-use wineo_core::key_store::{self, KeySource, Keyring, Saved};
+use wineo_core::key_store::{self, KeySource, Keyring, Saved, SystemKeyring};
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 
 use super::steamgriddb::{Secret, one_line};
 use crate::Message;
@@ -363,8 +362,8 @@ impl Settings {
     }
 }
 
-fn keyring() -> SecretServiceKeyring {
-    SecretServiceKeyring::gog()
+fn keyring() -> SystemKeyring {
+    SystemKeyring::gog()
 }
 
 /// Who is logged in, read from what's saved without asking GOG.
@@ -448,10 +447,9 @@ fn open_browser(client: &Client, url: &str) {
     if client.endpoints() != &Endpoints::production() {
         return;
     }
-    // xdg-open can run the browser itself and not return until it closes,
+    // The opener can run the browser itself and not return until it closes,
     // so it's waited on elsewhere: reaped, but the address shows now.
-    if let Ok(mut child) = std::process::Command::new("xdg-open")
-        .arg(url)
+    if let Ok(mut child) = crate::open::command(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

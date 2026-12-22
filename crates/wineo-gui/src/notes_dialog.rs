@@ -227,7 +227,7 @@ pub(crate) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Messag
             focus(EDITOR_ID)
         }
         Key::Named(Named::Escape) => app.leave_notes(),
-        Key::Named(Named::Enter) if modifiers.control() => app.save_notes(false),
+        Key::Named(Named::Enter) if crate::modifiers::primary(modifiers) => app.save_notes(false),
         Key::Named(Named::Tab) => {
             crate::library_menu::cycle(&controls(draft), modifiers.shift(), SCROLL_ID)
         }
@@ -278,7 +278,7 @@ fn key_binding(press: KeyPress) -> Option<Binding<Message>> {
     let focused = matches!(press.status, text_editor::Status::Focused { .. });
     let dialog_key = match press.key.as_ref() {
         Key::Named(Named::Escape | Named::Tab) => true,
-        Key::Named(Named::Enter) => press.modifiers.control(),
+        Key::Named(Named::Enter) => crate::modifiers::primary(press.modifiers),
         _ => false,
     };
     if focused && dialog_key {

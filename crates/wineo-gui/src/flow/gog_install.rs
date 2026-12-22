@@ -33,11 +33,10 @@ use wineo_core::gog::update::install::{self, Installed, Request};
 use wineo_core::gog::update::windows::{Event as WindowsEvent, SetupError};
 use wineo_core::gog::update::{self, Reporter, UpdateError};
 use wineo_core::gog::{language, product};
-use wineo_core::key_store::Keyring;
+use wineo_core::key_store::{Keyring, SystemKeyring};
 use wineo_core::paths::Paths;
 use wineo_core::programs;
 use wineo_core::runners::Runners;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::supervisor::{Notice, Watched};
 use wineo_core::targets::{self, Batch, Spec, Written};
 
@@ -738,12 +737,14 @@ impl Install {
                 Task::none()
             }
             Event::Browse if self.stage == Stage::Review && !self.busy() => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let previous = self.choices.dir.clone();
                 let generation = self.generation;
-                Task::perform(
-                    crate::picker::pick(tr!("store-pick-folder"), true),
-                    move |result| Event::Picked(generation, previous.clone(), result),
-                )
+                crate::picker::pick(turn, tr!("store-pick-folder"), true)
+                    .map(move |result| Event::Picked(generation, previous.clone(), result))
             }
             Event::Picked(generation, previous, result)
                 if generation == self.generation
@@ -861,11 +862,13 @@ impl Install {
                 Task::none()
             }
             Event::BrowseTarget if self.stage == Stage::Target && !self.waiting() => {
+                let Some(turn) = crate::picker::turn() else {
+                    return Task::none();
+                };
+
                 let generation = self.generation;
-                Task::perform(
-                    crate::picker::pick(tr!("gog-pick-program"), false),
-                    move |result| Event::PickedTarget(generation, result),
-                )
+                crate::picker::pick(turn, tr!("gog-pick-program"), false)
+                    .map(move |result| Event::PickedTarget(generation, result))
             }
             Event::PickedTarget(generation, result)
                 if generation == self.generation && self.stage == Stage::Target =>
@@ -1331,8 +1334,8 @@ impl Install {
     }
 }
 
-fn keyring() -> SecretServiceKeyring {
-    SecretServiceKeyring::gog()
+fn keyring() -> SystemKeyring {
+    SystemKeyring::gog()
 }
 
 fn platform_name(platform: Platform) -> String {
@@ -1988,7 +1991,7 @@ pub(super) mod tests {
     /// and a Windows one, with Royalty for Linux and Ideology only for
     /// Windows, and Disco Elysium has only a Windows installer.
     pub(in crate::flow) struct World {
-        pub(in crate::flow) root: tempfile::TempDir,
+        pub(in crate::flow) root: crate::test_script::TempRoot,
         pub(in crate::flow) paths: Paths,
         pub(in crate::flow) keyring: TestKeyring,
         pub(in crate::flow) library: Arc<Mutex<Library>>,
@@ -1997,7 +2000,7 @@ pub(super) mod tests {
 
     impl World {
         pub(in crate::flow) fn new() -> Self {
-            let root = tempfile::tempdir().unwrap();
+            let root = crate::test_script::tempdir();
             let home = root.path().to_owned();
             let paths =
                 Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(home.as_os_str())))
@@ -2086,7 +2089,7 @@ pub(super) mod tests {
         }
 
         pub(in crate::flow) fn games(&self) -> PathBuf {
-            fs::canonicalize(self.root.path()).unwrap().join("Games")
+            self.root.path().join("Games")
         }
 
         pub(in crate::flow) fn prepare(
@@ -2294,6 +2297,24 @@ pub(super) mod tests {
             event_line(event, &HashMap::new()).as_deref(),
             Some("Downloading vkd3d-proton-2.14.1")
         );
+    }
+
+    #[test]
+    fn a_second_browse_leaves_the_first_one_open() {
+        let world = World::new();
+        let prepared = world.prepare(&rimworld(), &Choices::default(), false);
+        let mut page = page(&world.paths, rimworld(), prepared);
+        for (stage, browse) in [
+            (Stage::Review, (|| Event::Browse) as fn() -> Event),
+            (Stage::Target, || Event::BrowseTarget),
+        ] {
+            page.stage = stage;
+            crate::picker::tests::browse_twice(
+                &mut page,
+                |page| page.update(browse()),
+                |page| page.generation,
+            );
+        }
     }
 
     #[test]

@@ -59,6 +59,56 @@ jobs:
           TERM: xterm-256color
         run: cargo test --workspace --locked --no-fail-fast
 
+  # Core, the CLI, the app, and its macOS crate build and test.
+  # Xcode's command line tools on the runner supply the C compiler, and
+  # nothing links udev here.
+  macos:
+    if: github.event_name != 'schedule'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Clippy
+        run: cargo clippy --locked -p wineo-core -p wineo-cli -p wineo-gui -p wineo-macos --all-targets -- -D warnings
+
+      - name: Test
+        env:
+          TERM: xterm-256color
+          # Keeps every test off a real CrossOver in /Applications; the ones
+          # that need one hand over the fake.
+          WINEO_TEST_CROSSOVER: /nonexistent/CrossOver.app
+          # Lets the suite of fake Wine and umu runners run on the Linux
+          # capability list; the macOS refusal tests take it away themselves.
+          WINEO_TEST_LINUX_RUNNERS: "1"
+          # Keeps every test off the login keychain.
+          WINEO_TEST_NO_KEYRING: "1"
+        # A throwaway home, so no test can read or change the runner's own.
+        run: |
+          home=$(mktemp -d)
+          export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          export HOME="$home"
+          export XDG_CONFIG_HOME="$home/config" XDG_STATE_HOME="$home/state"
+          export XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache"
+          cargo test --locked -p wineo-core -p wineo-cli -p wineo-macos -p wineo-gui --no-fail-fast
+
+      - name: Acceptance library tests
+        run: scripts/test-acceptance-library.sh
+
+      # After the tests, so the CLI they built is there to start a game from
+      # inside a bundle.
+      - name: Mac app script tests
+        run: scripts/test-macos-app.sh
+
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.
   scripts:
@@ -82,6 +132,11 @@ jobs:
 
       - name: Acceptance library tests
         run: scripts/test-acceptance-library.sh
+
+      # Only the refusals: making the app needs macOS, where the macos job
+      # runs the rest.
+      - name: Mac app script tests
+        run: scripts/test-macos-app.sh
 
       - name: Tarball tests
         run: scripts/test-tarball.sh

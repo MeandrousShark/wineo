@@ -33,6 +33,16 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     } else {
         args.launch.into_overrides()
     };
+    // What this platform can't do is refused before the running game is
+    // stopped, whatever hooks there are.
+    let target = launch::resolve_target(&environment, overrides.target.as_deref())
+        .ok()
+        .map(|(_, target)| target);
+    wineo_core::capabilities::check_environment(
+        wineo_core::capabilities::Capabilities::current(),
+        &environment.config,
+        target,
+    )?;
     // Path checks must follow before, which may mount the target's files.
     let before = if environment.config.hooks.is_some()
         || environment

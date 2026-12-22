@@ -13,7 +13,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::installer::Output;
 use crate::paths::{self, Paths};
 use crate::process::{Ended, Escalation};
-use crate::runner::Runner;
+use crate::runner::{Family, Runner};
 
 const CHILD_POLL: Duration = Duration::from_millis(25);
 const UNCONFIRMED: &str = "the prefix processes could not be confirmed stopped";
@@ -29,10 +29,126 @@ pub fn is_prefix(dir: &Path) -> bool {
     dir.join("system.reg").is_file()
 }
 
-/// True when `dir` holds a wine prefix directly, or a Proton one in `pfx/`.
-/// Used where the runner isn't known, such as removing a broken environment.
+/// True when `dir` holds a wine prefix directly, or a Proton one in `pfx/`,
+/// or is a CrossOver bottle, even one with only its `cxbottle.conf`. Used
+/// where the runner isn't known, such as removing a broken environment.
 pub fn holds_prefix(dir: &Path) -> bool {
     wine_prefix_in(dir).is_some()
+}
+
+/// The three ways a configured prefix folder can be laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// A wine prefix in the folder itself.
+    Wine,
+    /// Proton's compatdata, with the wine prefix in `pfx/`.
+    Proton,
+    /// A CrossOver bottle, as `crossover::bottle::is_bottle` tells one.
+    Bottle,
+}
+
+impl Layout {
+    /// The layout a runner of `family` uses.
+    pub fn of(family: Family) -> Self {
+        match family {
+            Family::Wine => Self::Wine,
+            Family::Proton => Self::Proton,
+            Family::CrossOver => Self::Bottle,
+        }
+    }
+
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Wine => "Wine prefix",
+            Self::Proton => "Proton prefix",
+            Self::Bottle => "CrossOver bottle",
+        }
+    }
+}
+
+/// What `dir` holds, read from the folder alone. A bottle also holds a wine
+/// prefix directly, so it is looked for first, and one in `pfx/`, even
+/// through a symlink, is still a bottle, never a Proton prefix.
+pub fn layout(dir: &Path) -> Option<Layout> {
+    if crate::crossover::bottle::marks(dir) {
+        Some(Layout::Bottle)
+    } else if is_prefix(dir) {
+        Some(Layout::Wine)
+    } else if is_prefix(&dir.join("pfx")) {
+        Some(Layout::Proton)
+    } else {
+        None
+    }
+}
+
+/// Refuses `dir` when it holds another kind of runner's layout: a bottle
+/// with a runner that isn't CrossOver, and a Wine or Proton prefix with
+/// CrossOver, as well as Wine and Proton prefixes swapped. It reads the
+/// folder, so it works whatever the runner is or wherever it was found.
+pub fn check_layout(runner: &Runner, dir: &Path) -> Result<()> {
+    let needed = Layout::of(runner.family());
+    let found = match layout(dir) {
+        // A folder with both a direct prefix and `pfx/` suits either.
+        Some(Layout::Wine) if needed == Layout::Proton && is_prefix(&dir.join("pfx")) => {
+            return Ok(());
+        }
+        Some(found) if found != needed => found,
+        _ => return Ok(()),
+    };
+    Err(layout_error(dir, runner, found, needed))
+}
+
+/// `check_layout` for a runner known only by its configured name, such as
+/// a config coming back from the trash: only whether it's CrossOver can be
+/// told, so this refuses a bottle without CrossOver and anything else with
+/// it.
+pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
+    let crossover = crate::crossover::names_crossover(runner);
+    let (found, needed) = match layout(dir) {
+        Some(Layout::Bottle) if !crossover => (Layout::Bottle, "Wine or Proton prefix"),
+        Some(found) if crossover && found != Layout::Bottle => (found, Layout::Bottle.describe()),
+        _ => return Ok(()),
+    };
+    Err(Error::PrefixLayout {
+        path: dir.to_owned(),
+        runner: runner.to_owned(),
+        found: found.describe(),
+        needed,
+    })
+}
+
+/// `PrefixLayout`, worded "needs a Proton one" between two kinds of prefix
+/// and naming both in full when a bottle is one of them.
+pub(crate) fn layout_error(dir: &Path, runner: &Runner, found: Layout, needed: Layout) -> Error {
+    let needed = match (found, needed) {
+        (Layout::Bottle, _) | (_, Layout::Bottle) => needed.describe(),
+        (_, Layout::Wine) => "Wine one",
+        (_, Layout::Proton) => "Proton one",
+    };
+    Error::PrefixLayout {
+        path: dir.to_owned(),
+        runner: runner.name().to_owned(),
+        found: found.describe(),
+        needed,
+    }
+}
+
+/// Refuses a folder `new` can't make an environment in with `runner`, before
+/// anything is built or adopted: another runner's layout, and for CrossOver
+/// a bottle already there (that's `import`'s) or any folder at all, since
+/// `cxbottle` makes each bottle in a new one.
+pub fn check_new(runner: &Runner, dir: &Path) -> Result<()> {
+    check_layout(runner, dir)?;
+    if !runner.is_crossover() {
+        return Ok(());
+    }
+    if crate::crossover::bottle::is_bottle(dir) {
+        return Err(Error::CrossOver(crate::crossover::text::use_import(dir)));
+    }
+    if dir.symlink_metadata().is_ok() {
+        return Err(Error::CrossOver(crate::crossover::text::folder_exists(dir)));
+    }
+    Ok(())
 }
 
 /// The wine prefix inside a configured prefix directory, worked out from the
@@ -40,9 +156,9 @@ pub fn holds_prefix(dir: &Path) -> bool {
 /// when the configured runner has gone missing.
 pub fn wine_prefix_in(dir: &Path) -> Option<PathBuf> {
     let proton = dir.join("pfx");
-    if is_prefix(dir) {
+    if is_prefix(dir) || crate::crossover::bottle::is_bottle(dir) {
         Some(dir.to_owned())
-    } else if is_prefix(&proton) {
+    } else if is_prefix(&proton) || crate::crossover::bottle::is_bottle(&proton) {
         Some(proton)
     } else {
         None
@@ -75,7 +191,8 @@ pub enum BuildPlan {
 /// that just isn't reachable, like one on an unmounted drive. Changes nothing
 /// on disk. An empty dir outside `prefix_root` can't be told apart from a
 /// mount point, so it is refused with `EmptyPrefix` unless `empty_confirmed`.
-/// So is a missing dir outside `prefix_root` whose parent is empty.
+/// So is a missing dir outside `prefix_root` whose parent is empty, and a
+/// bottle the runner's app can't run.
 pub fn build_plan(
     paths: &Paths,
     prefix_root: &Path,
@@ -83,21 +200,15 @@ pub fn build_plan(
     dir: &Path,
     empty_confirmed: bool,
 ) -> Result<BuildPlan> {
-    if is_prefix(&runner.wine_prefix(dir)) {
+    check_layout(runner, dir)?;
+    let ready = if runner.is_crossover() {
+        crate::crossover::bottle::check_runs_if_made(runner.name(), dir)?;
+        crate::crossover::bottle::is_bottle(dir)
+    } else {
+        is_prefix(&runner.wine_prefix(dir))
+    };
+    if ready {
         return Ok(BuildPlan::Ready);
-    }
-    if holds_prefix(dir) {
-        let (found, needed) = if runner.is_proton() {
-            ("Wine", "Proton")
-        } else {
-            ("Proton", "Wine")
-        };
-        return Err(Error::PrefixLayout {
-            path: dir.to_owned(),
-            runner: runner.name().to_owned(),
-            found,
-            needed,
-        });
     }
     paths.check_prefix(dir)?;
 
@@ -105,6 +216,10 @@ pub fn build_plan(
         .strip_prefix(paths::resolve(prefix_root))
         .is_ok_and(|rest| !rest.as_os_str().is_empty());
     match fs::read_dir(dir) {
+        // Even an empty one, since cxbottle makes the folder itself.
+        Ok(_) if runner.is_crossover() => {
+            return Err(Error::CrossOver(crate::crossover::text::folder_exists(dir)));
+        }
         Ok(mut entries) => {
             if entries.next().is_some() {
                 return Err(Error::NotAPrefix(dir.to_owned()));
@@ -172,9 +287,13 @@ pub fn prepare_dir(dir: &Path) -> Result<bool> {
 }
 
 /// Initializes a prefix, allowing a caller to cancel and follow the child.
+/// CrossOver's `cxbottle` makes the bottle folder itself, so `dir` mustn't
+/// exist for it, and `name` goes in the bottle's description.
+#[allow(clippy::too_many_arguments)]
 pub fn create(
     runner: &Runner,
     dir: &Path,
+    name: &str,
     arch: Arch,
     log: &Path,
     token: &Token,
@@ -195,14 +314,21 @@ pub fn create(
         }
         // umu creates the prefix when it is handed an empty program, and waits for
         // it. Proton prefixes are always win64, so WINEARCH means nothing there.
-        let mut command = runner.command(dir, &[])?;
-        if runner.is_proton() {
-            command.arg("");
-        } else {
-            command
-                .env("WINEARCH", arch.as_str())
-                .args(["wineboot", "--init"]);
-        }
+        let mut command = match runner.family() {
+            Family::Proton => {
+                let mut command = runner.command(dir, &[])?;
+                command.arg("");
+                command
+            }
+            Family::Wine => {
+                let mut command = runner.command(dir, &[])?;
+                command
+                    .env("WINEARCH", arch.as_str())
+                    .args(["wineboot", "--init"]);
+                command
+            }
+            Family::CrossOver => crate::crossover::bottle::create_command(runner, dir, name)?,
+        };
         command.stdin(Stdio::null()).process_group(0);
         if let Output::Log(path) = output {
             if let Some(parent) = path.parent() {
@@ -220,13 +346,32 @@ pub fn create(
             dir: dir.to_owned(),
         });
         started = true;
-        let child = command
-            .spawn()
-            .context(|| "failed to run wineboot".to_owned())?;
+        let child = command.spawn().context(|| {
+            format!(
+                "failed to run {}",
+                if runner.is_crossover() {
+                    "cxbottle"
+                } else {
+                    "wineboot"
+                }
+            )
+        })?;
         crate::process::quiet_core_dumps(&child);
         let status = wait_for_child(child, token, || Ok(()))?;
         if token.is_canceled() {
             return Err(Error::Canceled("prefix creation"));
+        }
+        // Success is cxbottle's exit status. Its template writes the
+        // settings checked here, and already ignores menus.
+        if runner.is_crossover() {
+            if !status.success() {
+                return Err(Error::CrossOver(crate::crossover::text::bottle_failed(
+                    last_line(error_log).as_deref(),
+                    error_log,
+                )));
+            }
+            crate::crossover::bottle::check_runs(runner.name(), dir)?;
+            return crate::crossover::bottle::check_menus(dir);
         }
 
         // A missing or failed prefix would make another wine command create a
@@ -235,7 +380,11 @@ pub fn create(
         // running either way and must be allowed to shut down. umu makes the
         // prefix and then fails to run the empty program, so its exit code says
         // nothing and the prefix itself is checked instead.
-        let initialized = runner.is_proton() || status.success();
+        let initialized = match runner.family() {
+            Family::Proton => true,
+            Family::Wine => status.success(),
+            Family::CrossOver => unreachable!("a bottle returned above"),
+        };
         let menu_builder_disabled = if initialized {
             match disable_menu_builder(runner, dir, log, token, output) {
                 Ok(()) => true,
@@ -263,8 +412,9 @@ pub fn create(
     })();
     if started {
         // Best effort, and before the caller cleans up: wineserver would refill
-        // the directory otherwise.
-        if matches!(result, Err(Error::Canceled(_))) {
+        // the directory otherwise. A failed bottle is removed whatever ended
+        // it, so its server goes too.
+        if matches!(result, Err(Error::Canceled(_))) || (result.is_err() && runner.is_crossover()) {
             let _ = runner.stop_server(dir, token);
         }
         events(PrefixEvent::Finished);
@@ -289,15 +439,21 @@ pub(crate) fn wait_for_child(
             on_cancel()
         })
         .context(|| "failed to stop the prefix process group".to_owned());
+    // The third value: the stop gave up, so it already killed the group
+    // until none was left or its bound ran out.
     let failed = match stopped {
         Ok(Ok(ended)) => Ok(ended),
-        Ok(Err((err, ended))) => Err((err, ended == Ended::Stopped)),
-        Err(err) => Err((err, false)),
+        Ok(Err((err, ended))) => Err((err, ended == Ended::Stopped, true)),
+        Err(err) => Err((err, false, false)),
     };
     let ended = match failed {
         Ok(ended) => ended,
-        Err((err, settled)) => {
-            let reaped = crate::process::kill_and_reap(&mut child);
+        Err((err, settled, gave_up)) => {
+            let reaped = if gave_up {
+                crate::process::kill_once_and_reap(&mut child)
+            } else {
+                crate::process::kill_and_reap(&mut child)
+            };
             return Err(crate::process::failed_stop(
                 err,
                 settled && reaped,
@@ -338,6 +494,11 @@ pub fn disable_menu_builder(
     token: &Token,
     output: Output<'_>,
 ) -> Result<()> {
+    // A bottle has no override to write: its own MenuMode and AssocMode
+    // keep CrossOver from making menus, so they are checked instead.
+    if runner.is_crossover() {
+        return crate::crossover::bottle::check_menus(dir);
+    }
     if let Output::Inherit = output {
         OpenOptions::new()
             .create(true)
@@ -386,6 +547,17 @@ pub fn disable_menu_builder(
             log: log.to_owned(),
         })
     }
+}
+
+/// The last line with anything on it, for a tool like cxbottle that has no
+/// marker on its fatal message.
+fn last_line(log: &Path) -> Option<String> {
+    let text = fs::read_to_string(log).ok()?;
+    text.lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_owned)
 }
 
 /// Fatal loader errors are the lines wine prefixes with `wine: `, as opposed to

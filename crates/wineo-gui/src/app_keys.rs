@@ -13,7 +13,7 @@ fn once_per_press(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
     use iced::keyboard::{Key, key::Named};
     match key.as_ref() {
         Key::Named(Named::Escape) => true,
-        Key::Named(Named::Enter) => modifiers.control(),
+        Key::Named(Named::Enter) => crate::modifiers::primary(modifiers),
         Key::Character(text) => !text.is_empty() && text.chars().all(|c| c.is_ascii_digit()),
         _ => false,
     }
@@ -110,7 +110,7 @@ impl App {
                     };
                     self.flow_update(self.flow_generation, event.into())
                 }
-                Key::Named(Named::Enter) if modifiers.control() => {
+                Key::Named(Named::Enter) if crate::modifiers::primary(modifiers) => {
                     let generation = self.flow_generation;
                     // Add's submit puts New in its place at once, so focus
                     // lands by the rows before and after, as in flow_update.
@@ -191,7 +191,8 @@ impl App {
                 modifiers,
                 status == iced::event::Status::Captured,
             )
-        } else if modifiers.control() && matches!(key.as_ref(), keyboard::Key::Character("n" | "N"))
+        } else if crate::modifiers::primary(modifiers)
+            && matches!(key.as_ref(), keyboard::Key::Character("n" | "N"))
         {
             self.update(Message::Add)
         } else {
@@ -212,7 +213,10 @@ mod tests {
         let none = Modifiers::empty();
         assert!(once_per_press(&Key::Character("3".into()), none));
         assert!(once_per_press(&Key::Named(Named::Escape), none));
-        assert!(once_per_press(&Key::Named(Named::Enter), Modifiers::CTRL));
+        assert!(once_per_press(
+            &Key::Named(Named::Enter),
+            Modifiers::COMMAND
+        ));
         assert!(!once_per_press(&Key::Named(Named::Enter), none));
         assert!(!once_per_press(&Key::Character("a".into()), none));
         assert!(!once_per_press(&Key::Character("".into()), none));

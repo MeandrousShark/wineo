@@ -14,10 +14,26 @@ use crate::layout_probe::{lay_out, relay_out, render_with, renderer};
 
 const CHILD: &str = "WINEO_GUI_FONT_SWITCH_CHILD";
 
-/// Gives this process the font system and adds `WIDE`.
+/// Gives this process the font system, adds `WIDE`, and drops every font the
+/// machine brought, so none can stand in for a weight `WIDE` lacks.
 fn setup() {
     live::turn_on();
     install_wide();
+    let mut system = font_system().write().expect("font system lock");
+    let db = system.raw().db_mut();
+    let installed: Vec<_> = db
+        .faces()
+        .filter(|face| {
+            !face
+                .families
+                .iter()
+                .any(|(name, _)| [BUILT_IN, WIDE, ICONS].contains(&name.as_str()))
+        })
+        .map(|face| face.id)
+        .collect();
+    for id in installed {
+        db.remove_face(id);
+    }
 }
 
 fn switch_to(family: Option<&str>) {
@@ -147,12 +163,18 @@ fn semibold_stays_in_a_regular_only_family() {
     assert_eq!(semibold().weight, font::Weight::Normal);
     let wide = semibold_width(semibold());
     assert!(wide > noto * 1.8, "{noto} then {wide}");
-    // What asking for semibold outright gets: another family's face.
+    // What asking for semibold outright gets. cosmic-text looks for the
+    // weight in its fallback families first, and only its Linux list has
+    // Noto Sans, so there it's another family's face.
     let asked = semibold_width(Font {
         weight: font::Weight::Semibold,
         ..Font::DEFAULT
     });
-    assert!(asked < noto * 1.2, "{asked} against {noto}");
+    if cfg!(target_os = "macos") {
+        assert_eq!(asked, wide);
+    } else {
+        assert!(asked < noto * 1.2, "{asked} against {noto}");
+    }
 
     switch_to(None);
     assert_eq!(semibold().weight, font::Weight::Semibold);

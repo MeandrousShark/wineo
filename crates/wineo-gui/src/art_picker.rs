@@ -8,8 +8,8 @@ use iced::{Center, Color, ContentFit, Element, Fill, Length, Task, border, mouse
 use wineo_core::art::Kind;
 use wineo_core::cancel::Token;
 use wineo_core::download::{Https, Transport};
+use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steamgriddb::{self, Api, Filters, Image};
 
 use crate::artwork;
@@ -364,7 +364,6 @@ impl Picker {
         self.images.get(image_index)
     }
 
-    #[cfg(test)]
     pub(crate) fn list_sequence(&self) -> u64 {
         self.list_sequence
     }
@@ -748,7 +747,7 @@ fn list_images(
     let key = steamgriddb::require_key(
         paths,
         |variable| std::env::var_os(variable),
-        &SecretServiceKeyring::steamgriddb(),
+        &SystemKeyring::steamgriddb(),
     )
     .map_err(|error| error.to_string())?;
     let https = client.get()?;

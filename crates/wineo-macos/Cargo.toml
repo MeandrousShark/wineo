@@ -1,0 +1,32 @@
+[package]
+name = "wineo-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Everything is macOS-only, so on other targets the crate is empty and pulls in
+# nothing.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSObjCRuntime", "NSRunLoop", "NSString"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Runs the main run loop while a test waits on a reply.
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSDate"] }
+# The same iced and features as wineo-gui, so the spike runs its windowing.
+iced = { version = "0.14", features = ["tokio"] }
+
+# AppKit objects that are main-thread-only need the process's main thread,
+# which the default test harness never runs tests on.
+[[test]]
+name = "app_delegate"
+harness = false
+
+# The one crate allowed `unsafe` (plan 0078, Q20). The workspace's only lint is
+# `unsafe_code = "forbid"`, which can't be loosened per crate, so this repeats
+# it as "deny", and `#[allow(unsafe_code)]` goes on each function or test
+# module that needs it. Copy any lint the workspace gains here too.
+[lints.rust]
+unsafe_code = "deny"

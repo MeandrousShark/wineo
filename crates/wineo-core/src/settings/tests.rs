@@ -1138,6 +1138,8 @@ fn apply_reports_what_it_did() {
     assert_eq!(config.env["WINEDEBUG"], "-all");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn apply_returns_desktop_changes() {
     let (root, paths) = setup();
@@ -1786,4 +1788,38 @@ fn an_update_under_the_config_lock_refuses_a_new_main_program_for_an_epic_game()
             .unwrap()
             .contains("args = [\"-x\"]")
     );
+}
+
+/// `runners switch` reads which environments name FROM before taking each
+/// lock, so the write rechecks under it and leaves one that changed alone.
+#[test]
+fn a_switch_write_leaves_an_environment_whose_runner_changed() {
+    let (_root, paths) = setup();
+    write_env(&paths, NOTEPAD);
+    let path = paths.environment_config("notepad");
+    let err = apply_expecting(
+        &paths,
+        ConfigFile::Environment("notepad"),
+        &[("runner", "other")],
+        &[],
+        Some("old"),
+    )
+    .unwrap_err();
+    assert!(err.is::<RunnerChanged>(), "{err:#}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), NOTEPAD);
+}
+
+/// `written` says whether the file changed, so an edit that leaves it as it
+/// was isn't reported as a write.
+#[test]
+fn written_is_set_only_when_the_file_changed() {
+    let (_root, paths) = setup();
+    write_env(&paths, NOTEPAD);
+    let file = ConfigFile::Environment("notepad");
+    let applied = apply(&paths, file, &[("env.WINEDEBUG", "-all")], &[]).unwrap();
+    assert!(applied.failed.is_none(), "{:?}", applied.failed);
+    assert!(applied.written);
+    let applied = apply(&paths, file, &[("env.WINEDEBUG", "-all")], &[]).unwrap();
+    assert!(applied.failed.is_none(), "{:?}", applied.failed);
+    assert!(!applied.written);
 }

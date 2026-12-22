@@ -136,7 +136,8 @@ pub fn try_exclusive(paths: &Paths, kind: Kind, name: &str) -> Result<Option<Gua
 }
 
 pub fn runner(paths: &Paths, runner: &Runner) -> Result<Option<Guard>> {
-    if runner.name() == Runner::SYSTEM {
+    // Neither is a managed build, so nothing wineo removes can take them away.
+    if runner.name() == Runner::SYSTEM || runner.is_crossover() {
         return Ok(None);
     }
     let guard = shared(paths, Kind::Runner, runner.name())?;
@@ -172,6 +173,7 @@ pub fn config(
             }
         } else if name != Runner::SYSTEM
             && !crate::runner_alias::is_alias(name)
+            && !(crate::crossover::is_name(name) && crate::crossover::reserved())
             && crate::name::is_valid_runner(name)
         {
             guards.push(shared(paths, Kind::Runner, name)?);
@@ -218,8 +220,11 @@ mod tests {
         global.defaults.runner_root = Some(custom.display().to_string());
         fs::create_dir_all(custom.join("build/bin")).unwrap();
         for program in ["wine", "wineserver"] {
-            std::os::unix::fs::symlink("/bin/true", custom.join("build/bin").join(program))
-                .unwrap();
+            std::os::unix::fs::symlink(
+                crate::test_script::true_program(),
+                custom.join("build/bin").join(program),
+            )
+            .unwrap();
         }
         let resolved = Runners::new(&paths, &global)
             .unwrap()
@@ -252,13 +257,20 @@ mod tests {
         let runners = Runners::new(&paths, &global).unwrap();
         let other = runners.root().join("other/bin");
         fs::create_dir_all(&other).unwrap();
-        symlink("/bin/true", other.join("wine")).unwrap();
-        symlink("/bin/true", other.join("wineserver")).unwrap();
-        for target in [PathBuf::from("/bin/true"), other.join("wine")] {
+        symlink(crate::test_script::true_program(), other.join("wine")).unwrap();
+        symlink(crate::test_script::true_program(), other.join("wineserver")).unwrap();
+        for target in [
+            crate::test_script::true_program().to_owned(),
+            other.join("wine"),
+        ] {
             let dir = runners.root().join("linked");
             fs::create_dir_all(dir.join("bin")).unwrap();
             symlink(&target, dir.join("bin/wine")).unwrap();
-            symlink("/bin/true", dir.join("bin/wineserver")).unwrap();
+            symlink(
+                crate::test_script::true_program(),
+                dir.join("bin/wineserver"),
+            )
+            .unwrap();
             let resolved = runners.resolve("linked").unwrap();
             let held = runner(&paths, &resolved).unwrap().unwrap();
             assert!(
@@ -274,6 +286,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn spawned_child_does_not_inherit_or_keep_the_build_lock() {
         use std::io::{BufRead, BufReader, Write};

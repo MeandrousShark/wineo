@@ -6,6 +6,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
+use crate::capabilities::{Capabilities, Feature};
 use crate::config::{GamescopeSetting, GlobalConfig, Kind, Target, validate_env_var};
 use crate::environment::Environment;
 use crate::epic::launch::Secret;
@@ -14,14 +15,14 @@ use crate::gamescope::Gamescope;
 use crate::paths::Paths;
 use crate::prefix;
 use crate::process::GroupOwnership;
-use crate::runner::{self, Runner, with_menu_builder_disabled};
+use crate::runner::{self, Family, Runner, with_menu_builder_disabled};
 use crate::runners::Runners;
 use crate::winpath;
 
 mod exec;
 mod orchestration;
 mod stop;
-pub use exec::{ExecEvent, Settled, Settling, exec, watch_settled};
+pub use exec::{BottleCancel, ExecEvent, Settled, Settling, cancel_in_bottle, exec, watch_settled};
 pub use orchestration::{
     AfterHook, LaunchEvent, PreparedLaunch, StartOutcome, StartedHook, ensure_prefix,
     install_winetricks, precheck, prepare, prepare_target, protect, reconcile, runner,
@@ -151,11 +152,20 @@ impl Host {
     /// umu's process group.
     pub(crate) fn outlived_by(&self, identity: Option<&crate::process::Identity>) -> bool {
         match self {
-            Host::Wine { runner, .. } if runner.is_proton() => identity.is_some_and(|identity| {
-                crate::process::group_has_live_members(identity.group) == Some(true)
-            }),
+            Host::Wine { runner, .. } => match runner.family() {
+                Family::Proton => identity.is_some_and(|identity| {
+                    crate::process::group_has_live_members(identity.group) == Some(true)
+                }),
+                Family::Wine | Family::CrossOver => runner.outlives_program(),
+            },
             _ => self.outlives_program(),
         }
+    }
+
+    /// Whether `wait_idle` ends the run with its launcher only because there
+    /// is no identity to watch the rest by, which a stop can't count as done.
+    pub(crate) fn idles_unwatched(&self, identity: Option<&crate::process::Identity>) -> bool {
+        identity.is_none() && matches!(self, Host::Wine { runner, .. } if runner.is_proton())
     }
 
     /// Waits until the run is over: the prefix is idle, or for a Proton or
@@ -171,11 +181,15 @@ impl Host {
             // nothing to watch, so the run ends with umu as it always has.
             // Erroring instead would leave the run marked live for good over
             // a rare failure to read /proc.
-            Host::Wine { runner, .. } if runner.is_proton() => match identity {
-                Some(_) => runner::wait_for_live_group(identity, unbounded),
-                None => Ok(()),
+            Host::Wine { runner, prefix } => match runner.family() {
+                Family::Proton => match identity {
+                    Some(_) => runner::wait_for_live_group(identity, unbounded),
+                    None => Ok(()),
+                },
+                // CrossOver's run ends at `wineserver-arm64 -w`, as Wine's
+                // does at `wineserver -w`.
+                Family::Wine | Family::CrossOver => runner.wait_idle(prefix),
             },
-            Host::Wine { runner, prefix } => runner.wait_idle(prefix),
             Host::Native { .. } => runner::wait_for_live_group(identity, unbounded),
             Host::Proxied { .. } => Err(Error::Unsettled(
                 "Steam runs require a reaper watch".to_owned(),
@@ -366,9 +380,11 @@ impl Launch {
         find: impl Fn(&str) -> Option<PathBuf>,
     ) -> Result<Self> {
         if is_proxied(environment) {
+            check_capabilities(environment, None)?;
             return steam_target(paths, global, environment, overrides);
         }
         let (name, target) = resolve_target(environment, overrides.target.as_deref())?;
+        check_capabilities(environment, Some(target))?;
         let wine = match &environment.config.kind {
             Kind::Wine(wine) => wine,
             Kind::Native => {
@@ -396,15 +412,24 @@ impl Launch {
         args.extend(target.args.iter().cloned());
         args.extend(overrides.args.iter().cloned());
         // Resolved here rather than at spawn time, so `start` refuses before it
-        // hands anything to a supervisor.
-        let mut wrappers = resolve_wrappers(global, environment, target, &find)?;
+        // hands anything to a supervisor. CrossOver runs none: its own
+        // settings were refused above, and global defaults are left out.
+        let mut wrappers = if runner.is_crossover() {
+            Wrappers::default()
+        } else {
+            resolve_wrappers(global, environment, target, &find)?
+        };
         if wrappers.gamescope.is_some()
             && let Some(wineserver) = runner.wineserver_path()
         {
             wrappers.sh = Some(find("sh").unwrap_or_else(|| PathBuf::from("sh")));
             wrappers.wineserver = Some(wineserver.to_owned());
         }
-        let wayland = check_wayland(global, environment, target, &runner)?;
+        let wayland = if runner.is_crossover() {
+            Wayland::Off
+        } else {
+            check_wayland(global, environment, target, &runner)?
+        };
         // Only the session decides this, so an X11 login doesn't break every
         // game with the setting.
         let wayland = match wayland {
@@ -419,8 +444,14 @@ impl Launch {
             {
                 wrappers.gamescope_args.push(EXPOSE_WAYLAND.to_owned());
             }
-            if !runner.is_proton() {
-                wrappers.env = Some(find("env").unwrap_or_else(|| PathBuf::from("env")));
+            match runner.family() {
+                Family::Wine => {
+                    wrappers.env = Some(find("env").unwrap_or_else(|| PathBuf::from("env")));
+                }
+                Family::Proton => {}
+                // `check_capabilities` refuses Wayland on CrossOver, which has
+                // no Wayland driver.
+                Family::CrossOver => return Err(Error::Unavailable),
             }
         }
         Ok(Self {
@@ -459,6 +490,7 @@ impl Launch {
             }
         }
         let (_, target) = resolve_target(environment, overrides.target.as_deref())?;
+        check_capabilities(environment, Some(target))?;
         check_unix_program(paths, &target.exe, false)?;
         if let Some(cwd) = &target.cwd
             && !winpath::is_windows_path(cwd)
@@ -466,8 +498,10 @@ impl Launch {
         {
             return Err(Error::CwdNotFound(cwd.to_owned()));
         }
-        resolve_wrappers(global, environment, target, &runner::find_on_path)?;
-        check_wayland(global, environment, target, runner)?;
+        if !runner.is_crossover() {
+            resolve_wrappers(global, environment, target, &runner::find_on_path)?;
+            check_wayland(global, environment, target, runner)?;
+        }
         merge_env(runner, global, environment, &overrides.env)?;
         Ok(())
     }
@@ -554,6 +588,7 @@ impl Launch {
         resolution: ExecResolution,
     ) -> Result<Self> {
         resolution.check(program)?;
+        crate::capabilities::check_kind(Capabilities::current(), &environment.config)?;
         let (runner, prefix, mut build_guards) = open(paths, global, environment)?;
         build_guards.extend(crate::build_lock::config(
             paths,
@@ -697,6 +732,12 @@ impl Launch {
     pub fn command(&self) -> Command {
         let wrappers = self.wrappers.command_line();
         let mut command = match &self.host {
+            Host::Wine { runner, prefix } if runner.is_crossover() => {
+                let mut command =
+                    crossover_command(runner, prefix, &self.cwd, &self.env, &self.args);
+                command.args(self.epic.reveal());
+                return command;
+            }
             Host::Wine { runner, prefix } => runner
                 .command(prefix, &wrappers)
                 .expect("the runner was resolved when this launch was built"),
@@ -737,6 +778,62 @@ impl Launch {
     }
 }
 
+/// A launch through CrossOver's wrapper. The program becomes a Windows path,
+/// since `--no-convert` keeps the wrapper from rewriting game arguments and so
+/// makes it refuse a Unix path. `WINEDLLOVERRIDES` and `WINEDEBUG`, from the
+/// `env` table or inherited, go to `--dll` and `--debugmsg`, since the
+/// wrapper drops the one and overwrites the other. Wrappers like gamemode
+/// aren't used: plan 0078 step 9 refuses them on CrossOver.
+fn crossover_command(
+    runner: &Runner,
+    prefix: &Path,
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+    args: &[String],
+) -> Command {
+    crossover_command_by(runner, prefix, cwd, env, args, |key| {
+        std::env::var(key).ok()
+    })
+}
+
+/// `crossover_command`, with `inherited` reading wineo's own environment.
+fn crossover_command_by(
+    runner: &Runner,
+    prefix: &Path,
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+    args: &[String],
+    inherited: impl Fn(&str) -> Option<String>,
+) -> Command {
+    let from_env = |key: &str| env.get(key).cloned().or_else(|| inherited(key));
+    let dll = with_menu_builder_disabled(from_env("WINEDLLOVERRIDES").as_deref());
+    let debugmsg = from_env("WINEDEBUG");
+    let mut command = runner
+        .crossover_command(prefix, &dll, debugmsg.as_deref(), Some(cwd))
+        .expect("a CrossOver runner");
+    if let Some((program, rest)) = args.split_first() {
+        let mut rest = rest.to_vec();
+        // An installer is `msiexec /i PACKAGE`, and with `--no-convert` its
+        // package needs a Windows path as much as a program does.
+        if program.eq_ignore_ascii_case("msiexec")
+            && rest
+                .first()
+                .is_some_and(|flag| flag.eq_ignore_ascii_case("/i"))
+            && let Some(package) = rest.get_mut(1)
+        {
+            *package = crate::crossover::windows_path(package);
+        }
+        command
+            .arg(crate::crossover::windows_path(program))
+            .args(rest);
+    }
+    command.current_dir(cwd).envs(
+        env.iter()
+            .filter(|(key, _)| !matches!(key.as_str(), "WINEDLLOVERRIDES" | "WINEDEBUG")),
+    );
+    command
+}
+
 fn steam_client_command(install: &crate::steam::Install) -> Command {
     match install.kind() {
         crate::steam::InstallKind::Native => Command::new("steam"),
@@ -748,6 +845,42 @@ fn steam_client_command(install: &crate::steam::Install) -> Command {
     }
 }
 
+/// Refuses what this platform's capability list, or CrossOver, can't do,
+/// from the config alone, so a `start` says so before its `before` hook runs
+/// or its bottle is made, and never fails on these grounds after either.
+/// `target` is the one being started, when it resolves.
+pub(crate) fn check_capabilities(environment: &Environment, target: Option<&Target>) -> Result<()> {
+    crate::capabilities::check_environment(Capabilities::current(), &environment.config, target)
+}
+
+/// Refuses a variable wineo manages on CrossOver, from the global or the
+/// environment's `[env]` or an override, as a launch's merge would, so it
+/// can be refused before a `before` hook runs.
+pub(crate) fn check_crossover_env(
+    global: &GlobalConfig,
+    environment: &Environment,
+    overrides: &Overrides,
+) -> Result<()> {
+    let keys = (global.env.keys())
+        .chain(environment.config.env.keys())
+        .chain(overrides.env.keys());
+    crossover_env_errors(keys).next().map_or(Ok(()), Err)
+}
+
+/// The refusal for each of `keys` that wineo manages on CrossOver.
+pub(crate) fn crossover_env_errors<'a>(
+    keys: impl Iterator<Item = &'a String>,
+) -> impl Iterator<Item = Error> {
+    keys.filter(|key| crate::crossover::MANAGED.contains(&key.as_str()))
+        .map(|key| managed(key))
+}
+
+/// A global default for `feature`, which a platform without it ignores, so
+/// one `config.toml` works on Linux and macOS alike.
+fn global_default(value: Option<bool>, feature: Feature) -> Option<bool> {
+    value.filter(|_| Capabilities::current().has(feature))
+}
+
 /// Whether a launch runs under gamemode: the target's setting wins over the
 /// environment's, which wins over the global one, and unset everywhere is off.
 pub fn gamemode(global: &GlobalConfig, environment: &Environment, target: Option<&Target>) -> bool {
@@ -755,7 +888,7 @@ pub fn gamemode(global: &GlobalConfig, environment: &Environment, target: Option
         && target
             .and_then(|target| target.gamemode)
             .or(environment.config.gamemode)
-            .or(global.gamemode)
+            .or(global_default(global.gamemode, Feature::Gamemode))
             .unwrap_or(false)
 }
 
@@ -765,7 +898,7 @@ pub fn mangohud(global: &GlobalConfig, environment: &Environment, target: Option
         && target
             .and_then(|target| target.mangohud)
             .or(environment.config.mangohud)
-            .or(global.mangohud)
+            .or(global_default(global.mangohud, Feature::Mangohud))
             .unwrap_or(false)
 }
 
@@ -776,7 +909,7 @@ pub fn wayland(global: &GlobalConfig, environment: &Environment, target: Option<
         && target
             .and_then(|target| target.wayland)
             .or(environment.config.wayland)
-            .or(global.wayland)
+            .or(global_default(global.wayland, Feature::Wayland))
             .unwrap_or(false)
 }
 
@@ -864,10 +997,15 @@ fn check_wayland(
 /// Proton turns the driver on from a variable. Plain Wine falls back to it
 /// when there is no X display to use.
 fn with_wayland(command: &mut Command, runner: &Runner) {
-    if runner.is_proton() {
-        command.env("PROTON_ENABLE_WAYLAND", "1");
-    } else {
-        command.env_remove("DISPLAY");
+    match runner.family() {
+        Family::Proton => {
+            command.env("PROTON_ENABLE_WAYLAND", "1");
+        }
+        Family::Wine => {
+            command.env_remove("DISPLAY");
+        }
+        // No Wayland driver, so `check_wayland` never turns it on.
+        Family::CrossOver => {}
     }
 }
 
@@ -907,6 +1045,10 @@ fn open(
     let wine = environment.wine()?;
     let prefix = crate::paths::resolve(&environment.prefix(paths)?);
     let (runner, guard) = Runners::new(paths, global)?.resolve_locked(paths, &wine.runner)?;
+    prefix::check_layout(&runner, &prefix)?;
+    if runner.is_crossover() {
+        crate::crossover::bottle::check_runs_if_made(runner.name(), &prefix)?;
+    }
     // Wine would silently create a fresh prefix here otherwise.
     if !prefix::is_prefix(&runner.wine_prefix(&prefix)) {
         return Err(Error::MissingPrefix(prefix));
@@ -1006,6 +1148,14 @@ pub fn resolve_native_exe(
         return Err(Error::RelativeExe(exe.to_owned()));
     }
     let path = paths.config_path(exe)?;
+    // LaunchServices detaches an app it opens, so the run would end at once.
+    if path.is_dir()
+        && path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+    {
+        return Err(Error::AppBundle(exe.to_owned()));
+    }
     if !path.is_file() {
         return Err(Error::ExeNotFound(exe.to_owned()));
     }
@@ -1332,9 +1482,12 @@ fn merge(
     };
     // Only a Proton launch has these, and wineo decides all of them: the
     // runner root it resolved, and the environment's own protonfixes settings.
-    if runner.is_proton()
-        && let Some(key) = MANAGED.iter().find(|key| env.contains_key(**key))
-    {
+    let managed_keys: &[&str] = match runner.family() {
+        Family::Proton => &MANAGED,
+        Family::CrossOver => &crate::crossover::MANAGED,
+        Family::Wine => &[],
+    };
+    if let Some(key) = managed_keys.iter().find(|key| env.contains_key(**key)) {
         return Err(managed(key));
     }
     // Applied after Runner::wine, so a user-set value here would otherwise

@@ -23,9 +23,8 @@ use wineo_core::gog::update::windows::{Event as WindowsEvent, SetupError};
 use wineo_core::gog::update::{
     self, Options, Pending, Plan, Reporter, ReviewLabel, UpdateError, Updated,
 };
-use wineo_core::key_store::Keyring;
+use wineo_core::key_store::{Keyring, SystemKeyring};
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::supervisor::{Notice, Watched};
 
 use super::Action;
@@ -792,8 +791,8 @@ impl PlanJob {
     }
 }
 
-fn keyring() -> SecretServiceKeyring {
-    SecretServiceKeyring::gog()
+fn keyring() -> SystemKeyring {
+    SystemKeyring::gog()
 }
 
 /// The question offered when a Windows installer never started.

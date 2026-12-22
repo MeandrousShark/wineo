@@ -12,15 +12,18 @@ use wineo_core::launch::Overrides;
 use wineo_core::runtime::{RunMode, RunState, RunStatus, Runtime};
 
 mod common;
-use common::{Fixture, KillOnDrop, write_script};
+use common::{Fixture, KillOnDrop, wineo_dirs, write_script};
 
-/// Points every XDG dir into `root` so tests never touch the real config.
+/// Points wineo's folders into `root` so tests never touch the real config.
 fn wineo(root: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_wineo"));
     command
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_STATE_HOME", root.join("state"))
+        .envs(wineo_dirs::macos_home(root))
+        .envs([wineo_dirs::no_crossover(root)])
+        .envs([wineo_dirs::no_keyring()])
         .env("WINEO_LANGUAGE", "en-US");
     command
 }
@@ -38,7 +41,7 @@ fn stdout(output: &Output) -> String {
 }
 
 fn write_environment(root: &Path, name: &str, text: &str) -> std::path::PathBuf {
-    let path = root.join(format!("config/wineo/environments/{name}.toml"));
+    let path = wineo_dirs::config_dir(root).join(format!("environments/{name}.toml"));
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, text).unwrap();
     path
@@ -53,14 +56,14 @@ fn env_toml(target: &str) -> String {
 
 /// The runtime dir `wineo(root)` uses for `name`.
 fn runtime(root: &Path, name: &str) -> Runtime {
-    Runtime::at(root.join(format!("state/wineo/{name}")))
+    Runtime::at(wineo_dirs::state_dir(root).join(name))
 }
 
 /// A minimal environment config, enough for commands that don't need a target.
 const MINIMAL_ENVIRONMENT: &str = "prefix = \"/p\"\nrunner = \"wine\"\narch = \"win64\"\n";
 
 fn runtime_dir(root: &Path, name: &str) -> PathBuf {
-    root.join("state/wineo").join(name)
+    wineo_dirs::state_dir(root).join(name)
 }
 
 fn write_log(root: &Path, name: &str, file: &str, text: &str) -> PathBuf {
@@ -115,13 +118,13 @@ fn set_global_takes_settings_without_a_name() {
     ]));
     assert!(result.status.success(), "{}", stderr(&result));
     assert_eq!(
-        fs::read_to_string(root.path().join("config/wineo/config.toml")).unwrap(),
+        fs::read_to_string(wineo_dirs::config_dir(root.path()).join("config.toml")).unwrap(),
         "schema_version = 1\nstop_timeout = 5\n\n[env]\nWINEDEBUG = \"-all\"\n"
     );
 }
 
 fn write_global(root: &Path, text: &str) -> PathBuf {
-    let path = root.join("config/wineo/config.toml");
+    let path = wineo_dirs::config_dir(root).join("config.toml");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, text).unwrap();
     path
@@ -335,12 +338,15 @@ fn new_with_a_missing_installer_fails_before_creating_anything() {
         stderr(&result)
     );
     assert!(
-        !root
-            .path()
-            .join("config/wineo/environments/app.toml")
+        !wineo_dirs::config_dir(root.path())
+            .join("environments/app.toml")
             .exists()
     );
-    assert!(!root.path().join("data/wineo/prefixes/app").exists());
+    assert!(
+        !wineo_dirs::data_dir(root.path())
+            .join("prefixes/app")
+            .exists()
+    );
 }
 
 #[test]
@@ -521,7 +527,7 @@ fn new_run_and_exec_with_real_wine() {
     let result = output(wineo(root.path()).args(["new", "-n", "notepad"]));
     assert!(result.status.success(), "{}", stderr(&result));
 
-    let user_reg = root.path().join("data/wineo/prefixes/notepad/user.reg");
+    let user_reg = wineo_dirs::data_dir(root.path()).join("prefixes/notepad/user.reg");
     let user_reg_text = fs::read_to_string(&user_reg).unwrap();
     assert!(
         user_reg_text.contains("\"winemenubuilder.exe\"=\"\""),
@@ -543,7 +549,7 @@ fn new_run_and_exec_with_real_wine() {
     assert_eq!(result.status.code(), Some(3), "{}", stderr(&result));
     assert!(String::from_utf8_lossy(&result.stdout).contains("hello"));
 
-    let state = root.path().join("state/wineo/notepad/state.toml");
+    let state = wineo_dirs::state_dir(root.path()).join("notepad/state.toml");
     let run = wineo(root.path())
         .args(["run", "notepad"])
         .stderr(Stdio::piped())
@@ -680,7 +686,7 @@ fn list_reports_a_broken_state_file_but_keeps_going() {
     write_environment(root.path(), "notepad", &env_toml("notepad"));
     write_environment(root.path(), "zzz", &env_toml("zzz"));
 
-    let dir = root.path().join("state/wineo/notepad");
+    let dir = wineo_dirs::state_dir(root.path()).join("notepad");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("state.toml"), "not valid toml").unwrap();
 
@@ -962,7 +968,7 @@ fn list_search_matches_a_broken_config_by_name_and_keeps_errors() {
     assert!(listed_names(&f, &["valid"]).is_empty());
 
     // A broken state for an environment the search leaves out still fails.
-    let dir = root.path().join("state/wineo/notepad");
+    let dir = wineo_dirs::state_dir(root.path()).join("notepad");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("state.toml"), "not valid toml").unwrap();
     let result = output(f.wineo_at_home().args(["list", "zzz"]));
@@ -1523,6 +1529,7 @@ fn environment_with_prefix(root: &Path, name: &str, prefix: &Path) {
     );
 }
 
+#[cfg(target_os = "linux")]
 fn desktop_entry(root: &Path, environment: &str, target: &str, name: &str) -> PathBuf {
     let path = root
         .join("data/applications")
@@ -1539,12 +1546,12 @@ fn desktop_entry(root: &Path, environment: &str, target: &str, name: &str) -> Pa
 }
 
 fn locks(root: &Path) -> wineo_core::operation::Locks {
-    wineo_core::operation::Locks::at(root.join("state/wineo/.locks"))
+    wineo_core::operation::Locks::at(wineo_dirs::state_dir(root).join(".locks"))
 }
 
 #[test]
 fn rm_removes_the_config_and_runtime_state_but_keeps_the_prefix() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir();
     let prefix = root.path().join("prefixes/notepad");
     fake_prefix(&prefix, root.path());
     environment_with_prefix(root.path(), "notepad", &prefix);
@@ -1565,9 +1572,8 @@ fn rm_removes_the_config_and_runtime_state_but_keeps_the_prefix() {
         ]
     );
     assert!(
-        !root
-            .path()
-            .join("config/wineo/environments/notepad.toml")
+        !wineo_dirs::config_dir(root.path())
+            .join("environments/notepad.toml")
             .exists()
     );
     assert!(!runtime_dir(root.path(), "notepad").exists());
@@ -1586,9 +1592,8 @@ fn rm_removes_an_environment_with_a_broken_config() {
         stdout(&out)
     );
     assert!(
-        !root
-            .path()
-            .join("config/wineo/environments/broken.toml")
+        !wineo_dirs::config_dir(root.path())
+            .join("environments/broken.toml")
             .exists()
     );
 }
@@ -1602,21 +1607,21 @@ fn rm_needs_exactly_one_name_and_removes_nothing_otherwise() {
     let out = output(wineo(root.path()).args(["rm", "one", "two"]));
     assert!(!out.status.success());
     assert!(
-        root.path()
-            .join("config/wineo/environments/one.toml")
+        wineo_dirs::config_dir(root.path())
+            .join("environments/one.toml")
             .exists()
     );
     assert!(
-        root.path()
-            .join("config/wineo/environments/two.toml")
+        wineo_dirs::config_dir(root.path())
+            .join("environments/two.toml")
             .exists()
     );
 
     let out = output(wineo(root.path()).arg("rm"));
     assert!(!out.status.success());
     assert!(
-        root.path()
-            .join("config/wineo/environments/one.toml")
+        wineo_dirs::config_dir(root.path())
+            .join("environments/one.toml")
             .exists()
     );
 }
@@ -1677,16 +1682,15 @@ fn rm_include_prefix_notes_a_prefix_that_is_already_gone() {
         stdout(&out)
     );
     assert!(
-        !root
-            .path()
-            .join("config/wineo/environments/notepad.toml")
+        !wineo_dirs::config_dir(root.path())
+            .join("environments/notepad.toml")
             .exists()
     );
 }
 
 #[test]
 fn rm_plain_notes_a_prefix_that_was_already_absent() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir();
     let prefix = root.path().join("prefixes/notepad");
     environment_with_prefix(root.path(), "notepad", &prefix);
 
@@ -1729,8 +1733,8 @@ fn rm_include_prefix_refuses_a_directory_that_is_not_a_prefix() {
     assert!(message.contains("wineo rm notepad"), "{message}");
     assert!(prefix.join("notes.txt").exists());
     assert!(
-        root.path()
-            .join("config/wineo/environments/notepad.toml")
+        wineo_dirs::config_dir(root.path())
+            .join("environments/notepad.toml")
             .exists()
     );
 }
@@ -1757,8 +1761,8 @@ fn rm_include_prefix_refuses_a_prefix_another_environment_uses() {
     );
     assert!(prefix.join("system.reg").exists());
     assert!(
-        root.path()
-            .join("config/wineo/environments/notepad.toml")
+        wineo_dirs::config_dir(root.path())
+            .join("environments/notepad.toml")
             .exists()
     );
 }
@@ -1807,8 +1811,8 @@ fn rm_refuses_while_an_operation_holds_the_environment() {
         stderr(&out)
     );
     assert!(
-        root.path()
-            .join("config/wineo/environments/notepad.toml")
+        wineo_dirs::config_dir(root.path())
+            .join("environments/notepad.toml")
             .exists()
     );
 
@@ -1835,8 +1839,8 @@ fn rm_refuses_a_running_environment() {
         stderr(&out)
     );
     assert!(
-        root.path()
-            .join("config/wineo/environments/notepad.toml")
+        wineo_dirs::config_dir(root.path())
+            .join("environments/notepad.toml")
             .exists()
     );
 }
@@ -1864,8 +1868,8 @@ fn rm_refuses_a_lost_run() {
         stderr(&out)
     );
     assert!(
-        root.path()
-            .join("config/wineo/environments/notepad.toml")
+        wineo_dirs::config_dir(root.path())
+            .join("environments/notepad.toml")
             .exists()
     );
 }
@@ -1897,7 +1901,7 @@ fn rm_include_prefix_refuses_unreadable_run_state() {
     );
     assert!(prefix.join("system.reg").exists());
 
-    fs::remove_file(root.path().join("state/wineo/notepad/state.toml")).unwrap();
+    fs::remove_file(wineo_dirs::state_dir(root.path()).join("notepad/state.toml")).unwrap();
     let out = output(wineo(root.path()).args(["rm", "notepad"]));
     assert!(out.status.success(), "{}", stderr(&out));
 }
@@ -1917,8 +1921,8 @@ fn a_partly_deleted_prefix_keeps_the_config_and_explains_the_cleanup() {
     assert!(message.contains("is not a wine prefix"), "{message}");
     assert!(message.contains("wineo rm notepad"), "{message}");
     assert!(
-        root.path()
-            .join("config/wineo/environments/notepad.toml")
+        wineo_dirs::config_dir(root.path())
+            .join("environments/notepad.toml")
             .exists()
     );
 
@@ -2003,7 +2007,7 @@ fn path_ahead_of_system(bin: &Path) -> std::ffi::OsString {
 
 #[test]
 fn winetricks_runs_with_the_environments_prefix_and_runner() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir();
     let out = output(
         winetricks_fixture(root.path(), "", Some(REPORTING_WINETRICKS)).args([
             "winetricks",
@@ -2037,6 +2041,8 @@ fn winetricks_runs_with_the_environments_prefix_and_runner() {
     assert!(printed.contains("winemenubuilder.exe=d"), "{printed}");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn winetricks_reconciles_desktop_entries_after_it_finishes() {
     let root = tempfile::tempdir().unwrap();
@@ -2495,9 +2501,8 @@ fn a_removal_blocks_adopting_or_pointing_at_the_same_prefix() {
         stderr(&adopt)
     );
     assert!(
-        !root
-            .path()
-            .join("config/wineo/environments/adopted.toml")
+        !wineo_dirs::config_dir(root.path())
+            .join("environments/adopted.toml")
             .exists()
     );
 
@@ -2527,7 +2532,7 @@ fn lock_files_outlive_the_environment_they_coordinate() {
     );
     // The runtime dir is gone, but the locks it never owned are still there.
     assert!(!runtime_dir(root.path(), "notepad").exists());
-    let lock = root.path().join("state/wineo/.locks/name-notepad.lock");
+    let lock = wineo_dirs::state_dir(root.path()).join(".locks/name-notepad.lock");
     assert!(lock.is_file(), "{} is missing", lock.display());
 }
 
@@ -2656,7 +2661,7 @@ fn install_build(root: &Path, component: &str, name: &str, dirs: &[&str]) {
     } else {
         "d3d12.dll"
     };
-    let dir = root.join("data/wineo").join(component).join(name);
+    let dir = wineo_dirs::data_dir(root).join(component).join(name);
     fs::create_dir_all(&dir).unwrap();
     for arch in dirs {
         let arch = dir.join(arch);
@@ -2680,7 +2685,12 @@ fn dxvk_and_vkd3d_list_what_is_installed() {
             "{message}"
         );
         assert!(
-            message.contains(&format!("data/wineo/{component}")),
+            message.contains(
+                &wineo_dirs::data_dir(root.path())
+                    .join(component)
+                    .display()
+                    .to_string()
+            ),
             "{message}"
         );
     }
@@ -2740,7 +2750,12 @@ fn the_component_roots_can_be_moved() {
     let vkd3d = output(wineo(root.path()).arg("vkd3d"));
     assert_eq!(stdout(&vkd3d), "");
     assert!(
-        stderr(&vkd3d).contains("data/wineo/vkd3d"),
+        stderr(&vkd3d).contains(
+            &wineo_dirs::data_dir(root.path())
+                .join("vkd3d")
+                .display()
+                .to_string()
+        ),
         "{}",
         stderr(&vkd3d)
     );
@@ -2922,6 +2937,8 @@ fn programs_finds_a_proton_prefix() {
     assert_eq!(stdout(&out), "shortcut  Game  C:\\Game\\game.exe\n");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn set_desktop_writes_and_unset_removes_an_entry() {
     let root = tempfile::tempdir().unwrap();
@@ -2995,7 +3012,8 @@ fn set_desktop_rejects_a_missing_windows_executable() {
     assert!(!out.status.success());
     assert!(stderr(&out).contains("`C:\\Program Files\\App\\App.exe` does not exist"));
     let config =
-        fs::read_to_string(root.path().join("config/wineo/environments/app.toml")).unwrap();
+        fs::read_to_string(wineo_dirs::config_dir(root.path()).join("environments/app.toml"))
+            .unwrap();
     assert!(!config.contains("desktop"), "{config}");
     assert!(
         !root
@@ -3005,6 +3023,74 @@ fn set_desktop_rejects_a_missing_windows_executable() {
     );
 }
 
+/// A `prefix=` in the same `set` moves the targets, so a desktop entry's
+/// program is looked for in the new folder, not the old one.
+#[cfg(target_os = "linux")]
+#[test]
+fn set_desktop_with_a_new_prefix_looks_in_the_new_one() {
+    let root = tempfile::tempdir().unwrap();
+    let old = root.path().join("prefixes/old");
+    scannable_prefix(&old);
+    let new = root.path().join("prefixes/new");
+    scannable_prefix(&new);
+    put(&new, "drive_c/App/App.exe", b"MZ");
+    write_environment(
+        root.path(),
+        "app",
+        &format!(
+            "prefix = \"{}\"\nrunner = \"wine\"\narch = \"win64\"\n\n[targets.app]\nexe = 'C:\\App\\App.exe'\n",
+            old.display()
+        ),
+    );
+    let bin = fake_tools(root.path(), None);
+
+    let mut set = wineo(root.path());
+    set.env("PATH", path_ahead_of_system(&bin)).args([
+        "set",
+        "app",
+        &format!("prefix={}", new.display()),
+        "targets.app.desktop=true",
+    ]);
+    let out = output(&mut set);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let config =
+        fs::read_to_string(wineo_dirs::config_dir(root.path()).join("environments/app.toml"))
+            .unwrap();
+    assert!(config.contains("prefixes/new"), "{config}");
+}
+
+/// Quotes typed into a runner name are kept, as the writer keeps them, so
+/// the name is refused now rather than at the next start.
+#[test]
+fn set_refuses_a_runner_name_with_quotes_in_it() {
+    let root = tempfile::tempdir().unwrap();
+    let prefix = root.path().join("prefixes/app");
+    scannable_prefix(&prefix);
+    let path = write_environment(
+        root.path(),
+        "app",
+        &format!(
+            "prefix = \"{}\"\nrunner = \"wine\"\narch = \"win64\"\n",
+            prefix.display()
+        ),
+    );
+    let bin = fake_tools(root.path(), None);
+    let before = fs::read_to_string(&path).unwrap();
+
+    let mut set = wineo(root.path());
+    set.env("PATH", path_ahead_of_system(&bin))
+        .args(["set", "app", "runner=\"wine\""]);
+    let out = output(&mut set);
+    assert!(
+        !out.status.success(),
+        "{}",
+        fs::read_to_string(&path).unwrap()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+}
+
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn unsetting_a_target_removes_its_desktop_entry() {
     let root = tempfile::tempdir().unwrap();
@@ -3036,10 +3122,13 @@ fn unsetting_a_target_removes_its_desktop_entry() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(!path.exists());
     let config =
-        fs::read_to_string(root.path().join("config/wineo/environments/app.toml")).unwrap();
+        fs::read_to_string(wineo_dirs::config_dir(root.path()).join("environments/app.toml"))
+            .unwrap();
     assert!(!config.contains("targets.app"), "{config}");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn unsetting_desktop_removes_an_entry_when_the_prefix_is_missing() {
     let root = tempfile::tempdir().unwrap();
@@ -3063,6 +3152,8 @@ fn unsetting_desktop_removes_an_entry_when_the_prefix_is_missing() {
     assert!(!path.exists());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn desktop_lists_entries_and_marks_strays() {
     let root = tempfile::tempdir().unwrap();
@@ -3092,6 +3183,8 @@ fn desktop_lists_entries_and_marks_strays() {
     assert!(stderr(&out).contains(&stray.display().to_string()));
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn status_lists_targets_with_desktop_entries() {
     let root = tempfile::tempdir().unwrap();
@@ -3107,6 +3200,8 @@ fn status_lists_targets_with_desktop_entries() {
     );
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn rm_removes_desktop_entries_with_the_environment() {
     let root = tempfile::tempdir().unwrap();

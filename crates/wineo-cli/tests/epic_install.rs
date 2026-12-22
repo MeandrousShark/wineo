@@ -2,6 +2,10 @@
 //! the review, the runs and their progress, cancel and resume, the shared
 //! memory a killed download leaves, two installs at once, and `wineo rm`.
 
+// The fake Legendary and its sweep read /proc and signal through pidfds, so
+// these tests only run on Linux.
+#![cfg(target_os = "linux")]
+
 mod common;
 
 use std::fs;
@@ -698,7 +702,7 @@ fn at_a_terminal_it_asks_and_no_installs_nothing() {
 /// No DXVK or vkd3d-proton installed, and a catalog with one of each.
 fn without_builds(epic: &Epic) -> ReleasesApi {
     for component in ["dxvk", "vkd3d"] {
-        fs::remove_dir_all(epic.f.root.path().join("data/wineo").join(component)).unwrap();
+        fs::remove_dir_all(epic.f.data_dir().join(component)).unwrap();
     }
     let api = ReleasesApi::start();
     api.publish(
@@ -743,7 +747,7 @@ fn missing_dxvk_and_vkd3d_are_reviewed_then_downloaded_before_the_game() {
         "{err}"
     );
     assert_eq!(api.downloads().len(), 2);
-    let data = epic.f.root.path().join("data/wineo");
+    let data = epic.f.data_dir();
     assert!(data.join("dxvk/dxvk-2.7.1/x64/dxgi.dll").is_file());
     assert!(
         data.join("vkd3d/vkd3d-proton-2.14.1/x86/d3d12.dll")
@@ -799,7 +803,7 @@ fn a_dry_run_lists_the_downloads_and_fetches_nothing() {
         "{out}"
     );
     assert!(api.downloads().is_empty());
-    assert!(!epic.f.root.path().join("data/wineo/dxvk").exists());
+    assert!(!epic.f.data_dir().join("dxvk").exists());
     assert!(!epic.games().exists());
 }
 
@@ -817,7 +821,7 @@ fn a_failed_download_stops_the_install_before_anything_and_a_rerun_finishes() {
     assert!(!epic.games().exists());
     assert!(!epic.f.config_dir().join("environments").exists());
     // What did download stays, so the rerun only asks for the rest.
-    let data = epic.f.root.path().join("data/wineo");
+    let data = epic.f.data_dir();
     assert!(data.join("dxvk/dxvk-2.7.1").is_dir());
 
     api.publish(
@@ -874,14 +878,7 @@ fn ctrl_c_during_a_build_download_cancels_with_nothing_to_finish() {
     assert!(record(&epic, APP).is_none());
     assert!(!epic.games().exists());
     assert!(!epic.f.config_dir().join("environments").exists());
-    assert!(
-        !epic
-            .f
-            .root
-            .path()
-            .join("data/wineo/dxvk/dxvk-2.7.1")
-            .exists()
-    );
+    assert!(!epic.f.data_dir().join("dxvk/dxvk-2.7.1").exists());
     assert_eq!(epic.sweep(), Vec::<i32>::new());
 
     api.publish(

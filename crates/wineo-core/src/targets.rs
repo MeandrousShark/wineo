@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use toml_edit::{Array, DocumentMut, Value};
 
 use crate::art::TargetCleanup;
+use crate::capabilities::Capabilities;
 use crate::config::{self, EnvironmentConfig, Target};
 use crate::edit::{ensure_table, existing_table, store_value};
 use crate::error::{Error, IoContext, Result};
@@ -441,6 +442,15 @@ pub fn write(paths: &Paths, environment: &str, batch: &Batch) -> Result<Written>
     write_allowing(paths, environment, batch, None)
 }
 
+fn write_allowing(
+    paths: &Paths,
+    environment: &str,
+    batch: &Batch,
+    allowed: Option<&str>,
+) -> Result<Written> {
+    write_on(Capabilities::current(), paths, environment, batch, allowed)
+}
+
 /// Points an Epic game's main target at `exe`, the program Legendary names
 /// after an update or repair, the only write Q12's guard lets change it.
 /// Its working folder follows when it is still `old_cwd`, the one wineo
@@ -480,7 +490,9 @@ pub(crate) fn refresh_epic_program(
     anyhow::bail!("{environment}'s config kept changing while its main program was refreshed")
 }
 
-fn write_allowing(
+/// `write_allowing` on a given capability list, so a test can pick one.
+fn write_on(
+    capabilities: Capabilities,
     paths: &Paths,
     environment: &str,
     batch: &Batch,
@@ -500,8 +512,8 @@ fn write_allowing(
     if batch.is_stale(&current.targets) {
         return Ok(Written::Changed(current.targets));
     }
-    if paths.portable_root().is_some() && batch.enables_desktop() {
-        return Err(Error::PortableDesktop);
+    if batch.enables_desktop() {
+        crate::desktop::supported_on(capabilities, paths)?;
     }
     let mut doc: DocumentMut = text.parse().map_err(|source| Error::ConfigParse {
         path: path.clone(),

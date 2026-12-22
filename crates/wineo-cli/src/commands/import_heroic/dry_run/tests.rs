@@ -86,6 +86,7 @@ fn access<'a>(paths: &'a Paths, answer: Answer, calls: Rc<RefCell<Vec<String>>>)
                 None => KeyCheck::Missing,
             }
         }),
+        key_saved: Box::new(|| unreachable!("only guided `new` asks this")),
         transport: Box::new(move || {
             Ok(Box::new(Search {
                 answer,

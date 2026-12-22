@@ -222,17 +222,13 @@ fn match_existing_falls_back_to_a_target_running_the_same_exe() {
         "Zomboid",
         None,
         Path::new("/prefixes/other"),
-        &[Path::new(
-            "/home/me/Games/ProjectZomboid/ProjectZomboid64.exe",
-        )],
+        &[Path::new("/games/ProjectZomboid/ProjectZomboid64.exe")],
     )];
     let matched = match_existing(
         &existing,
         "5HYciurSM5YdUGzasx38E7",
         Some(Path::new("/elsewhere")),
-        Some(Path::new(
-            "/home/me/Games/ProjectZomboid/ProjectZomboid64.exe",
-        )),
+        Some(Path::new("/games/ProjectZomboid/ProjectZomboid64.exe")),
         "project-zomboid",
     )
     .unwrap();

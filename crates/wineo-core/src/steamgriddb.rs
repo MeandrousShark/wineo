@@ -45,6 +45,22 @@ pub fn find_key(
     key_store::find_key(&KEY_SPEC, paths, lookup, keyring)
 }
 
+/// Where `find_key` would find the key, without reading it from the keyring.
+/// For anything that only shows or checks whether there is one.
+pub fn find_source(
+    paths: &Paths,
+    lookup: impl Fn(&str) -> Option<OsString>,
+    keyring: &dyn Keyring,
+) -> Result<Option<KeySource>> {
+    key_store::find_source(&KEY_SPEC, paths, lookup, keyring)
+}
+
+/// Whether `WINEO_STEAMGRIDDB_KEY` holds a key, which any saved one gives
+/// way to.
+pub fn overridden(lookup: impl Fn(&str) -> Option<OsString>) -> bool {
+    key_store::overridden(&KEY_SPEC, lookup)
+}
+
 /// Like `find_key`, but a missing key is an error that says how to add one.
 pub fn require_key(
     paths: &Paths,

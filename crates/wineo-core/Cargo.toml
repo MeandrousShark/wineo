@@ -25,7 +25,6 @@ zip.workspace = true
 jiff.workspace = true
 md-5.workspace = true
 rustix.workspace = true
-secret-service.workspace = true
 serde.workspace = true
 shlex.workspace = true
 signal-hook.workspace = true
@@ -33,11 +32,26 @@ thiserror.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 wineo-gog.workspace = true
-zbus.workspace = true
+
+# The Secret Service keyring, over D-Bus.
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service.workspace = true
 tokio.workspace = true
+zbus.workspace = true
+
+# Keychain on macOS, and process details read without `unsafe` (plan 0078, Q5).
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+security-framework.workspace = true
+sysctl = "0.7.1"
 
 [dev-dependencies]
+# A test shows how a socket bound without listening treats a connection.
+rustix = { workspace = true, features = ["net"] }
 wineo-gog = { workspace = true, features = ["test-server"] }
+# Its own integration tests get `test-support`, which keeps them off a real
+# CrossOver in /Applications, as the other crates' tests are.
+wineo-core = { path = ".", features = ["test-support"] }
 
 [lints]
 workspace = true

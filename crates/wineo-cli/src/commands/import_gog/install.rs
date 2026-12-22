@@ -17,6 +17,7 @@ use wineo_core::gog::update::install::{Creation, Installed, Request};
 use wineo_core::gog::update::windows::{Event, SetupError};
 use wineo_core::gog::update::{self, Progress, UpdateError};
 use wineo_core::paths::Paths;
+use wineo_core::runner::Family;
 use wineo_core::targets::Batch;
 
 use super::Args;
@@ -736,16 +737,15 @@ pub(crate) fn created(paths: &Paths, name: &str, event: CreateEvent) {
         ),
         CreateEvent::BuildingPrefix { dir, runner } => {
             let dir = style::path(paths, &dir);
-            if runner.is_proton() {
-                eprintln!("{}", tr!("new-proton-prefix", dir = dir));
-            } else {
-                eprintln!("{}", tr!("new-wine-prefix", dir = dir));
+            match runner.family() {
+                Family::Proton => eprintln!("{}", tr!("new-proton-prefix", dir = dir)),
+                Family::Wine => eprintln!("{}", tr!("new-wine-prefix", dir = dir)),
+                Family::CrossOver => eprintln!("{}", tr!("new-bottle", dir = dir)),
             }
         }
-        CreateEvent::TemplateComponentsOmitted { runner } => eprintln!(
-            "{}",
-            tr!("new-components-omitted", runner = runner.to_string())
-        ),
+        CreateEvent::TemplateComponentsOmitted { runner } => {
+            eprintln!("{}", crate::commands::new::components_omitted(&runner))
+        }
         CreateEvent::Components(changes) => {
             for change in changes {
                 eprintln!("{}", components::describe(&change, name));

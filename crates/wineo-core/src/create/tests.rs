@@ -363,6 +363,8 @@ fn planning_proton_omits_components_without_writing() {
     assert_eq!(events, ["omitted"]);
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn applying_plan_refuses_alias_fallback_to_another_runner() {
     let root = tempfile::tempdir().unwrap();
@@ -1129,4 +1131,19 @@ fn creation_returns_its_new_id_or_a_fingerprint_taken_after_its_target() {
             );
         }
     }
+}
+
+/// CrossOver 27 has no 32-bit bottles; win64 is an arm64 bottle that runs
+/// 32-bit programs too.
+#[test]
+fn win32_is_refused_on_crossover() {
+    let runner = crate::runner::Runner::fake_crossover("crossover-preview");
+    let err = check_arch(&runner, Some(Arch::Win32)).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "CrossOver has no 32-bit bottles, so --arch win32 can't be used with `crossover-preview`"
+    );
+    assert!(check_arch(&runner, Some(Arch::Win64)).is_ok());
+    assert!(check_arch(&runner, None).is_ok());
+    assert!(check_arch(&crate::runner::Runner::fake("wine"), Some(Arch::Win32)).is_ok());
 }

@@ -5,10 +5,12 @@ pub mod build_lock;
 pub mod build_removal;
 pub mod build_update;
 pub mod cancel;
+pub mod capabilities;
 pub mod clone;
 pub mod components;
 pub mod config;
 pub mod create;
+pub mod crossover;
 pub mod deprecated;
 pub mod desktop;
 pub mod download;
@@ -29,12 +31,15 @@ pub mod import;
 pub mod install;
 pub mod installer;
 pub mod key_store;
+#[cfg(any(target_os = "macos", test))]
+mod keychain;
 pub mod launch;
 pub mod library;
 pub(crate) mod library_lifecycle;
 pub mod log;
 pub mod name;
 pub mod operation;
+mod os;
 pub mod paths;
 pub mod portable;
 pub mod prefix;
@@ -51,6 +56,7 @@ pub mod runner_alias;
 pub mod runners;
 pub mod runtime;
 pub mod search;
+#[cfg(target_os = "linux")]
 pub mod secret_service;
 pub mod settings;
 pub mod shortcut;
@@ -72,6 +78,9 @@ pub mod test_support;
 pub mod themes;
 // Shared with the other crates and the integration tests, which include the
 // same file.
+#[cfg(test)]
+#[path = "../tests/common/wineo_dirs.rs"]
+pub(crate) mod test_dirs;
 #[cfg(test)]
 #[allow(dead_code)]
 #[path = "../tests/common/runners.rs"]

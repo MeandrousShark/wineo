@@ -4,14 +4,18 @@
 pub mod content;
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+use std::net::TcpListener;
+#[cfg(target_os = "linux")]
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::ops::Deref;
+#[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::Url;
+#[cfg(target_os = "linux")]
 use rustix::net;
 
 use crate::client::{Client, Endpoints};
@@ -307,10 +311,11 @@ fn read_request(stream: &mut std::net::TcpStream) -> Option<Request> {
     })
 }
 
-/// A base URL nothing listens on, held for as long as it lives.
+/// A base URL nothing listens on.
 pub struct Refused {
-    // Bound but never listening, so connecting is refused, and no other
+    // Bound but never listening, so connecting is refused and no other
     // test's server can be given the same port meanwhile.
+    #[cfg(target_os = "linux")]
     _socket: OwnedFd,
     url: String,
 }
@@ -329,6 +334,9 @@ impl Deref for Refused {
     }
 }
 
+/// A port held by a socket that never listens, so it stays taken for as
+/// long as the `Refused` lives.
+#[cfg(target_os = "linux")]
 pub fn refused() -> Refused {
     let socket = net::socket(net::AddressFamily::INET, net::SocketType::STREAM, None).unwrap();
     net::bind(&socket, &SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -338,5 +346,17 @@ pub fn refused() -> Refused {
     Refused {
         _socket: socket,
         url: format!("http://127.0.0.1:{port}"),
+    }
+}
+
+/// Port 1 on loopback. macOS drops a connection to a socket bound without
+/// listening instead of refusing it, and a port freed a moment ago can be
+/// handed to another test's server before the client connects. Test
+/// servers bind port 0, so the kernel only gives them ephemeral ports, and
+/// one below that range can never be taken by them.
+#[cfg(not(target_os = "linux"))]
+pub fn refused() -> Refused {
+    Refused {
+        url: "http://127.0.0.1:1".to_owned(),
     }
 }

@@ -210,7 +210,7 @@ fn checksums_match_the_exact_asset_and_fail_closed() {
 #[test]
 fn extraction_preserves_modes_internal_symlinks_and_hardlinks() {
     use std::os::unix::fs::MetadataExt;
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let root = temp.path().join("out");
     fs::create_dir(&root).unwrap();
     let bytes = gzip(&tar_bytes(
@@ -247,14 +247,14 @@ fn extraction_rejects_escaping_links_duplicates_and_special_files() {
         ],
         vec![("build/hard", "../escape", true)],
     ] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::test_script::tempdir();
         let root = temp.path().join("out");
         fs::create_dir(&root).unwrap();
         assert!(extract_bytes(&gzip(&tar_bytes(&[], &links)), "b.tar.gz", &root).is_err());
     }
     assert!(safe_path(Path::new("../escape")).is_err());
     assert!(safe_path(Path::new("/escape")).is_err());
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let root = temp.path().join("out");
     fs::create_dir(&root).unwrap();
     assert!(
@@ -268,7 +268,7 @@ fn extraction_rejects_escaping_links_duplicates_and_special_files() {
         )
         .is_err()
     );
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let root = temp.path().join("out");
     fs::create_dir(&root).unwrap();
     let mut builder = tar::Builder::new(Vec::new());
@@ -293,7 +293,7 @@ fn gzip_xz_and_zstd_are_supported() {
             zstd::stream::encode_all(bytes.as_slice(), 1).unwrap(),
         ),
     ] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::test_script::tempdir();
         let root = temp.path().join("out");
         fs::create_dir(&root).unwrap();
         extract_bytes(&compressed, name, &root).unwrap();
@@ -335,7 +335,7 @@ fn install_fixture(checksum: bool) -> (Client<Fixture>, Release) {
 fn installation_is_verified_atomic_and_idempotent() {
     for checksum in [false, true] {
         let (client, release) = install_fixture(checksum);
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::test_script::tempdir();
         let paths = fixture_paths(temp.path());
         let destination = client
             .install(
@@ -368,7 +368,7 @@ fn installation_is_verified_atomic_and_idempotent() {
 #[test]
 fn cancellation_on_either_side_of_publication_matches_installed_state() {
     let (client, release) = install_fixture(false);
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let paths = fixture_paths(temp.path());
     let global = GlobalConfig::default();
     let destination = release.destination(&paths, &global).unwrap();
@@ -418,7 +418,7 @@ fn cancellation_on_either_side_of_publication_matches_installed_state() {
 fn abandoned_stage_cleanup_is_locked_and_scoped_to_destination() {
     let (client, release) = install_fixture(false);
     let (racing_client, _) = install_fixture(false);
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let paths = fixture_paths(temp.path());
     let global = GlobalConfig::default();
     let destination = destination_identity(&release.destination(&paths, &global).unwrap()).unwrap();
@@ -479,7 +479,7 @@ fn abandoned_stage_cleanup_is_locked_and_scoped_to_destination() {
 #[test]
 fn corruption_cancellation_and_collision_leave_no_partial_install() {
     let (client, mut release) = install_fixture(false);
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let paths = fixture_paths(temp.path());
     let global = GlobalConfig::default();
     let destination = release.destination(&paths, &global).unwrap();
@@ -512,7 +512,7 @@ fn corruption_cancellation_and_collision_leave_no_partial_install() {
 }
 #[test]
 fn destination_lock_and_publication_refuse_replacement() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let dest = temp.path().join("build");
     let guard = InstallLock::acquire(&dest).unwrap();
     assert_eq!(
@@ -529,7 +529,7 @@ fn destination_lock_and_publication_refuse_replacement() {
 }
 #[test]
 fn install_lock_releases_even_if_a_forked_child_still_holds_the_fd() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let dest = temp.path().join("build");
     let guard = InstallLock::acquire(&dest).unwrap();
     // Stands in for a forked child's copy of the fd, kept alive past the drop.
@@ -566,7 +566,7 @@ fn metadata_selection_obeys_stability_pagination_and_exact_tags() {
 #[test]
 fn existing_destination_symlink_is_not_followed() {
     let (client, release) = install_fixture(false);
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let paths = fixture_paths(temp.path());
     let global = GlobalConfig::default();
     let destination = client
@@ -586,7 +586,7 @@ fn existing_destination_symlink_is_not_followed() {
 fn missing_malformed_and_disagreeing_verification_is_rejected() {
     let (client, mut release) = install_fixture(true);
     release.asset.digest = Some(format!("sha256:{}", "0".repeat(64)));
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let paths = fixture_paths(temp.path());
     let global = GlobalConfig::default();
     assert!(
@@ -605,7 +605,7 @@ fn missing_malformed_and_disagreeing_verification_is_rejected() {
 #[test]
 fn truncated_download_and_midstream_cancel_remove_staging() {
     let (client, mut release) = install_fixture(false);
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let paths = fixture_paths(temp.path());
     let global = GlobalConfig::default();
     let destination = release.destination(&paths, &global).unwrap();
@@ -1121,7 +1121,7 @@ fn a_retried_install_writes_the_whole_archive() {
         }
     }
     let client = Client::with_transport(Quick(https));
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::test_script::tempdir();
     let paths = fixture_paths(temp.path());
     let destination = client
         .install(

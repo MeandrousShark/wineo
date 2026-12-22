@@ -18,7 +18,7 @@ use crate::launch::Launch;
 use crate::operation::{Guard, Locks, Operation};
 use crate::paths::Paths;
 use crate::prefix::PrefixEvent;
-use crate::runner::Runner;
+use crate::runner::{Family, Runner};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
 use crate::supervisor::Watched;
@@ -199,10 +199,18 @@ pub struct Created {
 }
 
 pub fn check_arch(runner: &Runner, arch: Option<Arch>) -> crate::Result<()> {
-    if runner.is_proton() && arch == Some(Arch::Win32) {
-        return Err(Error::ProtonWin32(runner.name().to_owned()));
+    if arch != Some(Arch::Win32) {
+        return Ok(());
     }
-    Ok(())
+    match runner.family() {
+        Family::Wine => Ok(()),
+        Family::Proton => Err(Error::ProtonWin32(runner.name().to_owned())),
+        // CrossOver 27 dropped 32-bit bottles; win64 is an arm64 bottle that
+        // runs 32-bit programs too.
+        Family::CrossOver => Err(Error::CrossOver(crate::crossover::text::win32(
+            runner.name(),
+        ))),
+    }
 }
 
 pub fn plan(paths: &Paths, request: CreateRequest) -> anyhow::Result<CreatePlan> {
@@ -283,9 +291,16 @@ pub fn plan(paths: &Paths, request: CreateRequest) -> anyhow::Result<CreatePlan>
     };
     let prefix = new.prefix_dir(paths, &global)?;
     crate::environment::check_new_name(paths, &new.name)?;
+    crate::prefix::check_new(&runner, &prefix)?;
+    if runner.is_crossover() {
+        crate::environment::check_prefix_for(paths, &new.name, &prefix, true)?;
+    }
     let wine_prefix = runner.wine_prefix(&prefix);
     let adopted = crate::prefix::is_prefix(&wine_prefix);
-    let arch = if adopted {
+    let arch = if runner.is_crossover() {
+        // An arm64 bottle runs both kinds of program.
+        Arch::Win64
+    } else if adopted {
         crate::environment::adopted_arch(
             &wine_prefix,
             new.arch.unwrap_or(global.defaults.arch),

@@ -2,7 +2,10 @@ mod common;
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+// Only the Linux-only namespace tests start other programs.
+#[cfg(target_os = "linux")]
+use std::process::Command;
 
 use common::pty::Pty;
 use common::{Fixture, assert_success, stderr, stdout};
@@ -18,7 +21,7 @@ fn fixture() -> Option<Fixture> {
         .create_new(true)
         .open(&destination)
         .unwrap();
-    let supported = rustix::fs::ioctl_ficlone(&output, &input).is_ok();
+    let supported = common::reflinks(&output, &input);
     fs::remove_file(source).unwrap();
     fs::remove_file(destination).unwrap();
     supported.then_some(f)
@@ -247,7 +250,7 @@ fn create_refuses_duplicate_label_without_changing_the_first_snapshot() {
 fn interrupted_restore_blocks_config_edits_and_removal() {
     let Some(f) = fixture() else { return };
     let (prefix, config) = environment(&f);
-    let lock_dir = f.root.path().join("state/wineo/.locks");
+    let lock_dir = f.state_dir().join(".locks");
     fs::create_dir_all(&lock_dir).unwrap();
     fs::write(lock_dir.join("snapshot-restore-game-restore.json"), "{}").unwrap();
 
@@ -320,7 +323,7 @@ fn a_restore_that_drops_a_target_keeps_its_art() {
     assert_success(&f.run(&["art", "set", "game.server", "icon", icon.to_str().unwrap()]));
 
     assert_success(&f.run(&["snapshot", "restore", "game", "one", "--yes"]));
-    let art = f.root.path().join("data/wineo/art/game");
+    let art = f.data_dir().join("art/game");
     assert_eq!(fs::read(art.join("server/icon.svg")).unwrap(), b"<svg/>");
     let listed = f.run(&["art", "list", "game"]);
     assert_success(&listed);
@@ -536,6 +539,7 @@ fn a_restore_fails_closed_on_an_unreadable_gog_state_when_either_config_has_gog_
 }
 
 /// `unshare` and `mount`, when unprivileged user and mount namespaces work.
+#[cfg(target_os = "linux")]
 fn namespace_tools() -> Option<(PathBuf, PathBuf)> {
     let unshare = common::find_on_path("unshare")?;
     let mount = common::find_on_path("mount")?;
@@ -548,6 +552,7 @@ fn namespace_tools() -> Option<(PathBuf, PathBuf)> {
 
 /// Runs wineo with `args` in a private mount namespace where `source` is
 /// bind-mounted onto `target`.
+#[cfg(target_os = "linux")]
 fn wineo_with_bind_mount(
     f: &Fixture,
     (unshare, mount): &(PathBuf, PathBuf),
@@ -584,6 +589,7 @@ fn wineo_with_bind_mount(
 /// A real bind mount needs a mount namespace. Run with
 /// `cargo test -p wineo-cli --test snapshot real_bind_mount -- --ignored`;
 /// it needs `unshare` and unprivileged user namespaces, and skips without them.
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore]
 fn restore_refuses_a_real_bind_mount() {
@@ -620,6 +626,7 @@ fn restore_refuses_a_real_bind_mount() {
 }
 
 /// See `restore_refuses_a_real_bind_mount` for how to run it.
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore]
 fn snapshot_remove_refuses_a_real_bind_mount_on_the_snapshot() {

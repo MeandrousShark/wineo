@@ -1,7 +1,7 @@
 # Languages
 
-wineo speaks English and English (Pirate), in the desktop app and in the
-terminal (plan 0075). The words change; what wineo does, what it saves, and
+wineo speaks English, English (Pirate), and English (Shakespearean), in the
+desktop app and in the terminal (plan 0075). The words change; what wineo does, what it saves, and
 what scripts read don't.
 
 ## Choosing a language
@@ -50,6 +50,7 @@ matches. The tags are:
 |---|---|
 | `en-US` | English |
 | `en-x-pirate` | English (Pirate) |
+| `en-x-bard` | English (Shakespearean) |
 | `en-x-pseudo` | Pseudo (unlisted, for testing) |
 
 `en-x-pseudo` wraps every message in brackets and lengthens it, so text that
@@ -108,6 +109,17 @@ and progress values: **Belay that** cancels, **Bring aboard** installs,
 control has one pirate label everywhere, and a message that points at a
 control uses that label.
 
+## English (Shakespearean)
+
+Shakespearean English follows the same rules as Pirate, and keeps a few more
+names plain: field labels, like **Runner** and **Architecture**, stay as they
+are. **Forbear** cancels, **Bring hither** installs, **Fetch** downloads,
+**Mend** updates, and **Slay it** force stops. A finished game gets its
+**Curtain call**, and an abandoned one is **Exeunt**.
+
+Its tag is `en-x-bard` because each part of a private-use tag holds at most
+eight letters.
+
 ## Adding a language
 
 Catalogs ship inside wineo; there's no folder to drop one into.
@@ -116,7 +128,8 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    tag, its name in itself, whether the Language list shows it, and the
    base language whose plural rules it follows. A real language uses its
    plain tag (`de`, `pt-BR`) as both; a made-up one uses a private-use tag
-   (`en-x-...`), which only ever matches exactly, and borrows a real base.
+   (`en-x-...`, at most eight letters a part), which only ever matches
+   exactly, and borrows a real base.
 2. Copy each `locales/en-US/` folder to `locales/<tag>/` and translate the
    messages: the shared words (sizes, times, yes and no) in
    `crates/wineo-l10n/locales/`, the desktop app's catalogs in
@@ -167,7 +180,8 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    the app's or the terminal's `compared_text.txt`, a change that only
    adds ", arr" or "matey" counts as the same, and the list stays under a
    quarter of the messages. Messages made only of `{ $arguments }` and
-   punctuation don't count.
+   punctuation don't count. English (Shakespearean) has the same check, with
+   the extra names it keeps plain in `same_as_english_bard.txt`.
 
 A language in a script Noto Sans doesn't cover needs a font first, and
 right-to-left languages aren't supported yet.

@@ -37,6 +37,15 @@ touch "$0.running"
 while :; do sleep 0.1; done
 "#;
 
+/// Closes when asked, but leaves a child behind that ignores the request,
+/// the way a launcher can exit during a stop while its game runs on. The
+/// child gives up after a minute, so a failed stop can't leave it for good.
+const LEAVES_A_CHILD: &str = r#"#!/bin/sh
+sh -c 'trap "" TERM; touch "$1.running"; i=0; while [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done' sh "$0" &
+trap 'exit 0' TERM
+while :; do sleep 0.1; done
+"#;
+
 const EXIT_3: &str = "#!/bin/sh\nexit 3\n";
 
 impl NativeFixture for Fixture {
@@ -119,8 +128,13 @@ fn start_runs_a_native_program_and_status_shows_it_running() {
     let inherited: Vec<String> = std::env::vars()
         .filter(|(key, _)| key.starts_with("WINE"))
         .map(|(key, value)| format!("{key}={value}"))
-        // The harness's language pin, which wineo inherits like the rest.
-        .chain(["WINEO_LANGUAGE=en-US".to_owned()])
+        // The harness's language, CrossOver, and keyring pins, which wineo
+        // inherits like the rest.
+        .chain([
+            "WINEO_LANGUAGE=en-US".to_owned(),
+            format!("{CROSSOVER_SWITCH}={}", f.no_crossover().display()),
+            "WINEO_TEST_NO_KEYRING=1".to_owned(),
+        ])
         .collect();
     for var in log
         .lines()
@@ -177,6 +191,33 @@ fn stop_kills_a_native_program_that_ignores_a_request_to_close() {
     assert!(!f.run_group_alive("dusk"));
     let log = f.log("dusk");
     assert!(log.contains("wineo: stopping"), "{log}");
+    assert!(
+        log.contains("wineo: killing everything left in the process group"),
+        "{log}"
+    );
+    assert!(f.state("dusk").contains("status = \"stopped\""));
+}
+
+#[test]
+fn stop_waits_out_a_child_left_by_a_launcher_that_exits_during_it() {
+    let f = Fixture::new();
+    f.global_config("stop_timeout = 1\n");
+    let launcher = f.script("launcher.sh", LEAVES_A_CHILD);
+    f.native("dusk", &target(&launcher));
+    assert_success(&f.run(&["start", "dusk"]));
+    wait_for("the child to start", || {
+        marker(&launcher, ".running").exists()
+    });
+
+    let began = Instant::now();
+    let stopped = f.run(&["stop", "dusk"]);
+    assert_success(&stopped);
+    assert_eq!(stdout(&stopped), "Stopped dusk\n");
+    // The launcher closes on the request, so only the kill after the
+    // timeout can end the child it left.
+    assert!(began.elapsed() >= Duration::from_secs(1));
+    assert!(!f.run_group_alive("dusk"));
+    let log = f.log("dusk");
     assert!(
         log.contains("wineo: killing everything left in the process group"),
         "{log}"
@@ -593,6 +634,8 @@ fn set_works_for_native_and_checks_the_exes_it_writes() {
 /// A 1x1 PNG that decodes.
 const REAL_PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDAT\x78\x9c\x63\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99\x3d\x1d\0\0\0\0IEND\xae\x42\x60\x82";
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn desktop_entries_work_for_native_with_icons_from_art_only() {
     let f = Fixture::new();
@@ -780,6 +823,8 @@ fn new_native_refuses_a_value_the_old_syntax_gave_it() {
     assert!(f.created_config("dusk").is_empty());
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn new_native_with_desktop_writes_an_entry_for_the_exe_target() {
     let f = Fixture::new();
@@ -863,9 +908,8 @@ fn clone_copies_a_native_config_and_art_with_desktop_entries_off() {
     assert!(config.contains("desktop = false"), "{config}");
     assert!(!config.contains("heroic_id"), "{config}");
     assert!(
-        f.root
-            .path()
-            .join("data/wineo/art/copy")
+        f.data_dir()
+            .join("art/copy")
             .read_dir()
             .unwrap()
             .next()

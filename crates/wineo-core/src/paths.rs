@@ -15,26 +15,26 @@ pub const PORTABLE_VAR: &str = "WINEO_PORTABLE_DIR";
 pub enum Root<'a> {
     Default,
     Portable(&'a Path),
-    /// A custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, or both. The library and
-    /// environments live under the config dir and the rest under the data
-    /// dir, so either one makes it a different root.
+    /// A custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, or both, on Linux. The
+    /// library and environments live under the config dir and the rest under
+    /// the data dir, so either one makes it a different root.
     Dirs {
         config: &'a Path,
         data: &'a Path,
     },
 }
 
-/// Where wineo keeps its files, following the XDG base directory spec unless a
-/// portable folder is selected.
+/// Where wineo keeps its files: the XDG base directories on Linux and Apple's
+/// folders on macOS, unless a portable folder is selected.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Paths {
     home: PathBuf,
     config: PathBuf,
     data: PathBuf,
     state: PathBuf,
-    /// The XDG state dir, shared by every root, for locks that have to be.
+    /// The host's state dir, shared by every root, for locks that have to be.
     host_state: PathBuf,
-    /// The XDG cache dir, which belongs to the host even in a portable folder.
+    /// The host's cache dir, which belongs to it even in a portable folder.
     cache: PathBuf,
     portable: Option<PathBuf>,
 }
@@ -60,19 +60,16 @@ impl Paths {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .ok_or(Error::NoHome)?;
-        // The spec says relative values are invalid and must be ignored.
-        let base = |var: &str, fallback: &str| {
-            lookup(var)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .unwrap_or_else(|| home.join(fallback))
-                .join("wineo")
-        };
-        let state = base("XDG_STATE_HOME", ".local/state");
+        let Dirs {
+            config,
+            data,
+            state,
+            cache,
+        } = Dirs::select(&lookup, &home);
         let mut paths = Self {
-            config: base("XDG_CONFIG_HOME", ".config"),
-            data: base("XDG_DATA_HOME", ".local/share"),
-            cache: base("XDG_CACHE_HOME", ".cache"),
+            config,
+            data,
+            cache,
             host_state: state.clone(),
             state,
             home,
@@ -117,14 +114,12 @@ impl Paths {
     }
 
     /// Which root this is, for telling two roots apart: a portable folder,
-    /// custom config or data dirs, or the default `~/.config/wineo` with
-    /// `~/.local/share/wineo`.
+    /// custom config or data dirs, or the platform's default ones.
     pub fn root(&self) -> Root<'_> {
+        let defaults = Dirs::defaults(&self.home);
         if let Some(root) = &self.portable {
             Root::Portable(root)
-        } else if self.config == self.home.join(".config/wineo")
-            && self.data == self.home.join(".local/share/wineo")
-        {
+        } else if self.config == defaults.config && self.data == defaults.data {
             Root::Default
         } else {
             Root::Dirs {
@@ -178,6 +173,7 @@ impl Paths {
 
     /// The XDG applications directory. Desktop entries have to sit in the
     /// standard location, not under wineo's own data dir, or nothing reads them.
+    #[cfg(target_os = "linux")]
     pub fn applications_dir(&self) -> PathBuf {
         self.xdg_data().join("applications")
     }
@@ -189,6 +185,7 @@ impl Paths {
     }
 
     /// The XDG icon theme root, for the same reason.
+    #[cfg(target_os = "linux")]
     pub fn icons_dir(&self) -> PathBuf {
         self.xdg_data().join("icons")
     }
@@ -199,6 +196,7 @@ impl Paths {
 
     /// `$XDG_CONFIG_HOME` itself. None in a portable folder, whose config dir
     /// is its own rather than the host's.
+    #[cfg(target_os = "linux")]
     pub(crate) fn xdg_config(&self) -> Option<&Path> {
         if self.portable.is_some() {
             return None;
@@ -207,6 +205,7 @@ impl Paths {
     }
 
     /// `$XDG_DATA_HOME` itself, which every wineo data path hangs off.
+    #[cfg(target_os = "linux")]
     pub(crate) fn xdg_data(&self) -> &Path {
         self.data
             .parent()
@@ -226,7 +225,7 @@ impl Paths {
         self.home.join("Games")
     }
 
-    /// The XDG data dir, even in a portable folder, for what belongs to this
+    /// The host's data dir, even in a portable folder, for what belongs to this
     /// machine rather than the folder, like the SteamGridDB key.
     pub fn host_data(&self) -> &Path {
         &self.data
@@ -337,6 +336,15 @@ impl Paths {
     /// can't both pass the overlap check. Host-wide, like the folders.
     pub fn gog_adoption_lock(&self) -> PathBuf {
         self.host_state.join(".locks").join("gog-adoption.lock")
+    }
+
+    /// Held by the desktop app that owns a root, where it can't own a bus
+    /// name instead. `key` tells roots apart, so the host state dir serves
+    /// every root without one root's app blocking another's.
+    pub fn gui_instance_lock(&self, key: &str) -> PathBuf {
+        self.host_state
+            .join(".locks")
+            .join(format!("gui-{key}.lock"))
     }
 
     /// wineo's Epic folder: Legendary's state, wineo's own copy of
@@ -661,6 +669,65 @@ impl Paths {
     }
 }
 
+/// wineo's default data folder as help text shows it, with `~` for home.
+pub fn default_data_shown() -> String {
+    Dirs::defaults(Path::new("~")).data.display().to_string()
+}
+
+/// wineo's own folders on the host, before a portable folder is applied.
+struct Dirs {
+    config: PathBuf,
+    data: PathBuf,
+    state: PathBuf,
+    cache: PathBuf,
+}
+
+impl Dirs {
+    /// The XDG folders, when set, or their fallbacks under home.
+    #[cfg(target_os = "linux")]
+    fn select(lookup: &impl Fn(&str) -> Option<OsString>, home: &Path) -> Self {
+        // The spec says relative values are invalid and must be ignored.
+        let base = |var: &str, fallback: &str| {
+            lookup(var)
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| home.join(fallback))
+                .join("wineo")
+        };
+        Self {
+            config: base("XDG_CONFIG_HOME", ".config"),
+            data: base("XDG_DATA_HOME", ".local/share"),
+            state: base("XDG_STATE_HOME", ".local/state"),
+            cache: base("XDG_CACHE_HOME", ".cache"),
+        }
+    }
+
+    /// Apple's folders under home. `XDG_*` is ignored: an app opened from
+    /// the Dock or Finder never sees variables from shell startup files, so
+    /// honoring them would give the terminal and the app different
+    /// libraries and different run locks.
+    #[cfg(target_os = "macos")]
+    fn select(_lookup: &impl Fn(&str) -> Option<OsString>, home: &Path) -> Self {
+        Self::defaults(home)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn defaults(home: &Path) -> Self {
+        Self::select(&|_: &str| None, home)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn defaults(home: &Path) -> Self {
+        let support = home.join("Library/Application Support/wineo");
+        Self {
+            config: support.join("config"),
+            data: support.join("data"),
+            state: support.join("state"),
+            cache: home.join("Library/Caches/wineo"),
+        }
+    }
+}
+
 /// The directory beside prefixes that holds their snapshots.
 pub(crate) const SNAPSHOTS: &str = ".wineo-snapshots";
 
@@ -716,6 +783,75 @@ pub fn resolve(path: &Path) -> PathBuf {
         return resolved;
     }
     path.to_owned()
+}
+
+/// Whether two `resolve`d paths name one place. On macOS the part that
+/// doesn't exist yet is compared without case, as APFS ignores it by
+/// default: two spellings of a missing folder become one once either is
+/// made. That over-matches on a case-sensitive volume, which only refuses
+/// more.
+pub fn same_place(first: &Path, second: &Path) -> bool {
+    same_place_folding(first, second, cfg!(target_os = "macos"))
+}
+
+pub(crate) fn same_place_folding(first: &Path, second: &Path, fold: bool) -> bool {
+    nesting_folding(first, second, fold) == Some(std::cmp::Ordering::Equal)
+}
+
+/// How two `resolve`d paths sit, folding case when `fold` as `same_place`
+/// does: `Equal` for one place, `Less` when `second` is inside `first`,
+/// `Greater` when `first` is inside `second`, and `None` when they're apart.
+pub(crate) fn nesting_folding(
+    first: &Path,
+    second: &Path,
+    fold: bool,
+) -> Option<std::cmp::Ordering> {
+    nesting_of(&parts(first, fold), &parts(second, fold))
+}
+
+/// `nesting_folding` for paths already split by `parts`, so a scan over many
+/// pairs probes the disk once a path rather than once a pair.
+pub(crate) fn nesting_of(first: &Parts<'_>, second: &Parts<'_>) -> Option<std::cmp::Ordering> {
+    let alike = first.0.iter().zip(&second.0).all(|(a, b)| {
+        a.0 == b.0 || (a.1 && b.1 && folded(a.0).is_some_and(|a| Some(a) == folded(b.0)))
+    });
+    alike.then(|| first.0.len().cmp(&second.0.len()))
+}
+
+/// A name without case, or `None` when it isn't UTF-8, so a name that can't
+/// be read is only ever equal to itself, byte for byte.
+fn folded(part: &std::ffi::OsStr) -> Option<String> {
+    part.to_str().map(str::to_lowercase)
+}
+
+/// Each component of `path`, and whether it's past what exists, which is
+/// only worked out when case is folded. Only two parts that are both past
+/// it fold: on APFS one that exists in any case exists in every case.
+pub(crate) fn parts(path: &Path, fold: bool) -> Parts<'_> {
+    let components: Vec<&std::ffi::OsStr> =
+        path.components().map(|part| part.as_os_str()).collect();
+    let existing = if fold {
+        existing_len(path)
+    } else {
+        components.len()
+    };
+    Parts(
+        components
+            .into_iter()
+            .enumerate()
+            .map(|(index, part)| (part, index >= existing))
+            .collect(),
+    )
+}
+
+/// A path's components, each with whether it's past what exists.
+pub(crate) struct Parts<'a>(Vec<(&'a std::ffi::OsStr, bool)>);
+
+/// How many components of `path` lead to something that exists.
+fn existing_len(path: &Path) -> usize {
+    let mut base = path.to_owned();
+    while base.symlink_metadata().is_err() && base.pop() {}
+    base.components().count()
 }
 
 #[cfg(test)]

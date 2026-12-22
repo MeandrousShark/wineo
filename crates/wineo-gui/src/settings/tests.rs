@@ -515,6 +515,22 @@ fn a_portable_page_leaves_the_gog_install_fields_alone() {
 }
 
 #[test]
+fn a_second_browse_leaves_the_first_one_open() {
+    let (_root, paths) = setup();
+    write(&paths, GAME);
+    crate::picker::tests::browse_twice(
+        &mut page(&paths),
+        |page| page.update(&paths, Event::BrowsePath(None, false)).task,
+        |page| page.resolve_sequence,
+    );
+    crate::picker::tests::browse_twice(
+        &mut global_page(&paths),
+        |page| page.update(&paths, Event::BrowseGamesRoot).task,
+        |page| page.generation,
+    );
+}
+
+#[test]
 fn broken_or_unsupported_global_file_shows_error_and_reloads() {
     let (_root, paths) = setup();
     write_global(&paths, "stop_timeout = [\n");
@@ -826,6 +842,8 @@ fn the_auto_import_row_explains_itself_and_fits_a_small_window() {
     assert!(view::auto_import_note().contains("aren't touched"));
 }
 
+// Core looks for other launchers' builds, and resolves aliases, only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_alias_resolving_into_steams_folder_is_labeled_steam() {
     let (root, paths) = setup();
@@ -2934,7 +2952,7 @@ fn save_key_reaches_both_settings_pages_without_the_library_search_widget() {
         let _ = app.update(Message::Settings(event));
         let _ = app.update(Message::Key(
             Key::Character("s".into()),
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             iced::event::Status::Captured,
         ));
         assert!(app.settings.as_ref().unwrap().saving);
@@ -2992,7 +3010,7 @@ fn escape_asks_before_leaving_and_again_keeps_editing() {
     let _ = app.settings_key(&escape, Modifiers::empty(), false);
     let page = app.settings.as_ref().unwrap();
     assert!(!page.leave_prompt && page.is_dirty());
-    let _ = app.settings_key(&Key::Character("s".into()), Modifiers::CTRL, true);
+    let _ = app.settings_key(&Key::Character("s".into()), Modifiers::COMMAND, true);
     assert!(app.settings.as_ref().unwrap().saving);
 }
 
@@ -3041,7 +3059,7 @@ fn sidebar_request(section: crate::sidebar::Section, keyboard: bool) -> Message 
             crate::sidebar::Section::Settings => ",",
         };
         let (mut messages, status) =
-            crate::shortcuts::tests::input_messages("settings field", digit, Modifiers::CTRL);
+            crate::shortcuts::tests::input_messages("settings field", digit, Modifiers::COMMAND);
         assert_eq!(status, iced::event::Status::Captured);
         assert!(matches!(messages.as_slice(), [Message::Section(_)]));
         messages.pop().unwrap()
@@ -3147,7 +3165,7 @@ fn sidebar_keys_respect_fields_and_the_unsaved_prompt() {
         for digit in ["1", "2", "3"] {
             let _ = app.update(Message::Key(
                 Key::Character(digit.into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 iced::event::Status::Captured,
             ));
             assert!(!app.settings.as_ref().unwrap().leave_prompt);
@@ -3161,7 +3179,7 @@ fn sidebar_keys_respect_fields_and_the_unsaved_prompt() {
             let _ = app.update(Message::Section(section));
             let _ = app.update(Message::KeyWithFocus(
                 Key::Character("3".into()),
-                Modifiers::CTRL,
+                Modifiers::COMMAND,
                 iced::event::Status::Ignored,
                 false,
             ));
@@ -3241,7 +3259,7 @@ fn control_comma_and_the_row_open_global_settings_from_any_section() {
         }
     }
     let mut app = App::boot(paths.clone()).0;
-    crate::shortcuts::tests::press(&mut app, ",", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, ",", Modifiers::COMMAND);
     assert!(app.global_settings_open());
 }
 
@@ -3480,7 +3498,10 @@ fn removing_a_target_asks_first_and_shows_its_art_and_entry() {
     let mut page = page(&paths);
     assert_eq!(
         editor(&page).info.target_art["tool"],
-        "~/.local/share/wineo/art/game/tool"
+        crate::wineo_dirs::home_data_dir(std::path::Path::new("~"))
+            .join("art/game/tool")
+            .display()
+            .to_string()
     );
     assert!(!editor(&page).info.target_art.contains_key("game"));
     // Remove without asking does nothing.
@@ -3894,6 +3915,8 @@ fn a_save_that_fell_back_to_default_settings_says_so() {
     );
 }
 
+mod cmd_keys;
+
 mod tabs;
 
 mod appearance_tab;
@@ -3921,6 +3944,8 @@ mod advanced_switch;
 mod epic;
 
 mod hooks;
+
+mod capabilities;
 
 #[test]
 fn retroarch_quit_switch_defaults_on_and_saves_through_set() {

@@ -61,7 +61,12 @@ fn press(app: &mut App, key: Key, modifiers: Modifiers, captured: bool) -> iced:
 }
 
 fn ctrl_a(app: &mut App, captured: bool) {
-    let task = press(app, Key::Character("a".into()), Modifiers::CTRL, captured);
+    let task = press(
+        app,
+        Key::Character("a".into()),
+        Modifiers::COMMAND,
+        captured,
+    );
     answer(app, task);
 }
 
@@ -82,21 +87,21 @@ fn ctrl_click_toggles_a_mark_and_leaves_the_selection_and_panel() {
     let (_root, mut app) = library(5);
     click(&mut app, "game-1", Modifiers::empty());
     assert!(app.panel_open);
-    click(&mut app, "game-3", Modifiers::CTRL);
+    click(&mut app, "game-3", Modifiers::COMMAND);
     assert_eq!(app.marked, names(&["game-3"]));
     assert_eq!(app.selected.as_deref(), Some("game-1"));
     assert!(app.panel_open);
     // Ctrl+click on the selected card marks it rather than closing the panel.
-    click(&mut app, "game-1", Modifiers::CTRL);
+    click(&mut app, "game-1", Modifiers::COMMAND);
     assert_eq!(app.marked, names(&["game-1", "game-3"]));
     assert!(app.panel_open);
-    click(&mut app, "game-3", Modifiers::CTRL);
+    click(&mut app, "game-3", Modifiers::COMMAND);
     assert_eq!(app.marked, names(&["game-1"]));
     assert_eq!(app.selected.as_deref(), Some("game-1"));
 
     // With the panel closed it stays closed.
     let (_root, mut app) = library(3);
-    click(&mut app, "game-2", Modifiers::CTRL);
+    click(&mut app, "game-2", Modifiers::COMMAND);
     assert_eq!(app.marked, names(&["game-2"]));
     assert!(app.selected.is_none());
     assert!(!app.panel_open);
@@ -105,21 +110,21 @@ fn ctrl_click_toggles_a_mark_and_leaves_the_selection_and_panel() {
 #[test]
 fn shift_click_marks_a_range_in_shown_order_and_replaces_the_last_range() {
     let (_root, mut app) = library(8);
-    click(&mut app, "game-1", Modifiers::CTRL);
+    click(&mut app, "game-1", Modifiers::COMMAND);
     click(&mut app, "game-3", Modifiers::SHIFT);
     assert_eq!(app.marked, names(&["game-1", "game-2", "game-3"]));
     // The next range from the same anchor replaces the last one.
     click(&mut app, "game-0", Modifiers::SHIFT);
     assert_eq!(app.marked, names(&["game-0", "game-1"]));
     // Ctrl+click keeps the range and moves the anchor.
-    click(&mut app, "game-5", Modifiers::CTRL);
+    click(&mut app, "game-5", Modifiers::COMMAND);
     click(&mut app, "game-7", Modifiers::SHIFT);
     assert_eq!(
         app.marked,
         names(&["game-0", "game-1", "game-5", "game-6", "game-7"])
     );
     // With Ctrl held too, the last range stays.
-    click(&mut app, "game-3", Modifiers::SHIFT | Modifiers::CTRL);
+    click(&mut app, "game-3", Modifiers::SHIFT | Modifiers::COMMAND);
     assert_eq!(
         app.marked,
         names(&[
@@ -136,7 +141,7 @@ fn shift_click_follows_the_sort_not_the_names() {
     let _ = app.update(Message::Sort(crate::sort_control::Event::FlipDirection));
     let order: Vec<String> = app.filtered().iter().map(|c| c.name.clone()).collect();
     assert_eq!(order.first().map(String::as_str), Some("game-4"));
-    click(&mut app, "game-3", Modifiers::CTRL);
+    click(&mut app, "game-3", Modifiers::COMMAND);
     click(&mut app, "game-1", Modifiers::SHIFT);
     assert_eq!(app.marked, names(&["game-1", "game-2", "game-3"]));
 }
@@ -164,7 +169,7 @@ fn a_range_across_a_filter_never_marks_a_hidden_game() {
     app.cards[1].hidden = true;
     app.cards[2].hidden = true;
     app.reorder();
-    click(&mut app, "game-0", Modifiers::CTRL);
+    click(&mut app, "game-0", Modifiers::COMMAND);
     click(&mut app, "game-4", Modifiers::SHIFT);
     assert_eq!(app.marked, names(&["game-0", "game-3", "game-4"]));
     // Showing them again doesn't mark them either.
@@ -201,7 +206,7 @@ fn ctrl_a_the_log_or_search_takes_marks_nothing() {
     let (_root, mut app) = library(3);
     let task = app.update(Message::KeyWithFocus(
         Key::Character("a".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Ignored,
         true,
     ));
@@ -214,7 +219,7 @@ fn esc_closes_the_log_then_clears_marks_then_the_panel_then_the_search() {
     let (_root, mut app) = library(4);
     let _ = app.update(Message::SearchChanged("game".into()));
     click(&mut app, "game-1", Modifiers::empty());
-    click(&mut app, "game-2", Modifiers::CTRL);
+    click(&mut app, "game-2", Modifiers::COMMAND);
     app.log_view = true;
     assert!(app.panel_log_visible());
 
@@ -255,7 +260,7 @@ fn esc_leaves_the_marks_under_the_version_picker_results_and_context_menu() {
     });
     let _ = app.update(Message::Loaded(Ok(cards)));
     click(&mut app, "game-1", Modifiers::empty());
-    click(&mut app, "game-2", Modifiers::CTRL);
+    click(&mut app, "game-2", Modifiers::COMMAND);
     let _ = app.update(Message::Version(crate::version_picker::Event::Open(
         "game-1".into(),
     )));
@@ -272,7 +277,7 @@ fn esc_leaves_the_marks_under_the_version_picker_results_and_context_menu() {
     for captured in [false, true] {
         let (_root, mut app) = library(3);
         click(&mut app, "game-1", Modifiers::empty());
-        click(&mut app, "game-2", Modifiers::CTRL);
+        click(&mut app, "game-2", Modifiers::COMMAND);
         app.show_checkup_results("game-1");
         assert!(app.checkup_visible());
         esc_with(&mut app, captured);
@@ -282,7 +287,7 @@ fn esc_leaves_the_marks_under_the_version_picker_results_and_context_menu() {
 
     // The context menu stays in charge of its own Esc.
     let (_root, mut app) = library(3);
-    click(&mut app, "game-2", Modifiers::CTRL);
+    click(&mut app, "game-2", Modifiers::COMMAND);
     let _ = app.update(Message::Context("game-1".into()));
     assert!(app.action_menu.is_some());
     esc(&mut app);
@@ -360,8 +365,8 @@ fn a_removal_drops_only_its_mark() {
 #[test]
 fn a_rescan_a_re_sort_and_a_tag_change_keep_the_marks() {
     let (_root, mut app) = library(4);
-    click(&mut app, "game-1", Modifiers::CTRL);
-    click(&mut app, "game-3", Modifiers::CTRL);
+    click(&mut app, "game-1", Modifiers::COMMAND);
+    click(&mut app, "game-3", Modifiers::COMMAND);
     let kept = names(&["game-1", "game-3"]);
     let _ = app.update(Message::Loaded(Ok(games(4))));
     assert_eq!(app.marked, kept);
@@ -375,7 +380,7 @@ fn a_rescan_a_re_sort_and_a_tag_change_keep_the_marks() {
 
 #[test]
 fn a_ctrl_or_shift_double_click_never_launches() {
-    for held in [Modifiers::CTRL, Modifiers::SHIFT] {
+    for held in [Modifiers::COMMAND, Modifiers::SHIFT] {
         // Selected with its panel open, where a double-click starts it.
         let (_root, mut app) = library(3);
         click(&mut app, "game-1", Modifiers::empty());
@@ -459,7 +464,7 @@ fn space_without_a_shown_selection_marks_nothing() {
 #[test]
 fn a_plain_click_clears_the_marks_and_selects_as_before() {
     let (_root, mut app) = library(4);
-    click(&mut app, "game-0", Modifiers::CTRL);
+    click(&mut app, "game-0", Modifiers::COMMAND);
     click(&mut app, "game-2", Modifiers::SHIFT);
     assert_eq!(app.marked.len(), 3);
     click(&mut app, "game-3", Modifiers::empty());
@@ -485,9 +490,14 @@ fn ctrl_enter_opens_the_panel_and_keeps_the_marks() {
     );
     answer(&mut app, task);
     assert_eq!(app.selected.as_deref(), Some("game-0"));
-    click(&mut app, "game-2", Modifiers::CTRL);
-    hold(&mut app, Modifiers::CTRL);
-    let task = press(&mut app, Key::Named(Named::Enter), Modifiers::CTRL, false);
+    click(&mut app, "game-2", Modifiers::COMMAND);
+    hold(&mut app, Modifiers::COMMAND);
+    let task = press(
+        &mut app,
+        Key::Named(Named::Enter),
+        Modifiers::COMMAND,
+        false,
+    );
     answer(&mut app, task);
     assert!(app.panel_open);
     assert_eq!(app.selected.as_deref(), Some("game-0"));

@@ -1232,7 +1232,7 @@ fn a_switch_into_coverflow_centers_the_kept_selection_and_back_shows_it() {
 #[test]
 fn a_saved_coverflow_starts_on_the_first_game() {
     let root = tempfile::tempdir().unwrap();
-    let config = root.path().join(".config/wineo");
+    let config = crate::wineo_dirs::home_config_dir(root.path());
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
         config.join("library.toml"),
@@ -1370,14 +1370,14 @@ fn ctrl(window: &mut crate::more_menu::tests::Window, app: &mut App, key: &str) 
             iced::keyboard::key::NativeCode::Unidentified,
         ),
         location: iced::keyboard::Location::Standard,
-        modifiers: Modifiers::CTRL,
+        modifiers: Modifiers::COMMAND,
         text: None,
         repeat: false,
     });
     let mut laid = window.lay_out(app);
     let (mut messages, status) = laid.event_with_status(&event, iced::mouse::Cursor::Unavailable);
     drop(laid);
-    messages.push(Message::Key(key, Modifiers::CTRL, status));
+    messages.push(Message::Key(key, Modifiers::COMMAND, status));
     window.send(app, messages);
 }
 

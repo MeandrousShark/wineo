@@ -68,6 +68,45 @@ fn launch_snapshots_the_concrete_prefix_while_environment_keeps_its_alias() {
     assert_eq!(launch_prefix, f.prefix.canonicalize().unwrap());
 }
 
+/// A launch reads the prefix folder itself, so a bottle never runs under a
+/// runner that isn't CrossOver, whatever got it there.
+#[test]
+fn opening_a_bottle_with_wine_is_refused() {
+    let f = fixture();
+    fs::write(f.prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    fs::write(
+        f.prefix.join("cxbottle.conf"),
+        "[Bottle]\n\"WineArch\" = \"arm64\"\n",
+    )
+    .unwrap();
+    let wine_dir = f.prefix.parent().unwrap().join("runners/fake/bin");
+    fs::create_dir_all(&wine_dir).unwrap();
+    for name in ["wine", "wineserver"] {
+        write_script(wine_dir.join(name), "#!/bin/sh\n");
+    }
+    let config_text = format!(
+        "prefix = \"{}\"\nrunner = \"fake\"\narch = \"win64\"\n",
+        f.prefix.display()
+    );
+    let environment = Environment {
+        name: "app".to_owned(),
+        path: PathBuf::from("/app.toml"),
+        config: EnvironmentConfig::parse(Path::new("/app.toml"), &config_text).unwrap(),
+    };
+    let mut global = GlobalConfig::default();
+    global.defaults.runner_root = Some("~/runners".to_owned());
+    let Err(err) = open(&f.paths, &global, &environment) else {
+        panic!("a bottle opened with wine");
+    };
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "{} holds a CrossOver bottle, but runner fake needs a Wine prefix",
+            f.prefix.display()
+        )
+    );
+}
+
 fn environment(text: &str) -> Environment {
     let text = format!("prefix = \"/p\"\nrunner = \"wine\"\narch = \"win64\"\n{text}");
     Environment {
@@ -136,9 +175,10 @@ fn windows_paths_resolve_inside_the_prefix() {
     let program =
         resolve_program(&f.paths, &f.prefix, r"c:\program files\app\APP.exe", false).unwrap();
     assert_eq!(program.wine_args, [r"c:\program files\app\APP.exe"]);
-    assert_eq!(
-        program.dir.as_deref(),
-        Some(f.prefix.join("drive_c/Program Files/App").as_path())
+    crate::test_script::assert_names(
+        program.dir.as_deref().unwrap(),
+        &f.prefix.join("drive_c/Program Files/App"),
+        crate::test_script::case_insensitive(&f.prefix),
     );
     assert!(matches!(
         resolve_program(
@@ -424,6 +464,25 @@ fn a_native_exe_that_is_not_executable_is_refused() {
         err.to_string(),
         "~/Games/foo/start.sh is not executable. Run chmod +x on it."
     );
+}
+
+/// LaunchServices detaches a `.app` it opens, so the run would end at once;
+/// the program inside is what to name.
+#[test]
+fn a_native_target_cannot_be_an_app_bundle() {
+    let f = fixture();
+    let home = f.prefix.parent().unwrap();
+    script(&home.join("Dusk.app/Contents/MacOS/Dusk"), 0o755);
+    for exe in ["~/Dusk.app", "~/Dusk.app/"] {
+        let err = native_launch(&f.paths, exe).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "{exe} is a macOS app. Name the program inside it, in Contents/MacOS, instead."
+            ),
+        );
+    }
+    native_launch(&f.paths, "~/Dusk.app/Contents/MacOS/Dusk").unwrap();
 }
 
 #[test]
@@ -1151,4 +1210,200 @@ fn checking_a_native_exe_takes_path_from_the_environment_then_global_then_the_in
         check(&default, &none, "dusk"),
         Err(Error::NotOnPath(_))
     ));
+}
+
+/// The keys CrossOver's wrapper owns can't come from a config or the command
+/// line, so `env` can't send a launch to another bottle or loader.
+#[test]
+fn crossover_refuses_the_keys_its_wrapper_owns() {
+    let runner = Runner::fake_crossover("crossover");
+    let global = GlobalConfig::default();
+    for key in crate::crossover::MANAGED {
+        let overrides = BTreeMap::from([(key.to_owned(), "/x".to_owned())]);
+        let err = merge_env(&runner, &global, &environment(""), &overrides).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains(&format!("{key} is managed by wineo")),
+            "{err}"
+        );
+        // The config itself already refuses WINEPREFIX in `[env]`.
+        if key != "WINEPREFIX" {
+            let table = environment(&format!("[env]\n{key} = \"/x\"\n"));
+            assert!(
+                merge_env(&runner, &global, &table, &BTreeMap::new()).is_err(),
+                "{key}"
+            );
+        }
+    }
+    // Wine keeps them, apart from WINEPREFIX.
+    let overrides = BTreeMap::from([("CX_BOTTLE".to_owned(), "x".to_owned())]);
+    assert!(merge_env(&Runner::fake("wine"), &global, &environment(""), &overrides).is_ok());
+}
+
+/// A CrossOver launch hands the program over as a `Z:` path after the
+/// wrapper's own options, keeps game arguments as written, and turns the
+/// `env` table's DLL overrides and debug channels into the wrapper's flags.
+#[test]
+fn a_crossover_launch_puts_the_program_on_the_z_drive_after_the_flags() {
+    let runner = Runner::fake_crossover("crossover");
+    let env = BTreeMap::from([
+        (
+            "WINEDLLOVERRIDES".to_owned(),
+            "d3d11=n;winemenubuilder.exe=d".to_owned(),
+        ),
+        ("WINEDEBUG".to_owned(), "+seh".to_owned()),
+        ("FAKE_VAR".to_owned(), "kept".to_owned()),
+    ]);
+    let args = ["/games/My Game/game.exe", "/private/tmp", "--", "-windowed"].map(str::to_owned);
+    // What wineo inherited loses to the env table.
+    let inherited = |key: &str| Some(format!("inherited-{key}"));
+    let command = crossover_command_by(
+        &runner,
+        Path::new("/bottles/game"),
+        Path::new("/games/My Game"),
+        &env,
+        &args,
+        inherited,
+    );
+    assert_eq!(
+        command.get_program(),
+        "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine"
+    );
+    let got: Vec<_> = command.get_args().collect();
+    assert_eq!(
+        got,
+        [
+            "--bottle",
+            "/bottles/game",
+            "--no-gui",
+            "--no-convert",
+            "--dll",
+            "d3d11=n;winemenubuilder.exe=d",
+            "--debugmsg",
+            "+seh",
+            "--workdir",
+            "/games/My Game",
+            "--",
+            r"Z:\games\My Game\game.exe",
+            "/private/tmp",
+            "--",
+            "-windowed",
+        ]
+    );
+    let envs: BTreeMap<_, _> = command
+        .get_envs()
+        .map(|(key, value)| {
+            (
+                key.to_str().unwrap().to_owned(),
+                value.map(|v| v.to_owned()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        envs["FAKE_VAR"].as_deref(),
+        Some(std::ffi::OsStr::new("kept"))
+    );
+    // Passed as flags, and never left for the wrapper to drop or overwrite.
+    assert_eq!(envs["WINEDLLOVERRIDES"], None);
+    assert_eq!(envs["WINEDEBUG"], None);
+    assert_eq!(command.get_current_dir(), Some(Path::new("/games/My Game")));
+
+    // A built-in name passes as it is, and the menu builder stays off.
+    let winecfg = |inherited: &dyn Fn(&str) -> Option<String>| {
+        let command = crossover_command_by(
+            &runner,
+            Path::new("/bottles/game"),
+            Path::new("/bottles/game/drive_c"),
+            &BTreeMap::new(),
+            &["winecfg".to_owned()],
+            inherited,
+        );
+        command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        winecfg(&|_| None),
+        [
+            "--bottle",
+            "/bottles/game",
+            "--no-gui",
+            "--no-convert",
+            "--dll",
+            "winemenubuilder.exe=d",
+            "--workdir",
+            "/bottles/game/drive_c",
+            "--",
+            "winecfg",
+        ]
+    );
+    // With no env table, what wineo inherited becomes the flags.
+    let got = winecfg(&|key| match key {
+        "WINEDLLOVERRIDES" => Some("d3d11=n".to_owned()),
+        "WINEDEBUG" => Some("-all".to_owned()),
+        _ => None,
+    });
+    assert_eq!(
+        got[4..8],
+        [
+            "--dll",
+            "d3d11=n;winemenubuilder.exe=d",
+            "--debugmsg",
+            "-all"
+        ]
+    );
+}
+
+/// An installer reaches CrossOver as `msiexec /i PACKAGE`, and its package
+/// needs the `Z:` path a program gets, since the wrapper takes no Unix
+/// path with `--no-convert`. Other arguments stay as written.
+#[test]
+fn a_crossover_installer_gets_its_package_on_the_z_drive() {
+    let runner = Runner::fake_crossover("crossover");
+    let args = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let command = crossover_command_by(
+            &runner,
+            Path::new("/bottles/game"),
+            Path::new("/setup"),
+            &BTreeMap::new(),
+            &args,
+            |_| None,
+        );
+        let all: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap().to_owned())
+            .collect();
+        let dash = all.iter().position(|arg| arg == "--").unwrap();
+        all[dash + 1..].to_vec()
+    };
+    assert_eq!(
+        args(&["msiexec", "/i", "/setup/My Game.msi", "/quiet"]),
+        ["msiexec", "/i", r"Z:\setup\My Game.msi", "/quiet"]
+    );
+    assert_eq!(
+        args(&["msiexec", "/i", r"C:\setup.msi"]),
+        ["msiexec", "/i", r"C:\setup.msi"]
+    );
+    // Only a package after `/i` is one.
+    assert_eq!(
+        args(&["msiexec", "/x", "/setup/a.msi"]),
+        ["msiexec", "/x", "/setup/a.msi"]
+    );
+    assert_eq!(
+        args(&["/games/tool.exe", "/i", "/setup/a.msi"]),
+        [r"Z:\games\tool.exe", "/i", "/setup/a.msi"]
+    );
+}
+
+/// What CrossOver can't do says so with the macOS message instead of
+/// running Wine's way, and nothing is refused on another runner.
+#[test]
+fn not_on_crossover_refuses_only_on_crossover() {
+    let err = Runner::fake_crossover("crossover")
+        .not_on_crossover()
+        .unwrap_err();
+    assert_eq!(err.to_string(), "Not available on macOS.");
+    assert!(Runner::fake("wine").not_on_crossover().is_ok());
 }

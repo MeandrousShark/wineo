@@ -141,7 +141,13 @@ fn installed_builds_show_uses_aliases_unused_and_core_skip_reasons() {
     config(&app.paths, "celeste", "runner = 'GE-Proton9-20'\n");
     open(&mut app);
     let ge = build(&app, Kind::Runner, "GE-Proton9-20");
-    assert_eq!(ge.users, ["celeste", "hades (GE-Proton-Latest)"]);
+    // Core resolves runner aliases only on Linux.
+    let users: &[&str] = if cfg!(target_os = "linux") {
+        &["celeste", "hades (GE-Proton-Latest)"]
+    } else {
+        &["celeste"]
+    };
+    assert_eq!(ge.users, users);
     assert!(!ge.unused());
     assert_eq!(
         build(&app, Kind::Dxvk, "2.5.3").uses_label(),
@@ -433,7 +439,7 @@ fn confirm_keys_isolate_navigation_and_late_measurement_is_ignored() {
     let unused = build(&app, Kind::Runner, "unused");
     review(&mut app, &unused);
     let generation = app.downloads_page.review_generation;
-    crate::shortcuts::tests::press(&mut app, "1", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "1", Modifiers::COMMAND);
     assert_eq!(app.section, sidebar::Section::Downloads);
     let _ = app.update(Message::Key(
         Key::Named(Named::Tab),
@@ -459,32 +465,32 @@ fn confirm_keys_isolate_navigation_and_late_measurement_is_ignored() {
 fn downloads_shortcut_shares_overlay_gating_and_settings_keeps_comma() {
     let (_root, mut app) = fixture();
     let (messages, status) =
-        crate::shortcuts::tests::input_messages("search", "4", Modifiers::CTRL);
+        crate::shortcuts::tests::input_messages("search", "4", Modifiers::COMMAND);
     assert_eq!(status, Status::Captured);
     assert!(matches!(
         messages.as_slice(),
         [Message::Section(sidebar::Section::Downloads)]
     ));
     app.search = "search".into();
-    crate::shortcuts::tests::press(&mut app, "4", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "4", Modifiers::COMMAND);
     assert_eq!(app.section, sidebar::Section::Downloads);
     assert_eq!(app.search, "search");
     let _ = app.sidebar();
     let _ = app.update(Message::Section(sidebar::Section::Library));
     app.flow = Some(crate::flow::Page::choose(app.paths.clone()));
-    crate::shortcuts::tests::press(&mut app, "4", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "4", Modifiers::COMMAND);
     assert_eq!(app.section, sidebar::Section::Library);
     app.flow = None;
     app.close_prompt = true;
-    crate::shortcuts::tests::press(&mut app, "4", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, "4", Modifiers::COMMAND);
     assert_eq!(app.section, sidebar::Section::Library);
     app.close_prompt = false;
-    crate::shortcuts::tests::press(&mut app, ",", Modifiers::CTRL);
+    crate::shortcuts::tests::press(&mut app, ",", Modifiers::COMMAND);
     assert!(app.global_settings_open());
     for modifiers in [
         Modifiers::empty(),
-        Modifiers::CTRL | Modifiers::SHIFT,
-        Modifiers::CTRL | Modifiers::ALT,
+        Modifiers::COMMAND | Modifiers::SHIFT,
+        Modifiers::COMMAND | Modifiers::ALT,
     ] {
         assert_eq!(
             sidebar::shortcut(&Key::Character("4".into()), modifiers),
@@ -888,6 +894,8 @@ fn failed_reads_and_release_errors_can_retry_without_creating_changes() {
     assert!(app.downloads_page.error.is_none());
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn other_launchers_builds_are_listed_apart_and_never_deletable() {
     let (root, mut app) = fixture();
@@ -949,6 +957,8 @@ fn a_different_build_behind_a_name_is_noted_on_its_row() {
     );
 }
 
+// Core looks for other launchers' builds only on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_runners_root_inside_steams_folder_holds_steams_builds() {
     let (root, mut app) = fixture();

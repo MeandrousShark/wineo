@@ -11,13 +11,14 @@ mod key_settings;
 mod load;
 mod runner_picker;
 pub(crate) mod steam_key;
-mod steamgriddb;
+pub(crate) mod steamgriddb;
 mod tabs;
 mod theme_colors;
 mod view;
 
 use iced::Task;
 use iced::keyboard::{Key, Modifiers, key::Named};
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::components::Component;
 use wineo_core::config::{Arch, ArtFetch};
 use wineo_core::paths::Paths;
@@ -459,6 +460,9 @@ struct Pending {
 pub(crate) struct Page {
     pub(crate) name: String,
     global: bool,
+    /// The app's capability list, which decides the sections and rows the
+    /// page shows.
+    pub(crate) capabilities: Capabilities,
     /// Which tab of the global page shows. The page is new each time it
     /// opens, so it starts on General, or on the revealed row's tab; a reload
     /// keeps it.
@@ -641,10 +645,20 @@ fn unfocus() -> Task<Message> {
 }
 
 impl Page {
+    /// The Linux list's page, as tests build it.
+    #[cfg(test)]
     fn new(name: String, generation: u64) -> Self {
+        Self::new_on(name, generation, Capabilities::LINUX)
+    }
+    #[cfg(test)]
+    fn new_global(generation: u64) -> Self {
+        Self::new_global_on(generation, Capabilities::LINUX)
+    }
+    fn new_on(name: String, generation: u64, capabilities: Capabilities) -> Self {
         Self {
             name,
             global: false,
+            capabilities,
             tab: Tab::General,
             scroll: [0.0; Tab::ALL.len()],
             generation,
@@ -688,14 +702,20 @@ impl Page {
             advanced_error: None,
         }
     }
-    fn new_global(generation: u64) -> Self {
+    fn new_global_on(generation: u64, capabilities: Capabilities) -> Self {
         // No environment's, and its title is worded in `view`.
-        let mut page = Self::new(String::new(), generation);
+        let mut page = Self::new_on(String::new(), generation, capabilities);
         page.global = true;
         page
     }
     pub(crate) fn is_global(&self) -> bool {
         self.global
+    }
+    /// The Stores tab and its status checks, which macOS has none of.
+    pub(crate) fn stores_shown(&self) -> bool {
+        [Feature::Steam, Feature::Gog, Feature::Epic]
+            .into_iter()
+            .any(|feature| self.capabilities.has(feature))
     }
     pub(crate) fn resolving(&self) -> bool {
         self.resolving.is_some()
@@ -755,7 +775,7 @@ impl Page {
         self.steam_key_sequence
     }
     fn refresh_steam_key(&mut self, paths: &Paths) -> Task<Message> {
-        if !self.global || !matches!(self.view, View::Global(_)) {
+        if !self.global || !matches!(self.view, View::Global(_)) || !self.stores_shown() {
             return Task::none();
         }
         let sequence = self.bump_steam_key_sequence();
@@ -770,13 +790,13 @@ impl Page {
             || self.epic.busy.is_some()
     }
     fn refresh_gog(&mut self, paths: &Paths) -> Task<Message> {
-        if !self.global || !matches!(self.view, View::Global(_)) {
+        if !self.global || !matches!(self.view, View::Global(_)) || !self.stores_shown() {
             return Task::none();
         }
         self.gog.refresh(paths, self.generation)
     }
     fn refresh_epic(&mut self, paths: &Paths) -> Task<Message> {
-        if !self.global || !matches!(self.view, View::Global(_)) {
+        if !self.global || !matches!(self.view, View::Global(_)) || !self.stores_shown() {
             return Task::none();
         }
         self.epic.refresh(paths, self.generation)
@@ -1074,7 +1094,7 @@ impl App {
         self.downloads_page.cancel_review();
         self.section = crate::sidebar::Section::Library;
         self.settings_generation = self.settings_generation.wrapping_add(1);
-        let mut page = Page::new(name, self.settings_generation);
+        let mut page = Page::new_on(name, self.settings_generation, self.capabilities);
         let task = page.reload(&self.paths, Mode::Replace);
         self.settings = Some(page);
         self.sync_advanced_settings();
@@ -1088,7 +1108,7 @@ impl App {
         self.downloads_page.cancel_review();
         self.section = crate::sidebar::Section::Library;
         self.settings_generation = self.settings_generation.wrapping_add(1);
-        let mut page = Page::new_global(self.settings_generation);
+        let mut page = Page::new_global_on(self.settings_generation, self.capabilities);
         page.epic.calls = self.epic_calls.clone();
         page.steamgriddb_sequence = self.steamgriddb_sequence;
         page.steamgriddb_input_session_sequence = self.steamgriddb_input_session_sequence;
@@ -1175,7 +1195,11 @@ impl App {
     /// Global settings, scrolled to `reveal`'s row once loaded.
     pub(crate) fn open_settings_at(&mut self, reveal: Reveal) -> Task<Message> {
         let task = self.navigate_section(crate::sidebar::Section::Settings);
-        if let Some(page) = self.settings.as_mut().filter(|page| page.is_global()) {
+        if let Some(page) = self
+            .settings
+            .as_mut()
+            .filter(|page| page.is_global() && page.tab_shown(reveal.tab()))
+        {
             page.reveal = Some(reveal);
         }
         task
@@ -1291,6 +1315,12 @@ impl App {
                     return Task::none();
                 }
             }
+        }
+        if matches!(
+            event,
+            Event::SteamGridDbKeySaved(.., Ok(_)) | Event::SteamGridDbKeyRemoved(.., Ok(_))
+        ) {
+            self.steamgriddb_key_changed = true;
         }
         if let Some((generation, sequence)) = event.steamgriddb_token() {
             let same_generation = self
@@ -1456,7 +1486,7 @@ impl App {
         }
         match key.as_ref() {
             Key::Character(character)
-                if modifiers.control() && character.eq_ignore_ascii_case("s") =>
+                if crate::modifiers::primary(modifiers) && character.eq_ignore_ascii_case("s") =>
             {
                 self.settings_update(Event::Save)
             }

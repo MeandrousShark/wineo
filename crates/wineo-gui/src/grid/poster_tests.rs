@@ -977,7 +977,7 @@ fn marking_a_card_through_the_app_moves_the_corner_at_once() {
     let _ = app.update(Message::Loaded(Ok(vec![card.clone()])));
     let card = app.filtered().remove(0).clone();
     let before = card_node(&app, &card);
-    let _ = app.update(Message::Modifiers(iced::keyboard::Modifiers::CTRL));
+    let _ = app.update(Message::Modifiers(iced::keyboard::Modifiers::COMMAND));
     let _ = app.update(Message::Select("game".into()));
     assert!(app.marked.contains("game"));
     // No spring or fade was started for the move.

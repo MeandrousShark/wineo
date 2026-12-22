@@ -134,7 +134,7 @@ fn type_key(
 }
 
 fn character(app: &mut App, focus: &'static str, typed: &str, modifiers: Modifiers) {
-    let text = (!modifiers.control()).then_some(typed);
+    let text = (!crate::modifiers::primary(modifiers)).then_some(typed);
     let _ = type_key(app, focus, Key::Character(typed.into()), modifiers, text);
 }
 
@@ -259,7 +259,7 @@ fn letters_space_slash_and_undo_change_only_the_text() {
         Modifiers::empty(),
         Some(" "),
     );
-    character(&mut app, EDITOR_ID, "z", Modifiers::CTRL);
+    character(&mut app, EDITOR_ID, "z", Modifiers::COMMAND);
     assert_eq!(text_of(&app), "fFr/ ");
     // F favorites, R picks at random, Space marks, / focuses search, and
     // Ctrl+Z brings back what the toast names. None of them did.
@@ -283,7 +283,7 @@ fn ctrl_digits_delete_and_undo_do_nothing_behind_the_dialog() {
         &mut app,
         EDITOR_ID,
         Key::Character("2".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         None,
     );
     assert!(
@@ -306,7 +306,7 @@ fn ctrl_digits_delete_and_undo_do_nothing_behind_the_dialog() {
         &mut app,
         CANCEL_ID,
         Key::Character("z".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         None,
     );
     assert!(
@@ -331,7 +331,7 @@ fn the_editor_swallows_the_dialog_keys_and_nothing_else() {
         (Key::Named(Named::Escape), Modifiers::empty()),
         (Key::Named(Named::Tab), Modifiers::empty()),
         (Key::Named(Named::Tab), Modifiers::SHIFT),
-        (Key::Named(Named::Enter), Modifiers::CTRL),
+        (Key::Named(Named::Enter), Modifiers::COMMAND),
     ] {
         let event = key_event(key.clone(), modifiers, None);
         let (messages, status) = laid.event_with_status(&event, iced::mouse::Cursor::Unavailable);
@@ -365,7 +365,7 @@ fn ctrl_enter_saves_and_closes() {
     type_text(&mut app, "Stuck on the third boss.");
     let task = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
     assert!(draft(&app).saving.is_some());
@@ -511,7 +511,7 @@ fn tab_moves_between_the_editor_and_the_buttons() {
 fn held_ctrl_enter(app: &mut App, status: iced::event::Status) -> Task<Message> {
     app.update(Message::KeyRepeat(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         status,
     ))
 }
@@ -524,7 +524,7 @@ fn a_held_ctrl_enter_saves_once_and_starts_no_game() {
     fs::write(app.paths.library_file(), "[environments\n").unwrap();
     let save = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
     for _ in 0..3 {
@@ -549,13 +549,13 @@ fn a_held_ctrl_enter_saves_once_and_starts_no_game() {
     startable(&mut app, "bravo");
     let save = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
     finish(&mut app, save);
     assert!(app.notes.is_none());
     for _ in 0..3 {
-        assert!(!starts(&mut app, held_enter(Modifiers::CTRL)));
+        assert!(!starts(&mut app, held_enter(Modifiers::COMMAND)));
     }
     assert_eq!(stored(&app, "bravo").as_deref(), Some("Saved once."));
     // Another key is the Library's again.
@@ -574,7 +574,7 @@ fn save_is_off_past_the_limit() {
     assert!(crate::library_states::tests::press_control(&app, SAVE_ID).is_empty());
     let task = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
     assert!(draft(&app).saving.is_none());
@@ -846,7 +846,7 @@ fn gate_undo_the_toast_and_opening_remove() {
         &mut app,
         EDITOR_ID,
         Key::Character("z".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         None,
     );
     assert!(
@@ -1018,9 +1018,9 @@ fn gate_its_key_arm_comes_after_the_close_prompt_and_keeps_every_key() {
     for (key, modifiers) in [
         (Key::Named(Named::Enter), Modifiers::empty()),
         (Key::Named(Named::Delete), Modifiers::empty()),
-        (Key::Character("n".into()), Modifiers::CTRL),
+        (Key::Character("n".into()), Modifiers::COMMAND),
         (Key::Named(Named::ArrowRight), Modifiers::empty()),
-        (Key::Character("a".into()), Modifiers::CTRL),
+        (Key::Character("a".into()), Modifiers::COMMAND),
     ] {
         press(&mut app, key, modifiers, iced::event::Status::Ignored);
     }
@@ -1183,10 +1183,10 @@ fn ctrl_let_go_during_a_held_ctrl_enter_doesnt_leak_enter() {
     type_text(&mut app, "kept");
     let save = app.update(Message::Key(
         Key::Named(Named::Enter),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         iced::event::Status::Captured,
     ));
-    assert!(!starts(&mut app, held_enter(Modifiers::CTRL)));
+    assert!(!starts(&mut app, held_enter(Modifiers::COMMAND)));
     finish(&mut app, save);
     assert!(app.notes.is_none());
     // Ctrl comes up first; Enter is still held.
@@ -1199,7 +1199,13 @@ fn ctrl_let_go_during_a_held_ctrl_enter_doesnt_leak_enter() {
 #[test]
 fn ctrl_enter_on_a_focused_button_only_reaches_the_dialog() {
     let ctrl_enter = |app: &mut App, focus: &'static str| {
-        type_key(app, focus, Key::Named(Named::Enter), Modifiers::CTRL, None)
+        type_key(
+            app,
+            focus,
+            Key::Named(Named::Enter),
+            Modifiers::COMMAND,
+            None,
+        )
     };
 
     // Reload: the typed text isn't replaced; the save is tried once more.
@@ -1993,7 +1999,13 @@ fn a_deadline_passing_with_the_window_hidden_shows_it() {
 #[test]
 fn ctrl_enter_on_save_save_anyway_and_the_quit_prompts_keep_editing() {
     let ctrl_enter = |app: &mut App, focus: &'static str| {
-        type_key(app, focus, Key::Named(Named::Enter), Modifiers::CTRL, None)
+        type_key(
+            app,
+            focus,
+            Key::Named(Named::Enter),
+            Modifiers::COMMAND,
+            None,
+        )
     };
 
     // Save: saved once, by the key arm, not also by the button.
@@ -2029,4 +2041,169 @@ fn ctrl_enter_on_save_save_anyway_and_the_quit_prompts_keep_editing() {
     assert!(draft(&app).saving.is_none());
     assert_eq!(text_of(&app), "x");
     assert_eq!(stored(&app, "bravo"), None);
+}
+
+#[test]
+fn a_quit_waiting_on_a_save_shows_its_prompt_in_a_closed_window() {
+    let (_root, mut app) = editing("bravo", None);
+    crate::dock::tests::dock(&mut app);
+    type_text(&mut app, "x");
+    let save = app.update(Message::Notes(Event::Save));
+    app.operation = Some(crate::Operation {
+        name: "game".into(),
+        kind: crate::OperationKind::Start,
+        token: Some(wineo_core::cancel::Token::new()),
+        cancelled: false,
+        status: "Working...".into(),
+        install_done: None,
+        installing: false,
+        after_hook: false,
+    });
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert_eq!(app.main_window, None);
+    let _ = app.update(Message::Dock(crate::dock::Event::Quit));
+    assert!(app.close_prompt && app.close_quietly && app.main_window.is_none());
+    finish(&mut app, save);
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("x"));
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
+    assert!(app.main_window.is_some(), "the question needs the window");
+}
+
+/// Foreground work running, which a quit asks about.
+fn work_running(app: &mut App) {
+    app.operation = Some(crate::Operation {
+        name: "game".into(),
+        kind: crate::OperationKind::Start,
+        token: Some(wineo_core::cancel::Token::new()),
+        cancelled: false,
+        status: "Working...".into(),
+        install_done: None,
+        installing: false,
+        after_hook: false,
+    });
+}
+
+/// The result of the save `task` started, not yet handed to the app.
+fn saved(task: Task<Message>) -> Message {
+    run_counting(task, false, 1, is_saved)
+        .messages
+        .into_iter()
+        .find(is_saved)
+        .expect("the save answers")
+}
+
+/// The Dock's quit waiting on a save of changed text, the window still open.
+fn dock_quit_on_a_save() -> (tempfile::TempDir, App, Task<Message>) {
+    let (root, mut app) = editing("bravo", Some("one"));
+    crate::dock::tests::dock(&mut app);
+    type_text(&mut app, " mine");
+    let save = app.update(Message::Notes(Event::Save));
+    let _ = app.update(Message::Dock(crate::dock::Event::Quit));
+    assert!(app.close_prompt && app.close_quietly && app.close_by.is_some());
+    (root, app, save)
+}
+
+/// `dock_quit_on_a_save` with the window then closed, which answers nothing:
+/// the quit still goes on.
+fn dock_quit_hidden_over_a_save() -> (tempfile::TempDir, App, Task<Message>) {
+    let (root, mut app, save) = dock_quit_on_a_save();
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert_eq!(app.main_window, None);
+    assert!(app.dock.quit_asked, "AppKit still waits");
+    assert!(app.dock.answers.is_empty());
+    (root, app, save)
+}
+
+#[test]
+fn a_save_that_finishes_after_a_hide_answers_the_quit_yes() {
+    let (_root, mut app, save) = dock_quit_hidden_over_a_save();
+    let done = app.update(saved(save));
+    assert!(app.exiting);
+    let ran = run_counting(done, false, 0, |_| false);
+    assert!(ran.messages.iter().any(|m| matches!(m, Message::Exit)));
+    let _ = app.update(Message::Exit);
+    assert_eq!(app.dock.answers, [true]);
+    assert_eq!(stored(&app, "bravo").as_deref(), Some("one mine"));
+}
+
+#[test]
+fn a_save_that_fails_after_a_hide_answers_the_quit_no() {
+    let (_root, mut app, save) = dock_quit_hidden_over_a_save();
+    fs::write(app.paths.library_file(), "[environments\n").unwrap();
+    finish(&mut app, save);
+    assert!(app.main_window.is_some(), "the dialog says why");
+    assert!(!app.exiting && !app.closing && !app.close_prompt);
+    assert_eq!(app.dock.answers, [false]);
+    let _ = app.update(Message::Pressed);
+    assert_eq!(app.dock.answers, [false]);
+}
+
+#[test]
+fn a_deadline_that_passes_after_a_hide_asks_and_then_answers() {
+    let (_root, mut app, _save) = dock_quit_hidden_over_a_save();
+    deadline_passes(&mut app);
+    assert!(app.main_window.is_some());
+    assert!(app.close_prompt && !app.close_quietly);
+    assert!(app.dock.quit_asked && app.dock.answers.is_empty());
+    let _ = app.update(Message::ForceCloseWork);
+    let _ = app.update(Message::Exit);
+    assert_eq!(app.dock.answers, [true]);
+}
+
+#[test]
+fn a_prompt_a_finished_save_raises_brings_back_a_minimized_window() {
+    let (_root, mut app, save) = dock_quit_on_a_save();
+    work_running(&mut app);
+    let id = app.main_window.unwrap();
+    let message = saved(save);
+    let asked = app.update(message);
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
+    assert_eq!(
+        crate::dock::tests::window_actions(asked),
+        [("restore", id), ("focus", id)]
+    );
+    // Only as it comes up: a later message leaves the window where it is.
+    let next = app.update(Message::Pressed);
+    assert!(crate::dock::tests::window_actions(next).is_empty());
+}
+
+#[test]
+fn the_deadlines_prompt_brings_back_a_minimized_window_once() {
+    let (_root, mut app, _save) = dock_quit_on_a_save();
+    let id = app.main_window.unwrap();
+    let over = app.update(Message::CloseWaitOver(app.close_wake.generation()));
+    assert!(app.close_prompt && !app.close_quietly);
+    assert_eq!(
+        crate::dock::tests::window_actions(over),
+        [("restore", id), ("focus", id)]
+    );
+}
+
+#[test]
+fn a_prompt_a_finished_save_raises_shows_a_window_hidden_in_the_tray() {
+    let (_root, mut app) = editing("bravo", None);
+    crate::tray::tests::with_tray(&mut app);
+    app.desktop.close = wineo_core::library::CloseWindow::Tray;
+    type_text(&mut app, "x");
+    let save = app.update(Message::Notes(Event::Save));
+    work_running(&mut app);
+    let _ = app.update(app.window_event(iced::window::Event::CloseRequested));
+    assert_eq!(app.main_window, None);
+    let _ = app.update(Message::Tray(crate::tray::Event::Quit));
+    assert!(app.close_prompt && app.close_quietly && app.main_window.is_none());
+    finish(&mut app, save);
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
+    assert!(app.main_window.is_some(), "the question needs the window");
+}
+
+#[test]
+fn a_prompt_a_finished_save_raises_leaves_an_open_window_alone_without_the_dock() {
+    let (_root, mut app, save) = quit_waiting_on_a_save();
+    work_running(&mut app);
+    let id = app.main_window;
+    let message = saved(save);
+    let asked = app.update(message);
+    assert!(app.close_prompt && !app.close_quietly && !app.exiting);
+    assert_eq!(app.main_window, id);
+    assert!(crate::dock::tests::window_actions(asked).is_empty());
 }

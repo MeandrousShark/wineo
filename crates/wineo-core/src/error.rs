@@ -237,11 +237,16 @@ pub enum Error {
     },
 
     #[error(
-        "runner `{name}` is not installed{}",
+        "runner `{name}` is not installed{}{}",
         if .installed.is_empty() {
             format!(", and nothing is installed in {}", .root.display())
         } else {
             format!(", installed runners are: {}", .installed.join(", "))
+        },
+        if crate::crossover::is_name(.name) {
+            format!(". {}", crate::crossover::text::LINUX_NOTE)
+        } else {
+            String::new()
         }
     )]
     UnknownRunner {
@@ -249,6 +254,24 @@ pub enum Error {
         installed: Vec<String>,
         root: PathBuf,
     },
+
+    /// A feature this platform's capability list doesn't have.
+    #[error("{}", crate::capabilities::NOT_ON_MACOS)]
+    Unavailable,
+
+    /// A Wine or Proton runner on macOS.
+    #[error("{}", crate::capabilities::ONLY_CROSSOVER)]
+    OnlyCrossOver,
+
+    /// About a CrossOver runner, already worded by `crossover::text`.
+    #[error("{0}")]
+    CrossOver(String),
+
+    /// The CrossOver app an environment names isn't usable while the other
+    /// one is, as `crossover::text::use_other` words it. Its own variant so
+    /// the app can offer the switch without reading the words.
+    #[error("{0}")]
+    OtherCrossOver(String),
 
     #[error("cannot resolve runner alias `{name}`: {reason}")]
     RunnerAlias { name: String, reason: String },
@@ -399,7 +422,10 @@ pub enum Error {
     #[error("prefix {} is missing or is not a wine prefix", .0.display())]
     MissingPrefix(PathBuf),
 
-    #[error("{} holds a {found} prefix, but runner {runner} needs a {needed} one", .path.display())]
+    #[error("{0} is a macOS app. Name the program inside it, in Contents/MacOS, instead.")]
+    AppBundle(String),
+
+    #[error("{} holds a {found}, but runner {runner} needs a {needed}", .path.display())]
     PrefixLayout {
         path: PathBuf,
         runner: String,

@@ -1095,6 +1095,9 @@ fn checkup_is_all_from_catalogs() {
             component: Component::Dxvk,
             version: Some("v9.9".into()),
         };
+        let config = crate::wineo_dirs::home_config_dir(std::path::Path::new("~"));
+        let global_file = config.join("config.toml").display().to_string();
+        let template_file = config.join("templates/minnar.toml").display().to_string();
         let data = [
             "game",
             "ostrel",
@@ -1104,8 +1107,8 @@ fn checkup_is_all_from_catalogs() {
             "travar",
             "left something behind",
             "storage is unavailable",
-            "~/.config/wineo/config.toml",
-            "~/.config/wineo/templates/minnar.toml",
+            global_file.as_str(),
+            template_file.as_str(),
         ];
         let (_root, mut app) = fixture();
         let _ = app.update(Message::Section(crate::sidebar::Section::Checkup));

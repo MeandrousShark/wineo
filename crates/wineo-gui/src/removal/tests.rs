@@ -119,7 +119,7 @@ fn settings_keep_control_z_and_block_undo() {
     assert!(app.settings.is_some());
     let _ = app.update(Message::Key(
         Key::Character("z".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         Status::Ignored,
     ));
     assert!(app.change.is_none());
@@ -129,7 +129,7 @@ fn settings_keep_control_z_and_block_undo() {
         key(
             &mut app,
             &Key::Character("z".into()),
-            Modifiers::CTRL,
+            Modifiers::COMMAND,
             Status::Ignored
         )
         .is_none()
@@ -461,7 +461,7 @@ fn undo_uses_entry_id_refusal_stays_and_success_dismisses() {
     std::fs::remove_file(config).unwrap();
     let _ = app.update(Message::Key(
         Key::Character("z".into()),
-        Modifiers::CTRL,
+        Modifiers::COMMAND,
         Status::Ignored,
     ));
     assert!(matches!(app.change, Some(Change::Restore { .. })));

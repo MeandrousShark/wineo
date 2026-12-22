@@ -11,7 +11,9 @@ new-title-windows-installer = New environment - by way o' a Windows installer
 new-title-windows-existing = New environment - a Windows install already aboard
 new-title-windows-empty = New environment - an empty Windows hold
 new-title-native-existing = New environment - a Native Linux install already aboard
+new-title-native-existing-mac = New environment - a Native Mac install already aboard
 new-title-native-empty = New environment - an empty Native Linux hold
+new-title-native-empty-mac = New environment - an empty Native Mac hold
 new-title-downloading = Haulin' down what it needs
 new-title-fetching = Fetchin' the artwork
 new-title-creating = Buildin' the environment
@@ -22,11 +24,13 @@ new-title-finished = The environment's built
 
 new-kind-windows = Windows
 new-kind-native = Native Linux
+new-kind-native-mac = Native Mac
 new-start-installer = Fire up an installer
 new-start-installer-detail = Rig a prefix, then run its setup.
 new-start-existing = Already aboard
 new-start-windows-existing-detail = A program already on yer disk.
 new-start-native-existing-detail = A Linux program already on yer disk.
+new-start-native-existing-detail-mac = A Mac program already on yer disk.
 new-start-empty = Empty hold
 new-start-windows-empty-detail = A prefix to fill up later on.
 new-start-native-empty-detail = Log it now, add a target later.
@@ -101,6 +105,8 @@ new-adopted = This fittin' prefix already here will be logged right where it lie
 new-adopted-short = This logs the prefix already here where it lies.
 new-omitted = This Proton runner carries its own DXVK an' vkd3d-proton, so the template's component picks be left ashore.
 new-omitted-short = Proton's own DXVK an' vkd3d-proton stand in fer the template's.
+new-dropped = { $runner } can't use the template's { $list }, so they be left ashore.
+new-dropped-short = Left ashore fer { $runner }: { $list }.
 
 ## Why Create is off.
 
@@ -123,6 +129,7 @@ new-no-provider = There be no download provider fer { $component }
 ## own name.
 
 new-runner-unavailable = Runner { $runner } ain't to be found. Pick a provider to haul down its latest release:
+new-runner-missing = { $runner } ain't aboard.
 new-component-missing-latest = { $provider }'s latest release ain't aboard. Haul it down afore buildin' this environment?
 new-component-missing-build = { $provider } build { $build } ain't aboard. Haul it down afore buildin' this environment?
 new-download-ge-proton = Haul down GE-Proton
@@ -142,6 +149,7 @@ new-cleaning-up = Swabbin' up after the installer...
 new-registered = Environment logged in the books
 new-native-registered = Native environment logged in the books
 new-components-omitted = Template components Proton carries were left ashore
+new-settings-omitted = Left ashore the template riggin' { $runner } can't use
 new-component-changes =
     { $count ->
         [one] Made { $count } component change

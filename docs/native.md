@@ -10,6 +10,9 @@ and desktop entries, works the same for both kinds. `wayland` is Wine-only,
 since it switches Wine's display driver; see [Launch options](launch-options.md).
 So is `winetricks`, since verbs install into a prefix.
 
+On a Mac, a native environment runs a [Mac program](macos.md#native-mac-programs),
+without gamemode, gamescope, MangoHud, or desktop entries, so leave out `-d`.
+
 ## Creating one
 
 ```
@@ -43,6 +46,9 @@ What kind of environment?
 Press Enter to pick 1, or pick a number. Ctrl+C to cancel.
 Choice:
 ```
+
+On a Mac the choices are `Windows program (CrossOver)` and `Native Mac
+program`, and there's no desktop entry question.
 
 The native branch asks for the name, the executable, and art, then the
 target's name and desktop entry. It skips location, runner, arch, and

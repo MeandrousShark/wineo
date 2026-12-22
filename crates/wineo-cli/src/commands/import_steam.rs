@@ -5,9 +5,8 @@ use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
 use wineo_core::download::{Https, Lazy, Transport};
 use wineo_core::environment::EnvironmentIdentity;
-use wineo_core::key_store::Keyring;
+use wineo_core::key_store::{Keyring, SystemKeyring};
 use wineo_core::paths::Paths;
-use wineo_core::secret_service::SecretServiceKeyring;
 use wineo_core::steam::api::SteamApi;
 use wineo_core::steam::owned;
 use wineo_core::steam::{self, InstallState};
@@ -233,7 +232,7 @@ fn state_label(entry: &steam_import::Entry) -> String {
 }
 
 fn keyring() -> Box<dyn Keyring> {
-    Box::new(SecretServiceKeyring::steam())
+    Box::new(SystemKeyring::steam())
 }
 
 fn key_service() -> art::KeyService<'static> {

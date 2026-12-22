@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::os::unix::fs::FileExt;
+use std::io::Read;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -22,7 +23,7 @@ use crate::launch::{Host, Overrides};
 use crate::operation::Operation;
 use crate::paths::Paths;
 use crate::process::GroupOwnership;
-use crate::runner::{self, Killed, Runner};
+use crate::runner::{self, Family, Killed, Runner};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -380,11 +381,18 @@ pub enum HookCleanup {
     /// It had already exited, or the machine rebooted since.
     Gone,
     Killed,
+    /// Killed, but something in its group was still running once the wait
+    /// for it ran out. The run is released all the same, as a live stop
+    /// releases it.
+    Outlived,
     /// Its group can't be told apart from a stranger's, as when its shell
     /// exited and left a child behind, so nothing in it was signaled.
     Unverified {
         group: u32,
     },
+    /// Signaled at least in part, and then its group couldn't be read or
+    /// told apart any more, so what's left of it isn't known.
+    Unconfirmed,
 }
 
 impl HookCleanup {
@@ -393,6 +401,8 @@ impl HookCleanup {
             Self::Unverified { group } => Some(format!(
                 "the started hook of the lost run (process group {group}) could not be confirmed as wineo's, so it was left alone"
             )),
+            Self::Outlived => Some(crate::hooks::STARTED_OUTLIVED.to_owned()),
+            Self::Unconfirmed => Some(crate::hooks::STARTED_UNCONFIRMED.to_owned()),
             Self::None | Self::Gone | Self::Killed => None,
         }
     }
@@ -410,6 +420,92 @@ pub struct LostRun {
 const LOCK_ATTEMPTS: u32 = 20;
 const LOCK_RETRY: Duration = Duration::from_millis(5);
 
+/// The process holding a run lock, as it recorded itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Holder {
+    pub pid: u32,
+    /// As `process::start_time` reads it. None from a wineo that recorded
+    /// only its pid, or couldn't record its own start time.
+    pub start_time: Option<u64>,
+}
+
+impl Holder {
+    /// The lock file's text: a pid alone, as 1.13 and this version write it.
+    /// Builds between the two put the start time after it.
+    fn parse(text: &str) -> Option<Self> {
+        let mut words = text.split_whitespace();
+        let pid = words.next()?.parse().ok()?;
+        let start_time = match words.next() {
+            Some(word) => Some(word.parse().ok()?),
+            None => None,
+        };
+        words.next().is_none().then_some(Self { pid, start_time })
+    }
+}
+
+/// When a file was last written, in seconds and nanoseconds.
+type Written = (i64, i64);
+
+fn written(file: &File) -> io::Result<Written> {
+    let metadata = file.metadata()?;
+    Ok((metadata.mtime(), metadata.mtime_nsec()))
+}
+
+/// The run lock holder's start time, kept beside the lock file, which older
+/// releases read whole as a pid. Its first line is `pid start_time`, written
+/// before the lock's pid is, and its second is when that pid was written.
+/// A release that doesn't know this file rewrites the lock without it, so a
+/// start time only counts for the exact write of the lock it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HolderStart {
+    pid: u32,
+    start_time: u64,
+    /// None until the lock's pid is written, or when the holder died first.
+    lock_written: Option<Written>,
+}
+
+impl HolderStart {
+    fn parse(text: &str) -> Option<Self> {
+        let mut lines = text.lines();
+        let (pid, start_time) = lines.next()?.split_once(' ')?;
+        let lock_written = match lines.next() {
+            Some(line) => {
+                let (seconds, nanos) = line.split_once(' ')?;
+                Some((seconds.parse().ok()?, nanos.parse().ok()?))
+            }
+            None => None,
+        };
+        Some(Self {
+            pid: pid.parse().ok()?,
+            start_time: start_time.parse().ok()?,
+            lock_written,
+        })
+    }
+
+    /// The holder of a lock that says `pid`, last written at `written`.
+    fn holder(record: Option<Self>, pid: u32, written: Written) -> Option<Holder> {
+        let start_time = match record.filter(|record| record.pid == pid) {
+            Some(record) => match record.lock_written {
+                Some(at) if at == written => Some(record.start_time),
+                // Still running, so the pid can't be anyone else's.
+                _ if crate::process::start_time(pid) == Some(record.start_time) => {
+                    Some(record.start_time)
+                }
+                // Written since by a release that doesn't record its start.
+                Some(_) => None,
+                // Its writer died before saying whether the lock's pid is
+                // its own, so nobody can be named.
+                None => return None,
+            },
+            None => None,
+        };
+        Some(Holder { pid, start_time })
+    }
+}
+
+/// How many times `holder` reads its two files for two reads that agree.
+const HOLDER_READS: u32 = 10;
+
 /// The runtime state directory of one environment.
 #[derive(Debug, Clone)]
 pub struct Runtime {
@@ -421,6 +517,8 @@ pub struct Runtime {
 #[derive(Debug)]
 pub struct RunLock {
     file: File,
+    /// The holder's start time beside it, when it could be recorded.
+    start: Option<File>,
 }
 
 impl Drop for RunLock {
@@ -428,6 +526,9 @@ impl Drop for RunLock {
         // Best effort. `stop` only trusts the pid while the lock is held, and
         // a cleared file keeps it from ever reading a pid that was reused.
         let _ = self.file.set_len(0);
+        if let Some(start) = &self.start {
+            let _ = start.set_len(0);
+        }
         // A forked child can hold a copy of the fd, which keeps a flock held on
         // the open file description until it exits or execs. Unlocking
         // explicitly frees it the moment this holder is done, whatever copies
@@ -452,6 +553,14 @@ impl Runtime {
     /// Takes the run lock without blocking and records this process as its
     /// holder. None means something else holds it.
     pub fn try_lock(&self) -> Result<Option<RunLock>> {
+        self.try_lock_with(written)
+    }
+
+    /// `try_lock`, reading when the lock was written through `written`.
+    fn try_lock_with(
+        &self,
+        written: impl Fn(&File) -> io::Result<Written>,
+    ) -> Result<Option<RunLock>> {
         let file = self.open_lock()?;
         let mut attempts = 1;
         while !self.flock(&file, FlockOperation::NonBlockingLockExclusive)? {
@@ -462,10 +571,46 @@ impl Runtime {
             thread::sleep(LOCK_RETRY);
         }
         let path = self.lock_path();
-        file.set_len(0)
-            .and_then(|()| file.write_all_at(format!("{}\n", std::process::id()).as_bytes(), 0))
-            .context(|| format!("failed to write {}", path.display()))?;
-        Ok(Some(RunLock { file }))
+        let pid = std::process::id();
+        let failed = || format!("failed to write {}", path.display());
+        // The old pid goes before the start time beside it changes, and the
+        // new one comes after, so neither is ever read with the other's.
+        file.set_len(0).context(failed)?;
+        // The start time lets `stop` tell this process from a later one that
+        // got its number after a crash left it in the file. One that can't be
+        // recorded leaves the pid alone, which `stop` treats as 1.13's.
+        let start = self.record_start(pid).ok().flatten();
+        // Exactly what 1.13 writes: it reads the whole file as the pid, so
+        // anything more would keep it from stopping this run.
+        file.write_all_at(format!("{pid}\n").as_bytes(), 0)
+            .context(failed)?;
+        // Kept even when this second line can't be written, so letting go of
+        // the lock still clears the first.
+        let start = start.map(|(start, end)| {
+            if let Ok((seconds, nanos)) = written(&file) {
+                let _ = start.write_all_at(format!("{seconds} {nanos}\n").as_bytes(), end);
+            }
+            start
+        });
+        Ok(Some(RunLock { file, start }))
+    }
+
+    /// Writes the first line of the holder's start time, for a lock whose
+    /// pid is cleared, and returns the file with where the second line goes.
+    /// None when the start time can't be read, with an earlier one cleared.
+    fn record_start(&self, pid: u32) -> io::Result<Option<(File, u64)>> {
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.start_path())?;
+        file.set_len(0)?;
+        let Some(start) = crate::process::start_time(pid) else {
+            return Ok(None);
+        };
+        let line = format!("{pid} {start}\n");
+        file.write_all_at(line.as_bytes(), 0)?;
+        Ok(Some((file, line.len() as u64)))
     }
 
     /// A momentary check, so the answer can be stale by the time it is used.
@@ -491,10 +636,56 @@ impl Runtime {
     /// The pid the lock holder recorded. None while a new holder is still
     /// writing it, or when nothing ran yet.
     pub fn holder_pid(&self) -> Result<Option<u32>> {
+        Ok(self.holder()?.map(|holder| holder.pid))
+    }
+
+    /// The process the lock holder recorded as itself. None while a new
+    /// holder is still writing it, when nothing ran yet, or when the file
+    /// doesn't parse.
+    pub fn holder(&self) -> Result<Option<Holder>> {
+        // The start time is in a file of its own, so the two are only taken
+        // together when neither changed while they were read.
+        let mut last = None;
+        for _ in 0..HOLDER_READS {
+            let read = (self.read_start()?, self.read_lock()?);
+            let (start, (text, written)) = &read;
+            let Some(holder) = Holder::parse(text) else {
+                return Ok(None);
+            };
+            if holder.start_time.is_some() {
+                return Ok(Some(holder));
+            }
+            if last.as_ref() == Some(&read) {
+                let record = HolderStart::parse(start);
+                return Ok(HolderStart::holder(record, holder.pid, *written));
+            }
+            last = Some(read);
+        }
+        Ok(None)
+    }
+
+    /// The lock file's text and when it was written. A missing file is empty.
+    fn read_lock(&self) -> Result<(String, Written)> {
         let path = self.lock_path();
-        let text = files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?;
-        Ok(text.and_then(|text| text.trim().parse().ok()))
+        let mut file = match File::open(&path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                return Ok((String::new(), (0, 0)));
+            }
+            Err(err) => return Err(err).context(|| format!("failed to read {}", path.display())),
+        };
+        let mut text = String::new();
+        file.read_to_string(&mut text)
+            .and_then(|_| written(&file))
+            .map(|written| (text, written))
+            .context(|| format!("failed to read {}", path.display()))
+    }
+
+    fn read_start(&self) -> Result<String> {
+        let path = self.start_path();
+        files::read_to_string_optional(&path)
+            .map(Option::unwrap_or_default)
+            .context(|| format!("failed to read {}", path.display()))
     }
 
     pub fn status(&self) -> Result<Status> {
@@ -683,7 +874,7 @@ impl Runtime {
         };
         // Before any return, so whatever finishes the run below has dealt
         // with the hook, and one that can't be verified blocks nothing.
-        let hook = end_lost_hook(&run);
+        let hook = end_lost_hook(&run, settle_timeout);
         let cleanup = self.clean_up_lost_game(run, settle_timeout, stats_log);
         // An error has no room for the warning, and it's still worth having.
         if cleanup.is_err()
@@ -699,9 +890,23 @@ impl Runtime {
 
     fn clean_up_lost_game(
         &self,
+        run: RunState,
+        settle_timeout: Duration,
+        stats_log: &Path,
+    ) -> Result<LostRunCleanup> {
+        self.clean_up_lost_game_with(run, settle_timeout, stats_log, |identity, graces| {
+            runner::wait_for_recorded_group_within(Some(identity), graces)
+        })
+    }
+
+    /// `clean_up_lost_game`, waiting for the group with `wait_group` once
+    /// any wineserver is gone.
+    fn clean_up_lost_game_with(
+        &self,
         mut run: RunState,
         settle_timeout: Duration,
         stats_log: &Path,
+        wait_group: impl Fn(&crate::process::Identity, runner::Graces) -> Result<()> + Send + 'static,
     ) -> Result<LostRunCleanup> {
         let unresolved = |warning: Option<String>| Ok(LostRunCleanup::Unresolved { warning });
         if matches!(run.kind(), RunKind::Proxied(_)) {
@@ -720,7 +925,13 @@ impl Runtime {
             (RunKind::Proxied(_), ..) => unreachable!("handled above"),
             _ => return unresolved(None),
         };
-        let wineserver = wine.as_ref().is_some_and(|(runner, _)| !runner.is_proton());
+        // CrossOver's arm64 wineserver ends a lost run the way Wine's does.
+        let wineserver = wine
+            .as_ref()
+            .is_some_and(|(runner, _)| match runner.family() {
+                Family::Wine | Family::CrossOver => true,
+                Family::Proton => false,
+            });
         let Some(identity) = run.identity() else {
             return unresolved(None);
         };
@@ -737,6 +948,12 @@ impl Runtime {
         if group == GroupOwnership::Unknown {
             return unresolved(None);
         }
+        // CrossOver runs the program apart from the recorded group, so a
+        // gone group says nothing about it, and the bottle answers instead.
+        let left_running = group == GroupOwnership::Gone
+            && wine.as_ref().is_some_and(|(runner, prefix)| {
+                crate::crossover::bottle::left_running(runner, prefix)
+            });
         if let Some((runner, prefix)) = &wine
             && wineserver
         {
@@ -746,10 +963,16 @@ impl Runtime {
                 Err(err) => return unresolved(Some(chain(&err))),
             }
         }
+        // A lost group's leader is dead or dying, so a member still exiting
+        // reads as leaderless; the live stop's graces are too short for that
+        // on a loaded Mac, so this waits out the cleanup's whole timeout.
+        let graces = runner::Graces::lost(settle_timeout);
         if (wineserver || group == GroupOwnership::Owned)
-            && let Err(err) = wait_settled_bounded(settle_timeout, move || match &wine {
-                Some((runner, prefix)) => runner.wait_settled_owned(prefix, Some(&identity)),
-                None => runner::wait_for_recorded_group(Some(&identity)),
+            && let Err(err) = wait_settled_bounded(settle_timeout, move || {
+                if let Some((runner, prefix)) = &wine {
+                    runner.wait_server_gone(prefix)?;
+                }
+                wait_group(&identity, graces)
             })
         {
             return unresolved(Some(chain(&err)));
@@ -773,7 +996,7 @@ impl Runtime {
         )
         .err()
         .map(|err| chain(&err));
-        Ok(if group == GroupOwnership::Gone {
+        Ok(if group == GroupOwnership::Gone && !left_running {
             LostRunCleanup::Gone { warning }
         } else {
             LostRunCleanup::Killed { warning }
@@ -853,6 +1076,10 @@ impl Runtime {
         self.dir.join("lock")
     }
 
+    fn start_path(&self) -> PathBuf {
+        self.dir.join("lock-start")
+    }
+
     fn state_path(&self) -> PathBuf {
         self.dir.join("state.toml")
     }
@@ -870,9 +1097,10 @@ impl Runtime {
 }
 
 /// Kills a lost run's started hook while its leader still proves the group
-/// is the hook's. Nothing pins the group once its supervisor is gone, so a
-/// group whose shell has exited is never signaled.
-fn end_lost_hook(run: &RunState) -> HookCleanup {
+/// is the hook's, then waits up to `bound` for the group to settle. Nothing
+/// pins the group once its supervisor is gone, so a group whose shell has
+/// exited is never signaled.
+fn end_lost_hook(run: &RunState, bound: Duration) -> HookCleanup {
     let Some(record) = run.started else {
         return HookCleanup::None;
     };
@@ -885,11 +1113,110 @@ fn end_lost_hook(run: &RunState) -> HookCleanup {
     match identity.ownership() {
         GroupOwnership::Gone => HookCleanup::Gone,
         GroupOwnership::Unknown => unverified,
-        GroupOwnership::Owned => match identity.signal_if_owned(rustix::process::Signal::KILL) {
-            Ok(GroupOwnership::Owned) => HookCleanup::Killed,
+        GroupOwnership::Owned => {
+            let (answer, signaled) = identity.signal_if_owned_noting(rustix::process::Signal::KILL);
+            settle_hook_kill(
+                identity.group,
+                answer,
+                signaled,
+                bound,
+                || identity.ownership(),
+                crate::process::group_has_live_members,
+                crate::process::leaderless_group_settled,
+            )
+        }
+    }
+}
+
+/// What came of a lost hook's kill, from its `answer` and whether it
+/// `signaled` anything, after waiting up to `bound` for the group. Only a
+/// kill that sent nothing may say the hook was left alone, and only one that
+/// sent something may say wineo stopped it. A zero bound, as `status` passes
+/// for its quick cleanup, waits for nothing, so nothing can be found still
+/// running either.
+fn settle_hook_kill(
+    group: u32,
+    answer: io::Result<GroupOwnership>,
+    signaled: bool,
+    bound: Duration,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> HookCleanup {
+    if !signaled {
+        return match answer {
             Ok(GroupOwnership::Gone) => HookCleanup::Gone,
-            Ok(GroupOwnership::Unknown) | Err(_) => unverified,
+            // Nothing in it was left running to signal.
+            Ok(GroupOwnership::Owned) if bound.is_zero() => HookCleanup::Killed,
+            Ok(_) if !bound.is_zero() => {
+                settle_unsignaled_hook(group, bound, ownership, live, settled)
+            }
+            Ok(_) | Err(_) => HookCleanup::Unverified { group },
+        };
+    }
+    if bound.is_zero() {
+        return match answer {
+            Ok(GroupOwnership::Owned) => HookCleanup::Killed,
+            Ok(_) | Err(_) => HookCleanup::Unconfirmed,
+        };
+    }
+    match settle_lost_hook(group, bound, ownership, live, settled) {
+        HookCleanup::Unverified { .. } => HookCleanup::Unconfirmed,
+        cleaned => cleaned,
+    }
+}
+
+/// Waits up to `bound` for a lost hook's killed group to settle, with its
+/// reads given as for `runner::wait_for_owned_group_within`. Members still
+/// live once the bound runs out get the live stop's warning and don't fail
+/// the cleanup; only a group that can't be read stays unverified. The wait
+/// runs right here, with no thread that could poll on after it returns.
+fn settle_lost_hook(
+    group: u32,
+    bound: Duration,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> HookCleanup {
+    let waited = runner::wait_for_owned_group_within(
+        group,
+        runner::Graces::lost(bound),
+        ownership,
+        &live,
+        settled,
+    );
+    match waited {
+        Ok(()) => HookCleanup::Killed,
+        Err(_) => match live(group) {
+            Some(true) => HookCleanup::Outlived,
+            Some(false) => HookCleanup::Killed,
+            None => HookCleanup::Unverified { group },
         },
+    }
+}
+
+/// How long a lost hook that nothing was signaled in gets to go by itself.
+const UNSIGNALED_WAIT: Duration = Duration::from_secs(5);
+
+/// `settle_lost_hook` for a group its kill never reached, whose shell had
+/// exited. What's left in it gets a few seconds to go by itself, and only the
+/// live stop's graces once the shell is reaped, since then nothing proves the
+/// group is the hook's. One still there is left alone as unverified, whoever
+/// it belongs to: wineo stopped nothing.
+fn settle_unsignaled_hook(
+    group: u32,
+    bound: Duration,
+    ownership: impl Fn() -> GroupOwnership,
+    live: impl Fn(u32) -> Option<bool>,
+    settled: impl Fn(u32) -> Option<bool>,
+) -> HookCleanup {
+    let graces = runner::Graces {
+        until: runner::Graces::lost(bound.min(UNSIGNALED_WAIT)).until,
+        ..runner::Graces::LIVE
+    };
+    match runner::wait_for_owned_group_within(group, graces, ownership, live, settled) {
+        Ok(()) => HookCleanup::Killed,
+        Err(_) => HookCleanup::Unverified { group },
     }
 }
 
@@ -921,4 +1248,4 @@ pub fn exit_code(status: ExitStatus) -> i32 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

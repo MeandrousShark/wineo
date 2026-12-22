@@ -11,7 +11,7 @@ use crate::installer::{self, Cleaned};
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
 use crate::process::Identity;
-use crate::runtime::{LostRunCleanup, Runtime};
+use crate::runtime::{LostRunCleanup, RunState, RunStatus, Runtime};
 use crate::steam;
 use crate::supervisor;
 
@@ -187,8 +187,9 @@ pub fn stop_run_with(
         .is_some_and(|run| run.started.is_some());
     let hook_grace = if hooked { grace } else { 0 };
     let timeout = Duration::from_secs(u64::from(grace) + u64::from(hook_grace) + 10);
-    if supervisor::stop_with_after(&runtime, force, timeout, has_after)
+    if stop_supervisor(&runtime, force, timeout, has_after)
         .with_context(|| format!("failed to stop {name}"))?
+        == Some(false)
     {
         // A finished state precedes the Hook handoff, which still holds the
         // run lock. Wait through it before checking the Hook lock.
@@ -277,6 +278,45 @@ pub fn stop_run_with(
         Ok(StopOutcome::CleanedUp { messages })
     } else {
         Ok(StopOutcome::NotRunning { messages })
+    }
+}
+
+/// Asks the run's supervisor to stop and waits for it to let go. None when
+/// nothing was running; otherwise whether it left its run marked live.
+fn stop_supervisor(
+    runtime: &Runtime,
+    force: bool,
+    timeout: Duration,
+    has_after: bool,
+) -> Result<Option<bool>> {
+    let Some(signalled) = supervisor::stop_with_after(runtime, force, timeout, has_after)? else {
+        return Ok(None);
+    };
+    Ok(Some(left_live(runtime, signalled.run.as_ref())))
+}
+
+/// Whether the supervisor, signalled while the state read `signalled`, let
+/// go with its run still marked running, which it does when it couldn't
+/// confirm the run ended. That's a lost run now, to clean up as one rather
+/// than call stopped. Told apart by the run, not the lock: another stop may
+/// already hold the lock to clean it up.
+fn left_live(runtime: &Runtime, signalled: Option<&RunState>) -> bool {
+    let Some(run) = runtime
+        .read_state()
+        .ok()
+        .flatten()
+        .filter(|run| run.status == RunStatus::Running)
+    else {
+        return false;
+    };
+    match signalled.filter(|signalled| signalled.status == RunStatus::Running) {
+        // The supervisor had published its run, so a different one has
+        // started since.
+        Some(signalled) => run.pid == signalled.pid && run.started_at == signalled.started_at,
+        // It hadn't yet, so a live run now is most likely the one it
+        // published after the signal. One started in the moment since can't
+        // be told from it, and calling either stopped would be wrong.
+        None => true,
     }
 }
 
@@ -448,8 +488,8 @@ mod tests {
     use crate::paths::Paths;
     use crate::process;
     use crate::runners::Runners;
-    use crate::runtime::{RunMode, RunState, RunStatus};
-    use crate::test_script::write_script;
+    use crate::runtime::RunMode;
+    use crate::test_script::{KillOnDrop, write_script};
 
     #[test]
     fn the_same_fallback_warning_is_said_once() {
@@ -540,7 +580,7 @@ mod tests {
     fn a_lost_run_that_does_not_settle_keeps_its_state() {
         let root = tempfile::tempdir().unwrap();
         let paths = paths(root.path());
-        let runner_root = root.path().join("data/wineo/runners");
+        let runner_root = crate::test_dirs::data_dir(root.path()).join("runners");
         let bin = runner_root.join("fake/bin");
         fs::create_dir_all(&bin).unwrap();
         let release = root.path().join("release");
@@ -623,5 +663,169 @@ mod tests {
         let guidance = runtime.unresolved_run_message("app");
         assert!(guidance.contains("Verify its processes have stopped"));
         assert!(guidance.contains("state.toml"));
+    }
+
+    /// A Wine game whose leader exited before its kill answers the kill with
+    /// `Unknown`, and the cleanup stops there: nothing proves the prefix is
+    /// still the run's, so its wineserver is never told to kill anything.
+    #[test]
+    fn a_lost_wine_game_whose_kill_answers_unknown_never_runs_wineserver() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        let runner_root = crate::test_dirs::data_dir(root.path()).join("runners");
+        let bin = runner_root.join("fake/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let calls = root.path().join("wineserver-calls");
+        write_script(bin.join("wine"), "#!/bin/sh\nexit 0\n");
+        write_script(
+            bin.join("wineserver"),
+            format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 0\n", calls.display()),
+        );
+        let runner = Runners::at(runner_root).resolve("fake").unwrap();
+        let prefix = root.path().join("prefix");
+        fs::create_dir_all(&prefix).unwrap();
+        let prefix = fs::canonicalize(prefix).unwrap();
+
+        // The leader waits on its stdin, so its identity is read while it
+        // lives; then it exits and stays unreaped, leaving its member.
+        let mut spawned = Command::new("sh")
+            .args(["-c", "sleep 30 & read -r _"])
+            .stdin(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let stdin = spawned.stdin.take().unwrap();
+        let leader = KillOnDrop::group(spawned);
+        let pid = leader.id();
+        let identity = Identity::of(pid).unwrap();
+        drop(stdin);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !process::leader_exited(leader.child()).unwrap() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the leader never exited"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        let mut run = running(pid);
+        run.group = Some(pid);
+        run.runner = Some(runner);
+        run.prefix = Some(prefix);
+        run.boot_id = Some(identity.boot_id.clone());
+        run.leader_start = Some(identity.leader_start);
+        let runtime = Runtime::new(&paths, "app");
+        runtime.write_state(&run).unwrap();
+        let outcome = clean_up_lost_run(&paths, "app", Duration::from_secs(5)).unwrap();
+        assert!(!calls.exists(), "{}", fs::read_to_string(&calls).unwrap());
+        assert!(
+            matches!(outcome, LostRunOutcome::Unresolved { warning: None, .. }),
+            "{outcome:?}"
+        );
+        assert!(runtime.status().unwrap().lost);
+    }
+
+    fn running(pid: u32) -> RunState {
+        RunState::running(
+            RunMode::Detached,
+            "app".to_owned(),
+            pid,
+            None,
+            &crate::launch::Overrides::default(),
+        )
+    }
+
+    #[test]
+    fn a_run_left_marked_running_is_live_whoever_holds_the_lock_now() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        let stopping = running(4242);
+        runtime.write_state(&stopping).unwrap();
+        assert!(left_live(&runtime, Some(&stopping)));
+        // A second stop cleaning it up as lost holds the lock.
+        let cleanup = runtime.try_lock().unwrap().unwrap();
+        assert!(left_live(&runtime, Some(&stopping)));
+
+        // A run that started since is another one.
+        runtime.write_state(&running(4343)).unwrap();
+        assert!(!left_live(&runtime, Some(&stopping)));
+        drop(cleanup);
+        let mut ended = stopping.clone();
+        ended.finish(RunStatus::Stopped);
+        runtime.write_state(&ended).unwrap();
+        assert!(!left_live(&runtime, Some(&stopping)));
+    }
+
+    /// Stands in for a supervisor: the test holds the run lock, and the lock
+    /// names a disposable child as its holder, so stop's signal goes there.
+    fn name_holder(runtime: &Runtime) -> KillOnDrop {
+        let holder = KillOnDrop::new(Command::new("sleep").arg("30").spawn().unwrap());
+        let start = process::start_time(holder.id()).unwrap();
+        fs::write(
+            runtime.dir().join("lock"),
+            format!("{} {start}\n", holder.id()),
+        )
+        .unwrap();
+        holder
+    }
+
+    fn wait_signalled(holder: &mut KillOnDrop) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while holder.try_wait().unwrap().is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the holder was never signalled"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn stop_in_background(
+        runtime: &Runtime,
+    ) -> thread::JoinHandle<crate::error::Result<Option<bool>>> {
+        let runtime = runtime.clone();
+        thread::spawn(move || stop_supervisor(&runtime, false, Duration::from_secs(10), false))
+    }
+
+    /// The stop reaches the supervisor before it has written its run, which
+    /// it then gives up on and leaves marked running.
+    #[test]
+    fn a_run_published_after_the_signal_and_left_live_is_lost() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        let mut previous = running(4242);
+        previous.finish(RunStatus::Stopped);
+        runtime.write_state(&previous).unwrap();
+        let lock = runtime.try_lock().unwrap().unwrap();
+        let mut holder = name_holder(&runtime);
+
+        let stopping = stop_in_background(&runtime);
+        wait_signalled(&mut holder);
+        // Long enough for the read after the signal to see the previous run.
+        thread::sleep(Duration::from_millis(100));
+        runtime.write_state(&running(4343)).unwrap();
+        drop(lock);
+        assert_eq!(stopping.join().unwrap().unwrap(), Some(true));
+    }
+
+    /// The run that was live when the stop began ended by itself, and the
+    /// next supervisor had published its own before the stop reached it.
+    #[test]
+    fn the_run_left_live_is_the_signalled_supervisors_not_the_one_live_at_the_start() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::at(root.path().join("app"));
+        runtime.write_state(&running(4242)).unwrap();
+        // A new holder that hasn't written its line yet.
+        let lock = runtime.try_lock().unwrap().unwrap();
+        fs::write(runtime.dir().join("lock"), "").unwrap();
+
+        let stopping = stop_in_background(&runtime);
+        // Long enough for a read when the stop began to see the first run.
+        thread::sleep(Duration::from_millis(150));
+        runtime.write_state(&running(4343)).unwrap();
+        let mut holder = name_holder(&runtime);
+        wait_signalled(&mut holder);
+        drop(lock);
+        assert_eq!(stopping.join().unwrap().unwrap(), Some(true));
     }
 }

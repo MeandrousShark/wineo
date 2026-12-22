@@ -2,14 +2,17 @@
 //! animation switch for when it follows the system. Reduced motion snaps
 //! what moves and keeps what only fades.
 
-use iced::Subscription;
+#[cfg(target_os = "linux")]
 use iced::futures::{SinkExt, Stream, StreamExt};
+use iced::{Subscription, Task};
 use wineo_core::library::Motion as Setting;
 
 use crate::Message;
 use crate::language::tr;
 
+#[cfg(target_os = "linux")]
 const NAMESPACE: &str = "org.gnome.desktop.interface";
+#[cfg(target_os = "linux")]
 const KEY: &str = "enable-animations";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -28,6 +31,46 @@ impl Motion {
             Setting::Full => false,
             Setting::Reduced => true,
         }
+    }
+}
+
+/// macOS's reduce-motion switch, read at start, whenever the window gains
+/// focus, and when the setting comes to follow the system, since nothing
+/// tells the app when it changes. Linux's portal pushes changes, so it reads
+/// nothing here.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Reads {
+    read: Option<fn() -> bool>,
+    /// The last read started. An older one can finish after it.
+    newest: u64,
+}
+
+impl Default for Reads {
+    fn default() -> Self {
+        let read: fn() -> bool = read_system;
+        Self {
+            read: cfg!(target_os = "macos").then_some(read),
+            newest: 0,
+        }
+    }
+}
+
+impl Reads {
+    /// Reads the switch off the UI thread, as `defaults` is a process, unless
+    /// `setting` ignores it.
+    pub(crate) fn start(&mut self, setting: Setting) -> Task<Message> {
+        let Some(read) = self.read.filter(|_| setting == Setting::System) else {
+            return Task::none();
+        };
+        self.newest = self.newest.wrapping_add(1);
+        let sequence = self.newest;
+        crate::task::blocking_value(read, move |result| {
+            Message::SystemMotionRead(sequence, result.unwrap_or(false))
+        })
+    }
+
+    pub(crate) fn is_newest(self, sequence: u64) -> bool {
+        sequence == self.newest
     }
 }
 
@@ -55,16 +98,42 @@ impl std::fmt::Display for Choice {
 
 /// GNOME's switch as the portal gave it. Anything but a readable `false`
 /// means full motion.
+#[cfg(target_os = "linux")]
 pub(crate) fn reduced_from<E>(enabled: Result<bool, E>) -> bool {
     matches!(enabled, Ok(false))
 }
 
 /// The desktop's switch now and whenever it changes. A subscription, not a
 /// boot task, so tests that run `boot` and `update` never reach the bus.
+#[cfg(target_os = "linux")]
 pub(crate) fn subscription() -> Subscription<Message> {
     Subscription::run(portal).map(Message::SystemMotion)
 }
 
+/// macOS has no portal, so `Reads` asks for its switch instead.
+#[cfg(target_os = "macos")]
+pub(crate) fn subscription() -> Subscription<Message> {
+    Subscription::none()
+}
+
+/// What `defaults read com.apple.universalaccess reduceMotion` gave: it prints
+/// 1 when the switch is on and 0 when it's off. A key that was never set
+/// fails with nothing on stdout, and anything else unexpected reads as full
+/// motion too.
+fn reduced_from_defaults(succeeded: bool, stdout: &[u8]) -> bool {
+    succeeded && stdout.trim_ascii() == b"1"
+}
+
+fn read_system() -> bool {
+    std::process::Command::new("defaults")
+        .args(["read", "com.apple.universalaccess", "reduceMotion"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|output| reduced_from_defaults(output.status.success(), &output.stdout))
+}
+
+#[cfg(target_os = "linux")]
 fn portal() -> impl Stream<Item = bool> {
     iced::stream::channel(1, async |mut output| {
         let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
@@ -89,4 +158,4 @@ fn portal() -> impl Stream<Item = bool> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -85,7 +85,9 @@ and `mode` is `detached` or `attached`.
 started). `busy` is `null`, or the operation holding the environment:
 `create`, `remove`, `winetricks`, `configure`, `launch`, `install`,
 `cleanup`, `snapshot`, `copy`, `trash`, `migrate`, `update`, `hook-before`,
-or `hook-after`.
+or `hook-after`. `unresolved` is `true` when an installer left a record that it
+never finished cleanly. A run wineo lost track of is `run.lost`, not
+`unresolved`; `wineo stop NAME` cleans up after either.
 
 `hooks` is `{"before": true, "started": false, "after": false}`, saying
 which [launch hooks](hooks.md) are set, or `null` when none is. The commands
@@ -105,6 +107,9 @@ nullable `installed`, and `current`. `configured` is also written as
 same precedence as human status: the active operation's runner, then the
 runner saved with the last run, then resolution of the configured value. It
 is `null` if no runner can be resolved.
+
+`bottle_busy` is `true` when a lost run's [CrossOver bottle](macos.md#stopping)
+is still running something, and left out otherwise.
 
 Named status also includes `played`, which is `null` for an environment
 that has never been played, and otherwise has `seconds`, `sessions`, and a
@@ -169,8 +174,8 @@ with any of the given values (`none` for those with no progress), and
 `list SEARCH...` only those
 whose title, name, or a tag matches the words, with the desktop app's search
 rules ([gui.md](gui.md#the-library)). The title is used for matching only and
-isn't in the output. Nameless `status` includes running, busy, or unresolved
-environments. Both sort by environment name. They read each config only for
+isn't in the output. Nameless `status` includes environments that are running,
+busy, or unresolved, or whose last run was lost. Both sort by environment name. They read each config only for
 its tags and title, so a config that can't be read still appears, with empty
 `tags`, unless `--tag` is given; a search matches it by name only.
 
@@ -554,10 +559,10 @@ The codes are stable:
 | Area | Codes |
 |---|---|
 | `config` | `deprecated_key` |
-| `global_config` | `global_config_invalid` |
+| `global_config` | `global_config_invalid`, `default_ignored` |
 | `template` | `template_invalid`, `template_unresolved` |
-| `environment_config` | `environment_config_invalid`, `title_invalid` |
-| `wine` | `runner_missing`, `build_missing`, `prefix_missing`, `prefix_refused`, `prefix_nested`, `winetricks_missing`, `winetricks_unavailable` |
+| `environment_config` | `environment_config_invalid`, `title_invalid`, `unavailable_on_macos` |
+| `wine` | `runner_missing`, `build_missing`, `prefix_missing`, `prefix_refused`, `prefix_nested`, `winetricks_missing`, `winetricks_unavailable`, `bottle_shared`, `runner_refused`, `env_managed` |
 | `target` | `exe_missing`, `cwd_missing`, `gamemode_missing`, `gamescope_missing`, `mangohud_missing`, `wayland_unsupported` |
 | `native_target` | `native_exe_invalid`, `emulated_rom_missing`, `emulated_emulator_missing` |
 | `environment` | `target_ambiguous` |

@@ -26,7 +26,11 @@ impl Fixture {
         let directory = self.paths.default_runner_root().join(name);
         fs::create_dir_all(directory.join("bin")).unwrap();
         for program in ["wine", "wineserver"] {
-            symlink("/bin/true", directory.join("bin").join(program)).unwrap();
+            symlink(
+                crate::test_script::true_program(),
+                directory.join("bin").join(program),
+            )
+            .unwrap();
         }
         directory
     }
@@ -35,9 +39,13 @@ impl Fixture {
         let directory = self.paths.default_runner_root().join(name);
         fs::create_dir_all(directory.join("files/bin")).unwrap();
         for program in ["wine", "wineserver"] {
-            symlink("/bin/true", directory.join("files/bin").join(program)).unwrap();
+            symlink(
+                crate::test_script::true_program(),
+                directory.join("files/bin").join(program),
+            )
+            .unwrap();
         }
-        symlink("/bin/true", directory.join("proton")).unwrap();
+        symlink(crate::test_script::true_program(), directory.join("proton")).unwrap();
         directory
     }
 
@@ -106,6 +114,8 @@ fn runner_references_cover_concrete_environment_template_and_global() {
     assert!(f.paths.default_runner_root().join("build").is_dir());
 }
 
+// Runner and graphics tool downloads are only supported on Linux x86_64.
+#[cfg(target_os = "linux")]
 #[test]
 fn runner_aliases_and_template_proton_follow_existing_resolution() {
     for (alias, old, current) in [
@@ -553,7 +563,11 @@ fn configured_roots_are_used_and_reading_references_does_not_rewrite_configs() {
     let custom = f.root.path().join("custom-runners");
     fs::create_dir_all(custom.join("build/bin")).unwrap();
     for program in ["wine", "wineserver"] {
-        symlink("/bin/true", custom.join("build/bin").join(program)).unwrap();
+        symlink(
+            crate::test_script::true_program(),
+            custom.join("build/bin").join(program),
+        )
+        .unwrap();
     }
     f.global(&format!(
         "[defaults]\nrunner_root = '{}'\n",
@@ -661,7 +675,10 @@ fn staged_removal_child() {
         .unwrap()
         .unwrap();
     let staged = move_out(&paths.default_runner_root().join("abandoned-build-1.0")).unwrap();
-    fs::write(Path::new(&root).join("staged"), staged.to_str().unwrap()).unwrap();
+    // Renamed into place, so the parent never reads it half written.
+    let note = Path::new(&root).join("staged");
+    fs::write(note.with_extension("partial"), staged.to_str().unwrap()).unwrap();
+    fs::rename(note.with_extension("partial"), note).unwrap();
     let mut bytes = [0];
     std::io::stdin().read_exact(&mut bytes).unwrap();
     fs::remove_dir_all(staged).unwrap();
@@ -679,7 +696,8 @@ fn later_removal_sweeps_staging_after_a_process_crashes() {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // Starting another copy of this test binary can be slow on a busy machine.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !f.root.path().join("staged").exists() {
         assert!(
             std::time::Instant::now() < deadline,

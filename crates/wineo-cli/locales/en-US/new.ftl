@@ -9,8 +9,10 @@ new-add-target-setup = Add a target with: wineo setup { $name }
 new-art-not-fetched = Art not fetched. Run `wineo art fetch { $name }` to fetch it.
 # $runner is a runner's name.
 new-components-omitted = { $runner } bundles its own DXVK and vkd3d-proton, so the template's are left out
+new-crossover-omitted = { $runner } can't use the template's DXVK, vkd3d-proton, winetricks, or launch wrappers, so they're left out
 new-proton-prefix = Creating a Proton prefix in { $dir }. The first umu run also downloads the Steam Linux Runtime, which takes a while
 new-wine-prefix = Creating a wine prefix in { $dir }, this takes a few seconds
+new-bottle = Creating a CrossOver bottle in { $dir }, this takes about ten seconds
 new-exe-not-found = Created environment { $name }, but { $exe } was not found. Add a target with: wineo setup { $name }
 new-exe-missing = { $exe } was not found.
 new-created = Created environment { $name }

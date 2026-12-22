@@ -100,7 +100,9 @@ fn only_ctrl_wheel_over_the_slider_zooms() {
         delta: ScrollDelta::Lines { x: 0.0, y: 1.0 },
     });
     assert!(laid.event_at(&notch, Cursor::Available(center)).is_empty());
-    let ctrl = Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::CTRL));
+    let ctrl = Event::Keyboard(keyboard::Event::ModifiersChanged(
+        keyboard::Modifiers::COMMAND,
+    ));
     let _ = laid.event(&ctrl);
     assert!(matches!(
         laid.event_at(&notch, Cursor::Available(center)).as_slice(),
@@ -167,7 +169,10 @@ fn the_slider_starts_from_and_follows_the_apps_modifiers() {
         delta: ScrollDelta::Lines { x: 0.0, y: 1.0 },
     });
     // Ctrl went down before the slider was built.
-    let mut laid = lay_out(element(keyboard::Modifiers::CTRL), Size::new(400.0, 100.0));
+    let mut laid = lay_out(
+        element(keyboard::Modifiers::COMMAND),
+        Size::new(400.0, 100.0),
+    );
     let center = laid.node.bounds().center();
     assert!(matches!(
         laid.event_at(&notch, Cursor::Available(center)).as_slice(),
@@ -178,7 +183,7 @@ fn the_slider_starts_from_and_follows_the_apps_modifiers() {
     assert!(laid.event_at(&notch, Cursor::Available(center)).is_empty());
     // A rebuild takes the app's view of the keys.
     let mut laid = crate::layout_probe::relay_out(
-        element(keyboard::Modifiers::CTRL),
+        element(keyboard::Modifiers::COMMAND),
         laid.into_tree(),
         Size::new(400.0, 100.0),
     );

@@ -128,7 +128,13 @@ pub(super) fn copy_runner_with_review(
         .write(true)
         .create_new(true)
         .open(&receipt)
-        .and_then(|mut file| file.write_all(&receipt_json))
+        .and_then(|mut file| {
+            file.write_all(&receipt_json)?;
+            // macOS has no `syncfs` to cover it once it's published.
+            #[cfg(target_os = "macos")]
+            file.sync_all()?;
+            Ok(())
+        })
         .with_context(|| format!("failed to write {}", receipt.display()))?;
     if destination.exists() {
         bail!(
@@ -329,7 +335,14 @@ fn resolve_staged_path(
     final_root: &Path,
     allow_missing: bool,
 ) -> Result<Option<PathBuf>> {
-    let mut current = path.to_owned();
+    // Walk from the real staging folder, so a link above it, like macOS's
+    // `/var`, isn't taken for a link inside the tree.
+    let real_staging = fs::canonicalize(staging)
+        .with_context(|| format!("failed to inspect {}", staging.display()))?;
+    let mut current = match path.strip_prefix(staging) {
+        Ok(rest) => real_staging.join(rest),
+        Err(_) => path.to_owned(),
+    };
     let mut links = 0;
     'resolve: loop {
         let mut resolved = PathBuf::new();
@@ -370,7 +383,7 @@ fn resolve_staged_path(
             let target = if target.is_absolute() {
                 let target = lexical_normalize(&target);
                 if let Ok(relative) = target.strip_prefix(final_root) {
-                    staging.join(relative)
+                    real_staging.join(relative)
                 } else {
                     target
                 }

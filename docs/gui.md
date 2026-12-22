@@ -20,6 +20,9 @@ A sidebar on the left has **Library** at the top. **Trash**, **Checkup**,
 **Settings**. Add opens
 from the Library.
 
+On a Mac, some of these pages and settings aren't there, and a few things
+work differently. See [The desktop app on macOS](macos.md#the-desktop-app).
+
 ## Starting it
 
 Run `wineo-gui`, or open "wineo" from your desktop's app menu. The Arch
@@ -40,8 +43,12 @@ finds the running one on the session bus as
 folders for a library that isn't the default). Without a session bus, it
 runs without this or a tray icon. An app that's quitting lets go as soon
 as the quit can't be undone, so starting it again then opens a fresh one.
+A Mac also runs one app for each library. It needs no session bus, and
+ignores the `XDG_*` folders.
 
 ## The tray icon
+
+On a Mac, [the Dock](macos.md#the-desktop-app) does this instead.
 
 The app puts an icon in the desktop's tray by default (plan 0063); turn it
 off in Settings under **Desktop**. A tray that starts after the app still
@@ -1012,7 +1019,8 @@ Exec can run beside a tracked application. It builds a missing prefix and
 reconciles components and desktop entries, but doesn't install declared
 winetricks verbs, apply target wrappers, register a target, or count playtime.
 Output and the exit result stay on the page. Cancel stops only the process
-group wineo started; programs handed off to Wine may remain running. If the
+group wineo started; programs handed off to Wine may remain running.
+[CrossOver](macos.md#stopping) differs. If the
 GUI crashes, the program keeps running and the GUI's locks are released.
 
 Winetricks shows declared verbs as Installed or Missing. **Install missing**
@@ -1539,8 +1547,8 @@ same bar as the other tabs' edits, and one **Save** writes them all.
     neither, so it never comes from another font. Monospace text keeps the
     system's font. A family that's been uninstalled falls back to the
     built-in font.
-  - **Language**: **Follow the system** (the default), English, or
-    English (Pirate) (plan 0075). Picking one switches the whole app at
+  - **Language**: **Follow the system** (the default), English,
+    English (Pirate), or English (Shakespearean) (plan 0075). Picking one switches the whole app at
     once, and **Save** keeps it. When `WINEO_LANGUAGE` names a language
     wineo has, the row is locked and says the variable overrides it. A
     saved tag this version has no catalog for shows as "<tag> (not in this
@@ -1563,6 +1571,8 @@ The edits that didn't land stay, so you can save again after fixing it. If
 edits, the bar says which, and **Reload** takes what's on disk.
 
 ## Keyboard
+
+On a Mac, use Cmd where these tables say Ctrl.
 
 | Key | Does |
 |---|---|

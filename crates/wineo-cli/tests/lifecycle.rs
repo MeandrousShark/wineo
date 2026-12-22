@@ -5,8 +5,12 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::symlink;
+// Only the Linux-only tests use these.
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -19,7 +23,6 @@ const NOISY: &str = "[targets.noisy]\nexe = \"noisy\"\n";
 #[test]
 fn detached_launch_holds_build_locks_until_the_run_ends() {
     use wineo_core::build_lock::{Kind, try_exclusive};
-    use wineo_core::paths::Paths;
 
     let f = Fixture::new();
     f.install_runner("wine-tkg");
@@ -33,11 +36,7 @@ fn detached_launch_holds_build_locks_until_the_run_ends() {
         "dxvk=latest",
         "vkd3d=latest",
     ]));
-    let paths = Paths::from_lookup(|key| match key {
-        "XDG_STATE_HOME" => Some(f.root.path().join("state").into_os_string()),
-        other => std::env::var_os(other),
-    })
-    .unwrap();
+    let paths = f.paths();
     assert_success(&f.run(&["start", "app"]));
     for (kind, name) in [
         (Kind::Runner, "wine-tkg"),
@@ -78,6 +77,7 @@ fn declarative_winetricks_runs_once_against_real_wine() {
 
 /// The soft and hard "Max core file size" from the text of a /proc limits file
 /// or a line of it.
+#[cfg(target_os = "linux")]
 fn core_limits(text: &str) -> (String, String) {
     let line = text
         .lines()
@@ -90,10 +90,12 @@ fn core_limits(text: &str) -> (String, String) {
     )
 }
 
+#[cfg(target_os = "linux")]
 fn own_core_limits() -> (String, String) {
     core_limits(&fs::read_to_string("/proc/self/limits").unwrap())
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_started_program_keeps_the_inherited_core_limit() {
     let f = Fixture::new();
@@ -112,6 +114,7 @@ fn a_started_program_keeps_the_inherited_core_limit() {
     assert_success(&f.run(&["stop", "app"]));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn prefix_creation_gets_a_soft_core_limit_of_one() {
     let hard = own_core_limits().1;
@@ -127,11 +130,11 @@ fn prefix_creation_gets_a_soft_core_limit_of_one() {
         .output()
         .unwrap();
     assert_success(&output);
-    let recorded =
-        fs::read_to_string(f.root.path().join("data/wineo/prefixes/game/core-limit")).unwrap();
+    let recorded = fs::read_to_string(f.data_dir().join("prefixes/game/core-limit")).unwrap();
     assert_eq!(core_limits(&recorded), ("1".to_owned(), hard));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn attached_exec_gets_a_soft_core_limit_of_one() {
     let hard = own_core_limits().1;
@@ -193,6 +196,8 @@ fn start_then_stop() {
     assert_eq!(stderr(&not_running), "app is not running\n");
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn start_reconciles_a_desktop_setting_added_by_hand() {
     let f = Fixture::new();
@@ -307,6 +312,48 @@ fn starting_another_target_while_running_is_an_error() {
     assert_success(&f.run(&["start", "app", "--target", "a"]));
 }
 
+/// A supervisor that lets go of the run without finishing it, here by dying
+/// mid-stop, leaves it lost, so `stop` cleans it up as one rather than
+/// calling it stopped while the program runs on.
+#[test]
+fn a_stop_whose_supervisor_leaves_the_run_live_cleans_it_up_as_lost() {
+    let f = Fixture::new();
+    f.global_config("stop_timeout = 30\n");
+    f.environment("app", "[targets.stubborn]\nexe = \"stubborn\"\n");
+    assert_success(&f.run(&["start", "app"]));
+    wait_for("the program to start", || f.fake_program_running("app"));
+    let supervisor = f.runtime("app").holder_pid().unwrap().unwrap();
+
+    let stopping = KillOnDrop::new(
+        f.wineo()
+            .args(["stop", "app"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the request to close", || {
+        f.log("app").contains("wineo: stopping")
+    });
+    let killed = Command::new("kill")
+        .args(["-KILL", &supervisor.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+
+    let stopped = stopping.wait_with_output().unwrap();
+    assert_success(&stopped);
+    assert_eq!(stdout(&stopped), "");
+    assert!(
+        stderr(&stopped)
+            .contains("wineo lost track of app's last run, so it killed anything left behind"),
+        "{}",
+        stderr(&stopped)
+    );
+    assert!(!f.fake_program_running("app"));
+    assert!(f.state("app").contains("status = \"stopped\""));
+}
+
 #[test]
 fn stop_kills_what_ignores_a_request_to_close() {
     let f = Fixture::new();
@@ -329,6 +376,7 @@ fn stop_kills_what_ignores_a_request_to_close() {
     assert!(f.state("app").contains("status = \"stopped\""));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn dropping_the_fixture_kills_fakes_whose_config_is_gone() {
     let f = Fixture::new();
@@ -351,6 +399,35 @@ fn dropping_the_fixture_kills_fakes_whose_config_is_gone() {
     });
 }
 
+/// A program killed outright, as by a crash or the OOM killer, leaves wineo
+/// holding it as a zombie while `wineserver -w` decides the prefix is idle,
+/// which the fake does by taking a zombie for gone and ending what's left.
+#[test]
+fn a_program_killed_outright_ends_its_run_once_the_prefix_is_idle() {
+    let f = Fixture::new();
+    f.environment("app", APP);
+    assert_success(&f.run(&["start", "app"]));
+    wait_for("the program to start", || f.fake_program_running("app"));
+    let pids: Vec<u32> = fs::read_to_string(f.prefix("app").join("fake-pids"))
+        .unwrap()
+        .split_whitespace()
+        .map(|pid| pid.parse().unwrap())
+        .collect();
+    let [program, sleeper] = pids[..] else {
+        panic!("unexpected fake-pids {pids:?}");
+    };
+    let killed = Command::new("kill")
+        .args(["-KILL", &program.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+
+    f.wait_for_run_end("app", "failed");
+    assert!(!f.fake_program_running("app"));
+    wait_for("the program's sleeper to end", || !process_running(sleeper));
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn a_guard_leaves_the_group_of_a_leader_that_was_already_reaped() {
     let dir = tempfile::tempdir().unwrap();
@@ -392,6 +469,7 @@ fn a_guard_leaves_the_group_of_a_leader_that_was_already_reaped() {
     let _ = rustix::process::pidfd_send_signal(&sleeper_fd, rustix::process::Signal::TERM);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_fake_sweep_finds_fakes_through_a_symlinked_root() {
     use std::os::unix::process::ExitStatusExt;
@@ -834,6 +912,7 @@ fn start_status_logs_restart_and_stop_with_real_wine() {
     assert!(entries.is_empty(), "{entries:?}");
 }
 
+#[cfg(target_os = "linux")]
 fn gamescope_available() -> bool {
     if find_on_path("gamescope").is_some() {
         true
@@ -843,6 +922,7 @@ fn gamescope_available() -> bool {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn program_in_group(group: u32, name: &str) -> bool {
     fs::read_dir("/proc").unwrap().flatten().any(|entry| {
         let path = entry.path();
@@ -861,10 +941,12 @@ fn program_in_group(group: u32, name: &str) -> bool {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn gamescope_in_group(group: u32) -> bool {
     program_in_group(group, "gamescope")
 }
 
+#[cfg(target_os = "linux")]
 fn stopped_gamescope(f: &Fixture, name: &str) {
     let group = f
         .state(name)
@@ -882,6 +964,7 @@ fn stopped_gamescope(f: &Fixture, name: &str) {
     assert!(f.state(name).contains("status = \"stopped\""));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "runs system Wine and headless gamescope"]
 fn a_real_wine_launcher_hands_off_under_headless_gamescope() {
@@ -926,6 +1009,7 @@ fn a_real_wine_launcher_hands_off_under_headless_gamescope() {
     stopped_gamescope(&f, "headless-wine");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "runs umu/Proton and headless gamescope"]
 fn a_real_proton_target_stops_headless_gamescope() {
@@ -1136,7 +1220,7 @@ fn runners_lists_the_system_wine_and_what_is_installed() {
     assert!(stdout(&listed).starts_with("wine"), "{}", stdout(&listed));
 
     f.install_runner("wine-tkg");
-    fs::create_dir_all(f.root.path().join("data/wineo/runners/broken/bin")).unwrap();
+    fs::create_dir_all(f.data_dir().join("runners/broken/bin")).unwrap();
 
     let listed = f.run(&["runners"]);
     assert_success(&listed);
@@ -1160,7 +1244,7 @@ fn new_checks_the_runner_before_creating_anything() {
         stderr(&created)
     );
     assert!(!f.config_dir().join("environments/app.toml").exists());
-    assert!(!f.root.path().join("data/wineo/prefixes/app").exists());
+    assert!(!f.data_dir().join("prefixes/app").exists());
 }
 
 #[test]
@@ -1364,9 +1448,8 @@ fn wayland_x11_fallback_is_noted_once_for_each_launch_command() {
     let f = Fixture::new();
     f.install_runner("wayland-wine");
     let driver = f
-        .root
-        .path()
-        .join("data/wineo/runners/wayland-wine/lib/wine/x86_64-unix/winewayland.so");
+        .data_dir()
+        .join("runners/wayland-wine/lib/wine/x86_64-unix/winewayland.so");
     fs::create_dir_all(driver.parent().unwrap()).unwrap();
     fs::write(driver, b"").unwrap();
     f.environment_with_runner(
@@ -1464,7 +1547,7 @@ fn new_creates_a_proton_prefix_through_umu() {
     );
 
     // The configured prefix is the compatdata dir, with the wine prefix inside.
-    let prefix = f.root.path().join("data/wineo/prefixes/hades");
+    let prefix = f.data_dir().join("prefixes/hades");
     assert!(prefix.join("pfx/system.reg").is_file());
     assert!(!prefix.join("system.reg").exists());
 
@@ -1480,10 +1563,7 @@ fn new_creates_a_proton_prefix_through_umu() {
     assert!(
         log.contains(&format!(
             "PROTONPATH={}",
-            f.root
-                .path()
-                .join("data/wineo/runners/GE-Proton9-20")
-                .display()
+            f.data_dir().join("runners/GE-Proton9-20").display()
         )),
         "{log}"
     );
@@ -1495,7 +1575,7 @@ fn a_proton_prefix_is_removed_whole() {
     f.install_proton("GE-Proton9-20");
     assert_success(&f.run(&["new", "-n", "hades", "--runner", "GE-Proton9-20"]));
 
-    let prefix = f.root.path().join("data/wineo/prefixes/hades");
+    let prefix = f.data_dir().join("prefixes/hades");
     let removed = f.run(&["rm", "hades", "--include-prefix"]);
     assert_success(&removed);
     assert!(!prefix.exists());
@@ -1705,7 +1785,7 @@ fn real_proton(f: &Fixture) -> String {
         .and_then(|name| name.to_str())
         .expect("a Proton build directory has a name")
         .to_owned();
-    let runners = f.root.path().join("data/wineo/runners");
+    let runners = f.data_dir().join("runners");
     fs::create_dir_all(&runners).unwrap();
     symlink(&source, runners.join(&name)).unwrap();
     name
@@ -1719,7 +1799,7 @@ fn a_real_proton_environment_is_created_used_and_removed() {
     assert!(stdout(&f.run(&["runners"])).contains("proton"));
 
     assert_success(&f.run(&["new", "-n", "hades", "--runner", &runner]));
-    let prefix = f.root.path().join("data/wineo/prefixes/hades");
+    let prefix = f.data_dir().join("prefixes/hades");
     assert!(prefix.join("pfx/system.reg").is_file());
 
     // umu ships its own winetricks, so this needs none installed.
@@ -1747,7 +1827,7 @@ fn tools_on_proton_run_inside_umu() {
     f.install_proton("GE-Proton9-20");
     f.proton_environment("hades", "GE-Proton9-20", HADES);
     let prefix = f.root.path().join("prefixes/hades");
-    let proton = f.root.path().join("data/wineo/runners/GE-Proton9-20");
+    let proton = f.data_dir().join("runners/GE-Proton9-20");
 
     // Sandboxed, so neither tool can be reaching a winetricks or a wine that
     // happens to be installed on the machine running this.
@@ -1822,10 +1902,7 @@ fn a_proton_target_launches_through_umu() {
     assert!(
         log.contains(&format!(
             "PROTONPATH={}",
-            f.root
-                .path()
-                .join("data/wineo/runners/GE-Proton9-20")
-                .display()
+            f.data_dir().join("runners/GE-Proton9-20").display()
         )),
         "{log}"
     );
@@ -2114,6 +2191,64 @@ fn a_lost_run_that_recorded_no_group_says_it_cant_be_cleaned_up() {
     assert!(f.state("hades").contains("status = \"running\""));
 }
 
+/// A lost run says it was lost, never that an installer didn't finish, and
+/// still shows everywhere as something to clean up. With an installer's
+/// record beside it, the installer is what status names.
+#[test]
+fn a_lost_run_is_told_apart_from_an_unfinished_installer() {
+    let f = Fixture::new();
+    f.environment("app", APP);
+    f.environment("idle", APP);
+    let runtime = f.runtime("app");
+    fs::create_dir_all(runtime.dir()).unwrap();
+    fs::write(
+        runtime.dir().join("state.toml"),
+        "status = \"running\"\nmode = \"detached\"\ntarget = \"app\"\npid = 1\nstarted_at = \"2026-09-16T21:02:11Z\"\n",
+    )
+    .unwrap();
+    let json = |args: &[&str]| -> serde_json::Value {
+        let output = f.run(args);
+        assert_success(&output);
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let lost = "wineo lost track of the last run, clean it up with `wineo stop app`";
+    let installer = "an installer did not finish cleanly, clean it up with `wineo stop app`";
+    for (record, shown, hidden) in [(false, lost, installer), (true, installer, lost)] {
+        if record {
+            fs::write(runtime.dir().join("operation.toml"), "not toml [").unwrap();
+        }
+        let status = stdout(&f.run(&["status", "app"]));
+        assert!(status.contains(shown), "{status}");
+        assert!(!status.contains(hidden), "{status}");
+        let named = json(&["status", "app", "--json"]);
+        assert_eq!(named["unresolved"], record, "{named}");
+        assert_eq!(named["lost"], true, "{named}");
+
+        for args in [&["status"][..], &["list"]] {
+            let table = stdout(&f.run(args));
+            let row = table
+                .lines()
+                .find(|line| line.starts_with("app "))
+                .unwrap_or_else(|| panic!("{args:?} leaves out the lost run: {table}"));
+            assert!(row.contains("unresolved"), "{args:?}: {row}");
+        }
+        let running = json(&["status", "--json"]);
+        let running = running["environments"].as_array().unwrap();
+        assert_eq!(running.len(), 1, "{running:?}");
+        assert_eq!(running[0]["name"], "app");
+        assert_eq!(running[0]["unresolved"], record);
+        assert_eq!(running[0]["lost"], true);
+
+        let refused = f.run(&["start", "app"]);
+        assert!(!refused.status.success());
+        assert!(
+            stderr(&refused).contains("`wineo stop app`"),
+            "{}",
+            stderr(&refused)
+        );
+    }
+}
+
 #[test]
 fn dxvk_is_installed_backed_up_and_restored() {
     let f = Fixture::new();
@@ -2184,13 +2319,7 @@ fn swapping_a_build_removes_the_old_files_first() {
     f.install_build("dxvk", "dxvk-2.7", &["x64", "x32"]);
     f.install_build("dxvk", "dxvk-2.10", &["x64", "x32"]);
     // A DLL only the old build ships, so a leftover would be visible.
-    fs::write(
-        f.root
-            .path()
-            .join("data/wineo/dxvk/dxvk-2.7/x64/d3d10core.dll"),
-        "old",
-    )
-    .unwrap();
+    fs::write(f.data_dir().join("dxvk/dxvk-2.7/x64/d3d10core.dll"), "old").unwrap();
 
     assert_success(&f.run(&["set", "app", "dxvk=dxvk-2.7"]));
     assert!(f.system32("app").join("d3d10core.dll").is_file());
@@ -2273,7 +2402,7 @@ fn a_prefix_that_already_matches_is_left_alone() {
 
     // Removing the build it came from changes nothing: the DLLs were copied,
     // not linked, so the prefix still has what the config asks for.
-    fs::remove_dir_all(f.root.path().join("data/wineo/dxvk/dxvk-2.7")).unwrap();
+    fs::remove_dir_all(f.data_dir().join("dxvk/dxvk-2.7")).unwrap();
     let started = f.run(&["start", "app"]);
     assert_success(&started);
     assert!(
@@ -2302,6 +2431,36 @@ fn a_launch_is_refused_when_the_build_is_not_installed() {
         stderr(&refused)
     );
     assert!(!f.system32("app").join("dxgi.dll").exists());
+}
+
+/// Quotes typed into a build name are part of it, as the writer keeps
+/// them, so it's refused before anything is installed under the name
+/// without them.
+#[test]
+fn a_build_name_with_quotes_in_it_is_refused_before_installing() {
+    let f = Fixture::new();
+    f.environment("app", APP);
+    f.install_build("dxvk", "dxvk-2.7", &["x64", "x32"]);
+    f.install_build("vkd3d", "2.14", &["x64", "x86"]);
+    // DXVK in place, so vkd3d reaches the name check rather than being
+    // refused for want of it.
+    assert_success(&f.run(&["set", "app", "dxvk=dxvk-2.7"]));
+    let config = f.config_dir().join("environments/app.toml");
+    let before = fs::read_to_string(&config).unwrap();
+    for (key, text) in [
+        ("dxvk=\"dxvk-2.7\"", "invalid dxvk name `\"dxvk-2.7\"`"),
+        ("vkd3d=\"2.14\"", "invalid vkd3d name `\"2.14\"`"),
+    ] {
+        let refused = f.run(&["set", "app", key]);
+        assert!(!refused.status.success(), "{key} was allowed");
+        assert!(
+            stderr(&refused).contains(text),
+            "{key}: {}",
+            stderr(&refused)
+        );
+        assert_eq!(fs::read_to_string(&config).unwrap(), before, "{key}");
+    }
+    assert!(!f.system32("app").join("d3d12.dll").exists());
 }
 
 #[test]
@@ -2399,12 +2558,12 @@ fn a_real_dxvk_build_installs_and_comes_back_out() {
         "{} has no x64/dxgi.dll",
         source.display()
     );
-    let root = f.root.path().join("data/wineo/dxvk");
+    let root = f.data_dir().join("dxvk");
     fs::create_dir_all(&root).unwrap();
     symlink(&source, root.join("under-test")).unwrap();
 
     assert_success(&f.run(&["new", "-n", "d3d"]));
-    let prefix = f.root.path().join("data/wineo/prefixes/d3d");
+    let prefix = f.data_dir().join("prefixes/d3d");
     let system32 = prefix.join("drive_c/windows/system32");
     let before = fs::read(system32.join("d3d11.dll")).unwrap();
 
@@ -2456,7 +2615,7 @@ fn the_built_in_gaming_template_sets_up_a_whole_environment() {
     assert!(config.contains("dxvk = \"latest\""), "{config}");
     assert!(config.contains("vkd3d = \"latest\""), "{config}");
 
-    let prefix = f.root.path().join("data/wineo/prefixes/hades");
+    let prefix = f.data_dir().join("prefixes/hades");
     assert!(prefix.join("drive_c/windows/system32/dxgi.dll").is_file());
     assert!(prefix.join("drive_c/windows/system32/d3d12.dll").is_file());
     let shown = stdout(&f.run(&["status", "hades"]));
@@ -2476,7 +2635,7 @@ fn the_built_in_fails_clearly_with_no_builds_installed() {
     assert!(message.contains("dxvk"), "{message}");
     // Nothing was created, so a retry after extracting a build is clean.
     assert!(!f.config_dir().join("environments/hades.toml").exists());
-    assert!(!f.root.path().join("data/wineo/prefixes/hades").exists());
+    assert!(!f.data_dir().join("prefixes/hades").exists());
 }
 
 #[test]
@@ -2563,7 +2722,7 @@ fn a_template_that_cannot_be_used_fails_before_anything_is_created() {
             "{template} left a config behind"
         );
         assert!(
-            !f.root.path().join("data/wineo/prefixes/app").exists(),
+            !f.data_dir().join("prefixes/app").exists(),
             "{template} left a prefix behind"
         );
     }
@@ -3031,6 +3190,7 @@ fn record_unresolved(f: &Fixture, name: &str, text: &str) {
 }
 
 /// The group a Proton installer record names, as its leader's pid.
+#[cfg(target_os = "linux")]
 fn recorded_group(f: &Fixture, name: &str) -> u32 {
     fs::read_to_string(f.runtime(name).dir().join("operation.toml"))
         .unwrap()
@@ -3040,6 +3200,7 @@ fn recorded_group(f: &Fixture, name: &str) -> u32 {
         .expect("the record names a group")
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_crashed_proton_installer_is_stopped_through_its_group() {
     let f = Fixture::new();
@@ -3074,6 +3235,7 @@ fn a_crashed_proton_installer_is_stopped_through_its_group() {
     assert!(!f.installer_recorded("hades"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_process_group_that_reused_the_number_is_never_signalled() {
     let f = Fixture::new();
@@ -3186,6 +3348,7 @@ fn restart_is_refused_rather_than_cleaning_up() {
 }
 
 /// A `.lnk` pointing at `target`, with the one field a scan reads.
+#[cfg(target_os = "linux")]
 fn lnk(target: &str) -> Vec<u8> {
     fn set(bytes: &mut [u8], at: usize, value: u32) {
         bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -3213,6 +3376,8 @@ fn lnk(target: &str) -> Vec<u8> {
     out
 }
 
+// Desktop entries are Linux-only.
+#[cfg(target_os = "linux")]
 #[test]
 fn set_leaves_icons_for_later_while_an_installer_is_unresolved() {
     let f = Fixture::new();

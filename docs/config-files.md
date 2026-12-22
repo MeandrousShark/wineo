@@ -79,6 +79,8 @@ hiding a real prefix on an unmounted drive:
 |---|---|
 | A prefix of the runner's own layout | Nothing to build, already there |
 | A prefix of the other layout (Wine vs. Proton) | Refused |
+| On macOS, a CrossOver bottle (a folder with `cxbottle.conf`) with any other runner | Refused, and so is a Wine or Proton prefix with CrossOver |
+| On Linux, an arm64 CrossOver bottle | Refused, since Wine and Proton can't run it there. Any other bottle counts as the Wine or Proton prefix it holds |
 | Missing, but its parent exists and isn't empty | Built |
 | Missing, under wineo's prefix root | Built, making parent dirs if needed |
 | Missing, outside the prefix root, and its parent is missing too | Refused |
@@ -86,6 +88,9 @@ hiding a real prefix on an unmounted drive:
 | An empty dir under the prefix root | Built in it |
 | An empty dir outside the prefix root | Refused, with a hint to use `wineo setup` |
 | Anything else non-empty | Refused as not a prefix |
+
+A new [CrossOver bottle](macos.md#bottles) needs a path that doesn't exist
+yet, so an empty dir is refused there too.
 
 An empty dir looks exactly like an unmounted drive's mount point, so those
 rows with a hint are left to `wineo setup`, which asks first. It offers to build any

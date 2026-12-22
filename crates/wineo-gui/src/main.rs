@@ -1,5 +1,6 @@
 mod action_bar;
 mod app_art;
+mod app_dock;
 mod app_flow;
 mod app_grid;
 mod app_hide;
@@ -27,6 +28,7 @@ mod column_resize;
 mod coverflow;
 mod coverflow_widget;
 mod details_fade;
+mod dock;
 mod download_progress;
 mod downloads_page;
 mod downloads_work;
@@ -48,7 +50,7 @@ mod galaxy_fake;
 #[cfg(test)]
 mod gog_fake;
 // Shared with the other crates, which include the same file.
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod epic_fake;
 mod gog_library;
 mod grid;
@@ -65,13 +67,16 @@ mod library;
 mod library_actions;
 mod library_menu;
 mod library_states;
+mod linux_only;
 mod list_view;
 mod logview;
 mod menu_anchor;
+mod modifiers;
 mod more_menu;
 mod motion;
 mod multi_select;
 mod notes_dialog;
+mod open;
 mod order;
 mod pad;
 mod panel;
@@ -87,6 +92,7 @@ mod removal;
 mod remove_work;
 mod rescan;
 mod runner_label;
+mod runner_switch;
 mod search_drop;
 mod sections;
 mod settings;
@@ -101,6 +107,8 @@ mod star_pop;
 mod steam_auto;
 mod steam_nudge;
 mod task;
+#[cfg(test)]
+mod test_child;
 #[cfg(test)]
 #[allow(dead_code)]
 #[path = "../../wineo-core/tests/common/runners.rs"]
@@ -123,6 +131,9 @@ mod ui;
 mod version_picker;
 mod wake;
 mod wheel;
+#[cfg(test)]
+#[path = "../../wineo-core/tests/common/wineo_dirs.rs"]
+mod wineo_dirs;
 mod words;
 mod worker;
 mod zoom;
@@ -140,6 +151,7 @@ use std::time::Instant;
 use iced::widget::{image, scrollable};
 use iced::{Element, Settings, Subscription, Task, Theme, keyboard, window};
 use wineo_core::cancel::Token;
+use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::paths::Paths;
 #[cfg(test)]
 use wineo_core::runtime::State;
@@ -165,6 +177,9 @@ pub(crate) type Early = ControlFlow<Task<Message>, Task<Message>>;
 
 pub(crate) struct App {
     paths: Paths,
+    /// What this platform can do, read once at start. Tests build the app
+    /// with either list, so the Linux suite covers what macOS hides.
+    pub(crate) capabilities: Capabilities,
     pub(crate) palette: Palette,
     /// The saved appearance. The global Settings page's base replaces it
     /// whenever that page reads `library.toml`.
@@ -202,6 +217,8 @@ pub(crate) struct App {
     /// stands.
     adapter: pad::adapter::Control,
     pub(crate) tray: tray::Tray,
+    /// The Dock on macOS, which takes the tray's place there.
+    pub(crate) dock: dock::Dock,
     /// The session bus name this app owns for its root, which other
     /// launches call `Show` on. None in tests and without a bus.
     pub(crate) instance: Option<instance::Instance>,
@@ -333,6 +350,7 @@ pub(crate) struct App {
     places: std::cell::RefCell<Option<(grid_motion::PlacesKey, std::rc::Rc<grid_motion::Places>)>>,
     collapse: collapse::Collapse,
     pub(crate) motion: motion::Motion,
+    pub(crate) motion_reads: motion::Reads,
     /// The interface size in percent the window draws at: the Appearance
     /// draft's while Settings shows it, the saved one otherwise.
     pub(crate) interface_size: u16,
@@ -393,6 +411,8 @@ pub(crate) struct App {
     /// The wait for coverflow's last resize to settle, aborted by the next.
     resize_wait: Option<iced::task::Handle>,
     pub(crate) operation: Option<Operation>,
+    /// The other CrossOver a runner-not-found error offers.
+    runner_switch: runner_switch::Switch,
     /// The game an install or uninstall request is being handed to Steam for.
     pub(crate) steam_request: Option<String>,
     pub(crate) panel_error: Option<PanelError>,
@@ -415,6 +435,8 @@ pub(crate) struct App {
     steamgriddb_completed_sequence: u64,
     steamgriddb_availability_sequence: u64,
     steamgriddb_available: bool,
+    /// A key was saved or removed since availability was last set.
+    steamgriddb_key_changed: bool,
     steamgriddb_input_session_sequence: u64,
     steamgriddb_pending: HashSet<(u64, u64)>,
     steamgriddb_late_result: Option<settings::Event>,
@@ -560,6 +582,9 @@ pub(crate) enum Message {
     LaunchNote(String, String),
     InstallPhase(String, bool),
     StartFinished(String, Result<wineo_core::launch::StartOutcome, PanelError>),
+    /// A start that failed because the environment's CrossOver isn't usable
+    /// while the other one is.
+    StartNeedsSwitch(String, PanelError),
     StopFinished(String, Result<Vec<String>, PanelError>),
     Install,
     Uninstall(String),
@@ -620,8 +645,12 @@ pub(crate) enum Message {
     SectionClicked(sidebar::Section),
     Rebuild,
     CollapseTick(u64, Instant),
-    /// The desktop's animation switch says to reduce motion.
+    /// The desktop's animation switch says to reduce motion. Only Linux's
+    /// portal sends this.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     SystemMotion(bool),
+    /// What macOS's numbered read of the switch gave.
+    SystemMotionRead(u64, bool),
     TrashBadgeLoaded(sidebar::TrashBadge),
     ArtLoaded(ArtKey, bool, Result<image::Handle, String>),
     /// A tilt of the art, gray or not, warped off the UI thread.
@@ -772,6 +801,14 @@ pub(crate) enum Message {
     TrayPolled(u64, BTreeSet<String>),
     /// An environment's last play time, read after the poll saw it stop.
     TrayPlayed(String, Option<jiff::Timestamp>),
+    /// The app has launched, so the Dock can be installed.
+    #[cfg(target_os = "macos")]
+    DockInstall,
+    /// A Dock click or row, or a quit AppKit asks about.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Dock(dock::Event),
+    /// The exit's last step, with the Dock installed.
+    Exit,
     /// Another launch for this root asked for the window.
     Show,
     /// What the controller reader saw.
@@ -788,12 +825,33 @@ pub(crate) enum Message {
     /// A remap row's wait for a pad button may be over, tagged with its
     /// wakeup.
     CaptureTimeout(u64),
+    /// What a lookup, by its generation, found about moving to the other
+    /// CrossOver.
+    SwitchOffered(u64, Option<runner_switch::Found>),
+    /// The runner-not-found error's button.
+    SwitchRunner,
+    /// What moving to the other CrossOver did.
+    RunnerSwitched(Result<runner_switch::Done, String>),
+}
+
+/// The capability list the app runs on. Tests stay on the Linux list on
+/// any host, so a macOS run checks the same things, and inject the other.
+pub(crate) fn host_capabilities() -> Capabilities {
+    #[cfg(test)]
+    return Capabilities::LINUX;
+    #[cfg(not(test))]
+    Capabilities::current()
 }
 
 impl App {
     fn boot(paths: Paths) -> (Self, Task<Message>) {
+        Self::boot_on(paths, host_capabilities())
+    }
+
+    fn boot_on(paths: Paths, capabilities: Capabilities) -> (Self, Task<Message>) {
         let mut app = Self {
             paths,
+            capabilities,
             palette: Palette::DARK,
             appearance: Appearance::default(),
             desktop: wineo_core::library::Desktop::default(),
@@ -810,6 +868,7 @@ impl App {
             pad_checking: false,
             adapter: pad::adapter::Control::default(),
             tray: tray::Tray::default(),
+            dock: dock::Dock::default(),
             instance: None,
             left: false,
             leaving: None,
@@ -883,6 +942,7 @@ impl App {
             places: Default::default(),
             collapse: collapse::Collapse::default(),
             motion: motion::Motion::default(),
+            motion_reads: motion::Reads::default(),
             interface_size: wineo_core::library::INTERFACE_SIZE_MIN,
             font_wanted: None,
             font: fonts::BUILT_IN,
@@ -918,6 +978,7 @@ impl App {
             scroll_wake: wake::Wake::default(),
             resize_wait: None,
             operation: None,
+            runner_switch: runner_switch::Switch::default(),
             steam_request: None,
             panel_error: None,
             hook_stop_confirm: None,
@@ -937,6 +998,7 @@ impl App {
             steamgriddb_completed_sequence: 0,
             steamgriddb_availability_sequence: 0,
             steamgriddb_available: false,
+            steamgriddb_key_changed: false,
             steamgriddb_input_session_sequence: 0,
             steamgriddb_pending: HashSet::new(),
             steamgriddb_late_result: None,
@@ -1004,6 +1066,7 @@ impl App {
             checkups: HashMap::new(),
             check_generation: 0,
         };
+        app.shown.set_capabilities(capabilities);
         // Read once, here, so the first cards already show in the saved
         // order. A read takes no lock and never writes.
         let saved = wineo_core::library::load(&app.paths);
@@ -1016,7 +1079,8 @@ impl App {
         app.sync_input();
         app.themes = theme::customs(&wineo_core::themes::list(&app.paths));
         app.sync_palette();
-        app.sync_motion();
+        // `run` reads the system's switch once the app is built.
+        let _ = app.sync_motion();
         app.sync_interface_size();
         app.sync_font();
         // Once, before the first frame, so nothing shows in a language it
@@ -1054,12 +1118,7 @@ impl App {
         })
         .discard();
         let key_presence = settings::key_presence_task(app.paths.clone(), app.steamgriddb_sequence);
-        let gog_check = gog_library::check_task(app.paths.clone(), app.gog_updates.asked_all());
-        let epic_check = epic_library::check_task(
-            app.paths.clone(),
-            app.epic_updates.asked_all(),
-            &app.epic_calls,
-        );
+        let store_checks = app.store_checks();
         let (main_window, open) =
             open_main_window(launch, app.interface_size, app.fullscreen.is_set());
         app.main_window = Some(main_window);
@@ -1073,12 +1132,36 @@ impl App {
                 badge,
                 prune,
                 key_presence,
-                gog_check,
-                epic_check,
+                store_checks,
                 iced::system::theme().map(Message::ThemeChanged),
             ]),
         )
     }
+    /// Whether this platform can do `feature`, by the list read at start.
+    pub(crate) fn can(&self, feature: Feature) -> bool {
+        self.capabilities.has(feature)
+    }
+
+    /// The GOG and Epic update checks at start, each only where the
+    /// platform has its store.
+    fn store_checks(&mut self) -> Task<Message> {
+        let gog = if self.can(Feature::Gog) {
+            gog_library::check_task(self.paths.clone(), self.gog_updates.asked_all())
+        } else {
+            Task::none()
+        };
+        let epic = if self.can(Feature::Epic) {
+            epic_library::check_task(
+                self.paths.clone(),
+                self.epic_updates.asked_all(),
+                &self.epic_calls,
+            )
+        } else {
+            Task::none()
+        };
+        Task::batch([gog, epic])
+    }
+
     fn theme(&self) -> Theme {
         self.palette.theme()
     }
@@ -1129,14 +1212,22 @@ impl App {
     }
 
     /// Follows the Appearance draft like `sync_palette`, so the Motion
-    /// dropdown previews at once.
-    fn sync_motion(&mut self) {
+    /// dropdown previews at once. Returns whether the setting came to follow
+    /// the system.
+    fn sync_motion(&mut self) -> bool {
+        let before = self.motion.setting;
         self.motion.setting = self
             .settings
             .as_ref()
             .and_then(|page| page.appearance())
             .map_or(self.appearance.motion, |form| form.draft.motion);
         self.grid_motion.set_reduced(self.motion.reduced());
+        self.motion.setting != before && self.motion.setting == wineo_core::library::Motion::System
+    }
+
+    /// Asks macOS for its switch, if the setting in effect follows it.
+    fn read_system_motion(&mut self) -> Task<Message> {
+        self.motion_reads.start(self.motion.setting)
     }
 
     /// Follows the Appearance draft like `sync_palette`, so a font previews at
@@ -1221,6 +1312,7 @@ impl App {
             || self.art_busy()
             || self.flow.as_ref().is_some_and(flow::Page::busy)
             || self.settings.as_ref().is_some_and(|page| page.saving)
+            || self.runner_switch_running()
     }
 
     // Only tests ask now: spinners animate themselves while drawn.
@@ -1247,20 +1339,26 @@ impl App {
         }
         self.steamgriddb_availability_sequence = sequence;
         self.steamgriddb_sequence = self.steamgriddb_sequence.max(sequence);
-        if self.steamgriddb_available == available {
-            return Task::none();
-        }
+        let key_changed = std::mem::take(&mut self.steamgriddb_key_changed);
+        let appeared = available && !self.steamgriddb_available;
         self.steamgriddb_available = available;
-        if !available {
+        if !appeared && !(available && key_changed) {
             return Task::none();
         }
-        let paths = self.paths.clone();
-        Task::batch(self.art_pages.iter_mut().map(|(name, page)| {
-            let name = name.clone();
-            let generation = page.generation;
-            page.lookup_game(&paths, true)
-                .map(move |event| Message::ArtPage(name.clone(), generation, event))
-        }))
+        // Only the page on screen looks its game up, since each lookup reads
+        // the key. A closed one does when it opens again.
+        let Some(name) = self.art_page.clone() else {
+            return Task::none();
+        };
+        let Some(page) = self.art_pages.get_mut(&name) else {
+            return Task::none();
+        };
+        let generation = page.generation;
+        let mut lookup = page.key_ready(&self.paths, true);
+        if appeared {
+            lookup = Task::batch([lookup, page.lookup_game(&self.paths, true)]);
+        }
+        lookup.map(move |event| Message::ArtPage(name.clone(), generation, event))
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -1338,8 +1436,10 @@ impl App {
         } else {
             Subscription::none()
         };
-        // The tray's Stop rows need what runs while the rescan is paused.
-        let tray_poll = if tray_on && !self.focused {
+        // The tray's Stop rows need what runs while the rescan is paused,
+        // and the Dock's Play rows and a hidden window's return need what
+        // stopped.
+        let tray_poll = if self.light_poll_runs() {
             Subscription::run_with(
                 tray::Poll {
                     paths: self.paths.clone(),
@@ -1356,11 +1456,17 @@ impl App {
             }
             _ => Subscription::none(),
         };
+        let dock = if self.dock_listens() {
+            dock::subscription()
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
             rescan,
             settings_tick,
             tray,
             tray_poll,
+            dock,
             shows,
             iced::system::theme_changes().map(Message::ThemeChanged),
             motion::subscription(),
@@ -1408,11 +1514,24 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         let poll_focus = self.toast_focus_may_have_changed(&message);
         let screen = self.screen_key();
+        let prompt_was_up = self.prompt_showing();
+        let shows = self.dock.shows;
         let task = self.update_message(message);
+        self.settle_switch();
+        let prompt = self.show_raised_prompt(prompt_was_up || self.dock.shows != shows);
         // One place for every path that changes the theme: an Appearance
         // edit, a save, Revert, leaving Settings, or the system's mode.
         self.sync_palette();
-        self.sync_motion();
+        let motion = if self.sync_motion() {
+            self.read_system_motion()
+        } else {
+            Task::none()
+        };
+        // A window that closed took its file panel along, so a page opened in
+        // the next one can ask again.
+        if self.main_window.is_none() {
+            picker::forget();
+        }
         let rescaled = self.sync_interface_size();
         self.sync_font();
         self.sync_language();
@@ -1424,6 +1543,7 @@ impl App {
         if self.tray.service && self.desktop.tray {
             self.sync_tray_menu();
         }
+        self.sync_dock();
         // One place for every path that changes the selection.
         self.sync_cursor();
         let strip = self.sync_strip();
@@ -1499,7 +1619,9 @@ impl App {
         } else {
             Task::none()
         };
-        Task::batch([task, strip, focus, wakes, rescaled, fullscreen])
+        Task::batch([
+            task, prompt, strip, focus, wakes, rescaled, fullscreen, motion,
+        ])
     }
 
     fn update_message(&mut self, message: Message) -> Task<Message> {
@@ -1545,6 +1667,7 @@ impl App {
                     | Message::Uninstall(_)
                     | Message::Stop
                     | Message::CleanUp
+                    | Message::SwitchRunner
                     | Message::CancelStart
                     | Message::OpenLog
                     | Message::CloseLog
@@ -1725,6 +1848,13 @@ impl App {
                 Task::none()
             }
             Message::StartFinished(name, result) => self.start_finished(name, result),
+            Message::StartNeedsSwitch(name, error) => self.start_needs_switch(name, error),
+            Message::SwitchOffered(generation, found) => {
+                self.switch_offered(generation, found);
+                Task::none()
+            }
+            Message::SwitchRunner => self.switch_runner(),
+            Message::RunnerSwitched(result) => self.runner_switched(result),
             Message::StopFinished(name, result) => self.stop_finished(name, result),
             Message::OpenLog => self.open_log(),
             Message::CloseLog => {
@@ -1796,7 +1926,8 @@ impl App {
                 } else {
                     self.focused = true;
                     let refresh = self.update(Message::Refresh);
-                    Task::batch([refresh, self.release_held_error()])
+                    let motion = self.read_system_motion();
+                    Task::batch([refresh, self.release_held_error(), motion])
                 }
             }
             Message::Section(section) => self.navigate_section(section),
@@ -1825,6 +1956,12 @@ impl App {
             }
             Message::SystemMotion(reduced) => {
                 self.motion.system_reduced = reduced;
+                Task::none()
+            }
+            Message::SystemMotionRead(sequence, reduced) => {
+                if self.motion_reads.is_newest(sequence) {
+                    self.motion.system_reduced = reduced;
+                }
                 Task::none()
             }
             Message::LibraryScanned(generation, discovery, result, problem) => {
@@ -2194,6 +2331,10 @@ impl App {
                 self.tray_played(name, played);
                 Task::none()
             }
+            #[cfg(target_os = "macos")]
+            Message::DockInstall => self.install_dock(),
+            Message::Dock(event) => self.dock_event(event),
+            Message::Exit => self.exit_answering(),
         })
     }
 
@@ -2324,6 +2465,7 @@ impl App {
             || self.operation.is_some()
             || self.flow.as_ref().is_some_and(flow::Page::busy)
             || self.settings.as_ref().is_some_and(|page| page.saving)
+            || self.runner_switch_running()
     }
 
     /// Rereads the disk facts `view` shows reasons from. Cheap enough to run
@@ -2529,9 +2671,11 @@ fn run() -> anyhow::Result<()> {
     iced::daemon(
         move || {
             let (mut app, task) = App::boot(paths.clone());
-            app.tray.service = true;
+            app.tray.service = tray_service();
             app.instance = instance.clone();
-            (app, task)
+            // Here, not in `boot`, so a test that runs boot never starts it.
+            let motion = app.read_system_motion();
+            (app, Task::batch([task, motion, dock::boot()]))
         },
         App::update,
         App::window_view,
@@ -2545,6 +2689,12 @@ fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Whether the app serves a tray icon. macOS has the Dock instead (plan
+/// 0078, Q18).
+fn tray_service() -> bool {
+    cfg!(target_os = "linux")
+}
+
 fn app_icon() -> Option<window::Icon> {
     let (rgba, width, height) = icon_rgba(None)?;
     window::icon::from_rgba(rgba, width, height).ok()
@@ -2552,6 +2702,7 @@ fn app_icon() -> Option<window::Icon> {
 
 /// The tray's pixmaps at 32 and 64 px, ARGB32 in network order, for a build
 /// that isn't installed and has no `wineo-gui` icon to find by name.
+#[cfg(target_os = "linux")]
 pub(crate) fn tray_icons() -> Vec<ksni::Icon> {
     [32, 64]
         .into_iter()
@@ -2643,6 +2794,8 @@ fn window_settings(size: iced::Size, interface_size: u16) -> window::Settings {
         min_size: Some(app_window::open_min_size(interface_size)),
         exit_on_close_request: false,
         icon: app_icon(),
+        // Wayland's app id, which matches the desktop entry.
+        #[cfg(target_os = "linux")]
         platform_specific: window::settings::PlatformSpecific {
             application_id: "wineo-gui".to_owned(),
             ..window::settings::PlatformSpecific::default()
@@ -2723,5 +2876,7 @@ pub(crate) fn event_message(event: iced::Event, status: iced::event::Status) -> 
     }
 }
 
+#[cfg(test)]
+mod capability_tests;
 #[cfg(test)]
 mod tests;

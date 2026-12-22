@@ -32,7 +32,8 @@ The source and any external launcher using it must be idle during the copy.
 Before reviewing, wineo waits for wine to exit in the source prefix, since
 wineserver lingers for a few seconds after the last program exits. Wineo checks
 its own operations, but external launchers do not use Wineo locks.
-Clone does not run Wine or launch the game. External game folders and other
+Clone does not run Wine or launch the game, though CrossOver gives a copied
+[bottle](macos.md#bottles) its own ID. External game folders and other
 dependencies stay in place and are listed during review.
 
 The clone keeps the source runner, architecture, compatibility settings,

@@ -184,11 +184,11 @@ fn enter_and_space_choose_the_focused_row_but_ctrl_enter_does_not() {
         assert_eq!(messages, ["b"], "{key:?}");
         assert_eq!(status, Status::Captured);
     }
-    let (messages, status) = press(&mut laid, Named::Enter, Modifiers::CTRL);
+    let (messages, status) = press(&mut laid, Named::Enter, Modifiers::COMMAND);
     assert!(messages.is_empty());
     assert_eq!(status, Status::Ignored, "the flow's submit gets it");
     // Only Enter is the submit; Ctrl+Space still chooses, like any control.
-    let (messages, _) = press(&mut laid, Named::Space, Modifiers::CTRL);
+    let (messages, _) = press(&mut laid, Named::Space, Modifiers::COMMAND);
     assert_eq!(messages, ["b"]);
 }
 

@@ -6,6 +6,9 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
+#[path = "../../wineo-core/tests/common/wineo_dirs.rs"]
+mod wineo_dirs;
+
 const SHORTCUT_SCRIPT: &str = r#"
 Set shell = CreateObject("WScript.Shell")
 Set shortcut = shell.CreateShortcut(WScript.Arguments(0))
@@ -21,9 +24,15 @@ fn wineo(root: &Path) -> Command {
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_STATE_HOME", root.join("state"))
+        .envs(wineo_dirs::macos_home(root))
+        .envs([wineo_dirs::no_crossover(root)])
+        .envs([wineo_dirs::no_keyring()])
         .env("WINEO_LANGUAGE", "en-US")
         .env("WINEDEBUG", "-all")
-        .env("WINEPREFIX", root.join("data/wineo/prefixes/app"));
+        .env(
+            "WINEPREFIX",
+            wineo_dirs::data_dir(root).join("prefixes/app"),
+        );
     command
 }
 
@@ -98,7 +107,7 @@ fn real_wine_programs_desktop_entry_icon_and_launch() {
 
     let created = run_wineo(root.path(), &["new", "-n", "app"]);
     assert_success(&created);
-    let prefix = root.path().join("data/wineo/prefixes/app");
+    let prefix = wineo_dirs::data_dir(root.path()).join("prefixes/app");
     make_shortcut(root.path(), &prefix);
 
     let programs = run_wineo(root.path(), &["programs", "app"]);

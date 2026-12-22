@@ -1,16 +1,20 @@
+#[cfg(target_os = "linux")]
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
 use std::fs;
 
+#[cfg(target_os = "linux")]
 use wineo_core::epic::install;
 use wineo_core::epic::update::DlcStatus;
 use wineo_core::runtime::State;
 
 use super::*;
 use crate::Message;
+#[cfg(target_os = "linux")]
 use crate::flow::epic_update::tests::installed;
 use crate::tests::{app, card as test_card};
 
-fn status(name: &str, state: UpdateState) -> Status {
+pub(crate) fn status(name: &str, state: UpdateState) -> Status {
     Status {
         environment: name.to_owned(),
         app_name: "AppOffline".to_owned(),
@@ -34,6 +38,7 @@ fn epic_card(unfinished: Option<Work>) -> Option<EpicCard> {
     })
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_card_reads_work_left_from_wineos_record() {
     let epic = installed();
@@ -118,6 +123,7 @@ fn a_check_landing_after_a_newer_change_keeps_it() {
     assert!(state.status("offline-game").is_none());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_background_check_asks_only_when_logged_in_and_marks_cards() {
     let epic = installed();
@@ -306,6 +312,7 @@ fn a_record_changed_elsewhere_is_seen_on_the_next_rescan_and_checked_again() {
     assert!(local_changes(&app.cards, &[new]).is_empty());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn leaving_finish_install_forgets_the_cards_old_update_status() {
     let epic = crate::epic_fake::Epic::new();
@@ -352,6 +359,7 @@ fn calls_are_counted_until_they_end_and_a_newer_one_with_the_key_replaces_the_ol
     assert!(!calls.running());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn closing_the_window_mid_recheck_stops_legendary_and_then_exits() {
     use std::time::{Duration, Instant};
@@ -380,6 +388,7 @@ fn closing_the_window_mid_recheck_stops_legendary_and_then_exits() {
     assert!(epic.sweep().is_empty());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn closing_or_leaving_mid_settings_call_stops_legendary() {
     use std::time::{Duration, Instant};
@@ -409,6 +418,7 @@ fn closing_or_leaving_mid_settings_call_stops_legendary() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn closing_the_window_mid_startup_check_stops_legendary() {
     use std::time::{Duration, Instant};

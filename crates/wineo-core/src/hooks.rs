@@ -1,6 +1,7 @@
 //! Shell hooks, separate from the program's environment and run state.
 
 use std::fs::File;
+use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -254,6 +255,7 @@ pub fn run(
     let mut spawned = Spawned {
         child,
         finished: false,
+        gave_up: false,
     };
     let group = spawned.child.id();
     let running = Identity {
@@ -270,6 +272,7 @@ pub fn run(
         stop_timeout,
         process::group_has_live_members,
         || guard.hook_request(token),
+        &mut spawned.gave_up,
     )?;
     let status = spawned
         .child
@@ -291,7 +294,14 @@ fn wait_for_exit(
     stop_timeout: Duration,
     group_members: impl Fn(u32) -> Option<bool>,
 ) -> Result<bool> {
-    wait_for_exit_requested(child, token, stop_timeout, group_members, || Ok(()))
+    wait_for_exit_requested(
+        child,
+        token,
+        stop_timeout,
+        group_members,
+        || Ok(()),
+        &mut false,
+    )
 }
 
 const REQUEST_POLL: Duration = Duration::from_millis(20);
@@ -305,6 +315,7 @@ fn wait_for_exit_requested(
     stop_timeout: Duration,
     group_members: impl Fn(u32) -> Option<bool>,
     mut request: impl FnMut() -> Result<()>,
+    gave_up: &mut bool,
 ) -> Result<bool> {
     let mut escalation = process::Escalation::new(stop_timeout, None);
     let ended = process::stop_group_probed(
@@ -320,6 +331,7 @@ fn wait_for_exit_requested(
     .context(|| "failed to stop the hook process group".to_owned())?
     // `Spawned` kills and reaps the group as `run` returns an error.
     .map_err(|(err, ended)| {
+        *gave_up = true;
         process::failed_stop(err, ended == process::Ended::Stopped, UNCONFIRMED)
     })?;
     match ended {
@@ -334,6 +346,9 @@ fn wait_for_exit_requested(
 struct Spawned {
     child: Child,
     finished: bool,
+    /// The stop gave up, having killed the group until none was left or its
+    /// bound ran out.
+    gave_up: bool,
 }
 
 impl Drop for Spawned {
@@ -342,7 +357,11 @@ impl Drop for Spawned {
             // This child is never reaped before cleanup, so its group number
             // cannot have been reused even if saving its identity failed.
             // Bounded, so a leader stuck in uninterruptible sleep can't hang.
-            process::kill_and_reap(&mut self.child);
+            if self.gave_up {
+                process::kill_once_and_reap(&mut self.child);
+            } else {
+                process::kill_and_reap(&mut self.child);
+            }
         }
     }
 }
@@ -386,6 +405,8 @@ pub fn spawn_started(
         child,
         identity: None,
         finished: false,
+        gave_up: false,
+        members: process::group_has_live_members,
     };
     // Read while the shell is unreaped, so the identity can't be a stranger's.
     running.identity = Identity::of(running.child.id());
@@ -406,6 +427,11 @@ pub struct Running {
     child: Child,
     identity: Option<Identity>,
     finished: bool,
+    /// The stop gave up, having killed the group until none was left or its
+    /// bound ran out.
+    gave_up: bool,
+    /// Reads the group's live members; tests stand in for it.
+    members: fn(u32) -> Option<bool>,
 }
 
 impl Running {
@@ -463,13 +489,16 @@ impl Running {
                 }
                 Ok(())
             },
-            process::group_has_live_members,
+            self.members,
         )
         .context(|| "failed to stop the started hook's process group".to_owned())?;
         let ended = match ended {
             Ok(ended) => ended,
-            // The drop kills the group again and reaps what it can.
-            Err((err, _)) => return Err(err),
+            // The drop kills the group once more and reaps what it can.
+            Err((err, _)) => {
+                self.gave_up = true;
+                return Err(err);
+            }
         };
         let status = self
             .child
@@ -489,13 +518,56 @@ impl Running {
     }
 }
 
-const STARTED_UNCONFIRMED: &str = "the started hook's processes could not be confirmed stopped";
+pub(crate) const STARTED_UNCONFIRMED: &str =
+    "the started hook's processes could not be confirmed stopped";
+
+/// What the drop says when a member outlived its kills. Dropping has no
+/// channel to return it on, like `launch/orchestration.rs`'s warnings.
+pub(crate) const STARTED_OUTLIVED: &str =
+    "the started hook's processes were still running after wineo stopped them";
+
+/// Ends a started hook that was never reaped, within `bound`. True when it
+/// ran out of time with a member still alive. A stop that gave up already
+/// reported its own error, so it is never true then.
+fn end_started(
+    child: &mut Child,
+    gave_up: bool,
+    bound: Duration,
+    members: impl Fn(u32) -> Option<bool>,
+) -> bool {
+    if gave_up {
+        process::kill_once_and_reap(child);
+        false
+    } else {
+        process::kill_and_reap_report(child, bound, members).member_left
+    }
+}
+
+/// [`end_started`], writing the warning to `out` when a member outlived it.
+/// Write errors are ignored: a drop must never panic over a closed stderr.
+fn end_started_and_warn(
+    child: &mut Child,
+    gave_up: bool,
+    bound: Duration,
+    members: impl Fn(u32) -> Option<bool>,
+    out: &mut impl Write,
+) {
+    if end_started(child, gave_up, bound, members) {
+        let _ = writeln!(out, "warning: {STARTED_OUTLIVED}.");
+    }
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
         if !self.finished {
             // Still unreaped, so the group number is still the hook's.
-            process::kill_and_reap(&mut self.child);
+            end_started_and_warn(
+                &mut self.child,
+                self.gave_up,
+                process::CLEANUP_BOUND,
+                self.members,
+                &mut std::io::stderr(),
+            );
         }
     }
 }

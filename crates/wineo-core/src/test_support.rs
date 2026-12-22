@@ -4,6 +4,7 @@ use std::fs;
 use std::io;
 
 use crate::environment::EnvironmentIdentity;
+use crate::key_store::{Keyring, KeyringError};
 use crate::paths::Paths;
 
 /// Replaces `name` the way `rm` and then making it again would, as far as
@@ -51,4 +52,50 @@ pub fn identity(paths: &Paths, name: &str) -> EnvironmentIdentity {
 /// this crate's own tests.
 pub fn on_hook(at: &'static str, hook: impl FnOnce() + 'static) {
     crate::art::on_test_hook(at, hook);
+}
+
+/// Runs `hook` once, the first time this thread finds the lock that
+/// `Locks::config` takes for `file` held by someone else. It keeps trying for
+/// the lock after that. Waiting on any other lock doesn't run it.
+pub fn on_lock_wait(paths: &Paths, file: &std::path::Path, hook: impl FnOnce() + 'static) {
+    let locks = crate::operation::Locks::new(paths);
+    crate::operation::lock_wait_hooks::on_config_wait(&locks, file, hook);
+}
+
+/// Where this build looks for the CrossOver apps, so a test can show it
+/// never reaches the real `/Applications`.
+pub fn crossover_search_roots() -> Vec<std::path::PathBuf> {
+    crate::crossover::search_roots(Some(std::path::Path::new("/Users/someone")))
+}
+
+/// Whether this build stays off the system keyring even when nothing set
+/// `WINEO_TEST_NO_KEYRING`, as every test build must.
+pub fn stays_off_the_keyring() -> bool {
+    crate::key_store::choice_without_the_switch() != crate::key_store::Choice::System
+}
+
+/// Set for a `wineo` a test runs, it makes any use of the system keyring fail
+/// unless `WINEO_TEST_NO_KEYRING` is set too. Only test builds know it.
+pub const KEYRING_TRIPWIRE: &str = "WINEO_TEST_KEYRING_TRIPWIRE";
+
+pub(crate) struct TrippedKeyring;
+
+fn tripped<T>() -> Result<T, KeyringError> {
+    Err(KeyringError::Failed(
+        "a shipped wineo would have used the real one here".to_owned(),
+    ))
+}
+
+impl Keyring for TrippedKeyring {
+    fn get(&self) -> Result<Option<String>, KeyringError> {
+        tripped()
+    }
+
+    fn set(&self, _key: &str) -> Result<(), KeyringError> {
+        tripped()
+    }
+
+    fn delete(&self) -> Result<bool, KeyringError> {
+        tripped()
+    }
 }

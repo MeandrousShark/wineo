@@ -133,7 +133,9 @@ the hook is gone.
   `status` and the app put any warning in the run log. wineo kills the hook
   only once it's sure the process is the hook it started. One from before
   a reboot counts as gone, and one it can't be sure about is left alone
-  with a warning.
+  with a warning. After killing it, `wineo stop` and `wineo validate --fix`
+  wait a while for its processes to go, and warn if some are still
+  running then.
 - An environment with only a `started` hook takes no locks for it, and the
   hook still gets `WINEO_PREFIX`.
 

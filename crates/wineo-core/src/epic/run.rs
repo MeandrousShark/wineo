@@ -87,6 +87,7 @@ pub(crate) fn run(
             }
         },
     );
+    let gave_up = matches!(stopped, Ok(Err(_)));
     let ended = match stopped {
         Ok(Ok(Ended::Exited)) => {
             // Anything it left behind in its group would hold the pipes
@@ -105,7 +106,13 @@ pub(crate) fn run(
         Err(error) => Err(failed(format!("couldn't wait for it: {error}"))),
     };
     if let Err(error) = ended {
-        process::kill_and_reap(&mut child);
+        // A timeout gave up through a stop that already killed the group
+        // until none was left or its bound ran out.
+        if gave_up {
+            process::kill_once_and_reap(&mut child);
+        } else {
+            process::kill_and_reap(&mut child);
+        }
         // Readers of a group that couldn't be confirmed gone are left to
         // finish on their own.
         let _ = (stdout.wait(), stderr.wait());

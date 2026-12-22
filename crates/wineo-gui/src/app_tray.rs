@@ -19,9 +19,19 @@ impl App {
         self.tray.service && self.desktop.tray && self.tray.available
     }
 
-    /// The window's close button hides instead of quitting.
+    /// The window's close button hides instead of quitting: always with the
+    /// Dock, as Mac apps do, whatever Keep running in the tray says, and
+    /// otherwise with that setting while a tray shows.
     pub(crate) fn keeps_running(&self) -> bool {
-        self.desktop.close == CloseWindow::Tray && self.tray_shown() && !self.closing
+        !self.closing
+            && (self.dock.installed
+                || (self.desktop.close == CloseWindow::Tray && self.tray_shown()))
+    }
+
+    /// Something can bring a closed window back: the Dock, or a tray that
+    /// shows.
+    pub(crate) fn window_comes_back(&self) -> bool {
+        self.dock.installed || self.tray_shown()
     }
 
     /// Whether `name` runs, by the light poll while it stands in for the
@@ -39,8 +49,8 @@ impl App {
     }
 
     /// The menu for what the app knows now: the three most recently played
-    /// things that aren't hidden or running, newest first, and what runs in
-    /// the library's sort order.
+    /// things that aren't hidden, running, or Linux only, newest first, and
+    /// what runs in the library's sort order.
     pub(crate) fn tray_menu(&self) -> Menu {
         let starting = self
             .operation
@@ -53,7 +63,11 @@ impl App {
             .iter()
             .filter(|card| {
                 let name = Some(card.name.as_str());
-                !card.hidden && !self.tray_running(card) && starting != name && trashed != name
+                !card.hidden
+                    && card.refused.is_none()
+                    && !self.tray_running(card)
+                    && starting != name
+                    && trashed != name
             })
             .filter_map(|card| Some((self.last_played(card)?, card)))
             .collect();
@@ -237,7 +251,13 @@ impl App {
     /// can't pass the tray's activation token, since iced takes none, so a
     /// compositor may refuse to focus it.
     pub(crate) fn open_window(&mut self) -> Task<Message> {
+        self.dock.shows = self.dock.shows.wrapping_add(1);
         match self.main_window {
+            // winit won't focus a minimized window, and a Dock click or a
+            // quit's question on the Mac needs it back.
+            Some(id) if self.dock.installed => {
+                window::minimize(id, false).chain(window::gain_focus(id))
+            }
             Some(id) => window::gain_focus(id),
             None => {
                 let (id, open) = crate::open_main_window(
@@ -273,6 +293,13 @@ impl App {
         let Some(id) = self.main_window.take() else {
             return drag;
         };
+        // A quit prompt nobody can see is a no, as Keep working is; the
+        // prompt stays for when the window comes back, as it does on Linux.
+        // Without a prompt the quit still goes ahead, and whatever ends its
+        // wait answers it.
+        if self.dock.quit_asked && self.prompt_showing() && !self.exiting {
+            self.dock.answer(false);
+        }
         self.focused = false;
         self.close_pad_gate();
         self.modifiers = keyboard::Modifiers::empty();
@@ -310,7 +337,8 @@ impl App {
         }
     }
 
-    /// Shows a held error in `name`'s panel, which just opened. The error
+    /// Shows a held error, or a runner switch's result, in `name`'s panel,
+    /// which just opened. The error
     /// belongs to its card, so another card's panel leaves it held.
     pub(crate) fn show_held_error(&mut self, name: &str) {
         if self
@@ -322,6 +350,7 @@ impl App {
         {
             self.panel_error = Some(error);
         }
+        self.show_held_switch(name);
     }
 
     /// The light poll's running set. What it no longer lists has stopped,

@@ -1,5 +1,5 @@
 //! The fake wine, wineserver, gamemoderun, and umu scripts, and a fixture
-//! that points every XDG directory into a temporary root, shared by the test
+//! that points wineo's folders into a temporary root, shared by the test
 //! files that drive wineo against them.
 
 #![allow(dead_code)]
@@ -18,11 +18,22 @@ use wineo_core::runtime::Runtime;
 mod runners;
 #[path = "../../../wineo-core/tests/common/test_script.rs"]
 mod test_script;
+#[path = "../../../wineo-core/tests/common/wineo_dirs.rs"]
+pub mod wineo_dirs;
 pub use runners::{FAKE_CMD, FAKE_GAMEMODERUN, FAKE_UMU, FAKE_WINE, FAKE_WINESERVER};
 pub use test_script::{kill_fake_programs, write_script};
-// Only some test files guard a spawned process.
+// Only some test files guard a spawned process or look at one.
 #[allow(unused_imports)]
-pub use test_script::KillOnDrop;
+pub use runners::STATE_OF;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+pub use test_script::processes_with_environment;
+#[allow(unused_imports)]
+pub use test_script::{
+    KillOnDrop, describe, has_word, kill_if, kill_owned, process_arguments, process_command_line,
+    process_exists, process_running, process_state, processes_in, processes_in_explained, tempdir,
+};
+#[cfg(target_os = "linux")]
 pub mod epic;
 pub mod gog_api;
 pub mod gog_world;
@@ -31,28 +42,47 @@ pub mod pty;
 pub mod releases_api;
 #[allow(unused_imports)]
 pub mod snapshot;
+#[cfg(target_os = "linux")]
 pub mod steam;
 pub mod steam_api;
 
+/// Whether `output` can share `input`'s data. Snapshots and reflink copies
+/// are Linux-only, so on macOS the tests that need one skip, as on ext4.
+#[cfg(target_os = "linux")]
+pub fn reflinks(output: &fs::File, input: &fs::File) -> bool {
+    rustix::fs::ioctl_ficlone(output, input).is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn reflinks(_output: &fs::File, _input: &fs::File) -> bool {
+    false
+}
+
 pub struct Fixture {
-    pub root: tempfile::TempDir,
+    pub root: test_script::TempRoot,
     pub path_var: OsString,
     /// A PATH holding only the fakes and the handful of real tools they call.
     /// Nothing else is on it, so neither gamemoderun nor winetricks can be
     /// found however the machine running the tests is set up.
     pub sandbox: OsString,
+    /// Whether `wineo` inherits `WINEO_TEST_CROSSOVER`, so a real-program
+    /// test can name a real CrossOver. Only `real` does.
+    inherit_crossover: bool,
 }
+
+/// The variable that points both CrossOver names at one app folder.
+pub const CROSSOVER_SWITCH: &str = "WINEO_TEST_CROSSOVER";
 
 impl Fixture {
     pub fn new() -> Self {
-        Self::from_root(tempfile::tempdir().unwrap())
+        Self::from_root(test_script::tempdir())
     }
 
     pub fn new_in(parent: &Path) -> Self {
-        Self::from_root(tempfile::tempdir_in(parent).unwrap())
+        Self::from_root(test_script::tempdir_in(parent))
     }
 
-    fn from_root(root: tempfile::TempDir) -> Self {
+    fn from_root(root: test_script::TempRoot) -> Self {
         let write_bin = |dir: &str, scripts: &[(&str, &str)]| {
             let bin = root.path().join(dir);
             fs::create_dir_all(&bin).unwrap();
@@ -78,6 +108,8 @@ impl Fixture {
         // tools the fake scripts reach for instead.
         for tool in [
             "sh", "sleep", "rm", "mv", "kill", "printf", "seq", "touch", "head", "tr", "mkdir",
+            // The fake wineserver asks ps where there is no /proc.
+            "ps",
         ] {
             if let Some(real) = find_on_path(tool) {
                 std::os::unix::fs::symlink(real, sandbox.join(tool)).unwrap();
@@ -92,13 +124,14 @@ impl Fixture {
             .unwrap(),
             sandbox: sandbox.into_os_string(),
             root,
+            inherit_crossover: false,
         }
     }
 
     /// Uses the wine installed on the system instead of the fakes.
     pub fn real() -> Self {
         let inherited = std::env::var_os("PATH").unwrap_or_default();
-        let root = tempfile::tempdir().unwrap();
+        let root = test_script::tempdir();
         // umu's container bind-mounts the session bus path and refuses to start
         // when it's missing. A plain file mounts fine and still isn't a bus.
         fs::write(root.path().join("no-bus"), "").unwrap();
@@ -106,6 +139,7 @@ impl Fixture {
             root,
             path_var: inherited.clone(),
             sandbox: inherited,
+            inherit_crossover: true,
         }
     }
 
@@ -113,10 +147,7 @@ impl Fixture {
         let root = self.root.path();
         let mut command = Command::new(env!("CARGO_BIN_EXE_wineo"));
         command
-            .env("XDG_CONFIG_HOME", root.join("config"))
-            .env("XDG_DATA_HOME", root.join("data"))
-            .env("XDG_STATE_HOME", root.join("state"))
-            .env("XDG_CACHE_HOME", root.join("cache"))
+            .envs(wineo_dirs::vars(root))
             .env_remove("WINEO_PORTABLE_DIR")
             // Assertions read en-US whatever the system locale says; tests of
             // another language remove the pin.
@@ -126,14 +157,35 @@ impl Fixture {
             .env_remove("WINEO_TEST_STEAM_API")
             .env_remove("WINEO_TEST_GOG_API")
             .env_remove("WINEO_TEST_RELEASES_API")
-            // No session bus, so nothing a test runs can reach the real keyring.
+            .envs([wineo_dirs::no_keyring()])
+            // No session bus either, for whatever else a test runs.
             .env(
                 "DBUS_SESSION_BUS_ADDRESS",
                 format!("unix:path={}", root.join("no-bus").display()),
             )
             .env("PATH", &self.path_var)
             .stdin(Stdio::null());
+        // A folder that isn't there, on every OS and whatever the harness
+        // exported, so no test reaches a real CrossOver in /Applications and
+        // both names behave alike everywhere; tests hand over the fake
+        // (`crossover_app`) themselves.
+        if !self.inherit_crossover {
+            command.env(CROSSOVER_SWITCH, self.no_crossover());
+        }
         command
+    }
+
+    /// What `wineo` gets as `WINEO_TEST_CROSSOVER` unless a test hands it
+    /// the fake: a folder that isn't there.
+    pub fn no_crossover(&self) -> PathBuf {
+        wineo_dirs::no_crossover(self.root.path()).1
+    }
+
+    /// A fake CrossOver app in the fixture, for `WINEO_TEST_CROSSOVER`.
+    pub fn crossover_app(&self) -> PathBuf {
+        let app = self.root.path().join("CrossOver.app");
+        runners::write_fake_crossover(&app, "27.0.0.41303");
+        app
     }
 
     /// `wineo` with HOME inside the fixture, so what Steam, Heroic, and Lutris
@@ -260,12 +312,7 @@ impl Fixture {
     /// Installs the same fakes as a drop-in runner instead of putting them on
     /// PATH, so a test can prove resolution reaches the supervisor.
     pub fn install_runner(&self, name: &str) {
-        let bin = self
-            .root
-            .path()
-            .join("data/wineo/runners")
-            .join(name)
-            .join("bin");
+        let bin = self.data_dir().join("runners").join(name).join("bin");
         fs::create_dir_all(&bin).unwrap();
         for (file, script) in [("wine", FAKE_WINE), ("wineserver", FAKE_WINESERVER)] {
             let path = bin.join(file);
@@ -282,12 +329,7 @@ impl Fixture {
         } else {
             "d3d12.dll"
         };
-        let dir = self
-            .root
-            .path()
-            .join("data/wineo")
-            .join(component)
-            .join(name);
+        let dir = self.data_dir().join(component).join(name);
         for arch in dirs {
             let arch = dir.join(arch);
             fs::create_dir_all(&arch).unwrap();
@@ -335,7 +377,7 @@ impl Fixture {
     /// A Proton runner: umu only needs the `proton` script to be there, and
     /// wineo reads the name out of the `version` file beside it.
     pub fn install_proton(&self, name: &str) {
-        let dir = self.root.path().join("data/wineo/runners").join(name);
+        let dir = self.data_dir().join("runners").join(name);
         fs::create_dir_all(&dir).unwrap();
         let proton = dir.join("proton");
         write_script(&proton, "#!/bin/sh\nexit 0\n");
@@ -392,6 +434,10 @@ impl Fixture {
             "WINE REGISTRY Version 2\n\n#arch=win64\n",
         )
         .unwrap();
+        // CrossOver's prefix is a bottle, as the fake cxbottle makes one.
+        if runner.starts_with("crossover") {
+            write_bottle_conf(&prefix, name);
+        }
         let config = self.config_dir().join(format!("environments/{name}.toml"));
         fs::create_dir_all(config.parent().unwrap()).unwrap();
         fs::write(
@@ -438,19 +484,8 @@ impl Fixture {
     /// Where wineo looks for files in this fixture, for writing what only
     /// core can, like GOG folder state.
     pub fn paths(&self) -> wineo_core::paths::Paths {
-        let root = self.root.path().to_owned();
-        wineo_core::paths::Paths::from_lookup(move |key| {
-            let dir = match key {
-                "HOME" => "home",
-                "XDG_CONFIG_HOME" => "config",
-                "XDG_DATA_HOME" => "data",
-                "XDG_STATE_HOME" => "state",
-                "XDG_CACHE_HOME" => "cache",
-                _ => return None,
-            };
-            Some(root.join(dir).into_os_string())
-        })
-        .unwrap()
+        let root = self.root.path();
+        wineo_core::paths::Paths::from_lookup(wineo_dirs::lookup(root, &root.join("home"))).unwrap()
     }
 
     /// Writes a GOG folder state for `folder` with a committed game, owned
@@ -504,11 +539,32 @@ impl Fixture {
     }
 
     pub fn config_dir(&self) -> PathBuf {
-        self.root.path().join("config/wineo")
+        wineo_dirs::config_dir(self.root.path())
+    }
+
+    /// `path` as `wineo` prints it. On macOS its HOME is the fixture's root,
+    /// so a path under the root reads from `~`.
+    pub fn shown(&self, path: &Path) -> String {
+        match path.strip_prefix(self.root.path()) {
+            Ok(rest) if cfg!(target_os = "macos") => format!("~/{}", rest.display()),
+            _ => path.display().to_string(),
+        }
+    }
+
+    pub fn data_dir(&self) -> PathBuf {
+        wineo_dirs::data_dir(self.root.path())
+    }
+
+    pub fn state_dir(&self) -> PathBuf {
+        wineo_dirs::state_dir(self.root.path())
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        wineo_dirs::cache_dir(self.root.path())
     }
 
     pub fn runtime(&self, name: &str) -> Runtime {
-        Runtime::at(self.root.path().join("state/wineo").join(name))
+        Runtime::at(self.state_dir().join(name))
     }
 
     pub fn state(&self, name: &str) -> String {
@@ -538,10 +594,7 @@ impl Fixture {
     }
 
     pub fn stats_log(&self, name: &str) -> PathBuf {
-        self.root
-            .path()
-            .join("data/wineo/stats")
-            .join(format!("{name}.jsonl"))
+        self.data_dir().join("stats").join(format!("{name}.jsonl"))
     }
 
     pub fn write_stats_log(&self, name: &str, text: &str) {
@@ -563,21 +616,24 @@ impl Fixture {
             .exists()
     }
 
-    /// Whether the process group the last run recorded still exists. The only
-    /// way to tell for a program killed outright, which leaves no pid file.
+    /// Whether anything in the process group the last run recorded still
+    /// runs. The only way to tell for a program killed outright, which leaves
+    /// no pid file. Panics when the run recorded no group.
     pub fn run_group_alive(&self, name: &str) -> bool {
-        self.state(name)
+        let state = self.state(name);
+        let group = state
             .lines()
             .find_map(|line| line.strip_prefix("group = "))
             .and_then(|value| value.trim().parse::<u32>().ok())
-            .is_some_and(|group| PathBuf::from(format!("/proc/{group}")).exists())
+            .unwrap_or_else(|| panic!("the run of {name} recorded no group: {state:?}"));
+        test_script::group_running(group)
     }
 }
 
 impl Fixture {
     /// A state dir left behind by an environment that no longer exists.
     pub fn stray_state(&self, name: &str) -> PathBuf {
-        let dir = self.root.path().join("state/wineo").join(name);
+        let dir = self.state_dir().join(name);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("output.log"), "old run\n").unwrap();
         dir
@@ -602,11 +658,16 @@ impl Fixture {
 impl Drop for Fixture {
     /// A failed assertion must not leave supervisors or fake programs running.
     fn drop(&mut self) {
+        // A CrossOver environment's stop needs the fake app to reach its bottle.
+        let app = self.root.path().join("CrossOver.app");
         if let Ok(entries) = fs::read_dir(self.config_dir().join("environments")) {
             for entry in entries.flatten() {
                 if let Some(name) = entry.path().file_stem().and_then(|stem| stem.to_str()) {
-                    let _ = self
-                        .wineo()
+                    let mut stop = self.wineo();
+                    if !self.inherit_crossover && app.is_dir() {
+                        stop.env(CROSSOVER_SWITCH, &app);
+                    }
+                    let _ = stop
                         .args(["stop", "--force", name])
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
@@ -684,4 +745,16 @@ pub fn heroic_library(f: &Fixture, prefix: &std::path::Path) -> std::path::PathB
     )
     .unwrap();
     config
+}
+
+/// The `cxbottle.conf` CrossOver writes for a new arm64 bottle, for tests
+/// that make a bottle without the fake `cxbottle`.
+pub fn write_bottle_conf(bottle: &Path, name: &str) {
+    fs::write(
+        bottle.join("cxbottle.conf"),
+        format!(
+            "[Bottle]\n\"BottleID\" = \"test-{name}\"\n\"Description\" = \"wineo: {name}\"\n\"WineArch\" = \"arm64\"\n\"Preview\" = \"1\"\n\"MenuMode\" = \"ignore\"\n\"AssocMode\" = \"ignore\"\n"
+        ),
+    )
+    .unwrap();
 }

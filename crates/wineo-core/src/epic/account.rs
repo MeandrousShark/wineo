@@ -148,5 +148,6 @@ fn legendary_error(stderr: &str) -> Option<String> {
     super::run::last_line(message)
 }
 
-#[cfg(test)]
+// The tests run the fake Legendary, which only works on Linux.
+#[cfg(all(test, target_os = "linux"))]
 mod tests;
