@@ -12,14 +12,13 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use rustix::fs::OFlags;
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 
 pub struct Pty {
     master: File,
     child: Child,
-    /// The command's process group, which outlives the command itself when
-    /// it started something and exited.
-    group: u32,
     /// Set once the group has been killed, so a later drop doesn't signal
     /// an id the system may have handed to someone else by then.
     killed: bool,
@@ -49,7 +48,6 @@ impl Pty {
             .stdout(slave.try_clone().unwrap())
             .stderr(slave);
         let child = command.spawn().unwrap();
-        let group = child.id();
         // The command holds the only other copies of the terminal's end, and
         // dropping them is what lets reading see the end once wineo exits.
         drop(command);
@@ -71,7 +69,6 @@ impl Pty {
         Self {
             master,
             child,
-            group,
             killed: false,
             seen,
             cursor: 0,
@@ -135,31 +132,37 @@ impl Pty {
 
     /// A command still running when time runs out fails the test instead of
     /// hanging it, and is killed. So is anything it started that is still
-    /// running once it has exited. The whole call keeps to `limit`, give or
-    /// take the polling.
+    /// running once it has exited. Output still open when time runs out, held
+    /// by something that left the group, fails the test too, since what was
+    /// read so far may not be all of it. The whole call keeps to `limit`,
+    /// give or take the polling.
     pub fn finish_within(mut self, limit: Duration) -> (ExitStatus, Seen) {
         let deadline = Instant::now() + limit;
-        let status = loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                break status;
-            }
+        while !self.exited() {
             if Instant::now() > deadline {
                 self.kill();
                 let seen = strip_escapes(&self.seen.lock().unwrap());
                 panic!("wineo didn't exit; it had printed:\n{}", redact(&seen));
             }
             thread::sleep(Duration::from_millis(5));
-        };
+        }
         // What it left running holds the terminal open, which keeps the
         // reader from seeing the end.
         self.kill();
+        // Reaped by the kill, which keeps the status.
+        let status = self.child.wait().unwrap();
         if let Some(reader) = self.reader.take() {
-            while !reader.is_finished() && Instant::now() < deadline {
+            while !reader.is_finished() {
+                if Instant::now() > deadline {
+                    let seen = strip_escapes(&self.seen.lock().unwrap());
+                    panic!(
+                        "wineo exited, but its output is still open; it had printed:\n{}",
+                        redact(&seen)
+                    );
+                }
                 thread::sleep(Duration::from_millis(5));
             }
-            if reader.is_finished() {
-                let _ = reader.join();
-            }
+            reader.join().unwrap();
         }
         let seen = strip_escapes(&self.seen.lock().unwrap());
         (status, Seen(seen))
@@ -170,15 +173,30 @@ impl Pty {
         self.child.id()
     }
 
+    /// Whether the command has exited, leaving it unreaped, so its group's
+    /// number can't go to anything else before `kill` signals it.
+    pub fn exited(&self) -> bool {
+        let pid = Pid::from_raw(self.child.id() as i32).unwrap();
+        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        // Unlike std's `try_wait`, rustix doesn't retry after a signal.
+        loop {
+            match waitid(WaitId::Pid(pid), options) {
+                Ok(status) => return status.is_some(),
+                Err(Errno::INTR) => {}
+                Err(error) => panic!("waiting for wineo: {error}"),
+            }
+        }
+    }
+
     /// Kills the command's whole process group, even when the command
-    /// itself is gone, and reaps the command.
+    /// itself has exited, and then reaps the command.
     fn kill(&mut self) {
         if self.killed {
             return;
         }
         self.killed = true;
-        if let Some(group) = rustix::process::Pid::from_raw(self.group as i32) {
-            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        if let Some(group) = Pid::from_raw(self.child.id() as i32) {
+            let _ = kill_process_group(group, Signal::KILL);
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
