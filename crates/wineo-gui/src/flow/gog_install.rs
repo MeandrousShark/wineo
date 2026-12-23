@@ -12,8 +12,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, row, text};
-use iced::{Center, Element, Fill, Task, border};
+use iced::widget::{column, row, text};
+use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
 use wineo_core::create::CreateEvent;
@@ -40,6 +40,7 @@ use wineo_core::runners::Runners;
 use wineo_core::supervisor::{Notice, Watched};
 use wineo_core::targets::{self, Batch, Spec, Written};
 
+use super::frame;
 use super::gog::{Extras, import_extras};
 use super::gog_update::{
     PROGRESS_INTERVAL, logged_out, setup_window_buttons, setup_window_question,
@@ -317,13 +318,7 @@ impl Install {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            if force {
-                token.force();
-                self.status = tr!("flows-force-stop-requested");
-            } else {
-                token.cancel();
-                self.status = tr!("status-canceling");
-            }
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -819,14 +814,7 @@ impl Install {
     ) -> (iced::widget::Column<'a, Event>, Option<Element<'a, Event>>) {
         body = body.push(crate::ui::page_title(self.title(), palette));
         if !self.status.is_empty() {
-            body = body.push(
-                row![
-                    crate::spinner::spinner(palette, 16.0),
-                    text(&self.status).color(palette.muted)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
+            body = body.push(frame::status_row(&self.status, palette));
         }
         if let Some(error) = &self.error {
             body = body.push(text(error).color(palette.danger));
@@ -859,12 +847,7 @@ impl Install {
                 )
             }
             Stage::Working => self.token.as_ref().map(|token| {
-                let (label, event) = if token.is_canceled() {
-                    (tr!("flows-force-stop"), Event::Force)
-                } else {
-                    (tr!("flows-cancel"), Event::Cancel)
-                };
-                secondary_button(label, palette).on_press(event).into()
+                frame::cancel_button(token, Event::Cancel, Event::Force, palette).into()
             }),
             Stage::Question => Some(setup_window_buttons(palette, Event::SetupWindow)),
             Stage::Target => Some(
@@ -1119,11 +1102,7 @@ impl Install {
             }
             None => {}
         }
-        body = body.push(container(summary).padding(16).width(Fill).style(move |_| {
-            container::Style::default()
-                .background(palette.surface)
-                .border(border::rounded(12).width(1).color(palette.border))
-        }));
+        body = body.push(frame::card(summary, palette));
         if editable && !self.current() && !self.waiting() {
             body = body.push(
                 text(tr!("gog-press-enter-language"))

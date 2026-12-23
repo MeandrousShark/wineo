@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, row, text};
-use iced::{Center, Element, Fill, Task, border};
+use iced::widget::{column, row, text};
+use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::desktop;
 use wineo_core::epic::game::Work;
@@ -135,13 +135,7 @@ impl Page {
             return;
         }
         if let Some(token) = &self.token {
-            if force {
-                token.force();
-                self.status = tr!("flows-force-stop-requested");
-            } else {
-                token.cancel();
-                self.status = tr!("status-canceling");
-            }
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -349,14 +343,7 @@ impl Page {
             .spacing(14)
             .width(Fill);
         if !self.status.is_empty() {
-            body = body.push(
-                row![
-                    crate::spinner::spinner(palette, 16.0),
-                    text(&self.status).color(palette.muted)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
+            body = body.push(frame::status_row(&self.status, palette));
         }
         if let Some(minutes) = self.stalled {
             body = body.push(text(stalled_line(minutes)).size(13).color(palette.warning));
@@ -394,12 +381,7 @@ impl Page {
                     .into()
             }),
             Stage::Planning | Stage::Working => self.token.as_ref().map(|token| {
-                let (label, event) = if token.is_canceled() {
-                    (tr!("flows-force-stop"), Event::Force)
-                } else {
-                    (tr!("flows-cancel"), Event::Cancel)
-                };
-                secondary_button(label, palette).on_press(event).into()
+                frame::cancel_button(token, Event::Cancel, Event::Force, palette).into()
             }),
             Stage::Finished => Some(
                 secondary_button(tr!("flows-back-to-library"), palette)
@@ -487,15 +469,7 @@ fn review<'a>(paths: &Paths, plan: &'a Plan, palette: Palette) -> Element<'a, Ev
             .spacing(12),
         );
     }
-    container(summary)
-        .padding(16)
-        .width(Fill)
-        .style(move |_| {
-            container::Style::default()
-                .background(palette.surface)
-                .border(border::rounded(12).width(1).color(palette.border))
-        })
-        .into()
+    frame::card(summary, palette)
 }
 
 /// How long a download may go without progress before it is said.

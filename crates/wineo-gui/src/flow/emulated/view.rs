@@ -2,12 +2,12 @@
 
 use crate::ui::NotedPlaceholder;
 use crate::ui::{pick_list, text_input};
-use iced::widget::{checkbox, column, container, row, text};
-use iced::{Center, Element, Fill, border};
+use iced::widget::{checkbox, column, row, text};
+use iced::{Element, Fill};
 use wineo_core::emulator::Emulator;
 use wineo_core::rom_import::EntryState;
 
-use crate::flow::frame::{PAGE_MAX_WIDTH, page_frame, pinned, scroll_body};
+use crate::flow::frame::{self, PAGE_MAX_WIDTH, page_frame, pinned, scroll_body};
 use crate::flow::import_grid::Tile;
 use crate::language::tr;
 use crate::theme::Palette;
@@ -158,14 +158,7 @@ impl Page {
             .spacing(14)
             .width(Fill);
         if !self.status.is_empty() {
-            body = body.push(
-                row![
-                    crate::spinner::spinner(palette, 16.0),
-                    text(&self.status).color(palette.muted)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
+            body = body.push(frame::status_row(&self.status, palette));
         }
         if let Some(error) = &self.error {
             body = body.push(text(error).color(palette.danger));
@@ -437,11 +430,7 @@ impl Page {
                         summary =
                             summary.push(text(tr!("flow-import-none-ready")).color(palette.muted));
                     }
-                    body = body.push(container(summary).padding(16).width(Fill).style(move |_| {
-                        container::Style::default()
-                            .background(palette.surface)
-                            .border(border::rounded(12).width(1).color(palette.border))
-                    }));
+                    body = body.push(frame::card(summary, palette));
                 }
             }
             Step::Working => {}
@@ -501,12 +490,7 @@ impl Page {
                     .into()
             }),
             Step::Working => self.token.as_ref().map(|token| {
-                let (label, event) = if token.is_canceled() {
-                    (tr!("flows-force-stop"), Event::Force)
-                } else {
-                    (tr!("flows-cancel"), Event::Cancel)
-                };
-                secondary_button(label, palette).on_press(event).into()
+                frame::cancel_button(token, Event::Cancel, Event::Force, palette).into()
             }),
             Step::Finished => Some(
                 secondary_button(tr!("flows-back-to-library"), palette)

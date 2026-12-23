@@ -11,9 +11,9 @@ use std::time::Instant;
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key};
+use iced::widget::image;
 use iced::widget::operation::RelativeOffset;
-use iced::widget::{image, row, text};
-use iced::{Center, Element, Task};
+use iced::{Element, Task};
 use wineo_core::art::{Format, Kind};
 use wineo_core::cancel::Token;
 use wineo_core::components::Component;
@@ -26,7 +26,7 @@ use wineo_core::heroic_import::{self, Game, LibraryPlan, Registered, RunnerSugge
 use wineo_core::paths::Paths;
 
 use super::import_grid::{GridKey, ImportGrid};
-use super::{Action, artwork, posters};
+use super::{Action, artwork, frame, posters};
 use crate::focus_button::ListRows;
 use crate::language::tr;
 use crate::runner_label::{self, Choice};
@@ -467,27 +467,12 @@ impl Page {
     }
 
     fn working<'a>(&'a self, palette: Palette) -> Element<'a, Event> {
-        row![
-            crate::spinner::spinner(palette, 16.0),
-            text(&self.status).color(palette.muted)
-        ]
-        .spacing(8)
-        .align_y(Center)
-        .into()
+        frame::status_row(&self.status, palette)
     }
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            if force {
-                token.force()
-            } else {
-                token.cancel()
-            }
-            self.status = if force {
-                tr!("flows-force-stop-requested")
-            } else {
-                tr!("status-canceling")
-            };
+            self.status = frame::request_stop(token, force);
         }
     }
 

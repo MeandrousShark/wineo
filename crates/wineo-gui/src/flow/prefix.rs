@@ -593,12 +593,7 @@ impl Page {
                     )
                 } else {
                     self.token.as_ref().map(|token| {
-                        let (label, event) = if token.is_canceled() {
-                            (tr!("flows-force-stop"), Event::ForceStop)
-                        } else {
-                            (tr!("flows-cancel"), Event::Cancel)
-                        };
-                        secondary_button(label, palette).on_press(event)
+                        frame::cancel_button(token, Event::Cancel, Event::ForceStop, palette)
                     })
                 }
             ]

@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, row, text};
-use iced::{Center, Element, Fill, Task, border};
+use iced::widget::{column, row, text};
+use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
 use wineo_core::create::CreateEvent;
@@ -27,7 +27,7 @@ use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
 use wineo_core::steamgriddb;
 
-use super::heroic;
+use super::{frame, heroic};
 use crate::epic_legendary::{self as legendary, Found, Jobs, Offer, Outcome};
 use crate::language::tr;
 use crate::runner_label::Choice;
@@ -216,13 +216,7 @@ impl Install {
             return;
         }
         if let Some(token) = &self.token {
-            if force {
-                token.force();
-                self.status = tr!("flows-force-stop-requested");
-            } else {
-                token.cancel();
-                self.status = tr!("status-canceling");
-            }
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -511,14 +505,7 @@ impl Install {
     ) -> (iced::widget::Column<'a, Event>, Option<Element<'a, Event>>) {
         body = body.push(crate::ui::page_title(self.title(), palette));
         if !self.status.is_empty() {
-            body = body.push(
-                row![
-                    crate::spinner::spinner(palette, 16.0),
-                    text(&self.status).color(palette.muted)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
+            body = body.push(frame::status_row(&self.status, palette));
         }
         if let Some(minutes) = self.stalled {
             body = body.push(text(stalled_line(minutes)).size(13).color(palette.warning));
@@ -559,12 +546,7 @@ impl Install {
                 )
             }
             Stage::Working => self.token.as_ref().map(|token| {
-                let (label, event) = if token.is_canceled() {
-                    (tr!("flows-force-stop"), Event::Force)
-                } else {
-                    (tr!("flows-cancel"), Event::Cancel)
-                };
-                secondary_button(label, palette).on_press(event).into()
+                frame::cancel_button(token, Event::Cancel, Event::Force, palette).into()
             }),
             Stage::Finished => Some(
                 secondary_button(tr!("flows-back-to-library"), palette)
@@ -694,11 +676,7 @@ impl Install {
                 summary = summary.push(shown_row(label, value));
             }
         }
-        body = body.push(container(summary).padding(16).width(Fill).style(move |_| {
-            container::Style::default()
-                .background(palette.surface)
-                .border(border::rounded(12).width(1).color(palette.border))
-        }));
+        body = body.push(frame::card(summary, palette));
         if editable && !self.current() && !self.waiting() {
             body = body.push(
                 text(tr!("epic-press-enter-folder"))

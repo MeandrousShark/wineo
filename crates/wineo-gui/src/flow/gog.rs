@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key, key::Named};
-use iced::widget::{column, container, image, row, text};
-use iced::{Center, Element, Fill, Task, border};
+use iced::widget::{column, image, row, text};
+use iced::{Center, Element, Fill, Task};
 use wineo_core::art::Kind;
 use wineo_core::cancel::Token;
 use wineo_core::components::Component;
@@ -324,13 +324,7 @@ impl Page {
             return;
         }
         if let Some(token) = &self.token {
-            if force {
-                token.force();
-                self.status = tr!("flows-force-stop-requested");
-            } else {
-                token.cancel();
-                self.status = tr!("status-canceling");
-            }
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -877,14 +871,7 @@ impl Page {
             .spacing(14)
             .width(Fill);
         if !self.status.is_empty() {
-            body = body.push(
-                row![
-                    crate::spinner::spinner(palette, 16.0),
-                    text(&self.status).color(palette.muted)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
+            body = body.push(frame::status_row(&self.status, palette));
         }
         if let Some(error) = &self.error {
             body = body.push(text(error).color(palette.danger));
@@ -932,12 +919,7 @@ impl Page {
                     .into()
             }),
             Step::Working => self.token.as_ref().map(|token| {
-                let (label, event) = if token.is_canceled() {
-                    (tr!("flows-force-stop"), Event::Force)
-                } else {
-                    (tr!("flows-cancel"), Event::Cancel)
-                };
-                secondary_button(label, palette).on_press(event).into()
+                frame::cancel_button(token, Event::Cancel, Event::Force, palette).into()
             }),
             Step::Finished => Some(
                 secondary_button(tr!("flows-back-to-library"), palette)
@@ -1080,11 +1062,7 @@ impl Page {
                 .align_y(Center),
             );
         }
-        body = body.push(container(summary).padding(16).width(Fill).style(move |_| {
-            container::Style::default()
-                .background(palette.surface)
-                .border(border::rounded(12).width(1).color(palette.border))
-        }));
+        body = body.push(frame::card(summary, palette));
         match &prepared.suggestion {
             Some(RunnerSuggestion::Copy(copy)) => {
                 body = body.push(

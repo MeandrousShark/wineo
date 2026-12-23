@@ -20,9 +20,9 @@ use wineo_core::rom_import::{
     Batch, BatchReport, Emulating, Entry, EntryState, EntrySystem, Listing,
 };
 
-use super::Action;
 use super::artwork::{self, Fetcher};
 use super::import_grid::{GridKey, ImportGrid};
+use super::{Action, frame};
 use crate::focus_button::ListRows;
 use crate::language::tr;
 use crate::task;
@@ -218,15 +218,8 @@ impl Page {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            if force {
-                token.force();
-                self.status = tr!("flows-force-stop-requested");
-                self.asked = None;
-            } else {
-                token.cancel();
-                self.status = tr!("status-canceling");
-                self.asked = None;
-            }
+            self.status = frame::request_stop(token, force);
+            self.asked = None;
         }
     }
 

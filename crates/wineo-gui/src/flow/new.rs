@@ -2104,12 +2104,12 @@ impl Page {
                 // anything to cancel. Force stop only makes sense after a
                 // cancel, like the other flows.
                 } else if let Some(token) = &self.token {
-                    body = body.push(if token.is_canceled() {
-                        ui::secondary_button(tr!("flows-force-stop"), palette)
-                            .on_press(Event::Force)
-                    } else {
-                        ui::secondary_button(tr!("flows-cancel"), palette).on_press(Event::Cancel)
-                    });
+                    body = body.push(frame::cancel_button(
+                        token,
+                        Event::Cancel,
+                        Event::Force,
+                        palette,
+                    ));
                 }
                 if !self.log.is_empty() {
                     body = body.push(logview::controls(
