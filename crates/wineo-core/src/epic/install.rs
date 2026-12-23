@@ -57,7 +57,7 @@ pub enum InstallError {
     #[error("{app} isn't one of your Epic games. See wineo import epic --list.")]
     NotOwned { app: String },
     #[error("{title} can't be installed: {why}.")]
-    Unavailable { title: String, why: &'static str },
+    Unavailable { title: String, why: Unavailable },
     /// Whole on disk, and no environment owns it.
     #[error(
         "Epic game {app} is already downloaded in {}, and no environment owns it. Restore its environment with wineo restore, or forget it with wineo import epic --forget {app}.",
@@ -266,18 +266,28 @@ impl Plan {
     }
 }
 
-/// Why a game that needs another launcher's account can't be installed:
-/// wineo doesn't set that account up.
-const NEEDS_LINKING: &str = "it needs an account at another launcher";
+/// Why a game can't be installed through wineo. A front end words it in the
+/// person's language; an error says it in English.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Unavailable {
+    /// Another launcher, like the EA app, manages it.
+    #[error("another launcher manages it")]
+    ThirdParty,
+    #[error("Epic has no Windows build of it")]
+    NoWindowsBuild,
+    /// It needs an account at another launcher, which wineo doesn't set up.
+    #[error("it needs an account at another launcher")]
+    NeedsLinking,
+}
 
 /// Why the owned list says a game can't be installed, if it does.
-pub fn unavailable(game: &owned::Game) -> Option<&'static str> {
+pub fn unavailable(game: &owned::Game) -> Option<Unavailable> {
     if game.third_party.is_some() {
-        Some("another launcher manages it")
+        Some(Unavailable::ThirdParty)
     } else if game.version.is_none() {
-        Some("Epic has no Windows build of it")
+        Some(Unavailable::NoWindowsBuild)
     } else if game.partner_link.is_some() {
-        Some(NEEDS_LINKING)
+        Some(Unavailable::NeedsLinking)
     } else {
         None
     }
@@ -483,7 +493,7 @@ pub fn plan(
     if info.external.is_some() {
         return Err(InstallError::Unavailable {
             title: game.title.clone(),
-            why: NEEDS_LINKING,
+            why: Unavailable::NeedsLinking,
         }
         .into());
     }

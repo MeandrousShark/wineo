@@ -17,7 +17,7 @@ use wineo_core::cancel::Token;
 use wineo_core::download::{Https, Transport};
 use wineo_core::epic::Error;
 use wineo_core::epic::covers;
-use wineo_core::epic::install::{self, HOST_ONLY, Local, LocalState};
+use wineo_core::epic::install::{self, HOST_ONLY, Local, LocalState, Unavailable};
 use wineo_core::epic::owned::{self, Image, Owned};
 use wineo_core::gog::covers::CoverError;
 use wineo_core::paths::Paths;
@@ -49,18 +49,8 @@ pub(crate) enum State {
     /// Whole on disk, with no environment owning it.
     Downloaded,
     Installed(String),
-    /// Why wineo can't install it.
-    Unavailable(Why),
-}
-
-/// Why wineo can't install a game, which the tile says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Why {
-    /// Another launcher manages it.
-    Managed,
-    NoWindowsBuild,
-    /// It needs an account at another launcher.
-    NeedsAccount,
+    /// Why wineo can't install it, which the tile says.
+    Unavailable(Unavailable),
 }
 
 #[derive(Debug, Clone)]
@@ -82,9 +72,11 @@ impl Game {
             State::Downloaded => (Some(tr!("epic-tile-downloaded")), None),
             // The reason's color says it can't be installed, and the tile
             // has room for two short lines.
-            State::Unavailable(Why::Managed) => (Some(tr!("epic-why-managed")), None),
-            State::Unavailable(Why::NoWindowsBuild) => (Some(tr!("epic-why-no-windows")), None),
-            State::Unavailable(Why::NeedsAccount) => (Some(tr!("epic-why-account")), None),
+            State::Unavailable(Unavailable::ThirdParty) => (Some(tr!("epic-why-managed")), None),
+            State::Unavailable(Unavailable::NoWindowsBuild) => {
+                (Some(tr!("epic-why-no-windows")), None)
+            }
+            State::Unavailable(Unavailable::NeedsLinking) => (Some(tr!("epic-why-account")), None),
         }
     }
 }
@@ -693,24 +685,10 @@ fn state(game: &owned::Game, local: Option<&Local>) -> State {
             (LocalState::Installed, Some(name)) => State::Installed(name.clone()),
             (LocalState::Installed, None) => State::Downloaded,
         },
-        None => match unavailable(game) {
+        None => match install::unavailable(game) {
             Some(why) => State::Unavailable(why),
             None => State::NotInstalled,
         },
-    }
-}
-
-/// The reason a game can't be installed, in the order `import epic --list`
-/// checks them.
-fn unavailable(game: &owned::Game) -> Option<Why> {
-    if game.third_party.is_some() {
-        Some(Why::Managed)
-    } else if game.version.is_none() {
-        Some(Why::NoWindowsBuild)
-    } else if game.partner_link.is_some() {
-        Some(Why::NeedsAccount)
-    } else {
-        None
     }
 }
 

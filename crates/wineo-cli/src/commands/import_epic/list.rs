@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use wineo_core::config::GlobalConfig;
 use wineo_core::epic::account::Status;
-use wineo_core::epic::install::{self, Local, LocalState};
+use wineo_core::epic::install::{self, Local, LocalState, Unavailable};
 use wineo_core::epic::legendary::Missing;
 use wineo_core::epic::owned::{self, Game, Owned};
 use wineo_core::epic::update::UpdateState;
@@ -50,37 +50,24 @@ impl State {
     }
 }
 
-/// Why a game can't be installed through wineo.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Reason {
-    /// Ubisoft Connect or the EA app manages it.
-    ThirdParty,
-    /// Epic has no Windows build of it.
-    NoWindowsBuild,
-    /// It needs an account at another launcher.
-    NeedsLinking,
+fn reason_json(reason: Unavailable) -> &'static str {
+    match reason {
+        Unavailable::ThirdParty => "third_party",
+        Unavailable::NoWindowsBuild => "no_windows_build",
+        Unavailable::NeedsLinking => "needs_linking",
+    }
 }
 
-impl Reason {
-    fn json(self) -> &'static str {
-        match self {
-            Self::ThirdParty => "third_party",
-            Self::NoWindowsBuild => "no_windows_build",
-            Self::NeedsLinking => "needs_linking",
-        }
-    }
-
-    fn label(self) -> String {
-        match self {
-            Self::ThirdParty => tr!("epic-reason-third-party"),
-            Self::NoWindowsBuild => tr!("epic-reason-no-windows"),
-            Self::NeedsLinking => tr!("epic-reason-needs-linking"),
-        }
+fn reason_label(reason: Unavailable) -> String {
+    match reason {
+        Unavailable::ThirdParty => tr!("epic-reason-third-party"),
+        Unavailable::NoWindowsBuild => tr!("epic-reason-no-windows"),
+        Unavailable::NeedsLinking => tr!("epic-reason-needs-linking"),
     }
 }
 
 /// A game's state: what wineo has of it, else what the owned list says.
-fn state(game: &Game, local: Option<&Local>) -> (State, Option<Reason>) {
+fn state(game: &Game, local: Option<&Local>) -> (State, Option<Unavailable>) {
     if let Some(local) = local {
         let state = match local.state {
             LocalState::Unfinished => State::Unfinished,
@@ -89,16 +76,7 @@ fn state(game: &Game, local: Option<&Local>) -> (State, Option<Reason>) {
         };
         return (state, None);
     }
-    let reason = if game.third_party.is_some() {
-        Some(Reason::ThirdParty)
-    } else if game.version.is_none() {
-        Some(Reason::NoWindowsBuild)
-    } else if game.partner_link.is_some() {
-        Some(Reason::NeedsLinking)
-    } else {
-        None
-    };
-    match reason {
+    match install::unavailable(game) {
         Some(reason) => (State::Unavailable, Some(reason)),
         None => (State::NotInstalled, None),
     }
@@ -317,7 +295,7 @@ fn game_json(game: &Game, local: Option<&Local>, update: Option<UpdateState>) ->
         "environment": local.and_then(|local| local.environment.as_deref()),
         "version": local.and_then(|local| local.version.as_deref()),
         "update": update.map(UpdateState::as_str),
-        "reason": reason.map(Reason::json),
+        "reason": reason.map(reason_json),
         "dlc": dlc,
     })
 }
@@ -349,7 +327,7 @@ fn print_table(
             game.app_name.clone(),
             game.title.clone(),
             match reason {
-                Some(reason) => reason.label(),
+                Some(reason) => reason_label(reason),
                 None => state.label(),
             },
             found
