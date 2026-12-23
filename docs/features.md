@@ -31,11 +31,11 @@ plan when they come up, and the rows below have the details.
 
 All five are for 1.15.0, in this order (maintainer, 2026-12-23):
 
-1. Fixed-name downloads (plan 0081, draft): install or update from a link
+1. Fixed-name downloads (plan 0081, approved): install or update from a link
    that never changes.
-2. Settings from the keyboard (plan 0082, draft): reach and use every switch,
+2. Settings from the keyboard (plan 0082, approved): reach and use every switch,
    dropdown, and button in Settings with Tab, Space, and the arrows.
-3. Button hints on the game panel (plan 0083, draft): the panel's buttons show
+3. Button hints on the game panel (plan 0083, approved): the panel's buttons show
    the controller button that presses them.
 4. Signed Mac downloads (plan 0080, approved): install wineo on a Mac without
    building it.
