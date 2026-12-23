@@ -29,13 +29,9 @@ in the app and a `started` hook (plan 0077) in 1.13.0, and macOS with
 CrossOver (plan 0078) with Shakespearean English in 1.14.0. The rest get a
 plan when they come up, and the rows below have the details.
 
-1. One CLI test binary: merge `crates/wineo-cli/tests/*.rs` into a single
-   test binary, so a core change relinks one instead of 69. Right after
-   macOS, ahead of everything else (maintainer, 2026-12-21). Needs a plan;
-   details in the [sketch](sketches/test-build-disk-writes.md).
-2. Signed Mac downloads: install wineo on a Mac without building it. After
-   the test binary and before Engwish (maintainer, 2026-12-22). Needs a
-   plan.
+1. Signed Mac downloads: install wineo on a Mac without building it. Before
+   Engwish, and both are in 1.15.0 with fixed-name downloads (maintainer,
+   2026-12-23). Needs a plan.
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
