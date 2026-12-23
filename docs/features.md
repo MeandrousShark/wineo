@@ -29,9 +29,17 @@ in the app and a `started` hook (plan 0077) in 1.13.0, and macOS with
 CrossOver (plan 0078) with Shakespearean English in 1.14.0. The rest get a
 plan when they come up, and the rows below have the details.
 
-1. Signed Mac downloads: install wineo on a Mac without building it. Before
-   Engwish, and both are in 1.15.0 with fixed-name downloads (maintainer,
-   2026-12-23). Needs a plan.
+All five are for 1.15.0, in this order (maintainer, 2026-12-23):
+
+1. Fixed-name downloads (plan 0081, draft): install or update from a link
+   that never changes.
+2. Settings from the keyboard (plan 0082, draft): reach and use every switch,
+   dropdown, and button in Settings with Tab, Space, and the arrows.
+3. Button hints on the game panel (plan 0083, draft): the panel's buttons show
+   the controller button that presses them.
+4. Signed Mac downloads (plan 0080, approved): install wineo on a Mac without
+   building it.
+5. Engwish, with core structured errors. Needs a plan.
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
