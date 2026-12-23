@@ -62,8 +62,13 @@ jobs:
   # Core, the CLI, the app, and its macOS crate build and test.
   # Xcode's command line tools on the runner supply the C compiler, and
   # nothing links udev here.
+  #
+  # Set the repository variable SKIP_MACOS_CI to true when GitHub has no Mac
+  # runners to give, and run these checks on a real Mac instead. A skipped
+  # job doesn't fail the release that calls this workflow. Delete the
+  # variable afterwards.
   macos:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && vars.SKIP_MACOS_CI != 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
