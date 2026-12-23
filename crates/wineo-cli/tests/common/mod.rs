@@ -6,6 +6,7 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io::{ErrorKind, PipeWriter, Write};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -715,6 +716,32 @@ pub fn wait_for(what: &str, mut condition: impl FnMut() -> bool) {
     while !condition() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         thread::sleep(WAIT_POLL);
+    }
+}
+
+/// The writing end of a pipe nobody reads, so a write to it fails.
+///
+/// Dropping the reader isn't enough by itself: a child another test forks in
+/// between holds a copy of it until it execs.
+pub fn closed_pipe() -> PipeWriter {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    wait_for_no_reader(&writer, Duration::from_secs(10));
+    writer
+}
+
+/// Writes a byte every few milliseconds until a write says nobody reads the
+/// pipe any more. Once that's so, no later fork can bring a reader back.
+pub fn wait_for_no_reader(mut writer: &PipeWriter, limit: Duration) {
+    let deadline = Instant::now() + limit;
+    loop {
+        match writer.write_all(b".") {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::BrokenPipe => return,
+            Err(error) => panic!("writing to the pipe: {error}"),
+        }
+        assert!(Instant::now() < deadline, "something still reads the pipe");
+        thread::sleep(Duration::from_millis(5));
     }
 }
 

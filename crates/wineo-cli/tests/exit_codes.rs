@@ -1,14 +1,15 @@
-use std::io;
+use std::io::{self, BufRead, BufReader, PipeWriter};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::Duration;
 
 mod common;
+use common::{KillOnDrop, closed_pipe, wait_for_no_reader};
 
 fn closed_stdout(command: &mut Command) -> Output {
-    let (reader, writer) = io::pipe().unwrap();
-    drop(reader);
-
     command
-        .stdout(Stdio::from(writer))
+        .stdout(closed_pipe())
         .stderr(Stdio::piped())
         .output()
         .unwrap()
@@ -72,13 +73,11 @@ fn templates_warning_closed_stderr_exits_141() {
         "[broken",
     )
     .unwrap();
-    let (reader, writer) = io::pipe().unwrap();
-    drop(reader);
     let output = fixture
         .wineo()
         .arg("templates")
         .stdout(Stdio::null())
-        .stderr(Stdio::from(writer))
+        .stderr(closed_pipe())
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(141));
@@ -87,12 +86,10 @@ fn templates_warning_closed_stderr_exits_141() {
 #[test]
 fn error_message_closed_stderr_exits_141() {
     let fixture = common::Fixture::new();
-    let (reader, writer) = io::pipe().unwrap();
-    drop(reader);
     let output = fixture
         .wineo()
         .args(["config", "missing"])
-        .stderr(Stdio::from(writer))
+        .stderr(closed_pipe())
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(141));
@@ -109,12 +106,10 @@ fn help_closed_stdout_exits_141() {
 #[test]
 fn usage_error_closed_stderr_exits_141() {
     let fixture = common::Fixture::new();
-    let (reader, writer) = io::pipe().unwrap();
-    drop(reader);
     let output = fixture
         .wineo()
         .arg("--invalid")
-        .stderr(Stdio::from(writer))
+        .stderr(closed_pipe())
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(141));
@@ -130,4 +125,46 @@ fn logs_closed_stdout_exits_141() {
     std::fs::write(log, "Wine output\n").unwrap();
     let output = closed_stdout(fixture.wineo().args(["logs", "app"]));
     assert_quiet_closed_pipe(&output);
+}
+
+/// A pipe whose reader a child holds, once the child has said so.
+fn pipe_with_a_reader() -> (PipeWriter, KillOnDrop) {
+    let (reader, writer) = io::pipe().unwrap();
+    let mut child = Command::new("sh")
+        .args(["-c", "echo held; exec sleep 60"])
+        .stdin(reader)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let said = child.stdout.take().unwrap();
+    let child = KillOnDrop::new(child);
+    let mut line = String::new();
+    BufReader::new(said).read_line(&mut line).unwrap();
+    assert_eq!(line, "held\n");
+    (writer, child)
+}
+
+#[test]
+fn a_closed_pipe_waits_for_the_last_reader_to_let_go() {
+    let (writer, mut child) = pipe_with_a_reader();
+    let released = AtomicBool::new(false);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(Duration::from_millis(300));
+            released.store(true, Ordering::SeqCst);
+            child.kill().unwrap();
+        });
+        wait_for_no_reader(&writer, Duration::from_secs(10));
+        assert!(
+            released.load(Ordering::SeqCst),
+            "it returned while the child still held the reader"
+        );
+    });
+}
+
+#[test]
+#[should_panic(expected = "something still reads the pipe")]
+fn a_closed_pipe_gives_up_on_a_reader_that_stays() {
+    let (writer, _child) = pipe_with_a_reader();
+    wait_for_no_reader(&writer, Duration::from_millis(200));
 }
