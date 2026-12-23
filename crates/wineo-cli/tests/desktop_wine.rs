@@ -24,6 +24,7 @@ fn wineo(root: &Path) -> Command {
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_STATE_HOME", root.join("state"))
+        .env_remove("WINEO_PORTABLE_DIR")
         .envs(wineo_dirs::macos_home(root))
         .envs([wineo_dirs::no_crossover(root)])
         .envs([wineo_dirs::no_keyring()])
