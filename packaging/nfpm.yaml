@@ -13,7 +13,7 @@ version: ${NFPM_VERSION}
 release: ${NFPM_RELEASE}
 section: otherosfs
 priority: optional
-maintainer: Michael Hannon <mphannon@pm.me>
+maintainer: Michael Hannon <accounts@hannoncloud.com>
 homepage: https://github.com/MeandrousShark/wineo
 license: GPL-3.0-or-later
 # The first line is the summary. The paragraph after it is README.md's

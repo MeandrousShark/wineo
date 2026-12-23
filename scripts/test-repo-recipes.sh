@@ -136,7 +136,7 @@ check "debian/source/format is not 3.0 (quilt)" \
     test "$(cat "$root/packaging/debian/source/format")" = '3.0 (quilt)'
 
 # Names and versions.
-maintainer='Michael Hannon <mphannon@pm.me>'
+maintainer='Michael Hannon <accounts@hannoncloud.com>'
 check "the control Maintainer is wrong" has_line "$control" "Maintainer: $maintainer"
 check "the spec Packager is wrong" test "$(spec_field Packager)" = "$maintainer"
 check "the control source is not wineo" has_line "$control" 'Source: wineo'

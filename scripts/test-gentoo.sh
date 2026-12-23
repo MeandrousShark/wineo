@@ -188,7 +188,7 @@ if grep -qx 'masters = gentoo' "$overlay/metadata/layout.conf"; then
 else
     fail "layout.conf does not name gentoo as master"
 fi
-if grep -q '<email>mphannon@pm.me</email>' "$package_dir/metadata.xml"; then
+if grep -q '<email>accounts@hannoncloud.com</email>' "$package_dir/metadata.xml"; then
     pass
 else
     fail "metadata.xml does not name the maintainer"

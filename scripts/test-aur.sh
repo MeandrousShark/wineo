@@ -74,7 +74,7 @@ for recipe in "${recipes[@]}"; do
         fi
     done
 
-    for line in '# Maintainer: Michael Hannon <mphannon@pm.me>' \
+    for line in '# Maintainer: Michael Hannon <accounts@hannoncloud.com>' \
         '# Packaging written with AI assistance and reviewed by the maintainer.' \
         '# SPDX-License-Identifier: 0BSD'; do
         if grep -qxF "$line" "$root/$recipe"; then

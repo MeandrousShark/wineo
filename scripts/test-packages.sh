@@ -128,7 +128,7 @@ if command -v dpkg-deb >/dev/null; then
     same "deb Package" wineo "$(field Package)"
     same "deb Version" "$version" "$(field Version)"
     same "deb Architecture" amd64 "$(field Architecture)"
-    same "deb Maintainer" "Michael Hannon <mphannon@pm.me>" "$(field Maintainer)"
+    same "deb Maintainer" "Michael Hannon <accounts@hannoncloud.com>" "$(field Maintainer)"
     same "deb Section" otherosfs "$(field Section)"
     same "deb Priority" optional "$(field Priority)"
     same "deb Homepage" https://github.com/MeandrousShark/wineo "$(field Homepage)"
@@ -203,7 +203,7 @@ if command -v rpm >/dev/null; then
     same "rpm arch" x86_64 "$(query '%{ARCH}')"
     same "rpm summary" "$summary" "$(query '%{SUMMARY}')"
     same "rpm license" GPL-3.0-or-later "$(query '%{LICENSE}')"
-    same "rpm packager" "Michael Hannon <mphannon@pm.me>" "$(query '%{PACKAGER}')"
+    same "rpm packager" "Michael Hannon <accounts@hannoncloud.com>" "$(query '%{PACKAGER}')"
     same "rpm url" https://github.com/MeandrousShark/wineo "$(query '%{URL}')"
     same "rpm description" "$summary
 $paragraph" "$(query '%{DESCRIPTION}')"

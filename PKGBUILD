@@ -1,4 +1,4 @@
-# Maintainer: Michael Hannon <mphannon@pm.me>
+# Maintainer: Michael Hannon <accounts@hannoncloud.com>
 # Packaging written with AI assistance and reviewed by the maintainer.
 # SPDX-License-Identifier: 0BSD
 # shellcheck disable=SC2034,SC2154
