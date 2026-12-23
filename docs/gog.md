@@ -60,8 +60,8 @@ ID          TITLE                          STATE          ENVIRONMENT    TRACK  
 ```
 
 `--list` shows what your account owns, with each game's state:
-`not installed`, `heroic` (installed by Heroic, not moved yet), `imported`
-(moved from Heroic), or `installed` (installed by wineo), with its
+`not installed`, `in Heroic` (installed by Heroic, not moved yet),
+`unfinished` (its install stopped partway), `imported` (moved from Heroic), or `installed` (installed by wineo), with its
 environment, track, version (on the Galaxy track, GOG's name for the
 build, else its id), and update state. The list is cached for an hour; `--refresh` asks GOG again.
 If GOG can't send it, the last whole list stands in with a warning. See
