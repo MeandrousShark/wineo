@@ -220,7 +220,8 @@ game for. `state` is `not_installed`, `heroic` (installed by Heroic, not
 migrated yet), `unfinished` (its install stopped before it finished),
 `imported` (migrated from Heroic), or `installed` (installed by wineo). An
 unfinished game's `environment` is the one its install is for, which may
-not exist yet, its `unfinished` is `true`, and the rest may be `null`.
+not exist yet, and its `unfinished` is `true`; before that environment
+exists, the fields below are as for a game that isn't installed.
 Otherwise only an imported or installed game has `environment`,
 `track` (`installer` or `galaxy`), `version` (the installer version, or the
 build id on the Galaxy track, where the table shows GOG's name for it),

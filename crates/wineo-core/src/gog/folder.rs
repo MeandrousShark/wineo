@@ -1017,7 +1017,14 @@ pub struct InstallSources {
 impl InstallSources {
     pub fn read(paths: &Paths) -> Self {
         let mut configless = BTreeMap::new();
-        let Ok(listing) = list(paths) else {
+        // GOG games live in the host library, so a portable folder's
+        // environments own none of them.
+        let listing = if paths.portable_root().is_some() {
+            Ok(Vec::new())
+        } else {
+            list(paths)
+        };
+        let Ok(listing) = listing else {
             return Self {
                 games: None,
                 configless,

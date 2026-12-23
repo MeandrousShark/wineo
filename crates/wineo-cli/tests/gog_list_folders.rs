@@ -202,11 +202,32 @@ fn an_install_that_stopped_lists_as_unfinished_with_or_without_its_config() {
         assert_eq!(game["state"], "unfinished", "{game}");
         assert_eq!(game["environment"], name, "{game}");
         assert_eq!(game["unfinished"], true, "{game}");
+        assert_eq!(game["applicable"], false, "{game}");
+        assert_eq!(game["dlc"], serde_json::json!([]), "{game}");
         let row = listing
             .table
             .lines()
             .find(|line| line.contains(title))
             .unwrap();
         assert!(row.contains("unfinished"), "{}", listing.table);
+    }
+}
+
+#[test]
+fn a_portable_folder_doesnt_list_the_host_librarys_unfinished_installs() {
+    let (f, api) = world();
+    half_installed(&f, &f.root.path().join("Games/alpha"), RIMWORLD);
+
+    let out = f
+        .gog_command(&api)
+        .arg("--portable")
+        .arg(f.root.path().join("portable"))
+        .args(["import", "gog", "--list", "--json"])
+        .output()
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    for game in value["games"].as_array().unwrap() {
+        assert_eq!(game["state"], "not_installed", "{game}");
+        assert!(game["environment"].is_null(), "{game}");
     }
 }
