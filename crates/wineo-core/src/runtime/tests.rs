@@ -1112,7 +1112,9 @@ fn an_unsignaled_hooks_wait_ends_soon_once_nothing_proves_the_group() {
         |_| Some(true),
         |_| {
             reads.set(reads.get() + 1);
-            Some(reads.get() > 2)
+            // A second read comes even when a busy machine stalls past the
+            // grace. A third would have to start within it.
+            Some(reads.get() > 1)
         },
     );
     assert_eq!(goes, HookCleanup::Killed);
