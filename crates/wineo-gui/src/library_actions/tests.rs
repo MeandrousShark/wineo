@@ -5,6 +5,7 @@ use iced::keyboard::{Key, Modifiers};
 use wineo_core::runtime::State;
 
 use super::*;
+use crate::bulk_tags::Pending;
 use crate::sort_control::tests::run_counting;
 use crate::tests::card;
 
@@ -68,7 +69,10 @@ fn notice(app: &App) -> Option<&str> {
 /// Runs the write in flight for `name`'s `flag` as its task would, and
 /// hands the result back to the app.
 fn finish(app: &mut App, name: &str, flag: Flag) -> Task<Message> {
-    let pending = app.flag_writes.get(name, flag).expect("a write in flight");
+    let pending = app
+        .tag_writes
+        .get_flag(name, flag)
+        .expect("a write in flight");
     let saved = reply(app, name, pending.added, flag, pending.writing);
     app.update(saved)
 }
@@ -141,7 +145,7 @@ fn a_context_menu_row_toggles_its_card_and_closes_the_menu() {
     let _ = toggle(&mut app, "bravo", Flag::Favorite);
     assert!(app.action_menu.is_none());
     assert!(flag(&app, "bravo", Flag::Favorite));
-    assert!(app.flag_writes.get("bravo", Flag::Favorite).is_some());
+    assert!(app.tag_writes.get_flag("bravo", Flag::Favorite).is_some());
     // The selection is untouched; a menu row doesn't select.
     assert!(app.selected.is_none());
 
@@ -195,8 +199,8 @@ fn f_does_nothing_unless_the_selected_card_is_shown_and_the_keys_are_free() {
     let favorite = |app: &App| flag(app, "charlie", Flag::Favorite);
 
     f(&mut app);
-    assert!(app.flag_writes.get("charlie", Flag::Favorite).is_none());
-    assert!(!app.flag_writes.pending(), "nothing selected");
+    assert!(app.tag_writes.get_flag("charlie", Flag::Favorite).is_none());
+    assert!(!app.tag_writes.pending(), "nothing selected");
 
     let _ = app.update(Message::Select("charlie".into()));
     // The search box has the keys, so f is typed.
@@ -269,7 +273,7 @@ fn a_toggle_writes_off_the_ui_thread_and_refreshes_the_cache() {
     for message in messages {
         assert!(saved(app.update(message), 0).is_empty());
     }
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
     assert!(flag(&app, "bravo", Flag::Favorite));
     assert!(wineo_core::library::load(&app.paths).environments["bravo"].favorite);
     assert!(app.feature_notice.is_none());
@@ -291,7 +295,7 @@ fn a_failed_write_reverts_the_card_to_the_file_and_says_why() {
         Some(format!("Couldn't add Bravo to favorites: {reason}").as_str())
     );
     assert_eq!(app.shown.library_reads(), reads + 1);
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
 
     // A failed hide brings the card back.
     let _ = toggle(&mut app, "charlie", Flag::Hidden);
@@ -349,7 +353,7 @@ fn a_dead_worker_reloads_the_library_rather_than_guess() {
         notice(&app),
         Some("Couldn't add alpha to favorites: worker panicked")
     );
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
 }
 
 #[test]
@@ -361,7 +365,7 @@ fn rapid_toggles_end_with_the_last_state_written() {
     assert!(!flag(&app, "bravo", Flag::Favorite));
     // Only the first write started, and the window wants it undone.
     assert_eq!(
-        app.flag_writes.get("bravo", Flag::Favorite),
+        app.tag_writes.get_flag("bravo", Flag::Favorite),
         Some(Pending {
             added: None,
             writing: true,
@@ -371,7 +375,7 @@ fn rapid_toggles_end_with_the_last_state_written() {
     let _ = finish(&mut app, "bravo", Flag::Favorite);
     assert!(wineo_core::library::load(&app.paths).environments["bravo"].favorite);
     assert_eq!(
-        app.flag_writes.get("bravo", Flag::Favorite),
+        app.tag_writes.get_flag("bravo", Flag::Favorite),
         Some(Pending {
             added: None,
             writing: false,
@@ -383,11 +387,14 @@ fn rapid_toggles_end_with_the_last_state_written() {
     let _ = toggle(&mut app, "bravo", Flag::Favorite);
     let _ = toggle(&mut app, "bravo", Flag::Favorite);
     assert_eq!(
-        app.flag_writes.get("bravo", Flag::Favorite).unwrap().next,
+        app.tag_writes
+            .get_flag("bravo", Flag::Favorite)
+            .unwrap()
+            .next,
         None
     );
     let _ = finish(&mut app, "bravo", Flag::Favorite);
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
     assert!(!wineo_core::library::load(&app.paths).environments["bravo"].favorite);
     assert!(!flag(&app, "bravo", Flag::Favorite));
 }
@@ -406,7 +413,7 @@ fn a_queued_toggle_is_written_through_the_returned_task() {
     for message in again {
         let _ = app.update(message);
     }
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
     assert!(!wineo_core::library::load(&app.paths).environments["bravo"].hidden);
     assert!(!flag(&app, "bravo", Flag::Hidden));
 }
@@ -439,7 +446,7 @@ fn a_rescan_that_read_before_the_write_finished_is_dropped() {
         ..Default::default()
     };
     let _ = finish(&mut app, "bravo", Flag::Favorite);
-    assert!(app.flag_writes.get("bravo", Flag::Favorite).is_none());
+    assert!(app.tag_writes.get_flag("bravo", Flag::Favorite).is_none());
     let _ = app.update(Message::Rescanned(Box::new(stale)));
     assert!(flag(&app, "bravo", Flag::Favorite));
 
@@ -582,7 +589,7 @@ fn a_write_finishing_after_exit_changes_nothing() {
     assert!(app.exiting);
     let task = finish(&mut app, "bravo", Flag::Favorite);
     assert!(saved(task, 0).is_empty(), "no rewrite after exit");
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
 }
 
 // Broken file.
@@ -620,7 +627,7 @@ fn with_the_banner_showing_every_action_is_refused_and_nothing_changes() {
         Some(format!("Couldn't add delta to favorites: {refused}").as_str())
     );
 
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
     assert!(app.cards.iter().all(|card| !card.favorite && !card.hidden));
     assert_eq!(shown(&app).len(), 5);
     assert_eq!(
@@ -642,7 +649,7 @@ fn a_file_from_a_newer_wineo_refuses_with_its_own_message() {
         )
     );
     assert!(!flag(&app, "alpha", Flag::Hidden));
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
 }
 
 // Selection.
@@ -823,7 +830,7 @@ fn a_card_that_leaves_drops_its_write_and_ignores_the_late_reply() {
     let _ = toggle(&mut app, "alpha", Flag::Favorite);
     remove(&app, "alpha");
     let _ = app.update(Message::Loaded(Ok(without("alpha"))));
-    assert!(!app.flag_writes.pending(), "nothing left to wait for");
+    assert!(!app.tag_writes.pending(), "nothing left to wait for");
     // The write had landed before `rm`; its reply changes nothing and
     // starts nothing.
     let late = Message::Mark(Event::Saved(Saved {
@@ -851,7 +858,7 @@ fn a_write_for_a_removed_environment_recreates_nothing() {
     remove(&app, "alpha");
     let task = finish(&mut app, "alpha", Flag::Hidden);
     assert_eq!(entry(&app, "alpha"), None, "no stray entry");
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
     assert!(app.feature_notice.is_none());
     assert!(app.refreshing, "a reload shows it gone");
     // The queued toggle never started.
@@ -867,7 +874,7 @@ fn a_queued_toggle_never_starts_once_its_card_is_gone() {
     remove(&app, "alpha");
     let _ = app.update(Message::Loaded(Ok(without("alpha"))));
     assert!(saved(app.update(reply), 0).is_empty());
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
     assert_eq!(entry(&app, "alpha"), None);
 }
 
@@ -902,7 +909,7 @@ fn a_recreated_environment_gets_none_of_the_old_choice() {
     cards[0].added = added;
     let _ = app.update(Message::Loaded(Ok(cards)));
     assert!(!flag(&app, "alpha", Flag::Favorite));
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
     for message in messages {
         assert!(saved(app.update(message), 0).is_empty());
     }
@@ -932,7 +939,10 @@ fn a_reply_for_the_old_environment_is_ignored_by_the_new_one() {
     let _ = app.update(Message::Loaded(Ok(cards)));
     let _ = toggle(&mut app, "alpha", Flag::Favorite);
     assert_eq!(
-        app.flag_writes.get("alpha", Flag::Favorite).unwrap().added,
+        app.tag_writes
+            .get_flag("alpha", Flag::Favorite)
+            .unwrap()
+            .added,
         added
     );
     let old = Message::Mark(Event::Saved(Saved {
@@ -945,7 +955,7 @@ fn a_reply_for_the_old_environment_is_ignored_by_the_new_one() {
     }));
     let _ = app.update(old);
     // The new write is still awaited, and the old failure isn't shown.
-    assert!(app.flag_writes.get("alpha", Flag::Favorite).is_some());
+    assert!(app.tag_writes.get_flag("alpha", Flag::Favorite).is_some());
     assert!(flag(&app, "alpha", Flag::Favorite));
     assert!(app.feature_notice.is_none());
     let _ = finish(&mut app, "alpha", Flag::Favorite);

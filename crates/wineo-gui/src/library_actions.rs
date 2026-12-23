@@ -2,7 +2,6 @@
 //! F key, the poster marks, and saving each change to `library.toml`.
 
 use crate::ui::tooltip;
-use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use iced::widget::{button, container, mouse_area};
@@ -11,6 +10,7 @@ use jiff::Timestamp;
 use wineo_core::library;
 use wineo_core::paths::Paths;
 
+use crate::bulk_tags::Change;
 use crate::language::tr;
 use crate::library::Card;
 use crate::library_menu::icon;
@@ -123,7 +123,8 @@ impl Event {
 #[derive(Debug, Clone)]
 pub(crate) struct Saved {
     pub(crate) name: String,
-    /// Which environment of that name the write was for; see `Pending`.
+    /// Which environment of that name the write was for; see
+    /// `bulk_tags::Pending`.
     pub(crate) added: Option<Timestamp>,
     pub(crate) flag: Flag,
     /// The value written.
@@ -132,66 +133,6 @@ pub(crate) struct Saved {
     /// The flag as the file has it once the write is over, or None when the
     /// worker died before it could look.
     pub(crate) on_disk: Option<bool>,
-}
-
-/// The writes in flight, one per card and flag. A toggle made meanwhile is
-/// written when the one in flight returns, so the last state wins.
-#[derive(Debug, Default)]
-pub(crate) struct Writes(BTreeMap<(String, Flag), Pending>);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Pending {
-    /// The card's `added` when it was toggled. Only creating an environment
-    /// stamps it, so a removed and recreated one of the same name differs.
-    pub(crate) added: Option<Timestamp>,
-    pub(crate) writing: bool,
-    /// What to write once `writing` lands, when the window wants otherwise.
-    pub(crate) next: Option<bool>,
-}
-
-impl Pending {
-    fn wanted(self) -> bool {
-        self.next.unwrap_or(self.writing)
-    }
-}
-
-impl Writes {
-    /// A write is in flight, which closing the window waits for.
-    pub(crate) fn pending(&self) -> bool {
-        !self.0.is_empty()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn get(&self, name: &str, flag: Flag) -> Option<Pending> {
-        self.0.get(&(name.to_owned(), flag)).copied()
-    }
-
-    /// Matches the writes to cards just read. A write whose environment is
-    /// gone, or was removed and made again, is forgotten: its queued toggle
-    /// never starts and its reply is ignored. The rest put the window's
-    /// choice over the cards, so a read made before a write landed doesn't
-    /// undo it on screen meanwhile.
-    pub(crate) fn reconcile(&mut self, cards: &mut [Card]) {
-        self.0.retain(|(name, flag), pending| {
-            match cards
-                .iter_mut()
-                .find(|card| &card.name == name && card.added == pending.added)
-            {
-                Some(card) => {
-                    flag.set(card, pending.wanted());
-                    true
-                }
-                None => false,
-            }
-        });
-    }
-
-    /// Whether `saved` answers the write this window is waiting on.
-    fn expects(&self, saved: &Saved) -> bool {
-        self.0
-            .get(&(saved.name.clone(), saved.flag))
-            .is_some_and(|pending| pending.added == saved.added)
-    }
 }
 
 /// Writes one flag, then rereads the rescan's cache whatever happened and
@@ -274,7 +215,8 @@ impl App {
         Task::batch([shown, selection, write])
     }
 
-    /// Starts writing `value`, or queues it behind the write in flight.
+    /// Starts writing `value`, or queues it behind the write in flight, which
+    /// may be the action bar's.
     fn write_flag(
         &mut self,
         name: &str,
@@ -282,22 +224,12 @@ impl App {
         flag: Flag,
         value: bool,
     ) -> Task<Message> {
-        if let Some(pending) = self.flag_writes.0.get_mut(&(name.to_owned(), flag))
-            && pending.added == added
+        if !self
+            .tag_writes
+            .start(name, added, &Change::Flag(flag), value)
         {
-            pending.next = (value != pending.writing).then_some(value);
             return Task::none();
         }
-        // Any other write of this name was for an environment that's gone,
-        // so its reply no longer matches and is ignored.
-        self.flag_writes.0.insert(
-            (name.to_owned(), flag),
-            Pending {
-                added,
-                writing: value,
-                next: None,
-            },
-        );
         let paths = self.paths.clone();
         let watch = self.shown.clone();
         let name = name.to_owned();
@@ -322,15 +254,10 @@ impl App {
     }
 
     fn flag_saved(&mut self, saved: Saved) -> Task<Message> {
-        // A write for an environment that has since left the library.
-        if !self.flag_writes.expects(&saved) {
+        let change = Change::Flag(saved.flag);
+        let Some(next) = self.tag_writes.landed(&saved.name, saved.added, &change) else {
             return Task::none();
-        }
-        let next = self
-            .flag_writes
-            .0
-            .remove(&(saved.name.clone(), saved.flag))
-            .and_then(|pending| pending.next);
+        };
         if self.exiting {
             return Task::none();
         }

@@ -234,7 +234,7 @@ impl App {
     pub(crate) fn abandoned_work(&self) -> Vec<String> {
         let mut work = Vec::new();
         if self.view_writes.pending()
-            || self.flag_writes.pending()
+            || self.tag_writes.flags_pending()
             || self.progress_writes.pending()
         {
             work.push("a library write".to_owned());
@@ -242,7 +242,7 @@ impl App {
         if self.notes_saving() {
             work.push("saving notes".to_owned());
         }
-        if self.tag_writes.pending() {
+        if self.tag_writes.tags_pending() {
             work.push("a tag write".to_owned());
         }
         if self.steam_auto.running() {

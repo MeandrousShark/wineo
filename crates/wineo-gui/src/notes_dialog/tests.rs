@@ -264,7 +264,7 @@ fn letters_space_slash_and_undo_change_only_the_text() {
     // F favorites, R picks at random, Space marks, / focuses search, and
     // Ctrl+Z brings back what the toast names. None of them did.
     assert!(app.cards.iter().all(|card| !card.favorite));
-    assert!(!app.flag_writes.pending());
+    assert!(!app.tag_writes.pending());
     assert_eq!(app.selected, selected);
     assert!(app.marked.is_empty());
     assert!(!app.search_focused);

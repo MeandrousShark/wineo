@@ -90,7 +90,7 @@ pub(crate) struct Writes(BTreeMap<String, Pending>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Pending {
-    /// The card's `added` when it was picked; see `library_actions::Pending`.
+    /// The card's `added` when it was picked; see `bulk_tags::Pending`.
     pub(crate) added: Option<Timestamp>,
     /// The value the card showed before the pick, which a failed write
     /// puts back.

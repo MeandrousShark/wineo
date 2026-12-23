@@ -1646,7 +1646,7 @@ fn a_batch_and_a_single_toggle_pending_together_both_survive_a_rescan() {
         Flag::Hidden,
     )));
     assert!(app.tag_writes.get_flag("alpha", Flag::Favorite).is_some());
-    assert!(app.flag_writes.get("delta", Flag::Hidden).is_some());
+    assert!(app.tag_writes.get_flag("delta", Flag::Hidden).is_some());
     // A read from before either write landed.
     let _ = app.update(Message::Loaded(Ok(library())));
     for name in ["alpha", "bravo", "charlie"] {
@@ -1662,7 +1662,6 @@ fn a_batch_and_a_single_toggle_pending_together_both_survive_a_rescan() {
     finish(&mut app, batch);
     finish_single(&mut app, single);
     assert!(!app.tag_writes.pending());
-    assert!(!app.flag_writes.pending());
     let _ = app.update(Message::Rescanned(Box::new(stale)));
     for name in ["alpha", "bravo", "charlie"] {
         assert!(flagged(&app, name, Flag::Favorite), "{name}");
@@ -1670,6 +1669,69 @@ fn a_batch_and_a_single_toggle_pending_together_both_survive_a_rescan() {
     }
     assert!(flagged(&app, "delta", Flag::Hidden));
     assert!(entry(&app, "delta").hidden);
+}
+
+/// Runs every write `tasks` started, each task's in turn, and whatever
+/// writes their replies start.
+fn finish_all(app: &mut App, tasks: Vec<Task<Message>>) {
+    let is_reply = |message: &Message| {
+        is_saved(message)
+            || matches!(
+                message,
+                Message::Mark(crate::library_actions::Event::Saved(_))
+            )
+    };
+    let run = |task| {
+        run_counting(task, false, 0, is_reply)
+            .messages
+            .into_iter()
+            .filter(is_reply)
+            .collect::<Vec<_>>()
+    };
+    let mut replies: Vec<Message> = tasks.into_iter().flat_map(run).collect();
+    while !replies.is_empty() {
+        let next = app.update(replies.remove(0));
+        replies.extend(run(next));
+    }
+}
+
+#[test]
+fn the_last_choice_wins_when_a_card_and_the_bar_change_one_game() {
+    for flag in [Flag::Favorite, Flag::Hidden] {
+        for bar_last in [true, false] {
+            let (_root, mut app) = flagged_library(&[], &[]);
+            show_hidden(&mut app);
+            app.clear_marks();
+            app.toggle_mark("alpha");
+            let press = |app: &mut App, bar: bool| {
+                if bar {
+                    flag_event(app, flag)
+                } else {
+                    app.update(Message::Mark(crate::library_actions::Event::Toggle(
+                        "alpha".into(),
+                        flag,
+                    )))
+                }
+            };
+            // On from one, then off from the other before the first landed.
+            let first = press(&mut app, !bar_last);
+            assert!(flagged(&app, "alpha", flag));
+            let last = press(&mut app, bar_last);
+            assert!(!flagged(&app, "alpha", flag));
+            // The later press's write gets to the file first, if it has one.
+            finish_all(&mut app, vec![last, first]);
+            let entry = entry(&app, "alpha");
+            let on_disk = match flag {
+                Flag::Favorite => entry.favorite,
+                Flag::Hidden => entry.hidden,
+            };
+            assert!(!on_disk, "{flag:?}, bar last: {bar_last}");
+            assert!(
+                !flagged(&app, "alpha", flag),
+                "{flag:?}, bar last: {bar_last}"
+            );
+        }
+    }
 }
 
 #[test]

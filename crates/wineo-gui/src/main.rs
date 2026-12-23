@@ -283,8 +283,6 @@ pub(crate) struct App {
     group_menu: bool,
     sort_menu_position: iced::Point,
     view_writes: sort_control::Writes,
-    /// Favorite and hidden writes in flight.
-    flag_writes: library_actions::Writes,
     /// The panel's Progress menu, open for this environment.
     progress_menu: Option<String>,
     /// The panel's progress writes in flight.
@@ -319,7 +317,8 @@ pub(crate) struct App {
     tag_menu: bool,
     tag_popup: action_bar::Popup,
     tag_opening: library_menu::Opening,
-    /// Tag writes in flight from the action bar.
+    /// Tag, favorite, and hidden writes in flight, from one card or the
+    /// action bar. They share one queue so each choice has one writer.
     tag_writes: bulk_tags::Writes,
     /// The action bar's Progress menu is open, above the button's bounds.
     bulk_progress_menu: bool,
@@ -923,7 +922,6 @@ impl App {
             filter_button: None,
             sort_menu_position: iced::Point::ORIGIN,
             view_writes: sort_control::Writes::default(),
-            flag_writes: library_actions::Writes::default(),
             progress_menu: None,
             progress_writes: panel_progress::Writes::default(),
             notes: None,
@@ -2449,7 +2447,6 @@ impl App {
     /// its game from being offered again.
     fn library_writes_pending(&self) -> bool {
         self.view_writes.pending()
-            || self.flag_writes.pending()
             || self.tag_writes.pending()
             || self.progress_writes.pending()
             || self.notes_saving()

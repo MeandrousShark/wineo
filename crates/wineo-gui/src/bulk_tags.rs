@@ -1,6 +1,7 @@
 //! Changing every marked game at once: adding or removing a tag, favoriting,
 //! or hiding. The cards change at once, each game is written off the UI
-//! thread, and the ones that fail go back. Tags go through core's
+//! thread, and the ones that fail go back. One card's favorite and hidden
+//! toggles share the queue here. Tags go through core's
 //! `change_tags`, the flags through `set_favorite_for` and `set_hidden_for`.
 
 use std::collections::BTreeMap;
@@ -55,7 +56,7 @@ pub(crate) struct Pending {
     /// The card's `added` when it was changed, so a removed and recreated
     /// environment of the same name gets none of the old change.
     pub(crate) added: Option<Timestamp>,
-    /// Whether the write in flight adds the tag.
+    /// The value being written: whether the game has the tag, or the flag.
     pub(crate) writing: bool,
     /// What to write once `writing` lands, when the window wants otherwise.
     pub(crate) next: Option<bool>,
@@ -71,6 +72,63 @@ impl Writes {
     /// A write is in flight, which closing the window waits for.
     pub(crate) fn pending(&self) -> bool {
         !self.0.is_empty()
+    }
+
+    /// Records that `value` is wanted, and says whether to write it now. A
+    /// write already in flight for this environment queues it instead.
+    pub(crate) fn start(
+        &mut self,
+        name: &str,
+        added: Option<Timestamp>,
+        change: &Change,
+        value: bool,
+    ) -> bool {
+        let key = (name.to_owned(), change.clone());
+        if let Some(pending) = self.0.get_mut(&key)
+            && pending.added == added
+        {
+            pending.next = (value != pending.writing).then_some(value);
+            return false;
+        }
+        // Any other write of this name was for an environment that's gone,
+        // so its reply no longer matches and is ignored.
+        self.0.insert(
+            key,
+            Pending {
+                added,
+                writing: value,
+                next: None,
+            },
+        );
+        true
+    }
+
+    /// Ends the write a reply is for and gives what was queued behind it.
+    /// None when the reply is for an environment that has since left the
+    /// library.
+    pub(crate) fn landed(
+        &mut self,
+        name: &str,
+        added: Option<Timestamp>,
+        change: &Change,
+    ) -> Option<Option<bool>> {
+        let key = (name.to_owned(), change.clone());
+        if self.0.get(&key)?.added != added {
+            return None;
+        }
+        self.0.remove(&key).map(|pending| pending.next)
+    }
+
+    pub(crate) fn flags_pending(&self) -> bool {
+        self.0
+            .keys()
+            .any(|(_, change)| matches!(change, Change::Flag(_)))
+    }
+
+    pub(crate) fn tags_pending(&self) -> bool {
+        self.0
+            .keys()
+            .any(|(_, change)| matches!(change, Change::Tag(_)))
     }
 
     #[cfg(test)]
@@ -368,24 +426,9 @@ impl App {
         }
         let mut start = Vec::new();
         for (name, added) in &targets {
-            let key = (name.clone(), change.clone());
-            if let Some(pending) = self.tag_writes.0.get_mut(&key)
-                && pending.added == *added
-            {
-                pending.next = (value != pending.writing).then_some(value);
-                continue;
+            if self.tag_writes.start(name, *added, change, value) {
+                start.push((name.clone(), *added));
             }
-            // Any other write of this name was for an environment that's
-            // gone, so its reply no longer matches and is ignored.
-            self.tag_writes.0.insert(
-                key,
-                Pending {
-                    added: *added,
-                    writing: value,
-                    next: None,
-                },
-            );
-            start.push((name.clone(), *added));
         }
         let names: Vec<String> = targets.into_iter().map(|(name, _)| name).collect();
         let successor = self.successor_after_hide(&names, change, value);
@@ -454,21 +497,9 @@ impl App {
         let mut again = Vec::new();
         let mut gone = false;
         for ((name, added), result) in games.iter().zip(results) {
-            let key = (name.clone(), change.clone());
-            // A write for an environment that has since left the library.
-            if self
-                .tag_writes
-                .0
-                .get(&key)
-                .is_none_or(|pending| pending.added != *added)
-            {
+            let Some(next) = self.tag_writes.landed(name, *added, &change) else {
                 continue;
-            }
-            let next = self
-                .tag_writes
-                .0
-                .remove(&key)
-                .and_then(|pending| pending.next);
+            };
             match result {
                 Ok(Outcome::Done) => {
                     // Only while the card is still the one it was queued for.
@@ -513,14 +544,7 @@ impl App {
         };
         // Everything queued behind this batch wants the opposite of it.
         for (name, added) in &again {
-            self.tag_writes.0.insert(
-                (name.clone(), change.clone()),
-                Pending {
-                    added: *added,
-                    writing: !value,
-                    next: None,
-                },
-            );
+            self.tag_writes.start(name, *added, &change, !value);
         }
         let follow = self.write_batch(again, &change, !value);
         Task::batch([reads, back, reload, follow])

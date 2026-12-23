@@ -176,7 +176,6 @@ impl App {
     /// Shows `cards`, and returns the scroll a motion it settled was
     /// waiting for.
     fn merge_cards(&mut self, mut cards: Vec<Card>) -> Task<Message> {
-        self.flag_writes.reconcile(&mut cards);
         self.tag_writes.reconcile(&mut cards);
         self.progress_writes.reconcile(&mut cards);
         self.order.carry(&self.cards, &cards);
