@@ -134,30 +134,6 @@ impl Installer {
         )
     }
 
-    /// The same for a caller already holding the environment and its prefix
-    /// exclusively, like `new` right after creating them. The locks are kept
-    /// and relabeled, so nothing can start in between.
-    pub fn prepare_with(
-        mut guard: Guard,
-        paths: &Paths,
-        global: &GlobalConfig,
-        name: &str,
-        program: &str,
-    ) -> Result<Self> {
-        guard.relabel(Operation::Install)?;
-        Self::claim(
-            guard,
-            paths,
-            global,
-            name,
-            program,
-            &Args::default(),
-            None,
-            None,
-            ExecResolution::CurrentDirectory,
-        )
-    }
-
     /// `prepare_args`, for a caller already holding the environment and
     /// `locked`, its prefix, exclusively. The locks are kept and relabeled.
     pub fn prepare_args_with(
@@ -209,27 +185,10 @@ impl Installer {
         )
     }
 
-    /// Keeps creation and its installer on the same resolved runner.
-    pub fn prepare_with_runner(
-        guard: Guard,
-        paths: &Paths,
-        global: &GlobalConfig,
-        name: &str,
-        program: &str,
-        runner: &crate::runner::Runner,
-    ) -> Result<Self> {
-        Self::prepare_with_runner_args(
-            guard,
-            paths,
-            global,
-            name,
-            program,
-            &Args::default(),
-            runner,
-        )
-    }
-
-    /// `prepare_with_runner`, with arguments and extra environment variables.
+    /// `prepare_args`, for a caller already holding the environment and its
+    /// prefix exclusively, like `new` right after creating them. The locks
+    /// are kept and relabeled, so nothing can start in between, and creation
+    /// and its installer stay on the same resolved runner.
     pub fn prepare_with_runner_args(
         mut guard: Guard,
         paths: &Paths,

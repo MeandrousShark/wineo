@@ -14,8 +14,8 @@ use serde_json::Value;
 use crate::error::{Endpoint, Error, ErrorKind};
 use crate::json;
 
-/// `content_system_compatibility`, as GOG states it. Sometimes wrong, so
-/// `Product::installer_platforms` gives the installers' view to check it.
+/// `content_system_compatibility`, as GOG states it. Sometimes wrong: a
+/// product's `installers` say what GOG really offers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Compatibility {
     pub windows: bool,
@@ -78,19 +78,6 @@ pub struct Product {
     pub dlc_ids: Vec<u64>,
     /// Full details of each DLC, from `expanded_dlcs`.
     pub dlcs: Vec<Product>,
-}
-
-impl Product {
-    /// The platforms GOG offers installers for, to cross-check
-    /// `compatibility`.
-    pub fn installer_platforms(&self) -> Compatibility {
-        let has = |os: &str| self.installers.iter().any(|installer| installer.os == os);
-        Compatibility {
-            windows: has("windows"),
-            mac: has("mac") || has("osx"),
-            linux: has("linux"),
-        }
-    }
 }
 
 pub(crate) fn parse_product(json: &Value) -> Result<Product, Error> {

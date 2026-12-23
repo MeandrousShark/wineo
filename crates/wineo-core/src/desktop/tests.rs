@@ -925,12 +925,13 @@ fn remove_all_takes_an_svg_icon_too() {
 }
 
 fn pending_for(fixture: &Fixture, environment: &Environment) -> Vec<Pending> {
-    pending(
+    pending_in(
         &fixture.paths,
         &GlobalConfig::default(),
         environment,
         None,
-        &fixture.prefix,
+        Some(&fixture.prefix),
+        &list(&fixture.paths).unwrap(),
     )
     .unwrap()
 }
@@ -1160,12 +1161,24 @@ fn proxied_entry_uses_wineo_art_and_removes_entry_and_icon() {
     assert!(!icon.exists());
 }
 
+fn proxied_pending_for(fixture: &Fixture, environment: &Environment) -> Vec<Pending> {
+    pending_in(
+        &fixture.paths,
+        &GlobalConfig::default(),
+        environment,
+        None,
+        None,
+        &list(&fixture.paths).unwrap(),
+    )
+    .unwrap()
+}
+
 #[test]
 fn proxied_pending_reports_write_and_removal() {
     let fixture = Fixture::new();
     let environment = fixture.proxied("desktop = true\n");
     assert_eq!(
-        pending_proxied(&fixture.paths, &GlobalConfig::default(), &environment).unwrap(),
+        proxied_pending_for(&fixture, &environment),
         [Pending::Write {
             target: "steam".to_owned()
         }]
@@ -1173,7 +1186,7 @@ fn proxied_pending_reports_write_and_removal() {
     fixture.reconcile_proxied(&environment);
     let disabled = fixture.proxied("");
     assert_eq!(
-        pending_proxied(&fixture.paths, &GlobalConfig::default(), &disabled).unwrap(),
+        proxied_pending_for(&fixture, &disabled),
         [Pending::Remove {
             target: "steam".to_owned()
         }]

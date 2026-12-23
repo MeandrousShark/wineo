@@ -438,20 +438,6 @@ fn lifecycle_helpers_replace_stamp_and_remove_entries() {
 }
 
 #[test]
-fn added_stamp_changes_only_the_added_field() {
-    let fixture = Fixture::new();
-    fixture.write(
-        "schema_version = 1\n[environments.hades]\nfavorite = true\nhidden = true\nfuture = \"kept\"\n",
-    );
-    assert!(stamp_added(&fixture.paths, "hades").unwrap());
-    let entry = &load(&fixture.paths).environments["hades"];
-    assert!(entry.favorite);
-    assert!(entry.hidden);
-    assert!(entry.added.is_some());
-    assert!(fixture.read().contains("future = \"kept\""));
-}
-
-#[test]
 fn library_file_is_loaded_from_the_selected_config_root() {
     let fixture = Fixture::new();
     assert_eq!(

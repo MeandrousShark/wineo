@@ -167,12 +167,10 @@ fn names_tools_and_missing_games_are_refused() {
             .to_string(),
         "Steam lists 3 as a tool."
     );
-    assert_eq!(
-        plan(&paths, &global, OwnedGames::Unloaded, "1", Some("one-game"))
-            .unwrap()
-            .already_imported(),
-        Some("one-game")
-    );
+    assert!(matches!(
+        plan(&paths, &global, OwnedGames::Unloaded, "1", Some("one-game")).unwrap(),
+        PlanOutcome::AlreadyImported(name) if name == "one-game"
+    ));
     manifest(&root, "4", "Four Game", 4, 4);
     assert_eq!(
         plan(&paths, &global, OwnedGames::Unloaded, "4", Some("one-game"))

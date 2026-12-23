@@ -533,16 +533,9 @@ fn product_details_carry_installers_patches_dlc_and_https_images() {
             linux: false
         }
     );
-    assert_eq!(
-        product.installer_platforms(),
-        Compatibility {
-            windows: true,
-            mac: false,
-            linux: true
-        }
-    );
-
     assert_eq!(product.installers.len(), 2);
+    assert_eq!(product.installers[0].os, "windows");
+    assert_eq!(product.installers[1].os, "linux");
     let windows = &product.installers[0];
     assert_eq!(windows.version.as_deref(), Some("1.6.4871 rev588"));
     assert_eq!(windows.language_full.as_deref(), Some("English"));

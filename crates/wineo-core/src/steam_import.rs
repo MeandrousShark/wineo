@@ -210,15 +210,6 @@ pub enum PlanOutcome {
     AlreadyImported(String),
 }
 
-impl PlanOutcome {
-    pub fn already_imported(&self) -> Option<&str> {
-        match self {
-            PlanOutcome::AlreadyImported(name) => Some(name),
-            PlanOutcome::Ready(_) => None,
-        }
-    }
-}
-
 #[derive(Debug)]
 pub struct Applied {
     pub environment: Environment,

@@ -190,52 +190,10 @@ pub enum Pending {
     Remove { target: String },
 }
 
-/// `reconcile` as a dry run. A target whose entry can't be made is left out,
-/// since reconciling would skip it too.
-pub fn pending(
-    paths: &Paths,
-    global: &GlobalConfig,
-    environment: &Environment,
-    runner: Option<&Runner>,
-    prefix: &Path,
-) -> Result<Vec<Pending>> {
-    pending_with(paths, global, environment, runner, Some(prefix))
-}
-
-/// `pending` for a native environment.
-pub fn pending_native(
-    paths: &Paths,
-    global: &GlobalConfig,
-    environment: &Environment,
-) -> Result<Vec<Pending>> {
-    pending_with(paths, global, environment, None, None)
-}
-
-/// `pending` for a proxied environment.
-pub fn pending_proxied(
-    paths: &Paths,
-    global: &GlobalConfig,
-    environment: &Environment,
-) -> Result<Vec<Pending>> {
-    pending_with(paths, global, environment, None, None)
-}
-
-fn pending_with(
-    paths: &Paths,
-    global: &GlobalConfig,
-    environment: &Environment,
-    runner: Option<&Runner>,
-    prefix: Option<&Path>,
-) -> Result<Vec<Pending>> {
-    if supported(paths).is_err() {
-        return Ok(Vec::new());
-    }
-    pending_in(paths, global, environment, runner, prefix, &list(paths)?)
-}
-
-/// `pending` for any kind against entries `list` already gave, so a caller
-/// checking many environments reads the applications folder once. The
-/// caller has checked the root is `supported`.
+/// `reconcile` as a dry run, against entries `list` already gave, so a caller
+/// checking many environments reads the applications folder once. A target
+/// whose entry can't be made is left out, since reconciling would skip it
+/// too. The caller has checked the root is `supported`.
 pub(crate) fn pending_in(
     paths: &Paths,
     global: &GlobalConfig,

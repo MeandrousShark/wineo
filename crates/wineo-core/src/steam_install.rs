@@ -64,14 +64,6 @@ impl Outcome {
     }
 }
 
-pub fn install(paths: &Paths, global: &GlobalConfig, name: &str) -> anyhow::Result<Outcome> {
-    request(paths, global, name, Action::Install)
-}
-
-pub fn uninstall(paths: &Paths, global: &GlobalConfig, name: &str) -> anyhow::Result<Outcome> {
-    request(paths, global, name, Action::Uninstall)
-}
-
 /// Opens Steam's install or uninstall dialog for a Steam game, detached, and
 /// returns once Steam accepts the request.
 pub fn request(
@@ -180,12 +172,6 @@ pub enum Update {
     /// The install's manifest disappeared, or the uninstall's came back fully
     /// installed.
     SteamCanceled,
-}
-
-impl Update {
-    pub fn is_final(&self) -> bool {
-        matches!(self, Update::Finished | Update::SteamCanceled)
-    }
 }
 
 /// How a followed install or uninstall ended.

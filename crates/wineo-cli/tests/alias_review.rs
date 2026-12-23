@@ -219,12 +219,13 @@ fn creation_installer_keeps_the_runner_resolved_before_a_new_download() {
         .acquire(Operation::Create, "test", &[&prefix])
         .unwrap();
     complete_proton(&f, "GE-Proton11-7");
-    let installer = wineo_core::installer::Installer::prepare_with_runner(
+    let installer = wineo_core::installer::Installer::prepare_with_runner_args(
         guard,
         &paths,
         &GlobalConfig::default(),
         "test",
         installer_program.to_str().unwrap(),
+        &Default::default(),
         &old,
     )
     .unwrap();

@@ -425,9 +425,7 @@ fn following_an_install_to_the_end() {
     fs::write(root.join("steamapps/appmanifest_42.acf"), "\"AppState\" {").unwrap();
     assert!(matches!(follow.poll(), Update::Unreadable(_)));
     write_manifest(&root, 4, 0, 0);
-    let end = follow.poll();
-    assert_eq!(end, Update::Finished);
-    assert!(end.is_final());
+    assert_eq!(follow.poll(), Update::Finished);
 }
 
 #[test]
@@ -478,9 +476,7 @@ fn following_an_install_that_steam_cancels() {
     write_manifest(&root, 1026, 400, 100);
     assert!(matches!(follow.poll(), Update::Installing { .. }));
     remove_manifest(&root);
-    let end = follow.poll();
-    assert_eq!(end, Update::SteamCanceled);
-    assert!(end.is_final());
+    assert_eq!(follow.poll(), Update::SteamCanceled);
 }
 
 #[test]

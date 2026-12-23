@@ -526,18 +526,6 @@ impl Library {
             .find(|(saved, _)| saved == name)
             .map(|(_, preset)| preset)
     }
-
-    /// The entry under `[presets]` that a new preset called `name` would
-    /// collide with; see `preset_name_taken`. The app offers to update it
-    /// instead of saving a second, look-alike one, unless it isn't a preset.
-    pub fn taken_preset_name(&self, name: &str) -> Option<&str> {
-        let names = self
-            .presets
-            .iter()
-            .map(|(saved, _)| saved.as_str())
-            .chain(self.other_presets.iter().map(String::as_str));
-        preset_name_taken(names, name, None)
-    }
 }
 
 /// Why the file can't be used. `newer` says a newer wineo wrote it: its
@@ -859,10 +847,6 @@ pub fn set_desktop(paths: &Paths, desktop: &Desktop) -> Result<bool> {
         }
         changed
     })
-}
-
-pub fn stamp_added(paths: &Paths, name: &str) -> Result<bool> {
-    set_added(paths, name, Timestamp::now())
 }
 
 /// Stamps a new environment's entry with the time and a new id, which it
@@ -1477,34 +1461,6 @@ fn set_appearance_name(document: &mut DocumentMut, field: &str, name: Option<&st
         }
     }
     true
-}
-
-fn set_added(paths: &Paths, name: &str, added: Timestamp) -> Result<bool> {
-    edit(paths, |document| {
-        let current = document
-            .get("environments")
-            .and_then(Item::as_table_like)
-            .and_then(|table| table.get(name))
-            .and_then(Item::as_table_like)
-            .and_then(|table| table.get("added"));
-        let matches = current
-            .and_then(Item::as_datetime)
-            .and_then(|value| value.to_string().parse::<Timestamp>().ok())
-            == Some(added);
-        if matches {
-            return false;
-        }
-        let datetime = added
-            .to_string()
-            .parse::<toml_edit::Datetime>()
-            .expect("jiff timestamps are TOML offset datetimes");
-        store_value(
-            environment_table_mut(document, name),
-            "added",
-            Value::from(datetime),
-        );
-        true
-    })
 }
 
 fn entry_matches(item: &Item, expected: &Entry) -> bool {

@@ -668,13 +668,13 @@ added it.
 - `Library::presets` lists the saved views, A to Z ignoring case, as
   `(name, Preset)`; `Library::preset(name)` finds one by its exact name.
   `Library::other_presets` holds the keys under `[presets]` that aren't
-  tables, and `taken_preset_name(name)` returns the key already using a
-  name, preset or not, exactly or differing only in case. Both go through
-  `preset_name_taken(names, name, except)`, the one collision rule, which
-  prefers an exact match and skips `except` so a rename can change the case
-  of its own name. `set_preset(paths, name, &preset)`,
-  `create_preset` (the same, but it refuses a name that's taken rather than
-  saving over it), `remove_preset(paths, name)`, and
+  tables. `preset_name_taken(names, name, except)` is the one collision
+  rule: given the keys of both, it returns the one already using a name,
+  exactly or differing only in case. It prefers an exact match and skips
+  `except` so a rename can change the case of its own name.
+  `set_preset(paths, name, &preset)`, `create_preset` (the same, but it
+  refuses a name that's taken rather than saving over it),
+  `remove_preset(paths, name)`, and
   `rename_preset(paths, old, new)` write
   like the view setters: under the lock, `Ok(false)` for a no-op, field by
   field, keeping comments, unknown keys, and position. A name another key
@@ -691,10 +691,10 @@ added it.
   matches, and otherwise write nothing and return `Guarded::Gone`. A
   frontend whose write may land late uses these, so it can't recreate an
   entry `rm` cleared or mark a new environment that reused the name.
-- `stamp_added`, `fresh`, `remove`, and `put` are the lifecycle edits.
-  Core calls them itself when environments are created, cloned, imported,
-  installed from GOG, removed, restored, or copied to a portable folder, so
-  a frontend doesn't. Those operations never fail because of
+- `fresh`, `remove`, and `put` are the lifecycle edits. Core calls them
+  itself when environments are created, cloned, imported, installed from
+  GOG, removed, restored, or copied to a portable folder, so a frontend
+  doesn't. Those operations never fail because of
   `library.toml`; they warn instead.
 
 Lifecycle warnings arrive on the channel each operation already has:

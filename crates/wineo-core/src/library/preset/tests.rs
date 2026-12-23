@@ -725,17 +725,6 @@ fn a_name_that_differs_only_in_case_is_taken_but_the_exact_name_updates() {
         assert_eq!(fixture.read(), bytes);
     }
 
-    let library = fixture.library();
-    assert_eq!(
-        library.taken_preset_name("couch co-op"),
-        Some("Couch co-op")
-    );
-    assert_eq!(
-        library.taken_preset_name("Couch co-op"),
-        Some("Couch co-op")
-    );
-    assert_eq!(library.taken_preset_name("Couch"), None);
-
     let changed = Preset {
         descending: false,
         ..couch()
@@ -748,10 +737,6 @@ fn a_name_that_differs_only_in_case_is_taken_but_the_exact_name_updates() {
 fn the_exact_name_wins_when_a_file_holds_two_that_differ_in_case() {
     let fixture =
         Fixture::with("[presets.A]\nsort = \"added\"\n[presets.a]\nsort = \"playtime\"\n");
-    let library = fixture.library();
-    assert_eq!(library.taken_preset_name("a"), Some("a"));
-    assert_eq!(library.taken_preset_name("A"), Some("A"));
-    assert_eq!(library.taken_preset_name("b"), None);
     assert!(set_preset(&fixture.paths, "a", &Preset::default()).unwrap());
     assert_eq!(fixture.preset("A").sort, SortKey::Added);
     assert_eq!(fixture.preset("a").sort, SortKey::Name);
@@ -1252,11 +1237,6 @@ fn names_that_differ_only_in_unicode_case_collide_on_save_and_rename() {
             matches!(&error, Error::PresetNameTaken(taken) if taken == first),
             "{first} / {second}: {error:?}"
         );
-        assert_eq!(
-            fixture.library().taken_preset_name(second),
-            Some(first),
-            "{first} / {second}"
-        );
         assert_eq!(fixture.preset(first), couch());
 
         set_preset(&fixture.paths, "Other", &couch()).unwrap();
@@ -1408,17 +1388,13 @@ fn a_non_preset_entry_folds_case_like_a_preset_in_every_write() {
         }
         assert_eq!(fixture.read(), text, "{name}");
         assert_eq!(fixture.inode(), inode, "{name}");
-        assert_eq!(fixture.library().taken_preset_name(name), Some("ςb"));
     }
 }
 
 #[test]
 fn the_library_reports_the_keys_that_are_not_presets() {
     let fixture = Fixture::with(NON_PRESETS);
-    let library = fixture.library();
-    assert_eq!(library.other_presets, ["broken", "list"]);
-    assert_eq!(library.taken_preset_name("BROKEN"), Some("broken"));
-    assert_eq!(library.taken_preset_name("old"), Some("Old"));
+    assert_eq!(fixture.library().other_presets, ["broken", "list"]);
 }
 
 #[test]

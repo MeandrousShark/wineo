@@ -473,12 +473,8 @@ impl HeroicSource {
         })
     }
 
-    pub fn shared_prefix_candidates(&self, game_id: &str) -> Result<Vec<HeroicSharedPrefix>> {
-        self.inspect_with_shared_prefix(game_id)
-            .map(|(_, shared)| shared)
-    }
-
-    /// `inspect` and `shared_prefix_candidates` from one read of the library.
+    /// `inspect`, and the other games that share its prefix, from one read of
+    /// the library.
     pub fn inspect_with_shared_prefix(
         &self,
         game_id: &str,

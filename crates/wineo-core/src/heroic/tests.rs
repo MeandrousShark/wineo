@@ -834,7 +834,7 @@ fn shared_prefix_candidates_resolve_aliases_and_proton_pfx() {
         root.path().join("alias")
     );
     assert_eq!(
-        source.shared_prefix_candidates("one").unwrap(),
+        source.inspect_with_shared_prefix("one").unwrap().1,
         vec![HeroicSharedPrefix {
             id: "two".to_owned(),
             title: "Two".to_owned(),

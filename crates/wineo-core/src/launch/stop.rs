@@ -129,10 +129,6 @@ pub fn stop_with(
 }
 
 /// Stops an app run or cleans up after one that wineo lost track of.
-pub fn stop_run(paths: &Paths, name: &str, force: bool) -> anyhow::Result<StopOutcome> {
-    stop_run_with(paths, name, force, &Token::new(), |_| {})
-}
-
 pub fn stop_run_with(
     paths: &Paths,
     name: &str,
