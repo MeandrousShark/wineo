@@ -27,7 +27,7 @@ use wineo_core::gog::update::galaxy::present::{
     Label as GalaxyLabel, Reporter as GalaxyReporter, Wording, restart_lines,
 };
 use wineo_core::gog::update::galaxy::{
-    self as core_galaxy, GalaxyError, install as galaxy_install,
+    self as core_galaxy, GalaxyError, Planned as Plan, install as galaxy_install,
 };
 use wineo_core::gog::update::install::{self, Installed, Request};
 use wineo_core::gog::update::windows::{Event as WindowsEvent, SetupError};
@@ -90,116 +90,6 @@ pub(crate) struct Choices {
     pub(crate) runner: Option<String>,
     pub(crate) arch: Option<Arch>,
     pub(crate) dir: String,
-}
-
-/// A planned install on either track.
-#[derive(Debug, Clone)]
-#[allow(clippy::large_enum_variant)]
-pub(crate) enum Plan {
-    Installer(install::Plan),
-    Galaxy(galaxy_install::Plan),
-}
-
-impl Plan {
-    fn track(&self) -> Track {
-        match self {
-            Self::Installer(_) => Track::Installer,
-            Self::Galaxy(_) => Track::Galaxy,
-        }
-    }
-
-    fn environment(&self) -> &str {
-        match self {
-            Self::Installer(plan) => plan.environment(),
-            Self::Galaxy(plan) => plan.environment(),
-        }
-    }
-
-    fn title(&self) -> &str {
-        match self {
-            Self::Installer(plan) => plan.title(),
-            Self::Galaxy(plan) => plan.title(),
-        }
-    }
-
-    fn gog_id(&self) -> u64 {
-        match self {
-            Self::Installer(plan) => plan.gog_id(),
-            Self::Galaxy(plan) => plan.gog_id(),
-        }
-    }
-
-    fn folder(&self) -> &Path {
-        match self {
-            Self::Installer(plan) => plan.folder(),
-            Self::Galaxy(plan) => plan.folder(),
-        }
-    }
-
-    /// Galaxy builds are only for Windows games.
-    fn platform(&self) -> Platform {
-        match self {
-            Self::Installer(plan) => plan.platform(),
-            Self::Galaxy(_) => Platform::Windows,
-        }
-    }
-
-    fn resumes(&self) -> bool {
-        match self {
-            Self::Installer(plan) => plan.resumes(),
-            Self::Galaxy(plan) => plan.resumes(),
-        }
-    }
-
-    fn has_config(&self) -> bool {
-        match self {
-            Self::Installer(plan) => plan.has_config(),
-            Self::Galaxy(plan) => plan.has_config(),
-        }
-    }
-
-    fn creation(&self) -> Option<&wineo_core::create::store::Creation> {
-        match self {
-            Self::Installer(plan) => plan.creation(),
-            Self::Galaxy(plan) => plan.creation(),
-        }
-    }
-
-    fn requested_language(&self) -> &str {
-        match self {
-            Self::Installer(plan) => plan.requested_language(),
-            Self::Galaxy(plan) => plan.requested_language(),
-        }
-    }
-
-    /// GOG's name for the language an installer installs in. A Galaxy
-    /// build has depot languages, which its review doesn't show.
-    #[cfg(test)]
-    fn language_name(&self) -> &str {
-        match self {
-            Self::Installer(plan) => plan.language_name(),
-            Self::Galaxy(plan) => plan.language(),
-        }
-    }
-
-    fn warnings(&self) -> &[String] {
-        match self {
-            Self::Installer(plan) => plan.warnings(),
-            Self::Galaxy(plan) => plan.warnings(),
-        }
-    }
-
-    fn product_labels(&self) -> HashMap<u64, String> {
-        match self {
-            Self::Installer(plan) => plan.product_labels(),
-            Self::Galaxy(plan) => plan.product_labels(),
-        }
-    }
-
-    /// Whether the game's installer runs as its own setup window.
-    fn wizard(&self) -> bool {
-        matches!(self, Self::Installer(plan) if plan.wizard())
-    }
 }
 
 /// A track in the review's picker.
@@ -1404,23 +1294,8 @@ fn install_label(label: &GalaxyLabel) -> String {
 
 /// The plan's warnings, then why each product falls back or is unavailable.
 fn review_notes(plan: &Plan) -> Vec<&str> {
-    let notes: Vec<&Option<String>> = match plan {
-        Plan::Installer(plan) => plan
-            .products()
-            .iter()
-            .map(|product| &product.note)
-            .collect(),
-        Plan::Galaxy(plan) => plan
-            .products()
-            .iter()
-            .map(|product| &product.note)
-            .collect(),
-    };
-    plan.warnings()
-        .iter()
-        .map(String::as_str)
-        .chain(notes.into_iter().filter_map(|note| note.as_deref()))
-        .collect()
+    let warnings = plan.warnings().iter().map(String::as_str);
+    warnings.chain(plan.notes()).collect()
 }
 
 /// How to finish an install that stopped: from the library once its
@@ -1543,12 +1418,7 @@ pub(crate) fn prepare_known(
             }
         };
         core_galaxy::plan(paths, &mut session, &request, Some(track), token)
-            .map(|planned| {
-                Box::new(match planned {
-                    core_galaxy::Planned::Installer(plan) => Plan::Installer(plan),
-                    core_galaxy::Planned::Galaxy(plan) => Plan::Galaxy(plan),
-                })
-            })
+            .map(Box::new)
             .map_err(|error| format!("{error:#}"))
     })();
     let journaled = journal_for(paths, &name, offer.gog_id).is_some();
@@ -2205,7 +2075,10 @@ pub(super) mod tests {
         let plan = prepared.plan.as_deref().unwrap();
         assert_eq!(plan.platform(), Platform::Linux, "Linux when GOG has it");
         assert_eq!(plan.requested_language(), "fr-FR");
-        assert_eq!(plan.language_name(), "English");
+        let Plan::Installer(installer) = plan else {
+            panic!("not an installer's plan");
+        };
+        assert_eq!(installer.language_name(), "English");
         assert_eq!(
             product_rows(plan),
             [

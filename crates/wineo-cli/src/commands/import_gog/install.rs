@@ -7,13 +7,12 @@ use std::process::ExitCode;
 
 use wineo_core::config::GlobalConfig;
 use wineo_core::create::CreateEvent;
-use wineo_core::create::store::Creation;
 use wineo_core::environment;
 use wineo_core::gog::account::Session;
 use wineo_core::gog::folder::{self, JournalKind, Platform, ProductStatus, Track};
 use wineo_core::gog::migrate::MigrateError;
 use wineo_core::gog::product;
-use wineo_core::gog::update::galaxy::{self as core_galaxy, Choice, Planned};
+use wineo_core::gog::update::galaxy::{self as core_galaxy, Choice, Planned as Plan};
 use wineo_core::gog::update::install::{Installed, Request};
 use wineo_core::gog::update::windows::{Event, SetupError};
 use wineo_core::gog::update::{self, Progress, UpdateError};
@@ -36,107 +35,6 @@ use crate::language::tr;
 use crate::picker::{self, Place};
 use crate::prompt::{self, Ask, Reply, terminal};
 use crate::style;
-
-/// An install planned on the Galaxy track or from offline installers, with
-/// what the two share.
-struct Plan(Planned);
-
-impl Plan {
-    fn galaxy(&self) -> Option<&core_galaxy::install::Plan> {
-        match &self.0 {
-            Planned::Galaxy(plan) => Some(plan),
-            Planned::Installer(_) => None,
-        }
-    }
-
-    fn environment(&self) -> &str {
-        match &self.0 {
-            Planned::Installer(plan) => plan.environment(),
-            Planned::Galaxy(plan) => plan.environment(),
-        }
-    }
-
-    fn title(&self) -> &str {
-        match &self.0 {
-            Planned::Installer(plan) => plan.title(),
-            Planned::Galaxy(plan) => plan.title(),
-        }
-    }
-
-    fn gog_id(&self) -> u64 {
-        match &self.0 {
-            Planned::Installer(plan) => plan.gog_id(),
-            Planned::Galaxy(plan) => plan.gog_id(),
-        }
-    }
-
-    fn folder(&self) -> &std::path::Path {
-        match &self.0 {
-            Planned::Installer(plan) => plan.folder(),
-            Planned::Galaxy(plan) => plan.folder(),
-        }
-    }
-
-    /// Galaxy builds are only for Windows games.
-    fn platform(&self) -> Platform {
-        match &self.0 {
-            Planned::Installer(plan) => plan.platform(),
-            Planned::Galaxy(_) => Platform::Windows,
-        }
-    }
-
-    fn resumes(&self) -> bool {
-        match &self.0 {
-            Planned::Installer(plan) => plan.resumes(),
-            Planned::Galaxy(plan) => plan.resumes(),
-        }
-    }
-
-    fn has_config(&self) -> bool {
-        match &self.0 {
-            Planned::Installer(plan) => plan.has_config(),
-            Planned::Galaxy(plan) => plan.has_config(),
-        }
-    }
-
-    fn creation(&self) -> Option<&Creation> {
-        match &self.0 {
-            Planned::Installer(plan) => plan.creation(),
-            Planned::Galaxy(plan) => plan.creation(),
-        }
-    }
-
-    fn requested_language(&self) -> &str {
-        match &self.0 {
-            Planned::Installer(plan) => plan.requested_language(),
-            Planned::Galaxy(plan) => plan.requested_language(),
-        }
-    }
-
-    fn warnings(&self) -> &[String] {
-        match &self.0 {
-            Planned::Installer(plan) => plan.warnings(),
-            Planned::Galaxy(plan) => plan.warnings(),
-        }
-    }
-
-    fn product_labels(&self) -> std::collections::HashMap<u64, String> {
-        match &self.0 {
-            Planned::Installer(plan) => plan.product_labels(),
-            Planned::Galaxy(plan) => plan.product_labels(),
-        }
-    }
-
-    fn product_label(&self, id: u64) -> String {
-        match &self.0 {
-            Planned::Installer(plan) => plan.product_label(id),
-            Planned::Galaxy(plan) => plan
-                .product_labels()
-                .remove(&id)
-                .unwrap_or_else(|| tr!("gog-product-fallback", id = id.to_string())),
-        }
-    }
-}
 
 /// Whether wineo already has the game, and under which name.
 enum Existing {
@@ -430,7 +328,7 @@ fn plan_install(
             }
             Ok(Err(cancel::exit_code()))
         }
-        Ok(planned) => Ok(Ok(Plan(planned))),
+        Ok(plan) => Ok(Ok(plan)),
         Err(error) if is_cancel(&error) => {
             if unfinished {
                 eprintln!("{}", tr!("update-install-interrupted"));
@@ -558,7 +456,7 @@ fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
     ];
     // Only a Windows game has a choice of tracks.
     if plan.platform() == Platform::Windows {
-        let track = if plan.galaxy().is_some() {
+        let track = if plan.track() == Track::Galaxy {
             tr!("update-track-galaxy")
         } else {
             tr!("update-track-installer")
@@ -587,9 +485,9 @@ fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
             rows.push((tr!("gog-review-gamemode"), tr!("gog-review-gamemode-off")));
         }
     }
-    match &plan.0 {
-        Planned::Installer(offline) => installer_rows(offline, &mut rows),
-        Planned::Galaxy(galaxy_plan) => galaxy::install_rows(paths, galaxy_plan, &mut rows),
+    match plan {
+        Plan::Installer(offline) => installer_rows(offline, &mut rows),
+        Plan::Galaxy(galaxy_plan) => galaxy::install_rows(paths, galaxy_plan, &mut rows),
     }
     let (title, id) = (plan.title(), plan.gog_id().to_string());
     let heading = if plan.resumes() {
@@ -650,11 +548,7 @@ fn print_review(paths: &Paths, plan: &Plan) {
     for warning in plan.warnings() {
         warn(warning);
     }
-    let notes: Vec<&Option<String>> = match &plan.0 {
-        Planned::Installer(offline) => offline.products().iter().map(|p| &p.note).collect(),
-        Planned::Galaxy(galaxy_plan) => galaxy_plan.products().iter().map(|p| &p.note).collect(),
-    };
-    for note in notes.into_iter().flatten() {
+    for note in plan.notes() {
         warn(note);
     }
 }
@@ -669,9 +563,9 @@ fn apply(
 ) -> anyhow::Result<Installed> {
     let cancellation = Cancellation::new()?;
     let name = plan.environment();
-    let offline = match &plan.0 {
-        Planned::Installer(offline) => offline,
-        Planned::Galaxy(galaxy_plan) => {
+    let offline = match plan {
+        Plan::Installer(offline) => offline,
+        Plan::Galaxy(galaxy_plan) => {
             let mut progress = galaxy::Reporter::new(std::time::Duration::from_secs(1));
             return core_galaxy::install::apply_with_events(
                 paths,
@@ -814,7 +708,7 @@ fn stopped(
         // A plan resumed from cached packages may only know the game by its
         // id, so it is named as `names` names it.
         Some(SetupError::NotStarted { product, code, .. }) => {
-            let label = names.product_label(*product);
+            let label = product_label(names, *product);
             eprintln!(
                 "{}",
                 style::error_stderr(tr!(
@@ -840,6 +734,17 @@ fn stopped(
             Ok(ExitCode::FAILURE)
         }
         _ => Err(error),
+    }
+}
+
+/// How `plan` names the product `id`.
+fn product_label(plan: &Plan, id: u64) -> String {
+    match plan {
+        Plan::Installer(plan) => plan.product_label(id),
+        Plan::Galaxy(plan) => plan
+            .product_labels()
+            .remove(&id)
+            .unwrap_or_else(|| tr!("gog-product-fallback", id = id.to_string())),
     }
 }
 
