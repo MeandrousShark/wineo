@@ -29,6 +29,7 @@ use wineo_core::supervisor::{Notice, Watched};
 
 use super::Action;
 use super::frame;
+use super::review_card::ReviewCard;
 use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
@@ -655,17 +656,11 @@ impl Page {
         }
         match (self.step, &self.ready, &self.updated) {
             (Step::Review | Step::Working, Some(ready), _) => {
-                let mut summary = column![].spacing(8);
+                let mut card = ReviewCard::new(160.0, palette);
                 for (label, value) in ready_rows(&self.paths, ready) {
-                    summary = summary.push(
-                        row![
-                            text(label).color(palette.muted).width(160),
-                            text(value).width(Fill)
-                        ]
-                        .spacing(12),
-                    );
+                    card.shown(label, value);
                 }
-                body = body.push(frame::card(summary, palette));
+                body = body.push(card.view());
                 if let Ready::Galaxy(plan) = ready {
                     for note in plan.note_lines() {
                         body = body.push(text(note).size(13).color(palette.muted));

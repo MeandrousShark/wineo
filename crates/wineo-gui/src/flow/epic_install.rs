@@ -5,14 +5,12 @@
 //! the desktop entries. With no Legendary to run, it first asks to download
 //! one, in the terminal's words.
 
-use crate::ui::NotedPlaceholder;
-use crate::ui::{pick_list, text_input};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, row, text};
-use iced::{Center, Element, Fill, Task};
+use iced::widget::text;
+use iced::{Element, Task};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
 use wineo_core::create::CreateEvent;
@@ -27,6 +25,7 @@ use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
 use wineo_core::steamgriddb;
 
+use super::review_card::{LABEL_WIDTH, ReviewCard};
 use super::{frame, heroic};
 use crate::epic_legendary::{self as legendary, Found, Jobs, Offer, Outcome};
 use crate::language::tr;
@@ -34,13 +33,11 @@ use crate::runner_label::Choice;
 use crate::size::format_bytes;
 use crate::task;
 use crate::theme::Palette;
-use crate::ui::{PickListStyle, accent_base, secondary_button};
+use crate::ui::{accent_base, secondary_button};
 
 fn canceled() -> String {
     tr!("store-install-canceled")
 }
-
-const LABEL_WIDTH: f32 = 120.0;
 
 /// A game from the owned list, as the import grid knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -569,114 +566,56 @@ impl Install {
         let plan = review.plan.as_deref().ok();
         let editable = self.editable();
         let idle = editable && !self.waiting();
-        let shown_row = |label: String, value: String| -> Element<'a, Event> {
-            row![
-                text(label).color(palette.muted).width(LABEL_WIDTH),
-                text(value).width(Fill)
-            ]
-            .spacing(12)
-            .into()
-        };
-        let control_row = |label: String, control: Element<'a, Event>| -> Element<'a, Event> {
-            row![text(label).color(palette.muted).width(LABEL_WIDTH), control]
-                .spacing(12)
-                .align_y(Center)
-                .into()
-        };
         let title = plan.map_or(self.game.title.as_str(), Plan::title);
-        let mut summary = column![crate::ui::section_heading(title, palette)].spacing(8);
+        let mut card = ReviewCard::new(LABEL_WIDTH, palette);
+        card.heading(title);
         if let Some(plan) = plan {
             let environment = if plan.creation().is_some() {
                 tr!("store-env-new-windows", name = plan.environment())
             } else {
                 plan.environment().to_owned()
             };
-            summary = summary.push(shown_row(tr!("store-row-environment"), environment));
+            card.shown(tr!("store-row-environment"), environment);
         }
         if editable {
-            let input = text_input(
+            card.field(
+                tr!("store-row-folder"),
                 &review.default_folder.display().to_string(),
                 &self.choices.dir,
-            )
-            .on_input_maybe(idle.then_some(Event::Folder))
-            .on_submit_maybe(idle.then_some(Event::FolderDone))
-            .padding([6, 10])
-            .width(Fill)
-            .style(move |_, status| crate::chips::input_style(palette, status));
-            summary = summary.push(control_row(tr!("store-row-folder"), input.into()));
-            // Its own line, so a narrow window doesn't squeeze the field away.
-            summary = summary.push(control_row(
-                String::new(),
-                secondary_button(tr!("flows-browse"), palette)
-                    .on_press_maybe(idle.then_some(Event::Browse))
-                    .into(),
-            ));
-            if let Some(plan) = plan
-                && !self.choices.dir.trim().is_empty()
-            {
-                summary = summary.push(shown_row(
-                    String::new(),
-                    plan.folder().display().to_string(),
-                ));
-            }
-        } else if let Some(plan) = plan {
-            summary = summary.push(shown_row(
-                tr!("store-row-folder"),
-                plan.folder().display().to_string(),
-            ));
+                idle,
+                Event::Folder,
+                Event::FolderDone,
+            );
+            card.browse(idle, Event::Browse);
+        }
+        if let Some(plan) = plan {
+            card.folder(plan.folder(), editable, &self.choices.dir);
         }
         let creation = plan.and_then(Plan::creation);
         if editable && (creation.is_some() || plan.is_none()) {
             let runner = creation
-                .map(|creation| creation.runner().selection().to_owned())
-                .or_else(|| self.choices.runner.clone());
-            summary = summary.push(control_row(
-                tr!("store-row-runner"),
-                pick_list(
-                    review.runners.clone(),
-                    runner.map(|name| Choice::find(&review.runners, &name)),
-                    |choice| Event::Runner(choice.name),
-                )
-                .noted_placeholder(tr!("store-choose-runner"))
-                .wineo_style(palette)
-                .into(),
-            ));
-            summary = summary.push(control_row(
-                tr!("store-row-arch"),
-                pick_list(
-                    [Arch::Win64, Arch::Win32],
-                    creation
-                        .map(|creation| creation.resolved_arch())
-                        .or(self.choices.arch),
-                    Event::Arch,
-                )
-                .noted_placeholder(tr!("store-choose-arch"))
-                .wineo_style(palette)
-                .into(),
-            ));
+                .map(|creation| creation.runner().selection())
+                .or(self.choices.runner.as_deref());
+            card.runner(&review.runners, runner, Event::Runner);
+            let arch = creation.map(|creation| creation.resolved_arch());
+            card.arch(arch.or(self.choices.arch), Event::Arch);
         } else if let Some(creation) = creation {
-            summary = summary.push(shown_row(
-                tr!("store-row-runner"),
-                creation.runner().name().to_owned(),
-            ));
-            summary = summary.push(shown_row(
-                tr!("store-row-arch"),
-                creation.resolved_arch().to_string(),
-            ));
+            card.shown(tr!("store-row-runner"), creation.runner().name().to_owned());
+            card.shown(tr!("store-row-arch"), creation.resolved_arch().to_string());
         }
         if let Some(creation) = creation {
             for (label, value) in
                 crate::flow::store_rows(creation.downloads(), creation.gamemode_off())
             {
-                summary = summary.push(shown_row(label, value));
+                card.shown(label, value);
             }
         }
         if let Some(plan) = plan {
             for (label, value) in plan_rows(plan) {
-                summary = summary.push(shown_row(label, value));
+                card.shown(label, value);
             }
         }
-        body = body.push(frame::card(summary, palette));
+        body = body.push(card.view());
         if editable && !self.current() && !self.waiting() {
             body = body.push(
                 text(tr!("epic-press-enter-folder"))

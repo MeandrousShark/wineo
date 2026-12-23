@@ -13,6 +13,7 @@ mod import_grid;
 pub(crate) mod new;
 mod posters;
 mod prefix;
+mod review_card;
 mod steam;
 mod store_posters;
 

@@ -19,6 +19,7 @@ use wineo_core::paths::Paths;
 use super::Action;
 use super::epic_install::{Lines, Said, Verb, stalled_line};
 use super::frame;
+use super::review_card::ReviewCard;
 use crate::epic_legendary::{self as legendary, Found, Offer, Outcome};
 use crate::language::tr;
 use crate::task;
@@ -459,17 +460,12 @@ pub(crate) fn review_rows(paths: &Paths, plan: &Plan) -> Vec<(String, String)> {
 }
 
 fn review<'a>(paths: &Paths, plan: &'a Plan, palette: Palette) -> Element<'a, Event> {
-    let mut summary = column![crate::ui::section_heading(plan.title(), palette)].spacing(8);
+    let mut card = ReviewCard::new(LABEL_WIDTH, palette);
+    card.heading(plan.title());
     for (label, value) in review_rows(paths, plan) {
-        summary = summary.push(
-            row![
-                text(label).color(palette.muted).width(LABEL_WIDTH),
-                text(value).width(Fill)
-            ]
-            .spacing(12),
-        );
+        card.shown(label, value);
     }
-    frame::card(summary, palette)
+    card.view()
 }
 
 /// How long a download may go without progress before it is said.

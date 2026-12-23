@@ -3,8 +3,6 @@
 //! wineo. A migration is reviewed, applied, then adds GOG's playtime and
 //! art, which never fails the migration.
 
-use crate::ui::NotedPlaceholder;
-use crate::ui::pick_list;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -36,13 +34,14 @@ use super::frame;
 use super::gog_install::{self, Install, Leave, Offer};
 use super::heroic::{self, Prerequisite};
 use super::import_grid::{ImportGrid, Tile};
+use super::review_card::{LABEL_WIDTH, ReviewCard};
 use super::store_posters::{self, Cover, PosterLoad};
 use crate::focus_button::ListRows;
 use crate::language::tr;
 use crate::runner_label::Choice;
 use crate::task;
 use crate::theme::Palette;
-use crate::ui::{PickListStyle, accent_base, secondary_button};
+use crate::ui::{accent_base, secondary_button};
 
 const GRID_ID: &str = "gog-import-grid";
 
@@ -1029,40 +1028,16 @@ impl Page {
         let Some(prepared) = &self.prepared else {
             return body;
         };
-        let mut summary = column![crate::ui::section_heading(
-            &prepared.migration.game().title,
-            palette
-        )]
-        .spacing(8);
+        let mut card = ReviewCard::new(LABEL_WIDTH, palette);
+        card.heading(&prepared.migration.game().title);
         for (label, value) in review_rows(&prepared.migration, prepared.heroic.as_deref()) {
-            summary = summary.push(
-                row![
-                    text(label).color(palette.muted).width(120),
-                    text(value).width(Fill)
-                ]
-                .spacing(12),
-            );
+            card.shown(label, value);
         }
         if matches!(prepared.migration.target(), Target::Windows { .. }) {
-            summary = summary.push(
-                row![
-                    text(tr!("store-row-runner"))
-                        .color(palette.muted)
-                        .width(120),
-                    pick_list(
-                        prepared.runners.clone(),
-                        (!prepared.runner.is_empty())
-                            .then(|| Choice::find(&prepared.runners, &prepared.runner)),
-                        |choice| Event::Runner(choice.name),
-                    )
-                    .noted_placeholder(tr!("store-choose-runner"))
-                    .wineo_style(palette),
-                ]
-                .spacing(12)
-                .align_y(Center),
-            );
+            let runner = Some(prepared.runner.as_str()).filter(|runner| !runner.is_empty());
+            card.runner(&prepared.runners, runner, Event::Runner);
         }
-        body = body.push(frame::card(summary, palette));
+        body = body.push(card.view());
         match &prepared.suggestion {
             Some(RunnerSuggestion::Copy(copy)) => {
                 body = body.push(
