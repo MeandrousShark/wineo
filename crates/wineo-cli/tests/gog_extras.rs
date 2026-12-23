@@ -1,7 +1,7 @@
 //! What `import gog` adds after a migration: GOG's playtime and art, against
 //! a fake GOG.
 
-mod common;
+use crate::common;
 
 use common::gog_api::{CODE, GogApi, success_address};
 use common::gog_world::{DISCO, RIMWORLD};

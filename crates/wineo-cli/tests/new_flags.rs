@@ -1,7 +1,7 @@
 //! `wineo new --exe` and `-d`/`--desktop`, which work the same for a Wine
 //! environment as for a native one. See native.rs for the native side.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

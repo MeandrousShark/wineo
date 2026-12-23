@@ -1,7 +1,7 @@
 //! `wineo import gog`: logging in and out, listing the owned games, and
 //! forgetting a game folder, against a fake GOG.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::process::Stdio;

@@ -1,6 +1,6 @@
 //! `wineo tag add|remove TAG ENV...`, one tag across many environments.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::MetadataExt;

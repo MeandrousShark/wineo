@@ -1,7 +1,7 @@
 //! The started hook: run beside the game, ended with it, and found again
 //! after wineo itself died.
 
-mod common;
+use crate::common;
 
 use std::fs;
 #[cfg(target_os = "linux")]

@@ -3,7 +3,7 @@
 //! fixture: PATH holds only the fakes, and system folders hang off
 //! `WINEO_TEST_SYSTEM_ROOT`.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::fs;

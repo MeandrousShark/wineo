@@ -1,7 +1,7 @@
 //! What unknown keys, newer versions, and a broken global config do across
 //! commands. The parser's own matrix is in wineo-core's config tests.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

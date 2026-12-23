@@ -2,7 +2,7 @@
 //! one runner moves to another, running ones are skipped and named, and the
 //! config keeps its comments.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

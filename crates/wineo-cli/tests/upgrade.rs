@@ -6,7 +6,7 @@
 //! snapshot tests, and runs the CLI over the copies. A set added later is
 //! picked up without changing anything here.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;

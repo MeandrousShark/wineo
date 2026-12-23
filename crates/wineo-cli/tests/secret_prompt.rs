@@ -1,6 +1,6 @@
 //! A secret prompt whose output has gone away still puts the terminal back.
 
-mod common;
+use crate::common;
 
 use std::process::Stdio;
 

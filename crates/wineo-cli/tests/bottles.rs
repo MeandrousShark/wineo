@@ -3,7 +3,7 @@
 //! the rule that no two environments share a bottle. The fake CrossOver
 //! stands in for the real app on every OS.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::process::{CommandExt, ExitStatusExt};

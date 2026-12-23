@@ -2,7 +2,7 @@
 //! installs, checks, updates, repairs, and moves between tracks, with their
 //! reviews, progress, reports, and flag rules.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;

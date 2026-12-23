@@ -1,7 +1,7 @@
 //! The pseudo-terminal harness itself: it must not leave commands running
 //! or print secrets when a test gives up.
 
-mod common;
+use crate::common;
 
 use std::any::Any;
 use std::cell::Cell;

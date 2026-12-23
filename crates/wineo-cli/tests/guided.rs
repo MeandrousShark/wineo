@@ -1,7 +1,7 @@
 //! The guided flows driven through a pseudo-terminal, the way someone at a
 //! terminal would, against the fake wine scripts.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::symlink;

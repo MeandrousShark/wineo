@@ -1,6 +1,6 @@
 //! `wineo portable copy`, from the standard layout into a portable folder.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::MetadataExt;

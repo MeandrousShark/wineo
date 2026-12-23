@@ -1,7 +1,7 @@
 //! Building the prefix of a hand-written config from the commands that hand
 //! it to wine, against the fake wine and umu scripts.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

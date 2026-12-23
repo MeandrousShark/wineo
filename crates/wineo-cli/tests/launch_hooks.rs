@@ -1,6 +1,6 @@
 //! Launch hook wiring through the CLI and its fake Wine runner.
 
-mod common;
+use crate::common;
 
 use std::ffi::OsString;
 use std::fs::{self, File};

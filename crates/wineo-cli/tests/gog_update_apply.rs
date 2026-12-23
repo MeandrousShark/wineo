@@ -1,7 +1,7 @@
 //! `wineo update` applying updates against a fake GOG that serves real
 //! package files: reviews, confirmation, progress, recovery, and batches.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

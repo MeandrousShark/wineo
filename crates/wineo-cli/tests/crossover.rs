@@ -2,7 +2,7 @@
 //! them, and what stays refused until later steps of the macOS port. The
 //! fake CrossOver stands in for the real app on every OS.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

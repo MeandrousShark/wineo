@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-#[path = "../../wineo-core/tests/common/wineo_dirs.rs"]
-mod wineo_dirs;
+use crate::common::wineo_dirs;
 
 const SHORTCUT_SCRIPT: &str = r#"
 Set shell = CreateObject("WScript.Shell")

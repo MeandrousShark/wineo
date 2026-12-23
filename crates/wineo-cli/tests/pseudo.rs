@@ -4,7 +4,7 @@
 //! line must come out bracketed, so none skipped the catalogs, and `--json`
 //! must not change at all.
 
-mod common;
+use crate::common;
 
 use std::process::{Command, Output};
 

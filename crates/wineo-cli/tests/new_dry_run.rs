@@ -1,6 +1,6 @@
 //! `wineo new --dry-run` reviews a Wine or native environment without writes.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

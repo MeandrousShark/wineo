@@ -1,6 +1,6 @@
 //! `wineo stats`: the overview, one environment's detail, and their JSON.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

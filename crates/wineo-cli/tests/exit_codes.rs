@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-mod common;
+use crate::common;
 use common::{KillOnDrop, closed_pipe, wait_for_no_reader};
 
 fn closed_stdout(command: &mut Command) -> Output {

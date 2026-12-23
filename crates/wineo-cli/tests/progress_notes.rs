@@ -1,7 +1,7 @@
 //! `wineo progress`, `wineo notes` without the editor, `list --progress`, and
 //! what `status` and `list` show of both.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::io::Write;

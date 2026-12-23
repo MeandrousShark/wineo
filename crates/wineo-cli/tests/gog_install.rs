@@ -3,7 +3,7 @@
 //! fallback, interrupted installs, and `--forget` of one that never got a
 //! config.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

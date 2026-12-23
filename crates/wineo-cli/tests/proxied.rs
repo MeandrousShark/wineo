@@ -1,7 +1,7 @@
 //! Proxied environments, whose launcher owns the game, its prefix, and its
 //! process.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -587,7 +587,7 @@ fn wineo_with_bind_mount(
 }
 
 /// A real bind mount needs a mount namespace. Run with
-/// `cargo test -p wineo-cli --test snapshot real_bind_mount -- --ignored`;
+/// `cargo test -p wineo-cli --test integration real_bind_mount -- --ignored`;
 /// it needs `unshare` and unprivileged user namespaces, and skips without them.
 #[cfg(target_os = "linux")]
 #[test]

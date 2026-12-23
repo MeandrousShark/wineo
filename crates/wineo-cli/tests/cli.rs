@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use wineo_core::launch::Overrides;
 use wineo_core::runtime::{RunMode, RunState, RunStatus, Runtime};
 
-mod common;
+use crate::common;
 use common::{Fixture, KillOnDrop, wineo_dirs, write_script};
 
 /// Points wineo's folders into `root` so tests never touch the real config.

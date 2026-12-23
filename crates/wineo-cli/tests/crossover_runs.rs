@@ -2,7 +2,7 @@
 //! going, and stopping, cancelling, or losing it ends it through the
 //! bottle's wineserver.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;
