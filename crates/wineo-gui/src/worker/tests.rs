@@ -363,7 +363,12 @@ fn finish_keeps_output_the_reader_had_not_reached() {
     let busy = state.lock().unwrap();
     held.write_all(b"last\n").unwrap();
     let ending = thread::spawn(move || capture.finish().unwrap().total);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while !done.load(Ordering::Acquire) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "it never began ending"
+        );
         thread::yield_now();
     }
     thread::sleep(Duration::from_millis(50));
@@ -376,6 +381,7 @@ fn finish_keeps_output_the_reader_had_not_reached() {
 fn finish_ends_while_something_never_stops_writing() {
     let capture = HookCapture::new().unwrap();
     let mut held = capture.try_clone().unwrap();
+    held.write_all(b"x").unwrap();
     // Ends when the capture closes the socket.
     let chatty = thread::spawn(move || while held.write_all(&[b'x'; 4096]).is_ok() {});
     thread::sleep(Duration::from_millis(50));
