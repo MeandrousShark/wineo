@@ -3,178 +3,22 @@
 
 mod common;
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, symlink};
-use std::os::unix::process::CommandExt;
+use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
-use std::process::{Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
 
-use rustix::fs::OFlags;
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-
+use common::pty::Pty;
 use common::*;
 
-/// wineo on the far side of a pseudo-terminal.
-struct Pty {
-    master: File,
-    child: KillOnDrop,
-    seen: Arc<Mutex<String>>,
-    /// How much of the output earlier expectations have used up.
-    cursor: usize,
-    reader: Option<JoinHandle<()>>,
-}
-
-impl Pty {
-    fn spawn(mut command: Command) -> Self {
-        let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
-        grantpt(&master).unwrap();
-        unlockpt(&master).unwrap();
-        let name = ptsname(&master, Vec::new()).unwrap();
-        let slave = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(OFlags::NOCTTY.bits() as i32)
-            .open(name.to_str().unwrap())
-            .unwrap();
-        // Its own process group, so a test that gives up on it can end what
-        // it started too.
-        command
-            .process_group(0)
-            .stdin(slave.try_clone().unwrap())
-            .stdout(slave.try_clone().unwrap())
-            .stderr(slave);
-        let child = KillOnDrop::group(command.spawn().unwrap());
-        // The command holds the only other copies of the terminal's end, and
-        // dropping them is what lets reading see the end once wineo exits.
-        drop(command);
-
-        let master = File::from(master);
-        let mut output = master.try_clone().unwrap();
-        let seen = Arc::new(Mutex::new(String::new()));
-        let collected = seen.clone();
-        let reader = thread::spawn(move || {
-            let mut buffer = [0u8; 4096];
-            while let Ok(read) = output.read(&mut buffer) {
-                if read == 0 {
-                    break;
-                }
-                let text = String::from_utf8_lossy(&buffer[..read]).replace('\r', "");
-                collected.lock().unwrap().push_str(&text);
-            }
-        });
-        Self {
-            master,
-            child,
-            seen,
-            cursor: 0,
-            reader: Some(reader),
-        }
-    }
-
-    /// Waits for `text` to show up after whatever was expected last.
-    #[track_caller]
-    fn expect(&mut self, text: &str) {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            {
-                let seen = strip_escapes(&self.seen.lock().unwrap());
-                if let Some(at) = seen[self.cursor..].find(text) {
-                    self.cursor += at + text.len();
-                    return;
-                }
-                assert!(
-                    Instant::now() < deadline,
-                    "timed out waiting for {text:?} in:\n{}",
-                    &seen[self.cursor..]
-                );
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    /// Types `line` and presses Enter, which a terminal sends as `\r`.
-    fn send(&mut self, line: &str) {
-        self.type_keys(&format!("{line}\r"));
-    }
-
-    fn type_keys(&mut self, keys: &str) {
-        self.master.write_all(keys.as_bytes()).unwrap();
-    }
-
-    /// Ctrl+D at the start of a line, which the terminal turns into EOF.
-    fn end_input(&mut self) {
-        self.master.write_all(b"\x04").unwrap();
-    }
-
-    /// Ctrl+C typed at a question, which the line editor reads as a key.
-    fn ctrl_c(&mut self) {
-        self.type_keys("\x03");
-    }
-
-    /// Presses Esc by itself, letting the line editor's timeout finish it.
-    fn esc(&mut self) {
-        self.type_keys("\x1b");
-    }
-
-    /// SIGINT from outside, the way Ctrl+C reaches wineo while no question
-    /// is being asked, like during an installer.
-    fn interrupt(&self) {
-        let sent = Command::new("kill")
-            .args(["-INT", &self.child.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(sent.success());
-    }
-
-    fn finish(mut self) -> (ExitStatus, String) {
-        // A bounded wait, so a key lost to a race fails the test instead of
-        // hanging the suite.
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let status = loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                break status;
-            }
-            if Instant::now() >= deadline {
-                panic!(
-                    "wineo didn't exit; output so far:\n{}",
-                    strip_escapes(&self.seen.lock().unwrap())
-                );
-            }
-            thread::sleep(Duration::from_millis(20));
-        };
-        if let Some(reader) = self.reader.take() {
-            let _ = reader.join();
-        }
-        let seen = strip_escapes(&self.seen.lock().unwrap());
-        (status, seen)
-    }
-}
-
-/// The output without the escape sequences a line editor redraws with.
-fn strip_escapes(text: &str) -> String {
-    let mut plain = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(char) = chars.next() {
-        if char != '\x1b' {
-            plain.push(char);
-            continue;
-        }
-        if chars.next_if_eq(&'[').is_some() {
-            // Parameters, then one final byte from `@` to `~`.
-            for char in chars.by_ref() {
-                if ('@'..='~').contains(&char) {
-                    break;
-                }
-            }
-        } else {
-            chars.next();
-        }
-    }
-    plain
+/// SIGINT from outside, the way Ctrl+C reaches wineo while no question is
+/// being asked, like during an installer.
+fn interrupt(pty: &Pty) {
+    let sent = Command::new("kill")
+        .args(["-INT", &pty.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
 }
 
 impl Fixture {
@@ -329,11 +173,12 @@ fn heroic_bulk_asks_once_for_desktop_entries_and_confirmation() {
         }
         assert_eq!(
             output
+                .raw()
                 .matches("Create desktop entries for these games?")
                 .count(),
             1
         );
-        assert_eq!(output.matches("Import 2 games?").count(), 1);
+        assert_eq!(output.raw().matches("Import 2 games?").count(), 1);
         assert_eq!(
             fs::read(prefix.join("drive_c/Games/save.dat")).unwrap(),
             b"existing save"
@@ -566,7 +411,7 @@ fn ctrl_d_cancels_too() {
     f.games("app", "");
     let mut pty = f.setup("app");
     pty.expect("Choice [1]: ");
-    pty.end_input();
+    pty.send_eof();
     pty.expect("Canceled");
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
@@ -826,7 +671,7 @@ fn ctrl_c_during_an_installer_cancels_it_and_ends_setup() {
     pty.send("1");
     pty.expect("Running it now. Ctrl+C asks it to close.");
     wait_for("the installer to start", || f.fake_program_running("app"));
-    pty.interrupt();
+    interrupt(&pty);
     pty.expect("Canceling the installer, press Ctrl+C again to force it");
     pty.expect("The installer was canceled.");
     let (status, output) = pty.finish();
@@ -1166,7 +1011,7 @@ fn guided_import_of_a_bottle_offers_only_crossover() {
     pty.ctrl_c();
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
-    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    let offered = &output.raw()[output.raw().rfind("Which runner?").unwrap()..];
     assert!(offered.contains("crossover-preview"), "{offered}");
     assert!(!offered.contains(") wine"), "{offered}");
     assert!(!offered.contains("Download a Proton runner"), "{offered}");
@@ -1204,7 +1049,7 @@ fn guided_import_of_a_bottle_without_an_arch_offers_only_crossover() {
     pty.ctrl_c();
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
-    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    let offered = &output.raw()[output.raw().rfind("Which runner?").unwrap()..];
     assert!(offered.contains("crossover-preview"), "{offered}");
     assert!(!offered.contains(") wine"), "{offered}");
     assert!(!offered.contains("Download a Proton runner"), "{offered}");
@@ -1858,7 +1703,7 @@ fn guided_new_skips_the_programs_after_a_canceled_installer() {
     pty.expect("Running it now. Ctrl+C asks it to close.");
     let pids = f.data_dir().join("prefixes/game/fake-pids");
     wait_for("the installer to start", || pids.exists());
-    pty.interrupt();
+    interrupt(&pty);
     pty.expect("The installer was canceled.");
     pty.expect("Kept game. Continue with `wineo setup game`.");
     let (status, output) = pty.finish();
@@ -2601,7 +2446,7 @@ fn validate_json_never_asks_even_at_a_terminal() {
     let pty = validate(&f, &["--json"]);
     let (status, seen) = pty.finish();
     assert_eq!(status.code(), Some(0));
-    assert!(seen.starts_with("{\"problems\":[{"), "{seen}");
+    assert!(seen.raw().starts_with("{\"problems\":[{"), "{seen}");
     assert!(!seen.contains("Choice"), "{seen}");
     assert!(state.exists());
 }
@@ -2696,7 +2541,10 @@ fn picking_the_gaming_template_asks_once_and_the_runner_choice_sees_a_yes() {
     pty.ctrl_c();
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
-    assert_eq!(output.matches("Use Proton and Wine builds").count(), 1);
+    assert_eq!(
+        output.raw().matches("Use Proton and Wine builds").count(),
+        1
+    );
 }
 
 #[test]
@@ -3348,13 +3196,13 @@ fn guided_new_on_macos_offers_only_what_crossover_can_do() {
     pty.ctrl_c();
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
-    let card = &output[output.find("Settings for game:").unwrap()..];
+    let card = &output.raw()[output.raw().find("Settings for game:").unwrap()..];
     let card = &card[..card.find("Which runner?").unwrap()];
     assert!(card.contains("crossover"), "{card}");
     assert!(!card.contains("Use these"), "{card}");
     assert!(!card.contains("Change the arch"), "{card}");
     assert!(!card.contains("Download a runner"), "{card}");
-    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    let offered = &output.raw()[output.raw().rfind("Which runner?").unwrap()..];
     assert!(offered.contains("crossover-preview"), "{offered}");
     assert!(!offered.contains("the system wine"), "{offered}");
     assert!(!f.registered("game"));
@@ -3449,7 +3297,7 @@ fn guided_targets_on_macos_get_no_desktop_entry() {
     pty.send("");
     let (status, output) = pty.finish();
     assert!(status.success(), "{output}");
-    let card = &output[output.find("Adding \"dusklight\":").unwrap()..];
+    let card = &output.raw()[output.raw().find("Adding \"dusklight\":").unwrap()..];
     assert!(card.contains("  desktop      no"), "{card}");
     assert!(!card.contains("desktop entry"), "{card}");
     assert!(
@@ -3539,7 +3387,7 @@ fn guided_import_on_macos_offers_only_crossover_and_no_download() {
     pty.ctrl_c();
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
-    let offered = &output[output.rfind("Which runner?").unwrap()..];
+    let offered = &output.raw()[output.raw().rfind("Which runner?").unwrap()..];
     assert!(offered.contains("crossover"), "{offered}");
     assert!(!offered.contains("GE-Proton"), "{offered}");
     assert!(!offered.contains(") wine"), "{offered}");

@@ -104,24 +104,26 @@ impl Pty {
 
     /// Types `line` and presses Enter, which a terminal sends as `\r`.
     pub fn send(&mut self, line: &str) {
-        self.master
-            .write_all(format!("{line}\r").as_bytes())
-            .unwrap();
+        self.type_keys(&format!("{line}\r"));
+    }
+
+    pub fn type_keys(&mut self, keys: &str) {
+        self.master.write_all(keys.as_bytes()).unwrap();
     }
 
     /// Ctrl+C typed at a question, which the line editor reads as a key.
     pub fn ctrl_c(&mut self) {
-        self.master.write_all(b"\x03").unwrap();
+        self.type_keys("\x03");
     }
 
     /// Ctrl+D at an empty question, which ends the input.
     pub fn send_eof(&mut self) {
-        self.master.write_all(b"\x04").unwrap();
+        self.type_keys("\x04");
     }
 
     /// Esc pressed by itself, which the line editor finishes with its timeout.
     pub fn esc(&mut self) {
-        self.master.write_all(b"\x1b").unwrap();
+        self.type_keys("\x1b");
     }
 
     /// Waits up to 20 seconds for wineo to exit. The status, and everything
