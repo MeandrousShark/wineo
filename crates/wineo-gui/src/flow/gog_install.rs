@@ -12,8 +12,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, row, text};
-use iced::{Center, Element, Fill, Task, border};
+use iced::widget::{column, row, text};
+use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::config::{Arch, GlobalConfig};
 use wineo_core::create::CreateEvent;
@@ -27,7 +27,7 @@ use wineo_core::gog::update::galaxy::present::{
     Label as GalaxyLabel, Reporter as GalaxyReporter, Wording, restart_lines,
 };
 use wineo_core::gog::update::galaxy::{
-    self as core_galaxy, GalaxyError, install as galaxy_install,
+    self as core_galaxy, GalaxyError, Planned as Plan, install as galaxy_install,
 };
 use wineo_core::gog::update::install::{self, Installed, Request};
 use wineo_core::gog::update::windows::{Event as WindowsEvent, SetupError};
@@ -40,11 +40,13 @@ use wineo_core::runners::Runners;
 use wineo_core::supervisor::{Notice, Watched};
 use wineo_core::targets::{self, Batch, Spec, Written};
 
+use super::frame;
 use super::gog::{Extras, import_extras};
 use super::gog_update::{
     PROGRESS_INTERVAL, logged_out, setup_window_buttons, setup_window_question,
 };
 use super::heroic::{self, Prerequisite};
+use super::review_card::{LABEL_WIDTH, ReviewCard};
 use crate::focus_button::ListRows;
 use crate::language::tr;
 use crate::runner_label::Choice;
@@ -65,7 +67,6 @@ const PROGRAM_LIST: &str = "gog-programs";
 fn program_id(exe: &str) -> String {
     format!("gog-program:{exe}")
 }
-const LABEL_WIDTH: f32 = 120.0;
 
 /// A game from the owned list, as the import grid knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,116 +91,6 @@ pub(crate) struct Choices {
     pub(crate) runner: Option<String>,
     pub(crate) arch: Option<Arch>,
     pub(crate) dir: String,
-}
-
-/// A planned install on either track.
-#[derive(Debug, Clone)]
-#[allow(clippy::large_enum_variant)]
-pub(crate) enum Plan {
-    Installer(install::Plan),
-    Galaxy(galaxy_install::Plan),
-}
-
-impl Plan {
-    fn track(&self) -> Track {
-        match self {
-            Self::Installer(_) => Track::Installer,
-            Self::Galaxy(_) => Track::Galaxy,
-        }
-    }
-
-    fn environment(&self) -> &str {
-        match self {
-            Self::Installer(plan) => plan.environment(),
-            Self::Galaxy(plan) => plan.environment(),
-        }
-    }
-
-    fn title(&self) -> &str {
-        match self {
-            Self::Installer(plan) => plan.title(),
-            Self::Galaxy(plan) => plan.title(),
-        }
-    }
-
-    fn gog_id(&self) -> u64 {
-        match self {
-            Self::Installer(plan) => plan.gog_id(),
-            Self::Galaxy(plan) => plan.gog_id(),
-        }
-    }
-
-    fn folder(&self) -> &Path {
-        match self {
-            Self::Installer(plan) => plan.folder(),
-            Self::Galaxy(plan) => plan.folder(),
-        }
-    }
-
-    /// Galaxy builds are only for Windows games.
-    fn platform(&self) -> Platform {
-        match self {
-            Self::Installer(plan) => plan.platform(),
-            Self::Galaxy(_) => Platform::Windows,
-        }
-    }
-
-    fn resumes(&self) -> bool {
-        match self {
-            Self::Installer(plan) => plan.resumes(),
-            Self::Galaxy(plan) => plan.resumes(),
-        }
-    }
-
-    fn has_config(&self) -> bool {
-        match self {
-            Self::Installer(plan) => plan.has_config(),
-            Self::Galaxy(plan) => plan.has_config(),
-        }
-    }
-
-    fn creation(&self) -> Option<&wineo_core::gog::update::install::Creation> {
-        match self {
-            Self::Installer(plan) => plan.creation(),
-            Self::Galaxy(plan) => plan.creation(),
-        }
-    }
-
-    fn requested_language(&self) -> &str {
-        match self {
-            Self::Installer(plan) => plan.requested_language(),
-            Self::Galaxy(plan) => plan.requested_language(),
-        }
-    }
-
-    /// GOG's name for the language an installer installs in. A Galaxy
-    /// build has depot languages, which its review doesn't show.
-    #[cfg(test)]
-    fn language_name(&self) -> &str {
-        match self {
-            Self::Installer(plan) => plan.language_name(),
-            Self::Galaxy(plan) => plan.language(),
-        }
-    }
-
-    fn warnings(&self) -> &[String] {
-        match self {
-            Self::Installer(plan) => plan.warnings(),
-            Self::Galaxy(plan) => plan.warnings(),
-        }
-    }
-
-    fn product_labels(&self) -> HashMap<u64, String> {
-        match self {
-            Self::Installer(plan) => plan.product_labels(),
-            Self::Galaxy(plan) => plan.product_labels(),
-        }
-    }
-
-    /// Whether the game's installer runs as its own setup window.
-    fn wizard(&self) -> bool {
-        matches!(self, Self::Installer(plan) if plan.wizard())
-    }
 }
 
 /// A track in the review's picker.
@@ -427,13 +318,7 @@ impl Install {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            if force {
-                token.force();
-                self.status = tr!("flows-force-stop-requested");
-            } else {
-                token.cancel();
-                self.status = tr!("status-canceling");
-            }
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -929,14 +814,7 @@ impl Install {
     ) -> (iced::widget::Column<'a, Event>, Option<Element<'a, Event>>) {
         body = body.push(crate::ui::page_title(self.title(), palette));
         if !self.status.is_empty() {
-            body = body.push(
-                row![
-                    crate::spinner::spinner(palette, 16.0),
-                    text(&self.status).color(palette.muted)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
+            body = body.push(frame::status_row(&self.status, palette));
         }
         if let Some(error) = &self.error {
             body = body.push(text(error).color(palette.danger));
@@ -969,12 +847,7 @@ impl Install {
                 )
             }
             Stage::Working => self.token.as_ref().map(|token| {
-                let (label, event) = if token.is_canceled() {
-                    (tr!("flows-force-stop"), Event::Force)
-                } else {
-                    (tr!("flows-cancel"), Event::Cancel)
-                };
-                secondary_button(label, palette).on_press(event).into()
+                frame::cancel_button(token, Event::Cancel, Event::Force, palette).into()
             }),
             Stage::Question => Some(setup_window_buttons(palette, Event::SetupWindow)),
             Stage::Target => Some(
@@ -1013,22 +886,9 @@ impl Install {
         let plan = prepared.plan.as_deref().ok();
         let editable = self.stage == Stage::Review && !plan.is_some_and(Plan::resumes);
         let idle = editable && !self.waiting();
-        let shown_row = |label: String, value: String| -> Element<'a, Event> {
-            row![
-                text(label).color(palette.muted).width(LABEL_WIDTH),
-                text(value).width(Fill)
-            ]
-            .spacing(12)
-            .into()
-        };
-        let control_row = |label: String, control: Element<'a, Event>| -> Element<'a, Event> {
-            row![text(label).color(palette.muted).width(LABEL_WIDTH), control]
-                .spacing(12)
-                .align_y(Center)
-                .into()
-        };
         let title = plan.map_or(self.offer.title.as_str(), Plan::title);
-        let mut summary = column![crate::ui::section_heading(title, palette)].spacing(8);
+        let mut card = ReviewCard::new(LABEL_WIDTH, palette);
+        card.heading(title);
         let environment = match plan {
             Some(plan) if !plan.has_config() => match plan.platform() {
                 Platform::Linux => tr!("store-env-new-native", name = prepared.name.as_str()),
@@ -1036,43 +896,25 @@ impl Install {
             },
             _ => prepared.name.clone(),
         };
-        summary = summary.push(shown_row(tr!("store-row-environment"), environment));
+        card.shown(tr!("store-row-environment"), environment);
         if editable {
-            let input = text_input(
+            card.field(
+                tr!("store-row-folder"),
                 &prepared.default_folder.display().to_string(),
                 &self.choices.dir,
-            )
-            .on_input_maybe(idle.then_some(Event::Folder))
-            .on_submit_maybe(idle.then_some(Event::FolderDone))
-            .padding([6, 10])
-            .width(Fill)
-            .style(move |_, status| crate::chips::input_style(palette, status));
-            summary = summary.push(control_row(tr!("store-row-folder"), input.into()));
-            // Its own line, so a narrow window doesn't squeeze the field away.
-            summary = summary.push(control_row(
-                String::new(),
-                secondary_button(tr!("flows-browse"), palette)
-                    .on_press_maybe(idle.then_some(Event::Browse))
-                    .into(),
-            ));
-            if let Some(plan) = plan
-                && !self.choices.dir.trim().is_empty()
-            {
-                summary = summary.push(shown_row(
-                    String::new(),
-                    plan.folder().display().to_string(),
-                ));
-            }
-        } else if let Some(plan) = plan {
-            summary = summary.push(shown_row(
-                tr!("store-row-folder"),
-                plan.folder().display().to_string(),
-            ));
+                idle,
+                Event::Folder,
+                Event::FolderDone,
+            );
+            card.browse(idle, Event::Browse);
+        }
+        if let Some(plan) = plan {
+            card.folder(plan.folder(), editable, &self.choices.dir);
         }
         let both = self.offer.linux && self.offer.windows;
         let platform = plan.map(Plan::platform).or(self.platform());
         if editable && both {
-            summary = summary.push(control_row(
+            card.control(
                 tr!("store-row-platform"),
                 pick_list(
                     [Shown(Platform::Linux), Shown(Platform::Windows)],
@@ -1080,17 +922,13 @@ impl Install {
                     |shown| Event::Platform(shown.0),
                 )
                 .noted_placeholder(tr!("gog-choose-platform"))
-                .wineo_style(palette)
-                .into(),
-            ));
+                .wineo_style(palette),
+            );
         } else if let Some(platform) = platform {
-            summary = summary.push(shown_row(
-                tr!("store-row-platform"),
-                platform_name(platform),
-            ));
+            card.shown(tr!("store-row-platform"), platform_name(platform));
         }
         if editable && self.tracks_offered() {
-            summary = summary.push(control_row(
+            card.control(
                 tr!("store-row-track"),
                 pick_list(
                     [TrackShown(Track::Galaxy), TrackShown(Track::Installer)],
@@ -1098,121 +936,85 @@ impl Install {
                     |shown| Event::Track(shown.0),
                 )
                 .noted_placeholder(tr!("gog-choose-track"))
-                .wineo_style(palette)
-                .into(),
-            ));
+                .wineo_style(palette),
+            );
         } else if let Some(plan) = plan.filter(|plan| {
             plan.platform() == Platform::Windows && (plan.resumes() || self.tracks_offered())
         }) {
-            summary = summary.push(shown_row(tr!("store-row-track"), track_name(plan.track())));
+            card.shown(tr!("store-row-track"), track_name(plan.track()));
         }
         if editable {
-            summary = summary.push(control_row(
+            card.field(
                 tr!("store-row-language"),
-                text_input(&prepared.default_language, &self.choices.language)
-                    .on_input_maybe(idle.then_some(Event::Language))
-                    .on_submit_maybe(idle.then_some(Event::LanguageDone))
-                    .padding([6, 10])
-                    .width(Fill)
-                    .style(move |_, status| crate::chips::input_style(palette, status))
-                    .into(),
-            ));
+                &prepared.default_language,
+                &self.choices.language,
+                idle,
+                Event::Language,
+                Event::LanguageDone,
+            );
         } else if let Some(plan) = plan {
-            summary = summary.push(shown_row(
+            card.shown(
                 tr!("store-row-language"),
                 plan.requested_language().to_owned(),
-            ));
+            );
         }
         if let Some(Plan::Installer(plan)) = plan {
-            summary = summary.push(shown_row(
-                tr!("gog-row-installs-in"),
-                plan.language_name().to_owned(),
-            ));
+            card.shown(tr!("gog-row-installs-in"), plan.language_name().to_owned());
         }
         if let Some(creation) = plan.and_then(Plan::creation) {
             if editable {
                 let runner = creation.runner().selection();
-                summary = summary.push(control_row(
-                    tr!("store-row-runner"),
-                    pick_list(
-                        prepared.runners.clone(),
-                        Some(Choice::find(&prepared.runners, runner)),
-                        |choice| Event::Runner(choice.name),
-                    )
-                    .noted_placeholder(tr!("store-choose-runner"))
-                    .wineo_style(palette)
-                    .into(),
-                ));
-                summary = summary.push(control_row(
+                card.runner(&prepared.runners, Some(runner), Event::Runner);
+                // No placeholder, which would widen a picker that always has
+                // a choice.
+                card.control(
                     tr!("store-row-arch"),
                     pick_list(
                         [Arch::Win64, Arch::Win32],
                         Some(creation.resolved_arch()),
                         Event::Arch,
                     )
-                    .wineo_style(palette)
-                    .into(),
-                ));
+                    .wineo_style(palette),
+                );
             } else {
-                summary = summary.push(shown_row(
-                    tr!("store-row-runner"),
-                    creation.runner().name().to_owned(),
-                ));
-                summary = summary.push(shown_row(
-                    tr!("store-row-arch"),
-                    creation.resolved_arch().to_string(),
-                ));
+                card.shown(tr!("store-row-runner"), creation.runner().name().to_owned());
+                card.shown(tr!("store-row-arch"), creation.resolved_arch().to_string());
             }
             for (label, value) in
                 crate::flow::store_rows(creation.downloads(), creation.gamemode_off())
             {
-                summary = summary.push(shown_row(label, value));
+                card.shown(label, value);
             }
         } else if self.corrects_runner() {
             // The plan failed, perhaps on the runner or arch, so either can
             // be picked again.
-            summary = summary.push(control_row(
-                tr!("store-row-runner"),
-                pick_list(
-                    prepared.runners.clone(),
-                    self.choices
-                        .runner
-                        .as_deref()
-                        .map(|name| Choice::find(&prepared.runners, name)),
-                    |choice| Event::Runner(choice.name),
-                )
-                .noted_placeholder(tr!("store-choose-runner"))
-                .wineo_style(palette)
-                .into(),
-            ));
-            summary = summary.push(control_row(
-                tr!("store-row-arch"),
-                pick_list([Arch::Win64, Arch::Win32], self.choices.arch, Event::Arch)
-                    .noted_placeholder(tr!("store-choose-arch"))
-                    .wineo_style(palette)
-                    .into(),
-            ));
+            card.runner(
+                &prepared.runners,
+                self.choices.runner.as_deref(),
+                Event::Runner,
+            );
+            card.arch(self.choices.arch, Event::Arch);
         }
         match plan {
             Some(Plan::Installer(plan)) => {
                 for (label, value) in installer_product_rows(plan) {
-                    summary = summary.push(shown_row(label, value));
+                    card.shown(label, value);
                 }
-                summary = summary.push(shown_row(
+                card.shown(
                     tr!("store-row-download"),
                     if plan.is_offline() {
                         tr!("gog-download-offline")
                     } else {
                         format_bytes(plan.download_size())
                     },
-                ));
-                summary = summary.push(shown_row(
+                );
+                card.shown(
                     tr!("store-row-installed"),
                     tr!(
                         "gog-installed-estimate",
                         size = format_bytes(plan.installed_estimate())
                     ),
-                ));
+                );
             }
             // Galaxy's sizes are exact, so there is no estimate.
             Some(Plan::Galaxy(plan)) => {
@@ -1224,16 +1026,12 @@ impl Install {
                         GalaxyLabel::Dlc if std::mem::replace(&mut dlc, true) => String::new(),
                         label => install_label(&label),
                     };
-                    summary = summary.push(shown_row(label, value));
+                    card.shown(label, value);
                 }
             }
             None => {}
         }
-        body = body.push(container(summary).padding(16).width(Fill).style(move |_| {
-            container::Style::default()
-                .background(palette.surface)
-                .border(border::rounded(12).width(1).color(palette.border))
-        }));
+        body = body.push(card.view());
         if editable && !self.current() && !self.waiting() {
             body = body.push(
                 text(tr!("gog-press-enter-language"))
@@ -1404,23 +1202,8 @@ fn install_label(label: &GalaxyLabel) -> String {
 
 /// The plan's warnings, then why each product falls back or is unavailable.
 fn review_notes(plan: &Plan) -> Vec<&str> {
-    let notes: Vec<&Option<String>> = match plan {
-        Plan::Installer(plan) => plan
-            .products()
-            .iter()
-            .map(|product| &product.note)
-            .collect(),
-        Plan::Galaxy(plan) => plan
-            .products()
-            .iter()
-            .map(|product| &product.note)
-            .collect(),
-    };
-    plan.warnings()
-        .iter()
-        .map(String::as_str)
-        .chain(notes.into_iter().filter_map(|note| note.as_deref()))
-        .collect()
+    let warnings = plan.warnings().iter().map(String::as_str);
+    warnings.chain(plan.notes()).collect()
 }
 
 /// How to finish an install that stopped: from the library once its
@@ -1431,21 +1214,6 @@ fn finish_hint(paths: &Paths, name: &str) -> String {
     } else {
         tr!("store-finish-install-again")
     }
-}
-
-/// The new environment's name, from the game's title on GOG.
-fn new_name(paths: &Paths, client: &Client, id: u64) -> Result<String, String> {
-    let details =
-        product::load_with(paths, client, id, false, true).map_err(|error| format!("{error:#}"))?;
-    let title = details.product.title.trim();
-    // This names a new environment, not text a person reads, so no language
-    // changes it.
-    let title = if title.is_empty() {
-        format!("GOG game {id}")
-    } else {
-        title.to_owned()
-    };
-    Ok(wineo_core::name::from_title(&title))
 }
 
 /// Plans installing `offer` with `choices`. A plan that fails is part of
@@ -1483,7 +1251,8 @@ pub(crate) fn prepare_known(
     let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
     let name = match &offer.unfinished {
         Some(name) => name.clone(),
-        None => new_name(paths, session.client(), offer.gog_id)?,
+        None => product::environment_name(paths, session.client(), offer.gog_id, true)
+            .map_err(|error| format!("{error:#}"))?,
     };
     let default_folder = global
         .games_root(paths)
@@ -1543,15 +1312,10 @@ pub(crate) fn prepare_known(
             }
         };
         core_galaxy::plan(paths, &mut session, &request, Some(track), token)
-            .map(|planned| {
-                Box::new(match planned {
-                    core_galaxy::Planned::Installer(plan) => Plan::Installer(plan),
-                    core_galaxy::Planned::Galaxy(plan) => Plan::Galaxy(plan),
-                })
-            })
+            .map(Box::new)
             .map_err(|error| format!("{error:#}"))
     })();
-    let journaled = journal_for(paths, &name, offer.gog_id).is_some();
+    let journaled = update::journal_for(paths, &name, Some(offer.gog_id)).is_some();
     if token.is_canceled() {
         return Err(if journaled {
             tr!(
@@ -1781,7 +1545,8 @@ fn failure(
             // Whatever else stopped a Galaxy install, a journal still in
             // the folder is there to finish.
             _ if matches!(plan, Plan::Galaxy(_))
-                && journal_for(paths, plan.environment(), plan.gog_id()).is_some() =>
+                && update::journal_for(paths, plan.environment(), Some(plan.gog_id()))
+                    .is_some() =>
             {
                 let message = format!("{error:#}");
                 let hint = hint();
@@ -1795,17 +1560,6 @@ fn failure(
             _ => Failure::new(format!("{error:#}")),
         },
     }
-}
-
-/// The journal an install left, found by its environment or, when that has
-/// no config yet, by its game.
-fn journal_for(paths: &Paths, name: &str, gog_id: u64) -> Option<wineo_core::gog::folder::Journal> {
-    update::journal_of(paths, name).or_else(|| {
-        wineo_core::gog::folder::find(paths, name, &gog_id.to_string())
-            .ok()
-            .flatten()
-            .and_then(|state| state.journal)
-    })
 }
 
 /// Says what the install did, adds the extras and desktop entries, and for
@@ -2205,7 +1959,10 @@ pub(super) mod tests {
         let plan = prepared.plan.as_deref().unwrap();
         assert_eq!(plan.platform(), Platform::Linux, "Linux when GOG has it");
         assert_eq!(plan.requested_language(), "fr-FR");
-        assert_eq!(plan.language_name(), "English");
+        let Plan::Installer(installer) = plan else {
+            panic!("not an installer's plan");
+        };
+        assert_eq!(installer.language_name(), "English");
         assert_eq!(
             product_rows(plan),
             [

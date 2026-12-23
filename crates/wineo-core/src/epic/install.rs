@@ -32,12 +32,11 @@ use super::owned::{self, Image};
 use super::{EpicLock, Error};
 use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig};
-use crate::create::store::{self, Fitted};
+use crate::create::store::Creation;
 use crate::create::{self, CreateEvent, CreateRequest};
 use crate::environment::{Environment, EnvironmentIdentity};
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
-use crate::runner::Runner;
 use crate::targets::{self, Batch, Spec, Written};
 
 /// The target a new game's environment gets, as a GOG game's does.
@@ -58,7 +57,7 @@ pub enum InstallError {
     #[error("{app} isn't one of your Epic games. See wineo import epic --list.")]
     NotOwned { app: String },
     #[error("{title} can't be installed: {why}.")]
-    Unavailable { title: String, why: &'static str },
+    Unavailable { title: String, why: Unavailable },
     /// Whole on disk, and no environment owns it.
     #[error(
         "Epic game {app} is already downloaded in {}, and no environment owns it. Restore its environment with wineo restore, or forget it with wineo import epic --forget {app}.",
@@ -175,38 +174,6 @@ pub fn existing(paths: &Paths, app: &str) -> Result<Existing> {
     })
 }
 
-/// A new environment, resolved while planning.
-#[derive(Debug, Clone)]
-pub struct Creation {
-    runner: Runner,
-    /// The arch asked for.
-    arch: Option<Arch>,
-    /// The store template as reviewed, and what it downloads.
-    fitted: Fitted,
-    resolved_arch: Arch,
-    adopted: bool,
-}
-
-impl Creation {
-    pub fn runner(&self) -> &Runner {
-        &self.runner
-    }
-
-    pub fn resolved_arch(&self) -> Arch {
-        self.resolved_arch
-    }
-
-    /// DXVK and vkd3d-proton builds downloaded before the game.
-    pub fn downloads(&self) -> Vec<&str> {
-        self.fitted.download_names()
-    }
-
-    /// Whether gamemode is left off because it isn't installed.
-    pub fn gamemode_off(&self) -> bool {
-        self.fitted.gamemode_off
-    }
-}
-
 /// One DLC the install adds, from the owned list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedDlc {
@@ -299,18 +266,28 @@ impl Plan {
     }
 }
 
-/// Why a game that needs another launcher's account can't be installed:
-/// wineo doesn't set that account up.
-const NEEDS_LINKING: &str = "it needs an account at another launcher";
+/// Why a game can't be installed through wineo. A front end words it in the
+/// person's language; an error says it in English.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Unavailable {
+    /// Another launcher, like the EA app, manages it.
+    #[error("another launcher manages it")]
+    ThirdParty,
+    #[error("Epic has no Windows build of it")]
+    NoWindowsBuild,
+    /// It needs an account at another launcher, which wineo doesn't set up.
+    #[error("it needs an account at another launcher")]
+    NeedsLinking,
+}
 
 /// Why the owned list says a game can't be installed, if it does.
-pub fn unavailable(game: &owned::Game) -> Option<&'static str> {
+pub fn unavailable(game: &owned::Game) -> Option<Unavailable> {
     if game.third_party.is_some() {
-        Some("another launcher manages it")
+        Some(Unavailable::ThirdParty)
     } else if game.version.is_none() {
-        Some("Epic has no Windows build of it")
+        Some(Unavailable::NoWindowsBuild)
     } else if game.partner_link.is_some() {
-        Some(NEEDS_LINKING)
+        Some(Unavailable::NeedsLinking)
     } else {
         None
     }
@@ -497,23 +474,32 @@ pub fn plan(
         Some(owner) => owner,
         None => crate::name::from_title(&game.title),
     };
-    let mut creation = if has_environment {
+    let creation = if has_environment {
         None
     } else {
-        Some(creation(paths, request, &environment)?)
+        Some(Creation::plan(
+            paths,
+            CreateRequest {
+                name: environment.clone(),
+                runner: request.runner.clone(),
+                arch: request.arch,
+                epic_id: Some(request.app_name.clone()),
+                ..CreateRequest::default()
+            },
+        )?)
     };
     let info = info(legendary, &game.app_name, token)?;
     // The same case as a partner link, which only `info` may name.
     if info.external.is_some() {
         return Err(InstallError::Unavailable {
             title: game.title.clone(),
-            why: NEEDS_LINKING,
+            why: Unavailable::NeedsLinking,
         }
         .into());
     }
-    if let Some(creation) = &mut creation {
-        store::select(&mut creation.fitted, token)?;
-    }
+    let creation = creation
+        .map(|creation| creation.with_downloads(token))
+        .transpose()?;
     Ok(Plan {
         app_name: game.app_name.clone(),
         title: game.title.clone(),
@@ -537,28 +523,6 @@ pub fn plan(
         creation,
         images: game.images.clone(),
         desktop: request.desktop,
-    })
-}
-
-/// How the environment will be created, checked like `new` checks it.
-fn creation(paths: &Paths, request: &Request, name: &str) -> Result<Creation> {
-    let (plan, fitted) = store::plan(
-        paths,
-        CreateRequest {
-            name: name.to_owned(),
-            runner: request.runner.clone(),
-            arch: request.arch,
-            epic_id: Some(request.app_name.clone()),
-            ..CreateRequest::default()
-        },
-    )?;
-    create::check_arch(plan.runner(), request.arch)?;
-    Ok(Creation {
-        runner: plan.runner().clone(),
-        arch: request.arch,
-        fitted,
-        resolved_arch: plan.arch(),
-        adopted: plan.adopted(),
     })
 }
 
@@ -676,9 +640,7 @@ pub fn apply(
     // Before anything of the game's is written, so a failure here leaves
     // nothing to finish, and a rerun finds what did download.
     if let Some(creation) = &plan.creation {
-        match store::fetch(paths, &creation.fitted, token, |event| {
-            events(Event::Create(event))
-        }) {
+        match creation.fetch(paths, token, |event| events(Event::Create(event))) {
             Ok(()) => {}
             // A resumed install's mark is there from before.
             Err(_) if token.is_canceled() => return Err(canceled(plan.resume)),
@@ -887,7 +849,7 @@ fn gog_folder_create(folder: &Path) -> Result<()> {
 /// the name are refused.
 fn check_creation(paths: &Paths, plan: &Plan, creation: &Creation) -> Result<()> {
     let planned = create::plan(paths, creation_request(plan, creation))?;
-    if planned.adopted() != creation.adopted {
+    if planned.adopted() != creation.adopted() {
         return Err(InstallError::Changed {
             what: format!("{}'s prefix", plan.environment),
         }
@@ -898,14 +860,10 @@ fn check_creation(paths: &Paths, plan: &Plan, creation: &Creation) -> Result<()>
 }
 
 fn creation_request(plan: &Plan, creation: &Creation) -> CreateRequest {
-    creation.fitted.request(CreateRequest {
-        name: plan.environment.clone(),
-        resolved_runner: Some(creation.runner.clone()),
-        arch: creation.arch,
-        expected_adopted: Some(creation.adopted),
+    CreateRequest {
         epic_id: Some(plan.app_name.clone()),
-        ..CreateRequest::default()
-    })
+        ..creation.request(&plan.environment)
+    }
 }
 
 /// Refuses an install another environment has taken the game from: only

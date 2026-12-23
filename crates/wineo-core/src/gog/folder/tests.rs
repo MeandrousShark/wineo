@@ -1138,6 +1138,7 @@ fn install_sources_fail_closed_when_the_states_directory_cant_be_listed() {
     fs::create_dir_all(dir.parent().unwrap()).unwrap();
     fs::write(&dir, "not a directory").unwrap();
     assert!(list(&paths).is_err());
+    assert!(InstallSources::try_read(&paths).is_err());
     assert_eq!(
         InstallSources::read(&paths).state("alpha", 1),
         InstallState::Imported

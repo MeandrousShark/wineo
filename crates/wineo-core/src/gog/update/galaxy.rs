@@ -25,6 +25,9 @@ mod store;
 pub mod switch;
 pub mod update;
 
+use std::collections::HashMap;
+use std::path::Path;
+
 use anyhow::Result;
 
 pub use build::LayoutError;
@@ -37,6 +40,7 @@ use super::UpdateError;
 use super::apply::{self, Options};
 use super::install as offline;
 use crate::cancel::Token;
+use crate::create::store::Creation;
 use crate::environment::Environment;
 use crate::gog::account::{AccountError, CallError, Session};
 use crate::gog::folder::{FolderState, Platform, Track};
@@ -46,7 +50,7 @@ use crate::paths::Paths;
 
 /// The branch a game follows and the build it's pinned to, as its record
 /// says: the default branch, unpinned, when there's no record to read.
-pub fn follow_of(paths: &Paths, folder: &std::path::Path) -> record::Follow {
+pub fn follow_of(paths: &Paths, folder: &Path) -> record::Follow {
     install::files_record(paths, folder)
         .map(|record| record.follow)
         .unwrap_or_default()
@@ -90,12 +94,122 @@ pub fn local_of(paths: &Paths, state: &FolderState) -> Option<Local> {
     })
 }
 
-/// An install planned on one track or the other.
-#[derive(Debug)]
+/// An install planned on one track or the other, with what both can say.
+#[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
 pub enum Planned {
     Installer(offline::Plan),
     Galaxy(install::Plan),
+}
+
+impl Planned {
+    pub fn track(&self) -> Track {
+        match self {
+            Self::Installer(_) => Track::Installer,
+            Self::Galaxy(_) => Track::Galaxy,
+        }
+    }
+
+    /// Galaxy builds are only for Windows games.
+    pub fn platform(&self) -> Platform {
+        match self {
+            Self::Installer(plan) => plan.platform(),
+            Self::Galaxy(_) => Platform::Windows,
+        }
+    }
+
+    pub fn environment(&self) -> &str {
+        match self {
+            Self::Installer(plan) => plan.environment(),
+            Self::Galaxy(plan) => plan.environment(),
+        }
+    }
+
+    pub fn gog_id(&self) -> u64 {
+        match self {
+            Self::Installer(plan) => plan.gog_id(),
+            Self::Galaxy(plan) => plan.gog_id(),
+        }
+    }
+
+    pub fn title(&self) -> &str {
+        match self {
+            Self::Installer(plan) => plan.title(),
+            Self::Galaxy(plan) => plan.title(),
+        }
+    }
+
+    /// The install folder, in canonical form.
+    pub fn folder(&self) -> &Path {
+        match self {
+            Self::Installer(plan) => plan.folder(),
+            Self::Galaxy(plan) => plan.folder(),
+        }
+    }
+
+    /// The locale tag asked for.
+    pub fn requested_language(&self) -> &str {
+        match self {
+            Self::Installer(plan) => plan.requested_language(),
+            Self::Galaxy(plan) => plan.requested_language(),
+        }
+    }
+
+    /// Whether this carries on an interrupted install.
+    pub fn resumes(&self) -> bool {
+        match self {
+            Self::Installer(plan) => plan.resumes(),
+            Self::Galaxy(plan) => plan.resumes(),
+        }
+    }
+
+    /// Whether the environment's config is already written.
+    pub fn has_config(&self) -> bool {
+        match self {
+            Self::Installer(plan) => plan.has_config(),
+            Self::Galaxy(plan) => plan.has_config(),
+        }
+    }
+
+    /// How a Windows game's environment is created, when it has no config.
+    pub fn creation(&self) -> Option<&Creation> {
+        match self {
+            Self::Installer(plan) => plan.creation(),
+            Self::Galaxy(plan) => plan.creation(),
+        }
+    }
+
+    pub fn warnings(&self) -> &[String] {
+        match self {
+            Self::Installer(plan) => plan.warnings(),
+            Self::Galaxy(plan) => plan.warnings(),
+        }
+    }
+
+    /// Whether the game's installer runs as its own setup window.
+    pub fn wizard(&self) -> bool {
+        matches!(self, Self::Installer(plan) if plan.wizard())
+    }
+
+    /// Why each product falls back to English or is unavailable.
+    pub fn notes(&self) -> Vec<&str> {
+        match self {
+            Self::Installer(plan) => notes(plan.products().iter().map(|product| &product.note)),
+            Self::Galaxy(plan) => notes(plan.products().iter().map(|product| &product.note)),
+        }
+    }
+
+    /// Every product's label, by id.
+    pub fn product_labels(&self) -> HashMap<u64, String> {
+        match self {
+            Self::Installer(plan) => plan.product_labels(),
+            Self::Galaxy(plan) => plan.product_labels(),
+        }
+    }
+}
+
+fn notes<'a>(notes: impl Iterator<Item = &'a Option<String>>) -> Vec<&'a str> {
+    notes.filter_map(|note| note.as_deref()).collect()
 }
 
 /// The track an install of `request.gog_id` takes: the one an interrupted

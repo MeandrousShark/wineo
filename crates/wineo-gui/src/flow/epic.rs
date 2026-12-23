@@ -3,21 +3,16 @@
 //! dimmed, games wineo can't install say why, and picking one opens its
 //! install (see `epic_install`).
 
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
-use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{column, image, row, text};
 use iced::{Center, Element, Fill, Task};
-use wineo_core::art::{self, ArtConfig, Kind};
 use wineo_core::cancel::Token;
 use wineo_core::download::{Https, Transport};
 use wineo_core::epic::Error;
 use wineo_core::epic::covers;
-use wineo_core::epic::install::{self, HOST_ONLY, Local, LocalState};
+use wineo_core::epic::install::{self, HOST_ONLY, Local, LocalState, Unavailable};
 use wineo_core::epic::owned::{self, Image, Owned};
 use wineo_core::gog::covers::CoverError;
 use wineo_core::paths::Paths;
@@ -26,7 +21,7 @@ use super::Action;
 use super::epic_install::{self, Game as InstallGame, Install, Leave};
 use super::frame;
 use super::import_grid::{ImportGrid, Tile};
-use super::posters;
+use super::store_posters::{self, Cover, PosterLoad};
 use crate::epic_legendary::{self as legendary, Found, Jobs};
 use crate::language::tr;
 use crate::task;
@@ -49,18 +44,8 @@ pub(crate) enum State {
     /// Whole on disk, with no environment owning it.
     Downloaded,
     Installed(String),
-    /// Why wineo can't install it.
-    Unavailable(Why),
-}
-
-/// Why wineo can't install a game, which the tile says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Why {
-    /// Another launcher manages it.
-    Managed,
-    NoWindowsBuild,
-    /// It needs an account at another launcher.
-    NeedsAccount,
+    /// Why wineo can't install it, which the tile says.
+    Unavailable(Unavailable),
 }
 
 #[derive(Debug, Clone)]
@@ -82,9 +67,11 @@ impl Game {
             State::Downloaded => (Some(tr!("epic-tile-downloaded")), None),
             // The reason's color says it can't be installed, and the tile
             // has room for two short lines.
-            State::Unavailable(Why::Managed) => (Some(tr!("epic-why-managed")), None),
-            State::Unavailable(Why::NoWindowsBuild) => (Some(tr!("epic-why-no-windows")), None),
-            State::Unavailable(Why::NeedsAccount) => (Some(tr!("epic-why-account")), None),
+            State::Unavailable(Unavailable::ThirdParty) => (Some(tr!("epic-why-managed")), None),
+            State::Unavailable(Unavailable::NoWindowsBuild) => {
+                (Some(tr!("epic-why-no-windows")), None)
+            }
+            State::Unavailable(Unavailable::NeedsLinking) => (Some(tr!("epic-why-account")), None),
         }
     }
 }
@@ -113,14 +100,6 @@ pub(crate) enum Event {
     ProgressDue(u64),
 }
 
-/// Numbers each poster load across pages, so a late reply from a page that
-/// was left can't match the load of the one opened next.
-static POSTER_LOADS: AtomicU64 = AtomicU64::new(0);
-
-fn next_poster_load() -> u64 {
-    POSTER_LOADS.fetch_add(1, Ordering::Relaxed)
-}
-
 pub(crate) struct Page {
     paths: Paths,
     generation: u64,
@@ -132,10 +111,7 @@ pub(crate) struct Page {
     /// Which opened review `install` is; each one gets a new number.
     install_instance: u64,
     grid: ImportGrid<Event>,
-    /// Decoded posters by app. None when a poster failed, which keeps the
-    /// text tile.
-    posters: HashMap<String, Option<image::Handle>>,
-    poster_token: Option<Token>,
+    posters: PosterLoad,
     /// The listing Legendary is asked for.
     list_job: Jobs,
     /// The environment whose interrupted install this page was opened to
@@ -144,14 +120,6 @@ pub(crate) struct Page {
     /// The card this page finished an install for, for the library to check
     /// again, once.
     updated: Option<String>,
-}
-
-impl Drop for Page {
-    fn drop(&mut self) {
-        if let Some(token) = &self.poster_token {
-            token.cancel();
-        }
-    }
 }
 
 impl Page {
@@ -187,9 +155,8 @@ impl Page {
             action: None,
             install: None,
             install_instance: 0,
-            grid: ImportGrid::new(GRID_ID, Event::ProgressDue, next_poster_load()),
-            posters: HashMap::new(),
-            poster_token: None,
+            grid: ImportGrid::new(GRID_ID, Event::ProgressDue, store_posters::next_load()),
+            posters: PosterLoad::default(),
             list_job: Jobs::default(),
             finishing: None,
             updated: None,
@@ -262,7 +229,7 @@ impl Page {
             return self.installing(task);
         }
         self.list_job.cancel();
-        self.stop_posters();
+        self.posters.stop(&mut self.grid);
         self.action = Some(Action::Choose);
         Task::none()
     }
@@ -333,8 +300,8 @@ impl Page {
 
     fn list(&mut self) -> Task<Event> {
         self.listing = None;
-        self.posters.clear();
-        self.stop_posters();
+        self.posters.found.clear();
+        self.posters.stop(&mut self.grid);
         self.status = tr!("epic-reading");
         let generation = self.next_generation();
         let token = self.list_job.start(generation);
@@ -345,36 +312,17 @@ impl Page {
         )
     }
 
-    fn stop_posters(&mut self) {
-        if let Some(token) = self.poster_token.take() {
-            token.cancel();
-        }
-        self.grid.restart_posters(next_poster_load());
-    }
-
+    /// Loads the posters the listing has none of yet.
     fn load_posters(&mut self) -> Task<Event> {
-        self.stop_posters();
         let jobs = self.poster_jobs();
-        if jobs.is_empty() {
-            return Task::none();
-        }
-        let token = Token::new();
-        self.poster_token = Some(token.clone());
-        let generation = self.grid.poster_generation;
-        let paths = self.paths.clone();
-        let (sender, receiver) = unbounded();
-        let count = jobs.len();
-        let work = Task::future(async move {
-            let _ = tokio::task::spawn_blocking(move || {
-                run_posters(&paths, jobs, &token, open_transport, |id, poster| {
-                    let _ = sender.unbounded_send(Event::Poster(generation, id, poster));
-                });
-            })
-            .await;
-            Event::PostersEnded(generation)
-        });
-        let shown = self.grid.progress.add(count, Instant::now());
-        Task::batch([Task::run(receiver, |event| event), work, shown])
+        self.posters.start(
+            &mut self.grid,
+            &self.paths,
+            jobs,
+            open_transport,
+            Event::Poster,
+            Event::PostersEnded,
+        )
     }
 
     /// A poster for every tile that has none yet, in grid order: the art an
@@ -386,7 +334,7 @@ impl Page {
         listing
             .games
             .iter()
-            .filter(|game| !self.posters.contains_key(&game.app))
+            .filter(|game| !self.posters.found.contains_key(&game.app))
             .map(|game| Job {
                 id: game.app.clone(),
                 source: match &game.state {
@@ -423,7 +371,7 @@ impl Page {
                             unfinished: game.state == State::Unfinished,
                         };
                         self.error = None;
-                        self.stop_posters();
+                        self.posters.stop(&mut self.grid);
                         let (install, task) = Install::new(self.paths.clone(), game);
                         self.install = Some(Box::new(install));
                         self.install_instance = self.install_instance.wrapping_add(1);
@@ -452,7 +400,7 @@ impl Page {
             }
             Event::Poster(generation, id, result) if generation == self.grid.poster_generation => {
                 self.grid.progress.finish_one();
-                self.posters.insert(id, result.ok());
+                self.posters.found.insert(id, result.ok());
                 Task::none()
             }
             Event::PostersEnded(generation) if generation == self.grid.poster_generation => {
@@ -499,14 +447,7 @@ impl Page {
             .spacing(14)
             .width(Fill);
         if !self.status.is_empty() {
-            body = body.push(
-                row![
-                    crate::spinner::spinner(palette, 16.0),
-                    text(&self.status).color(palette.muted)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
+            body = body.push(frame::status_row(&self.status, palette));
         }
         if let Some(error) = &self.error {
             body = body.push(text(error).color(palette.danger));
@@ -555,7 +496,7 @@ impl Page {
                 (
                     Tile {
                         title: &game.title,
-                        poster: self.posters.get(&game.app).and_then(Option::as_ref),
+                        poster: self.posters.get(&game.app),
                         reason,
                         note,
                         chosen: false,
@@ -693,151 +634,41 @@ fn state(game: &owned::Game, local: Option<&Local>) -> State {
             (LocalState::Installed, Some(name)) => State::Installed(name.clone()),
             (LocalState::Installed, None) => State::Downloaded,
         },
-        None => match unavailable(game) {
+        None => match install::unavailable(game) {
             Some(why) => State::Unavailable(why),
             None => State::NotInstalled,
         },
     }
 }
 
-/// The reason a game can't be installed, in the order `import epic --list`
-/// checks them.
-fn unavailable(game: &owned::Game) -> Option<Why> {
-    if game.third_party.is_some() {
-        Some(Why::Managed)
-    } else if game.version.is_none() {
-        Some(Why::NoWindowsBuild)
-    } else if game.partner_link.is_some() {
-        Some(Why::NeedsAccount)
-    } else {
-        None
-    }
-}
-
-/// Where a tile's poster comes from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Source {
-    /// The Grid art stored for this environment.
-    Stored(String),
-    /// Epic's box art, from the owned list's addresses.
-    Cover(Vec<Image>),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Job {
-    pub(crate) id: String,
-    pub(crate) source: Source,
-}
-
-/// How many covers in a row may fail because the network is down before
-/// the rest are left alone for this load.
-const OUTAGE_LIMIT: u32 = 3;
+type Job = store_posters::Job<Vec<Image>>;
+type Source = store_posters::Source<Vec<Image>>;
 
 fn open_transport() -> Result<Box<dyn Transport>, String> {
     Ok(Box::new(Https::new().map_err(|error| error.to_string())?))
 }
 
-/// Loads each job's poster and hands it to `emit`, everything on disk
-/// first, then each cover not yet cached, one at a time, like GOG's. A
-/// failure leaves only that game's text tile.
-pub(crate) fn run_posters(
-    paths: &Paths,
-    jobs: Vec<Job>,
-    token: &Token,
-    transport: impl FnOnce() -> Result<Box<dyn Transport>, String>,
-    mut emit: impl FnMut(String, Result<image::Handle, String>),
-) {
-    let mut missing = Vec::new();
-    for job in jobs {
-        if token.is_canceled() {
-            return;
-        }
-        match job.source {
-            Source::Stored(environment) => match stored_grid(paths, &environment) {
-                Ok(Some(path)) => match decode(paths, token, &path) {
-                    Some(poster) => emit(job.id, poster),
-                    None => return,
-                },
-                Ok(None) => {}
-                Err(error) => emit(job.id, Err(error)),
-            },
-            Source::Cover(images) => match covers::cached(paths, &job.id) {
-                Some(path) => match decode_cover(paths, token, &job.id, &path) {
-                    Some(poster) => emit(job.id, poster),
-                    None => return,
-                },
-                None => missing.push((job.id, images)),
-            },
-        }
-    }
-    if missing.is_empty() {
-        return;
-    }
-    let transport = match transport() {
-        Ok(transport) => transport,
-        Err(error) => {
-            for (id, _) in missing {
-                emit(id, Err(error.clone()));
-            }
-            return;
-        }
-    };
-    let mut outages = 0;
-    for (id, images) in missing {
-        if token.is_canceled() || outages >= OUTAGE_LIMIT {
-            return;
-        }
-        let poster = match covers::cover(paths, &*transport, &id, &images, token) {
-            Ok(path) => {
-                outages = 0;
-                match decode_cover(paths, token, &id, &path) {
-                    Some(poster) => poster,
-                    None => return,
-                }
-            }
-            Err(error) => {
-                if matches!(error, CoverError::Unavailable(_)) {
-                    outages += 1;
-                } else {
-                    outages = 0;
-                }
-                Err(error.to_string())
-            }
-        };
-        emit(id, poster);
-    }
-}
+/// Epic's covers come from the owned list's addresses, cached by app name.
+impl Cover for Vec<Image> {
+    type Network = Box<dyn Transport>;
 
-fn stored_grid(paths: &Paths, environment: &str) -> Result<Option<PathBuf>, String> {
-    let dir = paths.art_dir(environment);
-    let config = ArtConfig::load(&dir).map_err(|error| error.to_string())?;
-    let resolved =
-        art::resolve(&dir, &config, None, Kind::Grid).map_err(|error| error.to_string())?;
-    Ok(resolved.map(|resolved| resolved.found.path))
-}
+    fn cached(&self, paths: &Paths, app: &str) -> Option<PathBuf> {
+        covers::cached(paths, app)
+    }
 
-fn decode(
-    paths: &Paths,
-    token: &Token,
-    path: &std::path::Path,
-) -> Option<Result<image::Handle, String>> {
-    posters::decode_waiting(path, &paths.art_cache_dir(), Some(token))
-        .map(|poster| poster.map(|(handle, _)| handle))
-}
+    fn fetch(
+        &self,
+        paths: &Paths,
+        app: &str,
+        transport: &Box<dyn Transport>,
+        token: &Token,
+    ) -> Result<PathBuf, CoverError> {
+        covers::cover(paths, &**transport, app, self, token)
+    }
 
-/// Decodes a cached cover, removing one that can't be decoded so the next
-/// load fetches it again.
-fn decode_cover(
-    paths: &Paths,
-    token: &Token,
-    app: &str,
-    path: &std::path::Path,
-) -> Option<Result<image::Handle, String>> {
-    let poster = decode(paths, token, path)?;
-    if poster.is_err() {
+    fn discard(&self, paths: &Paths, app: &str) {
         let _ = covers::discard(paths, app);
     }
-    Some(poster)
 }
 
 // The Epic fake sweeps /proc, and macOS has no Epic.

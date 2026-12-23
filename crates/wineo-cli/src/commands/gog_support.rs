@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use wineo_core::gog;
 use wineo_core::gog::account::Session;
 use wineo_core::gog::api::Secret;
-use wineo_core::gog::folder::{self, FolderError, Journal};
+use wineo_core::gog::folder::{FolderError, Journal};
 use wineo_core::gog::update::galaxy::GalaxyError;
 use wineo_core::gog::update::windows::SetupError;
 use wineo_core::gog::update::{
@@ -29,18 +29,6 @@ pub const LOGGED_OUT: &str = "Log in to GOG first: wineo import gog --login.";
 /// `LOGGED_OUT` for a person to read.
 pub fn logged_out_message() -> String {
     tr!("gog-logged-out")
-}
-
-/// The journal an install or update left in the folder of `name`'s game,
-/// read from its state alone. A first install that stopped before its
-/// environment had a config is found by `gog_id`.
-pub fn journal_for(paths: &Paths, name: &str, gog_id: Option<u64>) -> Option<Journal> {
-    update::journal_of(paths, name).or_else(|| {
-        folder::find(paths, name, &gog_id?.to_string())
-            .ok()
-            .flatten()
-            .and_then(|state| state.journal)
-    })
 }
 
 /// How `journal` is finished: a Galaxy first install by installing the game
@@ -69,7 +57,7 @@ pub fn with_finish_hint(
     if canceled {
         return error;
     }
-    let Some(journal) = journal_for(paths, name, gog_id) else {
+    let Some(journal) = update::journal_for(paths, name, gog_id) else {
         return error;
     };
     let command = finish_command(&journal, name);

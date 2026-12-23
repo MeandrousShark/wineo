@@ -3,24 +3,21 @@
 //! wineo. A migration is reviewed, applied, then adds GOG's playtime and
 //! art, which never fails the migration.
 
-use crate::ui::NotedPlaceholder;
-use crate::ui::pick_list;
-use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key, key::Named};
-use iced::widget::{column, container, image, row, text};
-use iced::{Center, Element, Fill, Task, border};
+use iced::widget::{column, image, row, text};
+use iced::{Center, Element, Fill, Task};
 use wineo_core::art::Kind;
 use wineo_core::cancel::Token;
 use wineo_core::components::Component;
 use wineo_core::config::GlobalConfig;
-use wineo_core::download::{Https, Provider};
+use wineo_core::download::{Https, Provider, Transport};
 use wineo_core::gog::account::Session;
 use wineo_core::gog::api::Client;
+use wineo_core::gog::covers::{self, CoverError};
 use wineo_core::gog::extras::{self, Request};
 use wineo_core::gog::folder::{InstallSources, InstallState};
 use wineo_core::gog::migrate::{
@@ -35,17 +32,59 @@ use wineo_core::steamgriddb;
 use super::Action;
 use super::frame;
 use super::gog_install::{self, Install, Leave, Offer};
-use super::gog_posters::{self, Job, Network, Source as PosterSource};
 use super::heroic::{self, Prerequisite};
 use super::import_grid::{ImportGrid, Tile};
+use super::review_card::{LABEL_WIDTH, ReviewCard};
+use super::store_posters::{self, Cover, PosterLoad};
 use crate::focus_button::ListRows;
 use crate::language::tr;
 use crate::runner_label::Choice;
 use crate::task;
 use crate::theme::Palette;
-use crate::ui::{PickListStyle, accent_base, secondary_button};
+use crate::ui::{accent_base, secondary_button};
 
 const GRID_ID: &str = "gog-import-grid";
+
+type Job = store_posters::Job<u64>;
+type PosterSource = store_posters::Source<u64>;
+
+/// What reaching GOG for its covers takes.
+pub(super) struct Network {
+    client: Client,
+    transport: Box<dyn Transport>,
+}
+
+impl Network {
+    fn open() -> Result<Self, String> {
+        Ok(Self {
+            client: wineo_core::gog::client_from_env().map_err(|error| error.to_string())?,
+            transport: Box::new(Https::new().map_err(|error| error.to_string())?),
+        })
+    }
+}
+
+/// GOG's covers go by the game's id alone.
+impl Cover for u64 {
+    type Network = Network;
+
+    fn cached(&self, paths: &Paths, _id: &str) -> Option<PathBuf> {
+        covers::cached(paths, *self)
+    }
+
+    fn fetch(
+        &self,
+        paths: &Paths,
+        _id: &str,
+        network: &Network,
+        token: &Token,
+    ) -> Result<PathBuf, CoverError> {
+        covers::cover(paths, &network.client, &*network.transport, *self, token)
+    }
+
+    fn discard(&self, paths: &Paths, _id: &str) {
+        let _ = covers::discard(paths, *self);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -174,14 +213,6 @@ pub(crate) enum Event {
     ProgressDue(u64),
 }
 
-/// Numbers each poster load across pages, so a late reply from a page that
-/// was left can't match the load of the one opened next.
-static POSTER_LOADS: AtomicU64 = AtomicU64::new(0);
-
-fn next_poster_load() -> u64 {
-    POSTER_LOADS.fetch_add(1, Ordering::Relaxed)
-}
-
 pub(crate) struct Page {
     paths: Paths,
     step: Step,
@@ -205,19 +236,7 @@ pub(crate) struct Page {
     /// Its focus is the tile the keyboard is on, in grid order. Nothing is
     /// picked here, since a tile opens its game.
     grid: ImportGrid<Event>,
-    /// Decoded posters by tile id. None when a game's poster failed to load,
-    /// which keeps its text tile.
-    posters: HashMap<String, Option<image::Handle>>,
-    /// Stops the worker loading posters for a listing that is gone.
-    poster_token: Option<Token>,
-}
-
-impl Drop for Page {
-    fn drop(&mut self) {
-        if let Some(token) = &self.poster_token {
-            token.cancel();
-        }
-    }
+    posters: PosterLoad,
 }
 
 impl Page {
@@ -267,9 +286,8 @@ impl Page {
             install: None,
             install_instance: 0,
             finishing: None,
-            grid: ImportGrid::new(GRID_ID, Event::ProgressDue, next_poster_load()),
-            posters: HashMap::new(),
-            poster_token: None,
+            grid: ImportGrid::new(GRID_ID, Event::ProgressDue, store_posters::next_load()),
+            posters: PosterLoad::default(),
         }
     }
 
@@ -305,13 +323,7 @@ impl Page {
             return;
         }
         if let Some(token) = &self.token {
-            if force {
-                token.force();
-                self.status = tr!("flows-force-stop-requested");
-            } else {
-                token.cancel();
-                self.status = tr!("status-canceling");
-            }
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -368,7 +380,7 @@ impl Page {
             // so pick up the ones not yet decoded under a new one.
             self.load_posters()
         } else {
-            self.stop_posters();
+            self.posters.stop(&mut self.grid);
             Task::none()
         }
     }
@@ -478,8 +490,8 @@ impl Page {
     fn list(&mut self) -> Task<Event> {
         self.step = Step::Games;
         self.listing = None;
-        self.posters.clear();
-        self.stop_posters();
+        self.posters.found.clear();
+        self.posters.stop(&mut self.grid);
         self.status = tr!("gog-reading");
         let generation = self.next_generation();
         let paths = self.paths.clone();
@@ -489,40 +501,17 @@ impl Page {
         )
     }
 
-    /// Invalidates the poster load in flight, so its replies are dropped and
-    /// its worker stops at the next game.
-    fn stop_posters(&mut self) {
-        if let Some(token) = self.poster_token.take() {
-            token.cancel();
-        }
-        self.grid.restart_posters(next_poster_load());
-    }
-
-    /// Loads the listing's posters that aren't decoded yet on one worker,
-    /// which sends each as it finishes.
+    /// Loads the posters the listing has none of yet.
     fn load_posters(&mut self) -> Task<Event> {
-        self.stop_posters();
         let jobs = self.poster_jobs();
-        if jobs.is_empty() {
-            return Task::none();
-        }
-        let token = Token::new();
-        self.poster_token = Some(token.clone());
-        let generation = self.grid.poster_generation;
-        let paths = self.paths.clone();
-        let (sender, receiver) = unbounded();
-        let count = jobs.len();
-        let work = Task::future(async move {
-            let _ = tokio::task::spawn_blocking(move || {
-                gog_posters::run(&paths, jobs, &token, Network::open, |id, poster| {
-                    let _ = sender.unbounded_send(Event::Poster(generation, id, poster));
-                });
-            })
-            .await;
-            Event::PostersEnded(generation)
-        });
-        let shown = self.grid.progress.add(count, Instant::now());
-        Task::batch([Task::run(receiver, |event| event), work, shown])
+        self.posters.start(
+            &mut self.grid,
+            &self.paths,
+            jobs,
+            Network::open,
+            Event::Poster,
+            Event::PostersEnded,
+        )
     }
 
     /// A poster to load for every tile that has none yet, in grid order. A
@@ -561,13 +550,9 @@ impl Page {
                         (owned.offer.gog_id.to_string(), source)
                     }
                 };
-                (!self.posters.contains_key(&id)).then_some(Job { id, source })
+                (!self.posters.found.contains_key(&id)).then_some(Job { id, source })
             })
             .collect()
-    }
-
-    fn poster(&self, id: &str) -> Option<&image::Handle> {
-        self.posters.get(id).and_then(Option::as_ref)
     }
 
     fn prepare(&mut self, runner: Option<String>) -> Task<Event> {
@@ -704,7 +689,7 @@ impl Page {
             }
             Event::Poster(generation, id, result) if generation == self.grid.poster_generation => {
                 self.grid.progress.finish_one();
-                self.posters.insert(id, result.ok());
+                self.posters.found.insert(id, result.ok());
                 Task::none()
             }
             Event::PostersEnded(generation) if generation == self.grid.poster_generation => {
@@ -885,14 +870,7 @@ impl Page {
             .spacing(14)
             .width(Fill);
         if !self.status.is_empty() {
-            body = body.push(
-                row![
-                    crate::spinner::spinner(palette, 16.0),
-                    text(&self.status).color(palette.muted)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
+            body = body.push(frame::status_row(&self.status, palette));
         }
         if let Some(error) = &self.error {
             body = body.push(text(error).color(palette.danger));
@@ -940,12 +918,7 @@ impl Page {
                     .into()
             }),
             Step::Working => self.token.as_ref().map(|token| {
-                let (label, event) = if token.is_canceled() {
-                    (tr!("flows-force-stop"), Event::Force)
-                } else {
-                    (tr!("flows-cancel"), Event::Cancel)
-                };
-                secondary_button(label, palette).on_press(event).into()
+                frame::cancel_button(token, Event::Cancel, Event::Force, palette).into()
             }),
             Step::Finished => Some(
                 secondary_button(tr!("flows-back-to-library"), palette)
@@ -1031,7 +1004,7 @@ impl Page {
             (
                 Tile {
                     title,
-                    poster: self.poster(&id),
+                    poster: self.posters.get(&id),
                     reason,
                     note,
                     chosen: false,
@@ -1055,44 +1028,16 @@ impl Page {
         let Some(prepared) = &self.prepared else {
             return body;
         };
-        let mut summary = column![crate::ui::section_heading(
-            &prepared.migration.game().title,
-            palette
-        )]
-        .spacing(8);
+        let mut card = ReviewCard::new(LABEL_WIDTH, palette);
+        card.heading(&prepared.migration.game().title);
         for (label, value) in review_rows(&prepared.migration, prepared.heroic.as_deref()) {
-            summary = summary.push(
-                row![
-                    text(label).color(palette.muted).width(120),
-                    text(value).width(Fill)
-                ]
-                .spacing(12),
-            );
+            card.shown(label, value);
         }
         if matches!(prepared.migration.target(), Target::Windows { .. }) {
-            summary = summary.push(
-                row![
-                    text(tr!("store-row-runner"))
-                        .color(palette.muted)
-                        .width(120),
-                    pick_list(
-                        prepared.runners.clone(),
-                        (!prepared.runner.is_empty())
-                            .then(|| Choice::find(&prepared.runners, &prepared.runner)),
-                        |choice| Event::Runner(choice.name),
-                    )
-                    .noted_placeholder(tr!("store-choose-runner"))
-                    .wineo_style(palette),
-                ]
-                .spacing(12)
-                .align_y(Center),
-            );
+            let runner = Some(prepared.runner.as_str()).filter(|runner| !runner.is_empty());
+            card.runner(&prepared.runners, runner, Event::Runner);
         }
-        body = body.push(container(summary).padding(16).width(Fill).style(move |_| {
-            container::Style::default()
-                .background(palette.surface)
-                .border(border::rounded(12).width(1).color(palette.border))
-        }));
+        body = body.push(card.view());
         match &prepared.suggestion {
             Some(RunnerSuggestion::Copy(copy)) => {
                 body = body.push(

@@ -10,7 +10,7 @@ use wineo_core::heroic::{
 use wineo_core::heroic_import::{Entry, Game, Resolution, RunnerSuggestion, SkipReason};
 
 use crate::chips::Chips;
-use crate::flow::frame::{PAGE_MAX_WIDTH, page_frame, scroll_body};
+use crate::flow::frame::{self, PAGE_MAX_WIDTH, page_frame, scroll_body};
 use crate::flow::import_grid::{Tile, import_label};
 use crate::language::tr;
 use crate::runner_label::{self, Choice};
@@ -617,12 +617,9 @@ impl Page {
                             .into(),
                     );
                 } else if let Some(token) = &self.token {
-                    let (label, event) = if token.is_canceled() {
-                        (tr!("flows-force-stop"), Event::Force)
-                    } else {
-                        (tr!("flows-cancel"), Event::Cancel)
-                    };
-                    actions = Some(secondary_button(label, palette).on_press(event).into());
+                    actions = Some(
+                        frame::cancel_button(token, Event::Cancel, Event::Force, palette).into(),
+                    );
                 }
             }
             Step::Finished => {

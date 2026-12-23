@@ -1194,7 +1194,7 @@ fn load(
     covers: &'static Covers,
 ) -> Vec<(String, Result<image::Handle, String>)> {
     let mut sent = Vec::new();
-    gog_posters::run(
+    store_posters::run(
         paths,
         jobs,
         token,
@@ -1251,15 +1251,15 @@ fn a_stale_poster_event_is_ignored() {
         RIMWORLD.to_owned(),
         Ok(handle()),
     ));
-    assert!(page.poster(RIMWORLD).is_none());
+    assert!(page.posters.get(RIMWORLD).is_none());
     let _ = page.update(Event::Poster(generation, RIMWORLD.to_owned(), Ok(handle())));
-    assert!(page.poster(RIMWORLD).is_some());
+    assert!(page.posters.get(RIMWORLD).is_some());
 
     // A relist starts over: the old load's reply lands nowhere.
     let _ = page.list();
     assert_ne!(page.grid.poster_generation, generation);
     let _ = page.update(Event::Poster(generation, STARDEW.to_owned(), Ok(handle())));
-    assert!(page.posters.is_empty());
+    assert!(page.posters.found.is_empty());
 
     // A page opened later never shares a load number with this one.
     let (next, _) = Page::new(fx.paths.clone());
@@ -1336,19 +1336,19 @@ fn leaving_the_grid_stops_and_invalidates_the_poster_load() {
     let mut fx = Fixture::new();
     fx.native(RIMWORLD, "RimWorld", &[]);
     let mut page = fx.page();
-    let token = page.poster_token.clone().expect("a load started");
+    let token = page.posters.token.clone().expect("a load started");
     let generation = page.grid.poster_generation;
     let _ = page.back();
     assert!(matches!(page.take_action(), Some(Action::Choose)));
     assert!(token.is_canceled());
     assert_ne!(page.grid.poster_generation, generation);
     let _ = page.update(Event::Poster(generation, RIMWORLD.to_owned(), Ok(handle())));
-    assert!(page.poster(RIMWORLD).is_none());
+    assert!(page.posters.get(RIMWORLD).is_none());
 
     // Dropping the page stops the worker too.
     let mut page = fx.page();
-    let token = page.poster_token.take().unwrap();
-    page.poster_token = Some(token.clone());
+    let token = page.posters.token.take().unwrap();
+    page.posters.token = Some(token.clone());
     drop(page);
     assert!(token.is_canceled());
 }
@@ -1358,21 +1358,21 @@ fn going_back_from_a_review_restarts_the_unfinished_posters_under_a_new_load() {
     let mut fx = Fixture::new();
     fx.native(RIMWORLD, "RimWorld", &[]);
     let mut page = fx.page();
-    let old = page.poster_token.clone().unwrap();
+    let old = page.posters.token.clone().unwrap();
     let generation = page.grid.poster_generation;
     page.step = Step::Review;
     let _ = page.back();
     assert_eq!(page.step, Step::Games);
     assert!(old.is_canceled());
-    let token = page.poster_token.as_ref().expect("loading again");
+    let token = page.posters.token.as_ref().expect("loading again");
     assert!(!token.is_canceled());
     assert_ne!(page.grid.poster_generation, generation);
     // The old load's reply is dropped; the new one's is kept.
     let _ = page.update(Event::Poster(generation, RIMWORLD.to_owned(), Ok(handle())));
-    assert!(page.poster(RIMWORLD).is_none());
+    assert!(page.posters.get(RIMWORLD).is_none());
     let current = page.grid.poster_generation;
     let _ = page.update(Event::Poster(current, RIMWORLD.to_owned(), Ok(handle())));
-    assert!(page.poster(RIMWORLD).is_some());
+    assert!(page.posters.get(RIMWORLD).is_some());
 }
 
 #[test]
@@ -1381,7 +1381,7 @@ fn a_failed_listing_loads_no_posters() {
     let (mut page, _) = Page::new(fx.paths.clone());
     let generation = page.generation;
     let _ = page.update(Event::Listed(generation, Err("nope".to_owned())));
-    assert!(page.poster_token.is_none());
+    assert!(page.posters.token.is_none());
     assert!(page.poster_jobs().is_empty());
 }
 
@@ -1438,10 +1438,10 @@ fn games_wineo_has_use_their_stored_grid_art_with_no_network() {
     for (id, poster) in sent {
         let _ = page.update(Event::Poster(generation, id, poster));
     }
-    assert!(page.poster("1").is_some());
-    assert!(page.poster("2").is_some());
-    assert!(page.poster(STARDEW).is_some());
-    assert!(page.poster("3").is_none());
+    assert!(page.posters.get("1").is_some());
+    assert!(page.posters.get("2").is_some());
+    assert!(page.posters.get(STARDEW).is_some());
+    assert!(page.posters.get("3").is_none());
     // What has a poster isn't loaded again.
     assert_eq!(page.poster_jobs().len(), 1);
     crate::layout_probe::layout(&mut page.view(Palette::DARK), iced::Size::new(680.0, 560.0));
@@ -1483,7 +1483,7 @@ fn a_game_wineo_lacks_loads_its_cover_once_and_then_from_the_cache() {
     for (id, poster) in again {
         let _ = page.update(Event::Poster(generation, id, poster));
     }
-    assert!(page.poster("7").is_some() && page.poster("8").is_some());
+    assert!(page.posters.get("7").is_some() && page.posters.get("8").is_some());
 }
 
 #[test]
@@ -1514,7 +1514,7 @@ fn a_cover_that_cant_be_fetched_or_isnt_an_image_leaves_no_file_and_no_poster() 
         for (id, poster) in sent {
             let _ = page.update(Event::Poster(generation, id, poster));
         }
-        assert!(page.poster("7").is_none());
+        assert!(page.posters.get("7").is_none());
         // The tile keeps its title and still lays out.
         crate::layout_probe::layout(&mut page.view(Palette::DARK), iced::Size::new(680.0, 560.0));
     }
@@ -1668,8 +1668,8 @@ fn an_outage_stops_the_fetching_after_three_games_but_cached_covers_still_load()
     for (id, poster) in sent {
         let _ = page.update(Event::Poster(generation, id, poster));
     }
-    assert!(page.poster("6").is_some());
-    assert!(page.poster("1").is_none());
+    assert!(page.posters.get("6").is_some());
+    assert!(page.posters.get("1").is_none());
     assert!(cached_only(&fx.paths, "6.png"), "nothing new was cached");
 }
 
@@ -1748,7 +1748,7 @@ fn canceling_after_the_first_cover_arrives_requests_nothing_more() {
     let covers = leaked(Covers::new(200, png_bytes()));
     let token = Token::new();
     let mut sent = Vec::new();
-    gog_posters::run(
+    store_posters::run(
         &fx.paths,
         page.poster_jobs(),
         &token,

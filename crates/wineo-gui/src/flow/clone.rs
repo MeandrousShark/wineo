@@ -254,14 +254,12 @@ impl Page {
             Step::Review => self.review_view(palette),
             Step::Working => column![
                 text(self.status.as_str()).color(palette.muted),
-                self.token.as_ref().map(|token| {
-                    let (label, event) = if token.is_canceled() {
-                        (tr!("flows-force-stop"), Event::ForceStop)
-                    } else {
-                        (tr!("flows-cancel"), Event::Cancel)
-                    };
-                    secondary_button(label, palette).on_press(event)
-                }),
+                self.token.as_ref().map(|token| frame::cancel_button(
+                    token,
+                    Event::Cancel,
+                    Event::ForceStop,
+                    palette
+                )),
             ]
             .spacing(14)
             .into(),

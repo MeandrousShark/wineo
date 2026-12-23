@@ -43,6 +43,7 @@ use super::setup;
 use super::store;
 use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig};
+use crate::create::store::Creation;
 use crate::create::{self, CreateEvent, Hooks};
 use crate::environment::{self, Environment, EnvironmentIdentity};
 use crate::gog::account::{CallError, Session};
@@ -55,7 +56,9 @@ use crate::gog::migrate::{self, host_only};
 use crate::gog::package::{self, SpaceNeeded};
 use crate::gog::update::UpdateError;
 use crate::gog::update::apply::{free_space, is_cancel, lock_operation_on, operation_id};
-use crate::gog::update::install::{self as offline, Creation, Installed, Request};
+use crate::gog::update::install::{
+    self as offline, Installed, Request, creation_request, fetch_creation,
+};
 use crate::gog::update::publish::{self, Current, Known, Publisher};
 use crate::gog::update::windows::{self, Event};
 use crate::gog::{language, names, product};
@@ -407,6 +410,47 @@ impl Plan {
     }
 }
 
+/// GOG's title for the DLC `id`, when `game`'s details have one.
+pub(super) fn dlc_title(game: &wineo_gog::Product, id: u64) -> Option<String> {
+    game.dlcs
+        .iter()
+        .find(|dlc| dlc.id == id)
+        .map(|dlc| dlc.title.clone())
+        .filter(|title| !title.is_empty())
+}
+
+/// The products of `target` for a review. Without `details`, a DLC has no
+/// title.
+pub(super) fn planned_products(
+    target: &Target,
+    manifest: &Manifest,
+    title: &str,
+    details: Option<&wineo_gog::Product>,
+) -> Vec<PlannedProduct> {
+    target
+        .products
+        .iter()
+        .map(|product| PlannedProduct {
+            id: product.id,
+            title: if product.id == target.gog_id {
+                Some(title.to_owned())
+            } else {
+                details.and_then(|details| dlc_title(details, product.id))
+            },
+            build: product.build.clone(),
+            language: (product.status == ProductStatus::Installed).then(|| {
+                product
+                    .language
+                    .clone()
+                    .unwrap_or_else(|| target.language.clone())
+            }),
+            status: product.status,
+            note: None,
+            size: product_size(manifest, product.id),
+        })
+        .collect()
+}
+
 pub(super) fn sizes(files: &[FileEntry]) -> u64 {
     files.iter().map(|file| file.size).sum()
 }
@@ -616,12 +660,7 @@ pub fn plan(
         if !owned.contains(&id) || !seen_dlc.insert(id) {
             continue;
         }
-        let dlc_title = game
-            .dlcs
-            .iter()
-            .find(|dlc| dlc.id == id)
-            .map(|dlc| dlc.title.clone())
-            .filter(|title| !title.is_empty());
+        let dlc_title = dlc_title(&game, id);
         let label = names::dlc_label(&title, id, dlc_title.as_deref());
         // In the language the base game installs in, then English.
         let picked = build::pick_language(&repository.depots, id, &base.code).filter(|language| {
@@ -955,32 +994,7 @@ fn resumed(
     // Finishing runs setup too, but a build that's gone says so first.
     windows::check_graphical()?;
     let store = complete_store(session, store)?;
-    let products = target
-        .products
-        .iter()
-        .map(|product| PlannedProduct {
-            id: product.id,
-            title: if product.id == gog_id {
-                Some(title.clone())
-            } else {
-                details
-                    .as_ref()
-                    .and_then(|details| details.dlcs.iter().find(|dlc| dlc.id == product.id))
-                    .map(|dlc| dlc.title.clone())
-                    .filter(|title| !title.is_empty())
-            },
-            build: product.build.clone(),
-            language: (product.status == ProductStatus::Installed).then(|| {
-                product
-                    .language
-                    .clone()
-                    .unwrap_or_else(|| target.language.clone())
-            }),
-            status: product.status,
-            note: None,
-            size: product_size(&manifest, product.id),
-        })
-        .collect();
+    let products = planned_products(&target, &manifest, &title, details.as_ref());
     Ok(Plan {
         environment: name.to_owned(),
         gog_id,
@@ -1250,7 +1264,7 @@ fn run(
         planned_store(paths, &plan.store),
     )?;
     if let Some(creation) = &plan.creation {
-        creation.fetch(paths, token, events)?;
+        fetch_creation(creation, paths, token, events)?;
     }
 
     let prefix = match &plan.creation {
@@ -1418,7 +1432,7 @@ fn run(
     let mut stamped = None;
     let guard = match &plan.creation {
         Some(creation) if !plan.has_config => {
-            let request = creation.request(name, plan.gog_id);
+            let request = creation_request(creation, name, plan.gog_id);
             let mut hooks = Forward { events };
             let created =
                 create::create_and_install_held(paths, request, None, guard, token, &mut hooks)?;

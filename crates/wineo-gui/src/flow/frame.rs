@@ -1,10 +1,13 @@
-//! The page frame every import flow shares: width, padding, scrolling, and the pinned footer.
+//! The page frame every import flow shares: width, padding, scrolling, and
+//! the pinned footer, with the status line, card, and cancel they show in it.
 
-use iced::widget::{container, scrollable};
-use iced::{Element, Fill, border};
+use iced::widget::{Button, container, row, scrollable, text};
+use iced::{Center, Element, Fill, border};
+use wineo_core::cancel::Token;
 
+use crate::language::tr;
 use crate::theme::Palette;
-use crate::ui::ScrollStyle;
+use crate::ui::{ScrollStyle, secondary_button};
 
 /// The widest an import page's content grows in a wide dialog.
 pub(super) const PAGE_MAX_WIDTH: f32 = 780.0;
@@ -54,4 +57,60 @@ pub(super) fn scroll_body<'a, Message: 'a>(
         body = body.id(iced::widget::Id::new(id));
     }
     body.into()
+}
+
+/// What the page is waiting on, beside a spinner.
+pub(super) fn status_row<'a, Message: 'a>(
+    status: &'a str,
+    palette: Palette,
+) -> Element<'a, Message> {
+    row![
+        crate::spinner::spinner(palette, 16.0),
+        text(status).color(palette.muted)
+    ]
+    .spacing(8)
+    .align_y(Center)
+    .into()
+}
+
+/// The bordered card a review sums itself up in.
+pub(super) fn card<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    palette: Palette,
+) -> Element<'a, Message> {
+    container(content)
+        .padding(16)
+        .width(Fill)
+        .style(move |_| {
+            container::Style::default()
+                .background(palette.surface)
+                .border(border::rounded(12).width(1).color(palette.border))
+        })
+        .into()
+}
+
+/// Cancel, which becomes Force stop once `token` is canceled.
+pub(super) fn cancel_button<'a, Message: Clone + 'a>(
+    token: &Token,
+    cancel: Message,
+    force: Message,
+    palette: Palette,
+) -> Button<'a, Message> {
+    let (label, event) = if token.is_canceled() {
+        (tr!("flows-force-stop"), force)
+    } else {
+        (tr!("flows-cancel"), cancel)
+    };
+    secondary_button(label, palette).on_press(event)
+}
+
+/// Cancels `token`, or forces it, and returns the status that says so.
+pub(super) fn request_stop(token: &Token, force: bool) -> String {
+    if force {
+        token.force();
+        tr!("flows-force-stop-requested")
+    } else {
+        token.cancel();
+        tr!("status-canceling")
+    }
 }

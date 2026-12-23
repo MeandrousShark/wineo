@@ -10,6 +10,7 @@ use wineo_core::gog::folder::{self, Journal, Platform};
 use wineo_core::gog::migrate::{
     self, MigrateError, Migration, Outcome, Plan, ReviewLabel, StateChange, Target,
 };
+use wineo_core::gog::update;
 use wineo_core::heroic::{
     self, HeroicGogConflict, HeroicGogEntry, HeroicGogLookup, HeroicImport, HeroicRunnerKind,
     HeroicSource,
@@ -20,7 +21,7 @@ use wineo_core::runners::Runners;
 
 use super::Args;
 use super::extras::Batch;
-use crate::commands::gog_support::{Account, finish_command, journal_for, usage_error, warn};
+use crate::commands::gog_support::{Account, finish_command, usage_error, warn};
 use crate::commands::import::{ReturnToSourceMenu, check_review};
 use crate::commands::import_heroic::{
     ChosenRunner, ensure_components_available, finish_registered, pick_runner, report_playtime,
@@ -358,7 +359,7 @@ fn report(
                 )
             );
             if matches!(migrated.state, StateChange::Reclaim { journal: true }) {
-                let journal = journal_for(paths, &migrated.environment, None);
+                let journal = update::journal_for(paths, &migrated.environment, None);
                 println!("{}", finish_hint(journal.as_ref(), &migrated.environment));
             }
             println!("{}", tr!("gog-migrate-heroic-note"));

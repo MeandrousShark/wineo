@@ -59,6 +59,23 @@ pub fn load_with(
     )
 }
 
+/// The name a new environment for game `id` gets, from its title on GOG.
+/// With `save` off the details are read and not cached, as `load_with` does.
+pub fn environment_name(
+    paths: &Paths,
+    client: &Client,
+    id: u64,
+    save: bool,
+) -> Result<String, LoadError> {
+    let details = load_with(paths, client, id, false, save)?;
+    let title = details.product.title.trim();
+    Ok(if title.is_empty() {
+        crate::name::from_title(&format!("GOG game {id}"))
+    } else {
+        crate::name::from_title(title)
+    })
+}
+
 fn load_at(
     paths: &Paths,
     client: &Client,

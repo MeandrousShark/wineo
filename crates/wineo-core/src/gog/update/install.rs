@@ -37,8 +37,8 @@ use super::apply::{
 use super::{Check, SavedAside, UpdateError};
 use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig, Target as TargetConfig};
-use crate::create::store::{self, Fitted};
-use crate::create::{self, CreateRequest};
+use crate::create::CreateRequest;
+use crate::create::store::Creation;
 use crate::environment::{self, EnvironmentIdentity};
 use crate::gog::account::{AccountError, Session};
 use crate::gog::folder::{
@@ -51,7 +51,6 @@ use crate::gog::package::{self, SpaceNeeded};
 use crate::gog::{language, names, product};
 use crate::import::{self, ImportedSettings};
 use crate::paths::Paths;
-use crate::runner::Runner;
 
 use super::windows::{self, Event, SetupError};
 
@@ -169,91 +168,6 @@ pub struct Plan {
     wizard: bool,
     /// What the review calls the base game's language, like `English`.
     language_name: String,
-}
-
-/// A Windows game's new environment, resolved while planning.
-#[derive(Debug, Clone)]
-pub struct Creation {
-    runner: Runner,
-    arch: Option<Arch>,
-    /// The store template as reviewed, and what it downloads.
-    fitted: Fitted,
-    /// What `arch` comes to, for a review.
-    resolved_arch: Arch,
-    prefix: PathBuf,
-    adopted: bool,
-}
-
-impl Creation {
-    pub fn runner(&self) -> &Runner {
-        &self.runner
-    }
-
-    /// The arch asked for. None uses what the runner and global config say.
-    pub fn arch(&self) -> Option<Arch> {
-        self.arch
-    }
-
-    /// The arch the prefix gets, from the request or the defaults.
-    pub fn resolved_arch(&self) -> Arch {
-        self.resolved_arch
-    }
-
-    pub fn prefix(&self) -> &Path {
-        &self.prefix
-    }
-
-    /// Whether a prefix is already there to adopt, as one an interrupted
-    /// install built leaves.
-    pub fn adopted(&self) -> bool {
-        self.adopted
-    }
-
-    /// DXVK and vkd3d-proton builds downloaded before the game.
-    pub fn downloads(&self) -> Vec<&str> {
-        self.fitted.download_names()
-    }
-
-    /// Whether gamemode is left off because it isn't installed.
-    pub fn gamemode_off(&self) -> bool {
-        self.fitted.gamemode_off
-    }
-
-    /// Looks up the builds it downloads. Planning calls this last, so a game
-    /// it refuses asks nothing of GitHub.
-    pub(super) fn with_downloads(mut self, token: &Token) -> Result<Self> {
-        store::select(&mut self.fitted, token)?;
-        Ok(self)
-    }
-
-    /// What creating the environment asks for, once it has been reviewed.
-    pub(super) fn request(&self, name: &str, gog_id: u64) -> CreateRequest {
-        self.fitted.request(CreateRequest {
-            name: name.to_owned(),
-            resolved_runner: Some(self.runner.clone()),
-            arch: self.arch,
-            expected_adopted: Some(self.adopted),
-            gog_id: Some(gog_id.to_string()),
-            ..CreateRequest::default()
-        })
-    }
-
-    /// Downloads what the review listed, before anything of the game's is
-    /// written, so a failure leaves nothing to finish and a rerun finds what
-    /// did download.
-    pub(super) fn fetch(
-        &self,
-        paths: &Paths,
-        token: &Token,
-        events: &mut dyn FnMut(Event),
-    ) -> Result<()> {
-        match store::fetch(paths, &self.fitted, token, |event| {
-            events(Event::Create(event))
-        }) {
-            Err(_) if token.is_canceled() => Err(UpdateError::Canceled { journal: false }.into()),
-            result => result,
-        }
-    }
 }
 
 impl Plan {
@@ -738,7 +652,7 @@ pub(super) fn creation(
     if platform != Platform::Windows || has_config {
         return Ok(None);
     }
-    let (plan, fitted) = store::plan(
+    Creation::plan(
         paths,
         CreateRequest {
             name: request.name.clone(),
@@ -747,16 +661,29 @@ pub(super) fn creation(
             gog_id: Some(request.gog_id.to_string()),
             ..CreateRequest::default()
         },
-    )?;
-    create::check_arch(plan.runner(), request.arch)?;
-    Ok(Some(Creation {
-        runner: plan.runner().clone(),
-        arch: request.arch,
-        fitted,
-        resolved_arch: plan.arch(),
-        prefix: plan.prefix().to_owned(),
-        adopted: plan.adopted(),
-    }))
+    )
+    .map(Some)
+}
+
+/// What creating the environment of game `gog_id` asks for.
+pub(super) fn creation_request(creation: &Creation, name: &str, gog_id: u64) -> CreateRequest {
+    CreateRequest {
+        gog_id: Some(gog_id.to_string()),
+        ..creation.request(name)
+    }
+}
+
+/// `Creation::fetch`, with a cancel told as an install's.
+pub(super) fn fetch_creation(
+    creation: &Creation,
+    paths: &Paths,
+    token: &Token,
+    events: &mut dyn FnMut(Event),
+) -> Result<()> {
+    match creation.fetch(paths, token, |event| events(Event::Create(event))) {
+        Err(_) if token.is_canceled() => Err(UpdateError::Canceled { journal: false }.into()),
+        result => result,
+    }
 }
 
 /// Refuses a name whose install stopped in another folder before its config
@@ -1106,7 +1033,7 @@ fn run(
     }
     check_space_before(paths, &cache, plan)?;
     if let Some(creation) = &plan.creation {
-        creation.fetch(paths, token, events)?;
+        fetch_creation(creation, paths, token, events)?;
     }
 
     // Downloading and opening the packages changes nothing, so it holds no
@@ -1201,7 +1128,7 @@ fn run(
     // A Windows install holds its prefix as well, from here to the commit,
     // so nothing else can replace it between installers.
     let prefix = match (&plan.creation, windows) {
-        (Some(creation), _) => Some(crate::paths::resolve(&creation.prefix)),
+        (Some(creation), _) => Some(crate::paths::resolve(creation.prefix())),
         (None, true) => Some(crate::paths::resolve(
             &environment::Environment::load(paths, name)?.prefix(paths)?,
         )),
@@ -1318,7 +1245,7 @@ fn run(
                 create: plan
                     .creation
                     .as_ref()
-                    .map(|creation| creation.request(name, plan.gog_id)),
+                    .map(|creation| creation_request(creation, name, plan.gog_id)),
                 tag: &plan.requested,
                 requested: &plan.language_name,
                 wizard: plan.wizard,

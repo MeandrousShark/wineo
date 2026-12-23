@@ -321,7 +321,7 @@ fn posters_come_from_epics_box_art_once_and_a_game_without_any_keeps_its_text() 
     let asked = std::sync::Arc::new(Images(Default::default(), png()));
     let mut posters = Vec::new();
     let transport = std::sync::Arc::clone(&asked);
-    run_posters(
+    store_posters::run(
         &epic.paths,
         jobs.clone(),
         &Token::new(),
@@ -340,7 +340,7 @@ fn posters_come_from_epics_box_art_once_and_a_game_without_any_keeps_its_text() 
     assert_eq!(asked.0.lock().unwrap().len(), 1);
     // The second load reads the cache and never opens the network.
     let mut again = Vec::new();
-    run_posters(
+    store_posters::run(
         &epic.paths,
         jobs,
         &Token::new(),
@@ -436,7 +436,7 @@ fn a_cover_that_cant_be_decoded_is_dropped_so_the_next_load_fetches_it() {
         source: Source::Cover(Vec::new()),
     };
     let mut shown = Vec::new();
-    run_posters(
+    store_posters::run(
         &epic.paths,
         vec![job],
         &Token::new(),

@@ -530,13 +530,12 @@ pub fn plan(
         // now, so a repair GOG can't serve says so without a desktop.
         windows::check_graphical()?;
         let store = install::complete_store(session, store)?;
-        let products = planned_products(&target, &manifest, &title, |id| {
-            details
-                .as_ref()
-                .and_then(|details| details.product.dlcs.iter().find(|dlc| dlc.id == id))
-                .map(|dlc| dlc.title.clone())
-                .filter(|title| !title.is_empty())
-        });
+        let products = install::planned_products(
+            &target,
+            &manifest,
+            &title,
+            details.as_ref().map(|details| &details.product),
+        );
         let notes = notes(&manifest, base.is_some());
         return Ok(Planned::Update(Plan {
             environment: name.to_owned(),
@@ -856,38 +855,6 @@ pub(in crate::gog::update) fn selected_for_check(
     .products)
 }
 
-/// The products of `target` for a review, titled by `dlc_title` where GOG
-/// gave one.
-fn planned_products(
-    target: &Target,
-    manifest: &Manifest,
-    title: &str,
-    dlc_title: impl Fn(u64) -> Option<String>,
-) -> Vec<PlannedProduct> {
-    target
-        .products
-        .iter()
-        .map(|product| PlannedProduct {
-            id: product.id,
-            title: if product.id == target.gog_id {
-                Some(title.to_owned())
-            } else {
-                dlc_title(product.id)
-            },
-            build: product.build.clone(),
-            language: (product.status == ProductStatus::Installed).then(|| {
-                product
-                    .language
-                    .clone()
-                    .unwrap_or_else(|| target.language.clone())
-            }),
-            status: product.status,
-            note: None,
-            size: install::product_size(manifest, product.id),
-        })
-        .collect()
-}
-
 /// What a repair of `target`'s selection is made against: the stored
 /// manifest when the record is trusted, which is also its starting point, so
 /// nothing is asked of GOG's build list. Else the installed build's manifest
@@ -1121,13 +1088,7 @@ fn select(
     let build_id = &repository.build_id;
     let folder_language = &committed.language;
     let pick = |id: u64, wanted: &str| resolve(&repository.depots, id, wanted, bits);
-    let dlc_title = |id: u64| {
-        game.dlcs
-            .iter()
-            .find(|dlc| dlc.id == id)
-            .map(|dlc| dlc.title.clone())
-            .filter(|title| !title.is_empty())
-    };
+    let dlc_title = |id: u64| install::dlc_title(game, id);
     let label = |id: u64| {
         if id == committed.gog_id {
             title.to_owned()
@@ -1504,32 +1465,7 @@ fn resumed(
     // Finishing runs setup too, but a build that's gone says so first.
     windows::check_graphical()?;
     let store = install::complete_store(session, store)?;
-    let products = target
-        .products
-        .iter()
-        .map(|product| PlannedProduct {
-            id: product.id,
-            title: if product.id == gog_id {
-                Some(title.clone())
-            } else {
-                details
-                    .as_ref()
-                    .and_then(|details| details.dlcs.iter().find(|dlc| dlc.id == product.id))
-                    .map(|dlc| dlc.title.clone())
-                    .filter(|title| !title.is_empty())
-            },
-            build: product.build.clone(),
-            language: (product.status == ProductStatus::Installed).then(|| {
-                product
-                    .language
-                    .clone()
-                    .unwrap_or_else(|| target.language.clone())
-            }),
-            status: product.status,
-            note: None,
-            size: install::product_size(&manifest, product.id),
-        })
-        .collect();
+    let products = install::planned_products(&target, &manifest, &title, details.as_ref());
     let notes = notes(&manifest, base.is_some());
     Ok(Plan {
         environment: name.to_owned(),

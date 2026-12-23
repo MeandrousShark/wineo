@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use iced::futures::channel::mpsc::unbounded;
-use iced::widget::{column, container, row, text};
-use iced::{Center, Element, Fill, Task, border};
+use iced::widget::{column, row, text};
+use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
 use wineo_core::gog::account::{AccountError, Session};
 use wineo_core::gog::api::{Client, Secret};
@@ -29,6 +29,7 @@ use wineo_core::supervisor::{Notice, Watched};
 
 use super::Action;
 use super::frame;
+use super::review_card::ReviewCard;
 use crate::language::tr;
 use crate::task;
 use crate::theme::Palette;
@@ -343,13 +344,7 @@ impl Page {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            if force {
-                token.force();
-                self.status = tr!("flows-force-stop-requested");
-            } else {
-                token.cancel();
-                self.status = tr!("status-canceling");
-            }
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -632,14 +627,7 @@ impl Page {
             .color(palette.foreground);
         let mut body = column![heading].spacing(14).width(Fill);
         if !self.status.is_empty() {
-            body = body.push(
-                row![
-                    crate::spinner::spinner(palette, 16.0),
-                    text(&self.status).color(palette.muted)
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
+            body = body.push(frame::status_row(&self.status, palette));
         }
         if let Some(error) = &self.error {
             body = body.push(text(error).color(palette.danger));
@@ -668,21 +656,11 @@ impl Page {
         }
         match (self.step, &self.ready, &self.updated) {
             (Step::Review | Step::Working, Some(ready), _) => {
-                let mut summary = column![].spacing(8);
+                let mut card = ReviewCard::new(160.0, palette);
                 for (label, value) in ready_rows(&self.paths, ready) {
-                    summary = summary.push(
-                        row![
-                            text(label).color(palette.muted).width(160),
-                            text(value).width(Fill)
-                        ]
-                        .spacing(12),
-                    );
+                    card.shown(label, value);
                 }
-                body = body.push(container(summary).padding(16).width(Fill).style(move |_| {
-                    container::Style::default()
-                        .background(palette.surface)
-                        .border(border::rounded(12).width(1).color(palette.border))
-                }));
+                body = body.push(card.view());
                 if let Ready::Galaxy(plan) = ready {
                     for note in plan.note_lines() {
                         body = body.push(text(note).size(13).color(palette.muted));
@@ -731,12 +709,7 @@ impl Page {
                     .into(),
             ),
             Step::Planning | Step::Working => self.token.as_ref().map(|token| {
-                let (label, event) = if token.is_canceled() {
-                    (tr!("flows-force-stop"), Event::Force)
-                } else {
-                    (tr!("flows-cancel"), Event::Cancel)
-                };
-                secondary_button(label, palette).on_press(event).into()
+                frame::cancel_button(token, Event::Cancel, Event::Force, palette).into()
             }),
             Step::Question => Some(setup_window_buttons(palette, Event::SetupWindow)),
             Step::Finished => Some(
@@ -746,11 +719,7 @@ impl Page {
             ),
         };
         if let Some(footer) = footer {
-            page = page.push(container(footer).padding(12).width(Fill).style(move |_| {
-                container::Style::default()
-                    .background(palette.surface)
-                    .border(border::rounded(8).width(1).color(palette.border))
-            }));
+            page = page.push(frame::pinned(footer, palette));
         }
         frame::page_frame(page)
     }
