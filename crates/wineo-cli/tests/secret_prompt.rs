@@ -1,26 +1,18 @@
 //! A secret prompt whose output has gone away still puts the terminal back.
 
-mod common;
+use crate::common;
 
-use std::fs::OpenOptions;
 use std::process::Stdio;
 
-use common::Fixture;
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+use common::pty::open_terminal;
+use common::{Fixture, KillOnDrop, closed_pipe, wait_for};
 use rustix::termios::{LocalModes, tcgetattr};
 
 #[test]
 fn a_closed_stdout_leaves_echo_as_it_was() {
     let f = Fixture::new();
-    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
-    grantpt(&master).unwrap();
-    unlockpt(&master).unwrap();
-    let name = ptsname(&master, Vec::new()).unwrap();
-    let slave = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(name.to_str().unwrap())
-        .unwrap();
+    // The master stays open, since closing it would hang the terminal up.
+    let (_master, slave) = open_terminal();
     assert!(
         tcgetattr(&slave)
             .unwrap()
@@ -29,19 +21,24 @@ fn a_closed_stdout_leaves_echo_as_it_was() {
     );
 
     // Standard output is a pipe nobody reads, so the prompt can't be shown.
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    let status = f
-        .wineo()
-        .args(["art", "key"])
-        .stdin(slave.try_clone().unwrap())
-        .stdout(writer)
-        .stderr(Stdio::null())
-        .status()
-        .unwrap();
+    let mut child = KillOnDrop::new(
+        f.wineo()
+            .args(["art", "key"])
+            .stdin(slave.try_clone().unwrap())
+            .stdout(closed_pipe())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    // A prompt that got through would wait for an answer nobody types.
+    let mut status = None;
+    wait_for("wineo to give up on its prompt", || {
+        status = child.try_wait().unwrap();
+        status.is_some()
+    });
 
     // The usual exit for a closed pipe, after the terminal was put back.
-    assert_eq!(status.code(), Some(141));
+    assert_eq!(status.unwrap().code(), Some(141));
     assert!(
         tcgetattr(&slave)
             .unwrap()

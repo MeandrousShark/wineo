@@ -1,7 +1,7 @@
 //! The terminal's language: the `language` setting, `set --global language`,
 //! and output in Pirate English.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::process::{Command, Output};

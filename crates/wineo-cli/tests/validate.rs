@@ -1,6 +1,6 @@
 //! `wineo validate` without a terminal: the report, `--fix`, and `--json`.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;

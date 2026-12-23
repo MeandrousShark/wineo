@@ -1,7 +1,7 @@
 //! Links inside prefixes copied into a portable folder are written relative,
 //! so they still resolve after the whole folder moves.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::symlink;

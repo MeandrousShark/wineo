@@ -3,7 +3,7 @@
 //! `WINEO_TEST_PLATFORM`; macOS runs on its own list, with the switch that
 //! lets the fake Wine suite run there taken away.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;

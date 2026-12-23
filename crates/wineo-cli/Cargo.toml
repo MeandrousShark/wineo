@@ -4,10 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+# `tests/main.rs` lists the test files, so they link once.
+autotests = false
 
 [[bin]]
 name = "wineo"
 path = "src/main.rs"
+
+[[test]]
+name = "integration"
+path = "tests/main.rs"
 
 [dependencies]
 wineo-core.workspace = true

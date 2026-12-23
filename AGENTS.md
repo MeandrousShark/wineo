@@ -26,7 +26,8 @@ The primary session reads `docs/workflow.md` at the start of each session.
 - Build on Linux with stable Rust supporting edition 2024, `pkg-config`, and the udev headers (`libudev-dev`, `systemd-devel`, or Arch's `systemd-libs`), which gilrs links for controllers.
 - Build: `cargo build --release -p wineo-cli`. For a quicker optimized local build, use `--profile release-fast` (output in `target/release-fast`). Run locally: `cargo run -p wineo-cli -- <args>`.
 - Checks: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo clippy --release --workspace -- -D warnings`, `cargo test`. Both crates inherit `unsafe_code = "forbid"`.
-- Focused tests: `cargo test -p wineo-core <filter>` or `cargo test -p wineo-cli --test lifecycle <test_name> -- --exact`.
+- Focused tests: `cargo test -p wineo-core <filter>` or `cargo test -p wineo-cli --test integration lifecycle::<test_name> -- --exact`. The CLI's integration tests are one binary, with a module per file.
+- A new CLI test file needs its `mod` line in `crates/wineo-cli/tests/main.rs`, or it's never compiled; a test there names a file that's missing. A file's submodules go in a folder beside it (`foo.rs`, `foo/bar.rs`), never in a `mod.rs`. These tests share a process, so one never changes the environment, the working folder, or another process-wide setting, and it uses `common::pty` for a terminal and `common::closed_pipe()` for a pipe nobody reads.
 - Tests that create an executable they then run use `write_script` or `write_executable` (`crates/wineo-core/tests/common/test_script.rs`, shared through `#[path]`), never `fs::write` plus `set_permissions`: another test thread forking mid-write makes running it fail with "Text file busy". A test that spawns a long-lived child wraps it in `KillOnDrop` from the same file (`KillOnDrop::group` when the child starts processes of its own), so a failed assertion can't leave it running, and fake scripts' wait loops stay bounded.
 - CLI integration tests reuse `crates/wineo-cli/tests/common/mod.rs`: fake Wine/umu runners, temporary XDG roots, isolated keyring access, and process cleanup on fixture drop.
 - Epic tests never run a real Legendary: they use the fake built from the probe's scrubbed fixtures (`crates/wineo-core/tests/common/epic_install.rs`, `crates/wineo-cli/tests/common/epic.rs`), with a PATH that can't find a real `legendary`.
@@ -50,6 +51,7 @@ The primary session reads `docs/workflow.md` at the start of each session.
 - Coding subagents may stage and commit their own logical changes. Only the primary session handles release work: pushes, merges, version bumps, changelogs, tags, releases, publishing, and deployments. Never delegate it.
 - The version lives in `[workspace.package]` in `Cargo.toml`, and wineo stays on `0.x` until the maintainer calls it stable.
 - Marking a plan `Status: done` bumps the minor version (`0.2.0` to `0.3.0`). Fixes that land between plans bump the patch version.
+- A plan ships without a release only when the maintainer says so for that plan, and its "Settled by the maintainer" section records it. It lands on main when it's done, with no version bump, tag, or changelog section. A plan that touches release or packaging scripts, or anything a user installs, doesn't qualify.
 - A plan released in parts bumps the minor version for each part; the last part marks it done.
 - Each bump gets a section in `CHANGELOG.md` with the date and a short list of changes, linking the plan when there is one, and an annotated `vX.Y.Z` tag.
 - Push tags with the commits.

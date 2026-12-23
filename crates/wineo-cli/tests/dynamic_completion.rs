@@ -3,11 +3,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Command;
 
-#[path = "../../wineo-core/tests/common/test_script.rs"]
-mod test_script;
-use test_script::write_script;
-#[path = "../../wineo-core/tests/common/wineo_dirs.rs"]
-mod wineo_dirs;
+use crate::common::{wineo_dirs, write_script};
 
 fn write_environment(root: &Path, name: &str, contents: &str) {
     let dir = wineo_dirs::config_dir(root).join("environments");

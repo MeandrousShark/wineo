@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use wineo_core::download::InstallLock;
 
-mod common;
+use crate::common;
 #[cfg(target_os = "linux")]
 use common::KillOnDrop;
 use common::releases_api::{ReleasesApi, Repo, component_archive, proton_archive};

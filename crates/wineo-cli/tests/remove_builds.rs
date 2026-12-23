@@ -1,99 +1,9 @@
-mod common;
+use crate::common;
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
-use std::process::{Command, ExitStatus};
-use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::fs;
 
-use common::{Fixture, KillOnDrop, assert_success, stderr, stdout};
-use rustix::fs::OFlags;
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-
-struct Pty {
-    master: File,
-    child: KillOnDrop,
-    seen: Arc<Mutex<String>>,
-    reader: Option<JoinHandle<()>>,
-}
-
-impl Pty {
-    fn spawn(mut command: Command) -> Self {
-        let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
-        grantpt(&master).unwrap();
-        unlockpt(&master).unwrap();
-        let name = ptsname(&master, Vec::new()).unwrap();
-        let slave = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(OFlags::NOCTTY.bits() as i32)
-            .open(name.to_str().unwrap())
-            .unwrap();
-        command
-            .stdin(slave.try_clone().unwrap())
-            .stdout(slave.try_clone().unwrap())
-            .stderr(slave);
-        let child = KillOnDrop::new(command.spawn().unwrap());
-        drop(command);
-
-        let master = File::from(master);
-        let mut output = master.try_clone().unwrap();
-        let seen = Arc::new(Mutex::new(String::new()));
-        let collected = seen.clone();
-        let reader = thread::spawn(move || {
-            let mut buffer = [0; 4096];
-            while let Ok(read) = output.read(&mut buffer) {
-                if read == 0 {
-                    break;
-                }
-                let text = String::from_utf8_lossy(&buffer[..read]).replace('\r', "");
-                collected.lock().unwrap().push_str(&text);
-            }
-        });
-        Self {
-            master,
-            child,
-            seen,
-            reader: Some(reader),
-        }
-    }
-
-    fn expect(&self, text: &str) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            if self.seen.lock().unwrap().contains(text) {
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "timed out waiting for {text:?} in:\n{}",
-                self.seen.lock().unwrap()
-            );
-            thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    fn send(&mut self, text: &str) {
-        self.master
-            .write_all(format!("{text}\r").as_bytes())
-            .unwrap();
-    }
-
-    fn send_eof(&mut self) {
-        self.master.write_all(b"\x04").unwrap();
-    }
-
-    fn finish(mut self) -> (ExitStatus, String) {
-        let status = self.child.wait().unwrap();
-        if let Some(reader) = self.reader.take() {
-            let _ = reader.join();
-        }
-        let output = self.seen.lock().unwrap().clone();
-        (status, output)
-    }
-}
+use common::pty::Pty;
+use common::{Fixture, assert_success, stderr, stdout};
 
 #[test]
 fn removing_builds_without_a_terminal_needs_yes() {
@@ -198,7 +108,8 @@ fn retrying_interrupted_removal_sweeps_the_last_build_for_each_kind() {
             let (status, output) = if interactive {
                 let mut command = f.wineo();
                 command.args(&args[..args.len() - 1]);
-                Pty::spawn(command).finish()
+                let (status, output) = Pty::spawn(command).finish();
+                (status, output.raw().to_owned())
             } else {
                 let retried = f.run(args);
                 (retried.status, stderr(&retried).to_owned())
@@ -270,6 +181,7 @@ fn terminal_removal_shows_size_and_accepts_confirmation() {
     let (status, output) = pty.finish();
     assert!(status.success(), "{output}");
     let shown_size = output
+        .raw()
         .split("Remove runner wine-tkg (")
         .nth(1)
         .and_then(|text| text.split(")? [y/N]").next())
@@ -354,7 +266,7 @@ fn malformed_configs_refuse_removal_before_the_terminal_prompt() {
     let template = f.config_dir().join("templates/broken.toml");
     let mut command = f.wineo();
     command.args(["runners", "remove", "wine-tkg"]);
-    let pty = Pty::spawn(command);
+    let mut pty = Pty::spawn(command);
     // Waiting for the refusal fails fast instead of hanging at a prompt.
     pty.expect("is kept, since 2 configs can't be read");
     let (status, output) = pty.finish();

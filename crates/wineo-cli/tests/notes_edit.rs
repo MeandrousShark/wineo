@@ -1,6 +1,6 @@
 //! `wineo notes edit`, with fake editors on the far side of a terminal.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

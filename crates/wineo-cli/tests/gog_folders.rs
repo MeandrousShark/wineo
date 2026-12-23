@@ -1,7 +1,7 @@
 //! GOG game folders through the CLI: ownership across rm, restore, set,
 //! clone, and portable copy, and what validate reports and fixes.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

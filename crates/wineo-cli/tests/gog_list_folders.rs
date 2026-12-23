@@ -2,7 +2,7 @@
 //! folder states. The lookup fails closed: a state that can't be trusted
 //! reads as imported rather than installed.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

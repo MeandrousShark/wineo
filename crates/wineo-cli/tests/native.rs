@@ -1,7 +1,7 @@
 //! Launching and stopping native environments, whose targets are Linux
 //! programs run directly with no prefix and no runner.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;

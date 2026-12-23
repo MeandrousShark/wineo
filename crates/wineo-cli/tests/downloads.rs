@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 #[cfg(target_os = "linux")]
 use common::stdout;

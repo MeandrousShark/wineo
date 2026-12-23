@@ -1,7 +1,7 @@
 //! `wineo update --check` against a fake GOG, and the rest of the command
 //! line it shares with applying updates.
 
-mod common;
+use crate::common;
 
 use common::gog_api::{self, CODE, GogApi, installer, owned_game, product, success_address};
 use common::gog_world::{DISCO, RIMWORLD, RIMWORLD_DLC};

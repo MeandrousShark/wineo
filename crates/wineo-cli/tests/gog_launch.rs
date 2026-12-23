@@ -2,7 +2,7 @@
 //! are refused, claiming an ownerless folder, and the in-use lock a run
 //! holds until it ends.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::symlink;

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use wineo_core::launch::Overrides;
 use wineo_core::runtime::{RunMode, RunState, RunStatus, Runtime};
 
-mod common;
+use crate::common;
 use common::{Fixture, KillOnDrop, wineo_dirs, write_script};
 
 /// Points wineo's folders into `root` so tests never touch the real config.
@@ -21,6 +21,7 @@ fn wineo(root: &Path) -> Command {
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_STATE_HOME", root.join("state"))
+        .env_remove("WINEO_PORTABLE_DIR")
         .envs(wineo_dirs::macos_home(root))
         .envs([wineo_dirs::no_crossover(root)])
         .envs([wineo_dirs::no_keyring()])

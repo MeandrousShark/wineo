@@ -1,18 +1,22 @@
 //! The pseudo-terminal harness itself: it must not leave commands running
 //! or print secrets when a test gives up.
 
-mod common;
+use crate::common;
 
 use std::any::Any;
 use std::cell::Cell;
+use std::fs::OpenOptions;
+use std::os::unix::fs::OpenOptionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-#[cfg(target_os = "linux")]
-use std::path::Path;
 use std::process::Command;
 use std::sync::Once;
 use std::time::{Duration, Instant};
 
-use common::pty::Pty;
+use rustix::fs::OFlags;
+use rustix::io::{FdFlags, fcntl_getfd};
+
+use common::pty::{Pty, open_terminal};
+use common::{process_exists, process_state, wait_for};
 
 thread_local! {
     static EXPECTED: Cell<bool> = const { Cell::new(false) };
@@ -38,10 +42,9 @@ fn deliberately_panics<T>(f: impl FnOnce() -> T) -> Result<T, Box<dyn Any + Send
     result
 }
 
-#[cfg(target_os = "linux")]
 fn gone(pid: u32) -> bool {
     let deadline = Instant::now() + Duration::from_secs(5);
-    while Path::new(&format!("/proc/{pid}")).exists() {
+    while process_exists(pid) {
         if Instant::now() > deadline {
             return false;
         }
@@ -76,7 +79,6 @@ fn panic_text(result: Result<impl Sized, Box<dyn Any + Send>>) -> String {
 /// Starts a shell that starts a `sleep` in the background and, when
 /// `leader_waits` is false, exits at once. Returns the terminal and the
 /// `sleep`'s process id.
-#[cfg(target_os = "linux")]
 fn with_descendant(leader_waits: bool) -> (Pty, u32) {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("descendant");
@@ -94,7 +96,6 @@ fn with_descendant(leader_waits: bool) -> (Pty, u32) {
     (pty, descendant)
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_timed_out_terminal_leaves_no_command_running() {
     let mut command = Command::new("sleep");
@@ -106,37 +107,26 @@ fn a_timed_out_terminal_leaves_no_command_running() {
     assert!(gone(pid), "the command is still running");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_dropped_terminal_kills_the_whole_group() {
     let (pty, descendant) = with_descendant(true);
     let child = pty.id();
-    assert!(Path::new(&format!("/proc/{descendant}")).exists());
+    assert!(process_exists(descendant));
     drop(pty);
     assert!(gone(child), "the command is still running");
     assert!(gone(descendant), "what it started is still running");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_leader_that_exits_first_leaves_nothing_running_after_drop() {
     let (pty, descendant) = with_descendant(false);
-    // Wait for the shell itself to be gone, with its `sleep` still there.
-    let leader = pty.id();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Path::new(&format!("/proc/{leader}/stat")).exists()
-        && !std::fs::read_to_string(format!("/proc/{leader}/stat"))
-            .unwrap_or_default()
-            .contains(") Z ")
-        && Instant::now() < deadline
-    {
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    // Wait for the shell itself to exit, with its `sleep` still there.
+    wait_for("the leader to exit", || pty.exited());
+    assert!(process_exists(descendant));
     drop(pty);
     assert!(gone(descendant), "what the leader started is still running");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_leader_that_exits_first_leaves_nothing_running_after_finish_or_timeout() {
     let (pty, descendant) = with_descendant(false);
@@ -162,22 +152,64 @@ fn finishing_keeps_to_its_deadline() {
     let mut command = Command::new("sleep");
     command.arg("300");
     let pty = Pty::spawn(command);
+    let pid = pty.id();
     let result = deliberately_panics(|| pty.finish_within(Duration::from_millis(100)));
     assert!(result.is_err());
     assert!(started.elapsed() < Duration::from_millis(1500));
+    assert!(gone(pid), "the command is still running");
 
     // A leader that exits with its terminal still held by a descendant
     // doesn't hold the call up past the deadline either.
     let started = Instant::now();
-    let mut pty = Pty::spawn(shell("sleep 300 & echo ready; exit 0"));
-    pty.expect("ready");
+    let (pty, descendant) = with_descendant(false);
     let (status, seen) = pty.finish_within(Duration::from_millis(300));
     assert!(status.success());
     assert!(seen.contains("ready"));
     assert!(started.elapsed() < Duration::from_millis(1500));
+    assert!(gone(descendant), "what the leader started is still running");
 }
 
-#[cfg(target_os = "linux")]
+#[test]
+fn seeing_the_exit_leaves_the_command_unreaped() {
+    let pty = Pty::spawn(shell("exit 3"));
+    wait_for("the command to exit", || pty.exited());
+    // A reaped command's number could already be another group's.
+    assert_eq!(process_state(pty.id()), Some('Z'));
+    let (status, _) = pty.finish();
+    assert_eq!(status.code(), Some(3));
+}
+
+#[test]
+fn output_still_open_at_the_deadline_fails_the_test() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("terminal");
+    let mut pty = Pty::spawn(shell(&format!(
+        "tty > '{}'; echo ready; read -r go; echo ACCESS-SECRET-4 half",
+        file.display()
+    )));
+    pty.expect("ready");
+    // This test's own copy of the terminal, which killing the group can't
+    // close.
+    let held = OpenOptions::new()
+        .write(true)
+        .custom_flags(OFlags::NOCTTY.bits() as i32)
+        .open(std::fs::read_to_string(&file).unwrap().trim())
+        .unwrap();
+    pty.send("go");
+    pty.expect("half");
+    let result = deliberately_panics(|| pty.finish_within(Duration::from_millis(300)));
+    drop(held);
+    let text = panic_text(result);
+    assert!(
+        text.contains("output is still open"),
+        "it didn't fail for its open output"
+    );
+    assert!(
+        !text.contains("SECRET"),
+        "a secret was in the panic message"
+    );
+}
+
 #[test]
 fn a_panicking_test_leaves_no_command_running() {
     let mut command = Command::new("sleep");
@@ -235,4 +267,12 @@ fn what_a_terminal_printed_hides_secrets_when_displayed() {
     let shown = format!("{seen} {seen:?}");
     assert!(!shown.contains("SECRET"), "a secret was displayed");
     assert!(shown.contains("<redacted>"));
+}
+
+#[test]
+fn a_terminal_isnt_passed_on_to_other_programs() {
+    let (master, slave) = open_terminal();
+    for end in [&master, &slave] {
+        assert!(fcntl_getfd(end).unwrap().contains(FdFlags::CLOEXEC));
+    }
 }

@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -30,7 +30,11 @@ fn unattended_install_calls_each_runner_once_in_order() {
         ),
     ] {
         let output = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "unattended_child", "--nocapture"])
+            .args([
+                "--exact",
+                "winetricks_core::unattended_child",
+                "--nocapture",
+            ])
             .env("WINEO_WINETRICKS_TEST_ROOT", f.root.path())
             .env("WINEO_WINETRICKS_TEST_RUNNER", runner)
             .env("WINEO_WINETRICKS_TEST_APP", app)

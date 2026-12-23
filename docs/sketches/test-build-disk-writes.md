@@ -1,6 +1,6 @@
 ---
 type: proposal
-status: active
+status: done
 tags: [testing, build]
 ---
 # Test build disk writes
@@ -56,14 +56,12 @@ A panic backtrace kept its `file:line` frames with both `split-debuginfo =
    their line numbers; a debugger can still break on a line but can't show
    variables. CI builds get faster too.
 2. Agent briefs: a mutation check builds only the test target it needs
-   (`-p wineo-core --lib`, `--test lifecycle`), never the whole workspace, so
+   (`-p wineo-core --lib`, `-p wineo-cli --test integration`), never the whole workspace, so
    a core mutant relinks one binary instead of 69 or more.
-3. Later, maybe: merge `crates/wineo-cli/tests/*.rs` into one test binary,
-   with a module per file. That cuts link writes about 60 times more on top
-   of item 1. It changes the documented `--test lifecycle NAME --exact`
-   workflow in `AGENTS.md`, and the tests would share one process, so any
-   test that changes the environment or the working folder needs an audit
-   first. Big enough for a plan.
+3. Done in plan 0079: `crates/wineo-cli/tests/*.rs` is one test binary, with
+   a module per file. A core change relinks one 73 MB test program instead of
+   69 that came to 2.5 GB, and the CLI's tests run in about a minute instead
+   of more than two.
 
 ## Not recommended
 

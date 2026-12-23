@@ -1,7 +1,7 @@
 //! Starting, stopping, and restarting against fake wine and wineserver scripts,
 //! so the supervisor is covered without wine installed.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::symlink;

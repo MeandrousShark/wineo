@@ -2,7 +2,7 @@
 // this file's tests are compiled out and what only they use goes unused.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::process::CommandExt;

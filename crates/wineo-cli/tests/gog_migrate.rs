@@ -1,7 +1,7 @@
 //! `wineo import gog` moving the games Heroic installed into wineo, against
 //! a fake Heroic. Migration is local, so no GOG login or server is involved.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

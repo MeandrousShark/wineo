@@ -8,7 +8,7 @@
 // these tests only run on Linux.
 #![cfg(target_os = "linux")]
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::process::CommandExt;
