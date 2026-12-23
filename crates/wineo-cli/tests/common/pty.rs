@@ -3,7 +3,7 @@
 
 use std::fmt;
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus};
@@ -56,6 +56,8 @@ pub struct Pty {
 impl Pty {
     pub fn spawn(mut command: Command) -> Self {
         let (master, slave) = open_terminal();
+        // Before the command starts, so a failure here can't leave it running.
+        let mut output = master.try_clone().unwrap();
         // Its own process group, so the whole group can be killed if the
         // test gives up on it.
         command
@@ -68,15 +70,18 @@ impl Pty {
         // dropping them is what lets reading see the end once wineo exits.
         drop(command);
 
-        let mut output = master.try_clone().unwrap();
         let seen = Arc::new(Mutex::new(String::new()));
         let collected = seen.clone();
         let reader = thread::spawn(move || {
             let mut buffer = [0u8; 4096];
-            while let Ok(read) = output.read(&mut buffer) {
-                if read == 0 {
-                    break;
-                }
+            loop {
+                let read = match output.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(read) => read,
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                    // How Linux says the terminal has closed.
+                    Err(_) => break,
+                };
                 let text = String::from_utf8_lossy(&buffer[..read]).replace('\r', "");
                 collected.lock().unwrap().push_str(&text);
             }
