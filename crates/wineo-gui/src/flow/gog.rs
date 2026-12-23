@@ -5,7 +5,7 @@
 
 use crate::ui::NotedPlaceholder;
 use crate::ui::pick_list;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -22,7 +22,7 @@ use wineo_core::download::{Https, Provider};
 use wineo_core::gog::account::Session;
 use wineo_core::gog::api::Client;
 use wineo_core::gog::extras::{self, Request};
-use wineo_core::gog::folder::{self, FolderState, JournalKind};
+use wineo_core::gog::folder::{InstallSources, InstallState};
 use wineo_core::gog::migrate::{
     self, MigrateError, Migration, Outcome, Plan, ReviewLabel, StateChange, Target,
 };
@@ -1249,21 +1249,21 @@ pub(crate) fn add_owned(
         .map(|candidate| candidate.game.id.as_str())
         .collect();
     let recorded = wineo_core::gog::update::recorded_games(paths);
-    let configless = configless_installs(paths);
+    let sources = InstallSources::read(paths);
     let mut games: Vec<Owned> = owned
         .games
         .into_iter()
         .filter(|game| !in_heroic.contains(game.id.to_string().as_str()))
         .map(|game| {
-            let state = match recorded.get(&game.id) {
-                Some(name) => recorded_state(paths, name, game.id),
-                None if configless.contains_key(&game.id) => OwnedState::Unfinished,
-                None => OwnedState::NotInstalled,
-            };
-            let unfinished = match (&state, recorded.get(&game.id)) {
-                (OwnedState::Unfinished, Some(name)) => Some(name.clone()),
-                (OwnedState::Unfinished, None) => configless.get(&game.id).cloned(),
-                _ => None,
+            let configless = sources.unfinished_without_config(game.id);
+            let (state, unfinished) = match (recorded.get(&game.id), configless) {
+                (Some(name), _) => match sources.state(name, game.id) {
+                    InstallState::Unfinished => (OwnedState::Unfinished, Some(name.clone())),
+                    InstallState::Installed => (OwnedState::Installed(name.clone()), None),
+                    InstallState::Imported => (OwnedState::Imported(name.clone()), None),
+                },
+                (None, Some(name)) => (OwnedState::Unfinished, Some(name.to_owned())),
+                (None, None) => (OwnedState::NotInstalled, None),
             };
             Owned {
                 offer: Offer {
@@ -1279,45 +1279,6 @@ pub(crate) fn add_owned(
         .collect();
     games.sort_by_cached_key(|owned| (owned.offer.title.to_lowercase(), owned.offer.gog_id));
     listing.owned = games;
-}
-
-/// What `name`'s folder for game `id` says: an install to finish, one wineo
-/// made, or a migrated game. A state that can't be read reads as migrated.
-fn recorded_state(paths: &Paths, name: &str, id: u64) -> OwnedState {
-    let state = folder::find(paths, name, &id.to_string()).ok().flatten();
-    let installing = state
-        .as_ref()
-        .and_then(|state| state.journal.as_ref())
-        .is_some_and(|journal| journal.kind == JournalKind::Install);
-    let installed = state.as_ref().is_some_and(FolderState::installed_by_wineo);
-    if installing {
-        OwnedState::Unfinished
-    } else if installed {
-        OwnedState::Installed(name.to_owned())
-    } else {
-        OwnedState::Imported(name.to_owned())
-    }
-}
-
-/// Installs that stopped before their environment's config was written, by
-/// game id, with the name they'll get.
-fn configless_installs(paths: &Paths) -> BTreeMap<u64, String> {
-    let mut found = BTreeMap::new();
-    for (_, state) in folder::list(paths).unwrap_or_default() {
-        let Ok(state) = state else { continue };
-        let unfinished = state.committed.is_none()
-            && state
-                .journal
-                .as_ref()
-                .is_some_and(|journal| journal.kind == JournalKind::Install);
-        if let (Some(owner), Some(id)) = (&state.owner, state.gog_id())
-            && unfinished
-            && !paths.environment_config(owner).exists()
-        {
-            found.entry(id).or_insert_with(|| owner.clone());
-        }
-    }
-    found
 }
 
 /// Every GOG game the Heroic configurations installed, planned so the page

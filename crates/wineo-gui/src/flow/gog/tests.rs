@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use wineo_core::art::Source;
 use wineo_core::gog::extras::{Filled, Playtime};
+use wineo_core::gog::folder::JournalKind;
 use wineo_core::gog::folder::Track;
 use wineo_core::heroic::HeroicOrigin;
 

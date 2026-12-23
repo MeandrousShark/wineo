@@ -1006,13 +1006,31 @@ fn a_fresh_install_refuses_to_overlap_another_games_folder() {
     check_fresh_install(&paths, &games.join("rimworld2"), "rimworld").unwrap();
 }
 
-/// What `find` says about wineo having installed the game, as the listing
-/// used to ask it.
-fn found_installed(paths: &Paths, name: &str, id: u64) -> bool {
+/// What `find` says about the game, as the listing used to ask it.
+fn found_state(paths: &Paths, name: &str, id: u64) -> InstallState {
     find(paths, name, &id.to_string())
         .ok()
         .flatten()
-        .is_some_and(|state| state.installed_by_wineo())
+        .map_or(InstallState::Imported, |state| state.install_state())
+}
+
+fn unfinished(folder: &Path, owner: &str, gog_id: u64) -> FolderState {
+    let mut state = game(folder, Some(owner), gog_id);
+    let committed = state.committed.take().unwrap();
+    state.journal = Some(Journal {
+        operation: "op".to_owned(),
+        kind: JournalKind::Install,
+        target: Target {
+            gog_id,
+            platform: committed.platform,
+            language: committed.language,
+            track: committed.track,
+            products: Vec::new(),
+        },
+        packages: Vec::new(),
+        attempted: Vec::new(),
+    });
+    state
 }
 
 fn installed(folder: &Path, owner: &str, gog_id: u64) -> FolderState {
@@ -1034,6 +1052,7 @@ fn install_sources_answer_like_find_with_its_scope() {
     let mut unowned = installed(&dir("e"), "alpha", 1);
     unowned.owner = None;
     save(&paths, &unowned);
+    save(&paths, &unfinished(&dir("f"), "delta", 5));
     let lookups = [
         ("alpha", 1),
         ("alpha", 4),
@@ -1041,24 +1060,61 @@ fn install_sources_answer_like_find_with_its_scope() {
         ("beta", 2),
         ("gamma", 3),
         ("nobody", 1),
+        ("delta", 5),
     ];
     let sources = InstallSources::read(&paths);
-    let expected = [true, true, false, false, false, false];
+    let expected = [
+        InstallState::Installed,
+        InstallState::Installed,
+        InstallState::Imported,
+        InstallState::Imported,
+        InstallState::Imported,
+        InstallState::Imported,
+        InstallState::Unfinished,
+    ];
     for ((name, id), expected) in lookups.into_iter().zip(expected) {
-        assert_eq!(
-            sources.installed_by_wineo(name, id),
-            expected,
-            "{name} {id}"
-        );
-        assert_eq!(found_installed(&paths, name, id), expected, "{name} {id}");
+        assert_eq!(sources.state(name, id), expected, "{name} {id}");
+        assert_eq!(found_state(&paths, name, id), expected, "{name} {id}");
     }
 
     // One state that can't be read fails every lookup, whoever owns it.
     fs::write(paths.gog_folders_dir().join("bad.toml"), "version = [").unwrap();
     let sources = InstallSources::read(&paths);
     for (name, id) in lookups {
-        assert!(!sources.installed_by_wineo(name, id), "{name} {id}");
-        assert!(!found_installed(&paths, name, id), "{name} {id}");
+        assert_eq!(
+            sources.state(name, id),
+            InstallState::Imported,
+            "{name} {id}"
+        );
+        assert_eq!(
+            found_state(&paths, name, id),
+            InstallState::Imported,
+            "{name} {id}"
+        );
+    }
+}
+
+#[test]
+fn install_sources_name_the_installs_that_have_no_config_yet() {
+    let (root, paths) = setup();
+    let dir = |name: &str| root.path().join(name);
+    save(&paths, &unfinished(&dir("a"), "alpha", 1));
+    save(&paths, &unfinished(&dir("b"), "beta", 2));
+    save(&paths, &installed(&dir("c"), "gamma", 3));
+    // A first install commits last, so this one isn't new.
+    let mut again = unfinished(&dir("d"), "delta", 4);
+    again.committed = installed(&dir("d"), "delta", 4).committed;
+    save(&paths, &again);
+    let config = paths.environment_config("beta");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(config, "gog_id = \"2\"\n").unwrap();
+    // An unreadable state hides only itself here.
+    fs::write(paths.gog_folders_dir().join("bad.toml"), "version = [").unwrap();
+
+    let sources = InstallSources::read(&paths);
+    assert_eq!(sources.unfinished_without_config(1), Some("alpha"));
+    for id in [2, 3, 4, 5] {
+        assert_eq!(sources.unfinished_without_config(id), None, "{id}");
     }
 }
 
@@ -1071,8 +1127,8 @@ fn install_sources_read_the_states_once() {
     // Lookups answer from the snapshot, not from the files, which a lookup
     // by `find` would no longer see.
     fs::remove_dir_all(paths.gog_folders_dir()).unwrap();
-    assert!(!found_installed(&paths, "alpha", 1));
-    assert!(sources.installed_by_wineo("alpha", 1));
+    assert_eq!(found_state(&paths, "alpha", 1), InstallState::Imported);
+    assert_eq!(sources.state("alpha", 1), InstallState::Installed);
 }
 
 #[test]
@@ -1082,5 +1138,8 @@ fn install_sources_fail_closed_when_the_states_directory_cant_be_listed() {
     fs::create_dir_all(dir.parent().unwrap()).unwrap();
     fs::write(&dir, "not a directory").unwrap();
     assert!(list(&paths).is_err());
-    assert!(!InstallSources::read(&paths).installed_by_wineo("alpha", 1));
+    assert_eq!(
+        InstallSources::read(&paths).state("alpha", 1),
+        InstallState::Imported
+    );
 }

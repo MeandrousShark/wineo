@@ -12,7 +12,9 @@ use common::gog_api::{CODE, GogApi, installer, owned_game, product, success_addr
 use common::gog_world::RIMWORLD;
 use common::pty::Pty;
 use common::{Fixture, stderr, stdout};
-use wineo_core::gog::folder::{FolderLock, Source};
+use wineo_core::gog::folder::{
+    FolderLock, FolderState, Journal, JournalKind, Platform, Source, Target, Track,
+};
 
 const HADES: u64 = 777;
 
@@ -53,8 +55,34 @@ fn installed_by_wineo(f: &Fixture, folder: &Path) {
         .unwrap();
 }
 
+/// Puts the folder's game back to an install that stopped before anything
+/// was committed.
+fn half_installed(f: &Fixture, folder: &Path, gog_id: u64) {
+    let state = FolderState {
+        committed: None,
+        journal: Some(Journal {
+            operation: "op".to_owned(),
+            kind: JournalKind::Install,
+            target: Target {
+                gog_id,
+                platform: Platform::Linux,
+                language: "en-US".to_owned(),
+                track: Track::Installer,
+                products: Vec::new(),
+            },
+            packages: Vec::new(),
+            attempted: Vec::new(),
+        }),
+        ..f.gog_state(folder).unwrap()
+    };
+    FolderLock::exclusive(&f.paths(), &state.folder, &|| false)
+        .unwrap()
+        .write(&state)
+        .unwrap();
+}
+
 struct Listing {
-    states: BTreeMap<u64, String>,
+    games: BTreeMap<u64, serde_json::Value>,
     table: String,
     stderr: String,
     code: Option<i32>,
@@ -63,20 +91,15 @@ struct Listing {
 fn list(f: &Fixture, api: &GogApi) -> Listing {
     let json = f.gog(api, &["import", "gog", "--list", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&stdout(&json)).unwrap();
-    let states = value["games"]
+    let games = value["games"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|game| {
-            (
-                game["id"].as_str().unwrap().parse().unwrap(),
-                game["state"].as_str().unwrap().to_owned(),
-            )
-        })
+        .map(|game| (game["id"].as_str().unwrap().parse().unwrap(), game.clone()))
         .collect();
     let table = f.gog(api, &["import", "gog", "--list"]);
     Listing {
-        states,
+        games,
         table: stdout(&table),
         stderr: stderr(&json),
         code: json.status.code(),
@@ -84,7 +107,7 @@ fn list(f: &Fixture, api: &GogApi) -> Listing {
 }
 
 fn state_of(listing: &Listing, id: u64) -> &str {
-    &listing.states[&id]
+    listing.games[&id]["state"].as_str().unwrap()
 }
 
 #[test]
@@ -162,4 +185,28 @@ fn folders_of_other_games_or_owners_do_not_unsettle_a_listing() {
     let listing = list(&f, &api);
     assert_eq!(state_of(&listing, RIMWORLD), "installed");
     assert_eq!(state_of(&listing, HADES), "installed");
+}
+
+#[test]
+fn an_install_that_stopped_lists_as_unfinished_with_or_without_its_config() {
+    let (f, api) = world();
+    for (name, id) in [("alpha", RIMWORLD), ("beta", HADES)] {
+        half_installed(&f, &f.root.path().join("Games").join(name), id);
+    }
+    // Stopped before the environment's config was written.
+    fs::remove_file(f.paths().environment_config("beta")).unwrap();
+
+    let listing = list(&f, &api);
+    for (name, id, title) in [("alpha", RIMWORLD, "RimWorld"), ("beta", HADES, "Hades")] {
+        let game = &listing.games[&id];
+        assert_eq!(game["state"], "unfinished", "{game}");
+        assert_eq!(game["environment"], name, "{game}");
+        assert_eq!(game["unfinished"], true, "{game}");
+        let row = listing
+            .table
+            .lines()
+            .find(|line| line.contains(title))
+            .unwrap();
+        assert!(row.contains("unfinished"), "{}", listing.table);
+    }
 }

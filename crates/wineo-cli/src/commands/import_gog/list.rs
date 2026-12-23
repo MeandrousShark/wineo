@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 use wineo_core::gog::api::OwnedProduct;
-use wineo_core::gog::folder::InstallSources;
+use wineo_core::gog::folder::{InstallSources, InstallState};
 use wineo_core::gog::owned;
 use wineo_core::gog::update::{self, Batch, Status};
 use wineo_core::heroic_import;
@@ -19,6 +19,8 @@ use crate::language::tr;
 enum State {
     NotInstalled,
     Heroic,
+    /// Its install stopped before it finished.
+    Unfinished,
     Imported,
     /// Installed by wineo rather than migrated.
     Installed,
@@ -29,6 +31,7 @@ impl State {
         match self {
             Self::NotInstalled => "not_installed",
             Self::Heroic => "heroic",
+            Self::Unfinished => "unfinished",
             Self::Imported => "imported",
             Self::Installed => "installed",
         }
@@ -38,6 +41,7 @@ impl State {
         match self {
             Self::NotInstalled => tr!("install-not-installed"),
             Self::Heroic => tr!("gog-list-in-heroic"),
+            Self::Unfinished => tr!("epic-state-unfinished"),
             Self::Imported => tr!("gog-list-imported"),
             Self::Installed => tr!("install-installed"),
         }
@@ -48,7 +52,7 @@ struct Row<'a> {
     game: &'a OwnedProduct,
     state: State,
     /// The environment that records the game, whether or not it could be
-    /// checked.
+    /// checked, or the one an unfinished install will get.
     environment: Option<String>,
     status: Option<&'a Status>,
 }
@@ -83,8 +87,7 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     // update check failed is still listed as imported.
     let recorded = update::recorded_games(paths);
     // Read on first use, which is after the update check that can write
-    // states, and only when some game has an environment. Once for the
-    // listing instead of once per game.
+    // states. Once for the listing instead of once per game.
     let sources = LazyCell::new(|| InstallSources::read(paths));
     // Reversed so the first status of a game wins, as a linear search would.
     let checked: BTreeMap<u64, &Status> = batch
@@ -100,19 +103,27 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         .into_iter()
         .map(|game| {
             let status = checked.get(&game.id).copied();
-            let environment = status
+            let recorded = status
                 .map(|status| status.environment.clone())
                 .or_else(|| recorded.get(&game.id).cloned());
-            let state = if let Some(name) = &environment {
-                if sources.installed_by_wineo(name, game.id) {
-                    State::Installed
-                } else {
-                    State::Imported
-                }
+            let configless = || {
+                sources
+                    .unfinished_without_config(game.id)
+                    .map(str::to_owned)
+            };
+            let (environment, state) = if let Some(name) = recorded {
+                let state = match sources.state(&name, game.id) {
+                    InstallState::Unfinished => State::Unfinished,
+                    InstallState::Installed => State::Installed,
+                    InstallState::Imported => State::Imported,
+                };
+                (Some(name), state)
+            } else if let Some(name) = configless() {
+                (Some(name), State::Unfinished)
             } else if in_heroic.contains(&game.id.to_string()) {
-                State::Heroic
+                (None, State::Heroic)
             } else {
-                State::NotInstalled
+                (None, State::NotInstalled)
             };
             Row {
                 game,
@@ -208,7 +219,8 @@ fn game_json(row: &Row) -> Value {
         "update": status.map(|status| status.state.as_str()),
         "applicable": status.is_some_and(|status| status.applicable),
         "reason": status.map_or(Value::Null, |status| reason_json(&status.reason)),
-        "unfinished": status.is_some_and(|status| status.unfinished),
+        "unfinished": row.state == State::Unfinished
+            || status.is_some_and(|status| status.unfinished),
         "dlc": status.map(|status| dlc_json(&status.dlc)).unwrap_or_default(),
     })
 }

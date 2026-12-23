@@ -292,6 +292,20 @@ impl FolderState {
             .is_some_and(|committed| committed.source == Some(Source::Install))
     }
 
+    pub fn install_state(&self) -> InstallState {
+        let installing = self
+            .journal
+            .as_ref()
+            .is_some_and(|journal| journal.kind == JournalKind::Install);
+        if installing {
+            InstallState::Unfinished
+        } else if self.installed_by_wineo() {
+            InstallState::Installed
+        } else {
+            InstallState::Imported
+        }
+    }
+
     /// Whether this is the game `gog_id`, a config's value.
     pub fn is_game(&self, gog_id: &str) -> bool {
         gog_id
@@ -975,51 +989,86 @@ pub fn find(paths: &Paths, name: &str, gog_id: &str) -> Result<Option<FolderStat
     Ok(first)
 }
 
-/// Who installed each environment's game, from one read of every folder
-/// state, for a listing that would otherwise `find` per game. A lookup
-/// answers like `find`, and keeps its scope: a state file that can't be read
-/// could be any environment's, so it fails every lookup, while two folders
-/// of one game fail only that environment's game.
+/// What wineo has of a game an environment records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallState {
+    /// Its install stopped before it finished.
+    Unfinished,
+    /// Installed by wineo.
+    Installed,
+    /// Migrated from Heroic, or nothing readable says otherwise.
+    Imported,
+}
+
+/// The install state of each environment's game, from one read of every
+/// folder state, for a listing that would otherwise `find` per game. A
+/// lookup answers like `find`, and keeps its scope: a state file that can't
+/// be read could be any environment's, so it fails every lookup, while two
+/// folders of one game fail only that environment's game.
 pub struct InstallSources {
-    /// None when the states couldn't all be read. Each game maps to whether
-    /// wineo installed each of its folders.
-    games: Option<BTreeMap<String, BTreeMap<u64, Vec<bool>>>>,
+    /// None when the states couldn't all be read. Each game maps to what
+    /// each of its folders says.
+    games: Option<BTreeMap<String, BTreeMap<u64, Vec<InstallState>>>>,
+    /// Installs that stopped before their environment's config was written,
+    /// by game, with the environment's name.
+    configless: BTreeMap<u64, String>,
 }
 
 impl InstallSources {
     pub fn read(paths: &Paths) -> Self {
-        Self::from_listing(list(paths))
-    }
-
-    fn from_listing(listing: Result<Vec<(PathBuf, Result<FolderState>)>>) -> Self {
-        Self {
-            games: listing.ok().and_then(|listing| {
-                let mut games: BTreeMap<String, BTreeMap<u64, Vec<bool>>> = BTreeMap::new();
-                for (_, state) in listing {
-                    let state = state.ok()?;
-                    if let (Some(owner), Some(id)) = (state.owner.as_deref(), state.gog_id()) {
-                        games
-                            .entry(owner.to_owned())
-                            .or_default()
-                            .entry(id)
-                            .or_default()
-                            .push(state.installed_by_wineo());
-                    }
-                }
-                Some(games)
-            }),
+        let mut configless = BTreeMap::new();
+        let Ok(listing) = list(paths) else {
+            return Self {
+                games: None,
+                configless,
+            };
+        };
+        let mut games = Some(BTreeMap::<String, BTreeMap<u64, Vec<InstallState>>>::new());
+        for (_, state) in listing {
+            let Ok(state) = state else {
+                games = None;
+                continue;
+            };
+            let (Some(owner), Some(id)) = (state.owner.as_deref(), state.gog_id()) else {
+                continue;
+            };
+            let install = state.install_state();
+            if install == InstallState::Unfinished
+                && state.committed.is_none()
+                && !paths.environment_config(owner).exists()
+            {
+                configless.entry(id).or_insert_with(|| owner.to_owned());
+            }
+            if let Some(games) = &mut games {
+                games
+                    .entry(owner.to_owned())
+                    .or_default()
+                    .entry(id)
+                    .or_default()
+                    .push(install);
+            }
         }
+        Self { games, configless }
     }
 
-    /// Whether the one folder `name` owns for game `gog_id` records that
-    /// wineo installed it. A state that can't be read or a second folder
-    /// doesn't say, so it reads as not installed.
-    pub fn installed_by_wineo(&self, name: &str, gog_id: u64) -> bool {
+    /// What the one folder `name` owns for game `gog_id` says. A state that
+    /// can't be read or a second folder doesn't say, so it reads as
+    /// imported.
+    pub fn state(&self, name: &str, gog_id: u64) -> InstallState {
         let found = self
             .games
             .as_ref()
             .and_then(|games| games.get(name)?.get(&gog_id));
-        matches!(found.map(Vec::as_slice), Some([true]))
+        match found.map(Vec::as_slice) {
+            Some([state]) => *state,
+            _ => InstallState::Imported,
+        }
+    }
+
+    /// The environment an install of `gog_id` will get, when it stopped
+    /// before the environment's config was written.
+    pub fn unfinished_without_config(&self, gog_id: u64) -> Option<&str> {
+        self.configless.get(&gog_id).map(String::as_str)
     }
 }
 
