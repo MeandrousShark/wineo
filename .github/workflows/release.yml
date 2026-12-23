@@ -124,6 +124,8 @@ jobs:
       - name: Pack
         run: |
           scripts/pack-tarball.sh "$VERSION" target/release dist
+          # A name that never changes, so a download link for it needn't.
+          cp "dist/wineo-$VERSION-x86_64-linux.tar.gz" dist/wineo-latest-x86_64-linux.tar.gz
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -136,6 +138,7 @@ jobs:
         run: |
           scripts/fetch-nfpm.sh "$RUNNER_TEMP/nfpm"
           NFPM=$RUNNER_TEMP/nfpm/nfpm scripts/pack-packages.sh "$VERSION" target/release dist
+          cp "dist/wineo_${VERSION}_amd64.deb" dist/wineo_latest_amd64.deb
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -167,6 +170,11 @@ jobs:
 
       - name: Write the checksums
         run: scripts/write-checksums.sh dist
+
+      # Here as well as in publish, so a dry run finds a wrong list before a
+      # tag does.
+      - name: Check the release assets
+        run: scripts/check-release-assets.sh "$VERSION" dist
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -522,25 +530,10 @@ jobs:
           path: dist
 
       # First, so no Release is built from files that changed after the
-      # build wrote their checksums. The listing must also name all four
-      # assets, or one of them would go out unchecked.
-      - name: Check the checksums
-        run: |
-          version=${GITHUB_REF_NAME#v}
-          cd dist
-          # --strict fails on a malformed line instead of skipping it.
-          sha256sum --strict -c SHA256SUMS
-          listed=$(awk '{print $2}' SHA256SUMS | sort)
-          expected=$(printf '%s\n' \
-            "wineo-$version-x86_64-linux.tar.gz" \
-            "wineo_${version}_amd64.deb" \
-            "wineo-${version}-1.x86_64.rpm" \
-            "wineo-$version-vendored.tar.xz" | sort)
-          if [[ $listed != "$expected" ]]; then
-            echo "::error::SHA256SUMS does not list exactly the four assets:"
-            echo "$listed"
-            exit 1
-          fi
+      # build wrote their checksums. It also wants every asset listed, or one
+      # would go out unchecked.
+      - name: Check the release assets
+        run: scripts/check-release-assets.sh "${GITHUB_REF_NAME#v}" dist
 
       - name: Fetch the tag object
         run: |
@@ -595,4 +588,6 @@ jobs:
             "dist/wineo_${version}_amd64.deb" \
             "dist/wineo-${version}-1.x86_64.rpm" \
             "dist/wineo-$version-vendored.tar.xz" \
+            dist/wineo-latest-x86_64-linux.tar.gz \
+            dist/wineo_latest_amd64.deb \
             dist/SHA256SUMS

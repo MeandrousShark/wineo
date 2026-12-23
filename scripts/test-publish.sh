@@ -548,7 +548,8 @@ chmod +x "$stubs"/*
 base=$tmp/base
 mkdir -p "$base/scripts" "$base/.github/workflows" "$base/crates/fixture/src" "$base/crates/wineo-cli"
 touch "$base/crates/wineo-cli/.keep"
-cp "$root"/scripts/{publish-packages,prepare-debian-tree,gentoo-ebuild,rust-floor}.sh "$base/scripts/"
+cp "$root"/scripts/{publish-packages,check-release-assets,prepare-debian-tree,gentoo-ebuild,rust-floor}.sh \
+    "$base/scripts/"
 cp -r "$root/packaging" "$base/packaging"
 # The scenarios expect revision 1, whatever the real spec is on.
 sed -i -E 's/^Release:( +)[0-9]+%/Release:\11%/' "$base/packaging/rpm/wineo.spec"
@@ -606,8 +607,32 @@ make_assets() {
     echo tarball >"$STUB/assets/wineo-$version-x86_64-linux.tar.gz"
     echo deb >"$STUB/assets/wineo_${version}_amd64.deb"
     echo rpm >"$STUB/assets/wineo-$version-1.x86_64.rpm"
+    # The recipes' version has fixed-name copies from 1.15.0.
+    if [[ $(printf '%s\n' "$version" 1.15.0 | sort -V | head -n 1) == 1.15.0 ]]; then
+        copy_assets "$version"
+    fi
+    write_sums
+}
+
+copy_assets() { # VERSION: the fixed-name copies, as release.yml makes them
+    cp "$STUB/assets/wineo-$1-x86_64-linux.tar.gz" "$STUB/assets/wineo-latest-x86_64-linux.tar.gz"
+    cp "$STUB/assets/wineo_${1}_amd64.deb" "$STUB/assets/wineo_latest_amd64.deb"
+}
+
+write_sums() {
     rm -f "$STUB/assets/SHA256SUMS"
     (cd "$STUB/assets" && sha256sum -- * >"$STUB/SHA256SUMS" && mv "$STUB/SHA256SUMS" SHA256SUMS)
+}
+
+fixed_release() { # VERSION [copies]: a Release of VERSION in place of this one
+    rm -f "$STUB/assets/"*
+    echo tarball >"$STUB/assets/wineo-$1-x86_64-linux.tar.gz"
+    echo deb >"$STUB/assets/wineo_${1}_amd64.deb"
+    echo rpm >"$STUB/assets/wineo-$1-1.x86_64.rpm"
+    echo vendored >"$STUB/assets/wineo-$1-vendored.tar.xz"
+    [[ ${2:-} != copies ]] || copy_assets "$1"
+    write_sums
+    make_release false
 }
 
 run_json() {
@@ -3229,15 +3254,62 @@ pure() { (
     "$@"
 ); }
 
+# The asset check at a version on each side of the first with fixed-name
+# copies, whatever the recipes are on.
+assets_at() { # VERSION: publish's check of the Release in $STUB
+    version=$1 tag=v$1 root=$scenario/repo work=$scenario/work-$1
+    assets=$work/assets
+    rm -rf "${assets:?}"
+    mkdir -p "$work"
+    cp "$STUB/release.json" "$work/"
+    check_assets
+}
+
+# assets_case NAME VERSION WANT REASON
+assets_case() {
+    local got=0 output
+    : >"$STUB/gh.log"
+    output=$(PATH="$stubs:$PATH" pure assets_at "$2" 2>&1) || got=$?
+    check "$1: exit $got, not $3: $output" test "$got" -eq "$3"
+    check "$1: no reason matching '$4' in: $output" grep -qE -- "$4" <<<"$output"
+}
+downloads() { grep -c 'release download' "$STUB/gh.log" || true; }
+
+new_scenario
+script=$repo/scripts/publish-packages.sh
+fixed_release 1.15.0 copies
+assets_case "1.15.0 with six assets" 1.15.0 0 '^$'
+check "1.15.0: not six assets and SHA256SUMS downloaded" test "$(downloads)" -eq 7
+
+fixed_release 1.15.0
+assets_case "1.15.0 without the copies" 1.15.0 1 "has no wineo-latest-x86_64-linux.tar.gz"
+
+fixed_release 1.15.0 copies
+echo other >>"$STUB/assets/wineo_latest_amd64.deb"
+write_sums
+assets_case "1.15.0 with a differing copy" 1.15.0 1 "wineo_latest_amd64.deb is not the same as"
+
+fixed_release 1.14.0
+assets_case "1.14.0 with four assets" 1.14.0 0 '^$'
+check "1.14.0: not four assets and SHA256SUMS downloaded" test "$(downloads)" -eq 5
+
+fixed_release 1.14.0 copies
+assets_case "1.14.0 with copies listed" 1.14.0 1 "does not list exactly"
+
 # The names in release.yml's `gh release create`, with its own variables.
+# 1.15.0 stands for every version the workflow builds from now on.
 listed=$(awk '/gh release create/ { on = 1 } on && /dist\// { print } on && !/\\$/ { if (seen++) on = 0 }' \
     "$root/.github/workflows/release.yml" |
-    sed -E 's/^ *"?dist\///; s/"? *\\?$//; s/\$\{?version\}?/'"$version"'/g' | sort)
+    sed -E 's/^ *"?dist\///; s/"? *\\?$//; s/\$\{?version\}?/1.15.0/g' | sort)
 check "the asset names differ from release.yml: $listed" \
-    test "$listed" = "$(pure expected_assets "$version" | sort)"
+    test "$listed" = "$(pure expected_assets 1.15.0 | sort)"
+# Both of release.yml's checks take the full list, in the build and before
+# publishing.
 # shellcheck disable=SC2016
-check "SHA256SUMS' list differs from release.yml's check" \
-    grep -qF '"wineo-${version}-1.x86_64.rpm"' "$root/.github/workflows/release.yml"
+check "release.yml doesn't check the assets in build and publish" \
+    test "$(grep -F 'check-release-assets.sh' "$root/.github/workflows/release.yml" | sed 's/^ *//')" = \
+    'run: scripts/check-release-assets.sh "$VERSION" dist
+run: scripts/check-release-assets.sh "${GITHUB_REF_NAME#v}" dist'
 
 for row in "1.91 1.90 y" "1.90 1.90 y" "1.90.0 1.90 y" "1.89 1.90 n" "1.9 1.90 n" \
     "1.100 1.99 y" "1.99.1 1.99.2 n"; do
