@@ -158,7 +158,7 @@ impl Plan {
         }
     }
 
-    fn creation(&self) -> Option<&wineo_core::gog::update::install::Creation> {
+    fn creation(&self) -> Option<&wineo_core::create::store::Creation> {
         match self {
             Self::Installer(plan) => plan.creation(),
             Self::Galaxy(plan) => plan.creation(),

@@ -7,13 +7,14 @@ use std::process::ExitCode;
 
 use wineo_core::config::GlobalConfig;
 use wineo_core::create::CreateEvent;
+use wineo_core::create::store::Creation;
 use wineo_core::environment;
 use wineo_core::gog::account::Session;
 use wineo_core::gog::folder::{self, JournalKind, Platform, ProductStatus, Track};
 use wineo_core::gog::migrate::MigrateError;
 use wineo_core::gog::product;
 use wineo_core::gog::update::galaxy::{self as core_galaxy, Choice, Planned};
-use wineo_core::gog::update::install::{Creation, Installed, Request};
+use wineo_core::gog::update::install::{Installed, Request};
 use wineo_core::gog::update::windows::{Event, SetupError};
 use wineo_core::gog::update::{self, Progress, UpdateError};
 use wineo_core::paths::Paths;

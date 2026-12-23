@@ -6,15 +6,18 @@
 //! game, and gamemode is turned off when it isn't installed, since launching
 //! would refuse it.
 
+use std::path::{Path, PathBuf};
+
 use anyhow::Result;
 
 use super::{CreateEvent, CreatePlan, CreateRequest};
 use crate::cancel::Token;
 use crate::components::Component;
-use crate::config::GlobalConfig;
+use crate::config::{Arch, GlobalConfig};
 use crate::download::{Client, Provider, Release, Transport};
 use crate::error::Error;
 use crate::paths::Paths;
+use crate::runner::Runner;
 use crate::templates::{self, Template, Templates};
 
 /// What a store install's review shows and its apply needs.
@@ -46,6 +49,96 @@ impl Fitted {
             template: Some(self.template.clone()),
             ..request
         }
+    }
+}
+
+/// A store game's new environment, resolved while planning.
+#[derive(Debug, Clone)]
+pub struct Creation {
+    runner: Runner,
+    /// The arch asked for. None uses what the runner and global config say.
+    arch: Option<Arch>,
+    pub(crate) fitted: Fitted,
+    resolved_arch: Arch,
+    prefix: PathBuf,
+    adopted: bool,
+}
+
+impl Creation {
+    /// How `request`'s environment will be created, checked like `new`
+    /// checks it.
+    pub(crate) fn plan(paths: &Paths, request: CreateRequest) -> Result<Self> {
+        let arch = request.arch;
+        let (plan, fitted) = plan(paths, request)?;
+        super::check_arch(plan.runner(), arch)?;
+        Ok(Self {
+            runner: plan.runner().clone(),
+            arch,
+            fitted,
+            resolved_arch: plan.arch(),
+            prefix: plan.prefix().to_owned(),
+            adopted: plan.adopted(),
+        })
+    }
+
+    pub fn runner(&self) -> &Runner {
+        &self.runner
+    }
+
+    /// The arch the prefix gets, from the request or the defaults.
+    pub fn resolved_arch(&self) -> Arch {
+        self.resolved_arch
+    }
+
+    pub fn prefix(&self) -> &Path {
+        &self.prefix
+    }
+
+    /// Whether a prefix is already there to adopt, as one an interrupted
+    /// install built leaves.
+    pub fn adopted(&self) -> bool {
+        self.adopted
+    }
+
+    /// DXVK and vkd3d-proton builds downloaded before the game.
+    pub fn downloads(&self) -> Vec<&str> {
+        self.fitted.download_names()
+    }
+
+    /// Whether gamemode is left off because it isn't installed.
+    pub fn gamemode_off(&self) -> bool {
+        self.fitted.gamemode_off
+    }
+
+    /// Looks up the builds it downloads. Planning calls this last, so a game
+    /// it refuses asks nothing of GitHub.
+    pub(crate) fn with_downloads(mut self, token: &Token) -> Result<Self> {
+        select(&mut self.fitted, token)?;
+        Ok(self)
+    }
+
+    /// Downloads what the review listed, before anything of the game's is
+    /// written, so a failure leaves nothing to finish and a rerun finds what
+    /// did download.
+    pub(crate) fn fetch(
+        &self,
+        paths: &Paths,
+        token: &Token,
+        events: impl FnMut(CreateEvent),
+    ) -> Result<()> {
+        fetch(paths, &self.fitted, token, events)
+    }
+
+    /// What creating the environment asks for, once it has been reviewed.
+    /// The store adds its game's id.
+    pub(crate) fn request(&self, name: &str) -> CreateRequest {
+        self.fitted.request(CreateRequest {
+            name: name.to_owned(),
+            resolved_runner: Some(self.runner.clone()),
+            arch: self.arch,
+            expected_adopted: Some(self.adopted),
+            ..CreateRequest::default()
+        })
     }
 }
 

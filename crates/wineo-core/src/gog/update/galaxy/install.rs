@@ -43,6 +43,7 @@ use super::setup;
 use super::store;
 use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig};
+use crate::create::store::Creation;
 use crate::create::{self, CreateEvent, Hooks};
 use crate::environment::{self, Environment, EnvironmentIdentity};
 use crate::gog::account::{CallError, Session};
@@ -55,7 +56,9 @@ use crate::gog::migrate::{self, host_only};
 use crate::gog::package::{self, SpaceNeeded};
 use crate::gog::update::UpdateError;
 use crate::gog::update::apply::{free_space, is_cancel, lock_operation_on, operation_id};
-use crate::gog::update::install::{self as offline, Creation, Installed, Request};
+use crate::gog::update::install::{
+    self as offline, Installed, Request, creation_request, fetch_creation,
+};
 use crate::gog::update::publish::{self, Current, Known, Publisher};
 use crate::gog::update::windows::{self, Event};
 use crate::gog::{language, names, product};
@@ -1261,7 +1264,7 @@ fn run(
         planned_store(paths, &plan.store),
     )?;
     if let Some(creation) = &plan.creation {
-        creation.fetch(paths, token, events)?;
+        fetch_creation(creation, paths, token, events)?;
     }
 
     let prefix = match &plan.creation {
@@ -1429,7 +1432,7 @@ fn run(
     let mut stamped = None;
     let guard = match &plan.creation {
         Some(creation) if !plan.has_config => {
-            let request = creation.request(name, plan.gog_id);
+            let request = creation_request(creation, name, plan.gog_id);
             let mut hooks = Forward { events };
             let created =
                 create::create_and_install_held(paths, request, None, guard, token, &mut hooks)?;
