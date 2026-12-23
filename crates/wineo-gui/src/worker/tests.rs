@@ -352,6 +352,37 @@ fn capture_finish_drains_pending_output() {
     }
 }
 
+/// macOS drops what a socket holds when its read side is shut while the
+/// other end is still open, so it has to be read first.
+#[test]
+fn finish_keeps_output_the_reader_had_not_reached() {
+    let capture = HookCapture::new().unwrap();
+    let mut held = capture.try_clone().unwrap();
+    let (state, done) = (capture.state.clone(), capture.done.clone());
+    // Keeps the reader from the output until the capture is ending.
+    let busy = state.lock().unwrap();
+    held.write_all(b"last\n").unwrap();
+    let ending = thread::spawn(move || capture.finish().unwrap().total);
+    while !done.load(Ordering::Acquire) {
+        thread::yield_now();
+    }
+    thread::sleep(Duration::from_millis(50));
+    drop(busy);
+    assert_eq!(ending.join().unwrap(), 5);
+    drop(held);
+}
+
+#[test]
+fn finish_ends_while_something_never_stops_writing() {
+    let capture = HookCapture::new().unwrap();
+    let mut held = capture.try_clone().unwrap();
+    // Ends when the capture closes the socket.
+    let chatty = thread::spawn(move || while held.write_all(&[b'x'; 4096]).is_ok() {});
+    thread::sleep(Duration::from_millis(50));
+    finishes_promptly(move || assert!(capture.finish().unwrap().total > 0));
+    chatty.join().unwrap();
+}
+
 #[test]
 fn silent_cleanup_after_chatty_before_hides_before_output() {
     let root = tempfile::tempdir().unwrap();

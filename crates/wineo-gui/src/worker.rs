@@ -287,12 +287,17 @@ struct CaptureSnapshot {
 }
 
 impl CaptureState {
+    /// Takes what the socket holds now. No more than that, or something that
+    /// never stops writing would keep the lock for good.
     fn drain(&mut self) -> io::Result<()> {
+        let mut pending = rustix::io::ioctl_fionread(&self.stream)?;
         let mut chunk = [0; 8192];
-        loop {
-            match self.stream.read(&mut chunk) {
+        while pending > 0 {
+            let most = chunk.len().min(pending.try_into().unwrap_or(usize::MAX));
+            match self.stream.read(&mut chunk[..most]) {
                 Ok(0) => return Ok(()),
                 Ok(count) => {
+                    pending -= count as u64;
                     self.total += count as u64;
                     self.bytes
                         .drain(..(self.bytes.len() + count).saturating_sub(HOOK_CAPTURE_LIMIT));
@@ -303,6 +308,7 @@ impl CaptureState {
                 Err(error) => return Err(error),
             }
         }
+        Ok(())
     }
 }
 
@@ -384,6 +390,12 @@ impl HookCapture {
     fn stop_reader(&mut self) {
         self.done.store(true, Ordering::Release);
         drop(self.writer.take());
+        // macOS throws away what the socket still holds once its read side is
+        // shut, and the reader may not have got to it yet. If this fails, the
+        // reader fails the same way and says so.
+        if let Ok(mut state) = self.state.lock() {
+            let _ = state.drain();
+        }
         // Shutting the read side makes the socket readable for good, which
         // wakes the reader. It fails only if the peer is already gone, and
         // then the reader was woken by that.
