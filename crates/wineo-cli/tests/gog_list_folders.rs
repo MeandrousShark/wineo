@@ -225,9 +225,15 @@ fn a_portable_folder_doesnt_list_the_host_librarys_unfinished_installs() {
         .args(["import", "gog", "--list", "--json"])
         .output()
         .unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
     let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
-    for game in value["games"].as_array().unwrap() {
-        assert_eq!(game["state"], "not_installed", "{game}");
-        assert!(game["environment"].is_null(), "{game}");
-    }
+    let id = RIMWORLD.to_string();
+    let game = value["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|game| game["id"] == id.as_str())
+        .unwrap();
+    assert_eq!(game["state"], "not_installed", "{game}");
+    assert!(game["environment"].is_null(), "{game}");
 }

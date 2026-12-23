@@ -1671,9 +1671,9 @@ fn a_batch_and_a_single_toggle_pending_together_both_survive_a_rescan() {
     assert!(entry(&app, "delta").hidden);
 }
 
-/// Runs every write `tasks` started, each task's in turn, and whatever
-/// writes their replies start.
-fn finish_all(app: &mut App, tasks: Vec<Task<Message>>) {
+/// The replies of the writes `task` started, from a card or the bar, once
+/// they've run.
+fn replies(task: Task<Message>) -> Vec<Message> {
     let is_reply = |message: &Message| {
         is_saved(message)
             || matches!(
@@ -1681,18 +1681,11 @@ fn finish_all(app: &mut App, tasks: Vec<Task<Message>>) {
                 Message::Mark(crate::library_actions::Event::Saved(_))
             )
     };
-    let run = |task| {
-        run_counting(task, false, 0, is_reply)
-            .messages
-            .into_iter()
-            .filter(is_reply)
-            .collect::<Vec<_>>()
-    };
-    let mut replies: Vec<Message> = tasks.into_iter().flat_map(run).collect();
-    while !replies.is_empty() {
-        let next = app.update(replies.remove(0));
-        replies.extend(run(next));
-    }
+    run_counting(task, false, 0, is_reply)
+        .messages
+        .into_iter()
+        .filter(is_reply)
+        .collect()
 }
 
 #[test]
@@ -1718,8 +1711,17 @@ fn the_last_choice_wins_when_a_card_and_the_bar_change_one_game() {
             assert!(flagged(&app, "alpha", flag));
             let last = press(&mut app, bar_last);
             assert!(!flagged(&app, "alpha", flag));
-            // The later press's write gets to the file first, if it has one.
-            finish_all(&mut app, vec![last, first]);
+            assert!(
+                replies(last).is_empty(),
+                "{flag:?}, bar last: {bar_last}: it waits for the first write"
+            );
+            let mut waiting = replies(first);
+            assert_eq!(waiting.len(), 1);
+            while let Some(reply) = waiting.pop() {
+                let next = app.update(reply);
+                waiting.extend(replies(next));
+            }
+            assert!(!app.tag_writes.pending());
             let entry = entry(&app, "alpha");
             let on_disk = match flag {
                 Flag::Favorite => entry.favorite,
