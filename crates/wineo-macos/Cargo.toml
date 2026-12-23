@@ -15,8 +15,6 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # Runs the main run loop while a test waits on a reply.
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSDate"] }
-# The same iced and features as wineo-gui, so the spike runs its windowing.
-iced = { version = "0.14", features = ["tokio"] }
 
 # AppKit objects that are main-thread-only need the process's main thread,
 # which the default test harness never runs tests on.
