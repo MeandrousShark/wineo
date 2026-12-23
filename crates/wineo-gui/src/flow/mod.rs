@@ -7,7 +7,6 @@ pub(crate) mod epic_update;
 mod frame;
 mod gog;
 mod gog_install;
-mod gog_posters;
 mod gog_update;
 mod heroic;
 mod import_grid;
@@ -15,6 +14,7 @@ pub(crate) mod new;
 mod posters;
 mod prefix;
 mod steam;
+mod store_posters;
 
 pub(crate) use gog_install::Offer;
 pub(crate) use gog_update::logged_out;
