@@ -317,6 +317,18 @@ pub fn journal_of(paths: &Paths, name: &str) -> Option<folder::Journal> {
     game_of(paths, name).ok()?.journal
 }
 
+/// The journal an install or update left in the folder of `name`'s game,
+/// read from its state alone. A first install that stopped before its
+/// environment had a config is found by `gog_id`.
+pub fn journal_for(paths: &Paths, name: &str, gog_id: Option<u64>) -> Option<folder::Journal> {
+    journal_of(paths, name).or_else(|| {
+        folder::find(paths, name, &gog_id?.to_string())
+            .ok()
+            .flatten()
+            .and_then(|state| state.journal)
+    })
+}
+
 /// The host paths `name`'s targets name: each one's program, working
 /// directory, and absolute arguments, Windows paths translated through the
 /// prefix's drives. Like a launch's, but for every target, since an update

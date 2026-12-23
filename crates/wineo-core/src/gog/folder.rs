@@ -1015,21 +1015,25 @@ pub struct InstallSources {
 }
 
 impl InstallSources {
+    /// `try_read`, where states that can't be listed say nothing of any game.
     pub fn read(paths: &Paths) -> Self {
-        let mut configless = BTreeMap::new();
+        Self::try_read(paths).unwrap_or(Self {
+            games: None,
+            configless: BTreeMap::new(),
+        })
+    }
+
+    /// Fails only when the states can't be listed. One that can't be read
+    /// is still there to doubt every lookup.
+    pub fn try_read(paths: &Paths) -> Result<Self> {
         // GOG games live in the host library, so a portable folder's
         // environments own none of them.
         let listing = if paths.portable_root().is_some() {
-            Ok(Vec::new())
+            Vec::new()
         } else {
-            list(paths)
+            list(paths)?
         };
-        let Ok(listing) = listing else {
-            return Self {
-                games: None,
-                configless,
-            };
-        };
+        let mut configless = BTreeMap::new();
         let mut games = Some(BTreeMap::<String, BTreeMap<u64, Vec<InstallState>>>::new());
         for (_, state) in listing {
             let Ok(state) = state else {
@@ -1055,7 +1059,7 @@ impl InstallSources {
                     .push(install);
             }
         }
-        Self { games, configless }
+        Ok(Self { games, configless })
     }
 
     /// What the one folder `name` owns for game `gog_id` says. A state that

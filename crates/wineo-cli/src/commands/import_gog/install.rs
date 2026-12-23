@@ -9,7 +9,7 @@ use wineo_core::config::GlobalConfig;
 use wineo_core::create::CreateEvent;
 use wineo_core::environment;
 use wineo_core::gog::account::Session;
-use wineo_core::gog::folder::{self, JournalKind, Platform, ProductStatus, Track};
+use wineo_core::gog::folder::{self, InstallSources, JournalKind, Platform, ProductStatus, Track};
 use wineo_core::gog::migrate::MigrateError;
 use wineo_core::gog::product;
 use wineo_core::gog::update::galaxy::{self as core_galaxy, Choice, Planned as Plan};
@@ -24,8 +24,8 @@ use super::Args;
 use crate::cancel;
 use crate::commands::galaxy::{self, GogTrack};
 use crate::commands::gog_support::{
-    Account, Reporter, ask_password, ask_wizard, finish_command, journal_for, needs_password,
-    offers_wizard, password_from_stdin, usage_error, warn, with_finish_hint,
+    Account, Reporter, ask_password, ask_wizard, finish_command, needs_password, offers_wizard,
+    password_from_stdin, usage_error, warn, with_finish_hint,
 };
 use crate::commands::setup::{self, watched_message};
 use crate::commands::table;
@@ -74,35 +74,11 @@ fn existing(paths: &Paths, id: u64) -> anyhow::Result<Existing> {
             folder: state.map(|state| state.folder),
         });
     }
-    for (_, state) in folder::list(paths)? {
-        let Ok(state) = state else { continue };
-        let unfinished = state.committed.is_none()
-            && state
-                .journal
-                .as_ref()
-                .is_some_and(|journal| journal.kind == JournalKind::Install);
-        if let Some(owner) = &state.owner
-            && unfinished
-            && state.gog_id() == Some(id)
-            && !paths.environment_config(owner).exists()
-        {
-            return Ok(Existing::Unfinished(owner.clone()));
-        }
-    }
-    Ok(Existing::None)
-}
-
-/// The new environment's name, from the game's title on GOG.
-fn new_name(paths: &Paths, session: &Session, id: u64, dry_run: bool) -> anyhow::Result<String> {
-    // A dry run caches nothing, so the details are only read.
-    let details = product::load_with(paths, session.client(), id, false, !dry_run)?;
-    let title = details.product.title.trim();
-    let title = if title.is_empty() {
-        format!("GOG game {id}")
-    } else {
-        title.to_owned()
-    };
-    Ok(wineo_core::name::from_title(&title))
+    let sources = InstallSources::try_read(paths)?;
+    Ok(match sources.unfinished_without_config(id) {
+        Some(owner) => Existing::Unfinished(owner.to_owned()),
+        None => Existing::None,
+    })
 }
 
 pub(super) fn one(paths: &Paths, args: &Args, id: &str) -> anyhow::Result<ExitCode> {
@@ -159,7 +135,10 @@ pub(super) fn one(paths: &Paths, args: &Args, id: &str) -> anyhow::Result<ExitCo
     let name = match existing {
         Existing::Installed { .. } => unreachable!("said above"),
         Existing::Unfinished(name) => name,
-        Existing::None => new_name(paths, &session, gog_id, args.dry_run)?,
+        Existing::None => {
+            // A dry run caches nothing, so the details are only read.
+            product::environment_name(paths, session.client(), gog_id, !args.dry_run)?
+        }
     };
     let dir = args
         .dir
@@ -725,7 +704,7 @@ fn stopped(
         }
         // Whatever else stopped it, a journal still in the folder is there
         // to finish.
-        _ if journal_for(paths, name, Some(plan.gog_id())).is_some() => {
+        _ if update::journal_for(paths, name, Some(plan.gog_id())).is_some() => {
             eprintln!(
                 "{}",
                 style::error_stderr(tr!("error-line", message = format!("{error:#}")))
@@ -750,7 +729,7 @@ fn product_label(plan: &Plan, id: u64) -> String {
 
 /// How an install that stopped is finished, by its journal.
 fn say_finish(paths: &Paths, name: &str, gog_id: u64) {
-    let command = journal_for(paths, name, Some(gog_id)).map_or_else(
+    let command = update::journal_for(paths, name, Some(gog_id)).map_or_else(
         || format!("wineo update {name}"),
         |journal| finish_command(&journal, name),
     );

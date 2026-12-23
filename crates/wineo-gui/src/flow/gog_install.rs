@@ -1308,21 +1308,6 @@ fn finish_hint(paths: &Paths, name: &str) -> String {
     }
 }
 
-/// The new environment's name, from the game's title on GOG.
-fn new_name(paths: &Paths, client: &Client, id: u64) -> Result<String, String> {
-    let details =
-        product::load_with(paths, client, id, false, true).map_err(|error| format!("{error:#}"))?;
-    let title = details.product.title.trim();
-    // This names a new environment, not text a person reads, so no language
-    // changes it.
-    let title = if title.is_empty() {
-        format!("GOG game {id}")
-    } else {
-        title.to_owned()
-    };
-    Ok(wineo_core::name::from_title(&title))
-}
-
 /// Plans installing `offer` with `choices`. A plan that fails is part of
 /// what's prepared, so the review can still offer other choices.
 #[cfg(test)]
@@ -1358,7 +1343,8 @@ pub(crate) fn prepare_known(
     let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
     let name = match &offer.unfinished {
         Some(name) => name.clone(),
-        None => new_name(paths, session.client(), offer.gog_id)?,
+        None => product::environment_name(paths, session.client(), offer.gog_id, true)
+            .map_err(|error| format!("{error:#}"))?,
     };
     let default_folder = global
         .games_root(paths)
@@ -1421,7 +1407,7 @@ pub(crate) fn prepare_known(
             .map(Box::new)
             .map_err(|error| format!("{error:#}"))
     })();
-    let journaled = journal_for(paths, &name, offer.gog_id).is_some();
+    let journaled = update::journal_for(paths, &name, Some(offer.gog_id)).is_some();
     if token.is_canceled() {
         return Err(if journaled {
             tr!(
@@ -1651,7 +1637,8 @@ fn failure(
             // Whatever else stopped a Galaxy install, a journal still in
             // the folder is there to finish.
             _ if matches!(plan, Plan::Galaxy(_))
-                && journal_for(paths, plan.environment(), plan.gog_id()).is_some() =>
+                && update::journal_for(paths, plan.environment(), Some(plan.gog_id()))
+                    .is_some() =>
             {
                 let message = format!("{error:#}");
                 let hint = hint();
@@ -1665,17 +1652,6 @@ fn failure(
             _ => Failure::new(format!("{error:#}")),
         },
     }
-}
-
-/// The journal an install left, found by its environment or, when that has
-/// no config yet, by its game.
-fn journal_for(paths: &Paths, name: &str, gog_id: u64) -> Option<wineo_core::gog::folder::Journal> {
-    update::journal_of(paths, name).or_else(|| {
-        wineo_core::gog::folder::find(paths, name, &gog_id.to_string())
-            .ok()
-            .flatten()
-            .and_then(|state| state.journal)
-    })
 }
 
 /// Says what the install did, adds the extras and desktop entries, and for
