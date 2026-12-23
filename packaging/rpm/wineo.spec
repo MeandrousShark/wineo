@@ -19,7 +19,7 @@ Summary:        Launcher for Wine and Proton programs, native games, Steam, and 
 License:        GPL-3.0-or-later AND 0BSD AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC AND MIT AND OFL-1.1 AND Unicode-3.0 AND Unlicense AND Zlib
 URL:            https://github.com/MeandrousShark/wineo
 Source0:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendored.tar.xz
-Packager:       Michael Hannon <mphannon@pm.me>
+Packager:       Michael Hannon <accounts@hannoncloud.com>
 ExclusiveArch:  x86_64
 
 # The vendored tarball carries every crate, so a build needs no network.
@@ -124,7 +124,7 @@ scripts/stage-install.sh --license-dir %{_datadir}/licenses/%{name} \
 %endif
 
 %changelog
-* Tue Dec 22 2026 Michael Hannon <mphannon@pm.me> - 1.14.0-1
+* Tue Dec 22 2026 Michael Hannon <accounts@hannoncloud.com> - 1.14.0-1
 - Package the 1.14.0 release from the vendored source tarball.
 
 * Wed Dec 16 2026 Michael Hannon <mphannon@pm.me> - 1.13.3-1

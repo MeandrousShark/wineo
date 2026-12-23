@@ -8,7 +8,7 @@
 Source: wineo
 Section: otherosfs
 Priority: optional
-Maintainer: Michael Hannon <mphannon@pm.me>
+Maintainer: Michael Hannon <accounts@hannoncloud.com>
 Rules-Requires-Root: no
 Standards-Version: 4.7.0
 Homepage: https://github.com/MeandrousShark/wineo
