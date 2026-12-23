@@ -13,8 +13,9 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 
 use rustix::fs::OFlags;
+use rustix::io::{FdFlags, fcntl_getfd};
 
-use common::pty::Pty;
+use common::pty::{Pty, open_terminal};
 use common::{process_exists, process_state, wait_for};
 
 thread_local! {
@@ -266,4 +267,12 @@ fn what_a_terminal_printed_hides_secrets_when_displayed() {
     let shown = format!("{seen} {seen:?}");
     assert!(!shown.contains("SECRET"), "a secret was displayed");
     assert!(shown.contains("<redacted>"));
+}
+
+#[test]
+fn a_terminal_isnt_passed_on_to_other_programs() {
+    let (master, slave) = open_terminal();
+    for end in [&master, &slave] {
+        assert!(fcntl_getfd(end).unwrap().contains(FdFlags::CLOEXEC));
+    }
 }

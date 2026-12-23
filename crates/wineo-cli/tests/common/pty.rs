@@ -16,6 +16,31 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 
+/// A new pseudo-terminal: the master, then the end a program runs on.
+///
+/// Neither is passed on to a program another test starts, which could
+/// otherwise keep the terminal open after this test is done with it. macOS
+/// can't ask for that while opening the master, so a program started right
+/// in between still gets a copy there.
+pub fn open_terminal() -> (File, File) {
+    let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY;
+    #[cfg(target_os = "linux")]
+    let flags = flags | OpenptFlags::CLOEXEC;
+    let master = openpt(flags).unwrap();
+    #[cfg(not(target_os = "linux"))]
+    rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC).unwrap();
+    grantpt(&master).unwrap();
+    unlockpt(&master).unwrap();
+    let name = ptsname(&master, Vec::new()).unwrap();
+    let slave = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(OFlags::NOCTTY.bits() as i32)
+        .open(name.to_str().unwrap())
+        .unwrap();
+    (File::from(master), slave)
+}
+
 pub struct Pty {
     master: File,
     child: Child,
@@ -30,16 +55,7 @@ pub struct Pty {
 
 impl Pty {
     pub fn spawn(mut command: Command) -> Self {
-        let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
-        grantpt(&master).unwrap();
-        unlockpt(&master).unwrap();
-        let name = ptsname(&master, Vec::new()).unwrap();
-        let slave = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(OFlags::NOCTTY.bits() as i32)
-            .open(name.to_str().unwrap())
-            .unwrap();
+        let (master, slave) = open_terminal();
         // Its own process group, so the whole group can be killed if the
         // test gives up on it.
         command
@@ -52,7 +68,6 @@ impl Pty {
         // dropping them is what lets reading see the end once wineo exits.
         drop(command);
 
-        let master = File::from(master);
         let mut output = master.try_clone().unwrap();
         let seen = Arc::new(Mutex::new(String::new()));
         let collected = seen.clone();

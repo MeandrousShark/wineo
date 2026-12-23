@@ -2,25 +2,17 @@
 
 mod common;
 
-use std::fs::OpenOptions;
 use std::process::Stdio;
 
+use common::pty::open_terminal;
 use common::{Fixture, KillOnDrop, closed_pipe, wait_for};
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{LocalModes, tcgetattr};
 
 #[test]
 fn a_closed_stdout_leaves_echo_as_it_was() {
     let f = Fixture::new();
-    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
-    grantpt(&master).unwrap();
-    unlockpt(&master).unwrap();
-    let name = ptsname(&master, Vec::new()).unwrap();
-    let slave = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(name.to_str().unwrap())
-        .unwrap();
+    // The master stays open, since closing it would hang the terminal up.
+    let (_master, slave) = open_terminal();
     assert!(
         tcgetattr(&slave)
             .unwrap()

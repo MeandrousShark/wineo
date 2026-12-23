@@ -4,19 +4,17 @@
 
 mod common;
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::{BufRead, BufReader, Read};
-use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use common::pty::open_terminal;
 use common::steam::SteamFixture;
 use common::{assert_success, stderr, stdout, wait_for};
-use rustix::fs::OFlags;
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 
 const URL_INSTALL: &str = "steam://install/289070";
 const URL_UNINSTALL: &str = "steam://uninstall/289070";
@@ -379,23 +377,13 @@ struct Terminal {
 
 impl Terminal {
     fn spawn(mut command: Command) -> Self {
-        let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
-        grantpt(&master).unwrap();
-        unlockpt(&master).unwrap();
-        let name = ptsname(&master, Vec::new()).unwrap();
-        let slave = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(OFlags::NOCTTY.bits() as i32)
-            .open(name.to_str().unwrap())
-            .unwrap();
+        let (mut output, slave) = open_terminal();
         command
             .stdin(Stdio::null())
             .stdout(slave.try_clone().unwrap())
             .stderr(slave);
         let child = command.spawn().unwrap();
         drop(command);
-        let mut output = File::from(master);
         let seen = Arc::new(Mutex::new(String::new()));
         let collected = seen.clone();
         let reader = thread::spawn(move || {
