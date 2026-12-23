@@ -3,10 +3,10 @@
 
 use iced::advanced::widget::operation::{Focusable, focusable};
 use iced::advanced::widget::{Operation, tree};
-use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, mouse};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{Id, Space, button, container, row, stack, text};
-use iced::{Bottom, Color, Element, Fill, Length, Rectangle, Size, Vector};
+use iced::{Bottom, Color, Element, Fill, Rectangle};
 
 use super::{Event, Page};
 use crate::language::tr;
@@ -212,43 +212,9 @@ impl Operation for FocusedTab<'_> {
 }
 
 impl Widget<Message, iced::Theme, iced::Renderer> for Arrows<'_> {
-    fn children(&self) -> Vec<tree::Tree> {
-        vec![tree::Tree::new(&self.content)]
-    }
-
-    fn diff(&self, tree: &mut tree::Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
-    }
-
-    fn size_hint(&self) -> Size<Length> {
-        self.content.as_widget().size_hint()
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut tree::Tree,
-        renderer: &iced::Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut tree::Tree,
-        layout: Layout<'_>,
-        renderer: &iced::Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        self.content
-            .as_widget_mut()
-            .operate(&mut tree.children[0], layout, renderer, operation);
+    crate::forward::forward_widget! {
+        <Message, iced::Theme, iced::Renderer> child:
+        children, diff, size, size_hint, layout, operate, draw, mouse_interaction, overlay
     }
 
     fn update(
@@ -311,60 +277,5 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Arrows<'_> {
             shell,
             viewport,
         );
-    }
-
-    fn draw(
-        &self,
-        tree: &tree::Tree,
-        renderer: &mut iced::Renderer,
-        theme: &iced::Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        self.content.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &tree::Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        self.content.as_widget().mouse_interaction(
-            &tree.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
-    }
-
-    fn overlay<'a>(
-        &'a mut self,
-        tree: &'a mut tree::Tree,
-        layout: Layout<'a>,
-        renderer: &iced::Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'a, Message, iced::Theme, iced::Renderer>> {
-        self.content.as_widget_mut().overlay(
-            &mut tree.children[0],
-            layout,
-            renderer,
-            viewport,
-            translation,
-        )
     }
 }

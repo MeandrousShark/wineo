@@ -1,14 +1,9 @@
 //! Resizing the list view's columns: the handles on the header's dividers,
 //! the drag and double-click reset they send, and saving the width.
 
-use iced::advanced::{
-    Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget::Operation,
-    widget::tree,
-};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, mouse, renderer, widget::tree};
 use iced::widget::button;
-use iced::{
-    Background, Color, Element, Length, Point, Rectangle, Renderer, Size, Task, Theme, Vector,
-};
+use iced::{Background, Color, Element, Point, Rectangle, Renderer, Size, Task, Theme};
 use wineo_core::library::ListColumn;
 
 use crate::list_view::{Column, HEADER_INSET, Widths, bounded, header_style, widest};
@@ -334,16 +329,17 @@ impl Handles<'_> {
 }
 
 impl Widget<Message, Theme, Renderer> for Handles<'_> {
+    crate::forward::forward_widget! {
+        <Message, Theme, Renderer> child:
+        children, size, layout, operate, overlay
+    }
+
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
 
     fn state(&self) -> tree::State {
         tree::State::new(State::default())
-    }
-
-    fn children(&self) -> Vec<tree::Tree> {
-        vec![tree::Tree::new(&self.content)]
     }
 
     fn diff(&self, tree: &mut tree::Tree) {
@@ -360,33 +356,6 @@ impl Widget<Message, Theme, Renderer> for Handles<'_> {
             }
         }
         tree.diff_children(std::slice::from_ref(&self.content));
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut tree::Tree,
-        renderer: &Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut tree::Tree,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        self.content
-            .as_widget_mut()
-            .operate(&mut tree.children[0], layout, renderer, operation);
     }
 
     fn update(
@@ -513,23 +482,6 @@ impl Widget<Message, Theme, Renderer> for Handles<'_> {
                 fading(color),
             );
         }
-    }
-
-    fn overlay<'b>(
-        &'b mut self,
-        tree: &'b mut tree::Tree,
-        layout: Layout<'b>,
-        renderer: &Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        self.content.as_widget_mut().overlay(
-            &mut tree.children[0],
-            layout,
-            renderer,
-            viewport,
-            translation,
-        )
     }
 
     fn mouse_interaction(

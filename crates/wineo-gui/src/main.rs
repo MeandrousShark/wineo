@@ -44,6 +44,7 @@ mod flow;
 mod focus_button;
 mod fold_row;
 mod fonts;
+mod forward;
 mod fullscreen;
 #[cfg(test)]
 mod galaxy_fake;

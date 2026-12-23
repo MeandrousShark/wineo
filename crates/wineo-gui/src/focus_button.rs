@@ -1,9 +1,8 @@
 use iced::advanced::widget::operation::Focusable;
 use iced::advanced::{
-    Clipboard, Layout, Renderer as AdvancedRenderer, Shell, Widget, layout, mouse, overlay,
-    renderer, widget::tree,
+    Clipboard, Layout, Renderer as AdvancedRenderer, Shell, Widget, mouse, renderer, widget::tree,
 };
-use iced::{Element, Event, Length, Rectangle, Size, Vector};
+use iced::{Element, Event, Rectangle};
 
 mod rows;
 
@@ -356,6 +355,11 @@ where
     M: Clone,
     R: AdvancedRenderer,
 {
+    crate::forward::forward_widget! {
+        <M, iced::Theme, R> child:
+        children, size, size_hint, layout, mouse_interaction, overlay
+    }
+
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -364,34 +368,11 @@ where
         tree::State::new(State::default())
     }
 
-    fn children(&self) -> Vec<tree::Tree> {
-        vec![tree::Tree::new(&self.content)]
-    }
-
     fn diff(&self, tree: &mut tree::Tree) {
         tree.diff_children(std::slice::from_ref(&self.content));
         if !self.enabled {
             tree.state.downcast_mut::<State>().unfocus();
         }
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
-    }
-
-    fn size_hint(&self) -> Size<Length> {
-        self.content.as_widget().size_hint()
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut tree::Tree,
-        renderer: &R,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
     }
 
     fn operate(
@@ -597,45 +578,13 @@ where
             draw_ring(renderer, layout.bounds(), theme);
         }
     }
-
-    fn mouse_interaction(
-        &self,
-        tree: &tree::Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &R,
-    ) -> mouse::Interaction {
-        self.content.as_widget().mouse_interaction(
-            &tree.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
-    }
-
-    fn overlay<'a>(
-        &'a mut self,
-        tree: &'a mut tree::Tree,
-        layout: Layout<'a>,
-        renderer: &R,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'a, M, iced::Theme, R>> {
-        self.content.as_widget_mut().overlay(
-            &mut tree.children[0],
-            layout,
-            renderer,
-            viewport,
-            translation,
-        )
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::Size;
+    use iced::advanced::layout;
     use iced::keyboard::{self, Key, key::Named};
 
     /// Runs the real query the way the runtime does and returns every

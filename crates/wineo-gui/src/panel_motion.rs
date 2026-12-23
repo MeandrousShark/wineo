@@ -1,12 +1,11 @@
 use std::time::{Duration, Instant};
 
-use iced::advanced::layout;
 use iced::advanced::mouse;
 use iced::advanced::overlay;
 use iced::advanced::renderer::{self, Quad};
-use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget};
-use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{Color, Element, Event, Rectangle, Renderer, Theme, Vector};
 
 const DURATION: Duration = Duration::from_millis(160);
 const SLIDE: f32 = 24.0;
@@ -181,33 +180,9 @@ impl<Message> Presentation<'_, Message> {
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Presentation<'_, Message> {
-    fn tag(&self) -> tree::Tag {
-        self.content.as_widget().tag()
-    }
-
-    fn state(&self) -> tree::State {
-        self.content.as_widget().state()
-    }
-
-    fn children(&self) -> Vec<Tree> {
-        self.content.as_widget().children()
-    }
-
-    fn diff(&self, tree: &mut Tree) {
-        self.content.as_widget().diff(tree);
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut Tree,
-        renderer: &Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.content.as_widget_mut().layout(tree, renderer, limits)
+    crate::forward::forward_widget! {
+        <Message, Theme, Renderer> shared:
+        tag, state, children, diff, size, layout
     }
 
     fn draw(
