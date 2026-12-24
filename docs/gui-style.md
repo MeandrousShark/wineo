@@ -798,6 +798,8 @@ locked field. A test fails on a plain one.
 
 - A click leaves no ring on them. The tabs and a few older buttons keep
   theirs.
+- Down on a tab goes to the page's first control, and Up there goes back to
+  the selected tab, even from a closed dropdown.
 - An open dropdown belongs to the page, so only one is open, and Tab closes it
   and moves on once.
 - Focus goes with a control's id. If another control takes its place, focus

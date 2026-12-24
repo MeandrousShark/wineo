@@ -33,6 +33,7 @@ impl Page {
                 self.scrolled(tab, offset);
                 Step::none()
             }
+            Event::ShowFocus => Step::task(super::reveal_page()),
             Event::Discard if self.saving => Step::none(),
             Event::Discard => Step::close(),
             Event::KeepEditing => {

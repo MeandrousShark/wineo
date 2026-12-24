@@ -1,5 +1,5 @@
-//! The global page's tabs: a bar under the title and the arrow keys that
-//! move along it.
+//! The global page's tabs: a bar under the title, and the arrow keys that
+//! move along it and between it and the page.
 
 use iced::advanced::widget::operation::{Focusable, focusable};
 use iced::advanced::widget::{Operation, tree};
@@ -260,6 +260,153 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Arrows<'_> {
                     shell.publish(select.clone());
                     shell.request_redraw();
                 }
+                shell.capture_event();
+                return;
+            }
+        }
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+}
+
+/// The page with its tabs. Down on a focused tab goes to the first control
+/// after them, and Up on that control goes back to the selected tab, even
+/// from a dropdown, which Up opens anywhere else. `tabs` is empty when the
+/// page has none or a prompt covers it.
+pub(super) fn with_page<'a>(
+    page: Element<'a, Message>,
+    tabs: &[Tab],
+    selected: Tab,
+) -> Element<'a, Message> {
+    Element::new(TabsAndPage {
+        content: page,
+        tabs: tabs.iter().map(|tab| Id::new(tab.id())).collect(),
+        selected: Id::new(selected.id()),
+    })
+}
+
+struct TabsAndPage<'a> {
+    content: Element<'a, Message>,
+    tabs: Vec<Id>,
+    selected: Id,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Tabs,
+    /// The first control after the tabs.
+    First,
+}
+
+/// Finds whether focus is on a tab or on the first control after them, and
+/// whether there is such a control.
+struct FindPlace<'a> {
+    tabs: &'a [Id],
+    focused: Option<Place>,
+    has_first: bool,
+}
+
+impl Operation for FindPlace<'_> {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        let place = if id.is_some_and(|id| self.tabs.contains(id)) {
+            Place::Tabs
+        } else if !std::mem::replace(&mut self.has_first, true) {
+            Place::First
+        } else {
+            return;
+        };
+        if state.is_focused() {
+            self.focused = Some(place);
+        }
+    }
+}
+
+/// Focuses the first control after the tabs, which may have no id.
+struct FocusFirst<'a> {
+    tabs: &'a [Id],
+    done: bool,
+}
+
+impl Operation for FocusFirst<'_> {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        let tab = id.is_some_and(|id| self.tabs.contains(id));
+        if tab || std::mem::replace(&mut self.done, true) {
+            state.unfocus();
+        } else {
+            state.focus();
+        }
+    }
+}
+
+impl Widget<Message, iced::Theme, iced::Renderer> for TabsAndPage<'_> {
+    crate::forward::forward_widget! {
+        <Message, iced::Theme, iced::Renderer> child:
+        children, diff, size, size_hint, layout, operate, draw, mouse_interaction, overlay
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut tree::Tree,
+        event: &iced::Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if !self.tabs.is_empty()
+            && let iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(named @ (Named::ArrowUp | Named::ArrowDown)),
+                modifiers,
+                ..
+            }) = event
+            && !(modifiers.control() || modifiers.alt() || modifiers.logo())
+        {
+            let content = self.content.as_widget_mut();
+            let tree = &mut tree.children[0];
+            let mut place = FindPlace {
+                tabs: &self.tabs,
+                focused: None,
+                has_first: false,
+            };
+            content.operate(tree, layout, renderer, &mut place);
+            let moved = match (named, place.focused) {
+                (Named::ArrowDown, Some(Place::Tabs)) if place.has_first => {
+                    let mut first = FocusFirst {
+                        tabs: &self.tabs,
+                        done: false,
+                    };
+                    content.operate(tree, layout, renderer, &mut first);
+                    // The page may be scrolled past it.
+                    shell.publish(Message::Settings(Event::ShowFocus));
+                    true
+                }
+                (Named::ArrowUp, Some(Place::First)) => {
+                    let mut tab = focusable::focus::<()>(self.selected.clone());
+                    content.operate(tree, layout, renderer, &mut tab);
+                    true
+                }
+                _ => false,
+            };
+            if moved {
+                shell.request_redraw();
                 shell.capture_event();
                 return;
             }

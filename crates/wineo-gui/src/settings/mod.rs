@@ -59,6 +59,8 @@ pub(crate) enum Event {
     Tab(Tab),
     /// The page's scroll offset after it moved, and the tab it showed.
     Scrolled(Tab, f32),
+    /// Down went from the tabs into the page: scrolls to where focus is.
+    ShowFocus,
     Discard,
     KeepEditing,
     Save,

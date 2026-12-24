@@ -171,7 +171,12 @@ impl Page {
         if matches!(self.view, View::Form(_) | View::Global(_)) {
             page = page.push(divider(palette)).push(self.save_bar(palette));
         }
-        let base = container(page)
+        let tabs = if matches!(self.view, View::Global(_)) && !self.leave_prompt {
+            self.shown_tabs()
+        } else {
+            Vec::new()
+        };
+        let base = container(tabs::with_page(page.into(), &tabs, self.tab))
             .width(Fill)
             .height(Fill)
             .style(move |_| container::Style::default().background(palette.background));

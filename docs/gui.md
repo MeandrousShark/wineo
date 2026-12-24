@@ -1693,6 +1693,8 @@ On a settings page:
 | Tab, Shift+Tab | Move between the tabs, fields, switches, dropdowns, and buttons, scrolling to each |
 | Enter, Space | Flip a switch, press a button, or open a dropdown |
 | Left, Right (on the tabs) | Move to the previous or next of General, Appearance, Controller, Stores, and Advanced, and select it |
+| Down (on the tabs) | Go into the page, to its first control |
+| Up (on the first control) | Go back to the tab |
 | Enter, Space (on an environment's Show advanced settings button) | Show Advanced and move to Prefix |
 | Esc | Leave the field, then an environment's page, asking first if there are edits |
 
@@ -1700,7 +1702,7 @@ In an open dropdown:
 
 | Key | Does |
 |---|---|
-| Up, Down, Home, End | Move through the list; Up and Down open a closed one too |
+| Up, Down, Home, End | Move through the list; Up and Down open a closed one too, except Up on a tab's first control |
 | A letter | Go to the next choice that starts with it |
 | Enter, Space | Pick |
 | Esc | Close it and change nothing |

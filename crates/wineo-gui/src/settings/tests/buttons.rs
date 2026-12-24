@@ -1282,3 +1282,104 @@ fn reset_keeps_its_whole_label_in_the_narrowest_window_in_every_language() {
     // The languages say it in different lengths, so each was really shown.
     assert!(widths.iter().any(|width| *width != widths[0]), "{widths:?}");
 }
+
+/// The first control after the tabs, as Tab finds it.
+fn first_control(window: &mut Window) -> Option<Id> {
+    window.focus(TABS[4]);
+    window.key(Named::Tab);
+    window.focused()
+}
+
+#[test]
+fn down_goes_from_the_tabs_into_the_page_and_up_comes_back() {
+    let (_root, _paths, mut window) = global_window(Capabilities::LINUX);
+    for tab in Tab::ALL {
+        settings(&mut window, Event::Tab(tab));
+        let first = first_control(&mut window);
+        assert!(first.is_some(), "{tab:?}");
+        let selected = Some(Id::new(tab.id()));
+        // From any tab, into the one that shows and back to it.
+        for from in TABS {
+            window.focus(from);
+            assert_eq!(window.key(Named::ArrowDown), Status::Captured, "{tab:?}");
+            assert_eq!(window.focused(), first, "{tab:?}");
+            assert_eq!(window.key(Named::ArrowUp), Status::Captured, "{tab:?}");
+            assert_eq!(window.focused(), selected, "{tab:?}");
+            assert!(!window.page().any_menu_open(), "{tab:?}");
+        }
+        window.key(Named::ArrowUp);
+        assert_eq!(window.focused(), selected, "{tab:?}: nowhere above");
+        assert_eq!(window.page().tab, tab);
+    }
+}
+
+#[test]
+fn up_and_down_past_the_first_control_stay_with_the_control() {
+    let (_root, _paths, mut window) = global_window(Capabilities::LINUX);
+    // Not the first control, so Up still opens it.
+    settings(&mut window, Event::Tab(Tab::Appearance));
+    window.focus(appearance::MOTION_ID);
+    window.key(Named::ArrowUp);
+    assert!(window.page().any_menu_open());
+    window.key(Named::Escape);
+    settings(&mut window, Event::Tab(Tab::General));
+    let below = "settings-gamemode";
+    for key in [Named::ArrowUp, Named::ArrowDown] {
+        window.focus(below);
+        assert_eq!(window.key(key), Status::Ignored);
+        assert_eq!(window.focused(), Some(Id::new(below)));
+    }
+    let tab = TABS[0];
+    window.focus(tab);
+    window.event(key_pressed(
+        Key::Named(Named::ArrowDown),
+        Modifiers::CTRL,
+        false,
+    ));
+    assert_eq!(window.focused(), Some(Id::new(tab)), "with Ctrl");
+    // Nor does either reach the page under the leave prompt.
+    window.app.settings.as_mut().unwrap().leave_prompt = true;
+    window.key(Named::ArrowDown);
+    assert_eq!(window.focused(), Some(Id::new(tab)), "under the prompt");
+}
+
+#[test]
+fn a_dropdown_as_the_first_control_opens_on_down_and_leaves_on_up() {
+    // Only a Mac's General starts with one.
+    let (_root, _paths, mut window) = global_window(Capabilities::MACOS);
+    settings(&mut window, Event::Tab(Tab::General));
+    let list = Some(Id::new("settings-when-starts"));
+    window.focus(TABS[0]);
+    window.key(Named::ArrowDown);
+    assert_eq!(window.focused(), list);
+    window.hold(Named::ArrowDown);
+    assert!(!window.page().any_menu_open(), "still held");
+    window.key(Named::ArrowDown);
+    assert!(window.page().any_menu_open());
+    window.key(Named::ArrowUp);
+    assert!(window.page().any_menu_open(), "Up moves in the open list");
+    window.key(Named::Escape);
+    assert_eq!(window.focused(), list);
+    window.key(Named::ArrowUp);
+    assert!(!window.page().any_menu_open());
+    assert_eq!(window.focused(), Some(Id::new(TABS[0])));
+}
+
+#[test]
+fn down_into_a_scrolled_page_scrolls_back_to_its_first_control() {
+    let (_root, paths) = setup();
+    let mut window = Window::new(open_global_app(&paths), WINDOW);
+    let first = first_control(&mut window).unwrap();
+    let top = window.bounds("settings-tray");
+    assert_eq!(first, Id::new("settings-tray"));
+    window.run(iced::widget::operation::scroll_to(
+        Id::new(view::SCROLL_ID),
+        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 400.0 },
+    ));
+    assert!(window.bounds("settings-tray").y < top.y);
+    window.focus(TABS[0]);
+    window.key(Named::ArrowDown);
+    assert_eq!(window.focused(), Some(first));
+    let header = window.bounds(TABS[0]);
+    assert!(window.bounds("settings-tray").y > header.y + header.height);
+}
