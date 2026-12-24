@@ -257,7 +257,7 @@ for pair in CFBundleIdentifier=io.github.meandrousshark.wineo CFBundleName=wineo
     if [[ $(plist "${pair%%=*}") == "${pair#*=}" ]]; then pass; else fail "${pair%%=*} isn't ${pair#*=}"; fi
 done
 if [[ $system == Darwin ]]; then
-    if codesign --verify --strict "$app" 2>/dev/null &&
+    if codesign --verify --deep --strict "$app" 2>/dev/null &&
         [[ $(codesign -dv "$app" 2>&1) == *$'\n'Identifier=io.github.meandrousshark.wineo$'\n'* ]]; then
         pass
     else
@@ -482,7 +482,7 @@ signs() {
     recorded "$@"
     want="$options--identifier|io.github.meandrousshark.wineo.cli|APP/Contents/MacOS/wineo|
 ${options}APP|
---verify|--strict|APP|"
+--verify|--deep|--strict|APP|"
     if [[ $got -eq 0 && $(in_app "$tmp/signed") == "$want" ]]; then
         pass
     else
@@ -622,7 +622,7 @@ signed_as() {
 }
 # signatures FLAGS: what codesign says about the app and the command.
 signatures() {
-    if codesign --verify --strict "$app" 2>/dev/null &&
+    if codesign --verify --deep --strict "$app" 2>/dev/null &&
         signed_as "$app" io.github.meandrousshark.wineo "$1" &&
         signed_as "$app/Contents/MacOS/wineo" io.github.meandrousshark.wineo.cli "$1" &&
         [[ $(says) == first && $(command_says) == "wineo $version" ]]; then
