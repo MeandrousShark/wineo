@@ -120,6 +120,12 @@ sed -i "s/^[0-9a-f]*  $rpm\$/# $rpm/" "$dir/SHA256SUMS"
 expect_refused "a comment in place of a sum" 1 "does not list exactly" 1.2.3 "$dir"
 
 new_dir
+echo other >"$dir/$rpm other"
+sed -i "/  $rpm\$/d" "$dir/SHA256SUMS"
+(cd "$dir" && sha256sum "$rpm other" >>SHA256SUMS)
+expect_refused "a longer name in place of an asset" 1 "does not list exactly" 1.2.3 "$dir"
+
+new_dir
 rm "$dir/SHA256SUMS"
 expect_refused "no SHA256SUMS" 1 "no SHA256SUMS" 1.2.3 "$dir"
 expect_refused "no folder" 1 "is not a directory" 1.2.3 "$tmp/nowhere"

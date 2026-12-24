@@ -62,7 +62,7 @@ cd "$dir"
 
 # Only what sha256sum reads as a sum counts as listed. It skips a comment, even
 # one that names an asset.
-listed=$(sed '/^#/d' SHA256SUMS | awk '{print $2}' | sort)
+listed=$(sed -E '/^#/d; s/^[^ ]+ [ *]//' SHA256SUMS | sort)
 [[ $listed == "$(printf '%s\n' "${assets[@]}" | sort)" ]] ||
     die "SHA256SUMS does not list exactly the expected assets:
 $listed"
