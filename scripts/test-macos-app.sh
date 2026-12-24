@@ -500,6 +500,18 @@ else
     fail "stripped: $(cat "$tmp/stripped")"
 fi
 if ! grep -q Wineo "$app/Contents/Info.plist"; then pass; else fail "a stamp without --stamp"; fi
+# With the icon given, cargo isn't run.
+mkdir "$tmp/no-cargo" "$tmp/made.iconset"
+printf '#!/bin/sh\ntouch %q\nexit 1\n' "$tmp/cargo-ran" >"$tmp/no-cargo/cargo"
+chmod +x "$tmp/no-cargo/cargo"
+given=$tmp/made.iconset
+[[ $system != Darwin ]] || given=$tmp/icon.iconset
+PATH=$tmp/no-cargo:$PATH recorded --iconset "$given"
+if [[ $got -eq 0 && ! -e $tmp/cargo-ran && -e $app/Contents/Resources/wineo.icns && -d $given ]]; then
+    pass
+else
+    fail "--iconset: exit $got: $(cat "$tmp/err")"
+fi
 signs "--hardened" "--force|-s|-|--options|runtime|" --hardened
 signs "--sign" "--force|-s|$identity|--options|runtime|--timestamp|" --sign "$identity"
 
@@ -570,6 +582,8 @@ done
 
 refused "--cli without a path" 2 "--cli needs a path" "$tmp/apps" --cli
 refused "--cli with an empty path" 2 "--cli needs a path" "$tmp/apps" --cli ''
+refused "--iconset without a folder" 2 "--iconset needs a folder" "$tmp/apps" --iconset
+refused_keeping "a missing icon" 1 "no icon at $tmp/none" --iconset "$tmp/none"
 refused_keeping "a missing command" 1 "no wineo at $tmp/none; build it with: cargo build --release -p wineo-cli" \
     --cli "$tmp/none"
 refused_keeping "an Intel command" 1 "$tmp/intel isn't an arm64 Mac program" --cli "$tmp/intel"
