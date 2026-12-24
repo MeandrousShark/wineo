@@ -39,7 +39,8 @@ All five are for 1.15.0, in this order (maintainer, 2026-12-23):
    the controller button that presses them.
 4. Signed Mac downloads (plan 0080, approved): install wineo on a Mac without
    building it.
-5. Engwish, with core structured errors. Needs a plan.
+5. Engwish, with core structured errors (plan 0084, approved): cute uwu English
+   everywhere, and core's messages ready for any language.
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
