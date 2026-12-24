@@ -5,7 +5,7 @@ use super::*;
 use crate::layout_probe::{lay_out, relay_out};
 use crate::sort_control::{self, Field as ViewField};
 use crate::theme::Palette;
-use view::{PREFIX_ID, advanced_note, advanced_switch_label};
+use view::{ADVANCED_SWITCH_ID, PREFIX_ID, advanced_note, advanced_switch_label};
 
 const SIZE: iced::Size = iced::Size::new(900.0, 3000.0);
 
@@ -119,8 +119,8 @@ fn the_switch_starts_off_with_only_itself_on_advanced() {
     for label in SECTIONS {
         assert!(!shown.iter().any(|text| text == label), "{label}");
     }
-    // Nothing below the tabs takes a Tab stop, the switch included.
-    assert_eq!(page_ids(&app, &paths), []);
+    // The switch is the only Tab stop below the tabs.
+    assert_eq!(page_ids(&app, &paths), [id(ADVANCED_SWITCH_ID)]);
 }
 
 #[test]
@@ -351,8 +351,8 @@ fn a_refused_write_keeps_the_switch_and_says_why_on_both_pages() {
     let _ = send(&mut app, Event::GlobalSwitch(Switch::Gamemode, true));
     assert!(shows(&app, &paths, &error.text));
     assert!(shows(&app, &paths, "Open Checkup"));
-    // The switch isn't a Tab stop, so Open Checkup comes first.
-    assert_eq!(page_ids(&app, &paths)[0], id("settings-advanced-checkup"));
+    // Open Checkup comes right after the switch.
+    assert_eq!(page_ids(&app, &paths)[1], id("settings-advanced-checkup"));
     let _ = send(&mut app, Event::Revert);
 
     // The environment page shows it under its Advanced heading.
@@ -442,7 +442,7 @@ fn click_toggler(app: &App, paths: &Paths, label: &str) -> Vec<Message> {
 }
 
 #[test]
-fn a_click_flips_it_and_the_keyboard_never_reaches_it() {
+fn a_click_flips_it_and_so_do_space_and_enter_with_its_focus_kept() {
     let (_root, paths) = setup();
     let mut app = open_advanced(&paths);
     for on in [true, false, true] {
@@ -461,36 +461,35 @@ fn a_click_flips_it_and_the_keyboard_never_reaches_it() {
         assert_eq!(app.advanced_settings, on);
         assert_eq!(shows(&app, &paths, "Runs"), on);
     }
-    // Tab never lands on it, and Space and Enter with nothing focused send
-    // nothing, with its sections shown or hidden.
-    for on in [false, true] {
-        flip(&mut app, on);
-        finish_write(&mut app);
-        let mut laid = lay_out(page_of(&app).view(&paths, Palette::DARK), SIZE);
-        for _ in 0..=page_ids(&app, &paths).len() + Tab::ALL.len() {
-            crate::focus_button::run_task(
-                &mut laid,
-                iced::widget::operation::focus_next::<Message>(),
-            );
-            let focused = laid.focused();
-            assert!(
-                focused.iter().all(|id| {
-                    let id = format!("{id:?}");
-                    !id.contains("advanced-switch") && !id.contains("settings-advanced")
-                }),
-                "{focused:?}"
-            );
-            for key in [Named::Space, Named::Enter] {
-                let (messages, _) = crate::focus_button::press(&mut laid, key, Modifiers::empty());
-                assert!(
-                    messages.iter().all(|message| !matches!(
-                        message,
-                        Message::Settings(Event::AdvancedSettings(_))
-                    )),
-                    "{messages:?}"
-                );
-            }
+    // Tab lands on it right after the tabs, and flipping it keeps its focus
+    // as its sections come and go.
+    let switch = Id::new(ADVANCED_SWITCH_ID);
+    let mut laid = lay_out(page_of(&app).view(&paths, Palette::DARK), SIZE);
+    for _ in 0..=Tab::ALL.len() {
+        crate::focus_button::run_task(&mut laid, iced::widget::operation::focus_next::<Message>());
+    }
+    assert_eq!(laid.focused(), std::slice::from_ref(&switch));
+    let mut tree = laid.into_tree();
+    for (key, on) in [(Named::Space, false), (Named::Enter, true)] {
+        let mut laid = relay_out(page_of(&app).view(&paths, Palette::DARK), tree, SIZE);
+        let (messages, _) = crate::focus_button::press(&mut laid, key, Modifiers::empty());
+        tree = laid.into_tree();
+        assert!(
+            matches!(
+                messages.as_slice(),
+                [Message::Settings(Event::AdvancedSettings(sent))] if *sent == on
+            ),
+            "{messages:?}"
+        );
+        for message in messages {
+            let _ = app.update(message);
         }
+        finish_write(&mut app);
+        assert_eq!(app.advanced_settings, on);
+        assert_eq!(shows(&app, &paths, "Runs"), on);
+        let mut laid = relay_out(page_of(&app).view(&paths, Palette::DARK), tree, SIZE);
+        assert_eq!(laid.focused(), std::slice::from_ref(&switch), "{key:?}");
+        tree = laid.into_tree();
     }
 }
 

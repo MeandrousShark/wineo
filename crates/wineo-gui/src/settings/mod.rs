@@ -13,6 +13,7 @@ mod load;
 mod runner_picker;
 pub(crate) mod steam_key;
 pub(crate) mod steamgriddb;
+mod switch;
 mod tabs;
 mod theme_colors;
 mod view;

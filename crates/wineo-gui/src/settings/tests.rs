@@ -4023,3 +4023,6 @@ fn the_settings_pick_list_labels_are_all_from_catalogs() {
 
 #[path = "tests/choice.rs"]
 mod choice;
+
+#[path = "tests/switch.rs"]
+mod switch;
