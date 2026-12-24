@@ -55,16 +55,19 @@ git config --global user.name Tester
 git config --global user.email tester@example.invalid
 git config --global init.defaultBranch main
 
-# The repository: the real scripts, with a team and a build folder of the
-# tests' own. The scripts have no option for either.
+# The repository: the real scripts, with a team, a build folder, and a
+# GitHub of the tests' own. The scripts have no option for any.
 version=9.8.7
 team=TESTTEAM01
 identity="Developer ID Application: Not Real ($team)"
 cp "$script_dir/macos-app.sh" "$script_dir/check-macos-dmg.sh" "$repo/scripts/"
-sed "s|^shared=/Users/Shared\$|shared='$shared'|" "$script_dir/macos-release.sh" >"$repo/scripts/macos-release.sh"
+github="file://$tmp/github.git"
+sed -e "s|^shared=/Users/Shared\$|shared='$shared'|" -e "s|^github=https://.*|github='$github'|" \
+    "$script_dir/macos-release.sh" >"$repo/scripts/macos-release.sh"
 sed "s|^mac_team_id=.*|mac_team_id=$team|" "$script_dir/macos-team.sh" >"$repo/scripts/macos-team.sh"
 chmod +x "$repo/scripts"/*.sh
 grep -qxF "shared='$shared'" "$repo/scripts/macos-release.sh"
+grep -qxF "github='$github'" "$repo/scripts/macos-release.sh"
 grep -qxF "mac_team_id=$team" "$repo/scripts/macos-team.sh"
 printf '[workspace.package]\nversion = "%s"\n' "$version" >"$repo/Cargo.toml"
 echo license >"$repo/LICENSE"
@@ -75,8 +78,12 @@ in_repo() { git -C "$repo" "$@"; }
 in_repo add .
 in_repo commit -q -m first
 git init -q --bare "$tmp/github.git"
-in_repo config "url.file://$tmp/github.git.insteadOf" https://github.com/MeandrousShark/wineo.git
-github=https://github.com/MeandrousShark/wineo.git
+# Settings that would send a request for GitHub to another repository, which
+# has whatever tag a release needs.
+git init -q --bare "$tmp/decoy.git"
+for scope in --global --local; do
+    in_repo config "$scope" "url.file://$tmp/decoy.git.insteadOf" "$github"
+done
 
 minimum() { sed -n 's/^minimum_macos=//p' "$script_dir/$1"; }
 ok "the two scripts disagree on the oldest macOS" test "$(minimum macos-app.sh)" = "$(minimum macos-release.sh)"
@@ -98,7 +105,29 @@ echo Darwin
 STANDIN
 fake sleep <<<'exit 0'
 fake strip <<<'exit 0'
-fake file <<<'echo "Mach-O 64-bit executable arm64"'
+fake file <<'STANDIN'
+if grep -qa '^# universal' "${!#}"; then
+    echo "Mach-O universal binary with 2 architectures: [x86_64:Mach-O 64-bit executable x86_64] [arm64]"
+elif grep -qa '^# intel' "${!#}"; then
+    echo "Mach-O 64-bit executable x86_64"
+else
+    echo "Mach-O 64-bit executable arm64"
+fi
+STANDIN
+# What the build is given, since macOS drops DYLD variables on the way to a
+# stand-in, which is a script.
+fake env <<'STANDIN'
+printf '%s|' "$@" >>"$state/env"
+echo >>"$state/env"
+exec /usr/bin/env "$@"
+STANDIN
+fake git <<'STANDIN'
+echo "${GIT_NO_REPLACE_OBJECTS:-unset} $*" >>"$state/git"
+case " $* " in
+    *" worktree remove "* | *" worktree prune "*) [[ ! -e $state/worktree-stuck ]] || exit 1 ;;
+esac
+exec /usr/bin/git "$@"
+STANDIN
 fake cp <<'STANDIN'
 [[ $1 != -X ]] || shift
 exec /bin/cp "$@"
@@ -113,13 +142,17 @@ for ((n = 0; n < 600; n++)); do
 done
 STANDIN
 fake cargo <<'STANDIN'
-if [[ $1 == run ]]; then exec /bin/mkdir "${!#}"; fi
+if [[ $1 == run ]]; then
+    echo "$HOME $*" >>"$state/icon"
+    exec /bin/mkdir "${!#}"
+fi
 kill -0 "$(cat "$state/awake.pid" 2>/dev/null)" 2>/dev/null && touch "$state/build.awake"
-env >"$state/build.env"
+/usr/bin/env >"$state/build.env"
 pwd >"$state/build.pwd"
 echo "$*" >"$state/build.args"
 /usr/bin/git rev-parse HEAD >"$state/build.commit"
 ls -ld "${CARGO_TARGET_DIR%/*}" >"$state/build.mode"
+[[ ! -e $state/build-says ]] || cat "$state/build-says" >&2
 [[ ! -e $state/on-build ]] || . "$state/on-build"
 /bin/mkdir -p "$CARGO_TARGET_DIR/release"
 /bin/cp "$state/programs/wineo" "$state/programs/wineo-gui" "$CARGO_TARGET_DIR/release/"
@@ -329,7 +362,7 @@ WRAPPER
     } >"$bin/$tool"
     chmod +x "$bin/$tool"
 done
-cp "$fakes/caffeinate" "$bin/"
+cp "$fakes/caffeinate" "$fakes/env" "$bin/"
 printf '#!/bin/sh\nexit 1\n' >"$bin/rustc"
 # shellcheck disable=SC2016 # the stand-in expands it
 printf '#!/bin/bash\n[[ $* == "which rustc" ]] && echo %q\n' "$bin/rustc" >"$tmp/path/rustup"
@@ -404,27 +437,31 @@ refused "two arguments" 2 "usage:" --rehearse --dry-run
 for bad in '' v9.8.7 9.8 9.8.7.6 09.8.7 9.8.7-rc1 --release; do refused "'$bad'" 2 "usage:" "$bad"; done
 
 # Which commits are released. Each stops before the build.
+in_repo tag -a -m x "v$version"
+in_repo push -q "$tmp/decoy.git" main "v$version"
+refused "a tag only where git's settings point" 1 "GitHub has no tag v$version" "$version"
+in_repo tag -d "v$version" >/dev/null
 refused "no tag anywhere" 1 "GitHub has no tag v$version" "$version"
-in_repo push -q "$github" main
+in_repo push -q "$tmp/github.git" main
 in_repo tag -a -m x "v$version"
 refused "a tag only on Gitea" 1 "GitHub has no tag v$version" "$version"
-in_repo push -q "$github" "v$version"
+in_repo push -q "$tmp/github.git" "v$version"
 in_repo tag -d "v$version" >/dev/null
 refused "a tag only on GitHub" 1 "no local tag v$version" "$version"
 in_repo tag -a -m "another" "v$version"
 refused "a tag that isn't GitHub's, on the same commit" 1 "but the local one is" "$version"
 in_repo tag -f "v$version" HEAD >/dev/null
-in_repo push -q -f "$github" "v$version"
+in_repo push -q -f "$tmp/github.git" "v$version"
 refused "a lightweight tag" 1 "isn't an annotated tag" "$version"
 in_repo checkout -q -b side
 in_repo commit -q --allow-empty -m side
 in_repo tag -f -a -m x "v$version" >/dev/null
-in_repo push -q -f "$github" "v$version"
+in_repo push -q -f "$tmp/github.git" "v$version"
 refused "a tag that isn't on GitHub's main" 1 "isn't on GitHub's main" "$version"
 never_built "a refused tag"
 in_repo checkout -q main
 in_repo tag -f -a -m x "v$version" >/dev/null
-in_repo push -q -f "$github" "v$version"
+in_repo push -q -f "$tmp/github.git" "v$version"
 tagged=$(in_repo rev-parse HEAD)
 # HEAD moves on, so building it in place of the tag would show.
 in_repo commit -q --allow-empty -m second
@@ -454,6 +491,13 @@ mkdir "$shared/.cargo"
 release --dry-run
 ok "cargo settings above the build: $(cat "$tmp/err")" grep -q "would change the build" "$tmp/err"
 rmdir "$shared/.cargo"
+# Folders further up, as /Users is above /Users/Shared.
+for folder in "$tmp" "$top"; do
+    mkdir "$folder/.cargo"
+    refused "cargo settings in $folder" 1 "$folder/.cargo would change the build" --dry-run
+    never_built "cargo settings in $folder"
+    rmdir "$folder/.cargo"
+done
 mkdir -p "$tmp/toolchain/lib/rustlib/src/rust"
 refused "a toolchain with rust-src" 1 "rustup component remove rust-src" --dry-run
 rmdir "$tmp/toolchain/lib/rustlib/src/rust"
@@ -485,10 +529,17 @@ ok "the build isn't release and locked: $(cat "$state/build.args")" \
     test "$(cat "$state/build.args")" = "build --release --locked -p wineo-cli -p wineo-gui"
 names=$(sed 's/=.*//' "$state/build.env" | grep -vxE '_|PWD|SHLVL|OLDPWD' | LC_ALL=C sort | tr '\n' ' ')
 ok "the build got other variables: $names" \
-    test "$names" = "CARGO_HOME CARGO_TARGET_DIR HOME LC_ALL MACOSX_DEPLOYMENT_TARGET PATH TMPDIR "
+    test "${names/DYLD_FALLBACK_LIBRARY_PATH /}" = "CARGO_HOME CARGO_TARGET_DIR HOME LC_ALL MACOSX_DEPLOYMENT_TARGET PATH TMPDIR "
 ok "the build's PATH" grep -qxF "PATH=$bin:/usr/bin:/bin:/usr/sbin:/sbin" "$state/build.env"
 ok "the build's oldest macOS" grep -qxF MACOSX_DEPLOYMENT_TARGET=26.5 "$state/build.env"
 ok "the build knows the home folder" test -z "$(grep -F "$HOME" "$state/build.env")"
+libraries="|DYLD_FALLBACK_LIBRARY_PATH=$tmp/toolchain/lib|"
+ok "rustc's tools can't find their libraries: $(cat "$state/env")" \
+    test "$(grep '|cargo|' "$state/env" | grep -cF "$libraries")" = 2
+icon=$(sed "s|$shared/wineo-release\.[^/]*|WORK|g" "$state/icon")
+ok "the icon was rendered by: $icon" test "$icon" = \
+    "WORK/home run --release --locked -p wineo-gui --example app_icon -- WORK/wineo.iconset"
+ok "git with replacement objects: $(grep -v '^1 ' "$state/git")" test -z "$(grep -v '^1 ' "$state/git")"
 for variable in CARGO_HOME CARGO_TARGET_DIR HOME TMPDIR; do
     ok "$variable is outside the private folder" grep -qF "$variable=$shared/wineo-release." "$state/build.env"
 done
@@ -548,6 +599,14 @@ release "$version"
 ok "a late file was replaced" test "$got-$(cat "$out/$release_name")" = 1-late
 ok "a late file left something" clean_after
 
+# A folder by that name keeps what it had, and nothing goes in it.
+reset
+printf 'mkdir -p %q\n' "$out/$release_name" >"$state/on-build"
+release "$version"
+ok "a late folder: exit $got: $(cat "$tmp/err")" grep -q "already exists, and is never replaced" "$tmp/err"
+ok "a late folder swallowed the file" test "$got-$(ls -A "$out/$release_name")" = 1-
+ok "a late folder left something" clean_after
+
 # The other modes.
 reset
 export WINEO_MAC_NOTARY_PROFILE=another
@@ -576,6 +635,11 @@ done
 for name in wineo wineo-gui; do
     for bad in "links /opt/homebrew/opt/xz/lib/liblzma.5.dylib|links a library other Macs don't have: /opt/homebrew" \
         "links @rpath/libthing.dylib|links a library other Macs don't have: @rpath" \
+        "links /System/Volumes/Data/opt/x.dylib|links a library other Macs don't have: /System/Volumes" \
+        "links /system/volumes/Data/x.dylib|links a library other Macs don't have" \
+        "links /System/volumes/Data/x.dylib|links a library other Macs don't have: /System/volumes" \
+        "links /System/./Volumes/x.dylib|links a library other Macs don't have: /System/./" \
+        "links /usr/lib/../local/x.dylib|links a library other Macs don't have: /usr/lib/../" \
         "links /usr/local/lib/libz.dylib|links a library other Macs don't have: /usr/local" \
         "rpath|extra library search paths" "minos 26.6|needs macOS 26.6" "minos 26.5.1|needs macOS 26.5.1" \
         "minos 27.0|needs macOS 27.0" "$HOME/.cargo/registry|your home folder's path" \
@@ -585,10 +649,11 @@ for name in wineo wineo-gui; do
         refused "$name with ${bad%%|*}" 1 "${bad#*|}" --dry-run
         ok "$name with ${bad%%|*} was put in an app" test ! -e "$state/signed"
     done
-    for good in 11.0 26.4.9; do
+    for good in "minos 11.0" "minos 26.4.9" "links /usr/lib/swift/libswiftCore.dylib" \
+        "links /System/iOSSupport/usr/lib/x.dylib"; do
         reset
-        program "$name" "# minos $good"
-        made "$name for macOS $good" "$dry_name" --dry-run
+        program "$name" "# $good"
+        made "$name with $good" "$dry_name" --dry-run
     done
 done
 reset
@@ -605,6 +670,16 @@ in_repo checkout -q -b named
 in_repo commit -q -a -m named
 refused "a home path elsewhere in the app" 1 "your home folder's path is in" --dry-run
 in_repo checkout -q main
+
+# A build that only warns.
+reset
+# shellcheck disable=SC2016 # as rustc writes it
+echo 'warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)' >"$state/build-says"
+refused "a program that wasn't stripped" 1 "couldn't strip" --dry-run
+ok "the warning isn't shown" grep -q rust-objcopy "$tmp/out"
+reset
+echo exit 7 >"$state/on-build"
+refused "a build that fails" 1 "the build failed" --dry-run
 
 # Notarizing.
 reset
@@ -642,7 +717,17 @@ release --dry-run
 ok "someone else's folder was removed" test "$got-$(cat "$shared"/*/sentinel)" = 1-keep
 ok "it doesn't say it left the folder" grep -q "so it was left alone" "$tmp/err"
 fresh "$shared"
+ok "git still lists the moved worktree" clean_after
+# git won't let go of the worktree.
+reset
+touch "$state/worktree-stuck"
+release --dry-run
+ok "a worktree that stays isn't mentioned" grep -q "git still lists the worktree $shared/wineo-release" "$tmp/err"
+ok "a worktree that stays: exit $got" test "$got-$(ls -A "$out")-$(ls -A "$shared")" = "0-$dry_name-"
+rm "$state/worktree-stuck"
 in_repo worktree prune
+release --rehearse
+ok "a good run says git lists a worktree" test "$got-$(grep -c "still lists" "$tmp/err")" = 0-0
 
 # The shared check, on the images made above.
 # check IMAGE KIND [ARG...]: exit status in got.
@@ -754,6 +839,9 @@ for kind in release dry; do
     for name in wineo wineo-gui; do
         id=$app_id
         [[ $name != wineo ]] || id=$app_id.cli
+        for kind_of in intel universal; do
+            spoiled "$name for $kind_of" "$name isn't a program for arm64 alone" "echo '# $kind_of' >>$macos/$name"
+        done
         spoiled "$name by another name" "signature is bad" "resign $name org.example '$who' $flags stamped ''"
         spoiled "$name not hardened" "$name isn't signed with just the hardened runtime" \
             "resign $name $id '$who' '${flags%runtime}' stamped ''"
@@ -889,8 +977,6 @@ survived() {
     local left
     left=$(ls -A "$out" 2>/dev/null || true)
     case "$how $stop" in
-        # git forgets a missing worktree by itself, in time.
-        "fail git "*" worktree remove "*) in_repo worktree prune ;;
         "fail perl "*)
             # Without perl it can't tell whose folder it is, and says so.
             # An empty one it can always remove.
@@ -908,11 +994,11 @@ survived() {
     fi
     case "$how $got $stop" in
         "fail 0 hdiutil create "* | "fail 0 xcrun stapler staple "* | "fail 0 xcrun notarytool wait "* | \
-            *" 0 hdiutil detach "* | *" 0 git "*" worktree remove "* | "interrupt 0 perl "*)
+            *" 0 hdiutil detach "* | *" 0 git "*" worktree "* | "interrupt 0 perl "*)
             # Tried again, or came while it was cleaning up.
             if [[ $left == "$release_name" ]]; then pass; else fail "$1: it wrote '$left'"; fi
             ;;
-        "interrupt 130 ln "*"/target/macos-release/$release_name") if [[ $left == "$release_name" ]]; then pass; else fail "$1: it wrote '$left'"; fi ;;
+        "interrupt 130 perl -e link("*) if [[ $left == "$release_name" ]]; then pass; else fail "$1: it wrote '$left'"; fi ;;
         "interrupt 130 "* | "fail 1 "*) if [[ -z $left ]]; then pass; else fail "$1: it wrote '$left'"; fi ;;
         *) fail "$1: exit $got, wrote '$left': $(cat "$tmp/err")" ;;
     esac

@@ -68,7 +68,8 @@ trap 'exit 143' HUP TERM
 
 present() { [[ -e $1 || -L $1 ]]; }
 
-# Step 1: the tools and the commit.
+# Step 1: the tools, and the commit, which for a release waits for the private
+# folder.
 
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || die "this only runs on an Apple Silicon Mac"
 [[ ${HOME:-} == /?* ]] || die "HOME isn't set"
@@ -110,28 +111,16 @@ if [[ $kind != dry-run ]]; then
     done
 fi
 
-# A caller's hook or script could point git at another repository.
+# A caller's hook or script could point git at another repository, and a
+# replacement object could pass another commit off as the tag's.
 for variable in "${!GIT_@}"; do unset "$variable"; done
-export GIT_TERMINAL_PROMPT=0
-# No hook runs on the new worktree, and no saved login is looked up.
-repo_git() { git -C "$root" -c core.hooksPath=/dev/null -c credential.helper= "$@"; }
+export GIT_NO_REPLACE_OBJECTS=1
+# No hook runs on the new worktree.
+repo_git() { git -C "$root" -c core.hooksPath=/dev/null "$@"; }
 
 [[ $(repo_git rev-parse --show-toplevel 2>/dev/null) == "$root" ]] || die "$root isn't a git checkout"
 if [[ $kind == release ]]; then
     tag=v$version
-    say "Checking $tag on GitHub"
-    remote=$(repo_git ls-remote "$github" "refs/tags/$tag" refs/heads/main) || die "can't read $github"
-    github_tag=$(awk -v ref="refs/tags/$tag" '$2 == ref { print $1 }' <<<"$remote")
-    github_main=$(awk '$2 == "refs/heads/main" { print $1 }' <<<"$remote")
-    [[ -n $github_tag ]] || die "GitHub has no tag $tag; the mirror may be behind"
-    [[ -n $github_main ]] || die "GitHub has no main"
-    local_tag=$(repo_git rev-parse -q --verify "refs/tags/$tag") || die "there is no local tag $tag; fetch it first"
-    [[ $local_tag == "$github_tag" ]] || die "GitHub's $tag is $github_tag, but the local one is $local_tag"
-    [[ $(repo_git cat-file -t "$local_tag") == tag ]] || die "$tag isn't an annotated tag"
-    commit=$(repo_git rev-parse -q --verify "$local_tag^{commit}") || die "$tag doesn't name a commit"
-    repo_git fetch --quiet --no-tags --no-write-fetch-head "$github" refs/heads/main || die "can't fetch GitHub's main"
-    repo_git merge-base --is-ancestor "$commit" "$github_main" ||
-        die "$tag isn't on GitHub's main; the mirror may be behind"
     name=wineo-$version-arm64-macos.dmg
 else
     commit=$(repo_git rev-parse -q --verify 'HEAD^{commit}') || die "this checkout has no commit"
@@ -147,7 +136,7 @@ out=$root/target/macos-release
 taken() { die "$out/$name already exists, and is never replaced; move it away first if you don't need it"; }
 ! present "$out/$name" || taken
 
-# Step 2: a private folder with the commit in it.
+# Step 2: a private folder, and the commit in it.
 
 umask 022
 work='' work_id='' part='' awake=''
@@ -156,6 +145,19 @@ work='' work_id='' part='' awake=''
 # anything else, like a link.
 id_of() {
     perl -e '@s = lstat($ARGV[0]) and -d _ and printf "%s:%s:%s:%o\n", @s[0, 1, 4], $s[2] & 07777' -- "$1"
+}
+
+# src_registered: git still lists the worktree, or can't say.
+src_registered() {
+    local listed
+    listed=$(repo_git worktree list --porcelain 2>/dev/null) || return 0
+    grep -qxF "worktree $work/src" <<<"$listed"
+}
+# forget_src: for when the folder is gone, or isn't ours to remove.
+forget_src() {
+    ! src_registered || repo_git worktree prune >/dev/null 2>&1 || true
+    ! src_registered ||
+        echo "${0##*/}: git still lists the worktree $work/src; once it's gone, run: git worktree prune" >&2
 }
 
 cleanup() {
@@ -171,10 +173,12 @@ cleanup() {
     # /Users/Shared is open to every user of this Mac.
     if [[ -z $work_id || $(id_of "$work") != "$work_id" ]]; then
         echo "${0##*/}: $work isn't the folder this run made any more, so it was left alone" >&2
+        forget_src
         exit 1
     fi
-    if [[ -e $work/src/.git ]]; then repo_git worktree remove --force "$work/src" >/dev/null 2>&1 || true; fi
+    ! src_registered || repo_git worktree remove --force "$work/src" >/dev/null 2>&1 || true
     rm -rf -- "$work"
+    forget_src
 }
 trap cleanup EXIT
 
@@ -224,7 +228,13 @@ retry() {
 
 [[ -d $shared && ! -L $shared ]] || die "$shared isn't a folder"
 # cargo reads settings from every folder above the one it builds in.
-! present "$shared/.cargo" || die "$shared/.cargo would change the build; remove it first"
+folder=$shared
+while :; do
+    ! present "${folder%/}/.cargo" || die "${folder%/}/.cargo would change the build; remove it first"
+    [[ $folder != / ]] || break
+    folder=${folder%/*}
+    folder=${folder:-/}
+done
 hold_signals
 if made=$(trap '' HUP INT TERM && mktemp -d "$shared/wineo-release.XXXXXX") &&
     [[ $made == "$shared"/wineo-release.* ]]; then
@@ -235,6 +245,31 @@ release_signals
 [[ -n $work ]] || die "can't write in $shared"
 [[ $work_id == *":$EUID:700" ]] || die "$work isn't private to you"
 mkdir "$work/home" "$work/tmp" "$work/app" "$work/image" "$work/finished"
+
+# github_git ARG...: git in a repository of its own that no settings of the
+# user, the system, or the checkout reach, since one like url.insteadOf could
+# answer for GitHub.
+github_git() {
+    env -i PATH="$PATH" HOME="$work/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+        GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 git -C "$work/github.git" "$@"
+}
+if [[ $kind == release ]]; then
+    tag=v$version
+    say "Checking $tag on GitHub"
+    mkdir "$work/github.git"
+    quietly github_git init --bare --template=
+    remote=$(github_git ls-remote "$github" "refs/tags/$tag" refs/heads/main) || die "can't read $github"
+    awk -v ref="refs/tags/$tag" '$2 == ref { found = 1 } END { exit !found }' <<<"$remote" ||
+        die "GitHub has no tag $tag; the mirror may be behind"
+    quietly github_git fetch --no-tags "$github" "+refs/tags/$tag:refs/tags/$tag" +refs/heads/main:refs/heads/main
+    github_tag=$(github_git rev-parse -q --verify "refs/tags/$tag") || die "can't read GitHub's $tag"
+    local_tag=$(repo_git rev-parse -q --verify "refs/tags/$tag") || die "there is no local tag $tag; fetch it first"
+    [[ $local_tag == "$github_tag" ]] || die "GitHub's $tag is $github_tag, but the local one is $local_tag"
+    [[ $(github_git cat-file -t "$github_tag") == tag ]] || die "$tag isn't an annotated tag"
+    commit=$(github_git rev-parse -q --verify "$github_tag^{commit}") || die "$tag doesn't name a commit"
+    github_git merge-base --is-ancestor "$commit" refs/heads/main ||
+        die "$tag isn't on GitHub's main; the mirror may be behind"
+fi
 
 src=$work/src
 say "Checking out $commit"
@@ -259,16 +294,24 @@ fi
 # Step 3: the build.
 
 # clean HOME COMMAND...: runs it in the new worktree, with nothing from the
-# caller's environment.
+# caller's environment. rustc's own tools find their libraries through the DYLD
+# variable, which rustup's proxies set too.
 clean() {
     local home=$1
     shift
     (cd "$src" && exec env -i PATH="$PATH" HOME="$home" TMPDIR="$work/tmp" LC_ALL=C \
         CARGO_HOME="$work/cargo" CARGO_TARGET_DIR="$work/target" \
+        DYLD_FALLBACK_LIBRARY_PATH="${toolchain%/*}/lib" \
         MACOSX_DEPLOYMENT_TARGET="$minimum_macos" "$@")
 }
 say "Building wineo and wineo-gui"
-clean "$work/home" cargo build --release --locked -p wineo-cli -p wineo-gui || die "the build failed"
+clean "$work/home" cargo build --release --locked -p wineo-cli -p wineo-gui 2>&1 | tee "$work/build.log" ||
+    die "the build failed"
+# rustc only warns, and leaves debug paths in the program.
+! grep -qi 'stripping debug info.*failed' "$work/build.log" || die "rustc couldn't strip a program"
+# Here, since macos-app.sh would run cargo where it can see the home folder.
+clean "$work/home" cargo run --release --locked -p wineo-gui --example app_icon -- "$work/wineo.iconset" ||
+    die "rendering the icon failed"
 programs=$work/target/release
 
 # Step 4: the programs.
@@ -291,7 +334,10 @@ check_private() {
 check_program() {
     local listed bad
     listed=$(otool -L "$1") || die "otool can't read $1"
-    bad=$(awk 'NR > 1 && $1 !~ /^\/(usr\/lib|System)\// { print $1 }' <<<"$listed")
+    # /System/Volumes holds this Mac's own files, and dots or another case
+    # could spell it too.
+    bad=$(awk 'NR > 1 && ($1 !~ /^\/(usr\/lib|System)\// || $1 ~ /\/\.?\.?\// ||
+        tolower($1) ~ /^\/system\/volumes\//) { print $1 }' <<<"$listed")
     [[ -z $bad ]] || die "${1##*/} links a library other Macs don't have: $bad"
     listed=$(otool -l "$1") || die "otool can't read $1"
     ! grep -q LC_RPATH <<<"$listed" || die "${1##*/} has extra library search paths"
@@ -332,6 +378,7 @@ else
     app_home=$HOME
 fi
 clean "$app_home" "$src/scripts/macos-app.sh" --binary "$programs/wineo-gui" --cli "$programs/wineo" \
+    --iconset "$work/wineo.iconset" \
     --stamp "$commit" "$kind" "${signing[@]}" -- "$work/app" || die "making the app failed"
 app=$work/app/wineo.app
 
@@ -411,9 +458,12 @@ release_signals
 [[ -n $part ]] || die "can't write in $out"
 cp -X "$image" "$part"
 chmod 644 "$part"
-# Unlike a move, a link fails when the name is taken.
-! present "$out/$name" || taken
-ln "$part" "$out/$name" || taken
+# link(2) fails when anything has the name. mv would replace a file, and ln
+# would put it inside a folder.
+if ! perl -e 'link($ARGV[0], $ARGV[1]) or die "$!\n"' -- "$part" "$out/$name"; then
+    ! present "$out/$name" || taken
+    die "can't write $out/$name"
+fi
 
 echo "Wrote $out/$name"
 if [[ $kind == release ]]; then echo "Publish it with: scripts/attach-macos.sh $version $out/$name"; fi
