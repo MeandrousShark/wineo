@@ -40,6 +40,7 @@ else
     [[ $# -eq 2 ]] || usage
 fi
 version=$1
+[[ -n $version ]] || usage
 
 tarball=wineo-$version-x86_64-linux.tar.gz
 deb=wineo_${version}_amd64.deb
@@ -59,7 +60,9 @@ dir=$2
 cd "$dir"
 [[ -f SHA256SUMS ]] || die "no SHA256SUMS in $PWD"
 
-listed=$(awk '{print $2}' SHA256SUMS | sort)
+# Only what sha256sum reads as a sum counts as listed. It skips a comment, even
+# one that names an asset.
+listed=$(sed '/^#/d' SHA256SUMS | awk '{print $2}' | sort)
 [[ $listed == "$(printf '%s\n' "${assets[@]}" | sort)" ]] ||
     die "SHA256SUMS does not list exactly the expected assets:
 $listed"

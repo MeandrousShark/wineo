@@ -116,6 +116,10 @@ sed -i "s/^[0-9a-f]*  $rpm\$/nonsense  $rpm/" "$dir/SHA256SUMS"
 expect_refused "a malformed sum line" 1 "does not match SHA256SUMS" 1.2.3 "$dir"
 
 new_dir
+sed -i "s/^[0-9a-f]*  $rpm\$/# $rpm/" "$dir/SHA256SUMS"
+expect_refused "a comment in place of a sum" 1 "does not list exactly" 1.2.3 "$dir"
+
+new_dir
 rm "$dir/SHA256SUMS"
 expect_refused "no SHA256SUMS" 1 "no SHA256SUMS" 1.2.3 "$dir"
 expect_refused "no folder" 1 "is not a directory" 1.2.3 "$tmp/nowhere"
@@ -134,6 +138,7 @@ else
 fi
 
 expect_refused "no arguments" 2 "usage:"
+expect_refused "an empty version" 2 "usage:" --list ""
 expect_refused "no folder argument" 2 "usage:" 1.2.3
 expect_refused "a folder with --list" 2 "usage:" --list 1.2.3 "$dir"
 expect_refused "an unknown option" 2 "usage:" --all 1.2.3 "$dir"

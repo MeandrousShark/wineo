@@ -3267,18 +3267,22 @@ assets_at() { # VERSION: publish's check of the Release in $STUB
 
 # assets_case NAME VERSION WANT REASON
 assets_case() {
-    local got=0 output
+    local got=0
     : >"$STUB/gh.log"
     output=$(PATH="$stubs:$PATH" pure assets_at "$2" 2>&1) || got=$?
     check "$1: exit $got, not $3: $output" test "$got" -eq "$3"
     check "$1: no reason matching '$4' in: $output" grep -qE -- "$4" <<<"$output"
+}
+quiet_case() { # NAME VERSION: it passes and prints nothing
+    assets_case "$1" "$2" 0 ''
+    check "$1: it printed: $output" test -z "$output"
 }
 downloads() { grep -c 'release download' "$STUB/gh.log" || true; }
 
 new_scenario
 script=$repo/scripts/publish-packages.sh
 fixed_release 1.15.0 copies
-assets_case "1.15.0 with six assets" 1.15.0 0 '^$'
+quiet_case "1.15.0 with six assets" 1.15.0
 check "1.15.0: not six assets and SHA256SUMS downloaded" test "$(downloads)" -eq 7
 
 fixed_release 1.15.0
@@ -3290,11 +3294,18 @@ write_sums
 assets_case "1.15.0 with a differing copy" 1.15.0 1 "wineo_latest_amd64.deb is not the same as"
 
 fixed_release 1.14.0
-assets_case "1.14.0 with four assets" 1.14.0 0 '^$'
+quiet_case "1.14.0 with four assets" 1.14.0
 check "1.14.0: not four assets and SHA256SUMS downloaded" test "$(downloads)" -eq 5
 
 fixed_release 1.14.0 copies
 assets_case "1.14.0 with copies listed" 1.14.0 1 "does not list exactly"
+
+# A copy of the publisher with no check script beside it.
+mkdir "$scenario/alone"
+cp "$script" "$scenario/alone/"
+script=$scenario/alone/publish-packages.sh
+assets_case "without the check script" 1.15.0 1 "could not list the assets of v1.15.0"
+script=$repo/scripts/publish-packages.sh
 
 # The names in release.yml's `gh release create`, with its own variables.
 # 1.15.0 stands for every version the workflow builds from now on.

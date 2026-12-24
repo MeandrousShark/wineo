@@ -277,7 +277,7 @@ release_assets() {
 # The names in release.yml's `gh release create`; test-publish.sh compares them
 # with that step.
 expected_assets() {
-    release_assets "$1" --list "$1"
+    release_assets "$1" --list "$1" || return
     echo SHA256SUMS
 }
 
@@ -2244,17 +2244,19 @@ check_recipes() {
 }
 
 check_assets() {
-    local name attached
+    local name attached expected
+    # A variable, not < <(...): a failure in there would go unseen.
+    expected=$(expected_assets "$version") || die "could not list the assets of $tag"
     attached=$(jq -r '.assets[].name' "$work/release.json")
     while read -r name; do
         grep -qxF -- "$name" <<<"$attached" || die "the Release for $tag has no $name"
-    done < <(expected_assets "$version")
+    done <<<"$expected"
 
     mkdir -p "$assets"
     while read -r name; do
         gh release download "$tag" -R "$repo" -D "$assets" --clobber --pattern "$name" ||
             die "could not download $name from the Release"
-    done < <(expected_assets "$version")
+    done <<<"$expected"
 
     release_assets "$version" "$version" "$assets" ||
         die "the assets of the Release for $tag are wrong"
