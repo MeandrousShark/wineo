@@ -68,7 +68,7 @@ fn a_build_that_cant_be_deleted_says_why() {
         "game",
         &format!("prefix = '/p'\nrunner = '{name}'\narch = 'win64'\n"),
     );
-    let refused = |build: &Build| home.fixed(&remove(&home.paths, build).unwrap_err());
+    let refused = |build: &Build| home.fixed(remove(&home.paths, build).unwrap_err());
     let mut build = Build::new(Kind::Runner, name);
     assert_eq!(refused(&build), "wine-1 is used by game.");
     assert_eq!(
@@ -78,7 +78,7 @@ fn a_build_that_cant_be_deleted_says_why() {
     build.launcher = Some(wineo_core::external_runners::Source::Heroic);
     assert_eq!(refused(&build), "wine-1 belongs to Heroic.");
     assert_eq!(
-        home.fixed(&size(&home.paths, &build).unwrap_err()),
+        home.fixed(size(&home.paths, &build).unwrap_err()),
         "wine-1 belongs to Heroic."
     );
 }
@@ -88,7 +88,7 @@ fn a_broken_global_config_is_shown_whole() {
     let home = Home::new();
     fs::write(home.paths.global_config(), "stop_timeout = [\n").unwrap();
     assert_eq!(
-        home.fixed(&read(&home.paths).unwrap_err()),
+        home.fixed(read(&home.paths).unwrap_err()),
         "invalid config ~CONFIG/config.toml: TOML parse error at line 1, column 17\n  |\n1 | stop_timeout = [\n  |                 ^\nunclosed array, expected `]`\n"
     );
 }

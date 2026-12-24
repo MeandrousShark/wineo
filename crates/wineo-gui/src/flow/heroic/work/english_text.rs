@@ -36,7 +36,7 @@ fn a_poster_that_cant_be_stored_is_a_note() {
     };
     let note = store_heroic_poster(&home.paths, "missing", "app", Some(&poster), None);
     assert_eq!(
-        home.fixed(&note.unwrap()),
+        home.fixed(note.unwrap()),
         "Heroic poster: environment `missing` does not exist"
     );
     // Only the top shows, so why it couldn't be read isn't said.

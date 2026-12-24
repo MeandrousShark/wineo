@@ -68,7 +68,7 @@ fn a_failed_undo_shows_its_whole_error() {
     home.config("game", "kind = 'native'\n");
     let undo = |id: &str| {
         let restored = runtime().block_on(restore_worker(home.paths.clone(), id.to_owned()));
-        home.fixed(&restored.unwrap_err()).replace(&entry.id, "ID")
+        home.fixed(restored.unwrap_err()).replace(&entry.id, "ID")
     };
     assert_eq!(undo(&entry.id), "environment `game` already exists");
     let manifest = home.paths.trash_dir().join(&entry.id).join("manifest.toml");

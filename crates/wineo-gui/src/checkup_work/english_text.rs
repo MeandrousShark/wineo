@@ -144,7 +144,7 @@ fn a_checkup_that_cant_run_shows_its_whole_reason() {
         },
     );
     assert_eq!(
-        home.fixed(&shown.unwrap().unwrap_err()),
+        home.fixed(shown.unwrap().unwrap_err()),
         "environment `missing` does not exist"
     );
 }
