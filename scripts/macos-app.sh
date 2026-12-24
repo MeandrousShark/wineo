@@ -53,6 +53,8 @@ Options:
   --sign IDENTITY      sign with this identity, the hardened runtime, and a
                        secure timestamp
   --hardened           the hardened runtime with an ad hoc signature, for tests
+  --iconset DIR        the icon's pictures, already rendered by wineo-gui's
+                       app_icon example (default: render them with cargo)
   -h, --help           show this help
 USAGE
 }
@@ -71,6 +73,7 @@ commit=''
 build=''
 sign=''
 hardened=0
+iconset=''
 dir=''
 options=1
 while [[ $# -gt 0 ]]; do
@@ -117,6 +120,11 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --hardened) hardened=1 ;;
+        --iconset)
+            [[ $# -ge 2 && -n $2 ]] || bad_usage "--iconset needs a folder"
+            iconset=$2
+            shift
+            ;;
         *) bad_usage "unknown option $1" ;;
     esac
     shift
@@ -148,6 +156,9 @@ fi
 [[ $cli == */* ]] || cli=./$cli
 [[ -f $cli ]] || die "no wineo at $cli; build it with: cargo build --release -p wineo-cli"
 check_arm64 "$cli"
+[[ -z $iconset || -d $iconset ]] || die "no icon at $iconset"
+# So iconutil can't take it for an option.
+[[ -z $iconset || $iconset == /* ]] || iconset=./$iconset
 
 app=$dir/wineo.app
 present() { [[ -e $1 || -L $1 ]]; }
@@ -254,10 +265,13 @@ for notice in "$root/LICENSE" "$root/crates/wineo-gui/THIRD_PARTY.md"; do
     chmod 644 "$copy"
 done
 
-command -v cargo >/dev/null || die "cargo isn't on PATH, and it renders the icon"
-echo "Rendering the icon (the first time builds the renderer)..."
-quietly cargo run --quiet --locked --manifest-path "$root/Cargo.toml" -p wineo-gui --example app_icon -- "$work/wineo.iconset"
-quietly iconutil --convert icns --output "$new/Contents/Resources/wineo.icns" "$work/wineo.iconset"
+if [[ -z $iconset ]]; then
+    iconset=$work/wineo.iconset
+    command -v cargo >/dev/null || die "cargo isn't on PATH, and it renders the icon"
+    echo "Rendering the icon (the first time builds the renderer)..."
+    quietly cargo run --quiet --locked --manifest-path "$root/Cargo.toml" -p wineo-gui --example app_icon -- "$iconset"
+fi
+quietly iconutil --convert icns --output "$new/Contents/Resources/wineo.icns" "$iconset"
 
 stamp=''
 if [[ -n $commit ]]; then
