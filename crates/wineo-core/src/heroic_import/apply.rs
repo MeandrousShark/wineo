@@ -160,7 +160,7 @@ pub fn store_poster(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
             return Err(crate::error::Error::Io {
-                context: format!("failed to read {}", poster.display()),
+                context: format!("failed to read {}", poster.display()).into(),
                 source: error,
             });
         }

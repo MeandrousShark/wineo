@@ -37,9 +37,9 @@ pub(super) fn dispatch_request_entry() -> Option<Result<()>> {
                 .read_to_string(&mut input)
                 .context(|| "failed to read Steam request".to_owned())?;
             let launch: Launch =
-                toml::from_str(&input).map_err(|err| Error::StartFailed(err.to_string()))?;
+                toml::from_str(&input).map_err(|err| Error::StartFailed(err.to_string().into()))?;
             if !matches!(launch.host, Host::Proxied { .. }) {
-                return Err(Error::StartFailed("invalid Steam request".to_owned()));
+                return Err(Error::StartFailed("invalid Steam request".into()));
             }
             let report = |report: String| {
                 io::stdout()
@@ -302,7 +302,7 @@ pub(crate) fn request(launch: &Launch) -> Result<()> {
         .stderr(Stdio::null())
         .spawn()
         .context(|| "failed to dispatch Steam request".to_owned())?;
-    let text = toml::to_string(launch).map_err(|err| Error::StartFailed(err.to_string()))?;
+    let text = toml::to_string(launch).map_err(|err| Error::StartFailed(err.to_string().into()))?;
     let mut input = child.stdin.take().expect("piped input");
     input
         .write_all(text.as_bytes())
@@ -317,12 +317,15 @@ pub(crate) fn request(launch: &Launch) -> Result<()> {
     if line == "spawned\n" {
         Ok(())
     } else {
-        Err(Error::StartFailed(format!(
-            "failed to start Steam: {}",
-            line.strip_prefix("failed ")
-                .unwrap_or("the request exited without reporting back")
-                .trim()
-        )))
+        Err(Error::StartFailed(
+            format!(
+                "failed to start Steam: {}",
+                line.strip_prefix("failed ")
+                    .unwrap_or("the request exited without reporting back")
+                    .trim()
+            )
+            .into(),
+        ))
     }
 }
 
@@ -586,7 +589,9 @@ impl Supervisor {
                 next_manifest = now + Duration::from_secs(1);
             }
             if waiting.expired(now, start_limit, stall_limit) {
-                return Err(Error::StartFailed(format!("Steam didn't start {name}.")));
+                return Err(Error::StartFailed(
+                    format!("Steam didn't start {name}.").into(),
+                ));
             }
             heartbeat_state(runtime, state, &mut heartbeat, notify);
         }
@@ -833,7 +838,7 @@ fn heartbeat_state(
 }
 
 fn ambiguous(name: &str) -> Error {
-    Error::StartFailed(format!("More than one Steam process matches {name}."))
+    Error::StartFailed(format!("More than one Steam process matches {name}.").into())
 }
 
 /// A launch usually lands within seconds, but Steam can spend minutes

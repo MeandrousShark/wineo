@@ -158,7 +158,7 @@ pub fn check_recovery_marker(paths: &Paths, name: &str) -> crate::Result<()> {
         Err(err) => {
             return Err(crate::Error::Io {
                 source: err,
-                context: format!("failed to inspect {}", marker.display()),
+                context: format!("failed to inspect {}", marker.display()).into(),
             });
         }
     };

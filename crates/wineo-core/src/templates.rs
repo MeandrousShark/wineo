@@ -220,7 +220,7 @@ impl Templates {
 
     fn io_error(&self, source: io::Error) -> Error {
         Error::Io {
-            context: format!("failed to read {}", self.dir.display()),
+            context: format!("failed to read {}", self.dir.display()).into(),
             source,
         }
     }
@@ -233,7 +233,7 @@ impl Templates {
         }
         let path = self.dir.join(format!("{name}.toml"));
         let read = files::read_to_string_optional(&path).map_err(|err| Error::Io {
-            context: format!("failed to read {}", path.display()),
+            context: format!("failed to read {}", path.display()).into(),
             source: err,
         })?;
         if let Some(text) = read {

@@ -27,6 +27,7 @@ use crate::operation::{Locks, Operation};
 use crate::prefix;
 use crate::process::{Escalation, GroupOwnership, Step, TrackedChild};
 use crate::runtime::{RunMode, RunState, RunStatus, Runtime, exit_code};
+use crate::text::{Message, Text, text};
 
 mod steam;
 
@@ -371,7 +372,7 @@ impl Supervisor {
                                 continue;
                             }
                             let _ = sender.send(Event::WaitFailed(Error::Io {
-                                context: "failed to inspect the launched process".to_owned(),
+                                context: "failed to inspect the launched process".into(),
                                 source: err,
                             }));
                             return;
@@ -740,7 +741,7 @@ enum Report {
     AlreadyRunning,
     SteamRequested,
     SteamAdopted,
-    Failed(String),
+    Failed(Message),
 }
 
 impl Report {
@@ -750,7 +751,13 @@ impl Report {
             Report::SteamRequested => "steam-requested\n".to_owned(),
             Report::SteamAdopted => "steam-adopted\n".to_owned(),
             Report::AlreadyRunning => "already-running\n".to_owned(),
-            Report::Failed(message) => format!("failed {}\n", message.replace('\n', " ")),
+            Report::Failed(message) => {
+                let message = message.clone().spaced();
+                match message.encode() {
+                    Some(encoded) => format!("failed-message {encoded}\n"),
+                    None => format!("failed {message}\n"),
+                }
+            }
         }
     }
 
@@ -763,7 +770,10 @@ impl Report {
             "already-running" => Some(Report::AlreadyRunning),
             "steam-requested" => Some(Report::SteamRequested),
             "steam-adopted" => Some(Report::SteamAdopted),
-            "failed" => Some(Report::Failed(rest.to_owned())),
+            // None for one that can't be read, which is never shown: a run's
+            // details can hold an Epic game's secrets.
+            "failed-message" => Message::decode(rest).map(Report::Failed),
+            "failed" => Some(Report::Failed(rest.into())),
             _ => None,
         }
     }
@@ -773,14 +783,16 @@ impl Report {
 /// to report whether wine is running. A portable folder is passed along with
 /// `--portable`, so the run stays tied to the folder it was started from.
 pub fn start(exe: &Path, portable: Option<&Path>, spec: &Spec) -> Result<Started> {
-    let text = toml::to_string(spec)
-        .map_err(|err| Error::StartFailed(format!("failed to prepare the run: {err}")))?;
+    let text = toml::to_string(spec).map_err(|err| {
+        let error = Message::top_error(&err);
+        Error::StartFailed(text!("core-supervisor-prepare", error).into())
+    })?;
     let mut child = supervise_command(exe, portable)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context(|| format!("failed to run {}", exe.display()))?;
+        .context(|| text!("core-supervisor-run", path = exe))?;
     let mut stdin = child.stdin.take().expect("stdin is piped");
     // If this fails the supervisor died early, and the missing report says so.
     let _ = stdin.write_all(text.as_bytes());
@@ -816,12 +828,11 @@ pub fn start(exe: &Path, portable: Option<&Path>, spec: &Spec) -> Result<Started
             Err(Error::StartFailed(message))
         }
         None => {
-            let status = child
-                .wait()
-                .context(|| "failed to wait for the supervisor".to_owned())?;
-            Err(Error::StartFailed(format!(
-                "the supervisor exited without reporting back ({status})"
-            )))
+            let status = child.wait().context(|| text!("core-supervisor-wait"))?;
+            let status = Text::plain(status.to_string());
+            Err(Error::StartFailed(
+                text!("core-supervisor-no-report", status).into(),
+            ))
         }
     }
 }
@@ -841,9 +852,16 @@ pub fn serve() -> Result<()> {
     let mut reporter = Reporter::default();
     let result = serve_run(&mut reporter);
     if let Err(err) = &result {
-        reporter.send(Report::Failed(error::chain(err)));
+        reporter.send(Report::Failed(Message::of_error(err)));
     }
     result
+}
+
+/// Without the parser's own words when it fails: they quote what they stopped
+/// at, which can be an Epic game's arguments.
+fn read_spec(text: &str) -> Result<Spec> {
+    toml::from_str(text)
+        .map_err(|_| Error::StartFailed(text!("core-supervisor-spec-invalid").into()))
 }
 
 fn serve_run(reporter: &mut Reporter) -> Result<()> {
@@ -853,11 +871,8 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
     let mut text = String::new();
     io::stdin()
         .read_to_string(&mut text)
-        .context(|| "failed to read the run spec".to_owned())?;
-    // Only the message: toml's full error quotes the line it stopped at,
-    // which can hold an Epic game's arguments.
-    let spec: Spec = toml::from_str(&text)
-        .map_err(|err| Error::StartFailed(format!("invalid run spec: {}", err.message())))?;
+        .context(|| text!("core-supervisor-spec-read"))?;
+    let spec = read_spec(&text)?;
 
     // `start` holds a lock of its own until this one is taken, but it lets go
     // when it exits, so the run keeps its protection here instead.
@@ -884,7 +899,7 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
                         anyhow::anyhow!("{} is being updated", lock.folder().display())
                     })
                 })
-                .map_err(|err| Error::StartFailed(format!("{err:#}")))
+                .map_err(|err| Error::StartFailed(Message::of(&err)))
         })
         .collect::<Result<Vec<_>>>()?;
     // The spec was prepared before the lock, so it can be stale by now.
@@ -1052,10 +1067,7 @@ fn finish_after(
         .locks
         .after_launch(claim, &spec.claim.name)
         .map_err(|err| {
-            Error::StartFailed(format!(
-                "the after hook was skipped: {}",
-                error::chain(&err)
-            ))
+            Error::StartFailed(format!("the after hook was skipped: {}", error::chain(&err)).into())
         })?;
     drop(lock);
     let output = log
@@ -1952,15 +1964,15 @@ done
         for report in [
             Report::Started(4242),
             Report::AlreadyRunning,
-            Report::Failed("failed to start wine: No such file or directory".to_owned()),
+            Report::Failed("failed to start wine: No such file or directory".into()),
         ] {
             let line = report.to_line();
             assert_eq!(line.matches('\n').count(), 1, "{line}");
             assert_eq!(Report::parse(&line), Some(report));
         }
         assert_eq!(
-            Report::parse(&Report::Failed("two\nlines".to_owned()).to_line()),
-            Some(Report::Failed("two lines".to_owned()))
+            Report::parse(&Report::Failed("two\nlines".into()).to_line()),
+            Some(Report::Failed("two lines".into()))
         );
         assert_eq!(Report::parse("started 42"), None);
         assert_eq!(Report::parse("started nope\n"), None);
@@ -1983,9 +1995,104 @@ done
         );
     }
 
+    /// What `start` shows for a supervisor that answers with `reply`, after
+    /// reading its whole spec.
+    fn shown_for(reply: &str) -> Message {
+        let root = tempfile::tempdir().unwrap();
+        let answer = root.path().join("answer");
+        std::fs::write(&answer, reply).unwrap();
+        let exe = root.path().join("wineo");
+        let script = format!("#!/bin/sh\ncat >/dev/null\ncat '{}'\n", answer.display());
+        write_script(&exe, &script);
+        match start(&exe, None, &spec()) {
+            Err(Error::StartFailed(message)) => message,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn pseudo(message: &Message) -> String {
+        const CATALOG: &str = "core-supervisor-spec-read = NO SPEC";
+        const TAG: &str = "en-x-pseudo";
+        let language = wineo_l10n::find(TAG).unwrap();
+        wineo_l10n::with_catalog(TAG, CATALOG, || message.worded(language).to_string())
+    }
+
+    #[test]
+    fn a_failed_start_shows_the_supervisors_message() {
+        let error = Error::Io {
+            context: text!("core-supervisor-spec-read"),
+            source: io::Error::other("why\nnot"),
+        };
+        let line = Report::Failed(Message::of_error(&error)).to_line();
+        assert!(line.starts_with("failed-message {"), "{line}");
+        assert_eq!(line.matches('\n').count(), 1, "{line}");
+        let good = shown_for(&line);
+        assert_eq!(good.to_string(), "failed to read the run spec: why not");
+        assert_eq!(pseudo(&good), "NO SPEC: why not");
+
+        // From a supervisor that knows more messages than this one.
+        let newer = shown_for(&line.replace("spec-read", "later"));
+        assert_eq!(newer.to_string(), "failed to read the run spec: why not");
+        assert_eq!(pseudo(&newer), "failed to read the run spec: why not");
+
+        let plain = shown_for("failed no wine: here\n");
+        assert_eq!(pseudo(&plain), "no wine: here");
+    }
+
+    #[test]
+    fn a_report_that_cant_be_read_is_never_shown() {
+        const GONE: &str = "the supervisor exited without reporting back (exit status: 0)";
+        let line = Report::Failed("SECRET".into()).to_line();
+        for reply in [
+            "",
+            "SECRET\n",
+            "failed-message SECRET\n",
+            "failed-message {\"SECRET\":1}\n",
+            "failed SECRET",
+            line.trim_end(),
+            &line[..line.len() - 3],
+        ] {
+            assert_eq!(shown_for(reply).to_string(), GONE, "{reply:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_that_cant_be_encoded_is_sent_in_english() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = Path::new(std::ffi::OsStr::from_bytes(b"/a\n\xff"));
+        let message = Message::from(text!("core-supervisor-run", path));
+        assert_eq!(
+            Report::Failed(message).to_line(),
+            "failed failed to run /a \u{fffd}\n"
+        );
+    }
+
+    /// The run's details can hold an Epic game's secrets, and the parser
+    /// quotes what it can't take.
+    #[test]
+    fn a_broken_spec_never_shows_what_it_held() {
+        let text = toml::to_string(&spec()).unwrap();
+        let broken = text.replacen("stop_timeout = 10", "stop_timeout = \"SECRET\"", 1);
+        assert_ne!(broken, text);
+        let parser = toml::from_str::<Spec>(&broken).unwrap_err();
+        assert!(parser.message().contains("SECRET"), "{parser}");
+        let error = read_spec(&broken).unwrap_err();
+        assert_eq!(error::chain(&error), "invalid run spec");
+        assert!(!format!("{error:?}").contains("SECRET"), "{error:?}");
+        let line = Report::Failed(Message::of_error(&error)).to_line();
+        assert!(!line.contains("SECRET"), "{line}");
+    }
+
     #[test]
     fn spec_round_trips_through_toml() {
-        let spec = Spec {
+        let spec = spec();
+        let text = toml::to_string(&spec).unwrap();
+        let parsed: Spec = toml::from_str(&text).unwrap();
+        assert_eq!(format!("{parsed:?}"), format!("{spec:?}"));
+    }
+
+    fn spec() -> Spec {
+        Spec {
             claim: Claim {
                 name: "app".to_owned(),
                 locks: Locks::at(PathBuf::from("/state/wineo/.locks")),
@@ -2028,9 +2135,6 @@ done
             },
             after: None,
             started: None,
-        };
-        let text = toml::to_string(&spec).unwrap();
-        let parsed: Spec = toml::from_str(&text).unwrap();
-        assert_eq!(format!("{parsed:?}"), format!("{spec:?}"));
+        }
     }
 }

@@ -1,0 +1,307 @@
+//! What core says, as values another language can word.
+//!
+//! `Text` is one sentence: a message id and its arguments. `Message` is an
+//! error or a warning kept whole: the finished English, and the layers it was
+//! made from. Both print English, so `--json`, logs, and an unconverted
+//! caller read what they always did, and a front end words a `Message` in the
+//! language it speaks with `Message::worded`.
+//!
+//! Core's English is in `locales/en-US/`, worded by a bundle of core's own.
+//! Nothing here reads the active language or registers a catalog.
+
+use std::borrow::Cow;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize, Serializer};
+use wineo_l10n::{Catalog, FluentArgs, Language, Messages, catalog};
+
+mod layers;
+mod message;
+mod report;
+
+pub use message::{Message, Say, Worded};
+
+use message::Parts;
+
+/// Core's catalogs, for a front end to register beside its own.
+pub const CATALOGS: &[Catalog] = &[
+    catalog!("en-US", "library.ftl"),
+    catalog!("en-US", "supervisor.ftl"),
+    catalog!("en-US", "trash.ftl"),
+];
+
+static ENGLISH: LazyLock<Messages> = LazyLock::new(|| Messages::new(wineo_l10n::EN_US, CATALOGS));
+
+/// The sentence `id`, with named arguments: `text!("core-trash-canceled")`,
+/// `text!("core-trash-id-invalid", id, dir = &entry.dir)`. A name on its own
+/// is the variable of that name. Arguments are borrowed, like `format!`'s.
+macro_rules! text {
+    ($id:literal $(, $name:ident $(= $value:expr)?)* $(,)?) => {
+        $crate::text::Text::new(
+            $id,
+            vec![$((
+                stringify!($name),
+                $crate::text::ToArg::to_arg(&$crate::text::text!(@value $name $(= $value)?)),
+            )),*],
+        )
+    };
+    (@value $name:ident) => { $name };
+    (@value $name:ident = $value:expr) => { $value };
+}
+pub(crate) use text;
+
+/// Returns a `text!` as the error.
+macro_rules! fail {
+    ($($text:tt)+) => {
+        return Err($crate::text::text!($($text)+).into())
+    };
+}
+pub(crate) use fail;
+
+/// One sentence of core's. It prints as English.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Text(Words);
+
+/// What a `Text` holds, apart so that a report can carry it whole while a
+/// `Text` anywhere else serializes as its English.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Words {
+    Plain(String),
+    Named {
+        id: Cow<'static, str>,
+        args: Vec<(Cow<'static, str>, Arg)>,
+    },
+}
+
+/// One argument of a `Text`.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Arg {
+    /// A name, a number's digits, or anything else shown as it is.
+    Word(String),
+    Path(PathBuf),
+    Count(u64),
+    #[doc(hidden)]
+    Text(Nested),
+    #[doc(hidden)]
+    Message(Parts),
+    List(Vec<Arg>),
+}
+
+/// A `Text` inside another.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Nested(Words);
+
+/// A number that only picks a plural form. The digits a message shows are an
+/// argument of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Count(u64);
+
+/// `n` as a message's plural selector.
+pub fn count(n: usize) -> Count {
+    Count(n as u64)
+}
+
+/// Who a sentence is worded for.
+#[derive(Clone, Copy)]
+enum Voice<'a> {
+    /// Core's own, which always says something.
+    English,
+    /// A language's catalogs, where anything missing leaves the whole
+    /// message unsaid.
+    In(&'a Language),
+}
+
+impl Text {
+    #[doc(hidden)]
+    pub fn new(id: &'static str, args: Vec<(&'static str, Arg)>) -> Self {
+        Self(Words::Named {
+            id: id.into(),
+            args: args
+                .into_iter()
+                .map(|(name, arg)| (name.into(), arg))
+                .collect(),
+        })
+    }
+
+    /// Text from outside wineo, like the system's or another program's, which
+    /// stays as it is in every language. Until core's sentences are all in
+    /// its catalogs, one that isn't yet is plain too.
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self(Words::Plain(text.into()))
+    }
+}
+
+impl Words {
+    fn say(&self, voice: Voice<'_>) -> Option<String> {
+        let (id, args) = match self {
+            Self::Plain(text) => return Some(text.clone()),
+            Self::Named { id, args } => (id, args),
+        };
+        let mut values = FluentArgs::with_capacity(args.len());
+        for (name, arg) in args {
+            match arg {
+                Arg::Count(count) => values.set(name.as_ref(), *count),
+                arg => values.set(name.as_ref(), arg.say(voice)?),
+            }
+        }
+        match voice {
+            Voice::In(language) => wineo_l10n::message_in(language, id, &values),
+            Voice::English => Some(
+                ENGLISH
+                    .format(id, &values)
+                    .unwrap_or_else(|| bare(id, args)),
+            ),
+        }
+    }
+}
+
+/// A sentence core's own English can't word: its id and every argument, so
+/// no fact is lost.
+fn bare(id: &str, args: &[(Cow<'static, str>, Arg)]) -> String {
+    let args: Vec<String> = args
+        .iter()
+        .map(|(name, arg)| {
+            let value = arg.say(Voice::English).unwrap_or_default();
+            format!("{name}: {value}")
+        })
+        .collect();
+    if args.is_empty() {
+        id.to_owned()
+    } else {
+        format!("{id} ({})", args.join(", "))
+    }
+}
+
+impl Arg {
+    fn say(&self, voice: Voice<'_>) -> Option<String> {
+        match self {
+            Self::Word(word) => Some(word.clone()),
+            Self::Path(path) => Some(path.display().to_string()),
+            Self::Count(count) => Some(count.to_string()),
+            Self::Text(text) => text.0.say(voice),
+            Self::Message(message) => message.say(voice),
+            Self::List(items) => {
+                let items: Option<Vec<String>> = items.iter().map(|item| item.say(voice)).collect();
+                Some(items?.join(", "))
+            }
+        }
+    }
+}
+
+impl fmt::Display for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.say(Voice::English).unwrap_or_default())
+    }
+}
+
+/// `fail!` returns one as an error.
+impl std::error::Error for Text {}
+
+impl Serialize for Text {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// A sentence that isn't in the catalogs yet.
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Self::plain(text)
+    }
+}
+
+/// A sentence that isn't in the catalogs yet.
+impl From<&str> for Text {
+    fn from(text: &str) -> Self {
+        Self::plain(text)
+    }
+}
+
+/// What `text!` takes as an argument.
+#[doc(hidden)]
+pub trait ToArg {
+    fn to_arg(&self) -> Arg;
+}
+
+impl<T: ToArg + ?Sized> ToArg for &T {
+    fn to_arg(&self) -> Arg {
+        (**self).to_arg()
+    }
+}
+
+impl ToArg for str {
+    fn to_arg(&self) -> Arg {
+        Arg::Word(self.to_owned())
+    }
+}
+
+impl ToArg for String {
+    fn to_arg(&self) -> Arg {
+        self.as_str().to_arg()
+    }
+}
+
+impl ToArg for Path {
+    fn to_arg(&self) -> Arg {
+        Arg::Path(self.to_owned())
+    }
+}
+
+impl ToArg for PathBuf {
+    fn to_arg(&self) -> Arg {
+        self.as_path().to_arg()
+    }
+}
+
+impl ToArg for Count {
+    fn to_arg(&self) -> Arg {
+        Arg::Count(self.0)
+    }
+}
+
+impl ToArg for Text {
+    fn to_arg(&self) -> Arg {
+        Arg::Text(Nested(self.0.clone()))
+    }
+}
+
+impl ToArg for Message {
+    fn to_arg(&self) -> Arg {
+        Arg::Message(self.parts().clone())
+    }
+}
+
+/// Shown with commas between.
+impl<T: ToArg> ToArg for [T] {
+    fn to_arg(&self) -> Arg {
+        Arg::List(self.iter().map(ToArg::to_arg).collect())
+    }
+}
+
+impl<T: ToArg> ToArg for Vec<T> {
+    fn to_arg(&self) -> Arg {
+        self.as_slice().to_arg()
+    }
+}
+
+/// A number is its digits, never Fluent's idea of them.
+macro_rules! digits {
+    ($($number:ty),+) => {
+        $(impl ToArg for $number {
+            fn to_arg(&self) -> Arg {
+                Arg::Word(self.to_string())
+            }
+        })+
+    };
+}
+digits!(u16, u32, u64, usize, i32, i64);
+
+#[cfg(test)]
+mod tests;

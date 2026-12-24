@@ -1085,12 +1085,12 @@ fn unreadable_error(path: &Path, failure: ReadFailure) -> Error {
     let source = match failure {
         ReadFailure::Io(error) => {
             return Error::Io {
-                context: format!("failed to read {}", path.display()),
+                context: format!("failed to read {}", path.display()).into(),
                 source: error,
             };
         }
         ReadFailure::NotUtf8 { .. } => Error::Io {
-            context: format!("failed to read {}", path.display()),
+            context: format!("failed to read {}", path.display()).into(),
             source: io::Error::new(io::ErrorKind::InvalidData, NOT_UTF8),
         },
         ReadFailure::Parse { error: source, .. } => Error::ConfigParse {

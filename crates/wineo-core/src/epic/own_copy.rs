@@ -174,7 +174,7 @@ pub fn download(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
             return Err(crate::Error::Io {
-                context: format!("failed to read {}", destination.display()),
+                context: format!("failed to read {}", destination.display()).into(),
                 source: error,
             }
             .into());
@@ -282,7 +282,7 @@ pub(crate) fn remove_older(paths: &Paths, keep: &str) -> Result<Vec<PathBuf>, Er
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(removed),
         Err(error) => {
             return Err(crate::Error::Io {
-                context: format!("failed to read {}", dir.display()),
+                context: format!("failed to read {}", dir.display()).into(),
                 source: error,
             }
             .into());

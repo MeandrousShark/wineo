@@ -526,31 +526,7 @@ impl Paths {
     /// like the paths an error names. Only a whole path is contracted, so
     /// `/home/ann2` or `/mnt/home/ann` is left alone when home is `/home/ann`.
     pub fn contract_text(&self, text: &str) -> String {
-        let Some(home) = self.home.to_str().filter(|home| *home != "/") else {
-            return text.to_owned();
-        };
-        let in_path = |char: char| char.is_alphanumeric() || matches!(char, '/' | '-' | '_' | '.');
-        let mut out = String::with_capacity(text.len());
-        let mut rest = text;
-        while let Some(at) = rest.find(home) {
-            let before = match at {
-                0 => out.chars().last(),
-                _ => rest[..at].chars().last(),
-            };
-            let mut after = rest[at + home.len()..].chars();
-            // A period ending a sentence isn't part of the path.
-            let ends = match after.next() {
-                None | Some('/') => true,
-                Some('.') => !after.next().is_some_and(in_path),
-                Some(char) => !in_path(char),
-            };
-            out.push_str(&rest[..at]);
-            let starts = !before.is_some_and(in_path);
-            out.push_str(if starts && ends { "~" } else { home });
-            rest = &rest[at + home.len()..];
-        }
-        out.push_str(rest);
-        out
+        contract_text(&self.home, text)
     }
 
     /// The config form of a path. Inside a portable folder it is relative to
@@ -852,6 +828,35 @@ fn existing_len(path: &Path) -> usize {
     let mut base = path.to_owned();
     while base.symlink_metadata().is_err() && base.pop() {}
     base.components().count()
+}
+
+/// `Paths::contract_text` for the home folder `home`.
+pub(crate) fn contract_text(home: &Path, text: &str) -> String {
+    let Some(home) = home.to_str().filter(|home| *home != "/") else {
+        return text.to_owned();
+    };
+    let in_path = |char: char| char.is_alphanumeric() || matches!(char, '/' | '-' | '_' | '.');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(home) {
+        let before = match at {
+            0 => out.chars().last(),
+            _ => rest[..at].chars().last(),
+        };
+        let mut after = rest[at + home.len()..].chars();
+        // A period ending a sentence isn't part of the path.
+        let ends = match after.next() {
+            None | Some('/') => true,
+            Some('.') => !after.next().is_some_and(in_path),
+            Some(char) => !in_path(char),
+        };
+        out.push_str(&rest[..at]);
+        let starts = !before.is_some_and(in_path);
+        out.push_str(if starts && ends { "~" } else { home });
+        rest = &rest[at + home.len()..];
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]

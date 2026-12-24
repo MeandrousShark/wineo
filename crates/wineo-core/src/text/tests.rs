@@ -1,0 +1,454 @@
+use std::io;
+use std::path::Path;
+
+use anyhow::{Context, anyhow};
+use wineo_l10n::{find, with_catalog};
+
+use super::{Message, Say, Text, Worded, count};
+use crate::error::{Error, IoContext, chain};
+use crate::paths::Paths;
+
+const PSEUDO: &str = "en-x-pseudo";
+
+/// `message` in a language that has only `catalog`.
+fn worded(catalog: &'static str, message: &Message) -> Worded {
+    with_catalog(PSEUDO, catalog, || message.worded(find(PSEUDO).unwrap()))
+}
+
+fn said(catalog: &'static str, message: &Message) -> String {
+    let worded = worded(catalog, message);
+    assert_eq!(worded.excerpt, None);
+    worded.text
+}
+
+fn missing() -> io::Error {
+    io::Error::from_raw_os_error(2)
+}
+
+const NOT_FOUND: &str = "No such file or directory (os error 2)";
+
+const BASIC: &str = "
+core-trash-config-missing = NO CONFIG
+core-trash-inspecting = LOOKING { $path }
+core-trash-syncing = SYNC { $path }
+core-trash-id-invalid = BAD { $id }
+core-trash-remove-shared = { $names } SHARE { $path }
+core-trash-remove-lost = LOST { $name }
+core-trash-manifest-unreadable = { $file } UNREAD: { $error }
+core-library-create = CREATE { $path }
+";
+
+#[test]
+fn a_text_prints_its_english() {
+    let id = "../x";
+    assert_eq!(
+        text!("core-trash-id-invalid", id).to_string(),
+        "invalid trash ID `../x`"
+    );
+    assert_eq!(
+        text!(
+            "core-trash-remove-shared",
+            path = Path::new("/p"),
+            names = vec!["a", "b"],
+        )
+        .to_string(),
+        "prefix /p is also used by a, b"
+    );
+    assert_eq!(
+        serde_json::to_string(&text!("core-trash-id-invalid", id = "x")).unwrap(),
+        r#""invalid trash ID `x`""#
+    );
+    assert_eq!(
+        Text::plain("as { $it } is\n").to_string(),
+        "as { $it } is\n"
+    );
+}
+
+/// Core's English can't be missing one a call site names, which a guard
+/// holds; if it ever is, nothing the sentence knew is lost.
+#[test]
+fn a_sentence_with_no_english_shows_its_id_and_arguments() {
+    let inner = text!("core-trash-id-invalid", id = "x");
+    let error = Text::new(
+        "core-none",
+        vec![
+            ("path", super::ToArg::to_arg(Path::new("/p"))),
+            ("error", super::ToArg::to_arg(&inner)),
+            ("count", super::ToArg::to_arg(&count(3))),
+        ],
+    );
+    assert_eq!(
+        error.to_string(),
+        "core-none (path: /p, error: invalid trash ID `x`, count: 3)"
+    );
+    assert_eq!(Text::new("core-none", Vec::new()).to_string(), "core-none");
+    // An argument the message needs and doesn't get.
+    assert_eq!(
+        Text::new("core-trash-id-invalid", Vec::new()).to_string(),
+        "core-trash-id-invalid"
+    );
+}
+
+#[test]
+fn a_sentence_is_worded_with_everything_in_it() {
+    let error = Message::from(text!("core-trash-id-invalid", id = "x"));
+    let outer = text!("core-trash-manifest-unreadable", file = "m", error).into();
+    assert_eq!(said(BASIC, &outer), "m UNREAD: BAD x");
+    let list = text!(
+        "core-trash-remove-shared",
+        path = Path::new("/p"),
+        names = vec![text!("core-trash-config-missing"), Text::plain("b")]
+    );
+    assert_eq!(said(BASIC, &list.into()), "NO CONFIG, b SHARE /p");
+}
+
+/// `.say` on wineo's errors, with plain contexts, a typed one, and a front
+/// end's own sentence between and around them.
+#[test]
+fn every_layer_is_worded_in_its_place() {
+    let failed: Result<(), Error> = IoContext::context(Err(missing()), || {
+        text!("core-library-create", path = Path::new("/a"))
+    });
+    let error = failed
+        .say(|| text!("core-trash-inspecting", path = Path::new("/b")))
+        .context("plain")
+        .say(|| text!("core-trash-config-missing"))
+        .say(|| text!("core-trash-remove-lost", name = "game"))
+        .context("around")
+        .unwrap_err();
+    let english = format!(
+        "around: game's last run was lost; clean it up with `wineo stop game` first: it has no config payload: plain: inspecting /b: failed to create /a: {NOT_FOUND}"
+    );
+    assert_eq!(format!("{error:#}"), english);
+    let message = Message::of(&error);
+    assert_eq!(message.to_string(), english);
+    assert_eq!(
+        said(BASIC, &message),
+        format!("around: LOST game: NO CONFIG: plain: LOOKING /b: CREATE /a: {NOT_FOUND}")
+    );
+    // What's below still answers to its type.
+    assert!(matches!(
+        error.downcast_ref::<Error>(),
+        Some(Error::Io { .. })
+    ));
+    assert_eq!(
+        error
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<io::Error>())
+            .map(io::Error::kind),
+        Some(io::ErrorKind::NotFound)
+    );
+}
+
+#[test]
+fn the_top_is_only_the_outermost_sentence() {
+    let error = Err::<(), _>(missing())
+        .say(|| text!("core-trash-config-missing"))
+        .say(|| text!("core-trash-remove-lost", name = "game"))
+        .unwrap_err();
+    let top = Message::top(&error);
+    assert_eq!(top.to_string(), error.to_string());
+    assert_eq!(said(BASIC, &top), "LOST game");
+    let error = Error::Io {
+        context: text!("core-library-create", path = Path::new("/a")),
+        source: missing(),
+    };
+    assert_eq!(said(BASIC, &Message::top_error(&error)), "CREATE /a");
+    assert_eq!(
+        said(BASIC, &Message::of_error(&error)),
+        format!("CREATE /a: {NOT_FOUND}")
+    );
+}
+
+#[test]
+fn nothing_becomes_an_error_with_nothing_below_it() {
+    let error = None::<()>
+        .say(|| text!("core-trash-config-missing"))
+        .unwrap_err();
+    assert_eq!(error.chain().count(), 1);
+    assert_eq!(said(BASIC, &Message::of(&error)), "NO CONFIG");
+    assert_eq!(Some(4).say(|| "never").unwrap(), 4);
+}
+
+#[test]
+fn a_failed_check_returns_its_sentence() {
+    fn check() -> anyhow::Result<()> {
+        fail!("core-trash-id-invalid", id = "x");
+    }
+    let error = check().unwrap_err();
+    assert!(error.is::<Text>());
+    assert_eq!(said(BASIC, &Message::of(&error)), "BAD x");
+}
+
+/// A message stored from an error, then returned as one again.
+#[test]
+fn a_stored_message_reads_the_same_twice() {
+    let error = Err::<(), _>(missing())
+        .say(|| text!("core-trash-config-missing"))
+        .unwrap_err();
+    let stored = Message::of(&error);
+    for _ in 0..2 {
+        let again = anyhow::Error::from(stored.clone());
+        assert_eq!(format!("{again:#}"), stored.to_string());
+        assert_eq!(
+            said(BASIC, &Message::of(&again)),
+            format!("NO CONFIG: {NOT_FOUND}")
+        );
+    }
+}
+
+fn io(path: &str) -> Error {
+    Error::Io {
+        context: text!("core-library-create", path = Path::new(path)),
+        source: missing(),
+    }
+}
+
+#[test]
+fn a_boxed_core_error_is_read_as_usual() {
+    let error = Error::LibraryUnreadable {
+        newer_version: false,
+        source: Box::new(io("/a")),
+    };
+    let top = error.to_string();
+    assert_eq!(
+        said(BASIC, &Message::of_error(&error)),
+        format!("{top}: CREATE /a: {NOT_FOUND}")
+    );
+}
+
+#[test]
+fn a_whole_error_inside_a_variant_takes_its_place() {
+    use crate::gog::covers::CoverError;
+    let inner = Err::<(), _>(io("/a"))
+        .say(|| text!("core-trash-config-missing"))
+        .unwrap_err();
+    let error = CoverError::Skipped(inner);
+    let whole = format!("NO CONFIG: CREATE /a: {NOT_FOUND}");
+    assert_eq!(said(BASIC, &Message::of_error(&error)), whole);
+    // Its top is the whole chain in English, so it is here too.
+    assert_eq!(said(BASIC, &Message::top_error(&error)), whole);
+}
+
+#[test]
+fn a_transparent_variant_is_read_once() {
+    let error = Error::Network(Box::new(io("/a")));
+    assert_eq!(chain(&error), format!("failed to create /a: {NOT_FOUND}"));
+    assert_eq!(
+        said(BASIC, &Message::of_error(&error)),
+        format!("CREATE /a: {NOT_FOUND}")
+    );
+    let error = anyhow::Error::from(error);
+    assert_eq!(said(BASIC, &Message::top(&error)), "CREATE /a");
+}
+
+/// English says these twice, as it always has. Another language says them
+/// once.
+#[test]
+fn a_source_printed_and_declared_is_worded_once() {
+    use crate::steam::api::ApiError;
+    use crate::steam::appinfo::ReadError;
+    use crate::steam::owned::OwnedError;
+    let around = |error: anyhow::Error| {
+        Message::of(
+            &Err::<(), _>(error)
+                .say(|| text!("core-trash-config-missing"))
+                .unwrap_err(),
+        )
+    };
+    let api = around(OwnedError::Api(ApiError::Status(503)).into());
+    let status = "Steam answered with status 503";
+    assert_eq!(
+        api.to_string(),
+        format!("it has no config payload: {status}: {status}")
+    );
+    assert_eq!(said(BASIC, &api), format!("NO CONFIG: {status}"));
+    let read = around(ReadError::Io(missing()).into());
+    assert_eq!(
+        said(BASIC, &read),
+        format!("NO CONFIG: appinfo.vdf can't be read: {NOT_FOUND}")
+    );
+}
+
+#[test]
+fn a_type_nobody_knows_stays_in_english() {
+    let error = Err::<(), _>(anyhow!("theirs"))
+        .say(|| text!("core-trash-config-missing"))
+        .unwrap_err();
+    assert_eq!(said(BASIC, &Message::of(&error)), "NO CONFIG: theirs");
+}
+
+/// One sentence that can't be worded leaves the whole message in English,
+/// never half of it.
+#[test]
+fn a_message_is_never_half_worded() {
+    let error = Err::<(), _>(io("/a"))
+        .say(|| text!("core-trash-config-missing"))
+        .unwrap_err();
+    let message = Message::of(&error);
+    let english = message.to_string();
+    for catalog in [
+        // Missing, outside or inside.
+        "core-trash-config-missing =\n    .gone = x\ncore-library-create = CREATE { $path }",
+        "core-trash-config-missing = NO CONFIG\ncore-library-create =\n    .gone = x",
+        // Asks for something it isn't given.
+        "core-trash-config-missing = NO CONFIG\ncore-library-create = CREATE { $where }",
+    ] {
+        assert_eq!(said(catalog, &message), english, "{catalog}");
+    }
+    // One that leaves out its argument is still that language's.
+    assert_eq!(
+        said(
+            "core-trash-config-missing = NO CONFIG\ncore-library-create = CREATE",
+            &message
+        ),
+        format!("NO CONFIG: CREATE: {NOT_FOUND}")
+    );
+}
+
+/// Pirate and Shakespearean have none of core's messages, and English is
+/// what's stored.
+#[test]
+fn a_language_that_leaves_core_out_shows_its_english() {
+    let message = Message::from(text!("core-trash-config-missing"));
+    for tag in ["en-US", "en-x-pirate", "en-x-bard"] {
+        let worded = with_catalog(tag, "core-trash-config-missing = WRONG", || {
+            message.worded(find(tag).unwrap())
+        });
+        assert_eq!(worded.to_string(), "it has no config payload", "{tag}");
+    }
+}
+
+#[test]
+fn finishing_touches_are_done_to_every_wording() {
+    let catalog = "core-library-create = CREATE { $path }..\n    now. ";
+    let message = |path| Message::from(text!("core-library-create", path = Path::new(path)));
+    let stopped = text!("core-library-restore", name = "a", error = message("/p"));
+    assert_eq!(
+        Message::from(stopped).without_stop().to_string(),
+        "Can't restore a in library.toml: failed to create /p"
+    );
+    assert_eq!(
+        said(catalog, &message("/p").without_stop()),
+        "CREATE /p..\nnow"
+    );
+    assert_eq!(said(catalog, &message("/p").spaced()), "CREATE /p.. now.");
+    assert_eq!(
+        said(catalog, &message("/p\n  q").one_line()),
+        "CREATE /p q.. now."
+    );
+    assert_eq!(
+        message("/p\n  q").one_line().to_string(),
+        "failed to create /p q"
+    );
+    let home = tempfile::tempdir().unwrap();
+    let at = home.path().to_owned();
+    let paths = Paths::from_lookup(move |key| (key == "HOME").then(|| at.clone().into())).unwrap();
+    let inside = home.path().join("x");
+    let contracted = message(inside.to_str().unwrap()).contracted(&paths);
+    assert_eq!(contracted.to_string(), "failed to create ~/x");
+    assert_eq!(said(BASIC, &contracted), "CREATE ~/x");
+}
+
+#[test]
+fn messages_are_equal_by_their_english() {
+    let named = Message::from(text!("core-trash-config-missing"));
+    assert_eq!(named, Message::from("it has no config payload"));
+    assert_ne!(named, Message::from("other"));
+    assert_eq!(
+        serde_json::to_string(&named).unwrap(),
+        r#""it has no config payload""#
+    );
+}
+
+/// The notes no file could hold come after everything, however deep they
+/// were and whatever a translation does.
+#[test]
+fn an_excerpt_survives_every_translation() {
+    let notes = "  first { $line }\n\nlast \n";
+    let warning = Message::from(text!("core-trash-config-missing")).with_excerpt(notes);
+    let error = Err::<(), _>(io("/a"))
+        .say(|| warning.clone())
+        .say(|| text!("core-trash-remove-lost", name = "game"))
+        .unwrap_err();
+    let deep = Message::from(text!(
+        "core-trash-manifest-unreadable",
+        file = "m",
+        error = Message::of(&error)
+    ))
+    .one_line();
+    let english = Message::of(&error).to_string();
+    assert_eq!(
+        english,
+        format!(
+            "game's last run was lost; clean it up with `wineo stop game` first: it has no config payload\n{notes}: failed to create /a: {NOT_FOUND}"
+        )
+    );
+    let good = worded(BASIC, &Message::of(&error));
+    assert_eq!(
+        good.text,
+        format!("LOST game: NO CONFIG: CREATE /a: {NOT_FOUND}")
+    );
+    assert_eq!(good.excerpt.as_deref(), Some(notes));
+    assert_eq!(
+        good.within(|text| format!("<{text}>")),
+        format!("<LOST game: NO CONFIG: CREATE /a: {NOT_FOUND}>\n{notes}")
+    );
+    // Leaving out every argument, the error with the notes among them.
+    let bare = "core-trash-manifest-unreadable = NOTHING
+core-trash-config-missing = NO CONFIG
+core-trash-remove-lost = LOST
+core-library-create = CREATE";
+    assert_eq!(worded(bare, &deep).to_string(), format!("NOTHING\n{notes}"));
+    // English has them where they always were.
+    let gone = "core-trash-config-missing =\n    .gone = x";
+    assert_eq!(worded(gone, &Message::of(&error)).excerpt, None);
+    assert_eq!(worded(gone, &Message::of(&error)).to_string(), english);
+}
+
+#[test]
+fn a_message_travels_as_one_line() {
+    let error = Err::<(), _>(io("/a"))
+        .say(|| text!("core-trash-config-missing"))
+        .unwrap_err();
+    let message = Message::of(&error).with_excerpt("a\nb").spaced();
+    let line = message.encode().unwrap();
+    assert!(!line.contains('\n'), "{line}");
+    let back = Message::decode(&line).unwrap();
+    assert_eq!(back, message);
+    let worded = worded(BASIC, &back);
+    assert_eq!(worded.text, format!("NO CONFIG: CREATE /a: {NOT_FOUND}"));
+    assert_eq!(worded.excerpt.as_deref(), Some("a\nb"));
+}
+
+/// A newer wineo's supervisor can send what this one doesn't know.
+#[test]
+fn an_unknown_part_leaves_the_english_half() {
+    let message = Message::from(text!("core-trash-id-invalid", id = "x")).spaced();
+    let line = message.encode().unwrap();
+    assert_eq!(said(BASIC, &Message::decode(&line).unwrap()), "BAD x");
+    for (known, unknown) in [
+        ("core-trash-id-invalid", "core-trash-later"),
+        ("[\"id\",", "[\"name\","),
+        ("\"spaced\"", "\"shouted\""),
+        ("{\"word\":", "{\"color\":"),
+        ("\"english\":", "\"later\":1,\"english\":"),
+    ] {
+        let changed = line.replacen(known, unknown, 1);
+        assert_ne!(changed, line, "{known}");
+        let back = Message::decode(&changed).unwrap();
+        assert_eq!(said(BASIC, &back), "invalid trash ID `x`", "{unknown}");
+    }
+    for broken in ["", "{}", "[]", "nope", &line[..line.len() - 1]] {
+        assert!(Message::decode(broken).is_none(), "{broken}");
+    }
+}
+
+#[test]
+fn a_path_that_isnt_text_cant_be_encoded() {
+    use std::os::unix::ffi::OsStrExt;
+    let path = Path::new(std::ffi::OsStr::from_bytes(b"/a\xff"));
+    let message = Message::from(text!("core-library-create", path));
+    assert_eq!(message.encode(), None);
+    assert_eq!(message.to_string(), "failed to create /a\u{fffd}");
+}

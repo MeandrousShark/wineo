@@ -509,10 +509,13 @@ impl Running {
             return Err(Error::Unsettled(STARTED_UNCONFIRMED.to_owned()));
         }
         if exited_first && !status.success() {
-            return Err(Error::StartFailed(format!(
-                "the started hook exited with code {}.",
-                crate::runtime::exit_code(status)
-            )));
+            return Err(Error::StartFailed(
+                format!(
+                    "the started hook exited with code {}.",
+                    crate::runtime::exit_code(status)
+                )
+                .into(),
+            ));
         }
         Ok(())
     }

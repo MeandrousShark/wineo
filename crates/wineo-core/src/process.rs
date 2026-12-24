@@ -686,7 +686,7 @@ pub(crate) fn signal_pinned(
     still_meant: impl FnOnce() -> crate::error::Result<bool>,
 ) -> crate::error::Result<bool> {
     let failed = |err: io::Error| crate::error::Error::Io {
-        context: format!("failed to signal process {pid}"),
+        context: format!("failed to signal process {pid}").into(),
         source: err,
     };
     let Some(member) = Member::pin(pid).map_err(failed)? else {

@@ -79,6 +79,7 @@ pub mod templates;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_support;
+pub mod text;
 pub mod themes;
 // Shared with the other crates and the integration tests, which include the
 // same file.

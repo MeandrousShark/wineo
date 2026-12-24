@@ -1529,7 +1529,7 @@ thread_local! {
 
 fn read_optional_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
     files::read_optional(path).map_err(|error| Error::Io {
-        context: format!("failed to read {}", path.display()),
+        context: format!("failed to read {}", path.display()).into(),
         source: error,
     })
 }
@@ -1555,14 +1555,14 @@ fn invalid_json(path: &Path, message: impl Into<String>) -> Error {
 
 fn invalid_json_source(path: &Path, message: String) -> Error {
     Error::Io {
-        context: format!("invalid Heroic JSON {}: {message}", path.display()),
+        context: format!("invalid Heroic JSON {}: {message}", path.display()).into(),
         source: io::Error::new(io::ErrorKind::InvalidData, message),
     }
 }
 
 fn missing_file(path: &Path, message: impl Into<String>) -> Error {
     Error::Io {
-        context: format!("{}: {}", path.display(), message.into()),
+        context: format!("{}: {}", path.display(), message.into()).into(),
         source: io::Error::new(io::ErrorKind::NotFound, "Heroic metadata is missing"),
     }
 }

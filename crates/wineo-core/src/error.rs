@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use crate::config::{Arch, Launcher};
 use crate::operation::Operation;
+use crate::text::{Message, Text};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -52,7 +53,7 @@ pub const NEWER_VERSION_HINT: &str =
 pub enum Error {
     #[error("{context}")]
     Io {
-        context: String,
+        context: Text,
         #[source]
         source: io::Error,
     },
@@ -476,7 +477,7 @@ pub enum Error {
     Changed(String),
 
     #[error("{0}")]
-    StartFailed(String),
+    StartFailed(Message),
 
     #[error("still running after {0} seconds")]
     StillRunning(u64),
@@ -580,13 +581,13 @@ pub fn one_line(text: impl std::fmt::Display) -> String {
 }
 
 pub(crate) trait IoContext<T> {
-    fn context(self, context: impl FnOnce() -> String) -> Result<T>;
+    fn context<C: Into<Text>>(self, context: impl FnOnce() -> C) -> Result<T>;
 }
 
 impl<T> IoContext<T> for io::Result<T> {
-    fn context(self, context: impl FnOnce() -> String) -> Result<T> {
+    fn context<C: Into<Text>>(self, context: impl FnOnce() -> C) -> Result<T> {
         self.map_err(|source| Error::Io {
-            context: context(),
+            context: context().into(),
             source,
         })
     }

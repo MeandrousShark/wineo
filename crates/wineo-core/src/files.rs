@@ -293,7 +293,7 @@ pub(crate) fn persist_config_synced(path: &Path, target: &Path, contents: &[u8])
 /// failed write.
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
-struct Refused(String);
+pub(crate) struct Refused(String);
 
 /// A config's path and the target its lock was keyed on.
 #[derive(Clone, Copy)]
@@ -425,7 +425,7 @@ impl<'a> Destination<'a> {
                 message: message.clone(),
             },
             None => Error::Io {
-                context: format!("failed to write {}", path.display()),
+                context: format!("failed to write {}", path.display()).into(),
                 source,
             },
         }
