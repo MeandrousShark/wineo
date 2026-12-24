@@ -204,6 +204,11 @@ pub(crate) struct App {
     pad_clock: Option<Instant>,
     /// The hint bar shows, in the labels of the last pad pressed.
     pad_hint: Option<pad::Style>,
+    /// Whether a text field has focus, by the last answer since the hints
+    /// came up. None until the first.
+    pad_text_focused: Option<bool>,
+    /// Counts those checks, so only the newest one's answer is kept.
+    pad_text_asked: u64,
     /// A held direction's next repeat.
     pad_wake: wake::Wake,
     /// When a remap row waiting for a pad button gives up.
@@ -820,6 +825,8 @@ pub(crate) enum Message {
     /// The key a pad press stands for, and whether a text field had focus
     /// when it was pressed.
     PadKey(keyboard::Key, keyboard::Modifiers, bool),
+    /// Whether a text field has focus, for the hints, tagged with its check.
+    PadTextFocus(u64, bool),
     /// The pointer moved, which hides the controller hints.
     PointerMoved,
     /// A remap row's wait for a pad button may be over, tagged with its
@@ -862,6 +869,8 @@ impl App {
             #[cfg(test)]
             pad_clock: None,
             pad_hint: None,
+            pad_text_focused: None,
+            pad_text_asked: 0,
             pad_wake: wake::Wake::default(),
             capture_wake: wake::Wake::default(),
             capture_pressed_off: None,
@@ -2194,6 +2203,10 @@ impl App {
             Message::PadRepeat(generation) => self.pad_repeat(generation),
             Message::PadKey(key, modifiers, text_focused) => {
                 self.pad_key(key, modifiers, text_focused)
+            }
+            Message::PadTextFocus(asked, focused) => {
+                self.text_focus_answered(asked, focused);
+                Task::none()
             }
             Message::CaptureTimeout(generation) => self.capture_timeout(generation),
             Message::PointerMoved => {

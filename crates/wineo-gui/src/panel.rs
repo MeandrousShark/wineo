@@ -322,6 +322,11 @@ impl App {
             _ => self.chosen_target(card),
         }
     }
+    /// Whether other work keeps `card` from starting, as the panel draws it:
+    /// from the stored facts, which a launch reads again live.
+    pub(crate) fn drawn_operation_busy(&self, card: &Card) -> bool {
+        self.operation.is_some() || self.tool_blocks_launch_with(&self.facts, &card.name)
+    }
     /// The panel's log shows: open, and in a panel that isn't hidden by a
     /// coverflow card.
     pub(crate) fn panel_log_visible(&self) -> bool {
@@ -950,8 +955,7 @@ impl App {
             crate::ends::MIN_LEFT,
         );
         body = body.push(container(heading).width(Fill).padding([12, 16]));
-        let operation_busy =
-            self.operation.is_some() || self.tool_blocks_launch_with(&self.facts, &card.name);
+        let operation_busy = self.drawn_operation_busy(card);
         let mut actions = row![].spacing(8).align_y(Center);
         let mut target_picker: Option<Element<'_, Message>> = None;
         if card.error.is_none() {
