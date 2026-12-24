@@ -9,7 +9,7 @@ use iced::{Color, Rectangle};
 use super::*;
 use crate::layout_probe::lay_out;
 use crate::theme::{PRESETS, Palette, Preset};
-use appearance::{Edit, READABILITY_ID, Slot, name_taken_note};
+use appearance::{Edit, MOTION_ID, Slot, name_taken_note};
 use theme_colors::{
     COPY_ID, DELETE_CONFIRM_ID, DELETE_ID, KEEP_ID, NAME_ID, RENAME_APPLY_ID, RENAME_CANCEL_ID,
     RENAME_ID, color_id, invalid_color,
@@ -850,7 +850,7 @@ fn keyboard_reaches_every_colors_control() {
         positions.windows(2).all(|pair| pair[0] < pair[1]),
         "{ids:?}"
     );
-    assert_eq!(ids.last(), Some(&id(READABILITY_ID)));
+    assert_eq!(ids.last(), Some(&id(MOTION_ID)));
     edit(&mut app, Edit::RenameOpen(copy.clone()));
     let ids = focusable_ids(&app, &paths);
     for wanted in [NAME_ID, RENAME_APPLY_ID, RENAME_CANCEL_ID] {

@@ -61,7 +61,12 @@ impl App {
             Message::Key(key, modifiers, status) => {
                 let captured = library && status == iced::event::Status::Captured;
                 let taken = (guarded && once_per_press(&key, modifiers))
-                    || ((menu || captured) && menu_once_per_press(&key));
+                    || ((menu || captured) && menu_once_per_press(&key))
+                    // A Settings list closes on a held Esc's first press,
+                    // and its repeats would go on to leave the page.
+                    || (self.settings.is_some()
+                        && status == iced::event::Status::Captured
+                        && key == keyboard::Key::Named(keyboard::key::Named::Escape));
                 self.flow_held_key = taken.then(|| key.clone());
                 Some(Message::Key(key, modifiers, status))
             }

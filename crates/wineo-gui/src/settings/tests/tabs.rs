@@ -216,7 +216,7 @@ fn each_tab_keeps_its_controls_to_itself_and_brings_them_back() {
         appearance.last(),
         Some(&Some(format!(
             "{:?}",
-            Id::new(super::super::appearance::READABILITY_ID)
+            Id::new(super::super::appearance::MOTION_ID)
         )))
     );
     for tab in Tab::ALL {

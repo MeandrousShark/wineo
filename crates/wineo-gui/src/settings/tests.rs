@@ -996,6 +996,15 @@ fn every_global_tab_ends_with_the_version_wineo_reports() {
     assert!(!page_texts(&page(&paths), &paths).contains(&line));
 }
 
+/// Some dropdown's list opening, and closing with a click elsewhere.
+fn menu_opened() -> Event {
+    Event::Menu(MenuEvent::Open(Menu::new("a-dropdown", Vec::new(), None)))
+}
+
+fn menu_closed() -> Event {
+    Event::Menu(MenuEvent::Dismiss)
+}
+
 fn setup() -> (tempfile::TempDir, Paths) {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
@@ -1423,13 +1432,13 @@ fn a_reload_closes_the_menu_state() {
     let (_root, paths) = setup();
     write(&paths, GAME);
     let mut page = page(&paths);
-    let _ = page.update(&paths, Event::MenuOpened);
+    let _ = page.update(&paths, menu_opened());
     write(&paths, &GAME.replace("gamemode = false", "gamemode = true"));
     check(&mut page, &paths);
-    assert!(!page.menu_open);
-    let _ = page.update(&paths, Event::MenuOpened);
+    assert!(!page.any_menu_open());
+    let _ = page.update(&paths, menu_opened());
     land(&mut page, &paths);
-    assert!(!page.menu_open);
+    assert!(!page.any_menu_open());
 }
 
 #[test]
@@ -3020,10 +3029,10 @@ fn escape_with_a_menu_open_stays_on_the_page() {
     write(&paths, GAME);
     let mut app = open_app(&paths);
     let escape = Key::Named(Named::Escape);
-    let _ = app.update(Message::Settings(Event::MenuOpened));
+    let _ = app.update(Message::Settings(menu_opened()));
     let _ = app.settings_key(&escape, Modifiers::empty(), false);
     assert!(app.settings.is_some());
-    let _ = app.update(Message::Settings(Event::MenuClosed));
+    let _ = app.update(Message::Settings(menu_closed()));
     let _ = app.settings_key(&escape, Modifiers::empty(), false);
     assert!(app.settings.is_none());
 }
@@ -3203,13 +3212,13 @@ fn sidebar_cannot_leave_settings_during_a_save_or_open_menu() {
     write(&paths, GAME);
     for global in [false, true] {
         let mut app = sidebar_app(&paths, global);
-        let _ = app.update(Message::Settings(Event::MenuOpened));
+        let _ = app.update(Message::Settings(menu_opened()));
         let _ = app.update(sidebar_request(Section::Trash, true));
         let _ = app.update(Message::Section(Section::Trash));
         assert!(app.settings.is_some());
         assert_eq!(app.section, Section::Library);
         assert_eq!(app.pending_section, None);
-        let _ = app.update(Message::Settings(Event::MenuClosed));
+        let _ = app.update(Message::Settings(menu_closed()));
         app.settings.as_mut().unwrap().saving = true;
         let _ = app.update(sidebar_request(Section::Checkup, true));
         let _ = app.update(Message::Section(Section::Checkup));
@@ -3318,7 +3327,7 @@ fn settings_row_waits_for_a_save_or_open_menu() {
     let (_root, paths) = setup();
     write(&paths, GAME);
     let mut app = sidebar_app(&paths, false);
-    let _ = app.update(Message::Settings(Event::MenuOpened));
+    let _ = app.update(Message::Settings(menu_opened()));
     let _ = app.update(sidebar_request(Section::Settings, true));
     let _ = app.update(Message::Section(Section::Settings));
     assert!(!app.global_settings_open());
@@ -4011,3 +4020,6 @@ fn the_settings_pick_list_labels_are_all_from_catalogs() {
         sweep.done();
     });
 }
+
+#[path = "tests/choice.rs"]
+mod choice;

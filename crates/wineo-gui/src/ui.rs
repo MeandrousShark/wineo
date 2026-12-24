@@ -141,6 +141,23 @@ where
     }
 }
 
+/// `list` in `wineo_style`, drawn as it looks open. iced only draws it so
+/// while its own list shows.
+pub(crate) fn pick_list_open<'a, T, L, V, M>(
+    list: iced::widget::PickList<'a, T, L, V, M>,
+    palette: Palette,
+) -> iced::widget::PickList<'a, T, L, V, M>
+where
+    T: ToString + PartialEq + Clone,
+    L: Borrow<[T]> + 'a,
+    V: Borrow<T> + 'a,
+    M: Clone,
+{
+    use iced::widget::pick_list::Status;
+    list.wineo_style(palette)
+        .style(move |_, _| pick_list_style(palette, Status::Opened { is_hovered: false }))
+}
+
 fn pick_list_style(
     palette: Palette,
     status: iced::widget::pick_list::Status,

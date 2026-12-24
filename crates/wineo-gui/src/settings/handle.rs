@@ -177,12 +177,19 @@ impl Page {
                     return Step::none();
                 };
                 let was_open = editor.appearance.font_picker.is_some();
+                let from_keyboard = matches!(
+                    edit,
+                    super::appearance::Edit::FontSubmit | super::appearance::Edit::FontEscape
+                );
                 editor.appearance.apply(edit, mode);
                 let Some(picker) = &editor.appearance.font_picker else {
-                    if was_open {
-                        self.menu_open = false;
-                    }
-                    return Step::none();
+                    // Like the other dropdowns, focus comes back only when
+                    // the keyboard closed the list.
+                    return if was_open && from_keyboard {
+                        Step::task(super::focus_shown(super::appearance::FONT_ID))
+                    } else {
+                        Step::none()
+                    };
                 };
                 // The highlight moves with the arrows and the search, so
                 // its row is brought into the list's view after each.
@@ -198,8 +205,7 @@ impl Page {
                 if was_open {
                     return Step::task(reveal);
                 }
-                // Like a pick list's menu, so Escape and the sidebar wait.
-                self.menu_open = true;
+                self.menu = None;
                 Step::task(
                     iced::widget::operation::focus(iced::widget::Id::new(
                         super::appearance::FONT_SEARCH_ID,
@@ -473,14 +479,7 @@ impl Page {
             Event::Resolved(generation, sequence, result) => {
                 self.resolved(generation, sequence, result)
             }
-            Event::MenuOpened => {
-                self.menu_open = true;
-                Step::none()
-            }
-            Event::MenuClosed => {
-                self.menu_open = false;
-                Step::none()
-            }
+            Event::Menu(event) => self.menu_event(paths, event),
             Event::OpenConfig => Step::task(load::open_task(if self.global {
                 paths.global_config()
             } else {
@@ -589,10 +588,8 @@ impl Page {
         }
         self.advanced_settings = on;
         if !on {
-            // Runner's and Arch's pick lists go with the sections, so an
-            // open one's close never arrives, as on a tab switch.
-            self.menu_open = false;
-            self.close_font_picker();
+            // Runner's and Arch's dropdowns go with the sections.
+            self.close_menu();
         }
         Step {
             advanced: Some(on),
@@ -607,9 +604,7 @@ impl Page {
         self.advanced_settings = true;
         Step {
             advanced: Some(true),
-            ..Step::task(iced::widget::operation::focus(iced::widget::Id::new(
-                view::PREFIX_ID,
-            )))
+            ..Step::task(super::focus_shown(view::PREFIX_ID))
         }
     }
     /// Scrolls to a revealed key row, unless a switch away before the answer
@@ -626,8 +621,7 @@ impl Page {
         Step::task(view::scroll_to_row(bounds))
     }
     fn land(&mut self, pending: Pending, snapshot: Snapshot) {
-        self.menu_open = false;
-        self.close_font_picker();
+        self.close_menu();
         let draft = self.editor().map(|editor| &editor.form.draft);
         let global_draft = match &self.view {
             View::Global(editor) => Some(&editor.form.draft),

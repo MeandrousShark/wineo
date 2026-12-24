@@ -241,7 +241,7 @@ fn anything_the_user_does_on_the_page_ends_the_wait() {
         Event::Reload,
         Event::GlobalController(false),
         Event::ResetButtons,
-        Event::MenuOpened,
+        menu_opened(),
     ];
     for event in cancels {
         let mut page = controller_page(&paths);

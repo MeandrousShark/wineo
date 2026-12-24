@@ -1,14 +1,14 @@
 //! A control with a popup that opens under it, for dropdowns a pick list
 //! can't draw, such as one with a search field or rows in their own fonts.
 
-use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, key::Named};
-use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Vector, touch};
 
 /// Room kept between the popup and the window's edges.
 const MARGIN: f32 = 8.0;
-/// Between the control and the popup.
+/// Between the control and the popup, unless it's `attached`.
 const GAP: f32 = 4.0;
 
 /// `underlay`, with `popup` under it while that's Some. A press outside the
@@ -22,9 +22,11 @@ pub(crate) fn dropdown<'a, Message: Clone + 'a>(
         underlay: underlay.into(),
         popup,
         on_dismiss,
-        keys: None,
+        on_escape: None,
+        on_key: None,
         escape_passes: false,
         popup_min_width: 0.0,
+        gap: GAP,
     }
 }
 
@@ -32,25 +34,61 @@ pub(crate) struct Dropdown<'a, Message> {
     underlay: Element<'a, Message>,
     popup: Option<Element<'a, Message>>,
     on_dismiss: Message,
-    keys: Option<Keys<Message>>,
+    on_escape: Option<Message>,
+    on_key: Option<OnKey<'a, Message>>,
     escape_passes: bool,
     popup_min_width: f32,
+    gap: f32,
 }
 
-/// What the open popup's keys publish, whatever has focus inside it.
-#[derive(Clone)]
-struct Keys<Message> {
-    up: Message,
-    down: Message,
-    enter: Message,
+/// What a key publishes while the popup is open, whatever has focus inside
+/// it, or None for a key left to the popup and the page.
+type OnKey<'a, Message> = Box<dyn Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a>;
+
+/// With `on_key`, whether a key was pressed since the popup opened. Until
+/// then a repeat is the key that opened it, still held.
+#[derive(Default)]
+struct State {
+    pressed: bool,
 }
 
-impl<Message> Dropdown<'_, Message> {
+impl<'a, Message: Clone + 'a> Dropdown<'a, Message> {
     /// Up and Shift+Tab publish `up`, Down and Tab `down`, and Enter `enter`,
     /// while the popup is open, so a list can keep a highlight while its
     /// search field has focus.
-    pub(crate) fn on_keys(mut self, up: Message, down: Message, enter: Message) -> Self {
-        self.keys = Some(Keys { up, down, enter });
+    pub(crate) fn on_keys(self, up: Message, down: Message, enter: Message) -> Self {
+        self.on_key(move |key, modifiers| match key {
+            keyboard::Key::Named(Named::ArrowUp) => Some(up.clone()),
+            keyboard::Key::Named(Named::ArrowDown) => Some(down.clone()),
+            // An open menu takes Tab too, so focus can't leave for the
+            // controls behind it.
+            keyboard::Key::Named(Named::Tab) if modifiers.shift() => Some(up.clone()),
+            keyboard::Key::Named(Named::Tab) => Some(down.clone()),
+            keyboard::Key::Named(Named::Enter) => Some(enter.clone()),
+            _ => None,
+        })
+    }
+
+    /// Publishes what `on_key` makes of each key while the popup is open.
+    /// The key that opened the popup does nothing more while it's held.
+    pub(crate) fn on_key(
+        mut self,
+        on_key: impl Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a,
+    ) -> Self {
+        self.on_key = Some(Box::new(on_key));
+        self
+    }
+
+    /// Escape publishes `message` instead of `on_dismiss`, for a control
+    /// that takes focus back only from the keyboard.
+    pub(crate) fn on_escape(mut self, message: Message) -> Self {
+        self.on_escape = Some(message);
+        self
+    }
+
+    /// The popup touches the control, as a pick list's does.
+    pub(crate) fn attached(mut self) -> Self {
+        self.gap = 0.0;
         self
     }
 
@@ -87,6 +125,14 @@ impl<'a, Message: Clone + 'a> From<Dropdown<'a, Message>> for Element<'a, Messag
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Dropdown<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
     fn children(&self) -> Vec<Tree> {
         let mut children = vec![Tree::new(&self.underlay)];
         children.extend(self.popup.as_ref().map(Tree::new));
@@ -96,7 +142,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Dropdown<'
     fn diff(&self, tree: &mut Tree) {
         match &self.popup {
             Some(popup) => tree.diff_children(&[&self.underlay, popup]),
-            None => tree.diff_children(std::slice::from_ref(&self.underlay)),
+            None => {
+                tree.diff_children(std::slice::from_ref(&self.underlay));
+                *tree.state.downcast_mut() = State::default();
+            }
         }
     }
 
@@ -205,10 +254,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Dropdown<'
             popup,
             tree: &mut tree.children[1],
             anchor: layout.bounds() + translation,
+            state: tree.state.downcast_mut(),
             on_dismiss: self.on_dismiss.clone(),
-            keys: self.keys.clone(),
+            on_escape: self.on_escape.clone(),
+            on_key: self.on_key.as_ref(),
             escape_passes: self.escape_passes,
             min_width: self.popup_min_width,
+            gap: self.gap,
         })))
     }
 }
@@ -218,10 +270,13 @@ struct Popup<'a, 'b, Message> {
     tree: &'b mut Tree,
     /// The control's bounds in the window.
     anchor: Rectangle,
+    state: &'b mut State,
     on_dismiss: Message,
-    keys: Option<Keys<Message>>,
+    on_escape: Option<Message>,
+    on_key: Option<&'b OnKey<'a, Message>>,
     escape_passes: bool,
     min_width: f32,
+    gap: f32,
 }
 
 impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
@@ -230,8 +285,8 @@ impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
     /// As wide as the control unless `min_width` is more, under it, or over
     /// it when there's more room above.
     fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
-        let below = bounds.height - (self.anchor.y + self.anchor.height + GAP) - MARGIN;
-        let above = self.anchor.y - GAP - MARGIN;
+        let below = bounds.height - (self.anchor.y + self.anchor.height + self.gap) - MARGIN;
+        let above = self.anchor.y - self.gap - MARGIN;
         let room = below.max(above).max(0.0);
         let (x, width) = popup_span(self.anchor, self.min_width, bounds.width);
         let node = self.popup.as_widget_mut().layout(
@@ -241,9 +296,9 @@ impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
         );
         let height = node.size().height;
         let y = if height <= below || below >= above {
-            self.anchor.y + self.anchor.height + GAP
+            self.anchor.y + self.anchor.height + self.gap
         } else {
-            self.anchor.y - GAP - height
+            self.anchor.y - self.gap - height
         };
         node.move_to(Point::new(x, y))
     }
@@ -283,25 +338,21 @@ impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
         shell: &mut Shell<'_, Message>,
     ) {
         let bounds = layout.bounds();
-        if let Some(keys) = &self.keys
+        if let Some(on_key) = self.on_key
             && let Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(named),
+                key,
                 modifiers,
+                repeat,
                 ..
             }) = event
         {
-            // An open menu takes Tab too, so focus can't leave for the
-            // controls behind it.
-            let message = match named {
-                Named::ArrowUp => Some(&keys.up),
-                Named::ArrowDown => Some(&keys.down),
-                Named::Tab if modifiers.shift() => Some(&keys.up),
-                Named::Tab => Some(&keys.down),
-                Named::Enter => Some(&keys.enter),
-                _ => None,
-            };
-            if let Some(message) = message {
-                shell.publish(message.clone());
+            if *repeat && !self.state.pressed {
+                shell.capture_event();
+                return;
+            }
+            self.state.pressed = true;
+            if let Some(message) = on_key(key, *modifiers) {
+                shell.publish(message);
                 shell.capture_event();
                 return;
             }
@@ -311,11 +362,17 @@ impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
                 key: keyboard::Key::Named(Named::Escape),
                 ..
             }) if !self.escape_passes => {
-                shell.publish(self.on_dismiss.clone());
+                shell.publish(self.on_escape.as_ref().unwrap_or(&self.on_dismiss).clone());
                 shell.capture_event();
                 return;
             }
-            Event::Mouse(mouse::Event::ButtonPressed(_)) if !cursor.is_over(bounds) => {
+            // The app reads Back as Escape and closes the popup itself.
+            // Dismissing it first would let the same press leave the page.
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => {}
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+            | Event::Touch(touch::Event::FingerPressed { .. })
+                if !cursor.is_over(bounds) =>
+            {
                 shell.publish(self.on_dismiss.clone());
                 // The control's own press would open it again on release.
                 if cursor.is_over(self.anchor) {

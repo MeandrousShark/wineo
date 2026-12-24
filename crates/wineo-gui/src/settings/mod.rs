@@ -1,6 +1,7 @@
 //! The settings page, which replaces the library while open.
 
 pub(crate) mod appearance;
+mod choice;
 mod editor;
 pub(crate) mod epic;
 mod form;
@@ -25,6 +26,7 @@ use wineo_core::paths::Paths;
 
 use crate::language::tr;
 use crate::{App, Message, theme};
+use choice::{Menu, MenuEvent};
 pub(crate) use editor::{Editor, NewTarget};
 pub(crate) use form::component_label;
 use form::{Build, Choice, Field, Hook, List, Switch, Values};
@@ -180,8 +182,8 @@ pub(crate) enum Event {
     /// The page's generation, the check's sequence, and the typed exe as a
     /// target holds it.
     Resolved(u64, u64, Result<String, String>),
-    MenuOpened,
-    MenuClosed,
+    /// A dropdown's list opening, moving its highlight, or closing.
+    Menu(MenuEvent),
     OpenConfig,
     Opened(Result<(), String>),
     Loaded(u64, Snapshot),
@@ -488,8 +490,9 @@ pub(crate) struct Page {
     /// Appearance tab needs it to tell which theme shows.
     pub(crate) system_mode: iced::theme::Mode,
     pub(crate) leave_prompt: bool,
-    /// A pick list's menu is open, so Escape belongs to it.
-    menu_open: bool,
+    /// The dropdown whose list is open, besides Font's, which the
+    /// Appearance form holds with its search.
+    menu: Option<Menu>,
     /// What the last save did.
     pub(crate) notes: Vec<String>,
     pub(crate) error: Option<String>,
@@ -644,6 +647,23 @@ fn unfocus() -> Task<Message> {
         .discard()
 }
 
+/// Room for the focus ring and a little of the page past it.
+const FOCUS_ROOM: f32 = 8.0;
+
+/// Scrolls the page to the control with focus, if it isn't in view.
+fn reveal_page() -> Task<Message> {
+    iced::advanced::widget::operate(crate::library_menu::reveal_focused_with(
+        view::SCROLL_ID,
+        FOCUS_ROOM,
+    ))
+    .discard()
+}
+
+/// Puts focus on `id`, in view.
+fn focus_shown(id: impl Into<iced::widget::Id>) -> Task<Message> {
+    iced::widget::operation::focus(id.into()).chain(reveal_page())
+}
+
 impl Page {
     /// The Linux list's page, as tests build it.
     #[cfg(test)]
@@ -673,7 +693,7 @@ impl Page {
             changed_file: ChangedFile::Config,
             system_mode: iced::theme::Mode::Dark,
             leave_prompt: false,
-            menu_open: false,
+            menu: None,
             notes: Vec::new(),
             error: None,
             error_checkup: false,
@@ -910,21 +930,21 @@ impl Page {
             _ => None,
         }
     }
-    /// Whether a pick list's menu or the Font dropdown is open, which holds
-    /// Escape and the sidebar.
+    /// Whether a dropdown's list is open, which holds Escape and the
+    /// sidebar.
     fn any_menu_open(&self) -> bool {
-        self.menu_open
-            || self
-                .appearance()
-                .is_some_and(|form| form.font_picker.is_some())
+        self.menu.is_some() || self.font_open()
     }
-    /// Closes the Font dropdown, and the menu it counted as, so no path
-    /// leaves it open where it doesn't show.
-    pub(super) fn close_font_picker(&mut self) {
-        if let Some(form) = self.appearance_mut()
-            && form.font_picker.take().is_some()
-        {
-            self.menu_open = false;
+    fn font_open(&self) -> bool {
+        self.appearance()
+            .is_some_and(|form| form.font_picker.is_some())
+    }
+    /// Closes whichever dropdown is open, so no path leaves its list where
+    /// it doesn't show or over a prompt.
+    pub(crate) fn close_menu(&mut self) {
+        self.menu = None;
+        if let Some(form) = self.appearance_mut() {
+            form.font_picker = None;
         }
     }
     pub(crate) fn navigation_blocked(&self) -> bool {
@@ -1022,8 +1042,7 @@ impl Page {
             return Task::none();
         }
         self.drop_checks();
-        self.menu_open = false;
-        self.close_font_picker();
+        self.close_menu();
         self.pending = Some(Pending {
             mode,
             draft: self.editor().map(|editor| editor.form.draft.clone()),
@@ -1470,18 +1489,13 @@ impl App {
         modifiers: Modifiers,
         captured: bool,
     ) -> Task<Message> {
-        let Some(page) = &self.settings else {
+        let Some(page) = &mut self.settings else {
             return Task::none();
         };
         let (prompt, menu_open, global) =
             (page.leave_prompt, page.any_menu_open(), page.is_global());
-        let font_open = page
-            .appearance()
-            .is_some_and(|form| form.font_picker.is_some());
         if page.capture.is_some() && *key == Key::Named(Named::Escape) {
-            if let Some(page) = &mut self.settings {
-                page.capture = None;
-            }
+            page.capture = None;
             return Task::none();
         }
         match key.as_ref() {
@@ -1491,15 +1505,30 @@ impl App {
                 self.settings_update(Event::Save)
             }
             // The Font dropdown moves its highlight with Tab instead.
-            Key::Named(Named::Tab) if prompt || font_open => Task::none(),
-            // Only text inputs take focus in iced, so Tab moves between those.
-            Key::Named(Named::Tab) if modifiers.shift() => {
-                iced::widget::operation::focus_previous()
+            Key::Named(Named::Tab) if prompt || page.font_open() => Task::none(),
+            Key::Named(Named::Tab) => {
+                let step = if modifiers.shift() {
+                    iced::widget::operation::focus_previous()
+                } else {
+                    iced::widget::operation::focus_next()
+                };
+                // Out of an open list, Tab goes on from its control, which
+                // has no focus while the list is open.
+                match page.menu.take() {
+                    Some(menu) => iced::widget::operation::focus(menu.into_id()).chain(step),
+                    None => step,
+                }
+                .chain(reveal_page())
             }
-            Key::Named(Named::Tab) => iced::widget::operation::focus_next(),
-            // A focused field uses Escape to let go of focus first, and pick
-            // list menus don't close on it, so it isn't taken as leaving.
-            Key::Named(Named::Escape) if !captured && !menu_open => {
+            // An open list captures the keyboard's Escape, so this is the
+            // mouse's Back button, which only closes it.
+            Key::Named(Named::Escape) if !captured && menu_open => {
+                page.close_menu();
+                Task::none()
+            }
+            // A focused field uses Escape to let go of focus first, so it
+            // isn't taken as leaving.
+            Key::Named(Named::Escape) if !captured => {
                 if prompt {
                     self.settings_update(Event::KeepEditing)
                 } else if global {
