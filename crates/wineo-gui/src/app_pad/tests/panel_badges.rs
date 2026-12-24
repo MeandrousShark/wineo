@@ -116,8 +116,10 @@ fn buttons(app: &App, size: Size) -> [Rectangle; 3] {
 fn changed(frames: &[Vec<u8>; 2], near: Rectangle) -> Option<Rectangle> {
     let near = near.expand(80.0);
     frames[0]
-        .chunks_exact(4)
-        .zip(frames[1].chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(frames[1].as_chunks::<4>().0)
         .enumerate()
         .filter(|(_, (a, b))| a != b)
         .map(|(index, _)| {
