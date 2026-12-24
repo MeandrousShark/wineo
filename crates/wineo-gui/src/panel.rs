@@ -11,6 +11,7 @@ use wineo_core::error::Error;
 use wineo_core::gog::update::galaxy::present::Wording;
 use wineo_core::hooks::Phase;
 use wineo_core::launch::LaunchEvent;
+use wineo_core::library::PadAction;
 use wineo_core::operation::Operation as CoreOperation;
 use wineo_core::runtime::State;
 use wineo_core::steam_install;
@@ -29,6 +30,10 @@ use crate::{App, Message, Operation, OperationKind, worker};
 
 const PANEL_WIDTH: f32 = 420.0;
 const PANEL_ACTION_WIDTH: f32 = 82.0;
+/// The header's space on either side, and between its title and the star,
+/// which the star's controller badge may use.
+pub(crate) const HEADER_MARGIN: f32 = 16.0;
+pub(crate) const STAR_GAP: f32 = 8.0;
 const PANEL_SWITCH_ID: &str = "panel-switch-runner";
 pub(crate) const LOG_ID: &str = "panel-log";
 const LOG_LINES: usize = 2000;
@@ -854,6 +859,21 @@ impl App {
             .filter_map(|(art, kind)| art.map(|art| ((art.clone(), kind), dimmed)))
             .collect()
     }
+    /// One of the panel's buttons that a controller can press, with its
+    /// badge once the panel has stopped sliding.
+    fn with_badge<'a>(
+        &self,
+        button: Element<'a, Message>,
+        action: PadAction,
+    ) -> Element<'a, Message> {
+        let hint = self
+            .panel_motion
+            .interactive()
+            .then(|| self.panel_hint(action))
+            .flatten();
+        crate::pad::badge::badge(button, action, hint, self.palette)
+    }
+
     pub(crate) fn panel<'a>(&'a self, card: &'a Card) -> Element<'a, Message> {
         let palette = self.palette;
         let hero_height = 220;
@@ -936,7 +956,7 @@ impl App {
             );
         }
         banner_layers = banner_layers.push(
-            container(close)
+            container(self.with_badge(close.into(), PadAction::Back))
                 .width(Fill)
                 .height(hero_height)
                 .align_right(Fill)
@@ -950,11 +970,15 @@ impl App {
         }
         let heading = crate::ends::ends(
             heading.width(Fill),
-            self.favorite_star(card),
-            8.0,
+            self.with_badge(self.favorite_star(card), PadAction::Favorite),
+            STAR_GAP,
             crate::ends::MIN_LEFT,
         );
-        body = body.push(container(heading).width(Fill).padding([12, 16]));
+        body = body.push(
+            container(heading)
+                .width(Fill)
+                .padding([12.0, HEADER_MARGIN]),
+        );
         let operation_busy = self.drawn_operation_busy(card);
         let mut actions = row![].spacing(8).align_y(Center);
         let mut target_picker: Option<Element<'_, Message>> = None;
@@ -994,7 +1018,7 @@ impl App {
                     PANEL_PLAY_ID,
                 )
             };
-            actions = actions.push(play);
+            actions = actions.push(self.with_badge(play, PadAction::Confirm));
             if card.targets.len() > 1 {
                 target_picker = Some(
                     row![
