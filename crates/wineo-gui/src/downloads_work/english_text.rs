@@ -9,32 +9,27 @@ use anyhow::Context;
 use super::*;
 use crate::english_text::Home;
 
-fn error(name: &str, message: &str) -> OverviewError {
-    OverviewError {
-        name: name.into(),
-        message: message.into(),
-    }
-}
-
+/// Read from real files, whose excerpts keep the braces and a path that only
+/// starts like the home.
 #[test]
 fn a_skipped_config_is_one_line_with_its_path() {
     let home = Home::new();
-    let near = format!("{}2/a", home.path().display());
-    let shown: Vec<String> = warnings(
-        &home.paths,
-        &[
-            error("game", "TOML parse error\n  |\n1 | [broken\n  | ^\n"),
-            error("template mine", &format!("  can't  read {near} {{x}}")),
-        ],
-    )
-    .iter()
-    .map(|warning| home.fixed(warning))
-    .collect();
+    home.runner("wine-1");
+    let near = format!("{}2/a {{x}}", home.path().display());
+    home.config("game", &format!("nope  = '{near}'\n"));
+    fs::create_dir_all(home.paths.templates_dir()).unwrap();
+    fs::write(home.paths.templates_dir().join("mine.toml"), "runner = [\n").unwrap();
+    let snapshot = read(&home.paths).unwrap();
+    let shown: Vec<String> = snapshot
+        .warnings
+        .iter()
+        .map(|text| home.fixed(text))
+        .collect();
     assert_eq!(
         shown,
         [
-            "Skipped ~CONFIG/environments/game.toml: TOML parse error | 1 | [broken | ^",
-            "Skipped ~CONFIG/templates/mine.toml: can't read /HOME2/a {x}",
+            "Skipped ~CONFIG/environments/game.toml: invalid config ~CONFIG/environments/game.toml: TOML parse error at line 1, column 1 | 1 | nope = '/HOME2/a {x}' | ^^^^ unknown field `nope`, expected one of `schema_version`, `kind`, `prefix`, `runner`, `arch`, `gamemode`, `wayland`, `mangohud`, `gamescope`, `hooks`, `gameid`, `store`, `dxvk`, `vkd3d`, `heroic_id`, `gog_id`, `epic_id`, `tags`, `winetricks`, `env`, `targets`, `launcher`, `app_id`, `title`, `desktop`, `emulation` A newer version of wineo may have written it; update wineo or remove the key.",
+            "Skipped ~CONFIG/templates/mine.toml: invalid config ~CONFIG/templates/mine.toml: TOML parse error at line 1, column 11 | 1 | runner = [ | ^ unclosed array, expected `]`"
         ]
     );
 }
@@ -112,12 +107,13 @@ fn a_failed_check_names_what_it_was_for_and_its_whole_reason() {
     home.proton("GE-Proton9-1");
     let client = Client::with_transport(Offline);
     assert_eq!(
-        list(&client, Provider::Dxvk, 1).unwrap_err(),
+        list(&client, Provider::Dxvk, 1).unwrap_err().to_string(),
         "GitHub is {away}: No such file or directory (os error 2)"
     );
     let checked = check_builds(&client, &home.paths, &Token::new());
+    let errors: Vec<String> = checked.errors.iter().map(|text| text.to_string()).collect();
     assert_eq!(
-        checked.errors,
+        errors,
         ["Couldn't check GE-Proton: GitHub is {away}: No such file or directory (os error 2)"]
     );
 }

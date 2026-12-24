@@ -57,9 +57,9 @@ impl Home {
     /// `text` with this home's folders under fixed names: `~CONFIG` where
     /// the app wrote `~`, `/CONFIG` where it wrote the whole path, and
     /// `/HOME` for any path that only starts like the home.
-    pub(crate) fn fixed(&self, text: &str) -> String {
+    pub(crate) fn fixed(&self, text: impl std::fmt::Display) -> String {
         let config = self.paths.global_config().parent().unwrap().to_owned();
-        let mut text = text.to_owned();
+        let mut text = text.to_string();
         for (path, name) in [
             (config, "CONFIG"),
             (self.paths.default_runner_root(), "RUNNERS"),

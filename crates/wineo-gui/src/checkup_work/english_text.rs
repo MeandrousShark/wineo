@@ -63,26 +63,29 @@ fn failed_fixes_keep_their_whole_reason_and_a_repair_says_what_it_did() {
         ]
     );
     // The copy is named after the time.
-    let backup = std::fs::read_dir(library.parent().unwrap())
+    let stamp = std::fs::read_dir(library.parent().unwrap())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .find(|name| name.starts_with("library.toml.broken-"))
+        .find_map(|name| Some(name.strip_prefix("library.toml.broken-")?.to_owned()))
         .unwrap();
     let notes: Vec<String> = outcome
         .notes
         .iter()
-        .map(|note| note.replace(&backup, "BACKUP"))
+        .map(|note| note.to_string().replace(&stamp, "TIME"))
         .collect();
     assert_eq!(
         notes,
         [
-            "Recovered the one recognized entry. Some data could not be recovered.\nOriginal saved as BACKUP."
+            "Recovered the one recognized entry. Some data could not be recovered.\nOriginal saved as library.toml.broken-TIME."
         ]
     );
 }
 
 #[test]
 fn a_fixs_warnings_and_reasons_pass_through_unchanged() {
+    let home = Home::new();
+    // A folder where the file should be, which reading refuses.
+    std::fs::create_dir(home.paths.global_config()).unwrap();
     let fixes = ["a", "b"].map(|name| Fix::CleanUpLostRun {
         environment: name.to_owned(),
     });
@@ -90,19 +93,22 @@ fn a_fixs_warnings_and_reasons_pass_through_unchanged() {
         Fix::CleanUpLostRun { environment } if environment == "a" => {
             Ok(vec![Note::Warning("one\ntwo {three}".into())])
         }
-        _ => Err(anyhow::Error::from(CoreError::Io {
-            context: "failed to read /a".into(),
-            source: std::io::Error::from_raw_os_error(13),
-        })
-        .context("couldn't look")),
+        _ => {
+            let error = wineo_core::config::GlobalConfig::load(&home.paths).unwrap_err();
+            Err(anyhow::Error::from(error).context("couldn't look"))
+        }
     });
-    assert_eq!(outcome.warnings, ["one\ntwo {three}"]);
+    let warnings: Vec<String> = outcome
+        .warnings
+        .iter()
+        .map(|text| text.to_string())
+        .collect();
+    assert_eq!(warnings, ["one\ntwo {three}"]);
     assert_eq!(
-        outcome.failed,
-        [(
-            fixes[1].clone(),
-            "couldn't look: failed to read /a: Permission denied (os error 13)".to_owned()
-        )]
+        failed(&home, &outcome),
+        [
+            "Clean up b's lost run: couldn't look: failed to read /CONFIG/config.toml: Is a directory (os error 21)"
+        ]
     );
 }
 

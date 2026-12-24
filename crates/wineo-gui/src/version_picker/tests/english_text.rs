@@ -8,12 +8,12 @@ fn a_listing_that_fails_shows_its_whole_reason() {
     let world = world();
     world.fail_builds(true);
     assert_eq!(
-        load(&world, None).err().unwrap(),
+        load(&world, None).err().unwrap().to_string(),
         "GOG build list request failed: GOG answered with status 500"
     );
     world.on_installer_track();
     assert_eq!(
-        load(&world, None).err().unwrap(),
+        load(&world, None).err().unwrap().to_string(),
         "GOG build list request failed: GOG answered with status 500"
     );
 }
@@ -38,6 +38,7 @@ fn a_portable_library_and_a_missing_game_say_so() {
         )
         .err()
         .unwrap()
+        .to_string()
     };
     assert_eq!(
         load(&portable, NAME),
@@ -52,7 +53,7 @@ fn a_portable_library_and_a_missing_game_say_so() {
 #[test]
 fn an_unfinished_operation_says_so_whole() {
     let app = opened(true);
-    let note = picker(&app).note.as_deref().unwrap_or_default();
+    let note = picker(&app).note.as_ref().unwrap().to_string();
     assert_eq!(
         note,
         "papers-please has an unfinished GOG operation, so it can't change its branch or build yet."

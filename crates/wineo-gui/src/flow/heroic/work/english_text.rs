@@ -39,22 +39,25 @@ fn a_poster_that_cant_be_stored_is_a_note() {
         home.fixed(&note.unwrap()),
         "Heroic poster: environment `missing` does not exist"
     );
-    let error = wineo_core::Error::Io {
-        context: "failed to read /a {b}".into(),
-        source: std::io::Error::from_raw_os_error(2),
-    };
-    assert_eq!(poster_failed(error), "Heroic poster: failed to read /a {b}");
+    // Only the top shows, so why it couldn't be read isn't said.
+    fs::create_dir(home.paths.global_config()).unwrap();
+    let error = wineo_core::config::GlobalConfig::load(&home.paths).unwrap_err();
+    assert_eq!(
+        home.fixed(poster_failed(error)),
+        "Heroic poster: failed to read /CONFIG/config.toml"
+    );
 }
 
 #[test]
 fn heroics_playtime_says_why_it_wasnt_kept() {
-    assert_eq!(playtime_note(&Playtime::Imported), None);
+    let note = |playtime| playtime_note(&playtime).map(|note| note.to_string());
+    assert_eq!(note(Playtime::Imported), None);
     assert_eq!(
-        playtime_note(&Playtime::Unreadable("one: two".into())).unwrap(),
+        note(Playtime::Unreadable("one: two".into())).unwrap(),
         "Heroic playtime could not be read: one: two"
     );
     assert_eq!(
-        playtime_note(&Playtime::NotRecorded("one: two".into())).unwrap(),
+        note(Playtime::NotRecorded("one: two".into())).unwrap(),
         "Heroic playtime could not be recorded: one: two"
     );
 }

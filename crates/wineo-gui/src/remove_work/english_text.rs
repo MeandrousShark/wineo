@@ -1,6 +1,10 @@
 //! What a failed removal or undo says, pinned before plan 0084 (see
 //! `crate::english_text`).
 
+use std::sync::Arc;
+
+use wineo_core::library;
+
 use super::*;
 use crate::english_text::Home;
 
@@ -72,5 +76,33 @@ fn a_failed_undo_shows_its_whole_error() {
     assert_eq!(
         undo(&entry.id),
         "trash entry ~TRASH/ID is unreadable (manifest.toml can't be parsed: unclosed array, expected `]`) and blocks every environment; see `wineo validate`"
+    );
+}
+
+/// The game comes back, but its notes have nowhere to go and a config it
+/// can't use stops its shortcuts, so both are said, the notes first.
+#[test]
+fn an_undo_that_fails_with_unsaved_notes_says_both() {
+    let home = Home::new();
+    home.config("game", "kind = 'native'\n");
+    let notes = |text: &str| library::Entry {
+        notes: Some(Arc::from(text)),
+        ..library::Entry::default()
+    };
+    library::put(&home.paths, "game", Some(&notes("kept"))).unwrap();
+    let entry = trash::remove(&home.paths, "game", false).unwrap();
+    library::put(&home.paths, "game", Some(&notes("stray {notes}\n\nend"))).unwrap();
+    let folder = home.paths.restore_notes_dir();
+    fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    fs::write(&folder, "").unwrap();
+    fs::write(home.paths.global_config(), "nope = 1\n").unwrap();
+    let restored = runtime().block_on(restore_worker(home.paths.clone(), entry.id));
+    let state = folder.strip_prefix(home.path()).unwrap();
+    let shown = home
+        .fixed(restored.unwrap_err())
+        .replace(&format!("~/{}", state.display()), "~NOTES");
+    assert_eq!(
+        shown,
+        "The name game had notes from an environment that's gone. They couldn't be saved to a file: failed to create ~NOTES: File exists (os error 17). Here they are:\nstray {notes}\n\nend: environment game was restored, but its desktop entries need attention: invalid config ~CONFIG/config.toml: TOML parse error at line 1, column 1\n  |\n1 | nope = 1\n  | ^^^^\nunknown field `nope`, expected one of `schema_version`, `stop_timeout`, `log_limit_mb`, `gamemode`, `wayland`, `mangohud`, `external_runners`, `steam`, `defaults`, `art`, `gog`, `epic`, `retroarch`, `env`\nA newer version of wineo may have written it; update wineo or remove the key."
     );
 }
