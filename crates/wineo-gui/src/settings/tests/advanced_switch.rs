@@ -351,7 +351,7 @@ fn a_refused_write_keeps_the_switch_and_says_why_on_both_pages() {
     let _ = send(&mut app, Event::GlobalSwitch(Switch::Gamemode, true));
     assert!(shows(&app, &paths, &error.text));
     assert!(shows(&app, &paths, "Open Checkup"));
-    // The switch isn't a Tab stop, so Open Checkup comes first.
+    // Open Checkup comes right after the switch.
     assert_eq!(page_ids(&app, &paths)[1], id("settings-advanced-checkup"));
     let _ = send(&mut app, Event::Revert);
 
