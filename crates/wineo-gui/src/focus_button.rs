@@ -135,6 +135,21 @@ fn leaves_submit<'a, M: Clone + 'a>(
     })
 }
 
+/// An `answer` that takes focus only from the keyboard, for a control that
+/// Settings shares with the flows.
+pub(crate) fn quiet_answer<'a, M: Clone + 'a>(
+    content: Element<'a, M>,
+    enabled: bool,
+    id: impl Into<iced::widget::Id>,
+    on_press: M,
+) -> Element<'a, M> {
+    Element::new(FocusControl {
+        mouse_focus: false,
+        leaves_submit: true,
+        ..FocusControl::new(content, enabled, id, on_press)
+    })
+}
+
 /// A control that takes focus only from the keyboard. For a layer over the
 /// page, whose press never reaches the controls beneath, so taking focus on
 /// one would leave theirs showing too, and for one that shows no ring after
