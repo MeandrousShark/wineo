@@ -66,3 +66,37 @@ fn a_game_that_fails_in_each_store_is_named_with_its_whole_reason() {
     assert_code(&output, 1);
     assert_eq!(epic.sweep(), Vec::<i32>::new());
 }
+
+#[test]
+fn a_dlc_that_cant_be_updated_or_repaired_leaves_the_game_without_it() {
+    let epic = epic();
+    for app in [DLC_GAME, DLC_TWO] {
+        set_version(&epic, app, BUILD);
+    }
+    set_version(&epic, DLC_ONE, "old");
+    assert_ok(&epic.install(&["import", "epic", "--game", DLC_GAME, "--yes"]));
+
+    let warning = |output: &Output| {
+        assert_ok(output);
+        let text = stderr(output);
+        let found: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("warning: "))
+            .collect();
+        found
+            .join("\n")
+            .replace(epic.f.root.path().to_str().unwrap(), "/ROOT")
+    };
+    epic.set_mode(DLC_ONE, "exit1");
+    let output = epic.install(&["update", "dlc-game", "--yes"]);
+    assert_eq!(
+        warning(&output),
+        "warning: Couldn't update Dlc Game Extra One Content: `legendary -y install 0000000000000000000000000000000c --base-path /ROOT/Games --game-folder Dlc Game --skip-dlcs --disable-sdl --update-only` failed: exit code 1: [cli] ERROR: Something went wrong The game was updated without it."
+    );
+    epic.set_mode(DLC_ONE, "kept");
+    let output = epic.install(&["update", "dlc-game", "--repair", "--yes"]);
+    assert_eq!(
+        warning(&output),
+        "warning: Couldn't repair Dlc Game Extra One Content: Legendary didn't repair Dlc Game Extra One Content: it stopped before fetching what its check found. The game was repaired without it."
+    );
+}

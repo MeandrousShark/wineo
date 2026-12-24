@@ -463,3 +463,31 @@ fn a_repair_counts_the_files_it_checks() {
         ]
     );
 }
+
+/// The build stays the same, so only that it's built again is said.
+#[test]
+fn a_reinstall_of_the_same_build_says_its_rebuilt() {
+    let fx = Fixture::new();
+    fx.content.add_build(Fixture::game("100"));
+    fx.install();
+    fs::write(fx.folder.join("Data/core.dat"), "damaged").unwrap();
+    let options = Options {
+        reinstall: true,
+        ..Options::default()
+    };
+    let stopped = plan(&fx, options);
+    set_failpoint(Some("galaxy.update.journal.after"));
+    let stopped = fx.apply_update(&stopped);
+    set_failpoint(None);
+    stopped.unwrap_err();
+    let finishing = plan(&fx, Options::default());
+    assert_eq!(
+        review(&fx, &finishing, Wording::Cli),
+        [
+            "Folder: /ROOT/Game",
+            "Track: Galaxy",
+            "Product(\"Fake Game\"): v100 (rebuilt)",
+            "Download: up to 313 B, files that already match are kept"
+        ]
+    );
+}

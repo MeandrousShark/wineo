@@ -505,6 +505,31 @@ fn a_language_the_installed_game_doesnt_report_is_said_without_guessing_why() {
 }
 
 #[test]
+fn a_dlc_in_another_language_is_named_beside_the_game() {
+    let fx = Fixture::windows();
+    let offer = |id, title, file| {
+        let french = info(id, &["fr-FR"], "French", serde_json::json!([]));
+        fx.offer_windows(id, title, "1.0", &[(file, "data")], Some(french));
+    };
+    offer(RIMWORLD, "RimWorld", "bin/Game.exe");
+    offer(DLC, "RimWorld - Royalty", "Data/Royalty/r.dat");
+    fx.owns_ids(&[RIMWORLD, DLC]);
+    let installed = fx.install_windows(&request()).unwrap();
+    let warnings: Vec<String> = installed
+        .warnings
+        .iter()
+        .map(|text| text.to_string())
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            "Requested English; the installed game reports French.",
+            "Requested English; Royalty (1233017772) reports French."
+        ]
+    );
+}
+
+#[test]
 fn another_language_picks_its_installer_inno_name_and_locale() {
     let fx = Fixture::windows();
     fx.offer_windows(

@@ -258,3 +258,16 @@ fn a_removal_a_last_run_stops_says_how_to_clean_it_up() {
         "tool's run state cannot be read; clean it up with `wineo stop tool` first: invalid state file /RUN/state.toml"
     );
 }
+
+#[test]
+fn an_installer_that_had_already_exited_is_said_by_stop() {
+    let f = Fixture::new();
+    f.wine("tool", "");
+    f.unresolved_installer("tool", Some(4242));
+    assert_eq!(
+        lost(&f, false),
+        [
+            "wineo could not confirm that tool's last installer had finished, and what it started had already exited"
+        ]
+    );
+}

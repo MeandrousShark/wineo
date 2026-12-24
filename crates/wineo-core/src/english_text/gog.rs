@@ -563,6 +563,13 @@ fn an_installers_published_files_are_counted() {
         assert_eq!(line(0), publishing);
         assert_eq!(line(total), published);
     }
+    let mut reporter = Reporter::new(HashMap::new(), Duration::ZERO);
+    let mut line = |done| {
+        let step = Progress::Publish { done, total: 1000 };
+        reporter.line(&step).unwrap().to_string()
+    };
+    line(0);
+    assert_eq!(line(2), "Published 2 of 1000 files");
 }
 
 #[test]
