@@ -35,7 +35,25 @@ struct Message {
 /// with every argument a word. A select on a string argument only runs its
 /// default variant, so its other variants aren't fully exercised.
 pub fn catalogs(catalogs: &[Catalog]) -> Vec<String> {
+    checked(catalogs, false)
+}
+
+/// `catalogs` for core's, which a language can leave out as the table says.
+/// One that does has none at all.
+pub fn core_catalogs(catalogs: &[Catalog]) -> Vec<String> {
+    checked(catalogs, true)
+}
+
+fn checked(catalogs: &[Catalog], core: bool) -> Vec<String> {
     let mut problems = Vec::new();
+    for catalog in catalogs.iter().filter(|_| core) {
+        if find(catalog.tag).is_some_and(|language| !language.core) {
+            problems.push(format!(
+                "{}: {} leaves core's messages out",
+                catalog.file, catalog.tag
+            ));
+        }
+    }
     let mut all: Vec<Catalog> = SHARED.to_vec();
     all.extend(catalogs.iter().filter(|catalog| !SHARED.contains(catalog)));
     let mut seen: BTreeMap<&str, BTreeMap<String, &str>> = BTreeMap::new();
@@ -97,7 +115,8 @@ pub fn catalogs(catalogs: &[Catalog]) -> Vec<String> {
     let reference = messages_of(catalogs, EN_US.tag);
     let others = LANGUAGES
         .iter()
-        .filter(|language| *language != EN_US && !language.is_pseudo());
+        .filter(|language| *language != EN_US && !language.is_pseudo())
+        .filter(|language| !core || language.core);
     for language in others {
         let tag = language.tag;
         let translated = messages_of(catalogs, tag);
@@ -151,6 +170,69 @@ pub fn usage(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
         }
     }
     problems
+}
+
+/// Every core `text!` and `fail!` in the non-test `.rs` files under `sources`
+/// names its message with a string literal that `en-US` has in `catalogs`,
+/// with exactly the arguments the message takes; every message there is used,
+/// and is named `core-` something. A macro's own definition is passed over.
+pub fn texts(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
+    let (mut problems, scanned) = live_scans(sources);
+    let known = messages_of(catalogs, EN_US.tag);
+    let mut used = BTreeSet::new();
+    for (file, scan) in &scanned {
+        for (line, call) in &scan.texts {
+            let place = format!("{}:{line}", file.display());
+            let Some((id, given)) = call else {
+                problems.push(format!("{place}: needs a literal message id"));
+                continue;
+            };
+            used.insert(id.as_str());
+            match known.get(id) {
+                None => problems.push(format!("{place}: en-US has no message {id}")),
+                Some(takes) if takes != given => problems.push(format!(
+                    "{place}: {id} takes {takes:?}, but is given {given:?}"
+                )),
+                Some(_) => {}
+            }
+        }
+    }
+    for id in known.keys() {
+        if !used.contains(id.as_str()) {
+            problems.push(format!("en-US: {id} is never used"));
+        }
+        if !id.starts_with("core-") {
+            problems.push(format!("en-US: {id} doesn't start with core-"));
+        }
+    }
+    problems
+}
+
+/// No message id is in two of `sets`, which are registered together.
+pub fn distinct(sets: &[&[Catalog]]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut seen = BTreeSet::new();
+    for set in sets {
+        let ids = messages_of(set, EN_US.tag);
+        for id in ids.keys().filter(|id| seen.contains(*id)) {
+            problems.push(format!("en-US: {id} is in two crates' catalogs"));
+        }
+        seen.extend(ids.into_keys());
+    }
+    problems
+}
+
+/// The name of every type in the non-test `.rs` files under `sources` that's
+/// an error, by a derive or an `impl`, in no particular order. Two modules'
+/// types of one name are there twice.
+///
+/// # Panics
+///
+/// When a file can't be read, which would leave its types out.
+pub fn error_types(sources: &[&Path]) -> Vec<String> {
+    let (problems, scanned) = live_scans(sources);
+    assert!(problems.is_empty(), "{problems:?}");
+    scanned.into_values().flat_map(|scan| scan.errors).collect()
 }
 
 /// Every comparison in the non-test `.rs` files under `sources` that holds
@@ -344,6 +426,8 @@ fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
+type TextCall = (String, BTreeSet<String>);
+
 /// One file's live `tr!` calls, by line with the id when it's a string
 /// literal, and the files its `mod name;` declarations point at.
 struct Scan {
@@ -354,6 +438,13 @@ struct Scan {
     /// files their `mod name;` declare.
     inline: Vec<String>,
     calls: Vec<(usize, Option<String>)>,
+    /// Live `text!` and `fail!` calls, by line, with the id and argument
+    /// names when the id is a string literal.
+    texts: Vec<(usize, Option<TextCall>)>,
+    /// Whether the tokens being scanned define a macro.
+    defining: bool,
+    /// The live types that are errors.
+    errors: Vec<String>,
     mods: Vec<(PathBuf, bool)>,
     /// Comparisons against a wordy literal: line, method or operator, and
     /// the literal.
@@ -370,6 +461,9 @@ impl Scan {
             test: false,
             inline: Vec::new(),
             calls: Vec::new(),
+            texts: Vec::new(),
+            defining: false,
+            errors: Vec::new(),
             mods: Vec::new(),
             comparisons: Vec::new(),
             widgets: Vec::new(),
@@ -399,6 +493,25 @@ impl Scan {
     fn call(&mut self, line: usize, id: Option<String>) {
         if !self.test {
             self.calls.push((line, id));
+        }
+    }
+
+    fn text(&mut self, line: usize, tokens: TokenStream) {
+        let call = text_call.parse2(tokens).ok();
+        if !self.test && !(self.defining && call.is_none()) {
+            self.texts.push((line, call));
+        }
+    }
+
+    /// Notes a type that derives `Error`.
+    fn derived(&mut self, attrs: &[syn::Attribute], name: &syn::Ident) {
+        for attr in attrs.iter().filter(|attr| attr.path().is_ident("derive")) {
+            let paths = attr.parse_args_with(
+                syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+            );
+            if !self.test && paths.is_ok_and(|paths| paths.iter().any(is_error)) {
+                self.errors.push(name.to_string());
+            }
         }
     }
 
@@ -453,6 +566,14 @@ impl Scan {
                         self.call(ident.span().start().line, literal_id(group.stream()));
                     }
                 }
+                TokenTree::Ident(ident) if ident == "text" || ident == "fail" => {
+                    if let (Some(TokenTree::Punct(bang)), Some(TokenTree::Group(group))) =
+                        (tokens.get(at + 1), tokens.get(at + 2))
+                        && bang.as_char() == '!'
+                    {
+                        self.text(ident.span().start().line, group.stream());
+                    }
+                }
                 TokenTree::Group(group) => self.scan(group.stream()),
                 _ => {}
             }
@@ -463,6 +584,28 @@ impl Scan {
 impl<'ast> Visit<'ast> for Scan {
     fn visit_item(&mut self, item: &'ast syn::Item) {
         self.within(item_attrs(item), |scan| syn::visit::visit_item(scan, item));
+    }
+
+    fn visit_item_struct(&mut self, item: &'ast syn::ItemStruct) {
+        self.derived(&item.attrs, &item.ident);
+        syn::visit::visit_item_struct(self, item);
+    }
+
+    fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
+        self.derived(&item.attrs, &item.ident);
+        syn::visit::visit_item_enum(self, item);
+    }
+
+    fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
+        if !self.test
+            && let Some((_, of, _)) = &item.trait_
+            && is_error(of)
+            && let syn::Type::Path(name) = &*item.self_ty
+            && let Some(name) = name.path.segments.last()
+        {
+            self.errors.push(name.ident.to_string());
+        }
+        syn::visit::visit_item_impl(self, item);
     }
 
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
@@ -525,9 +668,17 @@ impl<'ast> Visit<'ast> for Scan {
                 .map_or(0, |segment| segment.ident.span().start().line);
             self.call(line, literal_id(mac.tokens.clone()));
         }
+        if let Some(name) = mac.path.segments.last()
+            && (name.ident == "text" || name.ident == "fail")
+        {
+            self.text(name.ident.span().start().line, mac.tokens.clone());
+        }
         // syn leaves a macro's arguments as tokens, so a `tr!` inside
         // `format!`, or inside another `tr!`'s arguments, is found in them.
+        let was = self.defining;
+        self.defining |= mac.path.is_ident("macro_rules");
         self.scan(mac.tokens.clone());
+        self.defining = was;
         // Comparisons in arguments that parse as expressions, like `column!`
         // or `assert!`, are found by visiting them apart, so their `tr!`s
         // aren't counted twice.
@@ -752,6 +903,27 @@ fn wordy_items(expr: &syn::Expr) -> Vec<String> {
 fn line_of(expr: &syn::Expr) -> usize {
     use syn::spanned::Spanned;
     expr.span().start().line
+}
+
+/// `std::error::Error`, or `thiserror`'s derive.
+fn is_error(path: &syn::Path) -> bool {
+    path.segments
+        .last()
+        .is_some_and(|last| last.ident == "Error" || last.ident == "StdError")
+}
+
+/// A `text!`'s id and the names of its arguments, each `name = value` or a
+/// name alone.
+fn text_call(input: ParseStream) -> syn::Result<TextCall> {
+    let id: syn::LitStr = input.parse()?;
+    let mut names = BTreeSet::new();
+    while input.parse::<Option<syn::Token![,]>>()?.is_some() && !input.is_empty() {
+        names.insert(input.parse::<syn::Ident>()?.to_string());
+        if input.parse::<Option<syn::Token![=]>>()?.is_some() {
+            input.parse::<syn::Expr>()?;
+        }
+    }
+    Ok((id.value(), names))
 }
 
 /// The id when a `tr!`'s first argument is a string literal.

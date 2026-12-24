@@ -194,3 +194,9 @@ core-trash-keep-unparsed = NOT PARSED";
     assert!(note.contains("NO manifest.toml"), "{note}");
     assert!(note.contains("NOT PARSED"), "{note}");
 }
+
+#[test]
+fn no_id_is_used_twice() {
+    let sets = [CATALOGS, wineo_core::text::CATALOGS, wineo_l10n::SHARED];
+    assert_eq!(wineo_l10n::check::distinct(&sets), Vec::<String>::new());
+}

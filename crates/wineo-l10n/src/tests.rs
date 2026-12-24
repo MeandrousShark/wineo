@@ -1117,3 +1117,109 @@ fn i() { let _ = Tooltip::with_gap(x); }
         ]
     );
 }
+
+#[test]
+fn core_leaves_out_the_languages_the_table_says() {
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/core.ftl",
+        source: "core-a = A\n",
+    };
+    assert_eq!(check::core_catalogs(&[english]), Vec::<String>::new());
+    let pirate = Catalog {
+        tag: "en-x-pirate",
+        file: "en-x-pirate/core.ftl",
+        source: "core-a = Arr\n",
+    };
+    let problems = check::core_catalogs(&[english, pirate]);
+    assert!(
+        has(
+            &problems,
+            "en-x-pirate/core.ftl: en-x-pirate leaves core's messages out"
+        ),
+        "{problems:#?}"
+    );
+    let leaves: Vec<_> = LANGUAGES
+        .iter()
+        .filter(|language| !language.core)
+        .map(|language| language.tag)
+        .collect();
+    assert_eq!(leaves, ["en-x-pirate", "en-x-bard"]);
+}
+
+#[test]
+fn the_text_check_holds_calls_to_their_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r##"
+macro_rules! fail { ($($t:tt)+) => { return Err($crate::text!($($t)+).into()) }; }
+fn a() { text!("core-plain"); }
+fn b() { fail!("core-args", path, error = Message::of(&a, "x"),); }
+fn c() { text!("core-args", path); }
+fn d() { format!("{}", text!("core-inner", list = vec![text!("core-gone")])); }
+fn e(id: &str) { text!(id); }
+fn f() { text!("core-plain", extra = 1); }
+fn g() { text!("plain-name"); }
+#[cfg(test)]
+fn h() { text!("core-test"); }
+"##;
+    std::fs::write(dir.path().join("a.rs"), source).unwrap();
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/core.ftl",
+        source: "core-plain = P\ncore-args = { $path } { $error }\ncore-inner = { $list }\ncore-idle = I\nplain-name = N\n",
+    };
+    let file = dir.path().join("a.rs");
+    let file = file.display();
+    let mut problems = check::texts(&[dir.path()], &[english]);
+    problems.sort();
+    let mut expected = [
+        format!("{file}:5: core-args takes {{\"error\", \"path\"}}, but is given {{\"path\"}}"),
+        format!("{file}:6: en-US has no message core-gone"),
+        format!("{file}:7: needs a literal message id"),
+        format!("{file}:8: core-plain takes {{}}, but is given {{\"extra\"}}"),
+        "en-US: core-idle is never used".to_owned(),
+        "en-US: plain-name doesn't start with core-".to_owned(),
+    ];
+    expected.sort();
+    assert_eq!(problems, expected);
+}
+
+#[test]
+fn no_id_is_in_two_crates() {
+    let catalog = |source| {
+        [Catalog {
+            tag: "en-US",
+            file: "en-US/x.ftl",
+            source,
+        }]
+    };
+    let (one, two) = (catalog("a = A\nb = B\n"), catalog("c = C\nb = B\n"));
+    assert_eq!(
+        check::distinct(&[&one, &two]),
+        ["en-US: b is in two crates' catalogs"]
+    );
+    assert_eq!(check::distinct(&[&one, SHARED]), Vec::<String>::new());
+}
+
+#[test]
+fn error_types_are_found_however_they_are_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"
+#[derive(Debug, thiserror::Error)]
+enum Derived {}
+#[derive(Debug, Error)]
+struct Short;
+#[derive(Debug)]
+struct Plain;
+struct Written;
+impl std::error::Error for Written {}
+mod inner { struct Deep; impl StdError for Deep {} }
+impl From<Error> for Plain {}
+#[cfg(test)]
+mod tests { #[derive(Error)] struct Test; }
+"#;
+    std::fs::write(dir.path().join("a.rs"), source).unwrap();
+    let mut found = check::error_types(&[dir.path()]);
+    found.sort();
+    assert_eq!(found, ["Deep", "Derived", "Short", "Written"]);
+}

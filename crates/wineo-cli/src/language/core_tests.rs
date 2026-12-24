@@ -161,3 +161,9 @@ fn an_error_is_worded_inside_the_error_line() {
         "error: invalid trash ID `x`"
     );
 }
+
+#[test]
+fn no_id_is_used_twice() {
+    let sets = [CATALOGS, wineo_core::text::CATALOGS, wineo_l10n::SHARED];
+    assert_eq!(wineo_l10n::check::distinct(&sets), Vec::<String>::new());
+}

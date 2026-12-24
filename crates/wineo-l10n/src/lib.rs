@@ -72,7 +72,8 @@ macro_rules! tr {
     }};
 }
 
-const SHARED: &[Catalog] = &[
+/// The shared words' own catalogs, which every front end has.
+pub const SHARED: &[Catalog] = &[
     catalog!("en-US", "shared.ftl"),
     catalog!("en-x-pirate", "shared.ftl"),
     catalog!("en-x-bard", "shared.ftl"),
