@@ -162,9 +162,12 @@ fn the_gate_starts_closed_and_opens_on_a_real_focus_or_press() {
 #[test]
 fn losing_focus_hiding_and_closing_shut_the_gate() {
     let (_home, mut app) = ready();
+    tap(&mut app, Raw::DPadDown);
+    assert!(app.pad_hint.is_some());
     let id = app.main_window.unwrap();
     let _ = app.update(Message::Window(id, window::Event::Unfocused));
     assert!(!app.pad_gate_open());
+    assert!(app.pad_hint.is_none(), "no press counts, so no hints");
     tap(&mut app, Raw::South);
     assert!(!app.panel_open);
 
@@ -191,11 +194,14 @@ fn losing_focus_hiding_and_closing_shut_the_gate() {
 fn a_launch_or_a_steam_request_shuts_the_gate() {
     use wineo_core::steam::AppState;
     let (_home, mut app) = ready();
+    tap(&mut app, Raw::DPadDown);
+    assert!(app.pad_hint.is_some());
     app.merge(vec![crate::tests::steam_card("game", AppState::Installed)]);
     let _ = app.update(Message::Select("game".into()));
     let _ = app.update(Message::Play);
     assert!(app.operation.is_some());
     assert!(!app.pad_gate_open());
+    assert!(app.pad_hint.is_none());
     // Only a real focus opens it again.
     focus(&mut app);
     assert!(app.pad_gate_open());

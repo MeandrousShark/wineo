@@ -174,6 +174,8 @@ impl App {
     pub(crate) fn close_pad_gate(&mut self) {
         self.pad_gate.close(self.pad_now());
         self.pads.release_all();
+        // A hint says what a press does, and from here none does anything.
+        self.pad_hint = None;
     }
 
     pub(crate) fn pad_event(&mut self, event: pad::PadEvent) -> Task<Message> {
