@@ -393,12 +393,14 @@ impl App {
     /// The glyph on the game panel's button for `action`: Confirm's is Play,
     /// Favorite's the star, and Back's the close button. None when pressing
     /// it now wouldn't press that button, as far as what's drawn knows. A
-    /// view calls this, so it reads the stored facts and never the disk.
+    /// view calls this, so it reads the stored facts and never the disk. A
+    /// press works while the panel slides open, so this doesn't ask about
+    /// that; a badge drawn on the button also waits for the slide to end.
     pub(crate) fn panel_hint(&self, action: PadAction) -> Option<(pad::Style, PadButton)> {
         let style = self.pad_hint.filter(|_| self.pad_hint_shown())?;
         let button = self.input.bindings().button(action)?;
         let card = self.panel_card()?;
-        if !style.has(button) || !self.pad_drives_library() || !self.panel_motion.interactive() {
+        if !style.has(button) || !self.pad_drives_library() {
             return None;
         }
         // Until the check answers, whether a field has focus isn't known.

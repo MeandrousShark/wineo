@@ -1187,7 +1187,6 @@ fn on_a_coverflow_card_the_hints_drop_favorite_and_mark_and_a_opens() {
     tap(&mut app, Raw::DPadRight);
     tap(&mut app, Raw::South);
     assert!(app.panel_open);
-    app.panel_motion.snap(true);
     let words = |app: &App| words(&app.pad_hints());
     assert!(words(&app).contains(&"Play"));
     assert!(words(&app).contains(&"Favorite"));
@@ -1512,7 +1511,6 @@ fn the_hint_bar_is_all_from_catalogs() {
             app.pad_hint = Some(style);
             for panel in [false, true] {
                 app.panel_open = panel;
-                app.panel_motion.snap(panel);
                 let bar = app.pad_hint_view().expect("the bar shows");
                 sweep.look(
                     &format!("{style:?}, panel {panel}"),

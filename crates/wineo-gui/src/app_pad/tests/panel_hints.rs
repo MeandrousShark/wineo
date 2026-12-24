@@ -333,23 +333,46 @@ fn a_panel_a_coverflow_card_hides_has_no_hints() {
 }
 
 #[test]
-fn a_moving_or_closed_panel_has_no_hints() {
-    let none = |app: &App| ACTIONS.into_iter().all(|action| !hint(app, action));
+fn a_panel_sliding_open_has_its_hints_and_one_sliding_shut_has_none() {
     let (_home, mut app) = ready();
-    tap(&mut app, Raw::South);
-    assert!(app.panel_open && app.panel_motion.active());
-    assert!(none(&app), "sliding open");
-    app.panel_motion.snap(true);
-    assert!(ACTIONS.into_iter().all(|action| hint(&app, action)));
+    tap(&mut app, UNBOUND);
+    let closed = words(&app.pad_hints());
+    assert!(closed.contains(&"Open"));
+    // Sliding open, the buttons already work.
+    for (action, raw) in ACTIONS.into_iter().zip([Raw::South, Raw::North, Raw::East]) {
+        let (_home, mut app) = ready();
+        tap(&mut app, Raw::South);
+        assert!(app.panel_open && app.panel_motion.active());
+        assert!(hint(&app, action), "{action:?}");
+        assert_eq!(
+            words(&app.pad_hints()),
+            ["Play", "Back", "Favorite", "Mark", "Random", "Page"]
+        );
+        assert!(press_works(&mut app, action, raw, None), "{action:?}");
+    }
     // Sliding shut, A opens the panel again rather than playing.
+    tap(&mut app, Raw::South);
+    app.panel_motion.snap(true);
     tap(&mut app, Raw::East);
     assert!(!app.panel_open && app.panel_motion.active());
-    assert!(none(&app), "sliding shut");
+    assert!(ACTIONS.into_iter().all(|action| !hint(&app, action)));
+    assert_eq!(words(&app.pad_hints()), closed);
     assert!(!press_works(&mut app, PadAction::Confirm, Raw::South, None));
     assert!(app.panel_open);
-    let _ = app.update(Message::ClosePanel);
-    app.panel_motion.snap(false);
-    assert!(none(&app), "closed");
+}
+
+/// The one press that works with no hint: Checkup leaves Back alone while
+/// the search has focus.
+#[test]
+fn back_closes_the_panel_from_checkup_in_the_search_with_no_hint() {
+    let search = Some(crate::SEARCH_ID);
+    let (_home, mut app) = open_panel();
+    app.show_checkup_results("alpha");
+    let task = press(&mut app, UNBOUND);
+    settle_in(&mut app, task, search);
+    assert!(app.checkup_visible() && app.pad_hint.is_some());
+    assert!(ACTIONS.into_iter().all(|action| !hint(&app, action)));
+    assert!(press_works(&mut app, PadAction::Back, Raw::East, search));
 }
 
 #[test]
@@ -464,42 +487,6 @@ fn only_the_newest_focus_answer_counts_and_none_after_the_hints_clear() {
     assert_eq!(shown(&app), [false, false, true]);
 }
 
-#[test]
-fn the_hints_clear_when_the_controller_stops_counting() {
-    let gone = |app: &mut App, name: &str| {
-        assert!(!app.pad_gate_open(), "{name}");
-        assert_eq!(app.pad_hint, None, "{name}");
-        assert!(app.pad_hint_view().is_none(), "{name}");
-        for action in ACTIONS {
-            assert!(!hint(app, action), "{name}");
-        }
-        // Presses do nothing and don't bring them back.
-        for (action, raw) in ACTIONS.into_iter().zip([Raw::South, Raw::North, Raw::East]) {
-            assert!(!press_works(app, action, raw, None), "{name}: {action:?}");
-        }
-        assert_eq!(app.pad_hint, None, "{name}");
-    };
-    let shown = || {
-        let (home, mut app) = open_panel();
-        tap(&mut app, UNBOUND);
-        assert!(ACTIONS.into_iter().all(|action| hint(&app, action)));
-        (home, app)
-    };
-    let (_home, mut app) = shown();
-    let id = app.main_window.unwrap();
-    let _ = app.update(Message::Window(id, window::Event::Unfocused));
-    gone(&mut app, "unfocused");
-    // Focus alone doesn't bring them back, and the next press does.
-    focus(&mut app);
-    assert_eq!(app.pad_hint, None);
-    tap(&mut app, UNBOUND);
-    assert!(hint(&app, PadAction::Confirm));
-
-    let (_home, mut app) = shown();
-    assert!(press_works(&mut app, PadAction::Confirm, Raw::South, None));
-    gone(&mut app, "launched");
-}
-
 /// Every update can be followed by a frame, so each one is checked.
 #[test]
 fn a_press_while_the_hints_are_up_never_takes_play_or_favorite_away() {
@@ -535,6 +522,42 @@ fn a_press_while_the_hints_are_up_never_takes_play_or_favorite_away() {
         }
         steady(&mut app, Message::Pad(PadEvent::Released(pad, raw)), &name);
     }
+}
+
+#[test]
+fn the_hints_clear_when_the_controller_stops_counting() {
+    let gone = |app: &mut App, name: &str| {
+        assert!(!app.pad_gate_open(), "{name}");
+        assert_eq!(app.pad_hint, None, "{name}");
+        assert!(app.pad_hint_view().is_none(), "{name}");
+        for action in ACTIONS {
+            assert!(!hint(app, action), "{name}");
+        }
+        // Presses do nothing and don't bring them back.
+        for (action, raw) in ACTIONS.into_iter().zip([Raw::South, Raw::North, Raw::East]) {
+            assert!(!press_works(app, action, raw, None), "{name}: {action:?}");
+        }
+        assert_eq!(app.pad_hint, None, "{name}");
+    };
+    let shown = || {
+        let (home, mut app) = open_panel();
+        tap(&mut app, UNBOUND);
+        assert!(ACTIONS.into_iter().all(|action| hint(&app, action)));
+        (home, app)
+    };
+    let (_home, mut app) = shown();
+    let id = app.main_window.unwrap();
+    let _ = app.update(Message::Window(id, window::Event::Unfocused));
+    gone(&mut app, "unfocused");
+    // Focus alone doesn't bring them back, and the next press does.
+    focus(&mut app);
+    assert_eq!(app.pad_hint, None);
+    tap(&mut app, UNBOUND);
+    assert!(hint(&app, PadAction::Confirm));
+
+    let (_home, mut app) = shown();
+    assert!(press_works(&mut app, PadAction::Confirm, Raw::South, None));
+    gone(&mut app, "launched");
 }
 
 #[test]
