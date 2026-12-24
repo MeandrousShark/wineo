@@ -3,8 +3,8 @@
 wineo and its desktop app run on Apple Silicon Macs. Windows programs run
 through your own copy of [CrossOver](https://www.codeweavers.com/crossover),
 and Mac programs run as [native environments](native.md). Both get the same
-library, targets, hooks, art, notes, and playtime as on Linux. There are no
-Mac downloads yet, so you [build it yourself](#build-it).
+library, targets, hooks, art, notes, and playtime as on Linux.
+[Install](#install) it from a download, or [build it yourself](#build-it).
 
 ## CrossOver
 
@@ -199,6 +199,61 @@ Global defaults macOS can't use, like `gamemode = true` or a Proton
 `defaults.runner`, are ignored there. `validate` warns about them, and they
 stay in the file for the Linux machine.
 
+## Install
+
+You need an Apple Silicon Mac with macOS 26.5 or later.
+
+1. Get `wineo-X.Y.Z-arm64-macos.dmg` from the newest
+   [release](https://github.com/MeandrousShark/wineo/releases) that has one.
+   It's added a little after the Linux files.
+2. Open it, and drag wineo to Applications.
+3. Open wineo from Applications, not from the disk image.
+
+That's the whole install. The app is signed and notarized by Apple, so macOS
+only asks whether to open something from the internet. For Windows programs,
+[install CrossOver](#crossover) too.
+
+To update, stop your games, quit wineo, and replace the app with the new one.
+
+### The command
+
+The app holds the `wineo` command too. It's optional. To use it in a
+terminal, link it. Look first at what's already there:
+
+```sh
+ls -l ~/.local/bin/wineo
+```
+
+A link to `/Applications/wineo.app/Contents/MacOS/wineo` is already right. If
+it's a `wineo` you built and copied there before, remove it with
+`rm ~/.local/bin/wineo`. Then make the link:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s /Applications/wineo.app/Contents/MacOS/wineo ~/.local/bin/wineo
+```
+
+A new Mac doesn't look in `~/.local/bin`. Add it once, and open a new
+terminal:
+
+```sh
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
+```
+
+`command -v wineo` then prints the link. Replacing the app updates the command
+with it.
+
+With the link in place, don't `cp` a `wineo` to `~/.local/bin/`, as this page
+once said to: it writes into the installed app and breaks its signature. If
+that happens, install the app again. Before going back to a wineo older than
+1.15.0, remove the link.
+
+### Moving from an app you built
+
+Quit wineo and replace the app the same way. Your library stays. Keychain
+may ask about your SteamGridDB key once for the app and once for the command.
+Choose Always Allow, and later downloads don't ask again.
+
 ## Build it
 
 You need an Apple Silicon Mac with macOS 26.5 or later (which CrossOver's
@@ -214,24 +269,10 @@ scripts/macos-app.sh /Applications
 ```
 
 The app is signed on your Mac, without an Apple developer account. It holds
-the `wineo` command too, so to use that in a terminal, link it. Look first at
-what's already there:
+the `wineo` command too, and [linking it](#the-command) works the same. A
+`wineo` you copied to `~/.local/bin` for an older version has to go first.
 
-```sh
-ls -l ~/.local/bin/wineo
-```
-
-A link to `/Applications/wineo.app/Contents/MacOS/wineo` is already right. If
-it's a `wineo` you copied there before, remove it with
-`rm ~/.local/bin/wineo`. Then make the link:
-
-```sh
-mkdir -p ~/.local/bin
-ln -s /Applications/wineo.app/Contents/MacOS/wineo ~/.local/bin/wineo
-```
-
-Make sure `~/.local/bin` is on your `PATH`. To update, quit wineo and replace
-the app. The link then runs the new command too:
+To update, stop your games, quit wineo, and replace the app:
 
 ```sh
 git pull
@@ -243,8 +284,3 @@ The old app stays until the new one is ready. If macOS blocks your terminal
 from changing apps, allow it in System Settings, under Privacy & Security,
 App Management. Keychain sees each new build as a different program, so
 expect it to ask about your SteamGridDB key again, even after Always Allow.
-
-With the link in place, don't `cp` a `wineo` to `~/.local/bin/`, as this page
-once said to: it writes into the installed app and breaks its signature. If
-that happens, make or download the app again. Before going back to a wineo
-older than 1.15.0, remove the link.

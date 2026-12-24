@@ -190,8 +190,11 @@ ca-certificates
 
 ### macOS
 
-There are no Mac downloads yet. [Build it from source](docs/macos.md#build-it)
-on an Apple Silicon Mac, and install CrossOver to run Windows programs.
+On an Apple Silicon Mac, get the `.dmg` from the newest
+[release](https://github.com/MeandrousShark/wineo/releases) that has one, open
+it, and drag wineo to Applications. Install CrossOver to run Windows programs.
+[macOS](docs/macos.md#install) also covers the `wineo` command and
+[building from source](docs/macos.md#build-it).
 
 ### From source
 
@@ -209,7 +212,7 @@ install -Dm755 -t ~/.local/bin target/release/wineo target/release/wineo-gui
 
 ### After installing
 
-This part is for Linux; [macOS](docs/macos.md#build-it) has its own steps.
+This part is for Linux; [macOS](docs/macos.md#install) has its own steps.
 
 The tarball and source installs put `wineo` in `~/.local/bin`, so make
 sure that's on your `PATH`. The source install doesn't add the desktop app
