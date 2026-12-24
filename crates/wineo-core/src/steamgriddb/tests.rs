@@ -1056,3 +1056,5 @@ fn icons_and_grids_still_prefer_the_biggest_regardless_of_size() {
     assert_eq!(ranked(Kind::Icon, images.clone(), "en"), [2, 3, 1]);
     assert_eq!(ranked(Kind::Grid, images, "en"), [2, 3, 1]);
 }
+
+mod english_text;

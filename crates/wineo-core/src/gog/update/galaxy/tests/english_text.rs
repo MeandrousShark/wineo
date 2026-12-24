@@ -1,6 +1,7 @@
 //! What Galaxy's reviews and results say, pinned before plan 0084 (see
 //! `crate::english_text`).
 
+use super::repair::as_installer_game;
 use super::setup::{scripted, with_setup};
 use super::update::game_200;
 use super::*;
@@ -261,6 +262,204 @@ fn an_update_from_unknown_files_with_setup_gives_both_notes() {
             "Product(\"Fake Game\"): 100 -> v200",
             "Setup: script interpreter, MSVC2017",
             "Download: 353 B"
+        ]
+    );
+}
+
+/// Both branches have the installed build, so only what is followed changes.
+#[test]
+fn a_branch_switch_names_the_branch_it_goes_to() {
+    let fx = Fixture::new();
+    fx.content.add_build(Fixture::game("100"));
+    fx.install();
+    fx.content.add_build(Fixture::game("100").branch("beta"));
+    let to_beta = choice(&fx, Choice::Branch("beta".to_owned()));
+    assert_eq!(to_beta.action().to_string(), "Switch the branch of");
+    assert_eq!(
+        to_beta.finished().to_string(),
+        "game now follows branch beta"
+    );
+    assert_eq!(
+        rows(to_beta.review_rows(|_| "/ROOT/Game".into(), Wording::Cli)),
+        [
+            "Folder: /ROOT/Game",
+            "Track: Galaxy",
+            "Branch: default -> beta"
+        ]
+    );
+    switch::apply(&fx.paths, &to_beta, &Token::new()).unwrap();
+    let back = choice(&fx, Choice::DefaultBranch);
+    assert_eq!(back.action().to_string(), "Switch the branch of");
+    assert_eq!(
+        back.finished().to_string(),
+        "game now follows the default branch"
+    );
+    // Nobody owns the folder, as after a crash while restoring from trash.
+    let mut state = fx.state();
+    state.owner = None;
+    let lock = FolderLock::exclusive(&fx.paths, &fx.folder, &|| false).unwrap();
+    lock.write(&state).unwrap();
+    drop(lock);
+    let back = choice(&fx, Choice::DefaultBranch);
+    assert_eq!(
+        rows(back.review_rows(|_| "/ROOT/Game".into(), Wording::App)),
+        [
+            "Folder: /ROOT/Game",
+            "Track: Galaxy",
+            "Branch: beta -> default",
+            "Owner: none yet, game takes this folder"
+        ]
+    );
+    // An update takes the folder with the same row.
+    fx.gog.lock().unwrap().newest_first = true;
+    fx.content.add_build(game_200().branch("beta"));
+    assert_eq!(
+        review(&fx, &plan(&fx, Options::default()), Wording::Cli),
+        [
+            "Folder: /ROOT/Game",
+            "Track: Galaxy",
+            "Branch: beta",
+            "Owner: none yet, game takes this folder",
+            "Product(\"Fake Game\"): v100 -> v200",
+            "Download: 308 B"
+        ]
+    );
+}
+
+fn to_galaxy() -> Options {
+    Options {
+        reinstall: true,
+        track: Some(Track::Galaxy),
+        ..Options::default()
+    }
+}
+
+#[test]
+fn a_move_onto_galaxy_shows_the_installers_version_and_deletes_nothing() {
+    let fx = Fixture::new();
+    fx.content.add_build(Fixture::game("100"));
+    fx.install();
+    as_installer_game(&fx);
+    let next = plan(&fx, to_galaxy());
+    assert_eq!(next.action().to_string(), "Reinstall");
+    assert_eq!(
+        review(&fx, &next, Wording::Cli),
+        [
+            "Folder: /ROOT/Game",
+            "Track: installer -> Galaxy",
+            "Product(\"Fake Game\"): 1.0 -> v100",
+            "Download: up to 313 B, files that already match are kept"
+        ]
+    );
+    assert_eq!(
+        review(&fx, &next, Wording::App),
+        [
+            "Folder: /ROOT/Game",
+            "Track: Offline installer -> Galaxy",
+            "Product(\"Fake Game\"): 1.0 -> v100",
+            "Download: up to 313 B, files that already match are kept"
+        ]
+    );
+    assert_eq!(
+        notes(&next),
+        ["Nothing is deleted: files the installer left that this build doesn't list stay."]
+    );
+    // The installer's version has the build's own name, or none at all.
+    let version = |version: Option<&str>| {
+        let lock = FolderLock::exclusive(&fx.paths, &fx.folder, &|| false).unwrap();
+        let mut state = lock.read().unwrap().unwrap();
+        state.committed.as_mut().unwrap().products[0].version = version.map(str::to_owned);
+        lock.write(&state).unwrap();
+        drop(lock);
+        review(&fx, &plan(&fx, to_galaxy()), Wording::Cli)[2].clone()
+    };
+    assert_eq!(
+        version(Some("v100")),
+        "Product(\"Fake Game\"): v100 -> v100 (build 100)"
+    );
+    assert_eq!(version(None), "Product(\"Fake Game\"): unknown -> v100");
+}
+
+#[test]
+fn a_dlc_a_build_has_no_files_for_is_unavailable() {
+    let fx = Fixture::new();
+    fx.gog.lock().unwrap().dlc = vec![DLC];
+    fx.content.add_build(Fixture::game("100"));
+    let first = fx.plan();
+    assert_eq!(
+        rows(first.review_rows(&fx.paths, Wording::Cli)),
+        [
+            "Version: v100",
+            "Dlc: DLC 1207658925 (1207658925) unavailable",
+            "Download: 313 B"
+        ]
+    );
+    fx.install();
+    fx.gog.lock().unwrap().newest_first = true;
+    fx.content.add_build(game_200());
+    let next = plan(&fx, Options::default());
+    assert_eq!(
+        review(&fx, &next, Wording::Cli),
+        [
+            "Folder: /ROOT/Game",
+            "Track: Galaxy",
+            "Product(\"Fake Game\"): v100 -> v200",
+            "Product(\"DLC 1207658925 (1207658925)\"): unavailable",
+            "Download: 308 B"
+        ]
+    );
+    // Offered now under the build installed, the game itself stays put.
+    fx.hide("200");
+    fx.content.add_build(
+        Fixture::game("100").depot(FakeDepot::new(DLC).file(FakeFile::new("dlc.dat", b"now"))),
+    );
+    let next = plan(&fx, Options::default());
+    assert_eq!(
+        review(&fx, &next, Wording::Cli),
+        [
+            "Folder: /ROOT/Game",
+            "Track: Galaxy",
+            "Product(\"Fake Game\"): v100",
+            "Product(\"DLC 1207658925 (1207658925)\"): v100",
+            "Download: 3 B"
+        ]
+    );
+}
+
+#[test]
+fn a_repair_counts_the_files_it_checks() {
+    let check = |count: usize| {
+        let fx = Fixture::new();
+        let depot = (0..count).fold(FakeDepot::new(GAME), |depot, n| {
+            depot.file(FakeFile::new(&format!("{n}.txt"), b""))
+        });
+        fx.content
+            .add_build(FakeBuild::new(GAME, "100").depot(depot));
+        fx.install();
+        let repair = Options {
+            repair: true,
+            ..Options::default()
+        };
+        review(&fx, &plan(&fx, repair), Wording::Cli)
+    };
+    assert_eq!(
+        check(1),
+        [
+            "Folder: /ROOT/Game",
+            "Track: Galaxy",
+            "Product(\"Fake Game\"): v100",
+            "Check: every file, 1 file (0 B)",
+            "Download: only what's missing or damaged"
+        ]
+    );
+    assert_eq!(
+        check(1000),
+        [
+            "Folder: /ROOT/Game",
+            "Track: Galaxy",
+            "Product(\"Fake Game\"): v100",
+            "Check: every file, 1,000 files (0 B)",
+            "Download: only what's missing or damaged"
         ]
     );
 }

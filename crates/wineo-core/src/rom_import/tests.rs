@@ -1628,3 +1628,5 @@ fn a_custom_command_is_checked_like_a_native_exe() {
         check_custom_command(&paths, good, path_var).unwrap();
     }
 }
+
+mod english_text;

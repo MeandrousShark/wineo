@@ -48,10 +48,11 @@ fn ignored_art_is_counted_and_a_targets_art_says_whose() {
     );
 }
 
-// Desktop entries are Linux-only.
-#[cfg(target_os = "linux")]
 #[test]
 fn outdated_desktop_entries_are_listed_in_order_once() {
+    if !Capabilities::current().has(Feature::DesktopEntries) {
+        return;
+    }
     let f = Fixture::new();
     let tool = f.root.join("tool");
     executable(&tool, "#!/bin/sh\n");
@@ -106,6 +107,125 @@ fn configs_that_cant_be_read_each_say_why() {
         [
             "invalid config /CONFIG/environments/broken.toml: TOML parse error at line 1, column 11\n  |\n1 | runner = [\n  |           ^\nunclosed array, expected `]`\n",
             "invalid config /CONFIG/environments/twice.toml: only one target can be the default, found a, b"
+        ]
+    );
+}
+
+#[test]
+fn missing_winetricks_verbs_are_listed_in_the_configs_order() {
+    let f = Fixture::new();
+    f.wine("game", "winetricks = ['gdiplus', 'corefonts']\n");
+    assert_eq!(
+        messages(&f, Code::WinetricksMissing),
+        ["winetricks verbs missing: gdiplus, corefonts"]
+    );
+    fs::write(f.prefix_dir("game").join("winetricks.log"), "gdiplus\n").unwrap();
+    assert_eq!(
+        messages(&f, Code::WinetricksMissing),
+        ["winetricks verbs missing: corefonts"]
+    );
+}
+
+/// What the fix and `wineo stop` say, with the state folder and the file it
+/// logs sessions in under fixed names.
+fn lost(f: &Fixture, fixing: bool) -> Vec<String> {
+    let texts = if fixing {
+        let fix = Fix::CleanUpLostRun {
+            environment: "tool".to_owned(),
+        };
+        match apply(&f.paths, &fix, no_download) {
+            Ok(notes) => notes.iter().map(|note| note.to_string()).collect(),
+            Err(error) => vec![format!("{error:#}")],
+        }
+    } else {
+        let stopped = crate::launch::stop(&f.paths, "tool", false).unwrap();
+        stopped
+            .messages()
+            .iter()
+            .map(|text| text.to_string())
+            .collect::<Vec<_>>()
+    };
+    texts
+        .into_iter()
+        .map(|text| {
+            text.replace(f.paths.stats_log("tool").to_str().unwrap(), "/STATS")
+                .replace(f.paths.runtime_dir("tool").to_str().unwrap(), "/RUN")
+        })
+        .collect()
+}
+
+#[test]
+fn a_lost_run_that_cant_be_confirmed_gives_every_reason_in_order() {
+    use crate::runtime::HookRecord;
+    // No group was recorded, and the hook's can't be verified either.
+    let f = Fixture::new();
+    f.native("tool", "");
+    let mut run = RunState::running(
+        RunMode::Detached,
+        "game".to_owned(),
+        4242,
+        None,
+        &Default::default(),
+    );
+    run.native = true;
+    let runtime = Runtime::new(&f.paths, "tool");
+    runtime.write_state(&run).unwrap();
+    assert_eq!(
+        lost(&f, true),
+        [
+            "wineo could not confirm ownership of tool's last run. Verify its processes have stopped, then remove /RUN/state.toml to clear this block"
+        ]
+    );
+    run.started = Some(HookRecord {
+        group: 1_234_567,
+        leader_start: 1,
+    });
+    runtime.write_state(&run).unwrap();
+    assert_eq!(
+        lost(&f, true),
+        [
+            "the started hook of the lost run (process group 1234567) could not be confirmed as wineo's, so it was left alone. wineo could not confirm ownership of tool's last run. Verify its processes have stopped, then remove /RUN/state.toml to clear this block"
+        ]
+    );
+    assert_eq!(
+        lost(&f, false),
+        [
+            "warning: the started hook of the lost run (process group 1234567) could not be confirmed as wineo's, so it was left alone",
+            "wineo could not confirm ownership of tool's last run. Verify its processes have stopped, then remove /RUN/state.toml to clear this block"
+        ]
+    );
+    // A state nobody can read says why first.
+    fs::write(runtime.dir().join("state.toml"), "status = [\n").unwrap();
+    assert_eq!(
+        lost(&f, true),
+        [
+            "invalid state file /RUN/state.toml: TOML parse error at line 1, column 11\n  |\n1 | status = [\n  |           ^\nunclosed array, expected `]`\n. wineo could not confirm ownership of tool's last run. Verify its processes have stopped, then remove /RUN/state.toml to clear this block"
+        ]
+    );
+}
+
+#[test]
+fn a_lost_run_that_had_ended_says_what_couldnt_be_logged() {
+    let f = Fixture::new();
+    f.native("tool", "");
+    f.lost_run("tool");
+    assert_eq!(
+        lost(&f, false),
+        ["wineo lost track of tool's last run, and what it started had already exited"]
+    );
+    fs::remove_file(f.paths.stats_log("tool")).ok();
+    fs::create_dir_all(f.paths.stats_log("tool")).unwrap();
+    f.lost_run("tool");
+    assert_eq!(
+        lost(&f, true),
+        ["failed to open /STATS: Is a directory (os error 21)"]
+    );
+    f.lost_run("tool");
+    assert_eq!(
+        lost(&f, false),
+        [
+            "warning: failed to open /STATS: Is a directory (os error 21)",
+            "wineo lost track of tool's last run, and what it started had already exited"
         ]
     );
 }

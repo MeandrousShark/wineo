@@ -692,3 +692,5 @@ fn a_clone_fills_an_empty_tags_list_with_just_the_game_tag() {
     assert_eq!(tags_of(&text), ["game"], "{text}");
     assert_eq!(game_tag_lines(&changed), 1, "{changed:?}");
 }
+
+mod english_text;

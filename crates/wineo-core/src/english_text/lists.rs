@@ -196,9 +196,13 @@ fn other_heroic_games_on_a_prefix_are_counted_and_named() {
             "2 other Heroic games use this prefix: Game 0 (id0), Game 1 (id1). Copying includes the whole prefix.",
         ),
     ]);
-    assert!(
-        line(1000, false, false)
-            .starts_with("1000 other Heroic games use this prefix: Game 0, Game 1, Game 2, ")
+    let titles: Vec<String> = (0..1000).map(|n| format!("Game {n}")).collect();
+    assert_eq!(
+        line(1000, false, false),
+        format!(
+            "1000 other Heroic games use this prefix: {}. Copying includes the whole prefix.",
+            titles.join(", ")
+        )
     );
 }
 
@@ -237,4 +241,56 @@ fn links_a_copied_runner_needs_are_counted() {
         lines(1000, false),
         ["1000 external links remain required by the copied runner"]
     );
+}
+
+#[test]
+fn an_emulation_key_set_alone_says_what_else_it_needs() {
+    use crate::edit::check_new_emulation;
+    let needs = |set: &[(&str, &str)]| {
+        check_new_emulation(&toml_edit::DocumentMut::new(), set)
+            .unwrap_err()
+            .to_string()
+    };
+    each([
+        (
+            needs(&[("emulation.fullscreen", "true")]),
+            "emulation.fullscreen needs emulation.emulator and emulation.rom in the same set.",
+        ),
+        (
+            needs(&[("emulation.rom", "/r"), ("emulation.fullscreen", "true")]),
+            "emulation.rom needs emulation.emulator in the same set.",
+        ),
+    ]);
+}
+
+#[test]
+fn a_steam_games_install_state_reads_in_words() {
+    use crate::report::InstallReport;
+    use crate::steam::AppState;
+    let shown = |state| {
+        let report = InstallReport::from(state);
+        let label = report.label().to_string();
+        match report.problem {
+            Some(problem) => format!("{label}: {problem}"),
+            None => label,
+        }
+    };
+    each([
+        (shown(AppState::Installed), "installed"),
+        (shown(AppState::Updating), "updating"),
+        (shown(AppState::NotInstalled), "not installed"),
+        (shown(AppState::Installing(None)), "installing"),
+        (shown(AppState::Installing(Some(0))), "installing 0%"),
+        (shown(AppState::Installing(Some(42))), "installing 42%"),
+        (shown(AppState::InstallQueued), "install queued"),
+        (shown(AppState::Uninstalling), "uninstalling"),
+        (
+            shown(AppState::Unavailable("/s {1}".into())),
+            "unavailable: Steam's library at /s {1} isn't available",
+        ),
+        (
+            shown(AppState::Unknown("Steam isn't found".into())),
+            "unknown: Steam isn't found",
+        ),
+    ]);
 }

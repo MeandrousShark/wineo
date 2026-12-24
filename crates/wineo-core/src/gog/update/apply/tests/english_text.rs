@@ -3,27 +3,13 @@
 
 use super::*;
 
-/// The review with a fixed folder, and with the counted sizes under fixed
-/// names, since how well a package compresses isn't wineo's text.
+/// The review with a fixed folder. The packages are stored uncompressed, so
+/// every size is the same on any machine.
 fn rows(pending: &Pending) -> Vec<String> {
-    let sized = |bytes: u64, name: &str, text: String| {
-        text.replace(&crate::units::size(bytes).to_string(), name)
-    };
     pending
         .review_rows(|_| "/ROOT/RimWorld".into())
         .into_iter()
-        .map(|(label, value)| {
-            let value = match label {
-                crate::gog::update::ReviewLabel::Download => {
-                    sized(pending.download_size(), "SIZE", value.to_string())
-                }
-                crate::gog::update::ReviewLabel::Unpacked => {
-                    sized(pending.unpacked_estimate(), "SIZE", value.to_string())
-                }
-                _ => value.to_string(),
-            };
-            format!("{label:?}: {value}")
-        })
+        .map(|(label, value)| format!("{label:?}: {value}"))
         .collect()
 }
 
@@ -55,8 +41,8 @@ fn an_update_shows_each_products_change() {
             "Folder: /ROOT/RimWorld",
             "Product(\"RimWorld\"): 1.0 -> 2.0",
             "Product(\"Royalty (1233017772)\"): 1.0 -> 2.0",
-            "Download: SIZE",
-            "Unpacked: about SIZE (an estimate)",
+            "Download: 2 MiB",
+            "Unpacked: about 2 MiB (an estimate)",
         ]
     );
     let updated = fx
@@ -87,8 +73,8 @@ fn a_reinstall_says_rebuilt_unknown_or_whose_folder_it_takes() {
             "Product(\"RimWorld\"): 1.0 (rebuilt)",
             "Product(\"Royalty (1233017772)\"): unknown -> 1.0",
             "Owner: none yet, rimworld takes this folder",
-            "Download: SIZE",
-            "Unpacked: about SIZE (an estimate)",
+            "Download: 2 MiB",
+            "Unpacked: about 2 MiB (an estimate)",
         ]
     );
 }
@@ -115,7 +101,7 @@ fn a_recovery_names_the_environment_and_the_work_it_finishes() {
             "Product(\"rimworld\"): 1.0 -> 2.0",
             "Product(\"DLC (1233017772)\"): 1.0 -> 2.0",
             "Download: none, uses the packages already downloaded",
-            "Unpacked: about SIZE (an estimate)",
+            "Unpacked: about 2.9 KiB (an estimate)",
         ]
     );
 
@@ -132,5 +118,87 @@ fn a_recovery_names_the_environment_and_the_work_it_finishes() {
     assert_eq!(
         pending.finished().to_string(),
         "Finished the interrupted reinstall of rimworld"
+    );
+}
+
+#[test]
+fn a_stopped_install_is_finished_by_name() {
+    let fx = super::install::offered();
+    set_failpoint_nth("update.publish.before", 2);
+    fx.install_err();
+    let pending = fx.pending(false, Options::default());
+    assert_eq!(
+        pending.action().to_string(),
+        "Finish the interrupted install of"
+    );
+    assert_eq!(
+        pending.finished().to_string(),
+        "Finished the interrupted install of rimworld"
+    );
+    assert_eq!(
+        rows(&pending),
+        [
+            "Folder: /ROOT/RimWorld",
+            "Product(\"rimworld\"): unknown -> 1.0",
+            "Product(\"DLC (1233017772)\"): unknown -> 1.0",
+            "Product(\"DLC (1827857764)\"): unknown -> 1.0",
+            "Download: none, uses the packages already downloaded",
+            "Unpacked: about 4.3 KiB (an estimate)"
+        ]
+    );
+}
+
+#[test]
+fn a_product_gog_no_longer_offers_is_left_as_it_is() {
+    let fx = Fixture::new();
+    fx.offer(RIMWORLD, "RimWorld", "2", &[file("start.sh", "s")]);
+    fx.offer(ROYALTY, "Royalty", "2", &[file("r", "r")]);
+    fx.migrated(&[(RIMWORLD, Some("1")), (ROYALTY, None)]);
+    let mut state = fx.state();
+    state.committed.as_mut().unwrap().products[1].status = ProductStatus::Failed;
+    fx.save(&state);
+    fx.withdraw(ROYALTY);
+    let pending = fx.pending(true, Options::default());
+    assert_eq!(
+        rows(&pending),
+        [
+            "Folder: /ROOT/RimWorld",
+            "Product(\"RimWorld\"): 1 -> 2",
+            "Product(\"Royalty (1233017772)\"): left as it is",
+            "Download: 1 MiB",
+            "Unpacked: about 1 MiB (an estimate)"
+        ]
+    );
+    let updated = fx
+        .apply_with(true, &pending, &Token::new(), |_| {})
+        .unwrap();
+    assert_eq!(changes(&pending, &updated), ["RimWorld: 1 -> 2"]);
+}
+
+/// Its Galaxy build says nothing about an installer's version, so only the
+/// new one shows.
+#[test]
+fn a_move_off_galaxy_shows_the_installers_version_alone() {
+    use super::windows::{as_galaxy_game, installed_windows, move_options, move_plan};
+    let fx = installed_windows();
+    as_galaxy_game(&fx);
+    let pending = move_plan(&fx, move_options());
+    assert_eq!(pending.action().to_string(), "Reinstall");
+    assert_eq!(
+        rows(&pending),
+        [
+            "Folder: /ROOT/RimWorld",
+            "Product(\"RimWorld\"): 1.0",
+            "Product(\"Royalty (1233017772)\"): 1.0",
+            "Download: 4 MiB",
+            "Unpacked: about 8 MiB (an estimate)"
+        ]
+    );
+    let updated = fx
+        .apply_with(true, &pending, &Token::new(), |_| {})
+        .unwrap();
+    assert_eq!(
+        changes(&pending, &updated),
+        ["RimWorld: 1.0", "Royalty (1233017772): 1.0"]
     );
 }

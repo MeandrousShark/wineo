@@ -699,7 +699,7 @@ fn an_interrupted_reinstall_is_finished_as_a_reinstall() {
 /// The installed game rewritten as an offline installer left it: the
 /// installer track with versions and GOG's codes, and no Galaxy record or
 /// support files.
-fn as_installer_game(fx: &Fixture) {
+pub(super) fn as_installer_game(fx: &Fixture) {
     let lock = FolderLock::exclusive(&fx.paths, &fx.folder, &|| false).unwrap();
     let mut state = lock.read().unwrap().unwrap();
     let committed = state.committed.as_mut().unwrap();

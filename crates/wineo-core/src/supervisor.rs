@@ -1185,8 +1185,6 @@ pub(crate) fn stop_with_after(
 }
 
 #[cfg(test)]
-mod english_text;
-#[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 

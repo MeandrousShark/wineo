@@ -261,6 +261,14 @@ fn a_repair_report_counts_its_entries() {
             "Recovered 0 of 1 recognized entry fully and 1 partly. Some data could not be recovered.\nOriginal saved as library.toml.broken-1.",
         ),
         (
+            report(2, 1, 1),
+            "Recovered 1 of 2 recognized entries fully and 1 partly. Some data could not be recovered.\nOriginal saved as library.toml.broken-1.",
+        ),
+        (
+            report(1000, 0, 1000),
+            "Recovered 0 of 1000 recognized entries fully and 1000 partly. Some data could not be recovered.\nOriginal saved as library.toml.broken-1.",
+        ),
+        (
             report(1000, 2, 997),
             "Recovered 2 of 1000 recognized entries fully and 997 partly. Some data could not be recovered.\nOriginal saved as library.toml.broken-1.",
         ),
@@ -294,6 +302,14 @@ fn a_repair_report_says_what_came_back_of_every_table() {
         (
             all(ViewRecovery::Partly, 1),
             "Recovered all 2 recognized entries. Some data could not be recovered. Sort settings partly recovered. Appearance settings partly recovered. Desktop settings partly recovered. Controller settings partly recovered. Presets partly recovered. Steam game record partly recovered (1 dropped).\nOriginal saved as library.toml.broken-1.",
+        ),
+        (
+            all(ViewRecovery::Partly, 2),
+            "Recovered all 2 recognized entries. Some data could not be recovered. Sort settings partly recovered. Appearance settings partly recovered. Desktop settings partly recovered. Controller settings partly recovered. Presets partly recovered. Steam game record partly recovered (2 dropped).\nOriginal saved as library.toml.broken-1.",
+        ),
+        (
+            all(ViewRecovery::Partly, 1000),
+            "Recovered all 2 recognized entries. Some data could not be recovered. Sort settings partly recovered. Appearance settings partly recovered. Desktop settings partly recovered. Controller settings partly recovered. Presets partly recovered. Steam game record partly recovered (1000 dropped).\nOriginal saved as library.toml.broken-1.",
         ),
         (
             all(ViewRecovery::Lost, 0),
@@ -459,6 +475,38 @@ fn crossover_says_why_an_app_or_bottle_cant_be_used() {
         (
             text::wrong_arch(dir, None).to_string(),
             "/b/game is an unknown kind of bottle, and wineo runs only arm64 bottles. Convert it in CrossOver first.",
+        ),
+        (
+            text::not_preview(dir).to_string(),
+            "/b/game isn't a CrossOver Preview bottle, so `crossover-preview` can't run it. Convert it in CrossOver Preview first.",
+        ),
+        (
+            text::menus_not_ignored(dir).to_string(),
+            "/b/game lets CrossOver add menus or file associations: MenuMode and AssocMode aren't `ignore`.",
+        ),
+        (
+            text::folder_exists(dir).to_string(),
+            "/b/game already exists, and CrossOver makes each bottle in a new folder. Pick one that isn't there yet.",
+        ),
+        (
+            text::use_import(dir).to_string(),
+            "/b/game is already a CrossOver bottle. Bring it in with `wineo import` instead.",
+        ),
+        (
+            text::busy(dir).to_string(),
+            "/b/game is in use. Quit its programs and try again.",
+        ),
+        (
+            text::busy_unknown(dir).to_string(),
+            "Couldn't tell whether /b/game is in use.",
+        ),
+        (
+            text::bottle_taken(dir, "ann").to_string(),
+            "/b/game is already ann's bottle, and bottles can't be shared.",
+        ),
+        (
+            text::bottle_shared(dir, "ann").to_string(),
+            "/b/game is also ann's bottle, and bottles can't be shared.",
         ),
         (
             text::exec_left_open("C:\\Games\\a b.exe", "game").to_string(),

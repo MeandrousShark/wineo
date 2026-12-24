@@ -531,11 +531,6 @@ fn an_installers_progress_lines() {
         line(stage(LONG)).unwrap(),
         "Unpacking GOG product 18446744073709551615: 1 B / 2 B"
     );
-    // One file is still "files".
-    let publish = |done, total| Progress::Publish { done, total };
-    assert_eq!(line(publish(0, 1)).unwrap(), "Publishing 1 files");
-    assert_eq!(line(publish(1, 1)).unwrap(), "Published 1 of 1 files");
-    assert_eq!(line(publish(2, 1000)).unwrap(), "Published 2 of 1000 files");
     let installing = |interactive| Progress::Installing {
         product: 1,
         interactive,
@@ -545,6 +540,29 @@ fn an_installers_progress_lines() {
         line(installing(true)).unwrap(),
         "Opening Game's setup window"
     );
+}
+
+/// One file is still "files", and no count is grouped.
+#[test]
+fn an_installers_published_files_are_counted() {
+    for (total, publishing, published) in [
+        (0, "Publishing 0 files", "Published 0 of 0 files"),
+        (1, "Publishing 1 files", "Published 1 of 1 files"),
+        (2, "Publishing 2 files", "Published 2 of 2 files"),
+        (
+            1000,
+            "Publishing 1000 files",
+            "Published 1000 of 1000 files",
+        ),
+    ] {
+        let mut reporter = Reporter::new(HashMap::new(), Duration::ZERO);
+        let mut line = |done| {
+            let step = Progress::Publish { done, total };
+            reporter.line(&step).unwrap().to_string()
+        };
+        assert_eq!(line(0), publishing);
+        assert_eq!(line(total), published);
+    }
 }
 
 #[test]

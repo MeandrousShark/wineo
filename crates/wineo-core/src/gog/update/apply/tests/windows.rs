@@ -940,7 +940,7 @@ fn an_info_file_that_isnt_a_small_regular_file_isnt_read() {
 
 /// RimWorld and its DLC installed from their 1.0 installers, and a save of
 /// yours in the folder.
-fn installed_windows() -> Fixture {
+pub(super) fn installed_windows() -> Fixture {
     let fx = offered();
     fx.install_windows(&request()).unwrap();
     assert_installed(&fx);
@@ -1800,7 +1800,7 @@ const GALAXY_RECORD: &str = "{}";
 
 /// `installed_windows()` rewritten as a Galaxy game: builds instead of
 /// versions, GOG's depot language, a record, and a support file.
-fn as_galaxy_game(fx: &Fixture) {
+pub(super) fn as_galaxy_game(fx: &Fixture) {
     let lock = FolderLock::exclusive(&fx.paths, &fx.folder, &|| false).unwrap();
     let mut state = lock.read().unwrap().unwrap();
     let committed = state.committed.as_mut().unwrap();
@@ -1820,7 +1820,7 @@ fn as_galaxy_game(fx: &Fixture) {
     fx.write("galaxy-only.dat", "stays");
 }
 
-fn move_options() -> Options {
+pub(super) fn move_options() -> Options {
     Options {
         reinstall: true,
         track: Some(Track::Installer),
@@ -1829,7 +1829,7 @@ fn move_options() -> Options {
     }
 }
 
-fn move_plan(fx: &Fixture, options: Options) -> Pending {
+pub(super) fn move_plan(fx: &Fixture, options: Options) -> Pending {
     match crate::gog::update::galaxy::plan_update(
         &fx.paths,
         Some(&mut fx.session()),

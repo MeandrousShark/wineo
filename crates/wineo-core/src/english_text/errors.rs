@@ -201,10 +201,12 @@ fn unreadable_configs_are_counted_and_listed_a_line_each() {
         errors: (0..1000).map(|_| "x".into()).collect(),
     };
     assert_eq!(
-        many.to_string().lines().next(),
-        Some("wine is kept, since 1000 configs can't be read")
+        many.to_string(),
+        format!(
+            "wine is kept, since 1000 configs can't be read{}",
+            "\nx".repeat(1000)
+        )
     );
-    assert_eq!(many.to_string().lines().count(), 1001);
 }
 
 #[test]

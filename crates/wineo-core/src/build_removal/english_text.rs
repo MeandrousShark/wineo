@@ -16,4 +16,12 @@ fn a_builds_users_are_joined_by_count() {
         text(&["b", "a", "installer c"]),
         "GE-Proton9-1 is used by b, a, and installer c."
     );
+    let many: Vec<String> = (0..1000).map(|n| format!("g{n}")).collect();
+    assert_eq!(
+        text(&many.iter().map(String::as_str).collect::<Vec<_>>()),
+        format!(
+            "GE-Proton9-1 is used by {}, and g999.",
+            many[..999].join(", ")
+        )
+    );
 }
