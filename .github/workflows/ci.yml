@@ -163,6 +163,9 @@ jobs:
       - name: Release check script tests
         run: scripts/test-checks.sh
 
+      - name: Release asset check tests
+        run: scripts/test-release-assets.sh
+
       - name: AUR recipe tests
         run: scripts/test-aur.sh
 
