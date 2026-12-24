@@ -10,7 +10,7 @@
 # jq's own variables are single-quoted so the shell leaves them alone.
 # shellcheck disable=SC2016
 set -euo pipefail
-unset CDPATH
+unset CDPATH GH_HOST GH_REPO
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 command -v jq >/dev/null || {
@@ -44,7 +44,8 @@ export TAG_SHA=1111111111111111111111111111111111111111
 commit=2222222222222222222222222222222222222222
 
 # The state of the fake GitHub is in $GH_STATE: release.json and the tag's
-# files, and marker files that make one call go wrong.
+# files, and marker files that make one call go wrong. during-check and
+# during-upload are shell lines run in the middle of those, to change things.
 cat >"$bin/gh" <<'STUB'
 #!/bin/bash
 set -euo pipefail
@@ -55,6 +56,8 @@ die() {
     echo "$*" >&2
     exit 1
 }
+# Whatever the environment said, gh mustn't be left to pick a host or repo.
+[[ ${GH_HOST:-} == github.com && -z ${GH_REPO+set} ]] || die "stub: GH_HOST or GH_REPO got through"
 case "${1:-} ${2:-}" in
     "auth status")
         echo "Token: gho_sekrit"
@@ -62,17 +65,17 @@ case "${1:-} ${2:-}" in
         [[ ! -e $s/logged-out ]]
         ;;
     "api "*)
-        [[ $# -eq 4 && $3 == --jq ]] || die "stub: bad api call: $*"
-        case $2 in
+        [[ $# -eq 6 && $2 == --hostname && $3 == github.com && $5 == --jq ]] || die "stub: bad api call: $*"
+        case $4 in
             "repos/$repo/git/ref/tags/v1.15.0") file=$s/ref.json ;;
             "repos/$repo/git/tags/$TAG_SHA") file=$s/tag.json ;;
             *) die "gh: Not Found (HTTP 404)" ;;
         esac
         [[ -f $file ]] || die "gh: Not Found (HTTP 404)"
-        jq -r "$4" "$file"
+        jq -r "$6" "$file"
         ;;
     "release view")
-        [[ $# -eq 9 && $3 == v1.15.0 && $4 == -R && $5 == "$repo" && $6 == --json && $8 == --jq ]] ||
+        [[ $# -eq 9 && $3 == v1.15.0 && $4 == -R && $5 == "github.com/$repo" && $6 == --json && $8 == --jq ]] ||
             die "stub: bad view: $*"
         count=$(($(cat "$s/views" 2>/dev/null || echo 0) + 1))
         echo "$count" >"$s/views"
@@ -83,17 +86,17 @@ case "${1:-} ${2:-}" in
             | with_entries(select(.key as $key | $keep | index($key)))' "$s/release.json" | jq -r "$9"
         ;;
     "release upload")
-        [[ $# -eq 6 && $3 == v1.15.0 && $5 == -R && $6 == "$repo" ]] || die "stub: bad upload: $*"
+        [[ $# -eq 6 && $3 == v1.15.0 && $5 == -R && $6 == "github.com/$repo" ]] || die "stub: bad upload: $*"
         path=$4
         [[ $path != *'#'* ]] || die "stub: gh would read the # as a label"
         name=${path##*/}
         if jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$s/release.json" >/dev/null; then
             die "asset under the same name already exists: [$name]"
         fi
+        [[ ! -f $s/during-upload ]] || . "$s/during-upload"
         mode=$(cat "$s/upload" 2>/dev/null || echo ok)
         [[ $mode != lost ]] || die "HTTP 502"
         [[ $mode != vanishes ]] || exit 0
-        [[ $mode != changed* ]] || echo changed >>"$path"
         cp "$path" "$s/served"
         sum=$(shasum -a 256 <"$path")
         digest=sha256:${sum%% *}
@@ -101,7 +104,7 @@ case "${1:-} ${2:-}" in
         case $mode in
             nodigest) digest='' ;;
             unfinished) state=starter digest='' ;;
-            someone-else) digest=sha256:0000 ;;
+            wrong-bytes | someone-else) digest=sha256:0000 ;;
         esac
         jq --arg name "$name" --arg state "$state" --arg digest "$digest" '.assets +=
             [{name: $name, state: $state, digest: (if $digest == "" then null else $digest end)}]' \
@@ -112,7 +115,7 @@ case "${1:-} ${2:-}" in
         esac
         ;;
     "release download")
-        [[ $# -eq 9 && $3 == v1.15.0 && $4 == -R && $5 == "$repo" && $6 == --pattern && $8 == --dir ]] ||
+        [[ $# -eq 9 && $3 == v1.15.0 && $4 == -R && $5 == "github.com/$repo" && $6 == --pattern && $8 == --dir ]] ||
             die "stub: bad download: $*"
         [[ ! -e $s/download-fails ]] || die "download failed"
         cp "$s/served" "$9/$7"
@@ -128,19 +131,35 @@ printf '%s\n' "$*" >>"$GH_STATE/git.log"
 exit 1
 STUB
 
+# during-hash is run once, before the script's first hash: between taking the
+# copy and checking it.
+REAL_SHASUM=$(command -v shasum)
+export REAL_SHASUM
+cat >"$bin/shasum" <<'STUB'
+#!/bin/bash
+if [[ -f ${GH_STATE:-}/during-hash ]]; then
+    . "$GH_STATE/during-hash"
+    rm "$GH_STATE/during-hash"
+fi
+exec "$REAL_SHASUM" "$@"
+STUB
+
 # The image is a line of "VERSION COMMIT BUILD" here.
 cat >"$scripts/check-macos-dmg.sh" <<'STUB'
 #!/bin/bash
 printf '%s\n' "$@" >"$GH_STATE/check.args"
 [[ $# -eq 7 && $1 == --expect-version && $3 == --expect-commit && $5 == --expect-build ]] || exit 2
+cp "$7" "$GH_STATE/checked"
+ls -ld "${7%/*}" >"$GH_STATE/folder"
+[[ ! -L $7 ]] || touch "$GH_STATE/was-a-link"
 read -r version commit build <"$7"
-[[ ! -e $GH_STATE/check-changes ]] || echo changed >>"$7"
+[[ ! -f $GH_STATE/during-check ]] || . "$GH_STATE/during-check"
 [[ $version == "$2" && $commit == "$4" && $build == "$6" ]] || {
     echo "stub check: the image is $version $commit $build" >&2
     exit 1
 }
 STUB
-chmod +x "$bin/gh" "$bin/git" "$scripts/check-macos-dmg.sh"
+chmod +x "$bin/gh" "$bin/git" "$bin/shasum" "$scripts/check-macos-dmg.sh"
 
 expected=$("$scripts/check-release-assets.sh" --list "$version")
 expected=$expected$'\nSHA256SUMS'
@@ -211,7 +230,17 @@ also() {
     if grep -qF -- "$2" <<<"$out"; then pass; else fail "$1: no '$2' in: $out"; fi
 }
 
-delete_command="gh release delete-asset v$version $name -R MeandrousShark/wineo"
+delete_command="gh release delete-asset v$version $name -R github.com/MeandrousShark/wineo"
+
+# no_copy LABEL: the private copy's folder is gone.
+no_copy() {
+    if [[ -z $(ls -A "$dir/tmp") ]]; then pass; else fail "$1: left behind: $(ls -A "$dir/tmp")"; fi
+}
+
+# published LABEL: what was uploaded is byte for byte what was checked.
+published() {
+    if cmp -s "$dir/checked" "$dir/served"; then pass; else fail "$1: uploaded bytes weren't the checked ones"; fi
+}
 
 # Usage and the file itself, before anything is asked of GitHub.
 new_case
@@ -260,6 +289,32 @@ new_case
 edit '.isImmutable = true'
 expect "an immutable Release" 1 "is immutable"
 uploads "an immutable Release" 0
+
+new_case
+edit '.isImmutable = true'
+attach uploaded "$(digest_of "$dmg")"
+expect "the same file on an immutable Release" 0 "is already on the v$version Release"
+uploads "the same file on an immutable Release" 0
+
+new_case
+edit '.isImmutable = true'
+attach uploaded sha256:abcd
+expect "another file on an immutable Release" 1 "a published file never changes"
+
+new_case
+edit '.isDraft = true'
+attach uploaded "$(digest_of "$dmg")"
+expect "the same file on a draft" 1 "still a draft"
+
+# A name with a space is another name.
+new_case
+edit '(.assets[] | select(.name == "SHA256SUMS")).name = "SHA256SUMS backup"'
+expect "only a backup of SHA256SUMS" 1 "no finished upload of SHA256SUMS"
+uploads "only a backup of SHA256SUMS" 0
+
+new_case
+edit '.assets += [{name: ($name + " backup"), state: "uploaded", digest: "sha256:abcd"}]' --arg name "$name"
+expect "a backup of the image there" 0 "attached $name"
 
 while read -r asset; do
     new_case
@@ -313,17 +368,100 @@ for stamp in "$version $commit rehearsal" "$version $commit dry-run" \
     uploads "an image of $stamp" 0
 done
 
+# The copy. FILE changing after it was taken changes nothing that's published.
+for moment in hash check upload; do
+    new_case
+    cp "$dmg" "$dir/before"
+    printf 'echo changed >>%q\n' "$dmg" >"$dir/during-$moment"
+    expect "changed during the $moment" 0 "attached $name"
+    published "changed during the $moment"
+    if cmp -s "$dir/before" "$dir/served" && ! cmp -s "$dmg" "$dir/served"; then
+        pass
+    else
+        fail "changed during the $moment: the change was uploaded, or never made"
+    fi
+done
+
 new_case
-touch "$dir/check-changes"
-expect "changed during the check" 1 "changed while it was being checked"
-uploads "changed during the check" 0
+mv "$dmg" "$dir/out/real.img"
+ln -s real.img "$dmg"
+echo "$version $commit rehearsal" >"$dir/out/other.img"
+printf 'ln -sf other.img %q\n' "$dmg" >"$dir/during-check"
+expect "a link" 0 "attached $name"
+published "a link"
+if [[ ! -e $dir/was-a-link && $(cat "$dir/served") == "$version $commit release" ]]; then
+    pass
+else
+    fail "a link: the link itself was checked or followed late"
+fi
+
+new_case
+chmod 000 "$dmg"
+# Root reads it anyway.
+if [[ ! -r $dmg ]]; then
+    expect "an unreadable image" 1 "could not copy $dmg"
+    uploads "an unreadable image" 0
+    no_copy "an unreadable image"
+fi
+
+new_case
+printf 'kill -TERM $PPID\n' >"$dir/during-check"
+expect "stopped during the check" 143 ""
+uploads "stopped during the check" 0
+no_copy "stopped during the check"
+
+# The Release and the tag are read again before uploading.
+moved() {
+    local label=$1 change=$2 text=${3:-changed during the check, so nothing was uploaded}
+    new_case
+    printf '%s\n' "$change" >"$dir/during-check"
+    expect "$label" 1 "$text"
+    uploads "$label" 0
+    no_copy "$label"
+}
+
+# release_change FILTER: shell lines for during-check that edit release.json.
+release_change() {
+    printf 'jq %q "$GH_STATE/release.json" >"$GH_STATE/new" && mv "$GH_STATE/new" "$GH_STATE/release.json"' "$1"
+}
+
+moved "turned into a draft" "$(release_change '.isDraft = true')"
+moved "locked meanwhile" "$(release_change '.isImmutable = true')"
+moved "a file gone meanwhile" "$(release_change 'del(.assets[0])')"
+moved "a file replaced meanwhile" "$(release_change '.assets[0].digest = "sha256:5678"')"
+moved "the tag moved" 'printf '\''{"object":{"type":"commit","sha":"4444444444444444444444444444444444444444"}}'\'' >"$GH_STATE/tag.json"'
+moved "the tag made lightweight" 'printf '\''{"object":{"type":"commit","sha":"4444"}}'\'' >"$GH_STATE/ref.json"' \
+    "isn't an annotated tag"
+moved "the Release gone meanwhile" 'rm "$GH_STATE/release.json"' "again, so nothing was uploaded"
+
+# What gh is told, whatever the environment says.
+new_case
+export GH_HOST=github.example.com GH_REPO=github.example.com/someone/else
+expect "GH_HOST and GH_REPO set" 0 "attached $name"
+unset GH_HOST GH_REPO
+new_case
+attach uploaded ''
+cp "$dmg" "$dir/served"
+export GH_HOST=github.example.com GH_REPO=github.example.com/someone/else
+expect "GH_HOST and GH_REPO set, downloading" 0 "is already on"
+unset GH_HOST GH_REPO
 
 # Attaching, and running it again.
 new_case
 expect "attach" 0 "attached $name to the v$version Release"
 uploads "attach" 1
-want=$(printf '%s\n' --expect-version "$version" --expect-commit "$commit" --expect-build release "$dmg")
-if [[ $(cat "$dir/check.args") == "$want" ]]; then pass; else fail "the check got: $(cat "$dir/check.args")"; fi
+# The last argument is the copy, under the exact name, in a folder only this
+# user can open.
+want=$(printf '%s\n' --expect-version "$version" --expect-commit "$commit" --expect-build release)
+if [[ $(sed '$d' "$dir/check.args") == "$want" &&
+    $(tail -n 1 "$dir/check.args") == "$dir/tmp"/wineo-attach.*/"$name" ]]; then
+    pass
+else
+    fail "the check got: $(cat "$dir/check.args")"
+fi
+if [[ $(cat "$dir/folder") == drwx------* ]]; then pass; else fail "the copy's folder: $(cat "$dir/folder")"; fi
+published "attach"
+no_copy "attach"
 if jq -e --arg name "$name" --arg digest "$(digest_of "$dmg")" \
     'any(.assets[]; .name == $name and .digest == $digest)' "$dir/release.json" >/dev/null; then
     pass
@@ -343,7 +481,7 @@ attach uploaded ''
 cp "$dmg" "$dir/served"
 expect "the same file, no SHA-256" 0 "is already on"
 uploads "the same file, no SHA-256" 0
-if [[ -z $(ls -A "$dir/tmp") ]]; then pass; else fail "the download was left behind"; fi
+no_copy "the same file, no SHA-256"
 
 new_case
 attach uploaded ''
@@ -367,20 +505,24 @@ upload_case() {
     echo "$1" >"$dir/upload"
 }
 
-upload_case lost
-expect "a failed upload" 1 "$name was not attached"
-upload_case vanishes
-expect "an upload GitHub doesn't list" 1 "$name was not attached"
+for mode in lost vanishes; do
+    upload_case "$mode"
+    expect "$mode" 1 "GitHub doesn't show $name on the v$version Release"
+    also "$mode" "https://github.com/MeandrousShark/wineo/releases/tag/v$version"
+    also "$mode" "Look at the Release page before running this again"
+    no_copy "$mode"
+done
 upload_case error-but-there
 expect "an error after the file arrived" 0 "reported an error, but $name is on"
 upload_case unfinished
 expect "an upload left unfinished" 1 "unfinished upload of $name"
 also "an upload left unfinished" "$delete_command"
-upload_case changed
-expect "changed before the upload" 1 "isn't the file that was checked"
-also "changed before the upload" "$delete_command"
-upload_case someone-else
-expect "a failed upload and another file there" 1 "a published file never changes"
+for mode in wrong-bytes someone-else; do
+    upload_case "$mode"
+    expect "$mode" 1 "isn't the file that was checked"
+    also "$mode" "Check that nobody else attached it, then delete it by hand"
+    also "$mode" "$delete_command"
+done
 
 upload_case nodigest
 expect "uploaded with no SHA-256" 0 "attached $name"
@@ -390,7 +532,7 @@ touch "$dir/download-fails"
 expect "uploaded, then no download" 1 "could not download $name"
 
 new_case
-touch "$dir/view-fails-2"
+touch "$dir/view-fails-3"
 expect "GitHub gone after the upload" 1 "could not ask GitHub whether $name arrived"
 
 # Paths.
@@ -402,8 +544,6 @@ mkdir "$dir/-out"
 mv "$dmg" "$dir/-out/"
 cd "$dir"
 expect "a folder that starts with a dash" 0 "attached $name" "$version" "-out/$name"
-# The check would take the dash for an option.
-if grep -qxF -- "./-out/$name" "$dir/check.args"; then pass; else fail "the check got: $(cat "$dir/check.args")"; fi
 cd "$top"
 
 # Across every case.
