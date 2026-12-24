@@ -15,7 +15,8 @@ use crate::tools_page::{Event, Kind};
 /// On no action by default.
 const UNBOUND: Raw = Raw::RightStick;
 
-const ACTIONS: [PadAction; 3] = [PadAction::Confirm, PadAction::Favorite, PadAction::Back];
+pub(super) const ACTIONS: [PadAction; 3] =
+    [PadAction::Confirm, PadAction::Favorite, PadAction::Back];
 
 /// `outputs` in a tree where the text field `field` has focus.
 fn outputs_in(app: &App, task: Task<Message>, field: Option<&'static str>) -> Vec<Message> {
@@ -47,7 +48,7 @@ fn press(app: &mut App, raw: Raw) -> Task<Message> {
 }
 
 /// Alpha's panel open and still, with no controller used yet.
-fn open_panel() -> (tempfile::TempDir, App) {
+pub(super) fn open_panel() -> (tempfile::TempDir, App) {
     let (home, mut app) = ready();
     let _ = app.update(Message::OpenCard("alpha".into()));
     app.panel_motion.snap(true);

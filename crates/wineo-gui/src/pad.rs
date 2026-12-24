@@ -10,6 +10,7 @@ use wineo_core::library::PadButton;
 use crate::keys::Direction;
 
 pub(crate) mod adapter;
+pub(crate) mod badge;
 pub(crate) mod glyph;
 pub(crate) mod hint_fit;
 pub(crate) mod reader;
