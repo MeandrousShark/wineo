@@ -13,6 +13,7 @@ use crate::test_tasks::each_ready;
 use crate::tests::card;
 
 mod hints;
+mod panel_hints;
 
 pub(crate) fn xbox() -> PadInfo {
     PadInfo {
@@ -104,13 +105,16 @@ fn outputs(app: &App, task: Task<Message>) -> Vec<Message> {
     messages
 }
 
-/// Runs the key path a press starts: the text field check, the page's
+/// Runs the key path a press starts: the text field checks, the page's
 /// search check, and Space's focus check.
 pub(crate) fn settle(app: &mut App, task: Task<Message>) {
     for message in outputs(app, task) {
         if matches!(
             message,
-            Message::PadKey(..) | Message::KeyWithFocus(..) | Message::SpaceFocus(_)
+            Message::PadKey(..)
+                | Message::PadTextFocus(..)
+                | Message::KeyWithFocus(..)
+                | Message::SpaceFocus(_)
         ) {
             let next = app.update(message);
             settle(app, next);
@@ -506,7 +510,13 @@ fn a_field_check_answer_meets_the_gate_and_overlays_again() {
     let (_home, mut app) = ready();
     let press = app.update(Message::Pad(PadEvent::Pressed(PadId::Gilrs(0), Raw::South)));
     let answers = outputs(&app, press);
-    assert!(matches!(answers.as_slice(), [Message::PadKey(_, _, false)]));
+    assert!(matches!(
+        answers.as_slice(),
+        [
+            Message::PadKey(_, _, false),
+            Message::PadTextFocus(_, false)
+        ]
+    ));
     // Focus left while the check ran.
     let id = app.main_window.unwrap();
     let _ = app.update(Message::Window(id, window::Event::Unfocused));
@@ -787,16 +797,19 @@ fn every_overlay_drops_a_non_back_press() {
 #[test]
 fn a_is_dropped_on_pages_and_flows_that_take_enter() {
     // A tool page runs its tool on Enter, and the Add flow's Choose page
-    // takes Enter too; A must reach neither.
+    // takes Enter too; A must reach neither. All it sends is the hints'
+    // own question.
+    let only_asks =
+        |app: &App, task| matches!(outputs(app, task).as_slice(), [Message::PadTextFocus(..)]);
     let (_home, mut app) = ready();
     app.tool_page = Some(("alpha".into(), crate::tools_page::Kind::Exec));
     let task = app.update(Message::Pad(PadEvent::Pressed(PadId::Gilrs(0), Raw::South)));
-    assert!(outputs(&app, task).is_empty());
+    assert!(only_asks(&app, task));
 
     let (_home, mut app) = ready();
     let _ = app.update(Message::Add);
     let task = app.update(Message::Pad(PadEvent::Pressed(PadId::Gilrs(0), Raw::South)));
-    assert!(outputs(&app, task).is_empty());
+    assert!(only_asks(&app, task));
 }
 
 #[test]
@@ -1174,6 +1187,7 @@ fn on_a_coverflow_card_the_hints_drop_favorite_and_mark_and_a_opens() {
     tap(&mut app, Raw::DPadRight);
     tap(&mut app, Raw::South);
     assert!(app.panel_open);
+    app.panel_motion.snap(true);
     let words = |app: &App| words(&app.pad_hints());
     assert!(words(&app).contains(&"Play"));
     assert!(words(&app).contains(&"Favorite"));
@@ -1498,6 +1512,7 @@ fn the_hint_bar_is_all_from_catalogs() {
             app.pad_hint = Some(style);
             for panel in [false, true] {
                 app.panel_open = panel;
+                app.panel_motion.snap(panel);
                 let bar = app.pad_hint_view().expect("the bar shows");
                 sweep.look(
                     &format!("{style:?}, panel {panel}"),

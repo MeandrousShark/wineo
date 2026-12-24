@@ -57,6 +57,7 @@ fn an_open_panel_says_play_and_leaves_out_layout_and_full_screen() {
     let (_home, mut app) = ready();
     tap(&mut app, Raw::South);
     assert!(app.panel_open);
+    app.panel_motion.snap(true);
     assert_eq!(
         words_of(&app),
         ["Play", "Back", "Favorite", "Mark", "Random", "Page"]

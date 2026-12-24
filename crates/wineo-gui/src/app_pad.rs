@@ -12,7 +12,7 @@ use iced::advanced::widget::operation::{Focusable, Outcome, TextInput};
 use iced::advanced::widget::{Id, Operation};
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::{Rectangle, Task, Vector};
-use wineo_core::library::PadAction;
+use wineo_core::library::{PadAction, PadButton};
 
 use crate::keys::Direction;
 use crate::pad::{self, Input};
@@ -234,6 +234,33 @@ impl App {
         let (Input::Button(_, style) | Input::Move(_, style)) = input;
         // Only the saved switch counts: an open Settings page hides the bar.
         self.pad_hint = self.input.hint_bar.then_some(style);
+        let ask = self.ask_text_focus();
+        Task::batch([self.pad_act(input), ask])
+    }
+
+    /// Asks whether a text field has focus, for the hints that depend on it.
+    /// It runs beside the press, which never waits for it.
+    fn ask_text_focus(&mut self) -> Task<Message> {
+        if self.pad_hint.is_none() {
+            return Task::none();
+        }
+        self.pad_text_asked = self.pad_text_asked.wrapping_add(1);
+        self.pad_text_focused = None;
+        let asked = self.pad_text_asked;
+        iced::advanced::widget::operate(TextFocus::default())
+            .map(move |focused| Message::PadTextFocus(asked, focused))
+    }
+
+    /// The answer to `ask_text_focus`, unless a newer press asked again. One
+    /// that comes after the hints clear does nothing, since the press that
+    /// brings them back asks again.
+    pub(crate) fn text_focus_answered(&mut self, asked: u64, focused: bool) {
+        if asked == self.pad_text_asked {
+            self.pad_text_focused = Some(focused);
+        }
+    }
+
+    fn pad_act(&mut self, input: Input) -> Task<Message> {
         let (key, modifiers) = match input {
             Input::Move(direction, _) => (arrow(direction), Modifiers::empty()),
             Input::Button(button, _) => match self.input.bindings().action(button) {
@@ -358,26 +385,57 @@ impl App {
         ))
     }
 
+    /// The glyph on the game panel's button for `action`: Confirm's is Play,
+    /// Favorite's the star, and Back's the close button. None when pressing
+    /// it now wouldn't press that button, as far as what's drawn knows. A
+    /// view calls this, so it reads the stored facts and never the disk.
+    pub(crate) fn panel_hint(&self, action: PadAction) -> Option<(pad::Style, PadButton)> {
+        let style = self.pad_hint.filter(|_| self.pad_hint_shown())?;
+        let button = self.input.bindings().button(action)?;
+        let card = self.panel_card()?;
+        if !style.has(button) || !self.pad_drives_library() || !self.panel_motion.interactive() {
+            return None;
+        }
+        // Until the check answers, whether a field has focus isn't known.
+        let reaches_game = || self.pad_text_focused == Some(false) && self.selected_shown();
+        let presses = match action {
+            // Whatever stands in Play's place, like Install or Finish, is
+            // there because the game can't start.
+            PadAction::Confirm => {
+                crate::panel::play_enabled(
+                    card,
+                    self.drawn_operation_busy(card),
+                    self.drawn_target(card),
+                ) && reaches_game()
+            }
+            PadAction::Favorite => reaches_game(),
+            // Back clears marks first.
+            PadAction::Back => self.marked.is_empty(),
+            _ => false,
+        };
+        presses.then_some((style, button))
+    }
+
     /// The bar's hints. A panel a coverflow card hides isn't open to A,
-    /// which opens the card's section instead. A button the last pad lacks
-    /// is left out, since that pad can't press it, and a hint left with no
-    /// button goes too.
+    /// which opens the card's section instead. Beside an open panel, Play
+    /// and Favorite show when the panel's own buttons have their hints. A
+    /// button the last pad lacks is left out, since that pad can't press
+    /// it, and a hint left with no button goes too.
     pub(crate) fn pad_hints(&self) -> Vec<pad::glyph::Hint> {
         let style = self.pad_hint.unwrap_or_default();
-        let mut hints = pad::glyph::hints(
-            &self.input.bindings(),
-            self.panel_open && !self.panel_hidden_by_card(),
-            self.header_cursor().is_some(),
-        );
-        // A doesn't start a Linux-only game.
-        if self.panel_card().is_some_and(|card| card.refused.is_some()) {
-            let confirm = self.input.bindings().button(PadAction::Confirm);
-            hints.retain(|hint| {
-                Some(hint.buttons.as_slice()) != confirm.as_ref().map(std::slice::from_ref)
-            });
-        }
+        let bindings = self.input.bindings();
+        let panel_open = self.panel_open && !self.panel_hidden_by_card();
+        let mut hints = pad::glyph::hints(&bindings, panel_open, self.header_cursor().is_some());
         for hint in &mut hints {
-            hint.buttons.retain(|button| style.has(*button));
+            hint.buttons.retain(|button| {
+                style.has(*button)
+                    && match bindings.action(*button) {
+                        Some(action @ (PadAction::Confirm | PadAction::Favorite)) if panel_open => {
+                            self.panel_hint(action).is_some()
+                        }
+                        _ => true,
+                    }
+            });
         }
         hints.retain(|hint| !hint.buttons.is_empty());
         hints
