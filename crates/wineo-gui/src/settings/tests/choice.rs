@@ -1131,6 +1131,20 @@ fn the_quit_prompt_takes_the_keys_from_a_button_and_a_field() {
     assert!(!window.page().is_dirty());
 }
 
+#[test]
+fn the_quit_prompt_leaves_focus_alone_outside_settings() {
+    let (_root, paths) = setup();
+    let mut window = Window::new(App::boot(paths).0, WINDOW);
+    busy(&mut window.app);
+    window.focus(crate::SEARCH_ID);
+    let close = window.app.window_event(iced::window::Event::CloseRequested);
+    window.update(close);
+    assert!(window.app.close_prompt);
+    window.update(Message::KeepWorking);
+    assert!(!window.app.close_prompt);
+    assert_eq!(window.focused(), Some(Id::new(crate::SEARCH_ID)));
+}
+
 /// Plain widgets Settings may only build in the file that gives them keys,
 /// so one added later can't be a control Tab passes by. Text naming one in
 /// a comment is fine.

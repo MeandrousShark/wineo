@@ -53,6 +53,10 @@ pub(crate) fn live_min_size() -> iced::Size {
     MIN_SIZE
 }
 
+fn unfocus() -> Task<Message> {
+    iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
+}
+
 impl App {
     pub(crate) fn scale_factor(&self, window: window::Id) -> f32 {
         if self.main_window == Some(window) {
@@ -96,23 +100,15 @@ impl App {
         let drag = self.end_zoom_drag();
         let resize = self.end_column_drag();
         let decision = self.close_decision();
-        // The notes' own prompt takes focus itself.
-        let cover = if self.close_prompt && !self.close_notes {
-            self.cover_page()
-        } else {
-            Task::none()
+        // Typing or Enter mustn't reach Settings behind the prompt.
+        let cover = match &mut self.settings {
+            Some(page) if self.close_prompt => {
+                page.close_menu();
+                unfocus()
+            }
+            _ => Task::none(),
         };
         Task::batch([drag, resize, decision, cover])
-    }
-
-    /// Takes the keys from the page the quit prompt covers: a list open over
-    /// it closes, and what had focus lets go, so typing or Enter can't reach
-    /// it behind the prompt.
-    fn cover_page(&mut self) -> Task<Message> {
-        if let Some(page) = &mut self.settings {
-            page.close_menu();
-        }
-        iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
     }
 
     fn close_decision(&mut self) -> Task<Message> {
@@ -137,7 +133,12 @@ impl App {
             Task::none()
         } else if self.foreground_busy() {
             self.close_prompt = true;
-            Task::none()
+            // Typing mustn't land in the notes behind the prompt.
+            if self.notes.is_some() {
+                unfocus()
+            } else {
+                Task::none()
+            }
         } else if self.quiet_work_pending() {
             // The window closes once the file has the final view, or when
             // the wait runs out. Like any accepted close it takes the input,
