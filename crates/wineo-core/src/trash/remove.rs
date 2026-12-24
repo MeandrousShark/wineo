@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 use sha2::{Digest, Sha256};
 
 use crate::config::{self, GlobalConfig};
@@ -15,6 +15,7 @@ use crate::operation::{Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::prefix;
 use crate::runtime::Runtime;
+use crate::text::{Message, Say, fail, text};
 
 use super::identity::{create_storage, delete_owned, identity, parent, sync};
 use super::manifest::write_manifest;
@@ -95,20 +96,22 @@ pub fn remove_with_force(
         .and_then(|env| env.prefix(paths).ok())
         .filter(|prefix| paths.check_prefix(prefix).is_ok());
     if prefix_path.as_deref().map(paths::resolve) != initial_resolved {
-        bail!("environment prefix changed while acquiring locks; retry");
+        fail!("core-trash-remove-prefix-changed");
     }
     let mut warnings = Vec::new();
     let runtime = Runtime::new(paths, name);
     if runtime.is_running()? {
-        bail!("{name} is running, stop it first");
+        fail!("core-trash-remove-running", name);
     }
     match runtime.status() {
         Ok(status) if status.lost => {
-            bail!("{name}'s last run was lost; clean it up with `wineo stop {name}` first")
+            fail!("core-trash-remove-lost", name)
         }
         Err(err) if include_prefix => {
-            bail!(
-                "{name}'s run state cannot be read; clean it up with `wineo stop {name}` first: {err}"
+            fail!(
+                "core-trash-remove-state-unreadable",
+                name,
+                error = Message::top_error(&err)
             )
         }
         _ => {}
@@ -132,23 +135,18 @@ pub fn remove_with_force(
     if include_prefix && let Some(env) = &current {
         match &env.config.kind {
             config::Kind::Wine(_) => {}
-            config::Kind::Native => bail!("{name} has no prefix. Run wineo rm {name}"),
+            config::Kind::Native => fail!("core-trash-remove-no-prefix", name),
             config::Kind::Proxied(_) => return Err(env.config.no_prefix(name).into()),
         }
     }
     if include_prefix && prefix_path.is_none() {
-        bail!(
-            "{name}'s config cannot identify its prefix; remove without --include-prefix instead"
-        );
+        fail!("core-trash-remove-prefix-unknown", name);
     }
     if include_prefix
         && let Some(raw) = &prefix_path
         && fs::symlink_metadata(raw).is_ok_and(|meta| meta.file_type().is_symlink())
     {
-        bail!(
-            "{} is a symlink, so its prefix was not moved. Run `wineo rm {name}` without --include-prefix instead",
-            raw.display()
-        );
+        fail!("core-trash-remove-symlink", path = raw, name);
     }
     let prefix_path = prefix_path.map(|path| paths::resolve(&path));
     if include_prefix && let Some(prefix) = &prefix_path {
@@ -159,36 +157,30 @@ pub fn remove_with_force(
             paths.stats_log(name),
         ] {
             if prefix.starts_with(&other) || other.starts_with(prefix) {
-                bail!(
-                    "prefix overlaps Wineo trash or metadata storage: {}",
-                    prefix.display()
-                );
+                fail!("core-trash-remove-overlaps", path = prefix);
             }
         }
     }
     let prefix_present = prefix_path.as_deref().map(identity).transpose()?.flatten();
     if include_prefix && let (Some(prefix_path), Some(_)) = (&prefix_path, prefix_present) {
         if !prefix::holds_prefix(prefix_path) {
-            bail!(
-                "{} is not a wine prefix. Run `wineo rm {name}` without --include-prefix after checking its contents",
-                prefix_path.display()
-            );
+            fail!("core-trash-remove-not-prefix", path = prefix_path, name);
         }
         let sharing = environment::sharing_prefix(paths, name, prefix_path)?;
         // Registrations in other roots are not globally indexed. Host-wide
         // path locks coordinate active work there, not idle registrations.
         if !sharing.names.is_empty() {
-            bail!(
-                "prefix {} is also used by {}",
-                prefix_path.display(),
-                sharing.names.join(", ")
+            fail!(
+                "core-trash-remove-shared",
+                path = prefix_path,
+                names = sharing.names
             );
         }
         if !sharing.unreadable.is_empty() {
-            bail!(
-                "{} can't be read, so it's unknown whether {} is in use",
-                sharing.unreadable.join(", "),
-                prefix_path.display()
+            fail!(
+                "core-trash-remove-sharing-unknown",
+                names = sharing.unreadable,
+                path = prefix_path
             );
         }
         environment::check_nesting(paths, name, prefix_path)?;
@@ -268,7 +260,7 @@ pub fn remove_with_force(
             let snapshot_parent = parent(snapshots)?;
             let prefix_parent = parent(prefix_path)?;
             let prefix_storage =
-                identity(prefix_parent)?.ok_or_else(|| anyhow!("prefix mount unavailable"))?;
+                identity(prefix_parent)?.say(|| text!("core-trash-remove-mount-unavailable"))?;
             let base =
                 if snapshot_meta.mount.is_some() && snapshot_meta.mount == prefix_storage.mount {
                     prefix_parent
@@ -280,12 +272,12 @@ pub fn remove_with_force(
         }
     }
     if !payloads.iter().any(|p| p.kind == Kind::Config) {
-        bail!("config disappeared; nothing was removed");
+        fail!("core-trash-remove-config-gone");
     }
     let mut manifest = Manifest {
         version: VERSION,
         id,
-        entry_identity: identity(&dir)?.ok_or_else(|| anyhow!("trash entry disappeared"))?,
+        entry_identity: identity(&dir)?.say(|| text!("core-trash-remove-entry-gone"))?,
         name: name.to_owned(),
         removed_at: jiff::Timestamp::now().to_string(),
         include_prefix,
@@ -331,10 +323,8 @@ pub fn remove_with_force(
     let mut entry = info(paths, &manifest)?;
     entry.desktop_removed = desktop_removed;
     if let Err(err) = crate::library::remove(paths, name) {
-        warnings.push(format!(
-            "Can't remove {name} from library.toml: {}.",
-            crate::library_lifecycle::cause(&err)
-        ));
+        let error = crate::library_lifecycle::cause(&err);
+        warnings.push(text!("core-trash-remove-library", name, error).into());
     }
     entry.warnings = warnings;
     Ok(entry)

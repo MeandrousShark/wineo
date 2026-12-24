@@ -929,8 +929,8 @@ impl Loaded {
     }
 
     /// The config, with any warning added to `warnings`.
-    pub fn note(self, warnings: &mut Vec<String>) -> GlobalConfig {
-        warnings.extend(self.warning);
+    pub fn note<W: From<String>>(self, warnings: &mut Vec<W>) -> GlobalConfig {
+        warnings.extend(self.warning.map(W::from));
         self.config
     }
 }

@@ -18,6 +18,7 @@ use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 use crate::error::{Error, IoContext, Result};
 use crate::operation::Locks;
 use crate::paths::Paths;
+use crate::text::Message;
 
 mod cache;
 mod check;
@@ -859,7 +860,7 @@ pub fn fresh(paths: &Paths, name: &str) -> Result<Id> {
 
 /// `fresh`, with the warning to show when the entry it replaced held notes
 /// (a stray entry, whose environment is gone): where they were saved.
-pub(crate) fn fresh_noting(paths: &Paths, name: &str) -> Result<(Id, Option<String>)> {
+pub(crate) fn fresh_noting(paths: &Paths, name: &str) -> Result<(Id, Option<Message>)> {
     let id = Id::mint().context(|| format!("failed to make an id for {name}"))?;
     let entry = Entry {
         added: Some(Timestamp::now()),
@@ -976,7 +977,7 @@ pub(crate) fn put_saving_notes(
     paths: &Paths,
     name: &str,
     entry: Option<&Entry>,
-) -> Result<(bool, Option<String>)> {
+) -> Result<(bool, Option<Message>)> {
     let kept = entry
         .and_then(|entry| entry.notes.as_deref())
         .and_then(notes::read_form);

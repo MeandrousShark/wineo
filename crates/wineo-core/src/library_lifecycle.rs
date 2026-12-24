@@ -6,39 +6,43 @@ use std::path::PathBuf;
 use crate::error::{Error, IoContext};
 use crate::library::{Entry, Id};
 use crate::paths::Paths;
+use crate::text::{Message, text};
 
 /// The reason a library write failed, without the refusal wrapper's own
 /// sentence, which the warning around it would repeat.
-pub(crate) fn cause(error: &Error) -> String {
-    let text = match error {
+pub(crate) fn cause(error: &Error) -> Message {
+    let cause = match error {
         Error::LibraryUnreadable {
             newer_version: false,
             source,
-        } => format!("it can't be read: {}", crate::error::chain(&**source)),
+        } => {
+            let error = Message::of_error(&**source);
+            text!("core-library-cause-unreadable", error).into()
+        }
         Error::LibraryUnreadable {
             newer_version: true,
             ..
-        } => error.to_string(),
-        other => crate::error::chain(other),
+        } => Message::top_error(error),
+        other => Message::of_error(other),
     };
-    text.trim_end_matches(|c: char| c.is_whitespace() || c == '.')
-        .to_owned()
+    cause.without_stop()
 }
 
 /// Stamps a new environment's library entry and returns the new id. Passes
 /// `warn` each warning to show: that the stamp failed, or where the notes of
 /// an entry the stamp replaced went.
-pub(crate) fn fresh_warning(paths: &Paths, name: &str, mut warn: impl FnMut(String)) -> Option<Id> {
+pub(crate) fn fresh_warning(
+    paths: &Paths,
+    name: &str,
+    mut warn: impl FnMut(Message),
+) -> Option<Id> {
     match crate::library::fresh_noting(paths, name) {
         Ok((id, warning)) => {
             warning.into_iter().for_each(warn);
             Some(id)
         }
         Err(error) => {
-            warn(format!(
-                "Can't update library.toml: {}. {name} may show an old star, hidden flag, progress, or notes once it can be read.",
-                cause(&error)
-            ));
+            warn(text!("core-library-stamp", name, error = cause(&error)).into());
             None
         }
     }
@@ -57,52 +61,67 @@ pub(crate) fn restore_warning(
     trash_id: &str,
     entry: &Entry,
     error: &Error,
-) -> String {
+) -> Message {
     let mut values = Vec::new();
     if entry.favorite {
-        values.push("favorite".to_owned());
+        values.push(text!("core-library-value-favorite"));
     }
     if entry.hidden {
-        values.push("hidden".to_owned());
+        values.push(text!("core-library-value-hidden"));
     }
     if let Some(added) = entry.added {
-        values.push(format!("added {}", added.strftime("%Y-%m-%d")));
+        let date = added.strftime("%Y-%m-%d").to_string();
+        values.push(text!("core-library-value-added", date));
     }
     if let Some(progress) = entry.progress {
-        values.push(format!("progress {}", progress.as_str()));
+        let progress = progress.as_str();
+        values.push(text!("core-library-value-progress", progress));
     }
     if entry.notes.is_some() {
-        values.push("notes".to_owned());
+        values.push(text!("core-library-value-notes"));
     }
-    let lost = if values.is_empty() {
-        String::new()
-    } else {
-        format!(" Values not restored: {}.", values.join(", "))
+    let error = cause(error);
+    let Some(notes) = entry.notes.as_deref() else {
+        return if values.is_empty() {
+            text!("core-library-restore", name, error).into()
+        } else {
+            text!("core-library-restore-lost", name, error, values).into()
+        };
     };
-    let notes = match entry.notes.as_deref() {
-        None => String::new(),
-        Some(notes) => match save_notes_file(paths, name, trash_id, notes) {
-            Ok(path) => format!(" The notes are saved in {}.", path.display()),
-            Err(save) => format!(
-                " The notes couldn't be saved to a file either: {}.{}",
-                crate::error::chain(&save).trim_end_matches('.'),
-                notes_in_warning(notes)
-            ),
-        },
+    let save = match save_notes_file(paths, name, trash_id, notes) {
+        Ok(path) => {
+            return text!(
+                "core-library-restore-notes-saved",
+                name,
+                error,
+                values,
+                path
+            )
+            .into();
+        }
+        Err(save) => Message::of_error(&save).without_stop(),
     };
-    format!(
-        "Can't restore {name} in library.toml: {}.{lost}{notes}",
-        cause(error)
-    )
+    let (shown, limit) = cut(notes);
+    let warning = match limit {
+        None => text!("core-library-restore-notes-here", name, error, values, save),
+        Some(limit) => text!(
+            "core-library-restore-notes-cut",
+            name,
+            error,
+            values,
+            save,
+            limit
+        ),
+    };
+    Message::from(warning).with_excerpt(shown)
 }
 
-/// The notes themselves, for a warning when no file could hold them.
-fn notes_in_warning(notes: &str) -> String {
-    let cut: String = notes.chars().take(WARNING_NOTES_MAX_CHARS).collect();
-    if cut.len() < notes.len() {
-        format!(" They begin, cut to {WARNING_NOTES_MAX_CHARS} characters:\n{cut}")
-    } else {
-        format!(" Here they are:\n{cut}")
+/// The notes as a warning carries them, and how many characters they were cut
+/// to when they were.
+fn cut(notes: &str) -> (&str, Option<usize>) {
+    match notes.char_indices().nth(WARNING_NOTES_MAX_CHARS) {
+        Some((end, _)) => (&notes[..end], Some(WARNING_NOTES_MAX_CHARS)),
+        None => (notes, None),
     }
 }
 
@@ -126,16 +145,17 @@ pub(crate) fn replaced_notes_warning(
     name: &str,
     notes: &str,
     saved: &crate::error::Result<PathBuf>,
-) -> String {
-    let lead = format!("The name {name} had notes from an environment that's gone.");
-    match saved {
-        Ok(path) => format!("{lead} They're saved in {}.", path.display()),
-        Err(save) => format!(
-            "{lead} They couldn't be saved to a file: {}.{}",
-            crate::error::chain(save).trim_end_matches('.'),
-            notes_in_warning(notes)
-        ),
-    }
+) -> Message {
+    let error = match saved {
+        Ok(path) => return text!("core-library-notes-saved", name, path).into(),
+        Err(save) => Message::of_error(save).without_stop(),
+    };
+    let (shown, limit) = cut(notes);
+    let warning = match limit {
+        None => text!("core-library-notes-here", name, error),
+        Some(limit) => text!("core-library-notes-cut", name, error, limit),
+    };
+    Message::from(warning).with_excerpt(shown)
 }
 
 /// Writes `notes` to a new file, readable only by the user, named after the
@@ -151,7 +171,7 @@ fn save_notes_file(
         .recursive(true)
         .mode(0o700)
         .create(&dir)
-        .context(|| format!("failed to create {}", dir.display()))?;
+        .context(|| text!("core-library-create", path = dir))?;
     let mut attempt = 1;
     loop {
         let suffix = if attempt == 1 {
@@ -172,7 +192,7 @@ fn save_notes_file(
                 continue;
             }
             Err(error) => {
-                return Err(error).context(|| format!("failed to create {}", path.display()));
+                return Err(error).context(|| text!("core-library-create", path));
             }
         };
         let written = file
@@ -182,7 +202,7 @@ fn save_notes_file(
         if let Err(error) = written {
             drop(file);
             let _ = fs::remove_file(&path);
-            return Err(error).context(|| format!("failed to write {}", path.display()));
+            return Err(error).context(|| text!("core-library-write", path));
         }
         return Ok(path);
     }

@@ -4,10 +4,11 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{button, checkbox, column, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
+use wineo_core::text::Message as CoreMessage;
 use wineo_core::validate::{Area, Fix, Level, Problem, Report};
 use wineo_core::winetricks::WinetricksEvent;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prefix_facts::{Facts, Live};
 use crate::removal::Change as RunningChange;
 use crate::theme::Palette;
@@ -117,10 +118,10 @@ fn groups<'a>(report: &'a Report, scope: &Scope) -> Vec<(Group, Vec<(usize, &'a 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Outcome {
     pub(crate) applied: Vec<Fix>,
-    pub(crate) failed: Vec<(Fix, String)>,
+    pub(crate) failed: Vec<(Fix, CoreMessage)>,
     /// What a fix reported doing, like a library repair, one entry per report.
     pub(crate) notes: Vec<String>,
-    pub(crate) warnings: Vec<String>,
+    pub(crate) warnings: Vec<CoreMessage>,
     pub(crate) canceled: bool,
     pub(crate) skipped: usize,
 }
@@ -141,17 +142,15 @@ impl Outcome {
         );
         lines.extend(self.failed.iter().map(|(fix, error)| {
             (
-                tr!(
-                    "checkup-fix-failed",
-                    fix = fix_label(fix),
-                    error = error.as_str()
-                ),
+                language::message(error)
+                    .within(|error| tr!("checkup-fix-failed", fix = fix_label(fix), error = error)),
                 Some(Level::Error),
             )
         }));
         lines.extend(self.warnings.iter().map(|warning| {
             (
-                tr!("checkup-warning", warning = warning.as_str()),
+                language::message(warning)
+                    .within(|warning| tr!("checkup-warning", warning = warning)),
                 Some(Level::Warning),
             )
         }));
@@ -525,7 +524,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Err(error) => {
                     results.fixed = 0;
                     results.outcome = Some(Outcome {
-                        warnings: vec![error],
+                        warnings: vec![error.into()],
                         ..Outcome::default()
                     })
                 }

@@ -163,9 +163,9 @@ fn start_restore(app: &mut App, entry: &trash::Entry) -> u64 {
     app.change_generation
 }
 
-fn finish_restore(app: &mut App, generation: u64, id: &str) -> Result<(), String> {
+fn finish_restore(app: &mut App, generation: u64, id: &str) -> Result<(), CoreMessage> {
     let result = trash::restore(&app.paths, id)
-        .map_err(|error| app.paths.contract_text(&format!("{error:#}")));
+        .map_err(|error| CoreMessage::of(&error).contracted(&app.paths));
     send(app, Event::Restored(generation, result.clone()));
     result.map(|_| ())
 }
@@ -223,7 +223,9 @@ fn restore_success_and_collisions_are_reported_on_the_row() {
     native(&app.paths, "collision");
     let generation = start_restore(&mut app, &collision);
     let error = finish_restore(&mut app, generation, &collision.id).unwrap_err();
-    assert!(error.contains("already exists") || error.contains("collision"));
+    assert!(
+        error.to_string().contains("already exists") || error.to_string().contains("collision")
+    );
     assert_eq!(app.trash_page.row_errors.get(&collision.id), Some(&error));
 }
 
@@ -246,7 +248,7 @@ fn restore_refuses_a_replaced_prefix_and_plain_remove_notes_what_stays() {
     open_trash(&mut app);
     let generation = start_restore(&mut app, &entry);
     let error = finish_restore(&mut app, generation, &entry.id).unwrap_err();
-    assert!(error.contains("changed") || error.contains("identity"));
+    assert!(error.to_string().contains("changed") || error.to_string().contains("identity"));
     assert_eq!(app.trash_page.row_errors.get(&entry.id), Some(&error));
 }
 
@@ -295,7 +297,7 @@ fn restore_partial_success_stays_visible_after_the_entry_is_removed() {
 
     let generation = start_restore(&mut app, &entry);
     let error = finish_restore(&mut app, generation, &entry.id).unwrap_err();
-    assert!(error.contains("was not overwritten"));
+    assert!(error.to_string().contains("was not overwritten"));
     assert_eq!(app.trash_page.row_errors.get(&entry.id), Some(&error));
     assert!(app.paths.environment_config("desktop-game").exists());
     assert!(trash::list(&app.paths).unwrap().is_empty());
@@ -371,6 +373,7 @@ fn each_selector_builds_its_review_and_reviewed_selection_is_frozen() {
                 .result
                 .as_ref()
                 .unwrap_err()
+                .to_string()
                 .contains("changed since confirmation")
     }));
     assert!(
@@ -778,7 +781,7 @@ fn real_pending_markers_recover_replaced_sources_and_show_restore_collisions() {
     send(&mut app, Event::Recover(restoring.id.clone()));
     let generation = app.change_generation;
     let error = trash_work::recover_entry(&app.paths, restoring.id.clone()).unwrap_err();
-    assert!(error.contains("collision"), "{error}");
+    assert!(error.to_string().contains("collision"), "{error}");
     send(&mut app, Event::Recovered(generation, Err(error.clone())));
     assert_eq!(
         app.trash_page.recovery_errors.get(&restoring.id),
@@ -834,7 +837,7 @@ fn only_one_management_change_runs_and_switching_keeps_its_result() {
         Some(removal::Change::Trash(Change::Restore { .. }))
     ));
     let result = trash::restore(&app.paths, &first.id)
-        .map_err(|error| app.paths.contract_text(&format!("{error:#}")));
+        .map_err(|error| CoreMessage::of(&error).contracted(&app.paths));
     send(&mut app, Event::Restored(generation, result));
     assert!(app.change.is_none());
     assert!(app.trash_page.notice.as_deref().unwrap().contains("first"));
@@ -1146,7 +1149,7 @@ fn an_unparseable_entry_offers_no_delete() {
 }
 
 /// Under the pseudo-locale the page shows only catalog text, besides names,
-/// trash ids, and core's English: listed, reviewed, pruned, restored, empty,
+/// trash ids, and the system's English: listed, reviewed, pruned, restored, empty,
 /// and unreadable.
 #[test]
 fn the_trash_page_is_all_from_catalogs() {
@@ -1190,7 +1193,7 @@ fn the_trash_page_is_all_from_catalogs() {
         let errors = reviewed
             .errors
             .iter()
-            .map(|(_, error)| error.clone())
+            .map(|(_, error)| error.to_string())
             .collect::<Vec<_>>();
         let data = [
             &data[..],
@@ -1221,7 +1224,9 @@ fn the_trash_page_is_all_from_catalogs() {
         native(&app.paths, "back");
         load_current(&mut app);
         let generation = start_restore(&mut app, &entry);
-        let error = finish_restore(&mut app, generation, &entry.id).unwrap_err();
+        let error = finish_restore(&mut app, generation, &entry.id)
+            .unwrap_err()
+            .to_string();
         look(
             &mut sweep,
             "a restore that collides",
@@ -1235,10 +1240,12 @@ fn the_trash_page_is_all_from_catalogs() {
         fs::write(&dir, "trash storage is a file").unwrap();
         open_trash(&mut app);
         let error = match &app.trash_page.snapshot {
-            Some(Err(error)) => error.clone(),
+            Some(Err(error)) => error.to_string(),
             _ => panic!("the list can't be read"),
         };
-        look(&mut sweep, "an unreadable trash", &app, &[&error]);
+        // Core's own words are worded too, and only the system's stay.
+        let (_, system) = error.split_once(": ").unwrap();
+        look(&mut sweep, "an unreadable trash", &app, &[system]);
         sweep.done();
     });
 }

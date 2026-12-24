@@ -12,6 +12,7 @@ use wineo_core::environment::Observed;
 use wineo_core::library::{self as saved, Problem};
 use wineo_core::paths::Paths;
 use wineo_core::steam::Discovery;
+use wineo_core::text::Message as CoreMessage;
 
 use crate::Message;
 use crate::art_page::{self, EnvironmentIdentity};
@@ -41,7 +42,7 @@ struct Shown {
     badge: Option<TrashBadge>,
     /// The trash page's snapshot, with its "removed N ago" labels as of
     /// when it was applied.
-    trash: Option<(Result<Snapshot, String>, Vec<String>)>,
+    trash: Option<(Result<Snapshot, CoreMessage>, Vec<String>)>,
     /// The open Art page's name, its environment identity, and what it
     /// last loaded.
     art: Option<(String, EnvironmentIdentity, ArtSnapshot)>,
@@ -223,7 +224,7 @@ impl Watch {
         shown.revisions.trash += 1;
     }
 
-    pub(crate) fn show_trash(&self, snapshot: Result<Snapshot, String>, now: jiff::Timestamp) {
+    pub(crate) fn show_trash(&self, snapshot: Result<Snapshot, CoreMessage>, now: jiff::Timestamp) {
         let labels = labels(&snapshot, now);
         let mut shown = self.shown();
         shown.trash = Some((snapshot, labels));
@@ -354,7 +355,7 @@ pub(crate) struct Art {
 pub(crate) enum Trash {
     Badge(TrashBadge),
     /// The trash page reads the whole snapshot, which also gives the badge.
-    Page(Result<Snapshot, String>),
+    Page(Result<Snapshot, CoreMessage>),
 }
 
 /// The subscription's identity. Opening or leaving the trash page or an Art
@@ -481,7 +482,7 @@ pub(crate) fn stream(rescan: &Rescan) -> impl Stream<Item = Message> + use<> {
 }
 
 // Pending markers come back in directory order.
-fn same_snapshot(a: &Result<Snapshot, String>, b: &Result<Snapshot, String>) -> bool {
+fn same_snapshot(a: &Result<Snapshot, CoreMessage>, b: &Result<Snapshot, CoreMessage>) -> bool {
     match (a, b) {
         (Ok(a), Ok(b)) => {
             let pending = |snapshot: &Snapshot| {
@@ -500,7 +501,7 @@ fn same_snapshot(a: &Result<Snapshot, String>, b: &Result<Snapshot, String>) -> 
     }
 }
 
-fn labels(snapshot: &Result<Snapshot, String>, now: jiff::Timestamp) -> Vec<String> {
+fn labels(snapshot: &Result<Snapshot, CoreMessage>, now: jiff::Timestamp) -> Vec<String> {
     snapshot.as_ref().map_or_else(
         |_| Vec::new(),
         |snapshot| {

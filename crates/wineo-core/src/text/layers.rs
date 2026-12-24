@@ -194,7 +194,7 @@ known! {
     crate::steamgriddb::DownloadRead,
     crate::steamgriddb::DownloadStatus,
     crate::targets::Refused,
-    crate::trash::Unverifiable,
+    crate::trash::Unverifiable => |error: &crate::trash::Unverifiable| Says::Text(error.text()),
     wineo_gog::Error,
     wineo_gog::ErrorKind,
     wineo_gog::PasteError,

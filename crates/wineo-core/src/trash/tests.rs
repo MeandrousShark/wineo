@@ -1825,7 +1825,10 @@ fn changed_config_rollback(edit: impl Fn(&Path, &str)) {
     edit(&source, "kind = 'native'\n# after\n");
     let notes = recover_noting(&paths, id).unwrap();
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(notes[0].contains(&format!("trash entry {id}")), "{notes:?}");
+    assert!(
+        notes[0].to_string().contains(&format!("trash entry {id}")),
+        "{notes:?}"
+    );
     assert_eq!(
         fs::read_to_string(&source).unwrap(),
         "kind = 'native'\n# after\n"
@@ -2635,9 +2638,13 @@ fn broken_library_does_not_block_remove_and_reports_underlying_error() {
     assert!(!f.paths.environment_config("game").exists());
     assert_eq!(fs::read_to_string(f.paths.library_file()).unwrap(), broken);
     assert_eq!(entry.warnings.len(), 1, "{:?}", entry.warnings);
-    assert!(entry.warnings[0].contains("Can't remove game from library.toml:"));
     assert!(
-        entry.warnings[0].contains("TOML parse error"),
+        entry.warnings[0]
+            .to_string()
+            .contains("Can't remove game from library.toml:")
+    );
+    assert!(
+        entry.warnings[0].to_string().contains("TOML parse error"),
         "{:?}",
         entry.warnings
     );
@@ -2656,9 +2663,14 @@ fn broken_library_restore_reports_lost_values_and_finishes() {
     assert!(!entry_dir(&f.paths, &entry.id).unwrap().exists());
     assert_eq!(fs::read_to_string(f.paths.library_file()).unwrap(), broken);
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(notes[0].contains("TOML parse error"), "{notes:?}");
     assert!(
-        notes[0].contains("favorite, hidden, added 2026-10-17"),
+        notes[0].to_string().contains("TOML parse error"),
+        "{notes:?}"
+    );
+    assert!(
+        notes[0]
+            .to_string()
+            .contains("favorite, hidden, added 2026-10-17"),
         "{notes:?}"
     );
 }
@@ -2853,6 +2865,7 @@ fn restore_named_into_a_broken_library(
     let warnings = restore(&f.paths, &entry.id).unwrap();
     assert!(f.paths.environment_config(name).exists());
     assert!(list(&f.paths).unwrap().is_empty());
+    let warnings = warnings.iter().map(ToString::to_string).collect();
     (entry.id, warnings)
 }
 
@@ -3009,6 +3022,7 @@ fn restore_over_a_stray(
     let entry = remove(&f.paths, "game", false).unwrap();
     crate::library::put(&f.paths, "game", Some(stray)).unwrap();
     let warnings = restore(&f.paths, &entry.id).unwrap();
+    let warnings = warnings.iter().map(ToString::to_string).collect();
     (entry.id, warnings)
 }
 

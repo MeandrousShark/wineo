@@ -40,6 +40,12 @@ fn open(app: &mut App) {
     assert!(app.removal.is_some());
 }
 
+/// What the open dialog says went wrong.
+fn shown_error(app: &App) -> Option<String> {
+    let dialog = app.removal.as_ref().unwrap();
+    dialog.error.as_ref().map(|error| error.shown(&dialog.name))
+}
+
 #[test]
 fn canceled_remove_closes_quietly_but_real_errors_stay() {
     let (_root, mut app) = fixture(false);
@@ -61,10 +67,7 @@ fn canceled_remove_closes_quietly_but_real_errors_stay() {
         app.change_generation,
         Err("real failure".into()),
     ));
-    assert_eq!(
-        app.removal.as_ref().unwrap().error.as_deref(),
-        Some("real failure")
-    );
+    assert_eq!(shown_error(&app).as_deref(), Some("real failure"));
 }
 
 #[test]
@@ -373,10 +376,7 @@ fn cancel_wait_and_moving_and_one_change_at_a_time() {
             Err("failed".into()),
         ));
         assert!(app.change.is_none());
-        assert_eq!(
-            app.removal.as_ref().unwrap().error.as_deref(),
-            Some("failed")
-        );
+        assert_eq!(shown_error(&app).as_deref(), Some("failed"));
         assert!(app.refreshing && app.trash_refreshing);
     }
 }
@@ -448,7 +448,7 @@ fn undo_uses_entry_id_refusal_stays_and_success_dismisses() {
     app.trash_refreshing = false;
     let _ = app.update(Message::UndoFinished(
         app.change_generation,
-        Err(error.clone()),
+        Err(error.as_str().into()),
     ));
     assert_eq!(
         app.toast.as_ref().unwrap().text,

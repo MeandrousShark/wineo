@@ -5,11 +5,12 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 
 use crate::config::{self, EnvironmentConfig};
 use crate::name;
 use crate::paths::{self, Paths};
+use crate::text::{Message, Say, Text, fail, text};
 
 use super::digest::digest_matches;
 use super::identity::{identity, parent, sync};
@@ -31,7 +32,7 @@ pub(super) fn write_manifest(paths: &Paths, manifest: &Manifest) -> Result<()> {
     temporary.as_file().sync_all()?;
     temporary
         .persist(dir.join(MANIFEST))
-        .map_err(|err| anyhow!(err.error))?;
+        .map_err(|err| err.error)?;
     sync(&dir)?;
     sync(&paths.trash_dir())
 }
@@ -56,25 +57,27 @@ pub struct Unverifiable {
     pub dir: PathBuf,
     /// The environment it blocks, or None for every environment.
     pub blocks: Option<String>,
-    pub reason: String,
+    pub reason: Message,
     pub(super) manifest: Option<Box<Manifest>>,
 }
 
 impl fmt::Display for Unverifiable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "trash entry {} is unreadable ({}) and blocks {}; see `wineo validate`",
-            self.dir.display(),
-            self.reason,
-            self.scope()
-        )
+        self.text().fmt(f)
     }
 }
 
 impl std::error::Error for Unverifiable {}
 
 impl Unverifiable {
+    pub(crate) fn text(&self) -> Text {
+        let (path, reason) = (&self.dir, &self.reason);
+        match &self.blocks {
+            Some(name) => text!("core-trash-unreadable", path, reason, name),
+            None => text!("core-trash-unreadable-all", path, reason),
+        }
+    }
+
     /// Who this entry blocks, as a message would say it.
     pub fn scope(&self) -> &str {
         self.blocks.as_deref().unwrap_or("every environment")
@@ -103,7 +106,7 @@ impl Unverifiable {
 pub(super) fn read_manifest(paths: &Paths, id: &str) -> Result<Manifest> {
     #[cfg(any(test, feature = "test-support"))]
     MANIFEST_READS.with(|reads| reads.set(reads.get() + 1));
-    identity(&paths.trash_dir())?.ok_or_else(|| anyhow!("trash storage unavailable"))?;
+    identity(&paths.trash_dir())?.say(|| text!("core-trash-storage-unavailable"))?;
     let dir = entry_dir(paths, id)?;
     // A missing entry is a wrong ID, not a damaged one.
     let meta = fs::symlink_metadata(&dir)?;
@@ -119,40 +122,47 @@ pub(super) fn read_manifest(paths: &Paths, id: &str) -> Result<Manifest> {
         Err(reason) => return Err(unverifiable(None, reason, None).into()),
     };
     if !name::is_valid(&manifest.name) {
-        let reason = format!("invalid environment name `{}`", manifest.name);
+        let reason = text!("core-trash-name-invalid", name = manifest.name).into();
         return Err(unverifiable(None, reason, Some(Box::new(manifest))).into());
     }
     if !name_consistent(paths, &manifest) {
-        let reason = format!("its paths don't match its name `{}`", manifest.name);
+        let reason = text!("core-trash-name-mismatch", name = manifest.name).into();
         return Err(unverifiable(None, reason, Some(Box::new(manifest))).into());
     }
     match verify_manifest(paths, id, &dir, &manifest) {
         Ok(()) => Ok(manifest),
         Err(err) => Err(unverifiable(
             Some(manifest.name.clone()),
-            format!("{err:#}"),
+            Message::of(&err),
             Some(Box::new(manifest)),
         )
         .into()),
     }
 }
 
-fn parse_manifest(meta: &fs::Metadata, dir: &Path) -> Result<Manifest, String> {
+fn parse_manifest(meta: &fs::Metadata, dir: &Path) -> Result<Manifest, Message> {
+    let file = MANIFEST;
     if !meta.file_type().is_dir() {
-        return Err("it isn't a folder".into());
+        fail!("core-trash-not-folder");
     }
-    let file = dir.join(MANIFEST);
-    match fs::symlink_metadata(&file) {
+    let unreadable = |err: io::Error| {
+        let error = Message::top_error(&err);
+        text!("core-trash-manifest-unreadable", file, error)
+    };
+    let path = dir.join(MANIFEST);
+    match fs::symlink_metadata(&path) {
         Ok(meta) if meta.file_type().is_file() => {}
-        Ok(_) => return Err(format!("{MANIFEST} isn't a regular file")),
+        Ok(_) => fail!("core-trash-manifest-not-file", file),
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            return Err(format!("{MANIFEST} is missing"));
+            fail!("core-trash-manifest-missing", file)
         }
-        Err(err) => return Err(format!("{MANIFEST} can't be read: {err}")),
+        Err(err) => return Err(unreadable(err).into()),
     }
-    let text =
-        fs::read_to_string(&file).map_err(|err| format!("{MANIFEST} can't be read: {err}"))?;
-    toml::from_str(&text).map_err(|err| format!("{MANIFEST} can't be parsed: {}", err.message()))
+    let text = fs::read_to_string(&path).map_err(unreadable)?;
+    toml::from_str(&text).map_err(|err| {
+        let error = Text::plain(err.message());
+        text!("core-trash-manifest-invalid", file, error).into()
+    })
 }
 
 /// Whether every payload starts out where its kind lives for the manifest's
@@ -187,32 +197,29 @@ fn name_consistent(paths: &Paths, manifest: &Manifest) -> bool {
 /// caller says which entry they belong to.
 fn verify_manifest(paths: &Paths, id: &str, dir: &Path, manifest: &Manifest) -> Result<()> {
     if manifest.version != VERSION {
-        bail!("unsupported manifest version {}", manifest.version);
+        fail!("core-trash-version-unsupported", version = manifest.version);
     }
     if manifest.id != id {
-        bail!("its manifest is for entry {}", manifest.id);
+        fail!("core-trash-id-mismatch", id = manifest.id);
     }
     if !matches_identity(identity(dir)?, manifest.entry_identity) {
-        bail!("its folder's identity changed");
+        fail!("core-trash-folder-changed");
     }
     if manifest.removed_at.parse::<jiff::Timestamp>().is_err() {
-        bail!("unreadable removal time `{}`", manifest.removed_at);
+        fail!("core-trash-time-unreadable", time = manifest.removed_at);
     }
     let mut seen = std::collections::HashSet::new();
     for payload in &manifest.payloads {
         let original = resolved(paths, &payload.original)?;
         let retained = resolved(paths, &payload.retained)?;
         if !seen.insert(payload.kind as u8) || original == retained {
-            bail!("its {} payload is invalid", kind_name(payload.kind));
+            fail!("core-trash-payload-invalid", kind = payload.kind.key());
         }
         if payload.copied_identity.is_some()
             && (matches!(payload.kind, Kind::Prefix | Kind::Snapshots)
                 || payload.source_parent.mount == payload.destination_parent.mount)
         {
-            bail!(
-                "it claims an invalid copied {} payload",
-                kind_name(payload.kind)
-            );
+            fail!("core-trash-payload-copied", kind = payload.kind.key());
         }
         let expected = match payload.kind {
             Kind::Config => paths.environment_config(&manifest.name),
@@ -222,14 +229,14 @@ fn verify_manifest(paths: &Paths, id: &str, dir: &Path, manifest: &Manifest) -> 
                 let reference = manifest
                     .prefix_reference
                     .as_deref()
-                    .ok_or_else(|| anyhow!("missing prefix reference"))?;
+                    .say(|| text!("core-trash-prefix-reference-missing"))?;
                 resolved(paths, reference)?
             }
             Kind::Snapshots => {
                 let reference = manifest
                     .prefix_reference
                     .as_deref()
-                    .ok_or_else(|| anyhow!("missing prefix reference"))?;
+                    .say(|| text!("core-trash-prefix-reference-missing"))?;
                 paths.snapshot_root(&resolved(paths, reference)?, &manifest.name)
             }
         };
@@ -237,7 +244,7 @@ fn verify_manifest(paths: &Paths, id: &str, dir: &Path, manifest: &Manifest) -> 
             || !retained.starts_with(paths.trash_dir())
                 && !matches!(payload.kind, Kind::Prefix | Kind::Snapshots)
         {
-            bail!("it claims an unrelated payload at {}", original.display());
+            fail!("core-trash-payload-unrelated", path = original);
         }
         for (stage, destination) in [
             (&payload.out_stage, &retained),
@@ -255,7 +262,7 @@ fn verify_manifest(paths: &Paths, id: &str, dir: &Path, manifest: &Manifest) -> 
                         .file_name()
                         .is_some_and(|name| name.to_string_lossy().starts_with(".wineo-stage-"))
                 {
-                    bail!("unsafe staging location {}", location.display());
+                    fail!("core-trash-stage-unsafe", path = location);
                 }
             }
         }
@@ -275,10 +282,7 @@ fn verify_manifest(paths: &Paths, id: &str, dir: &Path, manifest: &Manifest) -> 
                     .any(|base| retained == base.join(".wineo-trash").join(id).join("snapshots"))
             };
             if !valid {
-                bail!(
-                    "it claims an unrelated retained path {}",
-                    retained.display()
-                );
+                fail!("core-trash-retained-unrelated", path = retained);
             }
         } else if retained
             != entry_dir(paths, id)?.join(match payload.kind {
@@ -288,20 +292,17 @@ fn verify_manifest(paths: &Paths, id: &str, dir: &Path, manifest: &Manifest) -> 
                 _ => unreachable!(),
             })
         {
-            bail!(
-                "it claims an unrelated retained path {}",
-                retained.display()
-            );
+            fail!("core-trash-retained-unrelated", path = retained);
         }
     }
     if !seen.contains(&(Kind::Config as u8)) {
-        bail!("it has no config payload");
+        fail!("core-trash-config-missing");
     }
     if seen.contains(&(Kind::Prefix as u8)) && !manifest.include_prefix
         || seen.contains(&(Kind::Snapshots as u8)) && !manifest.include_prefix
         || seen.contains(&(Kind::Prefix as u8)) && manifest.prefix_present != Some(true)
     {
-        bail!("its prefix ownership is inconsistent");
+        fail!("core-trash-prefix-inconsistent");
     }
     if let Some(reference) = &manifest.prefix_reference {
         let config = manifest
@@ -337,24 +338,20 @@ fn verify_manifest(paths: &Paths, id: &str, dir: &Path, manifest: &Manifest) -> 
         {
             None
         } else {
-            bail!("its config payload is unavailable");
+            fail!("core-trash-config-unavailable");
         };
         if let Some(bytes) = bytes {
             let text = String::from_utf8(bytes)?;
             let parsed = EnvironmentConfig::parse(&source, &text)?;
             let actual = match &parsed.kind {
                 config::Kind::Wine(wine) => wine,
-                config::Kind::Native => bail!("prefix payload belongs to a native config"),
-                config::Kind::Proxied(_) => bail!("prefix payload belongs to a proxied config"),
+                config::Kind::Native => fail!("core-trash-prefix-native"),
+                config::Kind::Proxied(_) => fail!("core-trash-prefix-proxied"),
             };
             if paths::resolve(&paths.config_path(&actual.prefix)?) != resolved(paths, reference)? {
-                bail!("its prefix differs from its saved config");
+                fail!("core-trash-prefix-differs");
             }
         }
     }
     Ok(())
-}
-
-fn kind_name(kind: Kind) -> String {
-    format!("{kind:?}").to_lowercase()
 }

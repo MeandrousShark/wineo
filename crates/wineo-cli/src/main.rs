@@ -201,7 +201,7 @@ fn report_error(error: &anyhow::Error) -> ExitCode {
 }
 
 fn error_message(error: &anyhow::Error) -> String {
-    tr!("error-line", message = format!("{error:#}"))
+    language::error(error).within(|message| tr!("error-line", message = message))
 }
 
 fn run() -> anyhow::Result<ExitCode> {

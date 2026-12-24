@@ -5,7 +5,7 @@ use wineo_core::paths::Paths;
 use wineo_core::trash::{self, Selector};
 
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt;
 
 #[derive(clap::Args)]
@@ -53,11 +53,11 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     for (id, error) in &review.errors {
         eprintln!(
             "{}",
-            tr!(
+            language::message(error).within(|error| tr!(
                 "prune-review-failed",
                 id = id.as_str(),
-                error = error.to_string()
-            )
+                error = error
+            ))
         );
     }
     if review.entries.is_empty() && review.unreadable.is_empty() {
@@ -97,7 +97,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 "prune-entry-unreadable",
                 id = entry.id.as_str(),
                 scope = entry.scope().to_string(),
-                reason = entry.reason.to_string()
+                reason = language::message(&entry.reason).to_string()
             )
         );
     }
@@ -118,7 +118,11 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 failed += 1;
                 eprintln!(
                     "{}",
-                    tr!("prune-failed", id = id.as_str(), error = format!("{err:#}"))
+                    language::error(&err).within(|error| tr!(
+                        "prune-failed",
+                        id = id.as_str(),
+                        error = error
+                    ))
                 );
             }
         }

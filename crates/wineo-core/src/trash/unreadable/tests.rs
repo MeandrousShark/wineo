@@ -161,7 +161,7 @@ fn a_name_its_paths_contradict_blocks_every_environment() {
     assert_eq!(found.blocks, None);
     assert_eq!(
         found.deletable,
-        Err("wineo can't tell which environment it belongs to".to_owned())
+        Err("wineo can't tell which environment it belongs to".into())
     );
 }
 
@@ -243,7 +243,7 @@ fn a_survey_lists_good_entries_next_to_an_unreadable_one() {
     let unreadable = &survey.unreadable[0];
     assert_eq!(unreadable.id, bad.id);
     assert_eq!(unreadable.blocks, None);
-    assert!(unreadable.reason.contains("can't be parsed"));
+    assert!(unreadable.reason.to_string().contains("can't be parsed"));
     assert!(unreadable.deletable.is_err());
 }
 

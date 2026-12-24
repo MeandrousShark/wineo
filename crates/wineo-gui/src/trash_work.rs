@@ -1,20 +1,21 @@
 use iced::Task;
 use wineo_core::cancel::Token;
 use wineo_core::paths::Paths;
+use wineo_core::text::Message as CoreMessage;
 use wineo_core::trash::{self, Phase, PruneReview};
-use wineo_core::validate::{self, Fix};
+use wineo_core::validate::{self, Fix, Note};
 
 use crate::Message;
 use crate::task;
 use crate::trash_page::{Event, Outcome, Selection, Snapshot};
 
-pub(crate) fn read(paths: &Paths) -> Result<Snapshot, String> {
+pub(crate) fn read(paths: &Paths) -> Result<Snapshot, CoreMessage> {
     let trash::Survey {
         mut entries,
         unreadable,
-    } = trash::survey(paths).map_err(|error| paths.contract_text(&format!("{error:#}")))?;
-    let mut pending = trash::pending_entries(paths)
-        .map_err(|error| paths.contract_text(&format!("{error:#}")))?;
+    } = trash::survey(paths).map_err(|error| CoreMessage::of(&error).contracted(paths))?;
+    let mut pending =
+        trash::pending_entries(paths).map_err(|error| CoreMessage::of(&error).contracted(paths))?;
     entries.sort_by(|a, b| {
         b.removed_at
             .parse::<jiff::Timestamp>()
@@ -56,13 +57,13 @@ pub(crate) fn review(generation: u64, paths: Paths, selection: Selection) -> Tas
 pub(crate) fn review_selection(
     paths: &Paths,
     selection: &Selection,
-) -> Result<PruneReview, String> {
+) -> Result<PruneReview, CoreMessage> {
     let selector = match selection {
         Selection::Id(id) => trash::Selector::Id(id),
         Selection::OlderThan(days) => trash::Selector::OlderThan(*days),
         Selection::All => trash::Selector::All,
     };
-    trash::review_prune(paths, selector).map_err(|error| paths.contract_text(&format!("{error:#}")))
+    trash::review_prune(paths, selector).map_err(|error| CoreMessage::of(&error).contracted(paths))
 }
 
 pub(crate) fn restore(generation: u64, paths: Paths, id: String) -> Task<Message> {
@@ -76,15 +77,15 @@ pub(crate) fn restore(generation: u64, paths: Paths, id: String) -> Task<Message
 /// context of a failure, so the whole chain is kept or the toast would show
 /// the warning and hide why the restore failed. Notes and errors alike are
 /// contracted, since only the CLI prints full home paths.
-pub(crate) fn restore_entry(paths: &Paths, id: &str) -> Result<Vec<String>, String> {
+pub(crate) fn restore_entry(paths: &Paths, id: &str) -> Result<Vec<CoreMessage>, CoreMessage> {
     trash::restore(paths, id)
         .map(|notes| {
             notes
                 .into_iter()
-                .map(|note| paths.contract_text(&note))
+                .map(|note| note.contracted(paths))
                 .collect()
         })
-        .map_err(|error| paths.contract_text(&format!("{error:#}")))
+        .map_err(|error| CoreMessage::of(&error).contracted(paths))
 }
 
 pub(crate) fn recover(generation: u64, paths: Paths, id: String) -> Task<Message> {
@@ -95,7 +96,7 @@ pub(crate) fn recover(generation: u64, paths: Paths, id: String) -> Task<Message
 }
 
 /// What recovery kept in the trash instead of returning, for the page to show.
-pub(crate) fn recover_entry(paths: &Paths, id: String) -> Result<Vec<String>, String> {
+pub(crate) fn recover_entry(paths: &Paths, id: String) -> Result<Vec<CoreMessage>, CoreMessage> {
     validate::apply(
         paths,
         &Fix::RecoverTrash { id },
@@ -107,10 +108,14 @@ pub(crate) fn recover_entry(paths: &Paths, id: String) -> Result<Vec<String>, St
     .map(|notes| {
         notes
             .into_iter()
-            .map(|note| paths.contract_text(&note.to_string()))
+            .map(|note| match note {
+                Note::Warning(warning) => warning,
+                note @ Note::LibraryRepaired(_) => note.to_string().into(),
+            })
+            .map(|note| note.contracted(paths))
             .collect()
     })
-    .map_err(|error| paths.contract_text(&format!("{error:#}")))
+    .map_err(|error| CoreMessage::of(&error).contracted(paths))
 }
 
 pub(crate) fn prune(generation: u64, paths: Paths, review: PruneReview) -> Task<Message> {
@@ -133,14 +138,14 @@ pub(crate) fn prune_selection(paths: &Paths, review: &PruneReview) -> Vec<Outcom
         .map(|((id, result), name)| Outcome {
             name: name.to_owned(),
             id,
-            result: result.map_err(|error| paths.contract_text(&format!("{error:#}"))),
+            result: result.map_err(|error| CoreMessage::of(&error).contracted(paths)),
         })
         .collect()
 }
 
 fn work<T: Send + 'static>(
-    run: impl FnOnce() -> Result<T, String> + Send + 'static,
-    done: impl Fn(Result<T, String>) -> Event + Send + 'static,
+    run: impl FnOnce() -> Result<T, CoreMessage> + Send + 'static,
+    done: impl Fn(Result<T, CoreMessage>) -> Event + Send + 'static,
 ) -> Task<Message> {
     task::blocking(run, move |result| Message::Trash(done(result)))
 }
@@ -179,6 +184,7 @@ mod tests {
         let (root, paths, entry) = removed_over_a_stray();
 
         let notes = restore_entry(&paths, &entry.id).unwrap();
+        let notes: Vec<String> = notes.iter().map(ToString::to_string).collect();
         let state = crate::wineo_dirs::home_state_dir(std::path::Path::new("~"));
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(
@@ -199,7 +205,7 @@ mod tests {
         trash::set_trash_failpoint(Some("marker.before_finish"));
         let result = restore_entry(&paths, &entry.id);
         trash::set_trash_failpoint(None);
-        let error = result.unwrap_err();
+        let error = result.unwrap_err().to_string();
         assert!(error.contains("had notes from an environment"), "{error}");
         assert!(error.contains("injected trash interruption"), "{error}");
         let state = crate::wineo_dirs::home_state_dir(std::path::Path::new("~"));

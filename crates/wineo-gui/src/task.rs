@@ -20,13 +20,17 @@ where
         .unwrap_or_else(|error| Err(join_error(error)))
 }
 
-/// `join` for the usual `Result<T, String>` work, with the join error's text
-/// as the message.
+/// `join` for work whose error is text, a `String` or core's `Message`, with
+/// the join error's text as the message.
 /// Like `join`, it doesn't carry a test's language.
-pub(crate) async fn join_string<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    join(work, |error| error.to_string()).await
+pub(crate) async fn join_string<T, E>(
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: From<String> + Send + 'static,
+{
+    join(work, |error| error.to_string().into()).await
 }
 
 /// `blocking` for work that can't fail itself; only a panicked or aborted
@@ -44,12 +48,13 @@ where
 
 /// A task that runs `work` on the blocking pool and maps its result to a
 /// message.
-pub(crate) fn blocking<T, M>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-    map: impl FnOnce(Result<T, String>) -> M + Send + 'static,
+pub(crate) fn blocking<T, E, M>(
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+    map: impl FnOnce(Result<T, E>) -> M + Send + 'static,
 ) -> Task<M>
 where
     T: Send + 'static,
+    E: From<String> + Send + 'static,
     M: Send + 'static,
 {
     // A test's language is its thread's own, so the worker takes the one

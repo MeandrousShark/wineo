@@ -666,7 +666,9 @@ impl Environment {
         }
         let _guard = Locks::new(paths).config(&path)?;
         write_new(&path, &doc.to_string())?;
-        let stamped = crate::library_lifecycle::fresh_warning(paths, name, &mut warnings);
+        let stamped = crate::library_lifecycle::fresh_warning(paths, name, |warning| {
+            warnings(warning.to_string())
+        });
         let environment = Self::load(paths, name)?;
         Ok((
             environment,

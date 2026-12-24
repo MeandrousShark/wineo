@@ -885,7 +885,7 @@ fn transfer_library_entry(
     // is stale and is cleared even when the source couldn't be read.
     let entry = source.environments.get(name).cloned();
     match library::put_saving_notes(to, name, entry.as_ref()) {
-        Ok((_, Some(warning))) => events(CopyEvent::Warning(warning)),
+        Ok((_, Some(warning))) => events(CopyEvent::Warning(warning.to_string())),
         Ok(_) => {}
         Err(error) => events(CopyEvent::Warning(format!(
             "Can't update library.toml: {}. The copy of {name} may not keep its favorite, hidden flag, progress, or notes.",

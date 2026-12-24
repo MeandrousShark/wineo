@@ -1257,7 +1257,9 @@ fn a_lost_run_reports_when_its_session_cannot_be_logged() {
 
     let notes = apply(&f.paths, fix(&problem), no_download).unwrap();
     assert_eq!(notes.len(), 1);
-    assert!(matches!(&notes[0], Note::Warning(message) if message.starts_with("failed to open ")));
+    assert!(
+        matches!(&notes[0], Note::Warning(message) if message.to_string().starts_with("failed to open "))
+    );
     let run = Runtime::new(&f.paths, "tool")
         .read_state()
         .unwrap()

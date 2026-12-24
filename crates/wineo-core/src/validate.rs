@@ -42,6 +42,7 @@ use crate::runtime::Runtime;
 use crate::snapshot;
 use crate::steam::{self, AppState};
 use crate::templates::{Template, Templates};
+use crate::text::Message;
 use crate::themes;
 use crate::trash::{self, Phase};
 use crate::winetricks;
@@ -401,14 +402,14 @@ impl fmt::Display for Fix {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
-    Warning(String),
+    Warning(Message),
     LibraryRepaired(library::RepairReport),
 }
 
 impl fmt::Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Note::Warning(warning) => f.write_str(warning),
+            Note::Warning(warning) => warning.fmt(f),
             Note::LibraryRepaired(report) => report.fmt(f),
         }
     }
@@ -2555,9 +2556,11 @@ fn clean_up_lost_run(paths: &Paths, name: &str) -> Result<Vec<Note>> {
         )),
         launch::LostRunOutcome::NotLost => Ok(Vec::new()),
         launch::LostRunOutcome::Gone { warning, hook }
-        | launch::LostRunOutcome::Killed { warning, hook } => {
-            Ok(hook.into_iter().chain(warning).map(Note::Warning).collect())
-        }
+        | launch::LostRunOutcome::Killed { warning, hook } => Ok(hook
+            .into_iter()
+            .chain(warning)
+            .map(|warning| Note::Warning(warning.into()))
+            .collect()),
     }
 }
 

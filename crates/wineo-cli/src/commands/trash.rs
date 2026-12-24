@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use clap::Subcommand;
 use wineo_core::paths::Paths;
 use wineo_core::trash::{self, Phase};
@@ -54,11 +54,12 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 .collect();
             rows.extend(survey.unreadable.into_iter().map(|entry| {
                 let scope = tr!("trash-blocks", scope = entry.scope().to_string());
+                let reason = language::message(&entry.reason).to_string();
                 [
                     entry.id,
                     scope,
                     tr!("trash-unreadable"),
-                    tr!("trash-unreadable-reason", reason = entry.reason.to_string()),
+                    tr!("trash-unreadable-reason", reason = reason),
                 ]
             }));
             if rows.is_empty() {

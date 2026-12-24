@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::sync::Once;
 
+use wineo_core::text::{Message, Worded};
 use wineo_l10n::{Catalog, Language, catalog};
 
 pub(crate) const CATALOGS: &[Catalog] = &[
@@ -43,11 +44,13 @@ pub(crate) const VARIABLE: &str = "WINEO_LANGUAGE";
 
 static REGISTERED: Once = Once::new();
 
-/// Adds the app's catalogs. The app calls it at boot; `tr!` calls it too,
+/// Adds the app's catalogs and core's. The app calls it at boot; `tr!` calls it too,
 /// for tests, which never boot before their first message. Only the first
 /// call does anything.
 pub(crate) fn register() {
-    REGISTERED.call_once(|| wineo_l10n::register(CATALOGS));
+    REGISTERED.call_once(|| {
+        wineo_l10n::register(&[CATALOGS, wineo_core::text::CATALOGS].concat());
+    });
 }
 
 /// The message `id` in the language in effect, like `wineo_l10n::tr!`, with
@@ -63,6 +66,13 @@ macro_rules! tr {
 pub(crate) use tr;
 #[doc(hidden)]
 pub(crate) use wineo_l10n::tr as library_tr;
+
+/// `message` in the language in effect, all of it or none. Only what prints
+/// or draws calls this; anything before that passes the `Message` along.
+pub(crate) fn message(message: &Message) -> Worded {
+    register();
+    message.worded(wineo_l10n::active())
+}
 
 /// What text caches key on: the language in effect on this thread, which a
 /// switch, `with_language`, and a test's switch all change. Registering
@@ -153,6 +163,8 @@ pub(crate) mod live {
     }
 }
 
+#[cfg(test)]
+mod core_tests;
 #[cfg(test)]
 pub(crate) mod sweep;
 #[cfg(test)]

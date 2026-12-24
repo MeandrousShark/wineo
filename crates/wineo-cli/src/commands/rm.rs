@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use wineo_core::paths::Paths;
 use wineo_core::trash;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -34,7 +34,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         },
     )?;
     for warning in &entry.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+        eprintln!("{}", language::warning_line(warning));
     }
     if args.include_prefix && entry.prefix_present == Some(false) {
         eprintln!("{}", tr!("rm-prefix-already-gone"));
