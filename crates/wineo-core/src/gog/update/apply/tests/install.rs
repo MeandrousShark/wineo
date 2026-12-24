@@ -60,7 +60,7 @@ impl Fixture {
     }
 
     /// An install that stops at an injected failpoint.
-    fn install_err(&self) {
+    pub(super) fn install_err(&self) {
         let error = self.try_install().unwrap_err();
         assert!(format!("{error:#}").contains("injected"), "{error:#}");
     }
@@ -123,7 +123,7 @@ impl Fixture {
 
 /// RimWorld with Royalty and Ideology owned, and Biotech offered but not
 /// owned.
-fn offered() -> Fixture {
+pub(super) fn offered() -> Fixture {
     let fx = Fixture::fresh();
     fx.offer(RIMWORLD, "RimWorld", "1.0", &base_v1());
     fx.offer(ROYALTY, "RimWorld - Royalty", "1.0", &royalty_v1());

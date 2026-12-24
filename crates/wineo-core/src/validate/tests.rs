@@ -3551,3 +3551,5 @@ fn fixing_stray_entries_keeps_the_one_with_notes_and_its_finding() {
     );
     assert_eq!(library_problems(&f.check()), [noted]);
 }
+
+mod english_text;

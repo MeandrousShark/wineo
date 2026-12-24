@@ -926,4 +926,6 @@ pub fn recover_noting(paths: &Paths, id: &str) -> Result<Vec<String>> {
 }
 
 #[cfg(test)]
+mod english_text;
+#[cfg(test)]
 mod tests;

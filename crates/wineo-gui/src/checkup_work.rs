@@ -275,6 +275,8 @@ fn download_build(
 }
 
 #[cfg(test)]
+mod english_text;
+#[cfg(test)]
 mod tests {
     use super::*;
     use wineo_core::download::Progress;

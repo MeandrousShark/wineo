@@ -34,6 +34,8 @@ mod downloads_page;
 mod downloads_work;
 mod dropdown;
 mod ends;
+#[cfg(test)]
+mod english_text;
 mod epic_legendary;
 mod epic_library;
 mod exit_watchdog;

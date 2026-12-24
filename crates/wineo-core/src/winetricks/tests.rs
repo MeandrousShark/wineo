@@ -607,3 +607,5 @@ fn winetricks_on_crossover_is_refused_until_it_arrives() {
     assert_eq!(err.to_string(), not_yet);
     assert!(check_available(&Runner::fake_proton("GE-Proton")).is_ok());
 }
+
+mod english_text;

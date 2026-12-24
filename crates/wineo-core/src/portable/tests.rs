@@ -1005,3 +1005,5 @@ fn reflinks_supported(dir: &Path) -> bool {
     fs::remove_file(destination).unwrap();
     supported
 }
+
+mod english_text;

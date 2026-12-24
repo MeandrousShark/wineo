@@ -1519,3 +1519,5 @@ fn the_retry_hint_after_a_failed_registration_carries_a_game_answer() {
     );
     assert!(fail(Vec::new(), "two").ends_with("Then retry this import with --adopt."));
 }
+
+mod english_text;

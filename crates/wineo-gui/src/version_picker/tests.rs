@@ -1185,3 +1185,5 @@ fn the_version_picker_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+mod english_text;

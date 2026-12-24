@@ -1352,6 +1352,8 @@ pub fn left_unfinished(paths: &Paths, app: &str) -> bool {
         .is_some_and(|mark| mark.work == Work::Install)
 }
 
+#[cfg(test)]
+mod english_text;
 // The tests run the fake Legendary, which only works on Linux.
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

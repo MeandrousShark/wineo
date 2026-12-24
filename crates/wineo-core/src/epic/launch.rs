@@ -326,6 +326,8 @@ pub fn is_main_target(target: Option<&str>) -> bool {
     target == Some(super::install::TARGET)
 }
 
+#[cfg(test)]
+mod english_text;
 // The tests run the fake Legendary, which only works on Linux.
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

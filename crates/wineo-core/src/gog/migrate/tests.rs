@@ -1573,3 +1573,5 @@ fn a_heroic_migration_keeps_heroics_runner_and_not_the_gaming_template() {
     // Heroic's own setting, not the template's or the machine's.
     assert_eq!(config.gamemode, Some(true));
 }
+
+mod english_text;

@@ -16,6 +16,7 @@ mod declarative_winetricks;
 mod desktop_wine;
 mod downloads;
 mod dynamic_completion;
+mod english_text;
 mod epic_games;
 mod epic_install;
 mod epic_launch;

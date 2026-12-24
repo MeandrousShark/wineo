@@ -16,6 +16,8 @@ pub mod desktop;
 pub mod download;
 pub mod edit;
 pub mod emulator;
+#[cfg(test)]
+mod english_text;
 pub mod environment;
 pub mod epic;
 pub mod error;
