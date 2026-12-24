@@ -8,6 +8,8 @@ use crate::common;
 
 use std::fs;
 use std::process::Output;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use common::*;
 use wineo_core::operation::{Locks, Operation};
@@ -444,8 +446,8 @@ fn a_runs_log_has_wineos_own_lines() {
 }
 
 /// Its code is told only when it ended before the game did, so the game goes
-/// on until the test has seen the hook's shell exit. The game gives up before
-/// the fixture's own wait does.
+/// on until the test has seen the hook's shell exit. A game that's never let go
+/// fails, and the test gives up on the hook before the game does.
 #[test]
 fn a_started_hook_that_failed_is_in_the_log() {
     let f = Fixture::new();
@@ -457,7 +459,7 @@ fn a_started_hook_that_failed_is_in_the_log() {
     write_script(
         &game,
         format!(
-            "#!/bin/sh\ni=0\nwhile [ ! -e '{}' ] && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i + 1)); done\n",
+            "#!/bin/sh\ni=0\nwhile [ ! -e '{}' ]; do [ \"$i\" -lt 150 ] || exit 9; sleep 0.1; i=$((i + 1)); done\n",
             go.display()
         ),
     );
@@ -470,14 +472,21 @@ fn a_started_hook_that_failed_is_in_the_log() {
             game.display()
         ),
     );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    };
     check(&f, &run(&f, &["start", "game"]), 0, "Started game\n", "");
     let shell = || {
         let text = fs::read_to_string(&pid).ok()?;
         text.strip_suffix('\n')?.parse::<u32>().ok()
     };
-    wait_for("the hook to start", || shell().is_some());
+    wait("the hook to start", &|| shell().is_some());
     let shell = shell().unwrap();
-    wait_for("the hook to exit", || !process_running(shell));
+    wait("the hook to exit", &|| !process_running(shell));
     fs::write(&go, "").unwrap();
     f.wait_for_run_end("game", "exited");
     assert_eq!(
