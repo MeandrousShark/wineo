@@ -10,8 +10,8 @@ use std::fs;
 use std::process::Output;
 
 use common::*;
-use serde_json::{Value, json};
 use wineo_core::operation::{Locks, Operation};
+use wineo_core::runtime::{RunMode, RunState};
 
 const NATIVE: &str = "kind = 'native'\n\n[targets.game]\nexe = '/bin/sh'\n";
 /// The parser's own error, on four lines.
@@ -28,20 +28,27 @@ fn write_library(f: &Fixture, text: &str) {
     fs::write(f.config_dir().join("library.toml"), text).unwrap();
 }
 
-/// `text` with the fixture's folders under fixed names, in either spelling
-/// `wineo` prints.
+/// `text` with the fixture's folders under fixed names: `~CONFIG` where
+/// `wineo` wrote `~`, and `/CONFIG` where it wrote the whole path.
 fn fixed(f: &Fixture, text: &str) -> String {
     let mut text = text.to_owned();
     for (path, name) in [
-        (f.state_dir(), "/STATE"),
-        (f.config_dir(), "/CONFIG"),
-        (f.root.path().to_owned(), "/ROOT"),
+        (f.state_dir(), "STATE"),
+        (f.config_dir(), "CONFIG"),
+        (f.data_dir(), "DATA"),
     ] {
+        let inside = path.strip_prefix(f.root.path()).unwrap();
         text = text
-            .replace(path.to_str().unwrap(), name)
-            .replace(&f.shown(&path), name);
+            .replace(path.to_str().unwrap(), &format!("/{name}"))
+            .replace(&format!("~/{}", inside.display()), &format!("~{name}"));
     }
-    text
+    text.replace(f.root.path().to_str().unwrap(), "/ROOT")
+}
+
+/// `wineo` with the fixture as its home on every OS, so what it shortens to
+/// `~` is the same everywhere.
+fn run(f: &Fixture, args: &[&str]) -> Output {
+    f.run_at_home(args)
 }
 
 /// The exit code, stdout, and stderr, whole.
@@ -52,30 +59,20 @@ fn check(f: &Fixture, output: &Output, code: i32, out: &str, err: &str) {
     assert_eq!(output.status.code(), Some(code));
 }
 
-/// The same for `--json`, whose text is checked as a value.
-#[track_caller]
-fn check_json(f: &Fixture, output: &Output, code: i32, out: &Value, err: &str) {
-    let found: Value = serde_json::from_str(&fixed(f, &stdout(output)))
-        .unwrap_or_else(|error| panic!("{error}: {}", stdout(output)));
-    assert_eq!(&found, out);
-    assert_eq!(fixed(f, &stderr(output)), err, "stderr");
-    assert_eq!(output.status.code(), Some(code));
-}
-
 #[test]
 fn an_error_of_several_lines_is_printed_whole() {
     let f = Fixture::new();
     write(&f, "broken", BROKEN);
     check(
         &f,
-        &f.run(&["status", "broken"]),
+        &run(&f, &["status", "broken"]),
         1,
         "",
         "error: invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n  |\n2 | nope = [\n  |         ^\nunclosed array, expected `]`\n\n",
     );
     check(
         &f,
-        &f.run(&["start", "broken"]),
+        &run(&f, &["start", "broken"]),
         1,
         "",
         "error: invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n  |\n2 | nope = [\n  |         ^\nunclosed array, expected `]`\n\n",
@@ -84,7 +81,7 @@ fn an_error_of_several_lines_is_printed_whole() {
     write(&f, "game", NATIVE);
     check(
         &f,
-        &f.run(&["start", "game"]),
+        &run(&f, &["start", "game"]),
         1,
         "",
         "error: invalid config /CONFIG/config.toml: TOML parse error at line 2, column 1\n  |\n2 | nope = 1\n  | ^^^^\nunknown field `nope`, expected `legendary`\nA newer version of wineo may have written it; update wineo or remove the key.\n",
@@ -99,69 +96,33 @@ fn a_list_keeps_the_games_it_can_read_and_says_why_not_the_rest() {
     write_library(&f, "[environments.game]\nnotes = \n");
     check(
         &f,
-        &f.run(&["list"]),
+        &run(&f, &["list"]),
         0,
         "broken  inactive\ngame    inactive\n",
         "warning: library.toml can't be read (line 2: string values must be quoted, expected literal string)\n",
     );
-    check_json(
+    check(
         &f,
-        &f.run(&["list", "--json"]),
+        &run(&f, &["list", "--json"]),
         0,
-        &json!({
-            "environments": [
-                {
-                    "busy": null,
-                    "hooks": null,
-                    "kind": null,
-                    "lost": false,
-                    "name": "broken",
-                    "progress": null,
-                    "run": null,
-                    "state": "inactive",
-                    "tags": [],
-                    "unresolved": false
-                },
-                {
-                    "busy": null,
-                    "hooks": null,
-                    "kind": "native",
-                    "lost": false,
-                    "name": "game",
-                    "progress": null,
-                    "run": null,
-                    "state": "inactive",
-                    "tags": [],
-                    "unresolved": false
-                }
-            ],
-            "errors": []
-        }),
+        "{\"environments\":[{\"name\":\"broken\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":null},{\"name\":\"game\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":\"native\"}],\"errors\":[]}\n",
         "warning: library.toml can't be read (line 2: string values must be quoted, expected literal string)\n",
     );
     fs::remove_file(f.config_dir().join("library.toml")).unwrap();
     let tagged = ["list", "--tag", "co-op"];
     check(
         &f,
-        &f.run(&tagged),
+        &run(&f, &tagged),
         1,
         "No environments are tagged co-op\n",
         "error: invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n  |\n2 | nope = [\n  |         ^\nunclosed array, expected `]`\n\n",
     );
     let tagged = ["list", "--tag", "co-op", "--json"];
-    check_json(
+    check(
         &f,
-        &f.run(&tagged),
+        &run(&f, &tagged),
         1,
-        &json!({
-            "environments": [],
-            "errors": [
-                {
-                    "message": "invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n  |\n2 | nope = [\n  |         ^\nunclosed array, expected `]`\n",
-                    "name": "broken"
-                }
-            ]
-        }),
+        "{\"environments\":[],\"errors\":[{\"name\":\"broken\",\"message\":\"invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\\n  |\\n2 | nope = [\\n  |         ^\\nunclosed array, expected `]`\\n\"}]}\n",
         "",
     );
 }
@@ -177,35 +138,35 @@ fn names_that_dont_exist_list_the_ones_that_do() {
     );
     check(
         &f,
-        &f.run(&["start", "game"]),
+        &run(&f, &["start", "game"]),
         1,
         "",
         "error: environment `game` has several targets and none is the default, pick one with --target: a, b\n",
     );
     check(
         &f,
-        &f.run(&["start", "game", "-t", "c"]),
+        &run(&f, &["start", "game", "-t", "c"]),
         1,
         "",
         "error: environment `game` has no target `c`\n",
     );
     check(
         &f,
-        &f.run(&["set", "game", "runner=nope"]),
+        &run(&f, &["set", "game", "runner=nope"]),
         1,
         "",
         "error: runner `nope` is not installed, installed runners are: wine-a, wine-b\n",
     );
     check(
         &f,
-        &f.run(&["new", "-n", "x", "--template", "nope"]),
+        &run(&f, &["new", "-n", "x", "--template", "nope"]),
         1,
         "",
         "error: there is no template `nope`, the templates are: gaming\n",
     );
     check(
         &f,
-        &f.run(&["tag", "add", "a,b", "game"]),
+        &run(&f, &["tag", "add", "a,b", "game"]),
         1,
         "",
         "error: Invalid tag \"a,b\": `,` not allowed.\n",
@@ -220,38 +181,18 @@ fn a_partly_failed_tag_says_what_happened_to_each() {
     let args = ["tag", "add", "co-op", "game", "broken", "missing", "../x"];
     check(
         &f,
-        &f.run(&args),
+        &run(&f, &args),
         1,
         "Added co-op to game\n",
         "error: invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n  |\n2 | nope = [\n  |         ^\nunclosed array, expected `]`\n\nerror: environment `missing` does not exist\nerror: invalid name `../x`: use letters, digits, `-`, and `_`\n",
     );
     let mut args = args.to_vec();
     args.push("--json");
-    check_json(
+    check(
         &f,
-        &f.run(&args),
+        &run(&f, &args),
         1,
-        &json!({
-            "changed": [],
-            "errors": [
-                {
-                    "message": "invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n  |\n2 | nope = [\n  |         ^\nunclosed array, expected `]`\n",
-                    "name": "broken"
-                },
-                {
-                    "message": "environment `missing` does not exist",
-                    "name": "missing"
-                },
-                {
-                    "message": "invalid name `../x`: use letters, digits, `-`, and `_`",
-                    "name": "../x"
-                }
-            ],
-            "tag": "co-op",
-            "unchanged": [
-                "game"
-            ]
-        }),
+        "{\"tag\":\"co-op\",\"changed\":[],\"unchanged\":[\"game\"],\"errors\":[{\"name\":\"broken\",\"message\":\"invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\\n  |\\n2 | nope = [\\n  |         ^\\nunclosed array, expected `]`\\n\"},{\"name\":\"missing\",\"message\":\"environment `missing` does not exist\"},{\"name\":\"../x\",\"message\":\"invalid name `../x`: use letters, digits, `-`, and `_`\"}]}\n",
         "",
     );
 }
@@ -263,87 +204,54 @@ fn partly_failed_notes_and_progress_say_what_happened_to_each() {
     write(&f, "other", NATIVE);
     write_library(&f, "[environments.game]\nnotes = 'a'\n");
     let names = ["game", "other", "missing", "../x"];
-    let run = |command: &[&str], json: bool| {
+    let run_on = |command: &[&str], json: bool| {
         let mut args = command.to_vec();
         args.extend(names);
         if json {
             args.push("--json");
         }
-        f.run(&args)
+        run(&f, &args)
     };
     let progress = ["progress", "set", "beaten"];
     check(
         &f,
-        &run(&progress, false),
+        &run_on(&progress, false),
         1,
         "Set progress for game to beaten\nSet progress for other to beaten\n",
         "error: environment `missing` does not exist\nerror: invalid name `../x`: use letters, digits, `-`, and `_`\n",
     );
-    check_json(
+    check(
         &f,
-        &run(&["progress", "clear"], true),
+        &run_on(&["progress", "clear"], true),
         1,
-        &json!({
-            "changed": [
-                "game",
-                "other"
-            ],
-            "errors": [
-                {
-                    "message": "environment `missing` does not exist",
-                    "name": "missing"
-                },
-                {
-                    "message": "invalid name `../x`: use letters, digits, `-`, and `_`",
-                    "name": "../x"
-                }
-            ],
-            "progress": null,
-            "unchanged": []
-        }),
+        "{\"progress\":null,\"changed\":[\"game\",\"other\"],\"unchanged\":[],\"errors\":[{\"name\":\"missing\",\"message\":\"environment `missing` does not exist\"},{\"name\":\"../x\",\"message\":\"invalid name `../x`: use letters, digits, `-`, and `_`\"}]}\n",
         "",
     );
     check(
         &f,
-        &run(&["notes", "clear"], false),
+        &run_on(&["notes", "clear"], false),
         1,
         "Cleared notes for game\n",
         "other has no notes\nerror: environment `missing` does not exist\nerror: invalid name `../x`: use letters, digits, `-`, and `_`\n",
     );
-    check_json(
+    check(
         &f,
-        &run(&["notes", "clear"], true),
+        &run_on(&["notes", "clear"], true),
         1,
-        &json!({
-            "changed": [],
-            "errors": [
-                {
-                    "message": "environment `missing` does not exist",
-                    "name": "missing"
-                },
-                {
-                    "message": "invalid name `../x`: use letters, digits, `-`, and `_`",
-                    "name": "../x"
-                }
-            ],
-            "unchanged": [
-                "game",
-                "other"
-            ]
-        }),
+        "{\"changed\":[],\"unchanged\":[\"game\",\"other\"],\"errors\":[{\"name\":\"missing\",\"message\":\"environment `missing` does not exist\"},{\"name\":\"../x\",\"message\":\"invalid name `../x`: use letters, digits, `-`, and `_`\"}]}\n",
         "",
     );
     let long = "x".repeat(4001);
     check(
         &f,
-        &f.run(&["notes", "set", "game", &long]),
+        &run(&f, &["notes", "set", "game", &long]),
         1,
         "",
         "error: Notes can be at most 4,000 characters long, and these are 4,001.\n",
     );
     check(
         &f,
-        &f.run(&["progress", "set", "done", "game"]),
+        &run(&f, &["progress", "set", "done", "game"]),
         1,
         "",
         "error: unknown progress `done`: use playing, on-hold, plan-to-play, beaten, completed, abandoned\n",
@@ -363,70 +271,16 @@ fn validate_prints_every_problem_whole() {
     f.stray_state("oldgame");
     check(
         &f,
-        &f.run(&["validate"]),
+        &run(&f, &["validate"]),
         1,
-        "/CONFIG/config.toml\n  error    invalid config /CONFIG/config.toml: TOML parse error at line 2, column 1\n             |\n           2 | nope = 1\n             | ^^^^\n           unknown field `nope`, expected `legendary`\n           A newer version of wineo may have written it; update wineo or remove the key.\nbroken\n  error    invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n             |\n           2 | nope = [\n             |         ^\n           unclosed array, expected `]`\ngame\n  error    target game: /nonexistent/game not found\n  warning  library.toml: environments.game.favorite: expected true or false, found 'yes'\ngone\n  warning  library.toml has an entry for gone, which doesn't exist, and it holds notes, so it's kept. Read them with `wineo notes show gone` and remove them with `wineo notes clear gone`.\noldgame\n  warning  state dir /STATE/oldgame has no environment\n\n3 errors, 3 warnings.\n",
+        "~CONFIG/config.toml\n  error    invalid config ~CONFIG/config.toml: TOML parse error at line 2, column 1\n             |\n           2 | nope = 1\n             | ^^^^\n           unknown field `nope`, expected `legendary`\n           A newer version of wineo may have written it; update wineo or remove the key.\nbroken\n  error    invalid config ~CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n             |\n           2 | nope = [\n             |         ^\n           unclosed array, expected `]`\ngame\n  error    target game: /nonexistent/game not found\n  warning  library.toml: environments.game.favorite: expected true or false, found 'yes'\ngone\n  warning  library.toml has an entry for gone, which doesn't exist, and it holds notes, so it's kept. Read them with `wineo notes show gone` and remove them with `wineo notes clear gone`.\noldgame\n  warning  state dir ~STATE/oldgame has no environment\n\n3 errors, 3 warnings.\n",
         "",
     );
-    check_json(
+    check(
         &f,
-        &f.run(&["validate", "--json"]),
+        &run(&f, &["validate", "--json"]),
         1,
-        &json!({
-            "errors": [],
-            "fixed": [],
-            "notes": [],
-            "problems": [
-                {
-                    "area": "global_config",
-                    "code": "global_config_invalid",
-                    "environment": null,
-                    "fix": null,
-                    "level": "error",
-                    "message": "invalid config /CONFIG/config.toml: TOML parse error at line 2, column 1\n  |\n2 | nope = 1\n  | ^^^^\nunknown field `nope`, expected `legendary`\nA newer version of wineo may have written it; update wineo or remove the key."
-                },
-                {
-                    "area": "environment_config",
-                    "code": "environment_config_invalid",
-                    "environment": "broken",
-                    "fix": null,
-                    "level": "error",
-                    "message": "invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n  |\n2 | nope = [\n  |         ^\nunclosed array, expected `]`\n"
-                },
-                {
-                    "area": "target",
-                    "code": "exe_missing",
-                    "environment": "game",
-                    "fix": null,
-                    "level": "error",
-                    "message": "target game: /nonexistent/game not found"
-                },
-                {
-                    "area": "library",
-                    "code": "library_field_invalid",
-                    "environment": "game",
-                    "fix": null,
-                    "level": "warning",
-                    "message": "library.toml: environments.game.favorite: expected true or false, found 'yes'"
-                },
-                {
-                    "area": "library",
-                    "code": "library_entry_stray",
-                    "environment": null,
-                    "fix": null,
-                    "level": "warning",
-                    "message": "library.toml has an entry for gone, which doesn't exist, and it holds notes, so it's kept. Read them with `wineo notes show gone` and remove them with `wineo notes clear gone`."
-                },
-                {
-                    "area": "runtime",
-                    "code": "state_dir_stray",
-                    "environment": null,
-                    "fix": "Remove oldgame's leftover state",
-                    "level": "warning",
-                    "message": "state dir /STATE/oldgame has no environment"
-                }
-            ]
-        }),
+        "{\"problems\":[{\"environment\":null,\"area\":\"global_config\",\"level\":\"error\",\"code\":\"global_config_invalid\",\"message\":\"invalid config ~CONFIG/config.toml: TOML parse error at line 2, column 1\\n  |\\n2 | nope = 1\\n  | ^^^^\\nunknown field `nope`, expected `legendary`\\nA newer version of wineo may have written it; update wineo or remove the key.\",\"fix\":null},{\"environment\":\"broken\",\"area\":\"environment_config\",\"level\":\"error\",\"code\":\"environment_config_invalid\",\"message\":\"invalid config ~CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\\n  |\\n2 | nope = [\\n  |         ^\\nunclosed array, expected `]`\\n\",\"fix\":null},{\"environment\":\"game\",\"area\":\"target\",\"level\":\"error\",\"code\":\"exe_missing\",\"message\":\"target game: /nonexistent/game not found\",\"fix\":null},{\"environment\":\"game\",\"area\":\"library\",\"level\":\"warning\",\"code\":\"library_field_invalid\",\"message\":\"library.toml: environments.game.favorite: expected true or false, found 'yes'\",\"fix\":null},{\"environment\":null,\"area\":\"library\",\"level\":\"warning\",\"code\":\"library_entry_stray\",\"message\":\"library.toml has an entry for gone, which doesn't exist, and it holds notes, so it's kept. Read them with `wineo notes show gone` and remove them with `wineo notes clear gone`.\",\"fix\":null},{\"environment\":null,\"area\":\"runtime\",\"level\":\"warning\",\"code\":\"state_dir_stray\",\"message\":\"state dir ~STATE/oldgame has no environment\",\"fix\":\"Remove oldgame's leftover state\"}],\"fixed\":[],\"errors\":[],\"notes\":[]}\n",
         "",
     );
 }
@@ -445,24 +299,24 @@ fn a_failed_fix_and_a_fixs_note_are_printed_whole() {
     };
     // The copy is named after the time.
     let stamped = |f: &Fixture, mut output: Output| {
-        let name = fs::read_dir(f.config_dir())
+        let stamp = fs::read_dir(f.config_dir())
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .find(|name| name.starts_with("library.toml.broken-"))
+            .find_map(|name| Some(name.strip_prefix("library.toml.broken-")?.to_owned()))
             .unwrap();
-        output.stdout = stdout(&output).replace(&name, "BACKUP").into_bytes();
+        output.stdout = stdout(&output).replace(&stamp, "TIME").into_bytes();
         output
     };
     let f = broken();
     let _busy = Locks::new(&f.paths())
         .acquire(Operation::Snapshot, "oldgame", &[])
         .unwrap();
-    let output = stamped(&f, f.run(&["validate", "--fix"]));
+    let output = stamped(&f, run(&f, &["validate", "--fix"]));
     check(
         &f,
         &output,
         1,
-        "/CONFIG/library.toml\n  error    library.toml can't be read (line 3: key with no value, expected `=`)\noldgame\n  warning  state dir /STATE/oldgame has no environment\nretired\n  warning  state dir /STATE/retired has no environment\n\n1 error, 2 warnings.\nRecovered the one recognized entry. Some data could not be recovered.\nOriginal saved as BACKUP.\nFixed 2 problems. 1 warning left.\n",
+        "~CONFIG/library.toml\n  error    library.toml can't be read (line 3: key with no value, expected `=`)\noldgame\n  warning  state dir ~STATE/oldgame has no environment\nretired\n  warning  state dir ~STATE/retired has no environment\n\n1 error, 2 warnings.\nRecovered the one recognized entry. Some data could not be recovered.\nOriginal saved as library.toml.broken-TIME.\nFixed 2 problems. 1 warning left.\n",
         "error: Remove oldgame's leftover state failed: environment `oldgame` is busy: a snapshot operation is running\n",
     );
 
@@ -470,36 +324,12 @@ fn a_failed_fix_and_a_fixs_note_are_printed_whole() {
     let _busy = Locks::new(&f.paths())
         .acquire(Operation::Snapshot, "oldgame", &[])
         .unwrap();
-    let output = stamped(&f, f.run(&["validate", "--fix", "--json"]));
-    check_json(
+    let output = stamped(&f, run(&f, &["validate", "--fix", "--json"]));
+    check(
         &f,
         &output,
         1,
-        &json!({
-            "errors": [
-                {
-                    "fix": "Remove oldgame's leftover state",
-                    "message": "environment `oldgame` is busy: a snapshot operation is running"
-                }
-            ],
-            "fixed": [
-                "Repair library.toml, keeping a copy of the original",
-                "Remove retired's leftover state"
-            ],
-            "notes": [
-                "Recovered the one recognized entry. Some data could not be recovered.\nOriginal saved as BACKUP."
-            ],
-            "problems": [
-                {
-                    "area": "runtime",
-                    "code": "state_dir_stray",
-                    "environment": null,
-                    "fix": "Remove oldgame's leftover state",
-                    "level": "warning",
-                    "message": "state dir /STATE/oldgame has no environment"
-                }
-            ]
-        }),
+        "{\"problems\":[{\"environment\":null,\"area\":\"runtime\",\"level\":\"warning\",\"code\":\"state_dir_stray\",\"message\":\"state dir ~STATE/oldgame has no environment\",\"fix\":\"Remove oldgame's leftover state\"}],\"fixed\":[\"Repair library.toml, keeping a copy of the original\",\"Remove retired's leftover state\"],\"errors\":[{\"fix\":\"Remove oldgame's leftover state\",\"message\":\"environment `oldgame` is busy: a snapshot operation is running\"}],\"notes\":[\"Recovered the one recognized entry. Some data could not be recovered.\\nOriginal saved as library.toml.broken-TIME.\"]}\n",
         "",
     );
 }
@@ -514,7 +344,7 @@ fn a_failed_background_start_says_the_whole_reason_on_one_line() {
     );
     check(
         &f,
-        &f.run(&["start", "game"]),
+        &run(&f, &["start", "game"]),
         1,
         "",
         "error: failed to start game: failed to start wine: No such file or directory (os error 2)\n",
@@ -522,6 +352,72 @@ fn a_failed_background_start_says_the_whole_reason_on_one_line() {
     assert_eq!(
         fixed(&f, &f.log("game")),
         "error: failed to start wine: No such file or directory (os error 2)\n"
+    );
+}
+
+/// The reason has a line break of its own, which the launcher's line doesn't
+/// keep and the log does.
+#[test]
+fn a_failed_background_start_flattens_a_reason_of_several_lines() {
+    let f = Fixture::new();
+    let game = f.root.path().join("bin/two\nlines");
+    write_script(&game, "#!/nonexistent/interpreter\n");
+    write(
+        &f,
+        "game",
+        &format!(
+            "kind = 'native'\n[targets.game]\nexe = \"{}\"\n",
+            game.display().to_string().replace('\n', "\\n")
+        ),
+    );
+    check(
+        &f,
+        &run(&f, &["start", "game"]),
+        1,
+        "",
+        "error: failed to start game: failed to start /ROOT/bin/two lines: No such file or directory (os error 2)\n",
+    );
+    assert_eq!(
+        fixed(&f, &f.log("game")),
+        "error: failed to start /ROOT/bin/two\nlines: No such file or directory (os error 2)\n"
+    );
+}
+
+/// The fix works, but the session it ends can't be logged.
+#[test]
+fn a_fixs_warning_is_printed_whole() {
+    let lost = || {
+        let f = Fixture::new();
+        write(&f, "game", NATIVE);
+        let mut state = RunState::running(
+            RunMode::Detached,
+            "game".to_owned(),
+            4242,
+            Some(4242),
+            &Default::default(),
+        );
+        state.native = true;
+        state.boot_id = Some("an-earlier-boot".to_owned());
+        state.leader_start = Some(1);
+        f.runtime("game").write_state(&state).unwrap();
+        fs::create_dir_all(f.stats_log("game")).unwrap();
+        f
+    };
+    let f = lost();
+    check(
+        &f,
+        &run(&f, &["validate", "--fix"]),
+        0,
+        "game\n  warning  the last run was lost, so what it started may still be running\n\n1 warning.\nFixed 1 problem.\n",
+        "warning: failed to open /DATA/stats/game.jsonl: Is a directory (os error 21)\n",
+    );
+    let f = lost();
+    check(
+        &f,
+        &run(&f, &["validate", "--fix", "--json"]),
+        0,
+        "{\"problems\":[],\"fixed\":[\"Clean up game's lost run\"],\"errors\":[],\"notes\":[\"failed to open ~DATA/stats/game.jsonl: Is a directory (os error 21)\"]}\n",
+        "warning: failed to open /DATA/stats/game.jsonl: Is a directory (os error 21)\n",
     );
 }
 
@@ -538,7 +434,7 @@ fn a_runs_log_has_wineos_own_lines() {
             game.display()
         ),
     );
-    check(&f, &f.run(&["start", "game"]), 0, "Started game\n", "");
+    check(&f, &run(&f, &["start", "game"]), 0, "Started game\n", "");
     wait_for("the hook's warning", || f.log("game").contains("wineo: "));
     f.wait_for_run_end("game", "exited");
     assert_eq!(
@@ -547,24 +443,42 @@ fn a_runs_log_has_wineos_own_lines() {
     );
 }
 
-/// The game waits for the hook, whose code is told only when it ends first.
+/// Its code is told only when it ended before the game did, so the game goes
+/// on until the test has seen the hook's shell exit. The game gives up before
+/// the fixture's own wait does.
 #[test]
 fn a_started_hook_that_failed_is_in_the_log() {
     let f = Fixture::new();
     let game = f.root.path().join("bin/game");
+    let (pid, go) = (
+        f.root.path().join("hook-pid"),
+        f.root.path().join("hook-exited"),
+    );
     write_script(
         &game,
-        "#!/bin/sh\ni=0\nwhile [ ! -e \"$0.hook\" ] && [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\nsleep 1\n",
+        format!(
+            "#!/bin/sh\ni=0\nwhile [ ! -e '{}' ] && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i + 1)); done\n",
+            go.display()
+        ),
     );
     write(
         &f,
         "game",
         &format!(
-            "kind = 'native'\n[hooks]\nstarted = ': >\"{0}.hook\"; exit 4'\n[targets.game]\nexe = '{0}'\n",
+            "kind = 'native'\n[hooks]\nstarted = 'echo $$ > \"{}\"; exit 4'\n[targets.game]\nexe = '{}'\n",
+            pid.display(),
             game.display()
         ),
     );
-    check(&f, &f.run(&["start", "game"]), 0, "Started game\n", "");
+    check(&f, &run(&f, &["start", "game"]), 0, "Started game\n", "");
+    let shell = || {
+        let text = fs::read_to_string(&pid).ok()?;
+        text.strip_suffix('\n')?.parse::<u32>().ok()
+    };
+    wait_for("the hook to start", || shell().is_some());
+    let shell = shell().unwrap();
+    wait_for("the hook to exit", || !process_running(shell));
+    fs::write(&go, "").unwrap();
     f.wait_for_run_end("game", "exited");
     assert_eq!(
         fixed(&f, &f.log("game")),
@@ -577,7 +491,7 @@ fn a_restore_that_cant_save_notes_prints_them() {
     let f = Fixture::new();
     write(&f, "game", NATIVE);
     write_library(&f, "[environments.game]\nnotes = 'kept'\n");
-    let removed = f.run(&["rm", "game"]);
+    let removed = run(&f, &["rm", "game"]);
     assert_success(&removed);
     let id = trash_id(&removed);
     write_library(
@@ -587,7 +501,7 @@ fn a_restore_that_cant_save_notes_prints_them() {
     let notes = f.state_dir().join(".restore-notes");
     fs::create_dir_all(notes.parent().unwrap()).unwrap();
     fs::write(&notes, "").unwrap();
-    let restored = f.run(&["restore", &id]);
+    let restored = run(&f, &["restore", &id]);
     assert_eq!(
         stdout(&restored),
         format!("Restored environment game from trash {id}\n")
@@ -608,14 +522,14 @@ fn a_restore_into_a_broken_library_names_what_it_lost() {
         &f,
         "[environments.game]\nfavorite = true\nprogress = 'beaten'\nnotes = 'kept'\n",
     );
-    let removed = f.run(&["rm", "game"]);
+    let removed = run(&f, &["rm", "game"]);
     assert_success(&removed);
     let id = trash_id(&removed);
     write_library(&f, "[broken\n");
     let notes = f.state_dir().join(".restore-notes");
     fs::create_dir_all(notes.parent().unwrap()).unwrap();
     fs::write(&notes, "").unwrap();
-    let restored = f.run(&["restore", &id]);
+    let restored = run(&f, &["restore", &id]);
     assert_eq!(
         stdout(&restored),
         format!("Restored environment game from trash {id}\n")
@@ -625,4 +539,31 @@ fn a_restore_into_a_broken_library_names_what_it_lost() {
         "warning: Can't restore game in library.toml: it can't be read: invalid config /CONFIG/library.toml: TOML parse error at line 1, column 8\n  |\n1 | [broken\n  |        ^\nunclosed table, expected `]`. Values not restored: favorite, progress beaten, notes. The notes couldn't be saved to a file either: failed to create /STATE/.restore-notes: File exists (os error 17). Here they are:\nkept\n"
     );
     assert_success(&restored);
+}
+
+/// The game comes back, but its notes have nowhere to go and a config wineo
+/// can't use stops its shortcuts, so both are said, the notes first.
+#[test]
+fn a_restore_that_fails_with_unsaved_notes_says_both() {
+    let f = Fixture::new();
+    write(&f, "game", NATIVE);
+    write_library(&f, "[environments.game]\nnotes = 'kept'\n");
+    let removed = run(&f, &["rm", "game"]);
+    assert_success(&removed);
+    let id = trash_id(&removed);
+    write_library(
+        &f,
+        "schema_version = 1\n[environments.game]\nnotes = \"stray {notes}\\n\\nend\"\n",
+    );
+    let notes = f.state_dir().join(".restore-notes");
+    fs::create_dir_all(notes.parent().unwrap()).unwrap();
+    fs::write(&notes, "").unwrap();
+    f.global_config("nope = 1\n");
+    check(
+        &f,
+        &run(&f, &["restore", &id]),
+        1,
+        "",
+        "error: The name game had notes from an environment that's gone. They couldn't be saved to a file: failed to create /STATE/.restore-notes: File exists (os error 17). Here they are:\nstray {notes}\n\nend: environment game was restored, but its desktop entries need attention: invalid config /CONFIG/config.toml: TOML parse error at line 1, column 1\n  |\n1 | nope = 1\n  | ^^^^\nunknown field `nope`, expected one of `schema_version`, `stop_timeout`, `log_limit_mb`, `gamemode`, `wayland`, `mangohud`, `external_runners`, `steam`, `defaults`, `art`, `gog`, `epic`, `retroarch`, `env`\nA newer version of wineo may have written it; update wineo or remove the key.\n",
+    );
 }

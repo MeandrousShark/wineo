@@ -31,36 +31,9 @@ fn a_game_that_fails_in_each_store_is_named_with_its_whole_reason() {
     assert_code(&output, 1);
 
     let output = both(&epic, &api, &["update", "--check", "--refresh", "--json"]);
-    let json: Value = serde_json::from_str(&stdout(&output)).unwrap();
     assert_eq!(
-        json,
-        json!({
-            "environments": [
-                {
-                    "applicable": false,
-                    "available": null,
-                    "branch": null,
-                    "dlc": [],
-                    "id": "AppOffline",
-                    "installed": "0.24",
-                    "name": "offline-game",
-                    "pinned": null,
-                    "reason": "Epic doesn't list AppOffline among your games now.",
-                    "store": "epic",
-                    "track": null,
-                    "unfinished": false,
-                    "update": "cant_compare"
-                }
-            ],
-            "errors": [
-                {
-                    "id": "1094900565",
-                    "message": "Couldn't get GOG product details: GOG product request failed: GOG answered with status 500",
-                    "name": "rimworld"
-                }
-            ],
-            "warnings": []
-        })
+        stdout(&output),
+        "{\"environments\":[{\"applicable\":false,\"available\":null,\"branch\":null,\"dlc\":[],\"id\":\"AppOffline\",\"installed\":\"0.24\",\"name\":\"offline-game\",\"pinned\":null,\"reason\":\"Epic doesn't list AppOffline among your games now.\",\"store\":\"epic\",\"track\":null,\"unfinished\":false,\"update\":\"cant_compare\"}],\"errors\":[{\"id\":\"1094900565\",\"message\":\"Couldn't get GOG product details: GOG product request failed: GOG answered with status 500\",\"name\":\"rimworld\"}],\"warnings\":[]}\n"
     );
     assert_eq!(stderr(&output), "");
     assert_code(&output, 1);
@@ -85,25 +58,11 @@ fn a_game_that_fails_in_each_store_is_named_with_its_whole_reason() {
     );
     assert_code(&output, 1);
     let output = both(&epic, &api, &["update", "--check", "--json"]);
-    let json: Value = serde_json::from_str(&shown(stdout(&output))).unwrap();
     assert_eq!(
-        json,
-        json!({
-            "environments": [],
-            "errors": [
-                {
-                    "id": "AppOffline",
-                    "message": "offline-game's Epic record can't be checked: /RECORD isn't a valid Epic game record (invalid key-value pair, expected key).",
-                    "name": "offline-game"
-                },
-                {
-                    "id": "1094900565",
-                    "message": "Couldn't get GOG product details: GOG product request failed: GOG answered with status 500",
-                    "name": "rimworld"
-                }
-            ],
-            "warnings": []
-        })
+        shown(stdout(&output)),
+        "{\"environments\":[],\"errors\":[{\"id\":\"AppOffline\",\"message\":\"offline-game's Epic record can't be checked: /RECORD isn't a valid Epic game record (invalid key-value pair, expected key).\",\"name\":\"offline-game\"},{\"id\":\"1094900565\",\"message\":\"Couldn't get GOG product details: GOG product request failed: GOG answered with status 500\",\"name\":\"rimworld\"}],\"warnings\":[]}\n"
     );
+    assert_eq!(stderr(&output), "");
+    assert_code(&output, 1);
     assert_eq!(epic.sweep(), Vec::<i32>::new());
 }

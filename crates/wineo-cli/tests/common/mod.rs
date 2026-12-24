@@ -158,6 +158,11 @@ impl Fixture {
             .env_remove("WINEO_TEST_STEAM_API")
             .env_remove("WINEO_TEST_GOG_API")
             .env_remove("WINEO_TEST_RELEASES_API")
+            // Output is compared as it is, whatever colors the caller asks
+            // for; tests of color set these themselves.
+            .env_remove("CLICOLOR")
+            .env_remove("CLICOLOR_FORCE")
+            .env_remove("NO_COLOR")
             .envs([wineo_dirs::no_keyring()])
             // No session bus either, for whatever else a test runs.
             .env(
