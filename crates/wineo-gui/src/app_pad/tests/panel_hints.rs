@@ -446,6 +446,7 @@ fn only_the_newest_focus_answer_counts_and_none_after_the_hints_clear() {
     let _ = app.update(free);
     assert_eq!(shown(&app), [false, false, true], "in a field");
     let free = ask(&mut app, None);
+    assert_eq!(shown(&app), [false, false, true], "the last answer stays");
     let _ = app.update(free);
     assert_eq!(shown(&app), [true; 3]);
 
@@ -497,6 +498,43 @@ fn the_hints_clear_when_the_controller_stops_counting() {
     let (_home, mut app) = shown();
     assert!(press_works(&mut app, PadAction::Confirm, Raw::South, None));
     gone(&mut app, "launched");
+}
+
+/// Every update can be followed by a frame, so each one is checked.
+#[test]
+fn a_press_while_the_hints_are_up_never_takes_play_or_favorite_away() {
+    fn steady(app: &mut App, message: Message, name: &str) {
+        let task = app.update(message);
+        assert!(hint(app, PadAction::Confirm), "{name}");
+        assert!(hint(app, PadAction::Favorite), "{name}");
+        let bar = words(&app.pad_hints());
+        assert!(bar.contains(&"Play") && bar.contains(&"Favorite"), "{name}");
+        for message in outputs_in(app, task, None) {
+            if matches!(
+                message,
+                Message::PadKey(..) | Message::PadTextFocus(..) | Message::KeyWithFocus(..)
+            ) {
+                steady(app, message, name);
+            }
+        }
+    }
+    let (_home, mut app) = open_panel();
+    let start = std::time::Instant::now();
+    app.pad_clock = Some(start);
+    tap(&mut app, UNBOUND);
+    let pad = PadId::Gilrs(0);
+    for raw in [UNBOUND, Raw::North, Raw::DPadRight] {
+        let name = format!("{raw:?}");
+        steady(&mut app, Message::Pad(PadEvent::Pressed(pad, raw)), &name);
+        if raw == Raw::DPadRight {
+            assert_eq!(app.selected.as_deref(), Some("beta"));
+            app.pad_clock = app.pads.repeat_due();
+            let repeat = Message::PadRepeat(app.pad_wake.generation());
+            steady(&mut app, repeat, "a repeat");
+            assert_eq!(app.selected.as_deref(), Some("gamma"));
+        }
+        steady(&mut app, Message::Pad(PadEvent::Released(pad, raw)), &name);
+    }
 }
 
 #[test]

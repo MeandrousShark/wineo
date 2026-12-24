@@ -204,8 +204,8 @@ pub(crate) struct App {
     pad_clock: Option<Instant>,
     /// The hint bar shows, in the labels of the last pad pressed.
     pad_hint: Option<pad::Style>,
-    /// Whether a text field has focus, as the last press that showed the
-    /// hints found it. None until its check answers.
+    /// Whether a text field has focus, by the last answer since the hints
+    /// came up. None until the first.
     pad_text_focused: Option<bool>,
     /// Counts those checks, so only the newest one's answer is kept.
     pad_text_asked: u64,

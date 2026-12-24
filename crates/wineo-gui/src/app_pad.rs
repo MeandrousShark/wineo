@@ -232,6 +232,12 @@ impl App {
             return Task::none();
         }
         let (Input::Button(_, style) | Input::Move(_, style)) = input;
+        // Hints already up keep the last answer until this press's own, so
+        // they don't blink. A click or a key may have moved focus since hints
+        // that were cleared, so those start with none.
+        if self.pad_hint.is_none() {
+            self.pad_text_focused = None;
+        }
         // Only the saved switch counts: an open Settings page hides the bar.
         self.pad_hint = self.input.hint_bar.then_some(style);
         let ask = self.ask_text_focus();
@@ -245,7 +251,6 @@ impl App {
             return Task::none();
         }
         self.pad_text_asked = self.pad_text_asked.wrapping_add(1);
-        self.pad_text_focused = None;
         let asked = self.pad_text_asked;
         iced::advanced::widget::operate(TextFocus::default())
             .map(move |focused| Message::PadTextFocus(asked, focused))
