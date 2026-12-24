@@ -1316,7 +1316,17 @@ fn the_quit_prompt_leaves_focus_alone_outside_settings() {
 /// Plain widgets Settings may only build in the file that gives them keys,
 /// so one added later can't be a control Tab passes by. Text naming one in
 /// a comment is fine.
-const OWNED: [(&str, &[&str]); 2] = [
+const OWNED: [(&str, &[&str]); 3] = [
+    (
+        "press.rs",
+        &[
+            "button(",
+            "Button::new",
+            "accent_control(",
+            "accent_base(",
+            "mouse_area",
+        ],
+    ),
     (
         "choice.rs",
         &["pick_list", "PickList", "combo_box", "ComboBox"],
@@ -1324,8 +1334,18 @@ const OWNED: [(&str, &[&str]); 2] = [
     ("switch.rs", &["toggler", "Toggler", "checkbox", "Checkbox"]),
 ];
 
+/// How many buttons each file builds itself: the older ones, which a click
+/// rings too, Font's, which its dropdown gives keys, and a target card's
+/// header, which `press` wraps.
+const WRAPPED: [(&str, usize); 4] = [
+    ("view.rs", 4),
+    ("tabs.rs", 1),
+    ("theme_colors.rs", 3),
+    ("appearance.rs", 2),
+];
+
 #[test]
-fn settings_builds_its_dropdowns_and_switches_only_through_their_helpers() {
+fn settings_builds_its_controls_only_through_their_helpers() {
     fn sources(folder: &Path, found: &mut Vec<std::path::PathBuf>) {
         for entry in fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
@@ -1345,6 +1365,7 @@ fn settings_builds_its_dropdowns_and_switches_only_through_their_helpers() {
         &mut files,
     );
     let mut owners = [0; OWNED.len()];
+    let mut wrapped = [0; WRAPPED.len()];
     let mut problems = Vec::new();
     for file in files {
         let text = fs::read_to_string(&file).unwrap();
@@ -1352,11 +1373,26 @@ fn settings_builds_its_dropdowns_and_switches_only_through_their_helpers() {
             let owns = file.file_name().unwrap() == owner;
             for (number, line) in text.lines().enumerate() {
                 let code = line.split("//").next().unwrap();
-                if !names.iter().any(|name| code.contains(name)) {
+                // A method, like a pad binding's `.button(`, isn't a widget.
+                let builds = |name: &&str| {
+                    code.match_indices(*name).any(|(at, _)| {
+                        !code[..at]
+                            .trim_end_matches(|letter: char| {
+                                letter.is_alphanumeric() || letter == '_'
+                            })
+                            .ends_with('.')
+                    })
+                };
+                if !names.iter().any(builds) {
                     continue;
                 }
+                let name = file.file_name().unwrap();
                 if owns {
                     *built += 1;
+                } else if owner == "press.rs"
+                    && let Some(index) = WRAPPED.iter().position(|(file, _)| name == *file)
+                {
+                    wrapped[index] += 1;
                 } else {
                     problems.push(format!("{}:{}: {line}", file.display(), number + 1));
                 }
@@ -1364,5 +1400,6 @@ fn settings_builds_its_dropdowns_and_switches_only_through_their_helpers() {
         }
     }
     assert!(owners.iter().all(|built| *built > 0), "{owners:?}");
+    assert_eq!(wrapped, WRAPPED.map(|(_, count)| count), "{WRAPPED:?}");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

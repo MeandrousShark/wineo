@@ -23,6 +23,12 @@ impl Page {
             Event::PickedPath(generation, sequence, target, cwd, previous, result) => {
                 self.picked_path(paths, generation, sequence, target, cwd, previous, result)
             }
+            // The app takes these apart, since they move focus too.
+            Event::Keyed(event, _) => self.handle(paths, *event),
+            Event::MouseBack => {
+                self.mouse_back = true;
+                Step::none()
+            }
             Event::Back => self.go_back(),
             Event::Tab(tab) => self.select_tab(tab),
             Event::AdvancedSettings(on) => self.flip_advanced(on),

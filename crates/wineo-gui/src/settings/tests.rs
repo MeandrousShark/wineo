@@ -4026,3 +4026,6 @@ mod choice;
 
 #[path = "tests/switch.rs"]
 mod switch;
+
+#[path = "tests/buttons.rs"]
+mod buttons;

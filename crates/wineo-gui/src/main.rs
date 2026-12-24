@@ -1929,7 +1929,8 @@ impl App {
                     Task::batch([refresh, self.release_held_error(), motion])
                 }
             }
-            Message::Section(section) => self.navigate_section(section),
+            // From a key, where the sidebar's click is `SectionClicked`.
+            Message::Section(section) => self.by_key(|app| app.navigate_section(section)),
             Message::SectionClicked(section) => {
                 let task = self.navigate_section(section);
                 if section == sidebar::Section::Library

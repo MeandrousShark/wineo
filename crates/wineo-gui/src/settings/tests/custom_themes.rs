@@ -850,7 +850,10 @@ fn keyboard_reaches_every_colors_control() {
         positions.windows(2).all(|pair| pair[0] < pair[1]),
         "{ids:?}"
     );
-    assert_eq!(ids.last(), Some(&id(MOTION_ID)));
+    assert_eq!(
+        ids[ids.len() - 3..],
+        [MOTION_ID, view::REVERT_ID, view::SAVE_ID].map(id)
+    );
     edit(&mut app, Edit::RenameOpen(copy.clone()));
     let ids = focusable_ids(&app, &paths);
     for wanted in [NAME_ID, RENAME_APPLY_ID, RENAME_CANCEL_ID] {

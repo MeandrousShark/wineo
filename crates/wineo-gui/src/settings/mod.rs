@@ -10,6 +10,7 @@ pub(crate) mod gog;
 mod handle;
 mod key_settings;
 mod load;
+mod press;
 mod runner_picker;
 pub(crate) mod steam_key;
 pub(crate) mod steamgriddb;
@@ -50,6 +51,11 @@ pub(crate) const CAPTURE_FOR: std::time::Duration = std::time::Duration::from_se
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    /// Another event that a key sent by pressing a button, and where focus
+    /// goes after, or None for nowhere.
+    Keyed(Box<Event>, Option<iced::widget::Id>),
+    /// The mouse's Back button, just before the Escape it arrives as.
+    MouseBack,
     Back,
     /// Shows a tab of the global page, which only changes the view.
     Tab(Tab),
@@ -229,6 +235,7 @@ impl Event {
         matches!(
             self,
             Event::Scrolled(..)
+                | Event::MouseBack
                 | Event::PickedGamesRoot(..)
                 | Event::SteamGridDbKeyStatusLoaded(..)
                 | Event::SteamGridDbKeySaved(..)
@@ -494,6 +501,8 @@ pub(crate) struct Page {
     /// The dropdown whose list is open, besides Font's, which the
     /// Appearance form holds with its search.
     menu: Option<Menu>,
+    /// The next Escape is the mouse's Back button.
+    mouse_back: bool,
     /// What the last save did.
     pub(crate) notes: Vec<String>,
     pub(crate) error: Option<String>,
@@ -695,6 +704,7 @@ impl Page {
             system_mode: iced::theme::Mode::Dark,
             leave_prompt: false,
             menu: None,
+            mouse_back: false,
             notes: Vec::new(),
             error: None,
             error_checkup: false,
@@ -1242,6 +1252,9 @@ impl App {
         }
     }
     pub(crate) fn settings_update(&mut self, event: Event) -> Task<Message> {
+        if let Event::Keyed(event, focus) = event {
+            return self.settings_keyed(*event, focus);
+        }
         if let Event::CaptureButton(action) = event {
             return self.toggle_capture(action);
         }
@@ -1493,6 +1506,7 @@ impl App {
         let Some(page) = &mut self.settings else {
             return Task::none();
         };
+        let mouse_back = std::mem::take(&mut page.mouse_back);
         let (prompt, menu_open, global) =
             (page.leave_prompt, page.any_menu_open(), page.is_global());
         if page.capture.is_some() && *key == Key::Named(Named::Escape) {
@@ -1506,7 +1520,14 @@ impl App {
                 self.settings_update(Event::Save)
             }
             // The Font dropdown moves its highlight with Tab instead.
-            Key::Named(Named::Tab) if prompt || page.font_open() => Task::none(),
+            Key::Named(Named::Tab) if page.font_open() => Task::none(),
+            Key::Named(Named::Tab) if prompt => {
+                iced::advanced::widget::operate(crate::focus_button::cycle(
+                    &[press::KEEP_EDITING_ID, press::DISCARD_ID],
+                    modifiers.shift(),
+                ))
+                .discard()
+            }
             Key::Named(Named::Tab) => {
                 let step = if modifiers.shift() {
                     iced::widget::operation::focus_previous()
@@ -1535,8 +1556,10 @@ impl App {
                 } else if global {
                     // Like Trash and Checkup, a sidebar section isn't left with Escape.
                     Task::none()
-                } else {
+                } else if mouse_back {
                     self.settings_update(Event::Back)
+                } else {
+                    self.settings_keyed(Event::Back, None)
                 }
             }
             _ => Task::none(),
