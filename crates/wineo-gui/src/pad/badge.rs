@@ -1,4 +1,5 @@
-//! A controller button's glyph as a badge on a panel button's top edge.
+//! A controller button's glyph as a badge on a panel button's top left
+//! corner.
 //! The badge isn't in the button's layout, so nothing moves or resizes as
 //! it comes and goes, and the wrapper is there without one too: a click
 //! whose press hides the hints would otherwise lose its button before the
@@ -12,8 +13,9 @@ use wineo_core::library::{PadAction, PadButton};
 use super::Style;
 use crate::theme::Palette;
 
-/// How far left of Play its badge starts.
-const PLAY_OUTSET: f32 = 10.0;
+/// How far left of its button a badge starts: half a small one's width, so
+/// that one is centered on the corner.
+const OUTSET: f32 = 10.0;
 
 /// The panel's button for `action`, with `hint`'s badge when there is one.
 pub(crate) fn badge<'a, M: 'a>(
@@ -40,20 +42,18 @@ struct Badge<'a, M> {
     place: Option<layout::Node>,
 }
 
-/// Where a badge `width` wide starts, from the left of `action`'s button.
-/// None when it would leave the room it has.
+/// Where a badge `width` wide starts, from the left of `action`'s button. It
+/// moves further left when it would pass the panel's edge. None when it
+/// would leave the room it has.
 pub(crate) fn start(action: PadAction, button: f32, width: f32) -> Option<f32> {
-    match action {
-        PadAction::Confirm => Some(-PLAY_OUTSET),
-        // The title is on the star's left. A small badge ends with the star,
-        // and a wide one is in the middle of its room, off the title.
-        PadAction::Favorite => {
-            let (before, after) = (crate::panel::STAR_GAP, crate::panel::HEADER_MARGIN);
-            let room = before + button + after;
-            (width <= room).then(|| (button - width).max((room - width) / 2.0 - before))
-        }
-        _ => Some(button - width),
-    }
+    let edge = match action {
+        PadAction::Confirm => return Some(-OUTSET),
+        PadAction::Favorite => crate::panel::HEADER_MARGIN,
+        _ => crate::panel::CLOSE_MARGIN,
+    };
+    let start = (button + edge - width).min(-OUTSET);
+    // The title is on the star's left.
+    (action != PadAction::Favorite || start >= -crate::panel::STAR_GAP).then_some(start)
 }
 
 impl<M> Widget<M, Theme, Renderer> for Badge<'_, M> {

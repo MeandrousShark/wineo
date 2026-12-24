@@ -33,7 +33,9 @@ const PANEL_ACTION_WIDTH: f32 = 82.0;
 /// The header's space on either side, and between its title and the star,
 /// which the star's controller badge may use.
 pub(crate) const HEADER_MARGIN: f32 = 16.0;
-pub(crate) const STAR_GAP: f32 = 8.0;
+pub(crate) const STAR_GAP: f32 = 12.0;
+/// Between the close button and the panel's edges.
+pub(crate) const CLOSE_MARGIN: f32 = 12.0;
 const PANEL_SWITCH_ID: &str = "panel-switch-runner";
 pub(crate) const LOG_ID: &str = "panel-log";
 const LOG_LINES: usize = 2000;
@@ -961,7 +963,7 @@ impl App {
                 .height(hero_height)
                 .align_right(Fill)
                 .align_top(Fill)
-                .padding(12),
+                .padding(CLOSE_MARGIN),
         );
         let mut body = column![banner_layers].spacing(0).width(Fill);
         let mut heading = column![ui::page_title(&card.display_title, palette)].spacing(4);

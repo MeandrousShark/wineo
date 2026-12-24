@@ -173,17 +173,11 @@ fn check_badges(app: &mut App, style: Style, glyphs: [PadButton; 3]) {
         );
         assert!(near(drawn.center_y(), button.y), "{name}: {drawn:?}");
         let (left, right) = (drawn.x, drawn.x + drawn.width);
-        match action {
-            PadAction::Confirm => assert!(near(left, button.x - 10.0), "{name}: {drawn:?}"),
-            PadAction::Favorite => {
-                assert!(left >= button.x - 8.0, "{name} on the title: {drawn:?}");
-                assert!(right <= WIDTH, "{name}: {drawn:?}");
-                if size.width <= 20.0 {
-                    assert!(near(right, button.x + button.width), "{name}: {drawn:?}");
-                }
-            }
-            _ => assert!(near(right, button.x + button.width), "{name}: {drawn:?}"),
+        // Only a wide one on the close button starts further left.
+        if action != PadAction::Back || size.width <= 50.0 {
+            assert!(near(left, button.x - 10.0), "{name}: {drawn:?}");
         }
+        assert!(left < button.x && right <= WIDTH, "{name}: {drawn:?}");
     }
 }
 
@@ -207,11 +201,16 @@ fn every_badge_is_whole_and_off_the_title() {
 }
 
 #[test]
-fn a_badge_too_wide_for_the_stars_room_is_left_out() {
-    let x = |width| crate::pad::badge::start(PadAction::Favorite, 32.0, width);
-    assert_eq!(x(20.0), Some(12.0), "it ends with the star");
-    assert_eq!(x(56.0), Some(-8.0), "it fills the room");
-    assert_eq!(x(56.5), None);
+fn a_wide_badge_stays_in_the_panel_and_off_the_title() {
+    use crate::pad::badge::start;
+    let star = |width| start(PadAction::Favorite, 32.0, width);
+    assert_eq!(star(20.0), Some(-10.0));
+    assert_eq!(star(58.0), Some(-10.0), "it ends at the panel's edge");
+    assert_eq!(star(60.0), Some(-12.0), "it fills the room");
+    assert_eq!(star(60.5), None, "it would touch the title");
+    let close = |width| start(PadAction::Back, 28.0, width);
+    assert_eq!(close(20.0), Some(-10.0));
+    assert_eq!(close(54.0), Some(-14.0), "it ends at the panel's edge");
 }
 
 #[test]
