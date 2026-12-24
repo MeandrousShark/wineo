@@ -114,6 +114,10 @@ jobs:
       - name: Mac app script tests
         run: scripts/test-macos-app.sh
 
+      # The script runs on the Mac, under its Bash 3.2 and BSD tools.
+      - name: Mac attach script tests
+        run: scripts/test-attach-macos.sh
+
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.
   scripts:
@@ -142,6 +146,9 @@ jobs:
       # runs the rest.
       - name: Mac app script tests
         run: scripts/test-macos-app.sh
+
+      - name: Mac attach script tests
+        run: scripts/test-attach-macos.sh
 
       - name: Tarball tests
         run: scripts/test-tarball.sh
