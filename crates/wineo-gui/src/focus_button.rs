@@ -135,9 +135,10 @@ fn leaves_submit<'a, M: Clone + 'a>(
     })
 }
 
-/// A control that takes focus only from the keyboard, for a layer over the
-/// page: its press never reaches the controls beneath, so taking focus on
-/// one would leave theirs showing too.
+/// A control that takes focus only from the keyboard. For a layer over the
+/// page, whose press never reaches the controls beneath, so taking focus on
+/// one would leave theirs showing too, and for one that shows no ring after
+/// a click, like a switch.
 pub(crate) fn keyboard_control<'a, M: Clone + 'a>(
     content: Element<'a, M>,
     enabled: bool,
@@ -496,14 +497,14 @@ where
                 modifiers,
                 repeat: false,
                 ..
-            }) if self.opens
-                && matches!(
-                    key.as_ref(),
-                    iced::keyboard::Key::Named(
-                        iced::keyboard::key::Named::ArrowUp | iced::keyboard::key::Named::ArrowDown
-                    ) | iced::keyboard::Key::Character(" ")
-                )
-                && self.enabled
+            }) if match key.as_ref() {
+                iced::keyboard::Key::Named(
+                    iced::keyboard::key::Named::ArrowUp | iced::keyboard::key::Named::ArrowDown,
+                ) => self.opens,
+                // Space can arrive as text.
+                iced::keyboard::Key::Character(" ") => true,
+                _ => false,
+            } && self.enabled
                 && state.focused
                 && !(modifiers.control() || modifiers.alt() || modifiers.logo()) =>
             {

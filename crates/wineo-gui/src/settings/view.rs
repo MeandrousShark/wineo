@@ -1,6 +1,6 @@
 use crate::ui::text_input;
 use iced::widget::{
-    Column, Space, button, column, container, opaque, row, scrollable, stack, text, toggler,
+    Column, Space, button, column, container, opaque, row, scrollable, stack, text,
 };
 use iced::{Center, Color, Element, Fill, Length, border};
 
@@ -18,6 +18,7 @@ use super::form::{
 use super::global;
 use super::key_settings::KeyStatus;
 use super::load::Scan;
+use super::switch::switch;
 use super::{Editor, Event, Page, TargetEdit, View, tabs};
 use crate::chips::{Chips, input_style};
 use crate::fold_row::fold_row;
@@ -39,6 +40,7 @@ const STEAMGRIDDB_KEY_ID: &str = "settings-steamgriddb-key";
 pub(super) const CHECKUP_ID: &str = "settings-open-checkup";
 const ADVANCED_CHECKUP_ID: &str = "settings-advanced-checkup";
 pub(super) const SHOW_ADVANCED_ID: &str = "settings-show-advanced";
+pub(super) const ADVANCED_SWITCH_ID: &str = "settings-advanced-settings";
 pub(super) const PREFIX_ID: &str = "settings-prefix";
 const GAME_ID_ID: &str = "settings-game-id";
 const STORE_ID: &str = "settings-store";
@@ -344,6 +346,7 @@ fn editor_view<'a>(
     for switch in switches.iter().filter(|switch| caps.has(switch.feature())) {
         let (on, source) = form::switch_state(draft.switch(*switch), info.inherited.get(*switch));
         launch = launch.push(switch_row(
+            format!("settings-{}", switch.key()),
             switch.label(),
             on,
             Some(source),
@@ -357,6 +360,7 @@ fn editor_view<'a>(
     let gamescope = caps.has(Feature::Gamescope);
     if gamescope {
         launch = launch.push(switch_row(
+            "settings-gamescope",
             tr!("settings-gamescope"),
             draft.gamescope,
             None,
@@ -500,6 +504,7 @@ fn proxied_editor_view<'a>(
             palette,
         ),
         caps.has(Feature::DesktopEntries).then(|| switch_row(
+            "settings-desktop",
             tr!("settings-desktop-entry"),
             proxied.desktop,
             None,
@@ -588,6 +593,7 @@ fn general_tab<'a>(
     let has_launch = !switches.is_empty();
     for key in switches {
         launch = launch.push(switch_row(
+            format!("settings-{}", key.key()),
             key.label(),
             draft.switch(key).unwrap_or(false),
             None,
@@ -606,6 +612,7 @@ fn general_tab<'a>(
             Kind::Logo => tr!("art-kind-logo"),
         };
         art = art.push(switch_row(
+            format!("settings-art-{}", kind.as_str()),
             label,
             draft.art_fetch.kinds().contains(&kind),
             None,
@@ -734,8 +741,8 @@ fn advanced_tab<'a>(
 fn advanced_switch<'a>(page: &'a Page, palette: Palette) -> Element<'a, Message> {
     let on = page.advanced_settings;
     let enabled = page.advanced_switch_enabled();
-    // A bare switch like the others: no Tab stop, and a click flips it.
     let mut rows = column![switch_row(
+        ADVANCED_SWITCH_ID,
         advanced_switch_label(),
         on,
         None,
@@ -797,7 +804,7 @@ fn advanced_sections<'a>(
         .filter(|field| field.feature().is_none_or(|feature| caps.has(feature)))
     {
         let placeholder = root_placeholder(field, paths);
-        new_env = new_env.push(setting_row(
+        let row = setting_row(
             field.label(),
             text_field(
                 &placeholder,
@@ -808,24 +815,25 @@ fn advanced_sections<'a>(
             ),
             None,
             palette,
-        ));
+        );
         let value = draft.field(field);
-        if value != editor.form.loaded.field(field)
+        let relative = value != editor.form.loaded.field(field)
             && !value.is_empty()
             && !std::path::Path::new(value).is_absolute()
-            && !value.starts_with("~/")
-        {
-            new_env = new_env.push(
-                text(tr!("settings-path-relative"))
-                    .size(12)
-                    .color(palette.danger),
-            );
-        }
+            && !value.starts_with("~/");
+        let problem = relative.then(|| {
+            text(tr!("settings-path-relative"))
+                .size(12)
+                .color(palette.danger)
+                .into()
+        });
+        new_env = new_env.push(with_slot(row, problem));
     }
     let portable = paths.portable_root().is_some();
     let external = caps.has(Feature::ExternalRunners);
     if external {
         new_env = new_env.push(switch_row(
+            "settings-external-runners",
             tr!("settings-external-runners"),
             draft.external_runners == Some(true),
             None,
@@ -1059,6 +1067,7 @@ fn desktop_rows<'a>(
     };
     let mut rows = column![
         switch_row(
+            "settings-tray",
             tr!("settings-tray-icon"),
             desktop.tray,
             None,
@@ -1087,6 +1096,7 @@ fn controller_rows<'a>(
     palette: Palette,
 ) -> Element<'a, Message> {
     let mut rows = column![switch_row(
+        "settings-controller",
         controller_switch(),
         input.controller,
         None,
@@ -1098,6 +1108,7 @@ fn controller_rows<'a>(
     .spacing(12);
     // Both wait for the Controller switch like the remap rows below.
     rows = rows.push(switch_row(
+        "settings-hint-bar",
         hint_bar_switch(),
         input.hint_bar,
         None,
@@ -1109,6 +1120,7 @@ fn controller_rows<'a>(
     // Hidden on macOS until someone tests the adapter there.
     if !page.capabilities.is_macos() {
         rows = rows.push(switch_row(
+            "settings-gamecube-adapter",
             gamecube_adapter_switch(),
             input.gamecube_adapter,
             None,
@@ -1119,15 +1131,19 @@ fn controller_rows<'a>(
         ));
     }
     let adapter = adapter_line(page.adapter, page.pads.is_empty());
+    // One child however many pads there are, so a remap button below keeps
+    // its place, and its focus, as they come and go.
+    let mut pads = column![].spacing(12);
     if page.pads.is_empty() && adapter.is_none() {
-        rows = rows.push(text(no_controller()).size(13).color(palette.muted));
+        pads = pads.push(text(no_controller()).size(13).color(palette.muted));
     }
     for name in &page.pads {
-        rows = rows.push(text(name.clone()).size(14).color(palette.foreground));
+        pads = pads.push(text(name.clone()).size(14).color(palette.foreground));
     }
     if let Some(line) = adapter {
-        rows = rows.push(text(line).size(13).color(palette.muted));
+        pads = pads.push(text(line).size(13).color(palette.muted));
     }
+    rows = rows.push(pads);
     let bindings = input.bindings();
     // The rows wait for a pad, so they need the switch on.
     let rows_locked = locked || !input.controller;
@@ -1249,6 +1265,7 @@ pub(super) fn version_line() -> String {
 fn coverflow_rows<'a>(on: bool, locked: bool, palette: Palette) -> Element<'a, Message> {
     column![
         switch_row(
+            "settings-coverflow-fullscreen",
             tr!("settings-coverflow-fullscreen"),
             on,
             None,
@@ -1274,6 +1291,7 @@ pub(super) fn retroarch_quit_note() -> String {
 fn retroarch_rows<'a>(on: bool, locked: bool, palette: Palette) -> Element<'a, Message> {
     column![
         switch_row(
+            "settings-retroarch-quit",
             tr!("settings-retroarch-quit"),
             on,
             None,
@@ -1306,6 +1324,7 @@ fn auto_import_rows<'a>(
     };
     column![
         switch_row(
+            "settings-auto-import",
             tr!("settings-auto-import"),
             on,
             None,
@@ -2148,6 +2167,7 @@ fn target_body<'a>(
     let caps = page.capabilities;
     let values = &form.draft.targets[target];
     let owned = || target.to_owned();
+    let owner = format!("settings-target-{target}");
     let cwd = setting_row(
         tr!("settings-cwd"),
         text_field(
@@ -2207,6 +2227,7 @@ fn target_body<'a>(
     .spacing(12);
     let default = (form.draft.targets.len() > 1).then(|| {
         switch_row(
+            format!("{owner}-default"),
             tr!("settings-default"),
             is_default,
             None,
@@ -2221,6 +2242,7 @@ fn target_body<'a>(
     let refusal = editor.desktop_refusal().filter(|_| !values.desktop);
     if caps.has(Feature::DesktopEntries) {
         let entry = switch_row(
+            format!("{owner}-desktop"),
             tr!("settings-desktop-entry"),
             values.desktop,
             None,
@@ -2252,6 +2274,7 @@ fn target_body<'a>(
     for switch in switches.iter().filter(|switch| caps.has(switch.feature())) {
         let (on, source) = form.target_switch(target, *switch, &info.inherited);
         rows = rows.push(switch_row(
+            format!("{owner}-{}", switch.key()),
             switch.label(),
             on,
             Some(source),
@@ -2265,6 +2288,7 @@ fn target_body<'a>(
     let gamescope = caps.has(Feature::Gamescope);
     if gamescope {
         rows = rows.push(switch_row(
+            format!("{owner}-gamescope"),
             tr!("settings-gamescope"),
             on,
             Some(source),
@@ -2277,7 +2301,7 @@ fn target_body<'a>(
     if let Some(fields) = form.target_fields(target).filter(|_| gamescope) {
         if source == Source::Here {
             rows = rows.push(indented(gamescope_fields(
-                &format!("settings-target-{target}"),
+                &owner,
                 page.menu.as_ref(),
                 fields,
                 editor.target_gamescope_args_input(target),
@@ -2870,7 +2894,7 @@ enum FieldEdit {
     ArgsRemove(usize),
 }
 
-/// `owner` starts the dropdowns' ids, since a target's card has these fields
+/// `owner` starts the controls' ids, since a target's card has these fields
 /// too. `menu` is the page's open list.
 fn gamescope_fields<'a>(
     owner: &str,
@@ -2902,11 +2926,12 @@ fn gamescope_fields<'a>(
                     palette,
                 )
             }
-            Field::GrabCursor => toggler(fields.grab_cursor)
-                .on_toggle_maybe(
-                    (!locked).then_some(move |on_: bool| send(on(FieldEdit::GrabCursor(on_)))),
-                )
-                .into(),
+            Field::GrabCursor => switch(
+                format!("{owner}-gamescope-{}", field.key()),
+                fields.grab_cursor,
+                move |on_| send(on(FieldEdit::GrabCursor(on_))),
+                locked,
+            ),
             Field::Args => {
                 let add = send(on(FieldEdit::ArgsAdd));
                 let input = on.clone();
@@ -2989,6 +3014,7 @@ fn labeled<'a>(
 }
 
 fn switch_row<'a>(
+    id: impl Into<iced::widget::Id>,
     label: impl text::IntoFragment<'a>,
     on: bool,
     source: Option<Source>,
@@ -2999,7 +3025,7 @@ fn switch_row<'a>(
 ) -> Element<'a, Message> {
     let mut line = row![
         text(label).color(palette.foreground).width(LABEL_WIDTH),
-        container(toggler(on).on_toggle_maybe((!locked).then_some(toggle))).width(64),
+        container(switch(id, on, toggle, locked)).width(64),
         text(source.map(Source::label).unwrap_or_default())
             .size(13)
             .color(palette.muted)

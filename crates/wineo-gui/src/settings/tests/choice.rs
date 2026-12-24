@@ -17,18 +17,20 @@ use super::*;
 use crate::theme::Palette;
 use appearance::{Edit, FONT_ID, FONT_SEARCH_ID, MOTION_ID, SIZE_ID};
 
-const WINDOW: Size = Size::new(1200.0, 800.0);
+pub(super) const WINDOW: Size = Size::new(1200.0, 800.0);
 
 /// The app and its window's state from one event to the next.
-struct Window {
-    app: App,
+pub(super) struct Window {
+    pub(super) app: App,
     cache: Cache,
     renderer: iced::Renderer,
-    cursor: Cursor,
+    pub(super) cursor: Cursor,
     runtime: std::rc::Rc<tokio::runtime::Runtime>,
+    /// What the page's widgets sent, as text.
+    pub(super) sent: Vec<String>,
 }
 
-fn key_pressed(key: Key, modifiers: Modifiers, repeat: bool) -> iced::Event {
+pub(super) fn key_pressed(key: Key, modifiers: Modifiers, repeat: bool) -> iced::Event {
     iced::Event::Keyboard(keyboard::Event::KeyPressed {
         text: match &key {
             Key::Character(text) => Some(text.clone()),
@@ -87,6 +89,19 @@ impl Operation for Look {
     }
 }
 
+/// Every focusable, as `Look` finds them.
+struct Stops(Found);
+
+impl Operation for Stops {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+    fn focusable(&mut self, id: Option<&Id>, bounds: Rectangle, state: &mut dyn Focusable) {
+        let stop = (id.cloned(), bounds, state.is_focused());
+        self.0.lock().unwrap().push(stop);
+    }
+}
+
 impl Look {
     fn add(&self, id: Option<&Id>, bounds: Rectangle, focused: bool) {
         let y = bounds.y - self.offsets.iter().sum::<f32>();
@@ -98,7 +113,7 @@ impl Look {
 }
 
 impl Window {
-    fn new(mut app: App, size: Size) -> Self {
+    pub(super) fn new(mut app: App, size: Size) -> Self {
         app.window_size = size;
         let mut window = Self {
             app,
@@ -106,6 +121,7 @@ impl Window {
             renderer: crate::layout_probe::renderer(),
             cursor: Cursor::Unavailable,
             runtime: std::rc::Rc::new(crate::test_tasks::paused_runtime()),
+            sent: Vec::new(),
         };
         window.operate(Box::new(
             iced::advanced::widget::operation::focusable::unfocus::<()>(),
@@ -113,7 +129,7 @@ impl Window {
         window
     }
 
-    fn with_ui<T>(
+    pub(super) fn with_ui<T>(
         &mut self,
         act: impl FnOnce(
             &mut UserInterface<'_, Message, iced::Theme, iced::Renderer>,
@@ -131,7 +147,7 @@ impl Window {
         answer
     }
 
-    fn operate(&mut self, mut operation: Box<dyn Operation>) {
+    pub(super) fn operate(&mut self, mut operation: Box<dyn Operation>) {
         self.with_ui(|ui, renderer| {
             loop {
                 ui.operate(renderer, operation.as_mut());
@@ -143,7 +159,7 @@ impl Window {
         });
     }
 
-    fn update(&mut self, message: Message) {
+    pub(super) fn update(&mut self, message: Message) {
         let task = {
             let _runtime = self.runtime.clone();
             let _entered = _runtime.enter();
@@ -154,7 +170,7 @@ impl Window {
 
     /// Runs a task's widget operations. What saves and loads answer is left
     /// alone, so a test lands its own.
-    fn run(&mut self, task: Task<Message>) {
+    pub(super) fn run(&mut self, task: Task<Message>) {
         let Some(mut stream) = iced_runtime::task::into_stream(task) else {
             return;
         };
@@ -168,13 +184,13 @@ impl Window {
         });
     }
 
-    fn event(&mut self, event: iced::Event) -> Status {
+    pub(super) fn event(&mut self, event: iced::Event) -> Status {
         self.batch(vec![event])[0]
     }
 
     /// Hands every event to the view as it is before the first of them, the
     /// way the runtime does with events that arrive together.
-    fn batch(&mut self, events: Vec<iced::Event>) -> Vec<Status> {
+    pub(super) fn batch(&mut self, events: Vec<iced::Event>) -> Vec<Status> {
         let cursor = self.cursor;
         let (messages, statuses) = self.with_ui(|ui, renderer| {
             let mut messages = Vec::new();
@@ -189,6 +205,9 @@ impl Window {
         });
         // The runtime hands over what the widgets sent before the events.
         for message in messages {
+            if let Message::Settings(event) = &message {
+                self.sent.push(format!("{event:?}"));
+            }
             self.update(message);
         }
         for (event, status) in events.into_iter().zip(&statuses) {
@@ -199,19 +218,19 @@ impl Window {
         statuses
     }
 
-    fn key(&mut self, key: Named) -> Status {
+    pub(super) fn key(&mut self, key: Named) -> Status {
         self.event(key_pressed(Key::Named(key), Modifiers::empty(), false))
     }
 
-    fn hold(&mut self, key: Named) {
+    pub(super) fn hold(&mut self, key: Named) {
         self.event(key_pressed(Key::Named(key), Modifiers::empty(), true));
     }
 
-    fn letter(&mut self, letter: &str, modifiers: Modifiers) -> Status {
+    pub(super) fn letter(&mut self, letter: &str, modifiers: Modifiers) -> Status {
         self.event(key_pressed(Key::Character(letter.into()), modifiers, false))
     }
 
-    fn click_with(&mut self, at: Point, button: Button) {
+    pub(super) fn click_with(&mut self, at: Point, button: Button) {
         self.cursor = Cursor::Available(at);
         self.event(iced::Event::Mouse(mouse::Event::CursorMoved {
             position: at,
@@ -220,11 +239,11 @@ impl Window {
         self.event(iced::Event::Mouse(mouse::Event::ButtonReleased(button)));
     }
 
-    fn click(&mut self, at: Point) {
+    pub(super) fn click(&mut self, at: Point) {
         self.click_with(at, Button::Left);
     }
 
-    fn look(&mut self) -> Vec<(Option<Id>, Rectangle, bool)> {
+    pub(super) fn look(&mut self) -> Vec<(Option<Id>, Rectangle, bool)> {
         let found: Found = Arc::default();
         self.operate(Box::new(Look {
             found: found.clone(),
@@ -234,7 +253,7 @@ impl Window {
         found.lock().unwrap().clone()
     }
 
-    fn bounds(&mut self, id: impl Into<Id>) -> Rectangle {
+    pub(super) fn bounds(&mut self, id: impl Into<Id>) -> Rectangle {
         let id = Some(id.into());
         self.look()
             .into_iter()
@@ -243,18 +262,29 @@ impl Window {
             .1
     }
 
-    fn row(&mut self, index: usize) -> Rectangle {
+    pub(super) fn row(&mut self, index: usize) -> Rectangle {
         self.bounds(format!("settings-choice-list-{index}"))
     }
 
-    fn focused(&mut self) -> Option<Id> {
+    pub(super) fn focused(&mut self) -> Option<Id> {
         let mut focused = self.look();
         focused.retain(|(.., focused)| *focused);
         assert!(focused.len() <= 1, "{focused:?}");
         focused.pop().and_then(|(id, ..)| id)
     }
 
-    fn focus(&mut self, id: impl Into<Id>) {
+    /// Every Tab stop's id and bounds, in order.
+    pub(super) fn stops(&mut self) -> Vec<(Option<Id>, Rectangle)> {
+        let found: Found = Arc::default();
+        self.operate(Box::new(Stops(found.clone())));
+        let found = found.lock().unwrap();
+        found
+            .iter()
+            .map(|(id, bounds, _)| (id.clone(), *bounds))
+            .collect()
+    }
+
+    pub(super) fn focus(&mut self, id: impl Into<Id>) {
         let id = id.into();
         self.operate(Box::new(
             iced::advanced::widget::operation::focusable::focus::<()>(id.clone()),
@@ -262,17 +292,17 @@ impl Window {
         assert_eq!(self.focused(), Some(id));
     }
 
-    fn page(&self) -> &Page {
+    pub(super) fn page(&self) -> &Page {
         self.app.settings.as_ref().expect("Settings is open")
     }
 
     /// The open list's highlighted label.
-    fn highlighted(&self) -> Option<&str> {
+    pub(super) fn highlighted(&self) -> Option<&str> {
         let menu = self.page().menu.as_ref()?;
         Some(&menu.options[menu.highlight].0)
     }
 
-    fn motion(&self) -> Motion {
+    pub(super) fn motion(&self) -> Motion {
         self.page().appearance().unwrap().draft.motion
     }
 }
@@ -285,7 +315,7 @@ fn appearance_window(size: Size) -> (tempfile::TempDir, Window) {
     (root, Window::new(app, size))
 }
 
-fn environment_window(text: &str, size: Size) -> (tempfile::TempDir, Paths, Window) {
+pub(super) fn environment_window(text: &str, size: Size) -> (tempfile::TempDir, Paths, Window) {
     let (root, paths) = setup();
     fake_runners(&paths);
     write(&paths, text);
@@ -1220,7 +1250,7 @@ fn show_advanced_settings_scrolls_to_prefix() {
 }
 
 /// Something running, which quitting asks about first.
-fn busy(app: &mut App) {
+pub(super) fn busy(app: &mut App) {
     app.operation = Some(crate::tests::installing_start("game", false));
 }
 
@@ -1286,13 +1316,16 @@ fn the_quit_prompt_leaves_focus_alone_outside_settings() {
 /// Plain widgets Settings may only build in the file that gives them keys,
 /// so one added later can't be a control Tab passes by. Text naming one in
 /// a comment is fine.
-const OWNED: [(&str, &[&str]); 1] = [(
-    "choice.rs",
-    &["pick_list", "PickList", "combo_box", "ComboBox"],
-)];
+const OWNED: [(&str, &[&str]); 2] = [
+    (
+        "choice.rs",
+        &["pick_list", "PickList", "combo_box", "ComboBox"],
+    ),
+    ("switch.rs", &["toggler", "Toggler", "checkbox", "Checkbox"]),
+];
 
 #[test]
-fn settings_builds_its_dropdowns_only_through_choice() {
+fn settings_builds_its_dropdowns_and_switches_only_through_their_helpers() {
     fn sources(folder: &Path, found: &mut Vec<std::path::PathBuf>) {
         for entry in fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
@@ -1311,11 +1344,11 @@ fn settings_builds_its_dropdowns_only_through_choice() {
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/settings"),
         &mut files,
     );
-    let mut owners = 0;
+    let mut owners = [0; OWNED.len()];
     let mut problems = Vec::new();
     for file in files {
         let text = fs::read_to_string(&file).unwrap();
-        for (owner, names) in OWNED {
+        for ((owner, names), built) in OWNED.into_iter().zip(&mut owners) {
             let owns = file.file_name().unwrap() == owner;
             for (number, line) in text.lines().enumerate() {
                 let code = line.split("//").next().unwrap();
@@ -1323,13 +1356,13 @@ fn settings_builds_its_dropdowns_only_through_choice() {
                     continue;
                 }
                 if owns {
-                    owners += 1;
+                    *built += 1;
                 } else {
                     problems.push(format!("{}:{}: {line}", file.display(), number + 1));
                 }
             }
         }
     }
-    assert!(owners > 0, "the owner builds them");
+    assert!(owners.iter().all(|built| *built > 0), "{owners:?}");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
