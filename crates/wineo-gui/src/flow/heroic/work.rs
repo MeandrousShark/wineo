@@ -799,3 +799,6 @@ pub(crate) fn install_prerequisite(
         }
     }
 }
+
+#[cfg(test)]
+mod english_text;

@@ -197,6 +197,8 @@ fn pending_error(name: &str, pending_created: bool, error: String) -> String {
 }
 
 #[cfg(test)]
+mod english_text;
+#[cfg(test)]
 mod tests {
     use std::ffi::OsString;
     use std::os::unix::fs::symlink;

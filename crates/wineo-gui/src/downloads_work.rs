@@ -409,3 +409,6 @@ fn work<T: Send + 'static>(
 ) -> Task<Message> {
     task::blocking(run, move |result| Message::Downloads(done(result)))
 }
+
+#[cfg(test)]
+mod english_text;

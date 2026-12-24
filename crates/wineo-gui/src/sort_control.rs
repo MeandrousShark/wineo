@@ -769,4 +769,6 @@ impl App {
 }
 
 #[cfg(test)]
+mod english_text;
+#[cfg(test)]
 pub(crate) mod tests;
