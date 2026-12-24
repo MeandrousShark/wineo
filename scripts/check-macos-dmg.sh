@@ -10,6 +10,9 @@
 # --dry-run skips what only Apple can give (the team, timestamps, tickets, and
 # Gatekeeper's answer), and accepts only a file stamped dry-run.
 #
+# FILE is read more than once, so whoever publishes it has to pass a private
+# copy that nothing else can change, as attach-macos.sh does.
+#
 # The image's own signature is checked before it's mounted. It's mounted
 # read-only in a temporary folder and detached on every exit. Nothing in it is
 # run.
@@ -184,7 +187,9 @@ quietly "the app's signature is bad" codesign --verify --deep --strict -R "$(req
 
 # check_program NAME IDENTIFIER
 check_program() {
-    local path=$app/Contents/MacOS/$1 info flags want_flags=runtime entitlements
+    local path=$app/Contents/MacOS/$1 info flags want_flags=runtime entitlements kind
+    kind=$(file -b -- "$path")
+    [[ $kind == "Mach-O 64-bit executable arm64" ]] || die "$1 isn't a program for arm64 alone (it's $kind)"
     ((!dry_run)) || want_flags=adhoc,runtime
     quietly "$1's signature is bad" codesign --verify --strict -R "$(requirement "$2")" "$path"
     info=$(codesign -dvv "$path" 2>&1) || die "can't read $1's signature: $info"
