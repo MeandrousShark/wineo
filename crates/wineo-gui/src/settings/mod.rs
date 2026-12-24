@@ -54,8 +54,6 @@ pub(crate) enum Event {
     /// Another event that a key sent by pressing a button, and where focus
     /// goes after, or None for nowhere.
     Keyed(Box<Event>, Option<iced::widget::Id>),
-    /// The mouse's Back button, just before the Escape it arrives as.
-    MouseBack,
     Back,
     /// Shows a tab of the global page, which only changes the view.
     Tab(Tab),
@@ -235,7 +233,6 @@ impl Event {
         matches!(
             self,
             Event::Scrolled(..)
-                | Event::MouseBack
                 | Event::PickedGamesRoot(..)
                 | Event::SteamGridDbKeyStatusLoaded(..)
                 | Event::SteamGridDbKeySaved(..)
@@ -501,8 +498,6 @@ pub(crate) struct Page {
     /// The dropdown whose list is open, besides Font's, which the
     /// Appearance form holds with its search.
     menu: Option<Menu>,
-    /// The next Escape is the mouse's Back button.
-    mouse_back: bool,
     /// What the last save did.
     pub(crate) notes: Vec<String>,
     pub(crate) error: Option<String>,
@@ -704,7 +699,6 @@ impl Page {
             system_mode: iced::theme::Mode::Dark,
             leave_prompt: false,
             menu: None,
-            mouse_back: false,
             notes: Vec::new(),
             error: None,
             error_checkup: false,
@@ -1506,9 +1500,7 @@ impl App {
         let Some(page) = &mut self.settings else {
             return Task::none();
         };
-        let mouse_back = std::mem::take(&mut page.mouse_back);
-        let (prompt, menu_open, global) =
-            (page.leave_prompt, page.any_menu_open(), page.is_global());
+        let prompt = page.leave_prompt;
         if page.capture.is_some() && *key == Key::Named(Named::Escape) {
             page.capture = None;
             return Task::none();
@@ -1542,27 +1534,34 @@ impl App {
                 }
                 .chain(reveal_page())
             }
-            // An open list captures the keyboard's Escape, so this is the
-            // mouse's Back button, which only closes it.
-            Key::Named(Named::Escape) if !captured && menu_open => {
-                page.close_menu();
-                Task::none()
-            }
             // A focused field uses Escape to let go of focus first, so it
             // isn't taken as leaving.
-            Key::Named(Named::Escape) if !captured => {
-                if prompt {
-                    self.settings_update(Event::KeepEditing)
-                } else if global {
-                    // Like Trash and Checkup, a sidebar section isn't left with Escape.
-                    Task::none()
-                } else if mouse_back {
-                    self.settings_update(Event::Back)
-                } else {
-                    self.settings_keyed(Event::Back, None)
-                }
-            }
+            Key::Named(Named::Escape) if !captured => self.settings_escape(false),
             _ => Task::none(),
+        }
+    }
+
+    /// Escape on the page, or the mouse's Back button when `mouse`.
+    pub(crate) fn settings_escape(&mut self, mouse: bool) -> Task<Message> {
+        let Some(page) = &mut self.settings else {
+            return Task::none();
+        };
+        if page.capture.take().is_some() {
+            Task::none()
+        } else if page.any_menu_open() {
+            // An open list captures the keyboard's Escape, so this is the
+            // mouse's, which only closes it.
+            page.close_menu();
+            Task::none()
+        } else if page.leave_prompt {
+            self.settings_update(Event::KeepEditing)
+        } else if page.is_global() {
+            // Like Trash and Checkup, a sidebar section isn't left with Escape.
+            Task::none()
+        } else if mouse {
+            self.settings_update(Event::Back)
+        } else {
+            self.settings_keyed(Event::Back, None)
         }
     }
 }

@@ -180,7 +180,7 @@ impl Page {
         } else {
             Space::new().into()
         };
-        press::mouse_back(stack![base, prompt].into())
+        stack![base, prompt].into()
     }
     fn save_bar(&self, palette: Palette) -> Element<'_, Message> {
         let mut bar: Vec<Element<'_, Message>> = Vec::new();

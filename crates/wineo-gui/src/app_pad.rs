@@ -45,7 +45,7 @@ fn arrow(direction: Direction) -> Key {
     })
 }
 
-/// Back is exactly the mouse Back button (`event_message`), so it backs out
+/// Back is exactly the mouse Back button (`update_message`), so it backs out
 /// of whatever Esc closes and no further.
 pub(crate) fn back_message() -> Message {
     Message::Key(

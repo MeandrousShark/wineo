@@ -1,10 +1,8 @@
 //! Settings' buttons. iced's takes no focus, so these wrap it for Tab. A
 //! click leaves no ring on one, and a disabled one isn't a stop.
 
-use iced::advanced::widget::Tree;
-use iced::advanced::{Clipboard, Layout, Shell, Widget, mouse};
 use iced::widget::{Button, Id};
-use iced::{Color, Element, Rectangle, Task};
+use iced::{Color, Element, Task};
 
 use super::Event;
 use crate::theme::Palette;
@@ -81,43 +79,6 @@ pub(super) fn accent(
     press: impl Into<Press>,
 ) -> Element<'static, Message> {
     stop(id, ui::accent_base(label, color), enabled, press)
-}
-
-/// The page, telling the mouse's Back button from the Escape that the app
-/// turns it into, which comes after what the widgets send.
-pub(super) fn mouse_back(content: Element<'_, Message>) -> Element<'_, Message> {
-    Element::new(MouseBack { content })
-}
-
-struct MouseBack<'a> {
-    content: Element<'a, Message>,
-}
-
-impl Widget<Message, iced::Theme, iced::Renderer> for MouseBack<'_> {
-    crate::forward::forward_widget! {
-        <Message, iced::Theme, iced::Renderer> shared:
-        tag, state, children, diff, size, size_hint, layout, operate, draw, mouse_interaction,
-        overlay
-    }
-
-    fn update(
-        &mut self,
-        tree: &mut Tree,
-        event: &iced::Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-        clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        if let iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) = event {
-            shell.publish(Message::Settings(Event::MouseBack));
-        }
-        self.content.as_widget_mut().update(
-            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
-        );
-    }
 }
 
 impl App {
