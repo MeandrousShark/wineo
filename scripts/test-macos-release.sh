@@ -103,8 +103,18 @@ fake cp <<'STANDIN'
 [[ $1 != -X ]] || shift
 exec /bin/cp "$@"
 STANDIN
+fake caffeinate <<'STANDIN'
+[[ ! -e $state/no-caffeinate ]] || exit 1
+echo "$$" >"$state/awake.pid"
+echo "$PPID $*" >"$state/awake"
+for ((n = 0; n < 600; n++)); do
+    kill -0 "$PPID" 2>/dev/null || exit 0
+    /bin/sleep 0.1
+done
+STANDIN
 fake cargo <<'STANDIN'
 if [[ $1 == run ]]; then exec /bin/mkdir "${!#}"; fi
+kill -0 "$(cat "$state/awake.pid" 2>/dev/null)" 2>/dev/null && touch "$state/build.awake"
 env >"$state/build.env"
 pwd >"$state/build.pwd"
 echo "$*" >"$state/build.args"
@@ -227,6 +237,8 @@ case $1 in
         [[ $* == *" -readonly "* && $* == *" -nobrowse "* ]] || exit 1
         while [[ $1 != -mountpoint ]]; do shift; done
         echo "$2" >"$state/mounted"
+        # As the terminal does it, while the image is being mounted.
+        [[ ! -e $state/attach-interrupted ]] || kill -INT 0
         tar -xf "$target" -C "$2"
         ;;
     detach)
@@ -317,6 +329,7 @@ WRAPPER
     } >"$bin/$tool"
     chmod +x "$bin/$tool"
 done
+cp "$fakes/caffeinate" "$bin/"
 printf '#!/bin/sh\nexit 1\n' >"$bin/rustc"
 # shellcheck disable=SC2016 # the stand-in expands it
 printf '#!/bin/bash\n[[ $* == "which rustc" ]] && echo %q\n' "$bin/rustc" >"$tmp/path/rustup"
@@ -352,9 +365,10 @@ release() {
         /usr/bin/perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec { $ARGV[0] } @ARGV' \
         "$repo/scripts/macos-release.sh" "$@" >"$tmp/out" 2>"$tmp/err" </dev/null || got=$?
 }
-# clean_after: nothing is mounted, and no work folder, worktree, or half file
-# is left.
+# clean_after: nothing is mounted or running, and no work folder, worktree, or
+# half file is left.
 clean_after() {
+    ! kill -0 "$(cat "$state/awake.pid" 2>/dev/null)" 2>/dev/null || return 1
     [[ ! -e $state/mounted && -z $(ls -A "$shared") && -z $(find "$tmp/tmp" -name 'wineo-*') &&
         $(in_repo worktree list | wc -l) -eq 1 && -z $(find "$out" -name '.wineo-release.*' 2>/dev/null) ]]
 }
@@ -506,8 +520,23 @@ ok "it doesn't say how to publish" grep -qF "attach-macos.sh $version $out/$rele
 ok "git refs changed" test "$(in_repo for-each-ref --format='%(refname)' | grep -cvE '^refs/(heads|tags)/')" = 0
 cp "$out/$release_name" "$tmp/release.dmg"
 
+ok "the Mac could sleep during the build" test -e "$state/build.awake"
+awake=$(cat "$state/awake")
+ok "kept awake with: $awake" test "$awake" = "${awake%% *} -i -w ${awake%% *}"
+# A failing one, and none at all, which only Linux can show.
+reset
+touch "$state/no-caffeinate"
+made "a dry run with a caffeinate that fails" "$dry_name" --dry-run
+if [[ $system != Darwin ]]; then
+    reset
+    mv "$bin/caffeinate" "$tmp/aside/"
+    made "a dry run without caffeinate" "$dry_name" --dry-run
+    mv "$tmp/aside/caffeinate" "$bin/"
+fi
+reset
+mkdir -p "$out"
+
 echo mine >"$out/$release_name"
-rm "$state/build.env"
 release "$version"
 ok "a file already there: $(cat "$tmp/err")" grep -q "already exists, and is never replaced" "$tmp/err"
 ok "a file already there was replaced" test "$got-$(cat "$out/$release_name")" = 1-mine
@@ -789,6 +818,11 @@ ok "a check without a team ID: exit $got" test "$got-$(grep -c "team ID isn't se
 touch "$state/attach-fails"
 bad_image "an image that doesn't mount" "can't mount" "$tmp/release.dmg" release
 rm "$state/attach-fails"
+touch "$state/attach-interrupted"
+check "$tmp/release.dmg" release
+ok "Ctrl+C while mounting: exit $got" test "$got" -eq 130
+ok "Ctrl+C while mounting left it mounted" clean_after
+rm -f "$state/attach-interrupted" "$state/mounted"
 touch "$state/busy"
 good_image "a busy volume" "$tmp/release.dmg" release
 rm "$state/busy"
@@ -859,7 +893,8 @@ survived() {
         "fail git "*" worktree remove "*) in_repo worktree prune ;;
         "fail perl "*)
             # Without perl it can't tell whose folder it is, and says so.
-            if [[ $got -eq 1 ]] && grep -q "so it was left alone" "$tmp/err"; then
+            # An empty one it can always remove.
+            if [[ $got -eq 1 && -n $(ls -A "$shared"/*/ 2>/dev/null) ]] && grep -q "so it was left alone" "$tmp/err"; then
                 pass
                 fresh "$shared"
                 in_repo worktree prune

@@ -150,7 +150,7 @@ taken() { die "$out/$name already exists, and is never replaced; move it away fi
 # Step 2: a private folder with the commit in it.
 
 umask 022
-work='' work_id='' part=''
+work='' work_id='' part='' awake=''
 
 # id_of PATH: which folder that is, and its owner and mode; nothing for
 # anything else, like a link.
@@ -160,6 +160,10 @@ id_of() {
 
 cleanup() {
     trap '' HUP INT TERM
+    if [[ -n $awake ]]; then
+        kill "$awake" 2>/dev/null || true
+        wait "$awake" 2>/dev/null || true
+    fi
     [[ -z $part ]] || rm -f -- "$part"
     [[ -n $work ]] || return 0
     # Never filled, so there's nothing to lose if it isn't ours.
@@ -173,6 +177,13 @@ cleanup() {
     rm -rf -- "$work"
 }
 trap cleanup EXIT
+
+# A Mac can go to sleep in the middle of a build or a wait for Apple. With -w,
+# this ends even if the script is killed.
+if command -v caffeinate >/dev/null; then
+    caffeinate -i -w "$$" </dev/null >/dev/null 2>&1 &
+    awake=$!
+fi
 
 # While signals are held, commands ignore them, and one that came is acted on
 # after, when it's known what there is to clean up.
