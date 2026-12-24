@@ -210,24 +210,32 @@ arm64 bottles need), Xcode's command line tools
 git clone https://github.com/MeandrousShark/wineo.git
 cd wineo
 cargo build --release -p wineo-cli -p wineo-gui
-mkdir -p ~/.local/bin
-cp target/release/wineo ~/.local/bin/
-```
-
-Make sure `~/.local/bin` is on your `PATH`. Then make the app in
-`/Applications`:
-
-```sh
 scripts/macos-app.sh /Applications
 ```
 
-The app is signed on your Mac, without an Apple developer account. To
-update, quit wineo and replace both programs:
+The app is signed on your Mac, without an Apple developer account. It holds
+the `wineo` command too, so to use that in a terminal, link it. Look first at
+what's already there:
+
+```sh
+ls -l ~/.local/bin/wineo
+```
+
+A link to `/Applications/wineo.app/Contents/MacOS/wineo` is already right. If
+it's a `wineo` you copied there before, remove it with
+`rm ~/.local/bin/wineo`. Then make the link:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s /Applications/wineo.app/Contents/MacOS/wineo ~/.local/bin/wineo
+```
+
+Make sure `~/.local/bin` is on your `PATH`. To update, quit wineo and replace
+the app. The link then runs the new command too:
 
 ```sh
 git pull
 cargo build --release -p wineo-cli -p wineo-gui
-cp target/release/wineo ~/.local/bin/
 scripts/macos-app.sh --replace /Applications
 ```
 
@@ -235,3 +243,8 @@ The old app stays until the new one is ready. If macOS blocks your terminal
 from changing apps, allow it in System Settings, under Privacy & Security,
 App Management. Keychain sees each new build as a different program, so
 expect it to ask about your SteamGridDB key again, even after Always Allow.
+
+With the link in place, don't `cp` a `wineo` to `~/.local/bin/`, as this page
+once said to: it writes into the installed app and breaks its signature. If
+that happens, make or download the app again. Before going back to a wineo
+older than 1.15.0, remove the link.

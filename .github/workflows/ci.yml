@@ -142,8 +142,8 @@ jobs:
       - name: Acceptance library tests
         run: scripts/test-acceptance-library.sh
 
-      # Only the refusals: making the app needs macOS, where the macos job
-      # runs the rest.
+      # With stand-ins for Apple's tools. The macos job runs it with the real
+      # ones.
       - name: Mac app script tests
         run: scripts/test-macos-app.sh
 

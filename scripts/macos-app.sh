@@ -1,9 +1,10 @@
 #!/bin/bash
-# Wraps a built wineo-gui into wineo.app, with its name, version, and icon,
-# and signs it ad hoc. Runs on an Apple Silicon Mac, with Xcode's command line
-# tools and cargo (which renders the icon).
+# Wraps a built wineo-gui and wineo into wineo.app, with its name, version,
+# icon, and license files, and signs it, ad hoc unless --sign is given. Runs on
+# an Apple Silicon Mac, with Xcode's command line tools and cargo (which
+# renders the icon).
 #
-# Usage: scripts/macos-app.sh [--binary PATH] [--replace] [--] DIR
+# Usage: scripts/macos-app.sh [OPTIONS] [--] DIR
 #
 # Everything is made in a hidden folder inside DIR and moved to DIR/wineo.app
 # at the end, so DIR never holds half an app. With --replace the old app stays
@@ -23,6 +24,9 @@ set -euo pipefail
 unset CDPATH
 
 identifier=io.github.meandrousshark.wineo
+# The command is signed on its own, so it has its own name in Keychain and in
+# macOS's permission lists.
+cli_identifier=$identifier.cli
 # CrossOver's arm64 bottles need it: CodeWeavers asks for macOS 26.5, and the
 # x86 emulation it ships is built for 26.4 and later. wineo itself would start
 # on older ones.
@@ -35,14 +39,21 @@ die() {
 
 usage() {
     cat <<'USAGE'
-Usage: macos-app.sh [--binary PATH] [--replace] [--] DIR
+Usage: macos-app.sh [OPTIONS] [--] DIR
 
-Writes DIR/wineo.app from a built wineo-gui. DIR must exist.
+Writes DIR/wineo.app from a built wineo-gui and wineo. DIR must exist.
 
 Options:
-  --binary PATH  the wineo-gui to wrap (default: target/release/wineo-gui)
-  --replace      replace the wineo.app already in DIR
-  -h, --help     show this help
+  --binary PATH        the wineo-gui to wrap (default: target/release/wineo-gui)
+  --cli PATH           the wineo to put in the app (default: the one beside
+                       wineo-gui)
+  --replace            replace the wineo.app already in DIR
+  --stamp COMMIT KIND  record the full commit hash and the kind of build
+                       (release, rehearsal, or dry-run) in Info.plist
+  --sign IDENTITY      sign with this identity, the hardened runtime, and a
+                       secure timestamp
+  --hardened           the hardened runtime with an ad hoc signature, for tests
+  -h, --help           show this help
 USAGE
 }
 
@@ -54,7 +65,12 @@ bad_usage() {
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 binary=$root/target/release/wineo-gui
+cli=''
 replace=0
+commit=''
+build=''
+sign=''
+hardened=0
 dir=''
 options=1
 while [[ $# -gt 0 ]]; do
@@ -75,12 +91,38 @@ while [[ $# -gt 0 ]]; do
             binary=$2
             shift
             ;;
+        --cli)
+            [[ $# -ge 2 && -n $2 ]] || bad_usage "--cli needs a path"
+            cli=$2
+            shift
+            ;;
         --replace) replace=1 ;;
+        --stamp)
+            [[ $# -ge 3 ]] || bad_usage "--stamp needs a commit and a kind"
+            commit=$2
+            build=$3
+            # Both go into Info.plist, and a release is matched to its tag by
+            # the full hash.
+            [[ ${#commit} -eq 40 && $commit != *[!0123456789abcdef]* ]] || bad_usage "--stamp needs a full commit hash"
+            case $build in
+                release | rehearsal | dry-run) ;;
+                *) bad_usage "--stamp's kind is release, rehearsal, or dry-run" ;;
+            esac
+            shift 2
+            ;;
+        --sign)
+            # A leading dash is the next option, or codesign's ad hoc "-".
+            [[ $# -ge 2 && -n $2 && $2 != -* ]] || bad_usage "--sign needs an identity"
+            sign=$2
+            shift
+            ;;
+        --hardened) hardened=1 ;;
         *) bad_usage "unknown option $1" ;;
     esac
     shift
 done
 [[ -n $dir ]] || bad_usage "give the folder to write wineo.app in"
+[[ -z $sign ]] || ((!hardened)) || bad_usage "--sign already uses the hardened runtime, so leave out --hardened"
 
 [[ $(uname -s) == Darwin ]] || die "wineo.app can only be made on macOS"
 [[ -d $dir ]] || die "$dir isn't a folder"
@@ -91,8 +133,21 @@ real=${real%$'\n'.}
 [[ $dir$real != *$'\n'* ]] || die "the folder's path can't hold a newline"
 dir=$real
 [[ -f $binary ]] || die "no wineo-gui at $binary; build it with: cargo build --release -p wineo-gui"
-kind=$(file -L -b -- "$binary")
-[[ $kind == "Mach-O 64-bit executable arm64" ]] || die "$binary isn't an arm64 Mac program (it's $kind)"
+# check_arm64 PATH
+check_arm64() {
+    local kind
+    kind=$(file -L -b -- "$1")
+    [[ $kind == "Mach-O 64-bit executable arm64" ]] || die "$1 isn't an arm64 Mac program (it's $kind)"
+}
+check_arm64 "$binary"
+if [[ -z $cli ]]; then
+    cli=wineo
+    [[ $binary != */* ]] || cli=${binary%/*}/wineo
+fi
+# It's run below, and a bare name would be looked up on PATH.
+[[ $cli == */* ]] || cli=./$cli
+[[ -f $cli ]] || die "no wineo at $cli; build it with: cargo build --release -p wineo-cli"
+check_arm64 "$cli"
 
 app=$dir/wineo.app
 present() { [[ -e $1 || -L $1 ]]; }
@@ -119,6 +174,11 @@ version=$(awk -F '"' '
     inside && /^version = / { print $2; exit }
 ' "$root/Cargo.toml")
 [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "no version in $root/Cargo.toml that macOS can take: ${version:-none}"
+# So a command left over from an older build isn't shipped. What follows a +
+# only names the commit.
+reported=$("$cli" --version) || die "$cli --version failed"
+[[ ${reported%%+*} == "wineo $version" ]] ||
+    die "$cli isn't wineo $version (it says ${reported:-nothing}); build both with: cargo build --release -p wineo-cli -p wineo-gui"
 
 # So an app in /Applications opens for every user, whatever the caller's umask.
 umask 022
@@ -175,17 +235,38 @@ quietly() {
 
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources" "$work/old"
 
-# -X leaves extended attributes behind, like a download's quarantine.
+# add_program FROM TO. -X leaves extended attributes behind, like a
+# download's quarantine.
+add_program() {
+    cp -X -- "$1" "$2"
+    chmod 755 "$2"
+    # cargo strips release builds itself, but only warns when its own tool fails.
+    quietly strip "$2"
+}
 program=$new/Contents/MacOS/wineo-gui
-cp -X -- "$binary" "$program"
-chmod 755 "$program"
-# cargo strips release builds itself, but only warns when its own tool fails.
-quietly strip "$program"
+command_program=$new/Contents/MacOS/wineo
+add_program "$binary" "$program"
+add_program "$cli" "$command_program"
+for notice in "$root/LICENSE" "$root/crates/wineo-gui/THIRD_PARTY.md"; do
+    copy=$new/Contents/Resources/${notice##*/}
+    cp -X -- "$notice" "$copy"
+    # A checkout made under a strict umask would pass its mode on.
+    chmod 644 "$copy"
+done
 
 command -v cargo >/dev/null || die "cargo isn't on PATH, and it renders the icon"
 echo "Rendering the icon (the first time builds the renderer)..."
 quietly cargo run --quiet --locked --manifest-path "$root/Cargo.toml" -p wineo-gui --example app_icon -- "$work/wineo.iconset"
 quietly iconutil --convert icns --output "$new/Contents/Resources/wineo.icns" "$work/wineo.iconset"
+
+stamp=''
+if [[ -n $commit ]]; then
+    stamp="
+	<key>WineoCommit</key>
+	<string>$commit</string>
+	<key>WineoBuild</key>
+	<string>$build</string>"
+fi
 
 cat >"$new/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -215,14 +296,22 @@ cat >"$new/Contents/Info.plist" <<PLIST
 	<key>LSMinimumSystemVersion</key>
 	<string>$minimum_macos</string>
 	<key>NSHighResolutionCapable</key>
-	<true/>
+	<true/>$stamp
 </dict>
 </plist>
 PLIST
 quietly plutil -lint "$new/Contents/Info.plist"
 
-quietly codesign --force -s - "$new"
-quietly codesign --verify --strict "$new"
+# Never empty, which macOS's Bash 3.2 can't expand under set -u.
+signing=(--force -s "${sign:--}")
+if [[ -n $sign ]] || ((hardened)); then signing+=(--options runtime); fi
+if [[ -n $sign ]]; then signing+=(--timestamp); fi
+# Inside out, never --deep: the app's signature seals the command's. Info.plist
+# must be written first, or codesign could take Contents/MacOS/wineo, named
+# like the app, for the app's own program.
+quietly codesign "${signing[@]}" --identifier "$cli_identifier" "$command_program"
+quietly codesign "${signing[@]}" "$new"
+quietly codesign --verify --deep --strict "$new"
 
 # Again, since building took a while.
 check_old
