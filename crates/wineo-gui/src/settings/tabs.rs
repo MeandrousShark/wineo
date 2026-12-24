@@ -375,6 +375,8 @@ impl Widget<Message, iced::Theme, iced::Renderer> for TabsAndPage<'_> {
             && let iced::Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(named @ (Named::ArrowUp | Named::ArrowDown)),
                 modifiers,
+                // A key held from an open list isn't for its control.
+                repeat: false,
                 ..
             }) = event
             && !(modifiers.control() || modifiers.alt() || modifiers.logo())

@@ -687,10 +687,11 @@ Library's size.
   glyph has a 1 px `muted` edge. A mark is at least 3:1 against its
   button and a pill's text at least 4.5:1 against its pill.
 - The open panel's Play, star, and close buttons carry the same glyph as a
-  badge centered on their top left corner (`pad/badge.rs`; maintainer,
-  2026-12-23). A wide label starts there too and grows right, moving left only
-  to stay inside the panel, and never onto the title. A badge is drawn above the button, takes no clicks or room, and never
-  moves anything. One that doesn't fit whole, or whose button is partly
+  badge on their top left corner (`pad/badge.rs`; maintainer, 2026-12-23).
+  Each starts 10 px left of it, so a 20 px one is centered there and a wide
+  one grows right, moving left only to stay inside the panel, and never onto
+  the title. A badge is drawn above the button, takes no clicks or room, and
+  never moves anything. One that doesn't fit whole, or whose button is partly
   scrolled away, isn't drawn, and none is while the panel slides. It shows
   only when pressing the button now would do what's under it.
 - The bar fits its room and never clips or wraps: a hint that doesn't fit

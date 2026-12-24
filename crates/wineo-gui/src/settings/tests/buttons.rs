@@ -1359,7 +1359,8 @@ fn a_dropdown_as_the_first_control_opens_on_down_and_leaves_on_up() {
     window.key(Named::ArrowUp);
     assert!(window.page().any_menu_open(), "Up moves in the open list");
     window.key(Named::Escape);
-    assert_eq!(window.focused(), list);
+    window.hold(Named::ArrowUp);
+    assert_eq!(window.focused(), list, "still held");
     window.key(Named::ArrowUp);
     assert!(!window.page().any_menu_open());
     assert_eq!(window.focused(), Some(Id::new(TABS[0])));
