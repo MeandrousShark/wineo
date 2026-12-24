@@ -372,7 +372,8 @@ fn split(app: &App, task: Task<Message>, field: Option<&'static str>) -> [Vec<Me
 
 #[test]
 fn every_press_that_shows_the_hints_asks_about_focus_and_none_waits_for_it() {
-    let presses: [(&str, Raw, fn(&App) -> bool); 5] = [
+    type Acted = fn(&App) -> bool;
+    let presses: [(&str, Raw, Acted); 5] = [
         ("unbound", UNBOUND, |app| app.panel_open),
         ("Back", Raw::East, |app| !app.panel_open),
         ("Fullscreen", Raw::Start, |app| {
