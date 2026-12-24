@@ -1081,6 +1081,56 @@ fn show_advanced_settings_scrolls_to_prefix() {
     );
 }
 
+/// Something running, which quitting asks about first.
+fn busy(app: &mut App) {
+    app.operation = Some(crate::tests::installing_start("game", false));
+}
+
+#[test]
+fn the_quit_prompt_takes_the_keys_from_a_dropdown_open_or_closed() {
+    for open in [false, true] {
+        for id in [MOTION_ID, FONT_ID] {
+            let (_root, mut window) = appearance_window(WINDOW);
+            busy(&mut window.app);
+            window.focus(id);
+            if open {
+                window.key(Named::Enter);
+                assert!(window.page().any_menu_open());
+            }
+            let close = window.app.window_event(iced::window::Event::CloseRequested);
+            window.update(close);
+            assert!(window.app.close_prompt);
+            assert!(!window.page().any_menu_open(), "{id} open {open}");
+            assert_eq!(window.focused(), None, "{id} open {open}");
+            for key in [Named::Enter, Named::Space, Named::ArrowDown] {
+                window.key(key);
+                assert!(!window.page().any_menu_open(), "{key:?}");
+            }
+            window.key(Named::Escape);
+            assert!(!window.app.close_prompt);
+        }
+    }
+}
+
+#[test]
+fn the_quit_prompt_takes_the_keys_from_a_button_and_a_field() {
+    let (_root, _paths, mut window) = environment_window(GAME, WINDOW);
+    busy(&mut window.app);
+    window.focus(view::SHOW_ADVANCED_ID);
+    let close = window.app.window_event(iced::window::Event::CloseRequested);
+    window.update(close.clone());
+    assert_eq!(window.focused(), None);
+    window.key(Named::Enter);
+    assert!(!window.page().advanced_settings);
+    window.key(Named::Escape);
+    window.focus(view::SHOW_ADVANCED_ID);
+    window.key(Named::Enter);
+    window.focus(view::PREFIX_ID);
+    window.update(close);
+    window.letter("x", Modifiers::empty());
+    assert!(!window.page().is_dirty());
+}
+
 /// Plain widgets Settings may only build in the file that gives them keys,
 /// so one added later can't be a control Tab passes by. Text naming one in
 /// a comment is fine.

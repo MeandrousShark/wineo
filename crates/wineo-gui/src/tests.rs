@@ -2798,7 +2798,7 @@ fn cancel_then_force_stops_the_same_token() {
     assert!(token.is_forced());
 }
 
-fn installing_start(name: &str, installing: bool) -> Operation {
+pub(crate) fn installing_start(name: &str, installing: bool) -> Operation {
     Operation {
         name: name.into(),
         kind: OperationKind::Start,
