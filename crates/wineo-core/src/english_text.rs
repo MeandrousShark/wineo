@@ -13,6 +13,7 @@ mod fixes;
 mod gog;
 mod layers;
 mod lists;
+mod refusals;
 mod stores;
 mod warnings;
 
