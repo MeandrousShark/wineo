@@ -153,9 +153,9 @@ src_registered() {
     listed=$(repo_git worktree list --porcelain 2>/dev/null) || return 0
     grep -qxF "worktree $work/src" <<<"$listed"
 }
-# forget_src: for when the folder is gone, or isn't ours to remove.
-forget_src() {
-    ! src_registered || repo_git worktree prune >/dev/null 2>&1 || true
+# tell_if_listed: for when git couldn't remove it. Pruning is left to the
+# maintainer, since it also drops every other worktree whose folder is missing.
+tell_if_listed() {
     ! src_registered ||
         echo "${0##*/}: git still lists the worktree $work/src; once it's gone, run: git worktree prune" >&2
 }
@@ -173,12 +173,14 @@ cleanup() {
     # /Users/Shared is open to every user of this Mac.
     if [[ -z $work_id || $(id_of "$work") != "$work_id" ]]; then
         echo "${0##*/}: $work isn't the folder this run made any more, so it was left alone" >&2
-        forget_src
+        tell_if_listed
         exit 1
     fi
     ! src_registered || repo_git worktree remove --force "$work/src" >/dev/null 2>&1 || true
     rm -rf -- "$work"
-    forget_src
+    # Once more, which takes only the record when the folder is gone.
+    ! src_registered || repo_git worktree remove --force "$work/src" >/dev/null 2>&1 || true
+    tell_if_listed
 }
 trap cleanup EXIT
 

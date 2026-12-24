@@ -717,12 +717,15 @@ release --dry-run
 ok "someone else's folder was removed" test "$got-$(cat "$shared"/*/sentinel)" = 1-keep
 ok "it doesn't say it left the folder" grep -q "so it was left alone" "$tmp/err"
 fresh "$shared"
-ok "git still lists the moved worktree" clean_after
+ok "the moved worktree isn't mentioned" grep -q "git still lists the worktree $shared/wineo-release" "$tmp/err"
+in_repo worktree prune
+ok "the moved worktree left something" clean_after
 # git won't let go of the worktree.
 reset
 touch "$state/worktree-stuck"
 release --dry-run
 ok "a worktree that stays isn't mentioned" grep -q "git still lists the worktree $shared/wineo-release" "$tmp/err"
+ok "it pruned the checkout's worktrees" test -z "$(grep " worktree prune" "$state/git")"
 ok "a worktree that stays: exit $got" test "$got-$(ls -A "$out")-$(ls -A "$shared")" = "0-$dry_name-"
 rm "$state/worktree-stuck"
 in_repo worktree prune
