@@ -3013,6 +3013,7 @@ fn labeled<'a>(
     line.into()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn switch_row<'a>(
     id: impl Into<iced::widget::Id>,
     label: impl text::IntoFragment<'a>,

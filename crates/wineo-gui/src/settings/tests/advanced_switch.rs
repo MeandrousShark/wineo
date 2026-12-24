@@ -468,7 +468,7 @@ fn a_click_flips_it_and_so_do_space_and_enter_with_its_focus_kept() {
     for _ in 0..=Tab::ALL.len() {
         crate::focus_button::run_task(&mut laid, iced::widget::operation::focus_next::<Message>());
     }
-    assert_eq!(laid.focused(), [switch.clone()]);
+    assert_eq!(laid.focused(), std::slice::from_ref(&switch));
     let mut tree = laid.into_tree();
     for (key, on) in [(Named::Space, false), (Named::Enter, true)] {
         let mut laid = relay_out(page_of(&app).view(&paths, Palette::DARK), tree, SIZE);
@@ -488,7 +488,7 @@ fn a_click_flips_it_and_so_do_space_and_enter_with_its_focus_kept() {
         assert_eq!(app.advanced_settings, on);
         assert_eq!(shows(&app, &paths, "Runs"), on);
         let mut laid = relay_out(page_of(&app).view(&paths, Palette::DARK), tree, SIZE);
-        assert_eq!(laid.focused(), [switch.clone()], "{key:?}");
+        assert_eq!(laid.focused(), std::slice::from_ref(&switch), "{key:?}");
         tree = laid.into_tree();
     }
 }
