@@ -8,7 +8,7 @@
 
 # The maintainer's Apple team ID: ten capital letters and digits, public in
 # every signed file. Anything else stops a release, a rehearsal, and the check.
-mac_team_id=NOT-SET-YET
+mac_team_id=5C88N26YQ5
 
 # A Developer ID Application certificate, issued by Apple to that team. The
 # certificates are what's checked, since a signature can claim any team ID.
