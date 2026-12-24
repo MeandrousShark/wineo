@@ -1866,3 +1866,23 @@ fn the_taken_line_matches_cores_refusal_in_english() {
         );
     }
 }
+
+#[test]
+fn a_filter_toggled_from_the_keyboard_keeps_its_focus_as_update_comes_and_goes() {
+    let (_root, mut app) = booted(FILE);
+    open_filters(&mut app);
+    let _ = send(&mut app, Event::Apply("Tools".to_owned()));
+    open_filters(&mut app);
+    let mut window = crate::more_menu::tests::Window::new(&mut app);
+    let row = crate::filter_control::store_id(Store::Gog);
+    let mut laid = window.lay_out(&app);
+    laid.run(Box::new(
+        iced::advanced::widget::operation::focusable::focus::<()>(row.clone().into()),
+    ));
+    window = crate::more_menu::tests::Window::with_tree(laid.into_tree());
+    for offered in [true, false] {
+        window.press(&mut app, Named::Space);
+        assert_eq!(app.preset_to_update().is_some(), offered);
+        assert_eq!(window.focused(&app), [row.clone().into()]);
+    }
+}

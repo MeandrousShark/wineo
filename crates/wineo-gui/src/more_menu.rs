@@ -2,7 +2,7 @@
 //! toolbar folds away. Each row sends what its toolbar control sends.
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Column, button, container, row, text};
+use iced::widget::{Column, Space, button, column, container, row, text};
 use iced::{Center, Element, Fill, Point, Rectangle, Task};
 
 use crate::grid::{ACTION_MENU_DIVIDER, ACTION_MENU_PADDING, ACTION_MENU_SPACING, menu_position};
@@ -397,9 +397,14 @@ impl App {
     /// aligned.
     pub(crate) fn more_menu_view(&self) -> [Element<'_, Message>; 2] {
         let palette = self.palette;
-        let mut rows: Vec<Element<'_, Message>> = Vec::new();
+        let shown: Vec<Control> = self.more_controls().collect();
         let mut dividers = 0;
-        for control in self.more_controls() {
+        // A slot for every control, empty when it isn't folded, so a row
+        // keeps its focus when another folds in above it.
+        let rows = Control::ALL.map(|control| -> Element<'_, Message> {
+            let Some(place) = shown.iter().position(|found| *found == control) else {
+                return Space::new().into();
+            };
             let item = match control {
                 Control::Filters => menu_row(
                     row![
@@ -424,38 +429,38 @@ impl App {
                 Control::Zoom => {
                     control_row(tr!("toolbar-zoom"), zoom_control::slider(self, ZOOM_ID))
                 }
-                Control::Titles => {
-                    if !rows.is_empty() {
-                        rows.push(ui::separator(palette).into());
-                        dividers += 1;
-                    }
-                    // A check row like the dice menu's, checked while titles
-                    // are hidden.
-                    menu_row(
-                        row![
-                            check_box(self.poster_only, palette),
-                            text(tr!("toolbar-hide-titles")).size(14),
-                        ]
-                        .spacing(8)
-                        .align_y(Center)
-                        .into(),
-                        palette,
-                        false,
-                        TITLES_ID,
-                        Message::Zoom(crate::zoom::Event::TogglePosterOnly),
-                    )
-                }
+                // A check row like the dice menu's, checked while titles
+                // are hidden.
+                Control::Titles => menu_row(
+                    row![
+                        check_box(self.poster_only, palette),
+                        text(tr!("toolbar-hide-titles")).size(14),
+                    ]
+                    .spacing(8)
+                    .align_y(Center)
+                    .into(),
+                    palette,
+                    false,
+                    TITLES_ID,
+                    Message::Zoom(crate::zoom::Event::TogglePosterOnly),
+                ),
             };
-            rows.push(item);
-        }
-        let count = rows.len();
-        let buttons = count - dividers;
+            let divider = control == Control::Titles && place > 0;
+            dividers += usize::from(divider);
+            let gap = |present: bool| if present { ACTION_MENU_SPACING } else { 0.0 };
+            column![divider.then(|| ui::separator(palette)), item]
+                .spacing(gap(divider))
+                .padding(iced::Padding::ZERO.top(gap(place > 0)))
+                .into()
+        });
+        let buttons = shown.len();
+        let count = buttons + dividers;
         let height = 2.0 * ACTION_MENU_PADDING
             + buttons as f32 * ui::BUTTON_HEIGHT
             + dividers as f32 * ACTION_MENU_DIVIDER
             + count.saturating_sub(1) as f32 * ACTION_MENU_SPACING;
         let position = menu_position(self.more_menu_position, self.window_size, height);
-        let menu = container(Column::with_children(rows).spacing(ACTION_MENU_SPACING))
+        let menu = container(Column::with_children(rows))
             .padding(ACTION_MENU_PADDING)
             .width(WIDTH)
             .height(height)

@@ -351,6 +351,9 @@ impl<'a, M, R: AdvancedRenderer> FocusControl<'a, M, R> {
 #[derive(Default)]
 struct State {
     focused: bool,
+    /// The control's id at the last diff. iced keeps state by place, so
+    /// this tells when another control has taken the place.
+    id: Option<iced::widget::Id>,
 }
 
 impl iced::advanced::widget::operation::Focusable for State {
@@ -382,13 +385,22 @@ where
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::default())
+        tree::State::new(State {
+            focused: false,
+            id: Some(self.id.clone()),
+        })
     }
 
     fn diff(&self, tree: &mut tree::Tree) {
         tree.diff_children(std::slice::from_ref(&self.content));
+        let state = tree.state.downcast_mut::<State>();
+        if state.id.as_ref() != Some(&self.id) {
+            // The next Enter would press a button nobody moved to.
+            state.unfocus();
+            state.id = Some(self.id.clone());
+        }
         if !self.enabled {
-            tree.state.downcast_mut::<State>().unfocus();
+            state.unfocus();
         }
     }
 
@@ -1070,5 +1082,33 @@ mod tests {
         assert!(tree.state.downcast_ref::<State>().focused);
         let (messages, _) = send(&mut widget, &mut tree, &node, over, key_event(Named::Enter));
         assert!(matches!(messages.as_slice(), [crate::Message::Undo]));
+    }
+
+    /// Focuses a control, puts one with `id` in its place, and says whether
+    /// that has focus, then whether Enter presses it.
+    fn replaced_by(id: &'static str, enabled: bool) -> (bool, bool) {
+        let view = |id: &'static str, enabled, message| -> Element<'static, crate::Message> {
+            control(iced::widget::button("Button").into(), enabled, id, message)
+        };
+        let size = Size::new(100.0, 40.0);
+        let mut laid = crate::layout_probe::lay_out(view("save", true, crate::Message::Undo), size);
+        laid.run(Box::new(
+            iced::advanced::widget::operation::focusable::focus::<()>("save".into()),
+        ));
+        assert_eq!(laid.focused(), ["save".into()]);
+        let next = view(id, enabled, crate::Message::Rebuild);
+        let mut laid = crate::layout_probe::relay_out(next, laid.into_tree(), size);
+        let focused = !laid.focused().is_empty();
+        let (messages, _) = press(&mut laid, Named::Enter, keyboard::Modifiers::empty());
+        (focused, !messages.is_empty())
+    }
+
+    #[test]
+    fn a_control_that_takes_anothers_place_doesnt_take_its_focus() {
+        assert_eq!(replaced_by("reload", true), (false, false));
+        assert_eq!(replaced_by("reload", false), (false, false));
+        // The same control with something else to send keeps it.
+        assert_eq!(replaced_by("save", true), (true, true));
+        assert_eq!(replaced_by("save", false), (false, false));
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Row, button, column, container, mouse_area, row, scrollable, text};
+use iced::widget::{Column, Row, button, column, container, mouse_area, row, scrollable, text};
 use iced::{Center, Element, Font, Point, Rectangle, Task, border};
 use wineo_core::library::Progress;
 use wineo_core::source::{Platform, Store};
@@ -154,7 +154,7 @@ fn press_row<T: Ord>(include: &mut BTreeSet<T>, exclude: &mut BTreeSet<T>, value
     }
 }
 
-fn store_id(store: Store) -> String {
+pub(crate) fn store_id(store: Store) -> String {
     format!("library-filter-store-{}", store.id())
 }
 
@@ -577,10 +577,11 @@ impl App {
             heading(tr!("filters-presets"), palette),
         ]
         .spacing(ACTION_MENU_SPACING);
-        for item in self.presets_view() {
-            rows = rows.push(item);
-        }
-        rows = rows.push(ui::separator(palette));
+        // One child however many rows they take, so a filter toggled below
+        // keeps its focus when that brings in Update.
+        rows = rows
+            .push(Column::with_children(self.presets_view()).spacing(ACTION_MENU_SPACING))
+            .push(ui::separator(palette));
         // Each row: its label, mark, id, and what a click and an exclude send.
         let filters = &self.filters;
         let stores = stores.into_iter().map(|store| {

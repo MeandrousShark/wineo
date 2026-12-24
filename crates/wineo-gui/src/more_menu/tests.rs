@@ -911,3 +911,16 @@ fn the_wider_layout_switch_fits_its_menu_row_at_150_percent() {
     assert!(segment.x - menu.x > 48.0, "{segment:?} in {menu:?}");
     assert!(right(menu) <= right_edge(&app) + 1.0, "{menu:?}");
 }
+
+#[test]
+fn a_row_keeps_its_focus_when_another_folds_in_above_it() {
+    let (_root, mut app) = library(150);
+    let mut window = Window::new(&mut app);
+    open(&mut app, &mut window);
+    window.press(&mut app, Named::ArrowDown);
+    assert_eq!(window.focused(&app), ids(LAYOUT_ID));
+    at_size(&mut app, 200);
+    window.frame(&mut app);
+    assert_eq!(app.more_ids()[0], FILTERS_ID);
+    assert_eq!(window.focused(&app), ids(LAYOUT_ID));
+}
