@@ -114,6 +114,13 @@ jobs:
       - name: Mac app script tests
         run: scripts/test-macos-app.sh
 
+      - name: Mac release script tests
+        run: scripts/test-macos-release.sh
+
+      # The real build and disk image, signed ad hoc and never sent to Apple.
+      - name: Mac download dry run
+        run: scripts/macos-release.sh --dry-run
+
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.
   scripts:
@@ -142,6 +149,9 @@ jobs:
       # ones.
       - name: Mac app script tests
         run: scripts/test-macos-app.sh
+
+      - name: Mac release script tests
+        run: scripts/test-macos-release.sh
 
       - name: Tarball tests
         run: scripts/test-tarball.sh
