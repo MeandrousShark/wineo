@@ -57,6 +57,8 @@ fn flips_each(window: &mut Window, expected: &[&str]) {
         let second = std::mem::take(&mut window.sent);
         assert_eq!(second.len(), 1, "{id:?}: {second:?}");
         assert_eq!(window.focused(), focused, "after Enter");
+        window.hold(Named::Enter);
+        assert_eq!(window.sent, [""; 0], "{id:?} held");
         // The keys sent opposite values, so the switch took the first.
         let flipped = if first[0].contains("true") {
             first[0].replace("true", "false")
