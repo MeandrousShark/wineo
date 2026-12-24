@@ -13,6 +13,9 @@ pub struct Language {
     pub name: &'static str,
     /// The pseudo-locale is chosen only by tag, never from a list.
     pub listed: bool,
+    /// Whether it words core's messages too. Without them, core's errors and
+    /// warnings show in English.
+    pub core: bool,
 }
 
 const PSEUDO: &str = "en-x-pseudo";
@@ -23,12 +26,14 @@ pub(crate) static LANGUAGES: [Language; 4] = [
         base: "en-US",
         name: "English",
         listed: true,
+        core: true,
     },
     Language {
         tag: "en-x-pirate",
         base: "en",
         name: "English (Pirate)",
         listed: true,
+        core: false,
     },
     Language {
         // A private-use subtag holds at most eight letters, which rules out
@@ -37,12 +42,14 @@ pub(crate) static LANGUAGES: [Language; 4] = [
         base: "en",
         name: "English (Shakespearean)",
         listed: true,
+        core: false,
     },
     Language {
         tag: PSEUDO,
         base: "en",
         name: "Pseudo",
         listed: false,
+        core: true,
     },
 ];
 

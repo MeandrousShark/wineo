@@ -7,11 +7,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fluent_bundle::{FluentArgs, FluentValue};
-use fluent_syntax::ast::{Entry, Expression, InlineExpression, Pattern, PatternElement, Resource};
+use fluent_syntax::ast::{Entry, Resource};
 use proc_macro2::{TokenStream, TokenTree};
 use syn::parse::{ParseStream, Parser};
 use syn::visit::Visit;
 
+use crate::arguments;
 use crate::bundles::Bundles;
 use crate::languages::{EN_US, LANGUAGES, find};
 use crate::{Catalog, SHARED};
@@ -852,10 +853,10 @@ fn messages(resource: &Resource<&str>) -> Vec<Message> {
             Entry::Message(message) => {
                 let mut args = BTreeSet::new();
                 if let Some(value) = &message.value {
-                    pattern_args(value, &mut args);
+                    arguments::of_pattern(value, &mut args);
                 }
                 for attribute in &message.attributes {
-                    pattern_args(&attribute.value, &mut args);
+                    arguments::of_pattern(&attribute.value, &mut args);
                 }
                 Some(Message {
                     id: message.id.name.to_owned(),
@@ -866,42 +867,4 @@ fn messages(resource: &Resource<&str>) -> Vec<Message> {
             _ => None,
         })
         .collect()
-}
-
-fn pattern_args(pattern: &Pattern<&str>, args: &mut BTreeSet<String>) {
-    for element in &pattern.elements {
-        if let PatternElement::Placeable { expression } = element {
-            expression_args(expression, args);
-        }
-    }
-}
-
-fn expression_args(expression: &Expression<&str>, args: &mut BTreeSet<String>) {
-    match expression {
-        Expression::Select { selector, variants } => {
-            inline_args(selector, args);
-            for variant in variants {
-                pattern_args(&variant.value, args);
-            }
-        }
-        Expression::Inline(inline) => inline_args(inline, args),
-    }
-}
-
-fn inline_args(inline: &InlineExpression<&str>, args: &mut BTreeSet<String>) {
-    match inline {
-        InlineExpression::VariableReference { id } => {
-            args.insert(id.name.to_owned());
-        }
-        InlineExpression::FunctionReference { arguments, .. } => {
-            for positional in &arguments.positional {
-                inline_args(positional, args);
-            }
-            for named in &arguments.named {
-                inline_args(&named.value, args);
-            }
-        }
-        InlineExpression::Placeable { expression } => expression_args(expression, args),
-        _ => {}
-    }
 }

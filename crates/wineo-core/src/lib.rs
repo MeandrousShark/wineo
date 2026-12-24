@@ -61,6 +61,8 @@ pub mod search;
 #[cfg(target_os = "linux")]
 pub mod secret_service;
 pub mod settings;
+#[cfg(test)]
+mod shared_words_tests;
 pub mod shortcut;
 pub mod snapshot;
 pub mod source;

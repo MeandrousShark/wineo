@@ -7,7 +7,7 @@ use fluent_bundle::{FluentArgs, FluentResource};
 use crate::Catalog;
 use crate::languages::{EN_US, LANGUAGES, Language};
 
-type Bundle = FluentBundle<Arc<FluentResource>>;
+pub(crate) type Bundle = FluentBundle<Arc<FluentResource>>;
 
 /// One bundle per shipped language, in `LANGUAGES` order.
 pub(crate) struct Bundles {
@@ -27,10 +27,7 @@ impl Bundles {
         let bundles = LANGUAGES
             .iter()
             .map(|language| {
-                let mut bundle = Bundle::new_concurrent(vec![language.base()]);
-                // Bidi marks are junk in a terminal and only matter for
-                // right-to-left languages, which no catalog is yet.
-                bundle.set_use_isolating(false);
+                let mut bundle = plain_bundle(language);
                 let source = if language.is_pseudo() {
                     bundle.set_transform(Some(accent));
                     EN_US.tag
@@ -70,32 +67,27 @@ impl Bundles {
         id: &str,
         args: Option<&FluentArgs>,
     ) -> Option<String> {
-        let pseudo = language.is_pseudo() && !id.starts_with(PSEUDO_KEEPS);
-        let language = if language.is_pseudo() && !pseudo {
-            EN_US
-        } else {
-            language
-        };
-        if let Some(text) = self.try_format(language, id, args) {
-            return Some(if pseudo { stretch(&text) } else { text });
-        }
-        if language != EN_US {
-            return self.try_format(EN_US, id, args);
-        }
-        None
+        self.exact(language, id, args).or_else(|| {
+            (language != EN_US)
+                .then(|| self.exact(EN_US, id, args))
+                .flatten()
+        })
     }
 
-    fn try_format(
+    /// The message in `language` alone, else None.
+    pub(crate) fn exact(
         &self,
         language: &Language,
         id: &str,
         args: Option<&FluentArgs>,
     ) -> Option<String> {
-        let bundle = &self.bundles[language.index()];
-        let pattern = bundle.get_message(id)?.value()?;
-        let mut errors = Vec::new();
-        let text = bundle.format_pattern(pattern, args, &mut errors);
-        errors.is_empty().then(|| text.into_owned())
+        if !language.is_pseudo() {
+            return format(&self.bundles[language.index()], id, args);
+        }
+        if id.starts_with(PSEUDO_KEEPS) {
+            return format(&self.bundles[EN_US.index()], id, args);
+        }
+        format(&self.bundles[language.index()], id, args).map(|text| stretch(&text))
     }
 
     /// What goes wrong formatting `id` in `language` with `args`: None when
@@ -123,8 +115,25 @@ impl Bundles {
     }
 }
 
+/// An empty bundle for `language`, set up as every one is.
+pub(crate) fn plain_bundle(language: &Language) -> Bundle {
+    let mut bundle = Bundle::new_concurrent(vec![language.base()]);
+    // Bidi marks are junk in a terminal and only matter for right-to-left
+    // languages, which no catalog is yet.
+    bundle.set_use_isolating(false);
+    bundle
+}
+
+/// The message, or None when it's missing or can't be filled in.
+pub(crate) fn format(bundle: &Bundle, id: &str, args: Option<&FluentArgs>) -> Option<String> {
+    let pattern = bundle.get_message(id)?.value()?;
+    let mut errors = Vec::new();
+    let text = bundle.format_pattern(pattern, args, &mut errors);
+    errors.is_empty().then(|| text.into_owned())
+}
+
 /// A catalog with syntax errors still gives the messages that parsed.
-fn parse(source: &str) -> FluentResource {
+pub(crate) fn parse(source: &str) -> FluentResource {
     FluentResource::try_new(source.to_owned()).unwrap_or_else(|(resource, _)| resource)
 }
 

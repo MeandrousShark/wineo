@@ -5906,6 +5906,7 @@ dependencies = [
  "toml_edit",
  "wineo-core",
  "wineo-gog",
+ "wineo-l10n",
  "xz2",
  "zbus",
  "zip",
@@ -5971,7 +5972,6 @@ dependencies = [
  "syn 2.0.119",
  "tempfile",
  "unic-langid",
- "wineo-core",
  "wineo-l10n",
 ]
 

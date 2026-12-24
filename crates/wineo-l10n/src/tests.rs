@@ -474,73 +474,6 @@ fn ts(s: &str) -> Timestamp {
 }
 
 #[test]
-fn shared_helpers_match_cores_english_byte_for_byte() {
-    let zones = [
-        TimeZone::UTC,
-        TimeZone::fixed(jiff::tz::offset(-7)),
-        TimeZone::fixed(jiff::tz::offset(13)),
-    ];
-    let now = ts("2026-03-01T06:30:00Z");
-    with_language("en-US", || {
-        let mut bytes = vec![0, 1, 2, 999, 1023, 1024, 1025, 1536, 10_000, 1_048_575];
-        bytes.extend([1_288_490_189, 2_254_857_830, 320 * 1024 * 1024, u64::MAX]);
-        bytes.extend((0..64).map(|shift| 1_u64 << shift));
-        bytes.extend((0..64).map(|shift| (1_u64 << shift).wrapping_mul(3) / 2));
-        bytes.extend((1..200).map(|n| n * 1_234_567_891));
-        for bytes in bytes {
-            assert_eq!(
-                shared::size(bytes),
-                wineo_core::units::size(bytes),
-                "{bytes}"
-            );
-        }
-        let mut seconds = vec![i64::MIN, -5, 0, 1, 59, 60, 61, 119, 3599, 3600, 3660];
-        seconds.extend([95 * 3600, 107 * 3600 + 19 * 60, i64::MAX]);
-        seconds.extend((0..400).map(|n| n * 997));
-        for seconds in seconds {
-            assert_eq!(
-                shared::duration_hm(seconds),
-                wineo_core::time::duration_hm(seconds),
-                "{seconds}"
-            );
-        }
-        let mut ago = vec![
-            -100,
-            0,
-            1,
-            59,
-            60,
-            61,
-            3599,
-            3600,
-            47 * 3600 + 3599,
-            48 * 3600,
-        ];
-        ago.extend((0..300).map(|n| n * 7919));
-        ago.extend((0..200).map(|n| n * 86_399));
-        for ago in ago {
-            let then = now - jiff::SignedDuration::from_secs(ago);
-            assert_eq!(
-                shared::relative(now, then),
-                wineo_core::time::relative(now, then),
-                "{ago}"
-            );
-        }
-        for zone in &zones {
-            // Clock skew can put a time after now.
-            for hours in -72..(400 * 24) {
-                let then = now - jiff::SignedDuration::from_hours(hours);
-                assert_eq!(
-                    shared::day_label(now, then, zone),
-                    wineo_core::time::day_label(now, then, zone),
-                    "{hours} h before {now} in {zone:?}"
-                );
-            }
-        }
-    });
-}
-
-#[test]
 fn a_pseudo_day_label_is_bracketed_once() {
     let now = ts("2026-09-26T20:00:00Z");
     with_language("en-x-pseudo", || {
@@ -549,6 +482,86 @@ fn a_pseudo_day_label_is_bracketed_once() {
         assert_eq!(label.matches('[').count(), 1, "{label}");
         assert_eq!(label.matches(']').count(), 1, "{label}");
     });
+}
+
+#[test]
+fn an_exact_lookup_never_falls_back() {
+    let none = FluentArgs::new();
+    let exact = |tag: &str, id: &str| message_in(find(tag).unwrap(), id, &none);
+    assert_eq!(exact("en-US", "answer-yes").as_deref(), Some("yes"));
+    assert_eq!(exact("en-x-pirate", "answer-yes").as_deref(), Some("aye"));
+    assert_eq!(exact("en-x-pseudo", "answer-yes").as_deref(), Some("yes"));
+    assert_eq!(
+        exact("en-x-pseudo", "day-today").as_deref(),
+        Some("[ţöðåý]")
+    );
+    assert_eq!(exact("en-US", "no-such-message"), None);
+    // Without its argument it can't be filled in.
+    assert_eq!(exact("en-x-pirate", "duration-minutes"), None);
+    // Only the bundles' own lookup puts English in its place.
+    let bundles = test_bundles();
+    assert_eq!(bundles.exact(pirate(), "only-english", None), None);
+    assert_eq!(
+        bundles.find(pirate(), "only-english", None).as_deref(),
+        Some("Only in English")
+    );
+}
+
+#[test]
+fn messages_on_their_own_need_no_registry() {
+    let catalogs = [
+        Catalog {
+            tag: "en-x-pirate",
+            file: "en-x-pirate/own.ftl",
+            source: "own-greeting = Ahoy\n",
+        },
+        Catalog {
+            tag: "en-US",
+            file: "en-US/own.ftl",
+            source: "own-greeting = Hello { $name }\nown-count = { $count ->\n    [one] { $a }\n   *[other] { $b }\n}\n",
+        },
+    ];
+    let own = Messages::new(EN_US, &catalogs);
+    let greeting = |args| own.format("own-greeting", &args);
+    // No bidi marks around the name.
+    assert_eq!(
+        greeting(args(&[("name", "a {b}")])).as_deref(),
+        Some("Hello a {b}")
+    );
+    assert_eq!(greeting(args(&[])), None);
+    assert_eq!(own.format("own-other", &args(&[])), None);
+    assert_eq!(
+        own.arguments("own-count"),
+        Some(["a", "b", "count"].map(str::to_owned).into())
+    );
+    assert_eq!(own.arguments("own-other"), None);
+    assert_eq!(tr!("own-greeting"), "own-greeting", "nothing is registered");
+}
+
+#[test]
+fn a_tests_catalog_stands_in_for_a_languages_own() {
+    let none = FluentArgs::new();
+    let pseudo = find("en-x-pseudo").unwrap();
+    let today = || message_in(active(), "day-today", &none);
+    let source = "day-today = now\nday-yesterday =\n    .gone = x\n";
+    with_catalog("en-x-pseudo", source, || {
+        assert_eq!(today().as_deref(), Some("now"));
+        assert_eq!(message_in(pseudo, "day-yesterday", &none), None);
+        // Anything it doesn't name is as ever, and so is another language.
+        assert_eq!(
+            message_in(pseudo, "answer-no", &none).as_deref(),
+            Some("no")
+        );
+        assert_eq!(
+            message_in(EN_US, "day-today", &none).as_deref(),
+            Some("today")
+        );
+    });
+    assert_eq!(active(), EN_US);
+    assert_eq!(
+        message_in(pseudo, "day-today", &none).as_deref(),
+        Some("[ţöðåý]")
+    );
 }
 
 #[test]
