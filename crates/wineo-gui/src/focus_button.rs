@@ -480,14 +480,17 @@ where
                 return;
             }
             Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                key:
-                    iced::keyboard::Key::Named(
-                        iced::keyboard::key::Named::ArrowUp | iced::keyboard::key::Named::ArrowDown,
-                    ),
+                key,
                 modifiers,
                 repeat: false,
                 ..
             }) if self.opens
+                && matches!(
+                    key.as_ref(),
+                    iced::keyboard::Key::Named(
+                        iced::keyboard::key::Named::ArrowUp | iced::keyboard::key::Named::ArrowDown
+                    ) | iced::keyboard::Key::Character(" ")
+                )
                 && self.enabled
                 && state.focused
                 && !(modifiers.control() || modifiers.alt() || modifiers.logo()) =>

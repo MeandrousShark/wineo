@@ -170,6 +170,9 @@ impl Page {
                 }
                 Step::none()
             }
+            Event::Appearance(super::appearance::Edit::FontOpen) if self.leave_prompt => {
+                Step::none()
+            }
             Event::Appearance(edit) => {
                 self.edited();
                 let mode = self.system_mode;
@@ -210,7 +213,8 @@ impl Page {
                     iced::widget::operation::focus(iced::widget::Id::new(
                         super::appearance::FONT_SEARCH_ID,
                     ))
-                    .chain(reveal),
+                    .chain(reveal)
+                    .chain(super::choice::close_if_missing(super::appearance::FONT_ID)),
                 )
             }
             Event::BrowseGamesRoot => self.browse_games_root(paths),

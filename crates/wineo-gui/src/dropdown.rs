@@ -27,6 +27,7 @@ pub(crate) fn dropdown<'a, Message: Clone + 'a>(
         escape_passes: false,
         popup_min_width: 0.0,
         gap: GAP,
+        takes_outside: false,
     }
 }
 
@@ -39,17 +40,32 @@ pub(crate) struct Dropdown<'a, Message> {
     escape_passes: bool,
     popup_min_width: f32,
     gap: f32,
+    takes_outside: bool,
 }
 
-/// What a key publishes while the popup is open, whatever has focus inside
-/// it, or None for a key left to the popup and the page.
-type OnKey<'a, Message> = Box<dyn Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a>;
+/// What a key does while the popup is open, whatever has focus inside it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum KeyUse<Message> {
+    Send(Message),
+    /// Publishes this, which closes the popup.
+    Close(Message),
+    /// Left to the page, which closes the popup on it.
+    CloseByPage,
+    /// Left to the popup and the page.
+    Pass,
+}
 
-/// With `on_key`, whether a key was pressed since the popup opened. Until
-/// then a repeat is the key that opened it, still held.
+type OnKey<'a, Message> = Box<dyn Fn(&keyboard::Key, keyboard::Modifiers) -> KeyUse<Message> + 'a>;
+
+/// What `on_key` has seen while the popup is open.
 #[derive(Default)]
 struct State {
-    pressed: bool,
+    /// The keys pressed since it opened. A repeat of any other is a key held
+    /// from before.
+    pressed: Vec<keyboard::Key>,
+    /// A key has asked to close it, and the view doesn't show that yet. Keys
+    /// arriving in the same batch are for whatever comes after.
+    closing: bool,
 }
 
 impl<'a, Message: Clone + 'a> Dropdown<'a, Message> {
@@ -58,22 +74,23 @@ impl<'a, Message: Clone + 'a> Dropdown<'a, Message> {
     /// search field has focus.
     pub(crate) fn on_keys(self, up: Message, down: Message, enter: Message) -> Self {
         self.on_key(move |key, modifiers| match key {
-            keyboard::Key::Named(Named::ArrowUp) => Some(up.clone()),
-            keyboard::Key::Named(Named::ArrowDown) => Some(down.clone()),
+            keyboard::Key::Named(Named::ArrowUp) => KeyUse::Send(up.clone()),
+            keyboard::Key::Named(Named::ArrowDown) => KeyUse::Send(down.clone()),
             // An open menu takes Tab too, so focus can't leave for the
             // controls behind it.
-            keyboard::Key::Named(Named::Tab) if modifiers.shift() => Some(up.clone()),
-            keyboard::Key::Named(Named::Tab) => Some(down.clone()),
-            keyboard::Key::Named(Named::Enter) => Some(enter.clone()),
-            _ => None,
+            keyboard::Key::Named(Named::Tab) if modifiers.shift() => KeyUse::Send(up.clone()),
+            keyboard::Key::Named(Named::Tab) => KeyUse::Send(down.clone()),
+            keyboard::Key::Named(Named::Enter) => KeyUse::Close(enter.clone()),
+            _ => KeyUse::Pass,
         })
     }
 
-    /// Publishes what `on_key` makes of each key while the popup is open.
-    /// The key that opened the popup does nothing more while it's held.
+    /// Does what `on_key` makes of each key while the popup is open. A key
+    /// held since before it opened does nothing, and neither does any key
+    /// after one that closes it.
     pub(crate) fn on_key(
         mut self,
-        on_key: impl Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a,
+        on_key: impl Fn(&keyboard::Key, keyboard::Modifiers) -> KeyUse<Message> + 'a,
     ) -> Self {
         self.on_key = Some(Box::new(on_key));
         self
@@ -89,6 +106,13 @@ impl<'a, Message: Clone + 'a> Dropdown<'a, Message> {
     /// The popup touches the control, as a pick list's does.
     pub(crate) fn attached(mut self) -> Self {
         self.gap = 0.0;
+        self
+    }
+
+    /// A press outside only closes the popup, as a pick list's does, and
+    /// doesn't also reach what's under it.
+    pub(crate) fn takes_outside(mut self) -> Self {
+        self.takes_outside = true;
         self
     }
 
@@ -141,7 +165,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Dropdown<'
 
     fn diff(&self, tree: &mut Tree) {
         match &self.popup {
-            Some(popup) => tree.diff_children(&[&self.underlay, popup]),
+            Some(popup) => {
+                tree.diff_children(&[&self.underlay, popup]);
+                tree.state.downcast_mut::<State>().closing = false;
+            }
             None => {
                 tree.diff_children(std::slice::from_ref(&self.underlay));
                 *tree.state.downcast_mut() = State::default();
@@ -261,6 +288,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Dropdown<'
             escape_passes: self.escape_passes,
             min_width: self.popup_min_width,
             gap: self.gap,
+            takes_outside: self.takes_outside,
         })))
     }
 }
@@ -277,6 +305,7 @@ struct Popup<'a, 'b, Message> {
     escape_passes: bool,
     min_width: f32,
     gap: f32,
+    takes_outside: bool,
 }
 
 impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
@@ -346,15 +375,27 @@ impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
                 ..
             }) = event
         {
-            if *repeat && !self.state.pressed {
-                shell.capture_event();
+            if self.state.closing {
                 return;
             }
-            self.state.pressed = true;
-            if let Some(message) = on_key(key, *modifiers) {
-                shell.publish(message);
-                shell.capture_event();
-                return;
+            if !self.state.pressed.contains(key) {
+                if *repeat {
+                    shell.capture_event();
+                    return;
+                }
+                self.state.pressed.push(key.clone());
+            }
+            let answer = on_key(key, *modifiers);
+            self.state.closing = matches!(answer, KeyUse::Close(_) | KeyUse::CloseByPage)
+                || (*key == keyboard::Key::Named(Named::Escape) && !self.escape_passes);
+            match answer {
+                KeyUse::Send(message) | KeyUse::Close(message) => {
+                    shell.publish(message);
+                    shell.capture_event();
+                    return;
+                }
+                KeyUse::CloseByPage => return,
+                KeyUse::Pass => {}
             }
         }
         match event {
@@ -375,7 +416,7 @@ impl<Message: Clone> overlay::Overlay<Message, iced::Theme, iced::Renderer>
             {
                 shell.publish(self.on_dismiss.clone());
                 // The control's own press would open it again on release.
-                if cursor.is_over(self.anchor) {
+                if self.takes_outside || cursor.is_over(self.anchor) {
                     shell.capture_event();
                 }
                 return;

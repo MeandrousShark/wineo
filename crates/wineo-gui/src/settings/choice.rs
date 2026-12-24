@@ -3,6 +3,7 @@
 //! wineo's own, in `dropdown`'s popup. The page holds which one is open.
 
 use iced::advanced::text::{self, Renderer as _};
+use iced::advanced::widget::operation::{Focusable, Outcome};
 use iced::advanced::widget::{Operation, Tree, operate};
 use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, renderer};
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -12,7 +13,7 @@ use wineo_core::paths::Paths;
 
 use super::{Event, Page, Step};
 use crate::Message;
-use crate::dropdown::dropdown;
+use crate::dropdown::{KeyUse, dropdown};
 use crate::theme::Palette;
 use crate::ui::{
     CONTROL_RADIUS, PICK_LIST_PADDING, PickListStyle, ScrollStyle, accent_ink,
@@ -50,6 +51,8 @@ pub(crate) enum MenuEvent {
     Pick(usize),
     /// A press outside the list.
     Dismiss,
+    /// The page doesn't have the dropdown that opened.
+    Missing(Id),
 }
 
 impl Menu {
@@ -91,6 +94,41 @@ fn row_id(index: usize) -> Id {
     Id::from(format!("{LIST_ID}-{index}"))
 }
 
+/// Sends `MenuEvent::Missing` if the page has no dropdown `id`. A press can
+/// wait in line behind what takes its dropdown away, such as a tab change,
+/// and the open list would hold Escape and the sidebar without showing.
+/// Asking the window itself can't go stale as a list of conditions would.
+pub(super) fn close_if_missing(id: impl Into<Id>) -> Task<Message> {
+    operate(FindMissing {
+        id: id.into(),
+        found: false,
+    })
+    .map(|id| send(MenuEvent::Missing(id)))
+}
+
+struct FindMissing {
+    id: Id,
+    found: bool,
+}
+
+impl Operation<Id> for FindMissing {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Id>)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, id: Option<&Id>, _bounds: Rectangle, _state: &mut dyn Focusable) {
+        self.found |= id == Some(&self.id);
+    }
+
+    fn finish(&self) -> Outcome<Id> {
+        if self.found {
+            Outcome::None
+        } else {
+            Outcome::Some(self.id.clone())
+        }
+    }
+}
+
 impl Page {
     pub(super) fn menu_event(&mut self, paths: &Paths, event: MenuEvent) -> Step {
         if let MenuEvent::Open(menu) = event {
@@ -98,10 +136,20 @@ impl Page {
                 return Step::none();
             }
             self.close_menu();
-            let reveal = menu.reveal();
+            let shown = menu.reveal().chain(close_if_missing(menu.id.clone()));
             self.menu = Some(menu);
             // Focus comes back only if the keyboard closes the list.
-            return Step::task(super::unfocus().chain(reveal));
+            return Step::task(super::unfocus().chain(shown));
+        }
+        if let MenuEvent::Missing(id) = &event {
+            let open = match &self.menu {
+                Some(menu) => menu.id == *id,
+                None => *id == Id::new(super::appearance::FONT_ID),
+            };
+            if open {
+                self.close_menu();
+            }
+            return Step::none();
         }
         let Some(menu) = &mut self.menu else {
             return Step::none();
@@ -132,7 +180,7 @@ impl Page {
                 self.menu = None;
                 return Step::none();
             }
-            MenuEvent::Open(_) => unreachable!("handled above"),
+            MenuEvent::Open(_) | MenuEvent::Missing(_) => unreachable!("handled above"),
         };
         Step::task(menu.reveal())
     }
@@ -214,7 +262,8 @@ pub(super) fn shaped_choice<T: ToString + PartialEq>(
     )
     .attached()
     .on_escape(send(MenuEvent::Escape))
-    .on_key(|key, modifiers| key_event(key, modifiers).map(send))
+    .on_key(key_use)
+    .takes_outside()
     .into()
 }
 
@@ -224,19 +273,24 @@ fn send(event: MenuEvent) -> Message {
 
 /// What a key does to the open list. Tab is left to the page, which closes
 /// the list and moves focus on, and so is anything held with a modifier.
-fn key_event(key: &Key, modifiers: Modifiers) -> Option<MenuEvent> {
+fn key_use(key: &Key, modifiers: Modifiers) -> KeyUse<Message> {
+    if *key == Key::Named(Named::Tab) {
+        return KeyUse::CloseByPage;
+    }
     if modifiers.control() || modifiers.alt() || modifiers.logo() {
-        return None;
+        return KeyUse::Pass;
     }
-    match key.as_ref() {
-        Key::Named(Named::ArrowUp) => Some(MenuEvent::Up),
-        Key::Named(Named::ArrowDown) => Some(MenuEvent::Down),
-        Key::Named(Named::Home) => Some(MenuEvent::Home),
-        Key::Named(Named::End) => Some(MenuEvent::End),
-        Key::Named(Named::Enter | Named::Space) => Some(MenuEvent::Enter),
-        Key::Character(letter) => Some(MenuEvent::Letter(letter.to_owned())),
-        _ => None,
-    }
+    KeyUse::Send(send(match key.as_ref() {
+        Key::Named(Named::ArrowUp) => MenuEvent::Up,
+        Key::Named(Named::ArrowDown) => MenuEvent::Down,
+        Key::Named(Named::Home) => MenuEvent::Home,
+        Key::Named(Named::End) => MenuEvent::End,
+        Key::Named(Named::Enter | Named::Space) | Key::Character(" ") => {
+            return KeyUse::Close(send(MenuEvent::Enter));
+        }
+        Key::Character(letter) => MenuEvent::Letter(letter.to_owned()),
+        _ => return KeyUse::Pass,
+    }))
 }
 
 /// iced's pick list as a picture of the closed control: a press sends

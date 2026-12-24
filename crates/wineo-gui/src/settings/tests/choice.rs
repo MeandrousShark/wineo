@@ -15,7 +15,7 @@ use wineo_core::library::Motion;
 
 use super::*;
 use crate::theme::Palette;
-use appearance::{Edit, FONT_ID, FONT_SEARCH_ID, MOTION_ID};
+use appearance::{Edit, FONT_ID, FONT_SEARCH_ID, MOTION_ID, SIZE_ID};
 
 const WINDOW: Size = Size::new(1200.0, 800.0);
 
@@ -48,8 +48,8 @@ fn key_pressed(key: Key, modifiers: Modifiers, repeat: bool) -> iced::Event {
 
 type Found = Arc<Mutex<Vec<(Option<Id>, Rectangle, bool)>>>;
 
-/// Every focusable and container: its id, its bounds less any scrolling,
-/// and whether it has focus.
+/// Every focusable, container, and text: its id, or a text's words, its
+/// bounds less any scrolling, and whether it has focus.
 struct Look {
     found: Found,
     offsets: Vec<f32>,
@@ -78,6 +78,9 @@ impl Operation for Look {
     }
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
         self.add(id, bounds, false);
+    }
+    fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+        self.add(Some(&Id::from(text.to_owned())), bounds, false);
     }
     fn focusable(&mut self, id: Option<&Id>, bounds: Rectangle, state: &mut dyn Focusable) {
         self.add(id, bounds, state.is_focused());
@@ -156,34 +159,44 @@ impl Window {
             return;
         };
         let runtime = self.runtime.clone();
-        crate::test_tasks::each_ready(&runtime, &mut stream, |action| {
-            if let iced_runtime::Action::Widget(operation) = action {
-                self.operate(operation);
+        crate::test_tasks::each_ready(&runtime, &mut stream, |action| match action {
+            iced_runtime::Action::Widget(operation) => self.operate(operation),
+            iced_runtime::Action::Output(message @ Message::Settings(Event::Menu(_))) => {
+                self.update(message);
             }
+            _ => {}
         });
     }
 
     fn event(&mut self, event: iced::Event) -> Status {
+        self.batch(vec![event])[0]
+    }
+
+    /// Hands every event to the view as it is before the first of them, the
+    /// way the runtime does with events that arrive together.
+    fn batch(&mut self, events: Vec<iced::Event>) -> Vec<Status> {
         let cursor = self.cursor;
-        let (messages, status) = self.with_ui(|ui, renderer| {
+        let (messages, statuses) = self.with_ui(|ui, renderer| {
             let mut messages = Vec::new();
             let (_, statuses) = ui.update(
-                std::slice::from_ref(&event),
+                &events,
                 cursor,
                 renderer,
                 &mut iced::advanced::clipboard::Null,
                 &mut messages,
             );
-            (messages, statuses[0])
+            (messages, statuses)
         });
-        // The runtime hands over what the widgets sent before the event.
+        // The runtime hands over what the widgets sent before the events.
         for message in messages {
             self.update(message);
         }
-        if let Some(message) = crate::event_message(event, status) {
-            self.update(message);
+        for (event, status) in events.into_iter().zip(&statuses) {
+            if let Some(message) = crate::event_message(event, *status) {
+                self.update(message);
+            }
         }
-        status
+        statuses
     }
 
     fn key(&mut self, key: Named) -> Status {
@@ -645,6 +658,129 @@ fn the_mouse_opens_points_picks_and_leaves_no_ring() {
 }
 
 #[test]
+fn a_click_outside_the_list_only_closes_it() {
+    let (_root, mut window) = appearance_window(WINDOW);
+    window.update(Message::Settings(Event::Appearance(Edit::InterfaceSize(
+        110,
+    ))));
+    show(&mut window, MOTION_ID);
+    let motion = window.bounds(MOTION_ID).center();
+    let revert = window.bounds(tr!("pages-revert")).center();
+    window.click(motion);
+    assert!(window.highlighted().is_some());
+    window.click(revert);
+    assert_eq!(window.highlighted(), None);
+    assert!(window.page().is_dirty(), "the draft is kept");
+    window.click(revert);
+    assert!(!window.page().is_dirty(), "the next click reverts");
+}
+
+fn pressed(key: Named) -> iced::Event {
+    key_pressed(Key::Named(key), Modifiers::empty(), false)
+}
+
+#[test]
+fn a_key_after_one_that_closes_the_list_in_the_same_batch_isnt_the_lists() {
+    // Each second key would pick a choice other than the current one.
+    for (keys, focused) in [
+        ([Named::End, Named::Tab, Named::Enter], FONT_ID),
+        ([Named::End, Named::Escape, Named::Enter], SIZE_ID),
+    ] {
+        let (_root, mut window) = appearance_window(WINDOW);
+        window.focus(SIZE_ID);
+        window.key(Named::Enter);
+        let statuses = window.batch(keys.map(pressed).to_vec());
+        assert_eq!(statuses[2], Status::Ignored, "{keys:?}");
+        assert_eq!(window.highlighted(), None);
+        assert!(!window.page().is_dirty(), "{keys:?}");
+        assert_eq!(window.focused(), Some(Id::new(focused)), "{keys:?}");
+    }
+    // The second Enter finds the list closed, and the page has it.
+    let (_root, mut window) = appearance_window(WINDOW);
+    for id in [MOTION_ID, FONT_ID] {
+        window.focus(id);
+        window.key(Named::Enter);
+        assert_eq!(
+            window.batch(vec![pressed(Named::Enter), pressed(Named::Enter)]),
+            [Status::Captured, Status::Ignored]
+        );
+        assert!(!window.page().any_menu_open());
+        // And the next list takes keys again.
+        window.key(Named::Enter);
+        assert_eq!(window.key(Named::ArrowDown), Status::Captured);
+        window.key(Named::Escape);
+        assert!(!window.page().any_menu_open());
+    }
+}
+
+#[test]
+fn enter_with_no_font_found_leaves_the_list_taking_keys() {
+    let (_root, mut window) = appearance_window(WINDOW);
+    window.focus(FONT_ID);
+    window.key(Named::Enter);
+    window.update(Message::Settings(Event::Appearance(Edit::FontQuery(
+        "no such family".to_owned(),
+    ))));
+    window.key(Named::Enter);
+    assert!(window.page().font_open());
+    assert_eq!(window.key(Named::ArrowDown), Status::Captured);
+}
+
+#[test]
+fn a_press_queued_behind_a_tab_change_opens_nothing() {
+    for id in [MOTION_ID, FONT_ID] {
+        let (_root, mut window) = appearance_window(WINDOW);
+        show(&mut window, id);
+        window.cursor = Cursor::Available(window.bounds(id).center());
+        window.focus(Tab::General.id());
+        window.batch(vec![
+            pressed(Named::Enter),
+            iced::Event::Mouse(mouse::Event::ButtonPressed(Button::Left)),
+            iced::Event::Mouse(mouse::Event::ButtonReleased(Button::Left)),
+        ]);
+        assert_eq!(window.page().tab, Tab::General);
+        assert!(!window.page().navigation_blocked(), "{id}");
+    }
+}
+
+#[test]
+fn font_stays_closed_behind_the_leave_prompt() {
+    let (_root, mut window) = appearance_window(WINDOW);
+    window.app.settings.as_mut().unwrap().leave_prompt = true;
+    window.update(Message::Settings(Event::Appearance(Edit::FontOpen)));
+    assert!(!window.page().font_open());
+}
+
+#[test]
+fn a_key_held_since_before_the_list_opened_never_acts_on_it() {
+    let (_root, mut window) = appearance_window(WINDOW);
+    for id in [MOTION_ID, FONT_ID] {
+        window.focus(id);
+        window.key(Named::Enter);
+        window.key(Named::ArrowDown);
+        window.hold(Named::Enter);
+        assert!(window.page().any_menu_open(), "{id}");
+        assert!(!window.page().is_dirty(), "{id}");
+        window.key(Named::Escape);
+    }
+}
+
+#[test]
+fn a_space_that_arrives_as_text_opens_and_picks() {
+    let (_root, mut window) = appearance_window(WINDOW);
+    let none = Modifiers::empty();
+    window.focus(MOTION_ID);
+    window.letter(" ", none);
+    window.key(Named::End);
+    window.letter(" ", none);
+    assert_eq!(window.highlighted(), None);
+    assert_eq!(window.motion(), crate::motion::Choice::ALL[2].0);
+    window.focus(FONT_ID);
+    window.letter(" ", none);
+    assert!(window.page().font_open());
+}
+
+#[test]
 fn control_and_the_wheel_over_a_closed_dropdown_change_nothing() {
     let (_root, mut window) = appearance_window(WINDOW);
     show(&mut window, MOTION_ID);
@@ -787,7 +923,8 @@ fn font_opens_and_closes_from_the_keyboard_and_the_mouse_like_the_others() {
 fn only_one_list_is_open() {
     let (_root, mut window) = appearance_window(WINDOW);
     window.update(Message::Settings(Event::Appearance(Edit::FontOpen)));
-    window.update(Message::Settings(menu_opened()));
+    let menu = Menu::new(MOTION_ID, Vec::new(), None);
+    window.update(Message::Settings(Event::Menu(MenuEvent::Open(menu))));
     assert!(!window.page().font_open() && window.page().menu.is_some());
     window.update(Message::Settings(Event::Appearance(Edit::FontOpen)));
     assert!(window.page().font_open() && window.page().menu.is_none());
@@ -1050,12 +1187,13 @@ fn tab_shows_each_control_it_lands_on_with_its_ring() {
             let mut seen = 0;
             loop {
                 window.event(key_pressed(Key::Named(Named::Tab), modifiers, false));
-                let Some((_, bounds, _)) = window.look().into_iter().find(|found| found.2) else {
+                let Some((id, bounds, _)) = window.look().into_iter().find(|found| found.2) else {
                     break;
                 };
                 seen += 1;
-                if bounds.y + bounds.height <= viewport.y {
-                    continue; // The tab bar above.
+                // The tab bar is above what scrolls.
+                if Tab::ALL.iter().any(|tab| id == Some(Id::new(tab.id()))) {
+                    continue;
                 }
                 assert!(
                     crate::layout_probe::within(bounds.expand(2.0), viewport.expand(0.5)),
@@ -1148,7 +1286,10 @@ fn the_quit_prompt_leaves_focus_alone_outside_settings() {
 /// Plain widgets Settings may only build in the file that gives them keys,
 /// so one added later can't be a control Tab passes by. Text naming one in
 /// a comment is fine.
-const OWNED: [(&str, &[&str]); 1] = [("choice.rs", &["pick_list", "PickList", "combo_box"])];
+const OWNED: [(&str, &[&str]); 1] = [(
+    "choice.rs",
+    &["pick_list", "PickList", "combo_box", "ComboBox"],
+)];
 
 #[test]
 fn settings_builds_its_dropdowns_only_through_choice() {
