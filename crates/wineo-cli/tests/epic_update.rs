@@ -1114,3 +1114,5 @@ fn a_game_legendary_wants_checked_is_repaired_before_it_updates() {
     );
     assert_eq!(epic.sweep(), Vec::<i32>::new());
 }
+
+mod english_text;

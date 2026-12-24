@@ -521,3 +521,5 @@ fn an_up_to_date_game_still_says_its_dlc_ownership_couldnt_be_told() {
         stderr(&out)
     );
 }
+
+mod english_text;
