@@ -440,4 +440,6 @@ fn move_out(directory: &Path) -> Result<PathBuf> {
 }
 
 #[cfg(test)]
+mod english_text;
+#[cfg(test)]
 mod tests;

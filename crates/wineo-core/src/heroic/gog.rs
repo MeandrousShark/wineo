@@ -463,6 +463,8 @@ fn gog_entry(
 }
 
 #[cfg(test)]
+mod english_text;
+#[cfg(test)]
 mod tests {
     use std::fs;
 
