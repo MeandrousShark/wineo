@@ -111,7 +111,6 @@ core-trash-payload-unsafe = unsafe payload at { $path }
 core-trash-stage-collision = staging collision at { $path }
 core-trash-copy-unverified = metadata copy verification failed at { $path }
 core-trash-stage-gone = staging disappeared
-core-trash-stage-copy-gone = staged copy disappeared at { $path }
 core-trash-destination-occupied = trash destination occupied: { $path }
 core-trash-source-unavailable = source storage unavailable
 core-trash-payload-unmovable = large payload cannot be moved on its filesystem: { $path }
