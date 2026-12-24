@@ -44,6 +44,15 @@ fn a_failed_removal_shows_the_top_of_its_error() {
         removal(&home, "game", false),
         "invalid pending marker at /LOCKS/.trash-pending/trash-broken.toml"
     );
+    // This one has a cause the app leaves out: the path is not a folder.
+    let home = Home::new();
+    home.config("game", "kind = 'native'\n");
+    let state = home.paths.runtime_dir("game");
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    fs::write(&state, "").unwrap();
+    let shown = removal(&home, "game", false)
+        .replace(home.fixed(state.to_str().unwrap()).as_str(), "/STATE");
+    assert_eq!(shown, "failed to read /STATE/operation.toml");
 }
 
 /// An undo shows the whole chain, with the home as a tilde.

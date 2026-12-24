@@ -40,12 +40,12 @@ fn an_unreadable_library_shows_its_own_line_and_not_the_parse_error() {
 #[test]
 fn another_error_shows_its_chain_with_the_home_as_a_tilde() {
     let home = Home::new();
+    let context = format!(
+        "failed to write {0}/a.toml, {0}2/a.toml, or {0}",
+        home.path().display()
+    );
     let error = Error::Io {
-        context: format!(
-            "failed to write {0}/a.toml, {0}2/a.toml, or {0}",
-            home.path().display()
-        )
-        .into(),
+        context: context.as_str().into(),
         source: std::io::Error::from_raw_os_error(13),
     };
     assert_eq!(

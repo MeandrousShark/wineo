@@ -547,6 +547,31 @@ fn a_runs_log_has_wineos_own_lines() {
     );
 }
 
+/// The game waits for the hook, whose code is told only when it ends first.
+#[test]
+fn a_started_hook_that_failed_is_in_the_log() {
+    let f = Fixture::new();
+    let game = f.root.path().join("bin/game");
+    write_script(
+        &game,
+        "#!/bin/sh\ni=0\nwhile [ ! -e \"$0.hook\" ] && [ \"$i\" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\nsleep 1\n",
+    );
+    write(
+        &f,
+        "game",
+        &format!(
+            "kind = 'native'\n[hooks]\nstarted = ': >\"{0}.hook\"; exit 4'\n[targets.game]\nexe = '{0}'\n",
+            game.display()
+        ),
+    );
+    check(&f, &f.run(&["start", "game"]), 0, "Started game\n", "");
+    f.wait_for_run_end("game", "exited");
+    assert_eq!(
+        fixed(&f, &f.log("game")),
+        "wineo: warning: the started hook exited with code 4.\n"
+    );
+}
+
 #[test]
 fn a_restore_that_cant_save_notes_prints_them() {
     let f = Fixture::new();
