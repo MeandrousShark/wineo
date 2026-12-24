@@ -538,6 +538,7 @@ impl Page {
                 body = body.push(text(tr!("tools-arguments")).size(14));
                 body = body.push(
                     Chips {
+                        id: "tools-arguments".to_owned(),
                         items: &self.arguments,
                         input: &self.argument,
                         placeholder: tr!("tools-add-argument").into(),
@@ -545,6 +546,7 @@ impl Page {
                         on_input: Box::new(Event::Argument),
                         on_add: Event::AddArgument,
                         on_remove: Box::new(Event::RemoveArgument),
+                        keyed: |message, _| message,
                         enabled,
                     }
                     .view(palette),
@@ -594,6 +596,7 @@ impl Page {
                 body = body.push(text(tr!("tools-one-off")).size(17));
                 body = body.push(
                     Chips {
+                        id: "tools-verbs".to_owned(),
                         items: &self.verbs,
                         input: &self.verb,
                         placeholder: tr!("tools-add-verb").into(),
@@ -604,6 +607,7 @@ impl Page {
                         on_input: Box::new(Event::Verb),
                         on_add: Event::AddVerb,
                         on_remove: Box::new(Event::RemoveVerb),
+                        keyed: |message, _| message,
                         enabled,
                     }
                     .view(palette),
@@ -611,6 +615,7 @@ impl Page {
                 body = body.push(text(tr!("tools-additional")).size(14));
                 body = body.push(
                     Chips {
+                        id: "tools-extras".to_owned(),
                         items: &self.extras,
                         input: &self.extra,
                         placeholder: tr!("tools-add-exact").into(),
@@ -618,6 +623,7 @@ impl Page {
                         on_input: Box::new(Event::Extra),
                         on_add: Event::AddExtra,
                         on_remove: Box::new(Event::RemoveExtra),
+                        keyed: |message, _| message,
                         enabled,
                     }
                     .view(palette),

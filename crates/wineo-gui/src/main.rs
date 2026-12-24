@@ -616,6 +616,8 @@ pub(crate) enum Message {
     SettingsTick,
     /// A key or mouse button press, which counts as focus while unfocused.
     Pressed,
+    /// The mouse's Back button.
+    MouseBack,
     Loaded(Result<Vec<Card>, String>),
     LibraryReloaded(u64, Result<Vec<Card>, String>),
     /// An explicit reload's cards with `library.toml`'s problem from the
@@ -1642,13 +1644,21 @@ impl App {
             self.feature_notice = None;
         }
         self.import_toast.expire(Instant::now());
+        // The mouse's Back does what an Escape no widget took does, and only
+        // Settings asks which it was.
+        let mouse_back = matches!(message, Message::MouseBack);
+        let message = if mouse_back {
+            app_pad::back_message()
+        } else {
+            message
+        };
         let Some(message) = self.unrepeated(message) else {
             return Task::none();
         };
         if self.message_blocked(&message) {
             return Task::none();
         }
-        let task = match self.route(message) {
+        let task = match self.route(message, mouse_back) {
             ControlFlow::Break(task) => return task,
             ControlFlow::Continue(task) => task,
         };
@@ -1765,7 +1775,7 @@ impl App {
 
     /// Routes one message to its handler. `Break` skips the bookkeeping
     /// `update_message` does after a handler that ran to the end.
-    fn route(&mut self, message: Message) -> Early {
+    fn route(&mut self, message: Message, mouse_back: bool) -> Early {
         ControlFlow::Continue(match message {
             Message::SnapshotsEnvironment(name) => self.open_snapshots(Some(name)),
             Message::Snapshots(event) => self.snapshots_update(event),
@@ -1938,7 +1948,8 @@ impl App {
                     Task::batch([refresh, self.release_held_error(), motion])
                 }
             }
-            Message::Section(section) => self.navigate_section(section),
+            // From a key, where the sidebar's click is `SectionClicked`.
+            Message::Section(section) => self.by_key(|app| app.navigate_section(section)),
             Message::SectionClicked(section) => {
                 let task = self.navigate_section(section);
                 if section == sidebar::Section::Library
@@ -2197,6 +2208,7 @@ impl App {
             Message::Key(key, modifiers, status) if self.flow.is_some() => {
                 self.flow_key(key, modifiers, status)?
             }
+            Message::Key(..) if mouse_back && self.settings.is_some() => self.settings_escape(true),
             Message::Key(key, modifiers, status) => self.page_key(key, modifiers, status)?,
             Message::Pad(event) => self.pad_event(event),
             Message::Adapter(report) => self.adapter_report(report),
@@ -2213,8 +2225,8 @@ impl App {
                 self.pad_hint = None;
                 Task::none()
             }
-            // `update_message` turns every repeat into a `Key` or drops it.
-            Message::KeyRepeat(..) => Task::none(),
+            // `update_message` turns these into a `Key` or drops them.
+            Message::KeyRepeat(..) | Message::MouseBack => Task::none(),
             Message::KeyWithFocus(key, modifiers, status, focused) => self.handle_key(
                 key,
                 modifiers,
@@ -2874,14 +2886,10 @@ pub(crate) fn event_message(event: iced::Event, status: iced::event::Status) -> 
         iced::Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
             Some(Message::Modifiers(modifiers))
         }
-        // Ignored regardless of status: a text input or button that saw the
-        // click must not turn Back into a captured key that pages skip.
+        // Whatever its status: a text input or button that saw the click
+        // must not turn Back into a captured key that pages skip.
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
-            Some(Message::Key(
-                keyboard::Key::Named(keyboard::key::Named::Escape),
-                keyboard::Modifiers::empty(),
-                iced::event::Status::Ignored,
-            ))
+            Some(Message::MouseBack)
         }
         _ => None,
     }

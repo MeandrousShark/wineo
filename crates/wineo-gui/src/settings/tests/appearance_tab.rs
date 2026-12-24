@@ -148,6 +148,8 @@ fn not_following_lists_every_theme_once() {
     expected.push(id(COPY_ID));
     expected.push(id(READABILITY_ID));
     expected.extend(DROPDOWNS.map(id));
+    // The edit turned these on.
+    expected.extend([view::REVERT_ID, view::SAVE_ID].map(id));
     assert_eq!(focusable_ids(&app, &paths), expected);
     assert_eq!(page_of(&app).changes(), 1);
 }

@@ -21,6 +21,7 @@ use crate::ui;
 
 const NO_ID: &str = "epic-download-no";
 const YES_ID: &str = "epic-download-yes";
+const CANCEL_ID: &str = "epic-download-cancel";
 
 /// How often the download's count may change on screen.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -302,7 +303,7 @@ impl Offer {
                 content = content.push(
                     row![
                         Space::new().width(Fill),
-                        crate::focus_button::answer(
+                        crate::focus_button::quiet_answer(
                             ui::secondary_button(tr!("legendary-no"), palette)
                                 .on_press(Event::Decline)
                                 .into(),
@@ -310,7 +311,7 @@ impl Offer {
                             NO_ID,
                             Event::Decline,
                         ),
-                        crate::focus_button::answer(
+                        crate::focus_button::quiet_answer(
                             ui::accent_button(
                                 tr!("legendary-yes"),
                                 palette.primary,
@@ -334,10 +335,14 @@ impl Offer {
                     progress_label(received, size, canceling),
                     palette,
                 ));
-                content = content.push(
+                content = content.push(crate::focus_button::quiet_answer(
                     ui::secondary_button(tr!("pages-cancel"), palette)
-                        .on_press_maybe((!canceling).then_some(Event::Cancel)),
-                );
+                        .on_press_maybe((!canceling).then_some(Event::Cancel))
+                        .into(),
+                    !canceling,
+                    CANCEL_ID,
+                    Event::Cancel,
+                ));
             }
         }
         content.into()

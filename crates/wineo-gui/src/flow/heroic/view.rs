@@ -228,6 +228,7 @@ impl Page {
                     }
                     body = body.push(
                         Chips {
+                            id: "heroic-arguments".to_owned(),
                             items: &self.draft.arguments,
                             input: &self.draft.argument_input,
                             placeholder: tr!("flow-heroic-one-argument").into(),
@@ -235,6 +236,7 @@ impl Page {
                             on_input: Box::new(Event::ArgumentInput),
                             on_add: Event::ArgumentAdd,
                             on_remove: Box::new(Event::ArgumentRemove),
+                            keyed: |message, _| message,
                             enabled: true,
                         }
                         .view(palette),
@@ -717,6 +719,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
     body = body.push(text(tr!("flow-heroic-environment-variables")).size(13));
     body = body.push(
         Chips {
+            id: "heroic-environment".to_owned(),
             items: &draft.environment,
             input: &draft.environment_input,
             placeholder: "KEY=VALUE".into(),
@@ -724,6 +727,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
             on_input: Box::new(Event::EnvironmentInput),
             on_add: Event::EnvironmentAdd,
             on_remove: Box::new(Event::EnvironmentRemove),
+            keyed: |message, _| message,
             enabled: true,
         }
         .view(palette),
@@ -816,6 +820,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
         body = body.push(text(tr!("flow-heroic-extra-arguments")).size(13));
         body = body.push(
             Chips {
+                id: "heroic-gamescope-args".to_owned(),
                 items: &draft.gamescope.args,
                 input: &draft.gamescope.args_input,
                 placeholder: tr!("flow-heroic-one-argument").into(),
@@ -823,6 +828,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
                 on_input: Box::new(Event::GamescopeArgInput),
                 on_add: Event::GamescopeArgAdd,
                 on_remove: Box::new(Event::GamescopeArgRemove),
+                keyed: |message, _| message,
                 enabled: true,
             }
             .view(palette),

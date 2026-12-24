@@ -10,6 +10,7 @@ pub(crate) mod gog;
 mod handle;
 mod key_settings;
 mod load;
+mod press;
 mod runner_picker;
 pub(crate) mod steam_key;
 pub(crate) mod steamgriddb;
@@ -50,6 +51,9 @@ pub(crate) const CAPTURE_FOR: std::time::Duration = std::time::Duration::from_se
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    /// Another event that a key sent by pressing a button, and where focus
+    /// goes after, or None for nowhere.
+    Keyed(Box<Event>, Option<iced::widget::Id>),
     Back,
     /// Shows a tab of the global page, which only changes the view.
     Tab(Tab),
@@ -1242,6 +1246,9 @@ impl App {
         }
     }
     pub(crate) fn settings_update(&mut self, event: Event) -> Task<Message> {
+        if let Event::Keyed(event, focus) = event {
+            return self.settings_keyed(*event, focus);
+        }
         if let Event::CaptureButton(action) = event {
             return self.toggle_capture(action);
         }
@@ -1493,8 +1500,7 @@ impl App {
         let Some(page) = &mut self.settings else {
             return Task::none();
         };
-        let (prompt, menu_open, global) =
-            (page.leave_prompt, page.any_menu_open(), page.is_global());
+        let prompt = page.leave_prompt;
         if page.capture.is_some() && *key == Key::Named(Named::Escape) {
             page.capture = None;
             return Task::none();
@@ -1506,7 +1512,14 @@ impl App {
                 self.settings_update(Event::Save)
             }
             // The Font dropdown moves its highlight with Tab instead.
-            Key::Named(Named::Tab) if prompt || page.font_open() => Task::none(),
+            Key::Named(Named::Tab) if page.font_open() => Task::none(),
+            Key::Named(Named::Tab) if prompt => {
+                iced::advanced::widget::operate(crate::focus_button::cycle(
+                    &[press::KEEP_EDITING_ID, press::DISCARD_ID],
+                    modifiers.shift(),
+                ))
+                .discard()
+            }
             Key::Named(Named::Tab) => {
                 let step = if modifiers.shift() {
                     iced::widget::operation::focus_previous()
@@ -1521,25 +1534,34 @@ impl App {
                 }
                 .chain(reveal_page())
             }
-            // An open list captures the keyboard's Escape, so this is the
-            // mouse's Back button, which only closes it.
-            Key::Named(Named::Escape) if !captured && menu_open => {
-                page.close_menu();
-                Task::none()
-            }
             // A focused field uses Escape to let go of focus first, so it
             // isn't taken as leaving.
-            Key::Named(Named::Escape) if !captured => {
-                if prompt {
-                    self.settings_update(Event::KeepEditing)
-                } else if global {
-                    // Like Trash and Checkup, a sidebar section isn't left with Escape.
-                    Task::none()
-                } else {
-                    self.settings_update(Event::Back)
-                }
-            }
+            Key::Named(Named::Escape) if !captured => self.settings_escape(false),
             _ => Task::none(),
+        }
+    }
+
+    /// Escape on the page, or the mouse's Back button when `mouse`.
+    pub(crate) fn settings_escape(&mut self, mouse: bool) -> Task<Message> {
+        let Some(page) = &mut self.settings else {
+            return Task::none();
+        };
+        if page.capture.take().is_some() {
+            Task::none()
+        } else if page.any_menu_open() {
+            // An open list captures the keyboard's Escape, so this is the
+            // mouse's, which only closes it.
+            page.close_menu();
+            Task::none()
+        } else if page.leave_prompt {
+            self.settings_update(Event::KeepEditing)
+        } else if page.is_global() {
+            // Like Trash and Checkup, a sidebar section isn't left with Escape.
+            Task::none()
+        } else if mouse {
+            self.settings_update(Event::Back)
+        } else {
+            self.settings_keyed(Event::Back, None)
         }
     }
 }

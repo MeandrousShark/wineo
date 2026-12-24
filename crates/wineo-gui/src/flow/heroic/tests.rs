@@ -3130,3 +3130,44 @@ fn a_second_browse_leaves_the_first_one_open() {
         );
     }
 }
+
+#[test]
+fn ctrl_enter_on_a_chip_submits_once_and_removes_nothing() {
+    use crate::focus_button::press_key;
+    use iced::keyboard::{Key, Modifiers};
+    let root = tempdir().unwrap();
+    let mut page = grid_page(root.path());
+    open_single(&mut page, DUSK);
+    page.draft.arguments = vec!["-a".to_owned(), "-a".to_owned()];
+    let mut app = crate::tests::app();
+    app.flow = Some(crate::flow::Page::Heroic(Box::new(page)));
+    let size = iced::Size::new(1200.0, 800.0);
+    // Add is on only with something typed, which the submit then asks about.
+    for (id, typed) in [
+        ("heroic-arguments-add", "-b"),
+        ("heroic-arguments-remove-0", ""),
+    ] {
+        let Some(crate::flow::Page::Heroic(page)) = &mut app.flow else {
+            unreachable!()
+        };
+        page.draft.argument_input = typed.to_owned();
+        page.error = None;
+        let generation = page.generation;
+        let mut laid = crate::layout_probe::lay_out(app.view(), size);
+        laid.run(Box::new(
+            iced::advanced::widget::operation::focusable::focus::<()>(id.into()),
+        ));
+        assert_eq!(laid.focused(), [id.into()]);
+        let key = Key::Named(Named::Enter);
+        let (published, status) = press_key(&mut laid, key.clone(), Modifiers::COMMAND);
+        assert!(published.is_empty(), "{id}");
+        drop(laid);
+        // The submit's own work isn't run.
+        let _ = app.update(crate::Message::Key(key, Modifiers::COMMAND, status));
+        let page = heroic_page(&app);
+        assert_eq!(page.error.is_some(), !typed.is_empty(), "{id}");
+        let started = u64::from(typed.is_empty());
+        assert_eq!(page.generation, generation + started, "{id}");
+        assert_eq!(page.draft.arguments, ["-a", "-a"], "{id}");
+    }
+}

@@ -597,17 +597,14 @@ fn back_is_the_mouse_back_button() {
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)),
         iced::event::Status::Captured,
     );
-    let (
-        Some(Message::Key(mouse_key, mouse_modifiers, mouse_status)),
-        Message::Key(key, modifiers, status),
-    ) = (mouse, back_message())
-    else {
-        panic!("both are keys");
+    assert!(matches!(mouse, Some(Message::MouseBack)));
+    let Message::Key(key, modifiers, status) = back_message() else {
+        panic!("a key");
     };
-    assert_eq!(
-        (key, modifiers, status),
-        (mouse_key, mouse_modifiers, mouse_status)
-    );
+    // What the mouse's message is handled as.
+    assert_eq!(key, Key::Named(Named::Escape));
+    assert!(modifiers.is_empty());
+    assert_eq!(status, iced::event::Status::Ignored);
 
     // It closes the panel in the Library.
     let (_home, mut app) = ready();

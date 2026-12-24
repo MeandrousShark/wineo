@@ -181,7 +181,7 @@ impl App {
             if status == iced::event::Status::Captured {
                 Task::none()
             } else {
-                self.navigate_section(section)
+                self.by_key(|app| app.navigate_section(section))
             }
         } else if self.settings.is_some() {
             self.settings_key(&key, modifiers, status == iced::event::Status::Captured)

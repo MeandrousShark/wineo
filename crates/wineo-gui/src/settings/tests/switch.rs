@@ -236,10 +236,10 @@ fn escape_and_control_s_on_a_switch_do_what_they_do_without_it() {
     window.key(Named::Escape);
     assert!(window.page().leave_prompt);
     // The switch behind the prompt has let go of the keys.
-    assert_eq!(window.focused(), None);
+    assert_eq!(window.focused(), Some(Id::new(press::KEEP_EDITING_ID)));
     window.key(Named::Space);
+    assert!(!window.page().leave_prompt);
     assert_eq!(editor(window.page()).form.draft.gamemode, Some(true));
-    window.key(Named::Escape);
     window.focus("settings-gamemode");
     window.event(key_pressed(
         Key::Character("s".into()),

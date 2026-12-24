@@ -2096,7 +2096,7 @@ fn mouse_button(button: iced::mouse::Button) -> iced::Event {
 
 fn back_key(status: iced::event::Status) -> Message {
     event_message(mouse_button(iced::mouse::Button::Back), status)
-        .expect("Back should map to a key message")
+        .expect("Back should have a message")
 }
 
 /// Delivers a mouse Back press to a page that handles keys directly.
@@ -2104,26 +2104,22 @@ pub(crate) fn press_back(app: &mut App, status: iced::event::Status) {
     let _ = app.update(back_key(status));
 }
 
-/// Delivers a mouse Back press on the library, where the Key message
+/// Delivers a mouse Back press on the library, where its Escape
 /// continues as KeyWithFocus once the search focus is known.
 fn press_back_in_library(app: &mut App, status: iced::event::Status) {
-    let Message::Key(key, modifiers, status) = back_key(status) else {
-        panic!("Back should map to a key message");
+    let _ = app.update(back_key(status));
+    let Message::Key(key, modifiers, status) = app_pad::back_message() else {
+        panic!("Back should be handled as a key");
     };
-    let _ = app.update(Message::Key(key.clone(), modifiers, status));
     let _ = app.update(Message::KeyWithFocus(key, modifiers, status, false));
 }
 
 #[test]
-fn mouse_back_maps_to_uncaptured_escape_and_forward_does_nothing() {
+fn mouse_back_has_its_own_message_and_forward_does_nothing() {
     for status in [iced::event::Status::Ignored, iced::event::Status::Captured] {
         assert!(matches!(
             event_message(mouse_button(iced::mouse::Button::Back), status),
-            Some(Message::Key(
-                keyboard::Key::Named(keyboard::key::Named::Escape),
-                modifiers,
-                iced::event::Status::Ignored,
-            )) if modifiers.is_empty()
+            Some(Message::MouseBack)
         ));
         for button in [
             iced::mouse::Button::Forward,
