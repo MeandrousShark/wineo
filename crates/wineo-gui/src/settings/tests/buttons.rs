@@ -13,6 +13,7 @@ use super::choice::{WINDOW, Window, busy, environment_window, key_pressed};
 use super::*;
 use crate::settings::epic as account;
 use crate::sidebar::Section;
+use appearance::{Edit, Slot};
 use load::{ProgramChoice, Scan};
 use press::{DISCARD_ID, KEEP_EDITING_ID};
 use view::{BACK_ID, RELOAD_ID, REVERT_ID, SAVE_ID};
@@ -190,13 +191,16 @@ fn tab_walks_a_wine_environment_with_several_targets() {
         "settings-wayland",
         "settings-gamescope",
     ];
-    expected.extend(["field"; 4]);
     expected.extend([
+        "settings-gamescope-width",
+        "settings-gamescope-height",
+        "settings-gamescope-output_width",
+        "settings-gamescope-output_height",
         "settings-gamescope-filter",
         "settings-gamescope-scaler",
         "settings-gamescope-window",
-        "field",
-        "field",
+        "settings-gamescope-fps_limit",
+        "settings-gamescope-fps_limit_unfocused",
         "settings-gamescope-grab_cursor",
         "settings-gamescope-args-remove-0",
         "settings-gamescope-args-remove-1",
@@ -238,13 +242,16 @@ fn tab_walks_a_wine_environment_with_several_targets() {
         "settings-target-game-gamescope",
         "settings-target-game-gamescope-reset",
     ]);
-    expected.extend(["field"; 4]);
     expected.extend([
+        "settings-target-game-gamescope-width",
+        "settings-target-game-gamescope-height",
+        "settings-target-game-gamescope-output_width",
+        "settings-target-game-gamescope-output_height",
         "settings-target-game-gamescope-filter",
         "settings-target-game-gamescope-scaler",
         "settings-target-game-gamescope-window",
-        "field",
-        "field",
+        "settings-target-game-gamescope-fps_limit",
+        "settings-target-game-gamescope-fps_limit_unfocused",
         "settings-target-game-gamescope-grab_cursor",
         "settings-target-game-gamescope-args-remove-0",
         "settings-target-game-gamescope-args-input",
@@ -573,7 +580,7 @@ fn the_forms_that_open_on_the_page_are_stops_too() {
         "settings-pick-0",
         "settings-pick-1",
         "settings-held-back",
-        "field",
+        "settings-add-name",
         "field",
         "settings-add-browse",
         "settings-add-cancel",
@@ -1035,4 +1042,236 @@ fn control_enter_presses_nothing_on_a_chip() {
     let enter = key_pressed(Key::Named(Named::Enter), Modifiers::COMMAND, false);
     assert_eq!(window.event(enter), Status::Ignored);
     assert!(!window.page().is_dirty());
+}
+
+/// A custom theme with its name field open, on the Appearance tab.
+fn themed_window() -> (tempfile::TempDir, Paths, Window) {
+    let (root, paths, mut window) = global_window(Capabilities::LINUX);
+    settings(&mut window, Event::Tab(Tab::Appearance));
+    settings(&mut window, Event::Appearance(Edit::Copy(Slot::Dark)));
+    (root, paths, window)
+}
+
+fn theme_id(window: &Window) -> String {
+    let View::Global(editor) = &window.page().view else {
+        unreachable!()
+    };
+    editor.appearance.themes[0].id.clone()
+}
+
+#[test]
+fn tab_skips_a_locked_global_pages_fields_and_buttons() {
+    let (_root, _paths, mut window) = themed_window();
+    let theme = theme_id(&window);
+    settings(
+        &mut window,
+        Event::Appearance(Edit::RenameOpen(theme.clone())),
+    );
+    settings(&mut window, Event::Appearance(Edit::AskDelete(theme)));
+    settings(&mut window, Event::NewEnvKey("NEW".into()));
+    window.app.settings.as_mut().unwrap().saving = true;
+    for (tab, body) in [
+        // The keys and the stores' logins save on their own.
+        (Tab::General, &ART[4..]),
+        (Tab::Appearance, &[]),
+        (Tab::Controller, &[]),
+        (
+            Tab::Stores,
+            &["settings-steam-key-set", "settings-steam-key-remove"],
+        ),
+        (Tab::Advanced, &[]),
+    ] {
+        walks_tab(&mut window, &TABS, tab, body, &[]);
+    }
+}
+
+#[test]
+fn a_key_opening_a_form_goes_into_it_and_its_cancel_comes_back() {
+    let (_root, _paths, mut window) = full_window(TALL);
+    let target = "settings-target-game-gamescope";
+    for (open, first, close) in [
+        (
+            "settings-add-target".to_owned(),
+            "settings-add-name".to_owned(),
+            "settings-add-cancel".to_owned(),
+        ),
+        (
+            format!("{target}-remove"),
+            format!("{target}-keep"),
+            format!("{target}-keep"),
+        ),
+    ] {
+        lands(&mut window, &open, Some(&first));
+        lands(&mut window, &close, Some(&open));
+        clicks(&mut window, &open);
+        clicks(&mut window, &close);
+    }
+    // Edit here copies the environment's fields, and the first takes focus.
+    let here = format!("{target}-edit-here");
+    lands(
+        &mut window,
+        &here,
+        Some(&format!("{target}-gamescope-width")),
+    );
+    settings(&mut window, Event::Revert);
+    clicks(&mut window, &here);
+    // Removing the target for good leaves focus nowhere.
+    settings(
+        &mut window,
+        Event::Target("game".to_owned(), TargetEdit::AskRemove),
+    );
+    lands(&mut window, "settings-target-game-confirm", None);
+}
+
+#[test]
+fn set_key_goes_into_its_field_and_cancel_comes_back() {
+    let (_root, _paths, mut window) = global_window(Capabilities::LINUX);
+    for (tab, key) in [
+        (Tab::General, "settings-steamgriddb-key"),
+        (Tab::Stores, "settings-steam-key"),
+    ] {
+        settings(&mut window, Event::Tab(tab));
+        let (set, cancel) = (format!("{key}-set"), format!("{key}-cancel"));
+        lands(&mut window, &set, Some(&format!("{key}-field")));
+        lands(&mut window, &cancel, Some(&set));
+        clicks(&mut window, &set);
+        clicks(&mut window, &cancel);
+    }
+}
+
+#[test]
+fn canceling_a_login_comes_back_to_log_in() {
+    let (_root, _paths, mut window) = global_window(Capabilities::LINUX);
+    settings(&mut window, Event::Tab(Tab::Stores));
+    let open = |window: &mut Window| {
+        let page = window.app.settings.as_mut().unwrap();
+        page.gog.status = Some(gog::Status::LoggedOut);
+        page.gog.input_open = true;
+        page.epic.status = Some(account::Status {
+            account: account::Account::LoggedOut,
+            legendary: account::Program::Missing,
+        });
+        page.epic.input_open = true;
+    };
+    for store in ["gog", "epic"] {
+        let cancel = format!("settings-{store}-cancel");
+        open(&mut window);
+        lands(
+            &mut window,
+            &cancel,
+            Some(&format!("settings-{store}-log-in")),
+        );
+        open(&mut window);
+        clicks(&mut window, &cancel);
+    }
+}
+
+#[test]
+fn a_themes_name_field_and_question_take_focus_from_a_key_and_give_it_back() {
+    use theme_colors::{DELETE_ID, KEEP_ID, NAME_ID, RENAME_APPLY_ID, RENAME_CANCEL_ID, RENAME_ID};
+    let (_root, _paths, mut window) = themed_window();
+    lands(&mut window, RENAME_ID, Some(NAME_ID));
+    lands(&mut window, RENAME_CANCEL_ID, Some(RENAME_ID));
+    lands(&mut window, RENAME_ID, Some(NAME_ID));
+    lands(&mut window, RENAME_APPLY_ID, Some(RENAME_ID));
+    lands(&mut window, DELETE_ID, Some(KEEP_ID));
+    lands(&mut window, KEEP_ID, Some(DELETE_ID));
+
+    // A name that another theme has leaves the field open.
+    settings(&mut window, Event::Appearance(Edit::Copy(Slot::Dark)));
+    let View::Global(editor) = &window.page().view else {
+        unreachable!()
+    };
+    let shown = editor.appearance.draft.dark.clone();
+    let other = editor
+        .appearance
+        .themes
+        .iter()
+        .find(|theme| theme.id != shown)
+        .unwrap()
+        .name
+        .clone();
+    lands(&mut window, RENAME_ID, Some(NAME_ID));
+    settings(&mut window, Event::Appearance(Edit::RenameText(other)));
+    lands(&mut window, RENAME_APPLY_ID, Some(NAME_ID));
+
+    // A click moves focus into neither.
+    settings(&mut window, Event::Appearance(Edit::RenameCancel));
+    for (button, inside) in [(RENAME_ID, NAME_ID), (DELETE_ID, KEEP_ID)] {
+        click_on(&mut window, button);
+        assert!(window.stops().contains_id(inside));
+        assert_ne!(window.focused(), Some(Id::new(inside)));
+    }
+}
+
+#[test]
+fn revert_is_no_stop_while_the_page_reloads_after_a_save() {
+    let (_root, paths, mut window) = full_window(TALL);
+    let page = window.app.settings.as_mut().unwrap();
+    let _ = page.reload_after(&paths, Mode::Replace, true);
+    page.changed_on_disk = true;
+    assert!(page.locked() && !page.saving);
+    assert!(!window.stops().contains_id(REVERT_ID));
+    // Any other reload takes a Revert.
+    let page = window.app.settings.as_mut().unwrap();
+    page.pending = None;
+    let _ = page.reload(&paths, Mode::Replace);
+    assert!(window.stops().contains_id(REVERT_ID));
+}
+
+#[test]
+fn the_mouses_back_shows_no_ring_whatever_key_comes_with_it() {
+    let back = iced::Event::Mouse(mouse::Event::ButtonPressed(Button::Back));
+    let shift = key_pressed(Key::Named(Named::Shift), Modifiers::SHIFT, false);
+    for events in [[shift.clone(), back.clone()], [back, shift]] {
+        let mut window = prompted(|window| {
+            window.batch(events.to_vec());
+        });
+        assert_eq!(window.focused(), None, "{events:?}");
+        window.key(Named::Escape);
+        window.key(Named::Escape);
+        assert_eq!(window.focused(), Some(Id::new(KEEP_EDITING_ID)));
+    }
+}
+
+#[test]
+fn escape_is_the_keyboards_after_back_closed_the_quit_prompt() {
+    let window = prompted(|window| {
+        busy(&mut window.app);
+        let close = window.app.window_event(iced::window::Event::CloseRequested);
+        window.update(close);
+        assert!(window.app.close_prompt);
+        window.event(iced::Event::Mouse(mouse::Event::ButtonPressed(
+            Button::Back,
+        )));
+        assert!(!window.app.close_prompt && !window.page().leave_prompt);
+        window.key(Named::Escape);
+    });
+    let mut window = window;
+    assert_eq!(window.focused(), Some(Id::new(KEEP_EDITING_ID)));
+}
+
+#[test]
+fn reset_keeps_its_whole_label_in_the_narrowest_window_in_every_language() {
+    let mut widths = Vec::new();
+    for language in wineo_l10n::listed() {
+        wineo_l10n::with_language(language.tag, || {
+            let (_root, _paths, mut wide) = full_window(TALL);
+            let (_root, _paths, mut narrow) = full_window(NARROW);
+            for switch in ["settings-gamemode", "settings-target-game-mangohud"] {
+                let reset = format!("{switch}-reset");
+                let (whole, folded) = (wide.bounds(reset.clone()), narrow.bounds(reset));
+                assert_eq!(folded.size(), whole.size(), "{} {switch}", language.tag);
+                let card = narrow.bounds("settings-scroll");
+                assert!(
+                    folded.x >= card.x && folded.x + folded.width <= card.x + card.width,
+                    "{} {switch} {folded:?} {card:?}",
+                    language.tag
+                );
+                widths.push(whole.width);
+            }
+        });
+    }
+    // The languages say it in different lengths, so each was really shown.
+    assert!(widths.iter().any(|width| *width != widths[0]), "{widths:?}");
 }

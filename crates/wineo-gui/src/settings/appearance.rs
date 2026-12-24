@@ -384,7 +384,7 @@ impl Form {
     }
     /// Whether a custom theme other than `id` is called `name`, ignoring case
     /// the way core's rename does, so the inline check agrees with the save.
-    fn name_taken(&self, name: &str, id: Option<&str>) -> bool {
+    pub(super) fn name_taken(&self, name: &str, id: Option<&str>) -> bool {
         let name = wineo_core::name::fold_case(name);
         self.themes.iter().any(|theme| {
             Some(theme.id.as_str()) != id && wineo_core::name::fold_case(&theme.name) == name

@@ -45,6 +45,8 @@ pub(super) const REVERT_ID: &str = "settings-revert";
 pub(super) const SAVE_ID: &str = "settings-save";
 pub(super) const RELOAD_ID: &str = "settings-reload";
 const NEW_ENV_ID: &str = "settings-env-new-name";
+const ADD_TARGET_ID: &str = "settings-add-target";
+const ADD_NAME_ID: &str = "settings-add-name";
 const STEAM_KEY_ID: &str = "settings-steam-key";
 const STEAMGRIDDB_KEY_ID: &str = "settings-steamgriddb-key";
 pub(super) const CHECKUP_ID: &str = "settings-open-checkup";
@@ -214,7 +216,7 @@ impl Page {
             actions = actions.push(crate::spinner::spinner(palette, 16.0));
             actions = actions.push(text(tr!("pages-saving")).size(14).color(palette.muted));
         }
-        let revert_enabled = !self.saving && (self.is_dirty() || self.changed_on_disk);
+        let revert_enabled = !self.locked() && (self.is_dirty() || self.changed_on_disk);
         actions = actions.push(press::secondary(
             REVERT_ID,
             tr!("pages-revert"),
@@ -1618,6 +1620,7 @@ pub(super) fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a,
     let mut rows = column![with_notes(account, notes)].spacing(12);
     if input_open {
         let field = text_input(&placeholder, input.as_str())
+            .id(key_field_id(id))
             .secure(true)
             .on_input_maybe(
                 busy.is_none()
@@ -1640,7 +1643,7 @@ pub(super) fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a,
                     format!("{id}-cancel"),
                     tr!("pages-cancel"),
                     busy.is_none(),
-                    send(cancel),
+                    Press::then(send(cancel), Some(format!("{id}-set").into())),
                     palette,
                 ),
             ]
@@ -1655,7 +1658,7 @@ pub(super) fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a,
                 tr!("settings-set-key"),
                 palette.primary,
                 busy.is_none(),
-                send(open),
+                Press::then(send(open), Some(key_field_id(id).into())),
             ));
         }
         if saved != Some(false) {
@@ -1670,6 +1673,10 @@ pub(super) fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a,
         rows = rows.push(buttons);
     }
     rows.into()
+}
+
+fn key_field_id(id: &str) -> String {
+    format!("{id}-field")
 }
 
 /// What a key or an account is waiting on, beside a spinner.
@@ -1879,7 +1886,10 @@ pub(super) fn gog_row<'a>(
                     "settings-gog-cancel",
                     tr!("pages-cancel"),
                     settings.busy.is_none(),
-                    gog_send(GogEvent::LoginCancel),
+                    Press::then(
+                        gog_send(GogEvent::LoginCancel),
+                        Some("settings-gog-log-in".into()),
+                    ),
                     palette,
                 ),
             ]
@@ -2030,7 +2040,10 @@ pub(super) fn epic_row<'a>(
                     "settings-epic-cancel",
                     tr!("pages-cancel"),
                     settings.busy.is_none(),
-                    epic_send(EpicEvent::LoginCancel),
+                    Press::then(
+                        epic_send(EpicEvent::LoginCancel),
+                        Some("settings-epic-log-in".into()),
+                    ),
                     palette,
                 ),
             ]
@@ -2473,7 +2486,10 @@ fn inherited_fields<'a>(
         format!("{}-edit-here", target_id(target)),
         tr!("settings-edit-here"),
         !locked,
-        target_event(target, TargetEdit::GamescopeHere),
+        Press::then(
+            target_event(target, TargetEdit::GamescopeHere),
+            Some(field_id(&target_id(target), Field::ALL[0]).into()),
+        ),
         palette,
     ))
     .into()
@@ -2498,7 +2514,10 @@ fn remove_target<'a>(
             format!("{}-remove", target_id(target)),
             tr!("settings-remove-target"),
             !locked,
-            target_event(target, TargetEdit::AskRemove),
+            Press::then(
+                target_event(target, TargetEdit::AskRemove),
+                Some(format!("{}-keep", target_id(target)).into()),
+            ),
             palette,
         ));
     }
@@ -2548,7 +2567,10 @@ fn remove_target<'a>(
             format!("{}-keep", target_id(target)),
             tr!("settings-keep-target"),
             true,
-            send(Event::KeepTarget),
+            Press::then(
+                send(Event::KeepTarget),
+                Some(format!("{}-remove", target_id(target)).into()),
+            ),
             palette,
         ),
         press::accent(
@@ -2580,10 +2602,10 @@ fn add_target(
 ) -> Element<'_, Message> {
     if !editor.add_open {
         return press::secondary(
-            "settings-add-target",
+            ADD_TARGET_ID,
             tr!("settings-add-target"),
             true,
-            send(Event::AddOpen(true)),
+            Press::then(send(Event::AddOpen(true)), Some(ADD_NAME_ID.into())),
             palette,
         );
     }
@@ -2674,6 +2696,7 @@ fn add_target(
         tr!("settings-add-path-hint")
     };
     let name = text_input(&tr!("settings-add-name-placeholder"), &new.name)
+        .id(ADD_NAME_ID)
         .on_input_maybe((!locked).then_some(|name| send(Event::NewTargetName(name))))
         .on_submit_maybe(can_add.then(|| send(Event::TargetAdd)))
         .width(Fill)
@@ -2740,7 +2763,7 @@ fn add_target(
                 "settings-add-cancel",
                 tr!("pages-cancel"),
                 true,
-                send(Event::AddOpen(false)),
+                Press::then(send(Event::AddOpen(false)), Some(ADD_TARGET_ID.into())),
                 palette,
             ),
             press::accent(
@@ -3074,6 +3097,10 @@ enum FieldEdit {
     ArgsRemove(usize),
 }
 
+fn field_id(owner: &str, field: Field) -> String {
+    format!("{owner}-gamescope-{}", field.key())
+}
+
 /// `owner` starts the controls' ids, since a target's card has these fields
 /// too. `menu` is the page's open list.
 fn gamescope_fields<'a>(
@@ -3099,7 +3126,7 @@ fn gamescope_fields<'a>(
                     .collect();
                 choice(
                     menu,
-                    format!("{owner}-gamescope-{}", field.key()),
+                    field_id(owner, field),
                     options,
                     Some(&fields.choice(field)),
                     move |choice| on(FieldEdit::Choice(field, choice)),
@@ -3107,7 +3134,7 @@ fn gamescope_fields<'a>(
                 )
             }
             Field::GrabCursor => switch(
-                format!("{owner}-gamescope-{}", field.key()),
+                field_id(owner, field),
                 fields.grab_cursor,
                 move |on_| send(on(FieldEdit::GrabCursor(on_))),
                 locked,
@@ -3131,6 +3158,7 @@ fn gamescope_fields<'a>(
             }
             _ => {
                 let input = text_input(&unset, fields.text(field))
+                    .id(field_id(owner, field))
                     .on_input_maybe(
                         (!locked).then_some(move |value| send(on(FieldEdit::Text(field, value)))),
                     )
