@@ -61,9 +61,8 @@ For Debian 12 and later, install the `.deb` from the latest
 repository yet, so repeat this to update:
 
 ```sh
-version=1.14.0
-curl -LO https://github.com/MeandrousShark/wineo/releases/download/v$version/wineo_${version}_amd64.deb
-sudo apt install ./wineo_${version}_amd64.deb
+curl -fLO https://github.com/MeandrousShark/wineo/releases/latest/download/wineo_latest_amd64.deb &&
+  sudo apt install ./wineo_latest_amd64.deb
 ```
 
 ### Fedora
@@ -131,17 +130,21 @@ Each [release](https://github.com/MeandrousShark/wineo/releases) has a
 `.deb`, an `.rpm`, and a `wineo-X.Y.Z-x86_64-linux.tar.gz`, built for x86_64
 Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, and
 later). The tarball needs no root. Its `install.sh` puts everything under
-`~/.local`, including the menu entry, completions, and man pages:
+`~/.local`, including the menu entry, completions, and man pages. Repeat this
+to update:
 
 ```sh
-version=1.14.0
-curl -LO https://github.com/MeandrousShark/wineo/releases/download/v$version/wineo-$version-x86_64-linux.tar.gz
-tar -xzf wineo-$version-x86_64-linux.tar.gz
-wineo-$version-x86_64-linux/install.sh
+dir=$(mktemp -d) &&
+  curl -fL -o "$dir/wineo.tar.gz" https://github.com/MeandrousShark/wineo/releases/latest/download/wineo-latest-x86_64-linux.tar.gz &&
+  tar -xzf "$dir/wineo.tar.gz" -C "$dir" --strip-components=1 &&
+  "$dir/install.sh"
 ```
 
-To remove it, run `install.sh --uninstall`. Give `install.sh` a folder to
-install somewhere else.
+To remove it, run the same commands with `--uninstall` after `install.sh`. Give
+`install.sh` a folder to install somewhere else.
+
+Each release has the same files under their version too, for keeping one or
+pinning it. `SHA256SUMS` covers both names.
 
 On Ubuntu or Debian, install these packages with `sudo apt install`. The
 desktop app uses all of them, and the terminal program needs
