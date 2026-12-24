@@ -231,3 +231,30 @@ fn a_lost_run_that_had_ended_says_what_couldnt_be_logged() {
         ]
     );
 }
+
+#[test]
+fn a_removal_a_last_run_stops_says_how_to_clean_it_up() {
+    let f = Fixture::new();
+    f.native("tool", "");
+    f.lost_run("tool");
+    let refused = || {
+        format!(
+            "{:#}",
+            crate::trash::remove(&f.paths, "tool", true).unwrap_err()
+        )
+        .replace(f.paths.runtime_dir("tool").to_str().unwrap(), "/RUN")
+    };
+    assert_eq!(
+        refused(),
+        "tool's last run was lost; clean it up with `wineo stop tool` first"
+    );
+    fs::write(
+        f.paths.runtime_dir("tool").join("state.toml"),
+        "status = [\n",
+    )
+    .unwrap();
+    assert_eq!(
+        refused(),
+        "tool's run state cannot be read; clean it up with `wineo stop tool` first: invalid state file /RUN/state.toml"
+    );
+}

@@ -294,3 +294,20 @@ fn a_steam_games_install_state_reads_in_words() {
         ),
     ]);
 }
+
+#[test]
+fn an_art_record_with_the_wrong_file_lists_the_ones_it_can_have() {
+    let path = std::path::Path::new("/art/art.toml");
+    let refused =
+        |text: &str| crate::error::chain(&crate::art::ArtConfig::parse(path, text).unwrap_err());
+    each([
+        (
+            refused("[icon]\nfile = 'icon.gif'\nmanual = '/a'\n"),
+            "invalid config /art/art.toml: `icon.file` must be one of icon.png, icon.svg, icon.ico, icon.jpg",
+        ),
+        (
+            refused("[targets.alt.hero]\nfile = 'icon.png'\nmanual = '/a'\n"),
+            "invalid config /art/art.toml: `targets.alt.hero.file` must be one of hero.png, hero.svg, hero.jpg, hero.webp",
+        ),
+    ]);
+}
