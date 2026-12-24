@@ -32,6 +32,10 @@ fn the_trash_is_worded_in_the_language_in_effect() {
         (&["restore", "a/b"][..], "invalid trash ID `a/b`"),
         (&["trash"], "manifest.toml can't be parsed"),
         (&["prune", &id, "--yes"], "its manifest can't be parsed"),
+        (
+            &["prune", "--all", "--yes"],
+            "manifest.toml can't be parsed",
+        ),
     ] {
         let [plain, worded] = both(&f, args);
         assert!(plain.contains(english), "{args:?}: {plain}");

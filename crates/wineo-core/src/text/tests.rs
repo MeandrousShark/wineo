@@ -426,9 +426,11 @@ fn a_message_travels_as_one_line() {
 /// A newer wineo's supervisor can send what this one doesn't know.
 #[test]
 fn an_unknown_part_leaves_the_english_half() {
+    // This language could word each of them, so only the check stops it.
+    const LATER: &str = "core-trash-id-invalid = BAD\ncore-trash-later = LATER";
     let message = Message::from(text!("core-trash-id-invalid", id = "x")).spaced();
     let line = message.encode().unwrap();
-    assert_eq!(said(BASIC, &Message::decode(&line).unwrap()), "BAD x");
+    assert_eq!(said(LATER, &Message::decode(&line).unwrap()), "BAD");
     for (known, unknown) in [
         ("core-trash-id-invalid", "core-trash-later"),
         ("[\"id\",", "[\"name\","),
@@ -439,7 +441,7 @@ fn an_unknown_part_leaves_the_english_half() {
         let changed = line.replacen(known, unknown, 1);
         assert_ne!(changed, line, "{known}");
         let back = Message::decode(&changed).unwrap();
-        assert_eq!(said(BASIC, &back), "invalid trash ID `x`", "{unknown}");
+        assert_eq!(said(LATER, &back), "invalid trash ID `x`", "{unknown}");
     }
     for broken in ["", "{}", "[]", "nope", &line[..line.len() - 1]] {
         assert!(Message::decode(broken).is_none(), "{broken}");
