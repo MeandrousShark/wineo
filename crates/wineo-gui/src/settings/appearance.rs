@@ -2,7 +2,7 @@
 //! the system, Improve readability, custom themes, and Accessibility. Its
 //! edits preview at once.
 
-use crate::ui::{pick_list, text_input};
+use crate::ui::text_input;
 use std::collections::{BTreeMap, HashSet};
 
 use iced::theme::Mode;
@@ -12,6 +12,7 @@ use wineo_core::library::{INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion};
 use wineo_core::themes::{ROLES, normalize_color};
 
 use super::Event;
+use super::choice::{Menu, choice};
 use crate::Message;
 use crate::chips::input_style;
 use crate::dropdown::dropdown;
@@ -20,9 +21,8 @@ use crate::library_menu::{CHECK, check_box, icon};
 use crate::motion::Choice as MotionChoice;
 use crate::theme::{self, Appearance, Custom, PRESETS, Palette, Preset, PresetKind, Shown};
 use crate::ui::{
-    ListRow, PICK_LIST_PADDING, PickListStyle, ScrollStyle, accent_ink, dropdown_arrow,
-    dropdown_popup_style, dropdown_style, list_group, list_row, list_row_style, list_row_text,
-    section_heading,
+    ListRow, PICK_LIST_PADDING, ScrollStyle, accent_ink, dropdown_arrow, dropdown_popup_style,
+    dropdown_style, list_group, list_row, list_row_style, list_row_text, section_heading,
 };
 
 pub(crate) const FOLLOW_ID: &str = "appearance-follow-system";
@@ -42,6 +42,8 @@ pub(crate) enum Edit {
     Font(Option<String>),
     FontOpen,
     FontClose,
+    /// Closes it from the keyboard, which keeps focus on the control.
+    FontEscape,
     FontQuery(String),
     /// Moves the highlight up a row when true, down otherwise, wrapping
     /// around at the ends like the Library's menus.
@@ -163,6 +165,10 @@ pub(crate) struct FontPicker {
 pub(crate) fn built_in_label() -> String {
     tr!("settings-font-built-in")
 }
+pub(super) const SIZE_ID: &str = "appearance-size";
+pub(crate) const FONT_ID: &str = "appearance-font";
+pub(super) const LANGUAGE_ID: &str = "appearance-language";
+pub(crate) const MOTION_ID: &str = "appearance-motion";
 pub(crate) const FONT_SEARCH_ID: &str = "appearance-font-search";
 pub(crate) const FONT_LIST_ID: &str = "appearance-font-list";
 
@@ -291,7 +297,7 @@ impl Form {
                     .unwrap_or(0);
                 self.font_picker = Some(picker);
             }
-            Edit::FontClose => self.font_picker = None,
+            Edit::FontClose | Edit::FontEscape => self.font_picker = None,
             Edit::Language(language) => self.draft.language = language,
             Edit::FontQuery(query) => {
                 if let Some(picker) = &mut self.font_picker {
@@ -860,13 +866,14 @@ pub(super) fn send(edit: Edit) -> Message {
 
 pub(super) fn tab(
     form: &Form,
+    menu: Option<&Menu>,
     locked: bool,
     palette: Palette,
     mode: Mode,
 ) -> Element<'static, Message> {
     let draft = &form.draft;
     let choices = choices(&form.themes);
-    let mut content = column![check_row(
+    let content = column![check_row(
         FOLLOW_ID,
         tr!("settings-follow-system"),
         None,
@@ -882,8 +889,11 @@ pub(super) fn tab(
     } else {
         &[Slot::Theme]
     };
+    // One child however many lists there are, so the dropdowns below keep
+    // their place, and their focus, when a reload changes that.
+    let mut lists = column![].spacing(24).width(Fill);
     for slot in slots {
-        content = content.push(
+        lists = lists.push(
             column![
                 section_heading(slot.heading(), palette),
                 theme_list(*slot, &choices, form, locked, palette),
@@ -892,6 +902,7 @@ pub(super) fn tab(
         );
     }
     content
+        .push(lists)
         .push(super::theme_colors::section(form, mode, locked, palette))
         .push(check_row(
             READABILITY_ID,
@@ -907,7 +918,7 @@ pub(super) fn tab(
             column![
                 super::view::setting_row(
                     tr!("settings-interface-size"),
-                    size_choice(draft.interface_size, locked, palette),
+                    size_choice(draft.interface_size, menu, locked, palette),
                     None,
                     palette,
                 ),
@@ -917,10 +928,10 @@ pub(super) fn tab(
                     None,
                     palette,
                 ),
-                language_row(form, locked, palette),
+                language_row(form, menu, locked, palette),
                 super::view::setting_row(
                     tr!("settings-motion"),
-                    motion_choice(draft.motion, locked, palette),
+                    motion_choice(draft.motion, menu, locked, palette),
                     None,
                     palette,
                 ),
@@ -956,18 +967,23 @@ pub(crate) fn size_choices(current: u16) -> Vec<SizeChoice> {
     sizes.into_iter().map(SizeChoice).collect()
 }
 
-pub(super) fn size_choice(size: u16, locked: bool, palette: Palette) -> Element<'static, Message> {
+pub(super) fn size_choice(
+    size: u16,
+    menu: Option<&Menu>,
+    locked: bool,
+    palette: Palette,
+) -> Element<'static, Message> {
     if locked {
         return super::view::locked_choice(&SizeChoice(size).to_string(), palette);
     }
-    pick_list(size_choices(size), Some(SizeChoice(size)), |choice| {
-        send(Edit::InterfaceSize(choice.0))
-    })
-    .on_open(Message::Settings(Event::MenuOpened))
-    .on_close(Message::Settings(Event::MenuClosed))
-    .width(super::view::CONTROL_WIDTH)
-    .wineo_style(palette)
-    .into()
+    choice(
+        menu,
+        SIZE_ID,
+        size_choices(size),
+        Some(&SizeChoice(size)),
+        |choice| Event::Appearance(Edit::InterfaceSize(choice.0)),
+        palette,
+    )
 }
 
 /// What the Font dropdown shows for a family: the built-in one by its label.
@@ -1010,22 +1026,21 @@ pub(super) fn font_choice(
     )
     .padding(PICK_LIST_PADDING)
     .width(super::view::CONTROL_WIDTH)
-    .on_press(send(if open {
-        Edit::FontClose
-    } else {
-        Edit::FontOpen
-    }))
+    .on_press(send(Edit::FontOpen))
     .style(move |_, status| dropdown_style(palette, open, status));
     let control = stack![control, dropdown_arrow(palette, open)];
     let popup = form
         .font_picker
         .as_ref()
         .map(|picker| font_popup(picker, in_use, palette));
-    let control = dropdown(control, popup, send(Edit::FontClose)).on_keys(
-        send(Edit::FontMove(true)),
-        send(Edit::FontMove(false)),
-        send(Edit::FontSubmit),
-    );
+    let control = crate::focus_button::opener(control.into(), FONT_ID, send(Edit::FontOpen));
+    let control = dropdown(control, popup, send(Edit::FontClose))
+        .on_escape(send(Edit::FontEscape))
+        .on_keys(
+            send(Edit::FontMove(true)),
+            send(Edit::FontMove(false)),
+            send(Edit::FontSubmit),
+        );
     // A stack sizes itself to its content, so the width is stated here for
     // the row to see that it can't shrink.
     let control = container(control).width(super::view::CONTROL_WIDTH);
@@ -1033,12 +1048,10 @@ pub(super) fn font_choice(
     // is cut at the control's usual width. Folded narrower it can be cut
     // without one, which is rare enough to leave. While the popup is open
     // the list shows the name, so there is none.
-    if open || crate::tile_title::fit(&label, FONT_LABEL_ROOM, 14.0, font) == label {
-        return control.into();
-    }
+    let hidden = open || crate::tile_title::fit(&label, FONT_LABEL_ROOM, 14.0, font) == label;
     crate::zoom_control::with_tooltip_at(
         control.into(),
-        label,
+        if hidden { String::new() } else { label },
         palette,
         iced::widget::tooltip::Position::Top,
     )
@@ -1209,6 +1222,7 @@ pub(crate) fn language_choices(current: &LanguageChoice) -> Vec<LanguageChoice> 
 
 pub(crate) fn language_row(
     form: &Form,
+    menu: Option<&Menu>,
     locked: bool,
     palette: Palette,
 ) -> Element<'static, Message> {
@@ -1231,32 +1245,34 @@ pub(crate) fn language_row(
             palette,
         );
     }
-    let control = pick_list(language_choices(&current), Some(current), |choice| {
-        send(Edit::Language(choice.setting()))
-    })
-    .on_open(Message::Settings(Event::MenuOpened))
-    .on_close(Message::Settings(Event::MenuClosed))
-    .width(super::view::CONTROL_WIDTH)
-    .wineo_style(palette);
-    super::view::setting_row(label, control.into(), None, palette)
+    let control = choice(
+        menu,
+        LANGUAGE_ID,
+        language_choices(&current),
+        Some(&current),
+        |choice| Event::Appearance(Edit::Language(choice.setting())),
+        palette,
+    );
+    super::view::setting_row(label, control, None, palette)
 }
 
 pub(super) fn motion_choice(
     motion: Motion,
+    menu: Option<&Menu>,
     locked: bool,
     palette: Palette,
 ) -> Element<'static, Message> {
     if locked {
         return super::view::locked_choice(&MotionChoice(motion).to_string(), palette);
     }
-    pick_list(MotionChoice::ALL, Some(MotionChoice(motion)), |choice| {
-        send(Edit::Motion(choice.0))
-    })
-    .on_open(Message::Settings(Event::MenuOpened))
-    .on_close(Message::Settings(Event::MenuClosed))
-    .width(super::view::CONTROL_WIDTH)
-    .wineo_style(palette)
-    .into()
+    choice(
+        menu,
+        MOTION_ID,
+        MotionChoice::ALL,
+        Some(&MotionChoice(motion)),
+        |choice| Event::Appearance(Edit::Motion(choice.0)),
+        palette,
+    )
 }
 
 /// A check row in a grouped surface of its own, so it takes focus and Enter

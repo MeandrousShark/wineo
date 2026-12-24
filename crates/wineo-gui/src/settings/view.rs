@@ -1,4 +1,4 @@
-use crate::ui::{pick_list, text_input};
+use crate::ui::text_input;
 use iced::widget::{
     Column, Space, button, column, container, opaque, row, scrollable, stack, text, toggler,
 };
@@ -11,6 +11,7 @@ use wineo_core::config::{self, Arch};
 use wineo_core::key_store::KeySource;
 use wineo_core::library::{CloseWindow, Desktop, OnStart, OnStop, PadAction};
 
+use super::choice::{Menu, choice};
 use super::form::{
     self, Build, Choice, Field, GamescopeFields, Hook, HookText, List, Source, Switch,
 };
@@ -23,9 +24,7 @@ use crate::fold_row::fold_row;
 use crate::language::tr;
 use crate::panel::{action_button, error_box};
 use crate::theme::Palette;
-use crate::ui::{
-    PickListStyle, ScrollStyle, secondary_button, section as grouped_section, section_heading,
-};
+use crate::ui::{ScrollStyle, secondary_button, section as grouped_section, section_heading};
 use crate::{Message, WHEEL_STEP_SCALE, wheel};
 use wineo_core::paths::Paths;
 
@@ -43,6 +42,12 @@ pub(super) const SHOW_ADVANCED_ID: &str = "settings-show-advanced";
 pub(super) const PREFIX_ID: &str = "settings-prefix";
 const GAME_ID_ID: &str = "settings-game-id";
 const STORE_ID: &str = "settings-store";
+pub(super) const RUNNER_ID: &str = "settings-runner";
+const DEFAULT_RUNNER_ID: &str = "settings-default-runner";
+pub(super) const DEFAULT_ARCH_ID: &str = "settings-default-arch";
+const CLOSE_ID: &str = "settings-closing-window";
+const ON_START_ID: &str = "settings-when-starts";
+const ON_STOP_ID: &str = "settings-when-stops";
 pub(super) fn advanced_switch_label() -> String {
     tr!("settings-advanced-switch")
 }
@@ -298,6 +303,8 @@ fn editor_view<'a>(
     ));
     if !info.native {
         let runner = super::runner_picker::picker(
+            RUNNER_ID,
+            page.menu.as_ref(),
             &info.runners,
             draft.runner.as_deref().unwrap_or_default(),
             page.capabilities,
@@ -360,21 +367,22 @@ fn editor_view<'a>(
         ));
     }
     if gamescope && draft.gamescope {
-        let fields =
-            gamescope_fields(
-                &draft.fields,
-                &editor.args_input,
-                locked,
-                palette,
-                |edit| match edit {
-                    FieldEdit::Text(field, value) => Event::FieldText(field, value),
-                    FieldEdit::Choice(field, choice) => Event::FieldChoice(field, choice),
-                    FieldEdit::GrabCursor(on) => Event::GrabCursor(on),
-                    FieldEdit::ArgsInput(value) => Event::ArgsInput(value),
-                    FieldEdit::ArgsAdd => Event::ArgsAdd,
-                    FieldEdit::ArgsRemove(index) => Event::ArgsRemove(index),
-                },
-            );
+        let fields = gamescope_fields(
+            "settings",
+            page.menu.as_ref(),
+            &draft.fields,
+            &editor.args_input,
+            locked,
+            palette,
+            |edit| match edit {
+                FieldEdit::Text(field, value) => Event::FieldText(field, value),
+                FieldEdit::Choice(field, choice) => Event::FieldChoice(field, choice),
+                FieldEdit::GrabCursor(on) => Event::GrabCursor(on),
+                FieldEdit::ArgsInput(value) => Event::ArgsInput(value),
+                FieldEdit::ArgsAdd => Event::ArgsAdd,
+                FieldEdit::ArgsRemove(index) => Event::ArgsRemove(index),
+            },
+        );
         launch = launch.push(indented(fields));
     }
     if gamescope || switches.iter().any(|switch| caps.has(switch.feature())) {
@@ -387,7 +395,7 @@ fn editor_view<'a>(
     if !info.native && caps.has(Feature::Components) {
         sections = sections.push(section(
             tr!("settings-section-components"),
-            components(name, editor, locked, palette),
+            components(name, editor, page.menu.as_ref(), locked, palette),
             palette,
         ));
     }
@@ -422,7 +430,7 @@ fn editor_view<'a>(
     ));
     sections = sections.push(section(
         tr!("settings-section-targets"),
-        targets(name, editor, caps, locked, resolving, palette),
+        targets(name, editor, page, locked, resolving, palette),
         palette,
     ));
     if page.advanced_settings {
@@ -535,9 +543,13 @@ pub(super) fn global_view<'a>(
 ) -> Element<'a, Message> {
     let content = match tab {
         tabs::Tab::General => general_tab(editor, page, paths, locked, palette),
-        tabs::Tab::Appearance => {
-            super::appearance::tab(&editor.appearance, locked, palette, page.system_mode)
-        }
+        tabs::Tab::Appearance => super::appearance::tab(
+            &editor.appearance,
+            page.menu.as_ref(),
+            locked,
+            palette,
+            page.system_mode,
+        ),
         // The tab names it, so the rows' surface starts the tab without a
         // heading, as Appearance's first row does.
         tabs::Tab::Controller => grouped_section(
@@ -612,9 +624,9 @@ fn general_tab<'a>(
     let desktop = section(
         tr!("settings-section-desktop"),
         if caps.is_macos() {
-            dock_rows(draft.desktop, locked, palette)
+            dock_rows(draft.desktop, page.menu.as_ref(), locked, palette)
         } else {
-            desktop_rows(draft.desktop, locked, palette)
+            desktop_rows(draft.desktop, page.menu.as_ref(), locked, palette)
         },
         palette,
     );
@@ -713,14 +725,8 @@ fn advanced_tab<'a>(
     if !page.advanced_settings {
         return tab.into();
     }
-    tab.push(advanced_sections(
-        editor,
-        paths,
-        page.capabilities,
-        locked,
-        palette,
-    ))
-    .into()
+    tab.push(advanced_sections(editor, page, paths, locked, palette))
+        .into()
 }
 
 /// Show advanced settings, with its note, why it can't be turned off now,
@@ -752,13 +758,16 @@ fn advanced_switch<'a>(page: &'a Page, palette: Palette) -> Element<'a, Message>
 
 fn advanced_sections<'a>(
     editor: &'a global::Editor,
+    page: &'a Page,
     paths: &Paths,
-    caps: Capabilities,
     locked: bool,
     palette: Palette,
 ) -> Element<'a, Message> {
+    let caps = page.capabilities;
     let draft = &editor.form.draft;
     let runner = super::runner_picker::picker(
+        DEFAULT_RUNNER_ID,
+        page.menu.as_ref(),
         &editor.runners,
         &draft.runner,
         caps,
@@ -769,14 +778,14 @@ fn advanced_sections<'a>(
     let arch: Element<'a, Message> = if locked {
         locked_choice(draft.arch.as_str(), palette)
     } else {
-        pick_list(global_arches(caps), Some(draft.arch), |arch| {
-            send(Event::GlobalArch(arch))
-        })
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
+        choice(
+            page.menu.as_ref(),
+            DEFAULT_ARCH_ID,
+            global_arches(caps),
+            Some(&draft.arch),
+            Event::GlobalArch,
+            palette,
+        )
     };
     let mut new_env = column![
         setting_row(tr!("settings-runner"), runner, None, palette),
@@ -964,34 +973,35 @@ impl std::fmt::Display for OnStopChoice {
 
 /// What a start does to the window and what the last stop does, where the
 /// Dock keeps a hidden window, so nothing waits on a tray.
-fn dock_rows<'a>(desktop: Desktop, locked: bool, palette: Palette) -> Element<'a, Message> {
+fn dock_rows<'a>(
+    desktop: Desktop,
+    menu: Option<&Menu>,
+    locked: bool,
+    palette: Palette,
+) -> Element<'a, Message> {
     let on_start: Element<'a, Message> = if locked {
         locked_choice(&DockStartChoice(desktop.on_start).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            ON_START_ID,
             DockStartChoice::ALL,
-            Some(DockStartChoice(desktop.on_start)),
-            |choice| send(Event::GlobalOnStart(choice.0)),
+            Some(&DockStartChoice(desktop.on_start)),
+            |choice| Event::GlobalOnStart(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     let on_stop: Element<'a, Message> = if locked {
         locked_choice(&OnStopChoice(desktop.on_stop).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            ON_STOP_ID,
             OnStopChoice::ALL,
-            Some(OnStopChoice(desktop.on_stop)),
-            |choice| send(Event::GlobalOnStop(choice.0)),
+            Some(&OnStopChoice(desktop.on_stop)),
+            |choice| Event::GlobalOnStop(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     column![
         setting_row(tr!("settings-when-starts"), on_start, None, palette),
@@ -1004,49 +1014,48 @@ fn dock_rows<'a>(desktop: Desktop, locked: bool, palette: Palette) -> Element<'a
 /// The tray switch, what closing the window does, what a start does to it,
 /// and what the last stop does. The choices need the tray, so without it
 /// they stay in place, locked, with why.
-fn desktop_rows<'a>(desktop: Desktop, locked: bool, palette: Palette) -> Element<'a, Message> {
+fn desktop_rows<'a>(
+    desktop: Desktop,
+    menu: Option<&Menu>,
+    locked: bool,
+    palette: Palette,
+) -> Element<'a, Message> {
     let needs_tray = locked || !desktop.tray;
     let close: Element<'a, Message> = if needs_tray {
         locked_choice(&CloseChoice(desktop.close).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            CLOSE_ID,
             CloseChoice::ALL,
-            Some(CloseChoice(desktop.close)),
-            |choice| send(Event::GlobalClose(choice.0)),
+            Some(&CloseChoice(desktop.close)),
+            |choice| Event::GlobalClose(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     let on_start: Element<'a, Message> = if needs_tray {
         locked_choice(&OnStartChoice(desktop.on_start).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            ON_START_ID,
             OnStartChoice::ALL,
-            Some(OnStartChoice(desktop.on_start)),
-            |choice| send(Event::GlobalOnStart(choice.0)),
+            Some(&OnStartChoice(desktop.on_start)),
+            |choice| Event::GlobalOnStart(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     let on_stop: Element<'a, Message> = if needs_tray {
         locked_choice(&OnStopChoice(desktop.on_stop).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            ON_STOP_ID,
             OnStopChoice::ALL,
-            Some(OnStopChoice(desktop.on_stop)),
-            |choice| send(Event::GlobalOnStop(choice.0)),
+            Some(&OnStopChoice(desktop.on_stop)),
+            |choice| Event::GlobalOnStop(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     let mut rows = column![
         switch_row(
@@ -2015,7 +2024,7 @@ fn target_event(target: &str, edit: TargetEdit) -> Message {
 fn targets<'a>(
     name: &'a str,
     editor: &'a Editor,
-    caps: Capabilities,
+    page: &'a Page,
     locked: bool,
     resolving: bool,
     palette: Palette,
@@ -2029,7 +2038,7 @@ fn targets<'a>(
         );
     }
     for target in editor.form.draft.targets.keys() {
-        rows = rows.push(target_card(name, editor, caps, target, locked, palette));
+        rows = rows.push(target_card(name, editor, page, target, locked, palette));
     }
     rows = rows.push(add_target(editor, locked, resolving, palette));
     rows.into()
@@ -2059,10 +2068,24 @@ fn field_height() -> f32 {
     line + f32::from(FIELD_PADDING[0]) * 2.0
 }
 
+/// `row` with `next` under it, as if both were rows of their own. `next` has
+/// a slot either way, so it coming or going doesn't move the rows after it
+/// and drop their focus, which iced keeps by place.
+fn with_slot<'a>(
+    row: Element<'a, Message>,
+    next: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let next: Element<'a, Message> = match next {
+        Some(next) => container(next).padding(iced::Padding::ZERO.top(12)).into(),
+        None => Space::new().into(),
+    };
+    column![row, next].into()
+}
+
 fn target_card<'a>(
     name: &'a str,
     editor: &'a Editor,
-    caps: Capabilities,
+    page: &'a Page,
     target: &'a str,
     locked: bool,
     palette: Palette,
@@ -2097,7 +2120,7 @@ fn target_card<'a>(
     let mut card = column![header].spacing(12);
     if open {
         card = card.push(indented(target_body(
-            name, editor, caps, target, is_default, locked, palette,
+            name, editor, page, target, is_default, locked, palette,
         )));
     }
     container(card)
@@ -2114,7 +2137,7 @@ fn target_card<'a>(
 fn target_body<'a>(
     name: &'a str,
     editor: &'a Editor,
-    caps: Capabilities,
+    page: &'a Page,
     target: &'a str,
     is_default: bool,
     locked: bool,
@@ -2122,8 +2145,27 @@ fn target_body<'a>(
 ) -> Element<'a, Message> {
     let form = &editor.form;
     let info = &editor.info;
+    let caps = page.capabilities;
     let values = &form.draft.targets[target];
     let owned = || target.to_owned();
+    let cwd = setting_row(
+        tr!("settings-cwd"),
+        text_field(
+            &tr!("settings-cwd-placeholder"),
+            &values.cwd,
+            locked,
+            move |cwd| target_event(target, TargetEdit::Cwd(cwd)),
+            palette,
+        ),
+        Some(
+            secondary_button(tr!("pages-browse"), palette)
+                .on_press_maybe(
+                    (!locked).then(|| send(Event::BrowsePath(Some(target.to_owned()), true))),
+                )
+                .into(),
+        ),
+        palette,
+    );
     let mut rows = column![
         setting_row(
             tr!("settings-exe"),
@@ -2161,28 +2203,10 @@ fn target_body<'a>(
             None,
             palette,
         ),
-        setting_row(
-            tr!("settings-cwd"),
-            text_field(
-                &tr!("settings-cwd-placeholder"),
-                &values.cwd,
-                locked,
-                move |cwd| target_event(target, TargetEdit::Cwd(cwd)),
-                palette
-            ),
-            Some(
-                secondary_button(tr!("pages-browse"), palette)
-                    .on_press_maybe(
-                        (!locked).then(|| send(Event::BrowsePath(Some(target.to_owned()), true)))
-                    )
-                    .into()
-            ),
-            palette,
-        ),
     ]
     .spacing(12);
-    if form.draft.targets.len() > 1 {
-        rows = rows.push(switch_row(
+    let default = (form.draft.targets.len() > 1).then(|| {
+        switch_row(
             tr!("settings-default"),
             is_default,
             None,
@@ -2190,12 +2214,13 @@ fn target_body<'a>(
             None,
             locked,
             palette,
-        ));
-    }
+        )
+    });
+    rows = rows.push(with_slot(cwd, default));
     // A hand-written entry in a portable folder can still be turned off.
     let refusal = editor.desktop_refusal().filter(|_| !values.desktop);
     if caps.has(Feature::DesktopEntries) {
-        rows = rows.push(switch_row(
+        let entry = switch_row(
             tr!("settings-desktop-entry"),
             values.desktop,
             None,
@@ -2203,10 +2228,9 @@ fn target_body<'a>(
             None,
             locked || refusal.is_some(),
             palette,
-        ));
-        if let Some(refusal) = refusal {
-            rows = rows.push(text(refusal).size(13).color(palette.muted));
-        }
+        );
+        let refusal = refusal.map(|refusal| text(refusal).size(13).color(palette.muted).into());
+        rows = rows.push(with_slot(entry, refusal));
     }
     rows = rows.push(setting_row(
         tr!("settings-entry-name"),
@@ -2253,6 +2277,8 @@ fn target_body<'a>(
     if let Some(fields) = form.target_fields(target).filter(|_| gamescope) {
         if source == Source::Here {
             rows = rows.push(indented(gamescope_fields(
+                &format!("settings-target-{target}"),
+                page.menu.as_ref(),
                 fields,
                 editor.target_gamescope_args_input(target),
                 locked,
@@ -2575,9 +2601,14 @@ fn add_target(
         .into()
 }
 
+pub(super) fn build_id(component: Component) -> String {
+    format!("settings-build-{}", component.as_str())
+}
+
 fn components<'a>(
     name: &'a str,
     editor: &'a Editor,
+    menu: Option<&Menu>,
     locked: bool,
     palette: Palette,
 ) -> Element<'a, Message> {
@@ -2594,14 +2625,14 @@ fn components<'a>(
                 Component::Vkd3d => &editor.info.vkd3d_builds,
             };
             let choices = form::build_choices(installed, selected.0.as_deref());
-            pick_list(choices, Some(selected), move |build| {
-                send(Event::BuildPicked(component, build))
-            })
-            .on_open(send(Event::MenuOpened))
-            .on_close(send(Event::MenuClosed))
-            .width(CONTROL_WIDTH)
-            .wineo_style(palette)
-            .into()
+            choice(
+                menu,
+                build_id(component),
+                choices,
+                Some(&selected),
+                move |build| Event::BuildPicked(component, build),
+                palette,
+            )
         };
         let refused = editor.build_refusal(name, component).is_some();
         let note: Option<Element<'_, Message>> = if refused && is_set {
@@ -2839,7 +2870,11 @@ enum FieldEdit {
     ArgsRemove(usize),
 }
 
+/// `owner` starts the dropdowns' ids, since a target's card has these fields
+/// too. `menu` is the page's open list.
 fn gamescope_fields<'a>(
+    owner: &str,
+    menu: Option<&Menu>,
     fields: &'a GamescopeFields,
     args_input: &'a str,
     locked: bool,
@@ -2858,14 +2893,14 @@ fn gamescope_fields<'a>(
                 let options: Vec<Choice> = std::iter::once(Choice(None))
                     .chain(field.choices().into_iter().map(|value| Choice(Some(value))))
                     .collect();
-                pick_list(options, Some(fields.choice(field)), move |choice| {
-                    send(on(FieldEdit::Choice(field, choice)))
-                })
-                .on_open(send(Event::MenuOpened))
-                .on_close(send(Event::MenuClosed))
-                .width(CONTROL_WIDTH)
-                .wineo_style(palette)
-                .into()
+                choice(
+                    menu,
+                    format!("{owner}-gamescope-{}", field.key()),
+                    options,
+                    Some(&fields.choice(field)),
+                    move |choice| on(FieldEdit::Choice(field, choice)),
+                    palette,
+                )
             }
             Field::GrabCursor => toggler(fields.grab_cursor)
                 .on_toggle_maybe(

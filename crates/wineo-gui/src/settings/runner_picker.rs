@@ -1,4 +1,4 @@
-use crate::ui::{pick_list, tooltip};
+use crate::ui::tooltip;
 use std::fmt;
 
 use iced::advanced::text::{self, Paragraph};
@@ -8,10 +8,10 @@ use iced::{Element, Font, Size, alignment, border};
 use wineo_core::capabilities::{Capabilities, Feature};
 
 use super::Event;
+use super::choice::{Menu, shaped_choice};
 use super::load::RunnerChoice;
 use crate::Message;
 use crate::theme::Palette;
-use crate::ui::PickListStyle;
 
 const WIDTH: f32 = 260.0;
 const TEXT_SIZE: f32 = 16.0;
@@ -46,7 +46,11 @@ pub(super) fn offered<'a>(
     })
 }
 
+/// `id` is the dropdown's, and `menu` the page's open list.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn picker(
+    id: &'static str,
+    menu: Option<&Menu>,
     runners: &[RunnerChoice],
     selected: &str,
     capabilities: Capabilities,
@@ -90,42 +94,41 @@ pub(super) fn picker(
         })
         .into()
     } else {
-        pick_list(options, selected_option, move |option| {
-            Message::Settings(on_pick(option.choice))
-        })
-        .on_open(Message::Settings(Event::MenuOpened))
-        .on_close(Message::Settings(Event::MenuClosed))
-        .width(WIDTH)
-        .padding([5, 10])
-        .text_size(TEXT_SIZE)
-        .font(Font::DEFAULT)
-        .text_shaping(text::Shaping::Advanced)
-        .wineo_style(palette)
-        .into()
-    };
-    if shown == full {
-        control
-    } else {
-        tooltip(
-            control,
-            full.to_owned(),
-            move |full| {
-                container(label(full).size(14).color(palette.foreground))
-                    .max_width(480)
-                    .into()
-            },
-            iced::widget::tooltip::Position::Top,
+        shaped_choice(
+            menu,
+            id,
+            options,
+            selected_option.as_ref(),
+            move |option| on_pick(option.choice),
+            text::Shaping::Advanced,
+            palette,
         )
-        .padding(8)
-        .gap(4)
-        .delay(std::time::Duration::from_millis(350))
-        .style(move |_| {
-            container::Style::default()
-                .background(palette.surface)
-                .border(border::rounded(4).width(1).color(palette.border))
-        })
-        .into()
-    }
+    };
+    // Always there, since adding it would rebuild the dropdown and drop its
+    // focus. It draws nothing for a name that fits or behind the open list.
+    let hidden = shown == full || menu.is_some();
+    tooltip(
+        control,
+        if hidden { String::new() } else { full },
+        move |full| {
+            container(label(full).size(14).color(palette.foreground))
+                .max_width(480)
+                .into()
+        },
+        iced::widget::tooltip::Position::Top,
+    )
+    .padding(8)
+    .gap(4)
+    .delay(std::time::Duration::from_millis(350))
+    .style(move |_| {
+        if hidden {
+            return container::Style::default();
+        }
+        container::Style::default()
+            .background(palette.surface)
+            .border(border::rounded(4).width(1).color(palette.border))
+    })
+    .into()
 }
 
 fn measured_width(value: &str) -> f32 {

@@ -804,7 +804,7 @@ fn turning_it_off_with_a_menu_open_lets_navigation_go() {
     finish_write(&mut app);
     // Arch's list opens, then Shift+Tab and Space flip the switch off,
     // which takes the list away before its close arrives.
-    let _ = send(&mut app, Event::MenuOpened);
+    let _ = send(&mut app, menu_opened());
     assert!(page_of(&app).navigation_blocked());
     flip(&mut app, false);
     assert!(!app.advanced_settings);

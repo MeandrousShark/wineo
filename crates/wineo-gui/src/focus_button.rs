@@ -150,6 +150,20 @@ pub(crate) fn keyboard_control<'a, M: Clone + 'a>(
     })
 }
 
+/// A closed dropdown, which Up and Down press as well as Enter and Space.
+/// Like `keyboard_control` it takes focus only from the keyboard.
+pub(crate) fn opener<'a, M: Clone + 'a>(
+    content: Element<'a, M>,
+    id: impl Into<iced::widget::Id>,
+    on_press: M,
+) -> Element<'a, M> {
+    Element::new(FocusControl {
+        mouse_focus: false,
+        opens: true,
+        ..FocusControl::new(content, true, id, on_press)
+    })
+}
+
 /// A segment of three or more choices in a row, which Left steps back
 /// through and Right steps forward through, sending `on_back` and
 /// `on_forward`. Enter and Space send `on_forward` too. Like `segment` it
@@ -294,6 +308,8 @@ struct FocusControl<'a, M, R: AdvancedRenderer = iced::Renderer> {
     menu: Option<M>,
     /// Left and Right press it as well, for a segment of two choices.
     arrows: bool,
+    /// Up and Down press it as well, for a closed dropdown.
+    opens: bool,
     /// With `arrows`, what Left sends instead of `on_press`, for a segment
     /// whose choices have an order.
     back: Option<M>,
@@ -324,6 +340,7 @@ impl<'a, M, R: AdvancedRenderer> FocusControl<'a, M, R> {
             exclude: None,
             menu: None,
             arrows: false,
+            opens: false,
             back: None,
             rename: None,
             delete: None,
@@ -459,6 +476,26 @@ where
                         _ => self.on_press.clone(),
                     });
                 }
+                shell.capture_event();
+                return;
+            }
+            Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key,
+                modifiers,
+                repeat: false,
+                ..
+            }) if self.opens
+                && matches!(
+                    key.as_ref(),
+                    iced::keyboard::Key::Named(
+                        iced::keyboard::key::Named::ArrowUp | iced::keyboard::key::Named::ArrowDown
+                    ) | iced::keyboard::Key::Character(" ")
+                )
+                && self.enabled
+                && state.focused
+                && !(modifiers.control() || modifiers.alt() || modifiers.logo()) =>
+            {
+                shell.publish(self.on_press.clone());
                 shell.capture_event();
                 return;
             }

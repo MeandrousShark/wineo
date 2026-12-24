@@ -5,7 +5,7 @@ use iced::widget::Id;
 use super::*;
 use crate::layout_probe::lay_out;
 use crate::theme::{Palette, Preset};
-use appearance::{Edit, FOLLOW_ID, READABILITY_ID, Slot};
+use appearance::{Edit, FOLLOW_ID, FONT_ID, LANGUAGE_ID, MOTION_ID, READABILITY_ID, SIZE_ID, Slot};
 use theme_colors::COPY_ID;
 use wineo_core::library::Motion;
 
@@ -43,6 +43,9 @@ fn id(name: &str) -> Option<String> {
 fn rows(slot: Slot, ids: &[&str]) -> Vec<String> {
     ids.iter().map(|id| slot.row_id(id)).collect()
 }
+
+/// The dropdowns under Readability, in order.
+const DROPDOWNS: [&str; 4] = [SIZE_ID, FONT_ID, LANGUAGE_ID, MOTION_ID];
 
 const DARK: [&str; 5] = [
     "midnight",
@@ -129,6 +132,7 @@ fn following_the_system_lists_dark_then_light_themes() {
     expected.extend(rows(Slot::Light, &LIGHT).iter().map(|row| id(row)));
     expected.push(id(COPY_ID));
     expected.push(id(READABILITY_ID));
+    expected.extend(DROPDOWNS.map(id));
     assert_eq!(focusable_ids(&app, &paths), expected);
 }
 
@@ -143,6 +147,7 @@ fn not_following_lists_every_theme_once() {
     expected.extend(rows(Slot::Theme, &ALL).iter().map(|row| id(row)));
     expected.push(id(COPY_ID));
     expected.push(id(READABILITY_ID));
+    expected.extend(DROPDOWNS.map(id));
     assert_eq!(focusable_ids(&app, &paths), expected);
     assert_eq!(page_of(&app).changes(), 1);
 }
@@ -925,7 +930,7 @@ fn the_font_dropdown_previews_live_and_save_writes_only_it() {
     }
 
     edit(&mut app, Edit::FontOpen);
-    assert!(page_of(&app).menu_open, "Escape and the sidebar wait");
+    assert!(page_of(&app).any_menu_open(), "Escape and the sidebar wait");
     let picker = font_form(&app).font_picker.as_ref().unwrap();
     let rows = picker.rows();
     assert_eq!(rows[0], (appearance::built_in_label(), None));
@@ -936,7 +941,7 @@ fn the_font_dropdown_previews_live_and_save_writes_only_it() {
     assert_eq!(rows, [(WIDE.to_owned(), Some(WIDE))]);
     edit(&mut app, Edit::FontSubmit);
     assert!(font_form(&app).font_picker.is_none());
-    assert!(!page_of(&app).menu_open);
+    assert!(!page_of(&app).any_menu_open());
     assert_eq!(font_form(&app).draft.font.as_deref(), Some(WIDE));
     assert_eq!(live::take(), [WIDE], "the draft applies at once");
     assert_eq!(font_form(&app).font_in_use, WIDE);
@@ -1167,10 +1172,10 @@ fn a_save_closes_the_font_dropdown_with_the_other_menus() {
     show_appearance(&mut app);
     edit(&mut app, Edit::InterfaceSize(125));
     edit(&mut app, Edit::FontOpen);
-    assert!(page_of(&app).menu_open);
+    assert!(page_of(&app).any_menu_open());
     save(&mut app, &paths);
     assert!(font_form(&app).font_picker.is_none());
-    assert!(!page_of(&app).menu_open);
+    assert!(!page_of(&app).any_menu_open());
 }
 
 #[test]
@@ -1224,7 +1229,7 @@ fn the_font_dropdown_draws_the_pick_lists_arrow() {
     };
     let form = font_form(&app);
     let pick_list = arrow(render(
-        &mut appearance::size_choice(100, false, Palette::DARK),
+        &mut appearance::size_choice(100, None, false, Palette::DARK),
         size,
     ));
     let font = arrow(render(
@@ -1458,7 +1463,7 @@ fn revert_closes_the_font_dropdown_and_unblocks_the_page() {
     assert!(page_of(&app).navigation_blocked());
     let _ = app.update(Message::Settings(Event::Revert));
     assert!(font_form(&app).font_picker.is_none());
-    assert!(!page_of(&app).menu_open);
+    assert!(!page_of(&app).any_menu_open());
     assert!(!page_of(&app).navigation_blocked());
 }
 
@@ -1489,16 +1494,15 @@ fn starting_a_save_closes_the_font_dropdown() {
     let _ = app.update(Message::Settings(Event::Save));
     assert!(page_of(&app).saving);
     assert!(font_form(&app).font_picker.is_none());
-    assert!(!page_of(&app).menu_open);
+    assert!(!page_of(&app).any_menu_open());
 }
 
 #[test]
-fn an_open_font_dropdown_holds_navigation_without_the_menu_flag() {
+fn an_open_font_dropdown_holds_navigation() {
     let (_root, paths) = setup();
     let mut app = open_global_app(&paths);
     show_appearance(&mut app);
     edit(&mut app, Edit::FontOpen);
-    app.settings.as_mut().unwrap().menu_open = false;
     assert!(page_of(&app).navigation_blocked());
 }
 
@@ -1545,7 +1549,6 @@ fn a_reload_and_its_landing_close_the_font_dropdown() {
     );
     // Opened again under the load, the landing closes it too.
     let page = app.settings.as_mut().unwrap();
-    page.menu_open = true;
     page.appearance_mut().unwrap().font_picker = Some(appearance::FontPicker {
         query: String::new(),
         families: Vec::new(),
@@ -1568,15 +1571,13 @@ fn escape_with_the_font_dropdown_open_stays_on_settings() {
     let mut app = open_global_app(&paths);
     show_appearance(&mut app);
     edit(&mut app, Edit::FontOpen);
-    app.settings.as_mut().unwrap().menu_open = false;
     let escape = Key::Named(Named::Escape);
     let task = app.settings_key(&escape, Modifiers::empty(), false);
     assert!(iced_runtime::task::into_stream(task).is_none(), "no Back");
     assert!(app.settings.is_some());
-    assert!(
-        font_form(&app).font_picker.is_some(),
-        "the popup closes itself"
-    );
+    // The popup takes the keyboard's Escape, so this one is the mouse's
+    // Back button, which closes it like any dropdown.
+    assert!(font_form(&app).font_picker.is_none());
 }
 
 /// The bounds of the label and control of an Accessibility row laid out in
@@ -1587,9 +1588,9 @@ fn accessibility_rows(app: &App, width: f32) -> Vec<(iced::Rectangle, iced::Rect
     let palette = Palette::DARK;
     let size = iced::Size::new(width, 600.0);
     [
-        appearance::size_choice(draft.interface_size, false, palette),
+        appearance::size_choice(draft.interface_size, None, false, palette),
         appearance::font_choice(form, false, palette),
-        appearance::motion_choice(draft.motion, false, palette),
+        appearance::motion_choice(draft.motion, None, false, palette),
     ]
     .into_iter()
     .map(|control| {
@@ -1713,13 +1714,18 @@ fn a_long_family_name_leaves_the_arrow_band_to_the_arrow() {
     }
 }
 
-/// Whether the closed Font control is wrapped in a tooltip, which the tree
-/// shows by a widget that keeps state where a container keeps none.
+/// Whether the closed Font control's tooltip has the font's name in it. The
+/// wrapper is always there, and empty otherwise.
 fn font_has_tooltip(app: &App) -> bool {
-    appearance::font_choice(font_form(app), false, Palette::DARK)
-        .as_widget()
-        .tag()
-        != iced::advanced::widget::tree::Tag::stateless()
+    let form = font_form(app);
+    let _ = crate::ui::take_noted();
+    let _ = appearance::font_choice(form, false, Palette::DARK);
+    let name = form
+        .draft
+        .font
+        .clone()
+        .unwrap_or_else(appearance::built_in_label);
+    crate::ui::take_noted().contains(&name)
 }
 
 #[test]
@@ -1757,8 +1763,7 @@ fn opening_the_font_popup_with_a_long_name_still_focuses_its_search() {
     use crate::layout_probe::{lay_out, relay_out};
     use iced::advanced::widget::{Operation, operation::Focusable};
     use std::sync::{Arc, Mutex};
-    // Opening swaps the tooltip for a plain container, which changes the
-    // widget at the root of the control, so the tree is carried across as the
+    // Opening empties the tooltip, so the tree is carried across as the
     // runtime does it.
     struct Focus(Arc<Mutex<Option<bool>>>);
     impl Operation for Focus {
@@ -1927,13 +1932,18 @@ fn wineo_language_locks_the_row_with_a_note_naming_it() {
 fn language_row_shown(app: &App) -> (Vec<String>, bool) {
     let form = page_of(app).appearance().unwrap();
     let size = iced::Size::new(900.0, 120.0);
-    let mut shown =
-        crate::layout_probe::texts(appearance::language_row(form, false, Palette::DARK), size);
+    let mut shown = crate::layout_probe::texts(
+        appearance::language_row(form, None, false, Palette::DARK),
+        size,
+    );
     shown.extend(crate::layout_probe::texts(
-        appearance::language_row(form, true, Palette::DARK),
+        appearance::language_row(form, None, true, Palette::DARK),
         size,
     ));
-    let laid = lay_out(appearance::language_row(form, false, Palette::DARK), size);
+    let laid = lay_out(
+        appearance::language_row(form, None, false, Palette::DARK),
+        size,
+    );
     let editable = (0..90).any(|x| {
         (0..12).any(|y| {
             let at = iced::Point::new(x as f32 * 10.0 + 5.0, y as f32 * 10.0 + 5.0);
