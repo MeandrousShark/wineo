@@ -20,7 +20,10 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")
 
 # Everything is under a name with a space and a plus, which every path in the
 # script and in these checks has to survive.
-top=$(cd "$(mktemp -d)" && pwd -P)
+# In two steps, since an old Bash takes cd "" as this folder, and the trap
+# would then remove it.
+top=$(mktemp -d) || exit 1
+top=$(cd -- "$top" && pwd -P) || exit 1
 trap 'rm -rf "$top"' EXIT
 tmp="$top/a b+c"
 mkdir "$tmp"
