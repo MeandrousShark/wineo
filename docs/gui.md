@@ -1406,8 +1406,9 @@ wrap onto more lines.
 **Controller** holds **Use a controller in the Library**, on by default,
 and the names of the connected controllers, or "No controller found."
 Under it, **Show button hints**, on by default, shows the bar of button
-hints at the bottom of the Library while a controller is in use; off, the
-bar never shows. Then **Use a GameCube adapter**, off by default, reads Nintendo's
+hints at the bottom of the Library, and the badges on the game panel's
+buttons, while a controller is in use; off, neither
+shows. Then **Use a GameCube adapter**, off by default, reads Nintendo's
 GameCube adapter; the list then shows its controllers as "GameCube
 controller (port 1)", or a line about the adapter when wineo isn't reading
 it or it has no controller plugged in (see
@@ -1689,10 +1690,24 @@ On a settings page:
 | Key | Does |
 |---|---|
 | Ctrl+S | Save |
-| Tab, Shift+Tab | Move between the tabs and fields |
+| Tab, Shift+Tab | Move between the tabs, fields, switches, dropdowns, and buttons, scrolling to each |
+| Enter, Space | Flip a switch, press a button, or open a dropdown |
 | Left, Right (on the tabs) | Move to the previous or next of General, Appearance, Controller, Stores, and Advanced, and select it |
 | Enter, Space (on an environment's Show advanced settings button) | Show Advanced and move to Prefix |
 | Esc | Leave the field, then an environment's page, asking first if there are edits |
+
+In an open dropdown:
+
+| Key | Does |
+|---|---|
+| Up, Down, Home, End | Move through the list; Up and Down open a closed one too |
+| A letter | Go to the next choice that starts with it |
+| Enter, Space | Pick |
+| Esc | Close it and change nothing |
+| Tab, Shift+Tab | Close it and move on |
+
+**Font** has a search field instead: letters and Space search, and Tab moves
+through the list.
 
 In an Add, import, or clone flow:
 
@@ -1741,8 +1756,17 @@ and Y, an Xbox controller's colored letters, a PlayStation controller's
 colored shapes. A hint whose button your controller doesn't have is left
 out. With a game's panel open the bar sits beside the panel and leaves out
 Layout and Full screen, and in a narrow window it drops hints from the
-right until it fits. Moving or clicking the mouse hides it, and **Show
-button hints** in [Global settings](#global-settings) turns it off.
+right until it fits.
+
+The open panel shows the same buttons on its own: a small badge on Play, on
+the star, and on the close button. A badge is there only while the button on
+your controller would do that, so a game that can't start has none on Play,
+and the bar leaves Play out too. The panel's other buttons have no controller
+button.
+
+Moving or clicking the mouse, or pressing a key, hides the bar and the
+badges, and **Show button hints** in [Global settings](#global-settings)
+turns both off.
 
 The controller only works while wineo's window has focus and you've used
 it, so presses meant for a game don't reach the Library. Starting a game,

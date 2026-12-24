@@ -151,7 +151,8 @@ Dropdown fields use 14 px text, compact padding, 8 px corners, a neutral
 surface, and a thin border. Hover and opened states emphasize the primary
 color. Their popups use the same surface and corners, a subtle shadow, and a
 readable selected row. Reuse the native chooser behavior and preserve open
-and close callbacks. Context menus use quiet, full-width rows, separators
+and close callbacks. Settings uses its own `choice` control instead, which
+looks the same and works from the keyboard (see Settings below). Context menus use quiet, full-width rows, separators
 between action groups, and a danger treatment for Remove. Bound long content
 to the window and keep the Close control reachable. A card's context menu
 grows to 600 px before it scrolls; the window bounds it below that.
@@ -670,7 +671,9 @@ Library's size.
   order, each only when bound. Page shows the two paging buttons 4 px
   apart with one word, or the one that is bound. Favorite and Mark are
   left out on a section header or collapsed card, and Layout and Full
-  screen while a game's panel is open. A hint whose button the last
+  screen while a game's panel is open. Beside an open panel, Play and
+  Favorite show only when the panel's own buttons have a badge, or would
+  once it stops sliding, and Favorite shows on a section header too. A hint whose button the last
   controller can't press is left out (a GameCube controller has no stick
   clicks). First and Last get no hint.
 - Glyphs follow the last controller pressed and look like its buttons.
@@ -683,15 +686,24 @@ Library's size.
   grey L, R, and Start, purple Z, and yellow C left and C right. Every
   glyph has a 1 px `muted` edge. A mark is at least 3:1 against its
   button and a pill's text at least 4.5:1 against its pill.
+- The open panel's Play, star, and close buttons carry the same glyph as a
+  badge on their top edge, half above it (`pad/badge.rs`). Play's starts 10 px
+  left of the button and grows right; the close button's ends at its right
+  edge and grows left; the star's stays between the title and the panel's
+  edge. A badge is drawn above the button, takes no clicks or room, and never
+  moves anything. One that doesn't fit whole, or whose button is partly
+  scrolled away, isn't drawn, and none is while the panel slides. It shows
+  only when pressing the button now would do what's under it.
 - The bar fits its room and never clips or wraps: a hint that doesn't fit
   goes whole, with every hint after it, and with no room for the first
   the bar isn't drawn. With no panel the room is the window and the bar is
   centered in it. While the panel's room is reserved, the room is between
   the sidebar and the panel and the bar is centered there, never over the
   panel. The other toasts stay centered in the window.
-- The bar shows after a controller press or stick move and hides on any
-  mouse move or click, with no timer. "Show button hints" in Global
-  settings turns it off: no bar and no room kept for it.
+- The bar and the badges show after a controller press or stick move and hide
+  on any mouse move, click, or key, and when wineo stops reading the
+  controller, with no timer. "Show button hints" in Global settings turns
+  them off: no bar and no room kept for it.
 - Each remap row in Global settings is a button showing the action and its
   glyph, dimmed while the row is locked, or "Unbound" in the warning color. A waiting row says "Press a
   button..." for 5 s. Reset to defaults is enabled only while something is
@@ -769,8 +781,8 @@ page is open. Every tab ends with the version line.
 
 Advanced's first row is the **Show advanced settings** switch on a grouped
 surface with no heading, like Controller's first row. Like every settings
-switch it is a bare toggler, which takes no Tab focus and has no focus
-ring; a click flips it. With it off, a muted note under it says what it
+switch it is a Tab stop with its ring around the switch itself, not its
+slot, and a click flips it and leaves no ring. With it off, a muted note under it says what it
 covers and the tab shows nothing else; with it on, the sections follow on
 their own surfaces. While it can't be turned off, it's disabled with a
 muted note saying why. A refused write shows in the danger
@@ -780,6 +792,24 @@ section gives way to a secondary **Show advanced settings** button at the
 bottom, which focuses the Prefix field once the section shows. It is a
 button, so it is a Tab stop, and like the switch it waits while the leave
 prompt covers the page.
+
+Every control in Settings is a Tab stop, built through its helper: `switch`,
+`choice`, the buttons in `settings/press.rs`, and `tab_field`, which skips a
+locked field. A test fails on a plain one.
+
+- A click leaves no ring on them. The tabs and a few older buttons keep
+  theirs.
+- An open dropdown belongs to the page, so only one is open, and Tab closes it
+  and moves on once.
+- Focus goes with a control's id. If another control takes its place, focus
+  is dropped, so Enter can't press something nobody moved to.
+- A note or error that comes and goes has a slot of its own, so it never
+  shifts the controls after it and takes their focus.
+- When a key presses a button that then goes away, focus moves to what comes
+  next: Reset to its row's control, a list's x to the next x, a button that
+  opens a form to its first field. After Save and Revert it goes nowhere.
+- The leave prompt keeps Tab between its own buttons, and starts on **Keep
+  editing** when a key opened it.
 
 Snapshots uses compact rows and bounded, complete reviews. Downloads
 groups builds by component and keeps uses and progress visible. Checkup groups
