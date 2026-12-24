@@ -3269,6 +3269,8 @@ assets_at() { # VERSION: publish's check of the Release in $STUB
 assets_case() {
     local got=0
     : >"$STUB/gh.log"
+    # Older shellchecks take PATH for one an earlier subshell changed.
+    # shellcheck disable=SC2031
     output=$(PATH="$stubs:$PATH" pure assets_at "$2" 2>&1) || got=$?
     check "$1: exit $got, not $3: $output" test "$got" -eq "$3"
     check "$1: no reason matching '$4' in: $output" grep -qE -- "$4" <<<"$output"
