@@ -48,6 +48,8 @@ fn ignored_art_is_counted_and_a_targets_art_says_whose() {
     );
 }
 
+// The code finds no entries off Linux, whatever the capability list says.
+#[cfg(target_os = "linux")]
 #[test]
 fn outdated_desktop_entries_are_listed_in_order_once() {
     if !Capabilities::current().has(Feature::DesktopEntries) {
