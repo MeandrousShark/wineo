@@ -19,7 +19,10 @@ command -v jq >/dev/null || {
 }
 
 # A space and a #, which every path has to survive. gh reads a # as a label.
-top=$(cd "$(mktemp -d)" && pwd -P)
+# In two steps, since an old Bash takes cd "" as this folder, and the trap
+# would then remove it.
+top=$(mktemp -d) || exit 1
+top=$(cd -- "$top" && pwd -P) || exit 1
 trap 'rm -rf "$top"' EXIT
 tmp="$top/a b#c"
 bin=$tmp/bin
