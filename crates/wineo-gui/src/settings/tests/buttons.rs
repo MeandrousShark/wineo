@@ -1174,6 +1174,13 @@ fn a_themes_name_field_and_question_take_focus_from_a_key_and_give_it_back() {
     lands(&mut window, RENAME_CANCEL_ID, Some(RENAME_ID));
     lands(&mut window, RENAME_ID, Some(NAME_ID));
     lands(&mut window, RENAME_APPLY_ID, Some(RENAME_ID));
+    // The Enter that opened the field, still held, doesn't submit it. A new
+    // one does.
+    lands(&mut window, RENAME_ID, Some(NAME_ID));
+    window.hold(Named::Enter);
+    assert_eq!(window.focused(), Some(Id::new(NAME_ID)));
+    window.key(Named::Enter);
+    assert_eq!(window.focused(), Some(Id::new(RENAME_ID)));
     lands(&mut window, DELETE_ID, Some(KEEP_ID));
     lands(&mut window, KEEP_ID, Some(DELETE_ID));
 

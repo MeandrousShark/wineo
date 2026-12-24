@@ -265,7 +265,7 @@ fn rename_row(
         .padding([6, 10])
         .style(move |_, status| input_style(palette, status));
     if enabled && filled {
-        input = input.on_submit(send(Edit::RenameApply));
+        input = input.on_submit(press::keyed(send(Edit::RenameApply), Some(next.into())));
     }
     let apply = send(Edit::RenameApply);
     let line = row![
