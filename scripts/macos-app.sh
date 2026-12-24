@@ -103,7 +103,7 @@ while [[ $# -gt 0 ]]; do
             build=$3
             # Both go into Info.plist, and a release is matched to its tag by
             # the full hash.
-            [[ ${#commit} -eq 40 && $commit != *[!0-9a-f]* ]] || bad_usage "--stamp needs a full commit hash"
+            [[ ${#commit} -eq 40 && $commit != *[!0123456789abcdef]* ]] || bad_usage "--stamp needs a full commit hash"
             case $build in
                 release | rehearsal | dry-run) ;;
                 *) bad_usage "--stamp's kind is release, rehearsal, or dry-run" ;;
@@ -311,7 +311,7 @@ if [[ -n $sign ]]; then signing+=(--timestamp); fi
 # like the app, for the app's own program.
 quietly codesign "${signing[@]}" --identifier "$cli_identifier" "$command_program"
 quietly codesign "${signing[@]}" "$new"
-quietly codesign --verify --strict "$new"
+quietly codesign --verify --deep --strict "$new"
 
 # Again, since building took a while.
 check_old
