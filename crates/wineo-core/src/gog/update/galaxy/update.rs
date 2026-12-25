@@ -447,9 +447,10 @@ pub fn plan(
         }
         state.committed = Some(adopted.committed);
     }
-    let committed = state.committed.clone().say(|| {
-        text!("core-gog-install-not-started", name)
-    })?;
+    let committed = state
+        .committed
+        .clone()
+        .say(|| text!("core-gog-install-not-started", name))?;
     if committed.platform != Platform::Windows {
         return Err(GalaxyError::NotWindows.into());
     }

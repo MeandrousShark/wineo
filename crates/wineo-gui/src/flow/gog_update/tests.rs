@@ -663,7 +663,10 @@ fn an_interrupted_install_shows_finish_install_and_finishes_here() {
     .unwrap() else {
         panic!("expected the install to finish");
     };
-    assert_eq!(pending.heading().to_string(), format!("Finish the interrupted install of {name}"));
+    assert_eq!(
+        pending.heading().to_string(),
+        format!("Finish the interrupted install of {name}")
+    );
     let (mut page, _) = Page::new(world.paths.clone(), name.to_owned());
     let generation = page.generation;
     let _ = page.update(Event::Planned(

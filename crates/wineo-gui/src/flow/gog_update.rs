@@ -1243,17 +1243,13 @@ pub(crate) fn galaxy_result_lines(
         plan.is_recovery(),
         plan.environment(),
     )];
-    lines.extend(
-        plan.changes(updated)
-            .into_iter()
-            .map(|(label, change)| {
-                tr!(
-                    "store-label-value",
-                    label = language::text(&label),
-                    change = language::text(&change)
-                )
-            }),
-    );
+    lines.extend(plan.changes(updated).into_iter().map(|(label, change)| {
+        tr!(
+            "store-label-value",
+            label = language::text(&label),
+            change = language::text(&change)
+        )
+    }));
     if updated.claimed {
         lines.push(now_owns(updated));
     }

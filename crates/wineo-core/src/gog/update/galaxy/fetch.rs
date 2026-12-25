@@ -315,9 +315,8 @@ impl Output {
         )
         .say(|| text!("core-gog-galaxy-file-create", path))?;
         // The umask may have narrowed it; Wine ignores executable bits anyway.
-        rustix::fs::fchmod(&fd, Mode::from_raw_mode(0o644)).say(|| {
-            text!("core-gog-package-mode", path)
-        })?;
+        rustix::fs::fchmod(&fd, Mode::from_raw_mode(0o644))
+            .say(|| text!("core-gog-package-mode", path))?;
         let file = Arc::new(File::from(fd));
         *slot = Some(Arc::clone(&file));
         Ok(file)

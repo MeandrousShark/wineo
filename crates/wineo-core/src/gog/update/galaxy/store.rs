@@ -171,9 +171,7 @@ pub(super) fn publish(
     for dir in &folders {
         files::sync_dir(dir).say(|| text!("core-files-sync", path = dir))?;
     }
-    fs::rename(&temp, &held.dir).say(|| {
-        text!("core-gog-publish-put", path = held.dir)
-    })?;
+    fs::rename(&temp, &held.dir).say(|| text!("core-gog-publish-put", path = held.dir))?;
     files::sync_dir(parent).say(|| text!("core-files-sync", path = parent))
 }
 

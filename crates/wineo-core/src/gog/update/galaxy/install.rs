@@ -688,13 +688,8 @@ pub fn plan(
         Ok(ids) => ids.into_iter().collect(),
         Err(error) => {
             if !game.dlc_ids.is_empty() {
-                warnings.push(
-                    text!(
-                        "core-gog-dlc-owned-install",
-                        error = Message::of(&error)
-                    )
-                    .into(),
-                );
+                warnings
+                    .push(text!("core-gog-dlc-owned-install", error = Message::of(&error)).into());
             }
             HashSet::new()
         }
@@ -1906,11 +1901,8 @@ pub(super) fn fetch_support(
             .find(|(_, _, temp)| *temp == job.name)
             .expect("one of ours");
         let dir = fetch::open_dir(&fd, parent)?;
-        rustix::fs::renameat(&dir, temp.as_str(), &dir, publish::leaf_of(&job.file.path)).say(
-            || {
-                text!("core-gog-publish-put", path = job.file.path)
-            },
-        )?;
+        rustix::fs::renameat(&dir, temp.as_str(), &dir, publish::leaf_of(&job.file.path))
+            .say(|| text!("core-gog-publish-put", path = job.file.path))?;
         support[*index].md5 = Some(md5);
         Ok(())
     })
@@ -1985,9 +1977,9 @@ pub(super) fn place(
 ) -> Result<()> {
     #[cfg(test)]
     super::tests::before_place(path);
-    let dir = publisher.open_parent(path)?.say(|| {
-        text!("core-gog-publish-no-folder", path)
-    })?;
+    let dir = publisher
+        .open_parent(path)?
+        .say(|| text!("core-gog-publish-no-folder", path))?;
     let attempted = state
         .journal
         .as_ref()
@@ -2086,9 +2078,9 @@ pub(super) struct Placer<'a, 'b> {
 
 impl Placer<'_, '_> {
     fn parent(&self, path: &str) -> Result<OwnedFd> {
-        self.publisher.open_parent(path)?.say(|| {
-            text!("core-gog-publish-no-folder", path)
-        })
+        self.publisher
+            .open_parent(path)?
+            .say(|| text!("core-gog-publish-no-folder", path))
     }
 
     /// Clears `path` for a file to be renamed over when something other than
@@ -2271,7 +2263,10 @@ pub(super) fn verify_all(
     let Some(mut file) = open_regular(dir, leaf, path)? else {
         return Ok(None);
     };
-    let length = file.metadata().say(|| text!("core-gog-publish-check", path))?.len();
+    let length = file
+        .metadata()
+        .say(|| text!("core-gog-publish-check", path))?
+        .len();
     let mut checks: Vec<Checking> = entries
         .iter()
         .map(|entry| Checking::new(entry, length))

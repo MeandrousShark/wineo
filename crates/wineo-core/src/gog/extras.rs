@@ -146,10 +146,18 @@ pub(crate) fn added_line(source: &str, kinds: &[Kind]) -> Option<Text> {
 fn playtime_line(seconds: i64) -> Text {
     if seconds >= 3600 {
         let hours = (seconds + 1800) / 3600;
-        text!("core-gog-playtime-hours", count = count(hours.unsigned_abs()), hours)
+        text!(
+            "core-gog-playtime-hours",
+            count = count(hours.unsigned_abs()),
+            hours
+        )
     } else {
         let minutes = seconds / 60;
-        text!("core-gog-playtime-minutes", count = count(minutes.unsigned_abs()), minutes)
+        text!(
+            "core-gog-playtime-minutes",
+            count = count(minutes.unsigned_abs()),
+            minutes
+        )
     }
 }
 

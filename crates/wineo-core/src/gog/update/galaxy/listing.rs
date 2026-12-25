@@ -108,9 +108,10 @@ pub fn list(
     host_only(paths)?;
     Environment::ensure_exists(paths, name)?;
     let mut state = crate::gog::update::game_of(paths, name)?;
-    let committed = state.committed.clone().say(|| {
-        text!("core-gog-install-not-started", name)
-    })?;
+    let committed = state
+        .committed
+        .clone()
+        .say(|| text!("core-gog-install-not-started", name))?;
     if committed.track != Track::Galaxy {
         return Err(UpdateError::NotGalaxy {
             name: name.to_owned(),

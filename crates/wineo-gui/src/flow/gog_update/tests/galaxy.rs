@@ -187,7 +187,10 @@ fn canceling_a_galaxy_download_leaves_an_update_to_finish() {
     ) else {
         panic!("expected the update to finish");
     };
-    assert_eq!(again.heading().to_string(), format!("Finish the interrupted update of {NAME}"));
+    assert_eq!(
+        again.heading().to_string(),
+        format!("Finish the interrupted update of {NAME}")
+    );
     let updated = apply(&world, &again, &Token::new(), |_| {}).unwrap();
     assert_eq!(
         galaxy_result_lines(&again, &updated)[0],
@@ -274,7 +277,10 @@ fn a_repair_the_cli_left_is_finished_here_like_any_update() {
         panic!("expected the repair to finish");
     };
     assert_eq!(plan.kind(), JournalKind::Repair);
-    assert_eq!(plan.heading().to_string(), format!("Finish the interrupted repair of {NAME}"));
+    assert_eq!(
+        plan.heading().to_string(),
+        format!("Finish the interrupted repair of {NAME}")
+    );
     let updated = apply(&world, &plan, &Token::new(), |_| {}).unwrap();
     assert_eq!(
         fs::read_to_string(world.file("Papers.exe")).unwrap(),
@@ -925,11 +931,7 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
                 .filter(|(label, _)| !matches!(label, Label::Track))
                 .map(|(_, value)| value),
         );
-        sweep.core_composed(
-            plan.changes(&updated)
-                .into_iter()
-                .map(|(_, change)| change),
-        );
+        sweep.core_composed(plan.changes(&updated).into_iter().map(|(_, change)| change));
         sweep.core_composed(said.iter().cloned());
         sweep.core_composed(plan.note_lines());
         // Core's error from the failed step, which stays English.
