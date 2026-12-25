@@ -428,7 +428,7 @@ pub(crate) struct App {
     pub(crate) hook_stop_identity: Option<wineo_core::process::Identity>,
     /// When the panel's polite Stop may turn into Force stop, by name.
     pub(crate) force_stop_at: Option<(String, Instant)>,
-    pub(crate) panel_note: Option<String>,
+    pub(crate) panel_note: Option<Saying>,
     pub(crate) log_view: bool,
     log_error: Option<Saying>,
     checkup_log_scope: Option<checkup::Scope>,
@@ -587,7 +587,7 @@ pub(crate) enum Message {
     CleanUp,
     CancelStart,
     LaunchProgress(String, String),
-    LaunchNote(String, String),
+    LaunchNote(String, Saying),
     InstallPhase(String, bool),
     StartFinished(String, Result<wineo_core::launch::StartOutcome, PanelError>),
     /// A start that failed because the environment's CrossOver isn't usable
@@ -596,7 +596,7 @@ pub(crate) enum Message {
     StopFinished(String, Result<Vec<Saying>, PanelError>),
     Install,
     Uninstall(String),
-    SteamRequested(String, Result<String, PanelError>),
+    SteamRequested(String, Result<Saying, PanelError>),
     ConfirmHookStop,
     CancelHookStop,
     AfterHookPhase(String, Token),
@@ -1865,7 +1865,7 @@ impl App {
                 // A start clears the note, so these pile up for one launch only.
                 if self.selected.as_deref() == Some(&name) {
                     self.panel_note = Some(match self.panel_note.take() {
-                        Some(earlier) => format!("{earlier}\n{note}"),
+                        Some(earlier) => Saying::lines(vec![earlier, note]),
                         None => note,
                     });
                 }

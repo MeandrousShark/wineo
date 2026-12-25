@@ -158,6 +158,14 @@ fn logged_out_or_without_legendary_it_says_why_and_shows_the_saved_list() {
         listing.notes,
         ["Epic needs Python 3.10 or newer to run Legendary. This is the saved list."]
     );
+    // Core's reason and the app's sentence change language together.
+    let why = Saying::top(&wineo_core::epic::Error::Python);
+    let listing = listing_from(&epic.paths, Found::Unusable(why), &Token::new()).unwrap();
+    let text = wineo_l10n::with_catalog("en-x-pseudo", "core-epic-python = NO PYTHON", || {
+        listing.notes[0].whole()
+    });
+    assert!(text.contains("NO PYTHON"), "{text}");
+    assert!(!text.contains("This is the saved list."), "{text}");
     assert!(epic.sweep().is_empty());
 }
 
@@ -564,13 +572,13 @@ fn the_epic_games_page_is_all_from_catalogs() {
         let (mut failed, _) = Page::new(epic.paths.clone());
         let generation = failed.generation;
         // Core's refusal for a portable session.
-        let refusal = wineo_core::epic::install::HOST_ONLY;
-        let _ = failed.update(Event::Listed(generation, Err(refusal.to_owned().into())));
+        let refusal = Saying::top(&wineo_core::epic::install::InstallError::Portable);
+        let _ = failed.update(Event::Listed(generation, Err(refusal.clone())));
         sweep.look(
             "a list that failed",
             failed.view_at(Palette::DARK, 900.0),
             size,
-            &[&titles[..], &[refusal]].concat(),
+            &[&titles[..], &[refusal.as_str()]].concat(),
         );
         sweep.done();
         assert!(epic.sweep().is_empty());

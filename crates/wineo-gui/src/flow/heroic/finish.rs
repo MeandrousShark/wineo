@@ -11,7 +11,7 @@ use crate::flow::Action;
 use crate::language::{self, Saying, tr};
 use crate::task;
 
-use super::{Event, ImportFailure, Page, Review, Step, artwork, playtime_note};
+use super::{Event, ImportFailure, Page, Review, Step, artwork, playtime_saying};
 
 impl Page {
     pub(super) fn prerequisite_finished(&mut self, result: Result<String, Saying>) -> Task<Event> {
@@ -47,14 +47,14 @@ impl Page {
             Ok(registered) => {
                 self.notes
                     .extend(registered.warnings.iter().cloned().map(Into::into));
-                if let Some(note) = playtime_note(&registered.playtime) {
-                    self.notes.push(note.into());
+                if let Some(note) = playtime_saying(&registered.playtime) {
+                    self.notes.push(note);
                 }
                 let title = match &self.review {
                     Some(Review::Single { game, .. }) => game.title(),
                     _ => &registered.environment.name,
                 };
-                self.status = tr!("flow-heroic-adding-art", title = title);
+                self.status = tr!("flow-heroic-adding-art", title = title).into();
                 let name = registered.environment.name.clone();
                 self.art_identity = registered.identity;
                 self.art_changed = false;
@@ -93,9 +93,9 @@ impl Page {
         } else {
             self.step = Step::Finished;
             self.status = if canceled {
-                tr!("flow-heroic-batch-canceled")
+                tr!("flow-heroic-batch-canceled").into()
             } else {
-                tr!("flow-heroic-batch-finished")
+                tr!("flow-heroic-batch-finished").into()
             };
             Task::none()
         }
@@ -126,7 +126,7 @@ impl Page {
         self.art_identity = self.art_identity.or(fetched.identity);
         match fetched.art {
             Ok(notes) => {
-                self.notes.extend(notes.into_iter().map(Into::into));
+                self.notes.extend(notes);
                 self.finish_art()
             }
             // The desktop entries now belong to whatever replaced the
@@ -136,31 +136,24 @@ impl Page {
                 self.error = Some(error.saying());
                 self.token = None;
                 self.step = Step::Working;
-                self.status = tr!("flow-heroic-art-issue");
+                self.status = tr!("flow-heroic-art-issue").into();
                 Task::none()
             }
             Err(artwork::FetchError::LibraryUnreadable(error)) => {
                 // Other kinds' lines may follow the library's sentence.
-                self.error = Some(
-                    error
-                        .worded()
-                        .within(|error| {
-                            tr!(
-                                "flow-heroic-art-registered",
-                                error = language::stopped(&error)
-                            )
-                        })
-                        .into(),
-                );
+                self.error = Some(error.framed(|error| {
+                    tr!(
+                        "flow-heroic-art-registered",
+                        error = language::stopped(&error)
+                    )
+                }));
                 self.finish_art()
             }
             Err(error) => {
                 self.error = Some(
                     error
                         .saying()
-                        .worded()
-                        .within(|error| tr!("flow-heroic-art-failed", error = error))
-                        .into(),
+                        .framed(|error| tr!("flow-heroic-art-failed", error = error)),
                 );
                 self.finish_art()
             }
@@ -188,18 +181,16 @@ impl Page {
         self.token = None;
         match result {
             Ok(notes) => self.notes.extend(notes),
-            Err(error) => self.notes.push(
-                error
-                    .within(|error| tr!("flows-desktop-entry-error", error = error))
-                    .into(),
-            ),
+            Err(error) => self
+                .notes
+                .push(error.framed(|error| tr!("flows-desktop-entry-error", error = error))),
         }
         if self.error.is_some() {
             self.step = Step::Working;
-            self.status = tr!("flow-heroic-art-issue");
+            self.status = tr!("flow-heroic-art-issue").into();
         } else {
             self.step = Step::Finished;
-            self.status = tr!("flow-heroic-finished");
+            self.status = tr!("flow-heroic-finished").into();
         }
         Task::none()
     }

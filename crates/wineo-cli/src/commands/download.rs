@@ -522,7 +522,7 @@ fn describe(
         ),
         tr!(
             "download-verification",
-            verification = release.verification().to_string()
+            verification = language::text(&release.verification())
         ),
         tr!(
             "download-destination",

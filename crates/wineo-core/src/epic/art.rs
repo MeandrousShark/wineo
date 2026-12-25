@@ -15,13 +15,28 @@ use crate::environment::{Environment, EnvironmentIdentity};
 use crate::gog::extras::{Filled, Lookup, added_line, fill_from_steamgriddb};
 use crate::operation::Locks;
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, text};
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum ArtError {
-    #[error("{name} doesn't run Epic game {app}.")]
     OtherGame { name: String, app: String },
 }
+
+impl ArtError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::OtherGame { name, app } => text!("core-epic-art-other-game", name, app),
+        }
+    }
+}
+
+impl std::fmt::Display for ArtError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for ArtError {}
 
 /// What to import, and what to use for it.
 pub struct Request<'a> {
@@ -53,19 +68,16 @@ pub struct Report {
 
 impl Report {
     /// What Epic added, in a line, or none.
-    pub fn line(&self) -> Option<String> {
-        added_line("Epic", &self.art).map(|line| line.to_string())
+    pub fn line(&self) -> Option<Text> {
+        added_line("Epic", &self.art)
     }
 
     /// What was added from each source, in a line apiece, like GOG's.
-    pub fn lines(&self) -> Vec<String> {
-        [
-            self.line(),
-            added_line("SteamGridDB", &self.steamgriddb).map(|line| line.to_string()),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+    pub fn lines(&self) -> Vec<Text> {
+        [self.line(), added_line("SteamGridDB", &self.steamgriddb)]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 }
 
@@ -129,9 +141,7 @@ pub fn import(paths: &Paths, request: &Request<'_>, token: &Token) -> Result<Rep
             continue;
         };
         if token.is_canceled() {
-            report
-                .notes
-                .push(Text::plain(format!("Skipped {kind} artwork: canceled.")).into());
+            report.notes.push(canceled(kind));
             continue;
         }
         if !missing(paths, name, kind, &mut report) {
@@ -139,16 +149,19 @@ pub fn import(paths: &Paths, request: &Request<'_>, token: &Token) -> Result<Rep
         }
         match store(paths, request, kind, url, identity, token) {
             Err(_) if token.is_canceled() => {
-                report
-                    .notes
-                    .push(Text::plain(format!("Skipped {kind} artwork: canceled.")).into());
+                report.notes.push(canceled(kind));
             }
             Ok(true) => report.art.push(kind),
             // Art appeared since the check, and it is kept.
             Ok(false) => {}
-            Err(error) => report
-                .notes
-                .push(Text::plain(format!("Couldn't fetch Epic {kind} artwork: {error:#}")).into()),
+            Err(error) => report.notes.push(
+                text!(
+                    "core-epic-art-failed",
+                    kind = kind.as_str(),
+                    error = Message::of(&error)
+                )
+                .into(),
+            ),
         }
     }
     // A failed Epic image isn't Epic lacking the art, so it doesn't fall back.
@@ -175,15 +188,25 @@ pub fn import(paths: &Paths, request: &Request<'_>, token: &Token) -> Result<Rep
     Ok(report)
 }
 
+/// The note for a kind a cancel skipped.
+fn canceled(kind: Kind) -> Message {
+    text!("core-gog-extras-canceled", what = kind.as_str()).into()
+}
+
 /// Whether `kind` has no art yet. A problem reading it is a note, and the
 /// kind is left alone.
 fn missing(paths: &Paths, name: &str, kind: Kind, report: &mut Report) -> bool {
     match art_fetch::existing(paths, name, None, kind) {
         Ok(found) => found.is_none(),
         Err(error) => {
-            report
-                .notes
-                .push(Text::plain(format!("Skipped {kind} artwork: {error}")).into());
+            report.notes.push(
+                text!(
+                    "core-gog-art-skipped",
+                    kind = kind.as_str(),
+                    error = Message::top(&error)
+                )
+                .into(),
+            );
             false
         }
     }

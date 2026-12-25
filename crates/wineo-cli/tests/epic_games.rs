@@ -16,6 +16,7 @@ use std::process::Output;
 use common::{Fixture, assert_success, stderr, stdout, write_script};
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use wineo_core::epic::game::{self, Record, RecordLock, Work};
+use wineo_core::text::Text;
 
 const APP: &str = "AppOffline";
 const NEVER: &dyn Fn() -> bool = &|| false;
@@ -105,7 +106,7 @@ fn trash_id(output: &Output) -> String {
 }
 
 fn update_refusal(f: &Fixture, folder: &Path) -> Option<String> {
-    game::lock_for(&f.paths(), folder, "fowl", Work::Update)
+    game::lock_for(&f.paths(), folder, Text::plain("fowl"), Work::Update)
         .err()
         .map(|error| error.to_string())
 }
@@ -487,13 +488,13 @@ fn a_copy_running_from_the_folder_holds_it_too() {
 fn a_start_during_work_is_refused_naming_the_work() {
     let f = fixture();
     let folder = fowl(&f, Some(Work::Repair));
-    let working = game::lock_for(&f.paths(), &folder, "fowl", Work::Repair).unwrap();
+    let working = game::lock_for(&f.paths(), &folder, Text::plain("fowl"), Work::Repair).unwrap();
     assert_refused(
         &f.run(&["start", "fowl"]),
         "fowl's Epic game is being repaired.",
     );
     drop(working);
-    assert!(game::lock_for(&f.paths(), &folder, "fowl", Work::Repair).is_ok());
+    assert!(game::lock_for(&f.paths(), &folder, Text::plain("fowl"), Work::Repair).is_ok());
     assert_eq!(sweep(&f), Vec::<i32>::new());
 }
 

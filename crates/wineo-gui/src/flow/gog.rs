@@ -591,7 +591,7 @@ impl Page {
         let work = task::blocking(
             move || {
                 heroic::install_prerequisite(&paths, operation, &token, &|line| {
-                    let _ = sender.unbounded_send(Event::Progress(generation, line.into()));
+                    let _ = sender.unbounded_send(Event::Progress(generation, line));
                 })
             },
             move |result| Event::PrerequisiteFinished(generation, result),
@@ -1402,7 +1402,7 @@ fn run(
     if let Some(registered) = &migrated.registered {
         report
             .warnings
-            .extend(heroic::playtime_note(&registered.playtime).map(Into::into));
+            .extend(heroic::playtime_saying(&registered.playtime));
         report
             .warnings
             .extend(registered.warnings.iter().cloned().map(Into::into));

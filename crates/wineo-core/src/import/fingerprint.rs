@@ -7,9 +7,10 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use crate::cancel::Token;
+use crate::text::{Say, text};
 
 use super::copy::resolve_link;
 use super::{ExternalDependency, ImportProgress, SourceFingerprint, check_cancelled};
@@ -22,8 +23,7 @@ fn external_dependency(
     if !metadata.file_type().is_symlink() {
         return Ok(None);
     }
-    let target =
-        fs::read_link(path).with_context(|| format!("failed to read link {}", path.display()))?;
+    let target = fs::read_link(path).say(|| text!("core-import-read-link", path))?;
     let resolved = resolve_link(path, &target);
     Ok((!resolved.starts_with(root)).then(|| ExternalDependency {
         source: path.to_owned(),
@@ -207,8 +207,7 @@ fn link_target(path: &Path, metadata: &fs::Metadata) -> Result<Option<String>> {
     if !metadata.file_type().is_symlink() {
         return Ok(None);
     }
-    let target =
-        fs::read_link(path).with_context(|| format!("failed to read link {}", path.display()))?;
+    let target = fs::read_link(path).say(|| text!("core-import-read-link", path))?;
     Ok(Some(target.to_string_lossy().into_owned()))
 }
 
@@ -248,15 +247,14 @@ fn hash_records<R: Hash>(
 }
 
 fn file_digest(path: &Path, cancel: &Token) -> Result<u64> {
-    let mut file = File::open(path)
-        .with_context(|| format!("failed to read {} for fingerprinting", path.display()))?;
+    let mut file = File::open(path).say(|| text!("core-import-fingerprint", path))?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let mut buffer = [0; 128 * 1024];
     loop {
         check_cancelled(cancel)?;
         let count = file
             .read(&mut buffer)
-            .with_context(|| format!("failed to read {} for fingerprinting", path.display()))?;
+            .say(|| text!("core-import-fingerprint", path))?;
         if count == 0 {
             break;
         }
@@ -282,17 +280,16 @@ pub(super) fn walk_no_follow(
     root: &Path,
     callback: &mut impl FnMut(&Path, &fs::Metadata) -> Result<()>,
 ) -> Result<()> {
-    let metadata = fs::symlink_metadata(root)
-        .with_context(|| format!("failed to inspect {}", root.display()))?;
+    let metadata = fs::symlink_metadata(root).say(|| text!("core-files-inspect", path = root))?;
     callback(root, &metadata)?;
     if !metadata.is_dir() {
         return Ok(());
     }
     let mut children: Vec<PathBuf> = fs::read_dir(root)
-        .with_context(|| format!("failed to read {}", root.display()))?
+        .say(|| text!("core-files-read", path = root))?
         .map(|entry| entry.map(|entry| entry.path()))
         .collect::<io::Result<_>>()
-        .with_context(|| format!("failed to read {}", root.display()))?;
+        .say(|| text!("core-files-read", path = root))?;
     children.sort();
     for child in children {
         walk_no_follow(&child, callback)?;

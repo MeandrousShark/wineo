@@ -5,7 +5,7 @@ use wineo_core::epic::account::{self, LOGIN_URL, LoginCode};
 use wineo_core::paths::Paths;
 
 use super::setup::{self, Found};
-use super::{Args, HOST_ONLY};
+use super::{Args, host_only};
 use crate::commands::transfer::Cancellation;
 use crate::language::tr;
 use crate::prompt;
@@ -55,7 +55,7 @@ fn open_browser(url: &str) {
 /// Never asks to download Legendary. Without one to run, wineo removes
 /// Legendary's saved login itself, which is all Legendary's logout does.
 pub(super) fn logout(paths: &Paths) -> anyhow::Result<ExitCode> {
-    anyhow::ensure!(paths.portable_root().is_none(), HOST_ONLY);
+    host_only(paths)?;
     let global = GlobalConfig::load(paths)?;
     let was = match setup::find(paths, &global)? {
         Found::Usable(legendary) => {

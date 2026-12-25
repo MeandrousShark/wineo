@@ -149,11 +149,11 @@ fn the_error_offers_the_button_and_shows_what_it_did() {
     // Once is enough while it runs.
     assert!(!texts(&app).contains(&button()));
     assert_eq!(app.update(Message::SwitchRunner).units(), 0);
-    let note = "Moved 1 environment to crossover.".to_owned();
+    let note = Saying::from("Moved 1 environment to crossover.");
     let _ = app.update(Message::RunnerSwitched(Ok(Done::Moved(note.clone()))));
     assert!(app.panel_error.is_none());
     assert_eq!(app.panel_note.as_ref(), Some(&note));
-    assert!(texts(&app).contains(&note));
+    assert!(texts(&app).contains(&note.whole()));
     assert!(app.switch_shown().is_none());
 }
 
@@ -240,7 +240,7 @@ fn a_stale_click_says_nothing_moved_and_keeps_the_error() {
     let _ = app.update(Message::SwitchRunner);
     let _ = app.update(Message::RunnerSwitched(Ok(Done::Stale)));
     assert_eq!(app.panel_error, Some(not_found()));
-    assert_eq!(app.panel_note, Some(tr!("runner-switch-stale")));
+    assert_eq!(app.panel_note, Some(tr!("runner-switch-stale").into()));
     assert!(app.switch_shown().is_none());
 }
 
@@ -495,4 +495,16 @@ fn the_switch_moves_every_environment_and_words_it_like_the_terminal() {
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn what_a_switch_did_follows_the_language() {
+    let switched = Switched {
+        moved: vec!["game".into()],
+        ..Switched::default()
+    };
+    let note = super::note(switched, "crossover-preview", "crossover");
+    assert_eq!(note.whole(), "Moved 1 environment to crossover.");
+    let shown = wineo_l10n::with_language("en-x-pseudo", || note.whole());
+    assert!(!shown.contains("Moved"), "{shown}");
 }

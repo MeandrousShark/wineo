@@ -10,7 +10,7 @@ use crate::heroic_import::default_name;
 use crate::library::{self, Claim};
 use crate::paths::Paths;
 use crate::steam::PendingGame;
-use crate::text::{Message, Text};
+use crate::text::{Message, text};
 
 /// How a pass went. Only games this pass claimed are listed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -59,9 +59,8 @@ pub fn run(
             Ok(Claim::Claimed) => import_claimed(paths, global, game, cancel, &mut report),
             Ok(Claim::Recorded | Claim::Refused) => {}
             Err(error) => {
-                let cause = crate::library_lifecycle::cause(&error);
-                report.stopped =
-                    Some(Text::plain(format!("can't update library.toml: {cause}")).into());
+                let error = crate::library_lifecycle::cause(&error);
+                report.stopped = Some(text!("core-steam-import-stopped", error).into());
                 break;
             }
         }
@@ -106,7 +105,7 @@ fn import_claimed(
                 report.failures.push(Failure {
                     app_id: app_id.clone(),
                     name: default_name(&game.title, None),
-                    reason: Text::plain(format!("{error:#}")).into(),
+                    reason: Message::of(&error),
                 });
             }
         }

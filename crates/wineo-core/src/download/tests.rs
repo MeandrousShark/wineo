@@ -54,7 +54,7 @@ impl Transport for Fixture {
         Ok(Box::new(Cursor::new(
             self.0
                 .get(url)
-                .with_context(|| format!("unexpected fixture URL {url}"))?
+                .ok_or_else(|| anyhow::anyhow!("unexpected fixture URL {url}"))?
                 .clone(),
         )))
     }
@@ -1146,4 +1146,86 @@ fn the_production_waits_are_one_then_two_seconds() {
         RETRY_WAITS,
         [Duration::from_secs(1), Duration::from_secs(2)]
     );
+}
+
+#[test]
+fn a_download_failure_is_worded_with_what_the_server_said() {
+    use crate::text::{Message, said_in};
+    const OWN: &str = "
+core-download-request = ASKED { $url }
+core-download-answered = SAID { $status }
+core-download-rate-limited = LIMITED { $status }";
+    let answer = text!("core-download-answered", status = "503 Service Unavailable");
+    let error = Err::<(), _>(Error::Network(std::io::Error::other(answer).into()))
+        .say(|| text!("core-download-request", url = "https://x"))
+        .unwrap_err();
+    assert_eq!(
+        format!("{error:#}"),
+        "request failed: https://x: server answered 503 Service Unavailable"
+    );
+    assert_eq!(
+        said_in(OWN, Message::of(&error)),
+        "ASKED https://x: SAID 503 Service Unavailable"
+    );
+    let limited = RateLimited::status(reqwest::StatusCode::FORBIDDEN).to_error();
+    assert_eq!(said_in(OWN, Message::of(&limited)), "LIMITED 403 Forbidden");
+}
+
+#[test]
+fn what_checks_a_download_is_named_in_order() {
+    use crate::text::said_in;
+    const OWN: &str = "
+core-download-verified-by = BY { $methods }
+core-list-plus = { \" & \" }
+core-download-verified-by-github = GITHUB
+core-download-unverified = NOTHING";
+    let asset = |name: &str, digest: Option<&str>| Asset {
+        name: name.into(),
+        browser_download_url: String::new(),
+        size: 0,
+        digest: digest.map(Into::into),
+    };
+    let release = |checksums: &[&str], digest| Release {
+        provider: Provider::Dxvk,
+        tag: "v1".into(),
+        installed_name: "dxvk-1".into(),
+        asset_name: "a".into(),
+        size: 0,
+        asset: asset("a", digest),
+        checksums: checksums.iter().map(|name| asset(name, None)).collect(),
+        stable: true,
+    };
+    for (release, english, own) in [
+        (
+            release(&[], None),
+            "unavailable (installation will be refused)",
+            "NOTHING",
+        ),
+        (release(&["one"], None), "one", "BY one"),
+        (release(&["one", "two"], None), "one + two", "BY one & two"),
+        (
+            release(&["one", "two", "three"], None),
+            "one + two + three",
+            "BY one & two & three",
+        ),
+        (release(&[], Some("d")), "GitHub asset SHA-256", "BY GITHUB"),
+        (
+            release(&["one"], Some("d")),
+            "one + GitHub asset SHA-256",
+            "BY one & GITHUB",
+        ),
+        (
+            release(&["one", "two"], Some("d")),
+            "one + two + GitHub asset SHA-256",
+            "BY one & two & GITHUB",
+        ),
+        (
+            release(&["one", "two", "three"], Some("d")),
+            "one + two + three + GitHub asset SHA-256",
+            "BY one & two & three & GITHUB",
+        ),
+    ] {
+        assert_eq!(release.verification().to_string(), english);
+        assert_eq!(said_in(OWN, release.verification()), own);
+    }
 }

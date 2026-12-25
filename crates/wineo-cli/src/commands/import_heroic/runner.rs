@@ -144,7 +144,13 @@ fn copy_heroic_runner<I: Input, W: Write>(
     );
     eprintln!("{}", tr!("import-heroic-runner-kept"));
     for line in runner_dependency_lines(&receipt.external_dependencies, false) {
-        eprintln!("{}", tr!("import-heroic-runner-dependency", line = line));
+        eprintln!(
+            "{}",
+            tr!(
+                "import-heroic-runner-dependency",
+                line = language::text(&line)
+            )
+        );
     }
     Ok(ChosenRunner {
         name: receipt.name,

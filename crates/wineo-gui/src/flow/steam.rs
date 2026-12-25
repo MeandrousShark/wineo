@@ -14,8 +14,6 @@ use wineo_core::heroic_import::default_name;
 use wineo_core::paths::Paths;
 use wineo_core::steam;
 use wineo_core::steam::InstallState;
-#[cfg(test)]
-use wineo_core::steam_import::NO_KEY_HINT;
 use wineo_core::steam_import::{self, Applying, EntryState, Failure, OwnedData, Wanted};
 
 use super::frame;
@@ -82,7 +80,7 @@ enum OwnedNote {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Listing {
     games: Vec<Candidate>,
-    issues: Vec<String>,
+    issues: Vec<Saying>,
 }
 
 pub(crate) type Review = steam_import::Batch;
@@ -921,11 +919,14 @@ fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, Saying
             EntryState::InstallQueued => (false, Some(Note::InstallQueued)),
             EntryState::Uninstalling => (false, Some(Note::Uninstalling)),
             EntryState::Unreadable(reason) => {
-                listing.issues.push(tr!(
-                    "flow-steam-unreadable",
-                    id = entry.app_id.as_str(),
-                    reason = language::message(reason).whole()
-                ));
+                let (id, reason) = (entry.app_id.clone(), reason.clone());
+                listing.issues.push(Saying::made(move || {
+                    language::message(&reason)
+                        .within(|reason| {
+                            tr!("flow-steam-unreadable", id = id.as_str(), reason = reason)
+                        })
+                        .into()
+                }));
                 continue;
             }
         };

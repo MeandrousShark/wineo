@@ -9,7 +9,7 @@ use super::{EpicLock, Error};
 use crate::cancel::Token;
 use crate::error::IoContext;
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Text, text};
 
 /// The page that logs in to Epic as Legendary and then shows the code.
 pub const LOGIN_URL: &str = "https://legendary.gl/epiclogin";
@@ -68,19 +68,19 @@ impl LoginCode {
 pub fn status(legendary: &Legendary, token: &Token) -> Result<Status, Error> {
     const COMMAND: &str = "status --offline --json";
     let output = legendary.run(&["status", "--offline", "--json"], None, token)?;
-    let unreadable = |problem: &str| Error::Output {
+    let unreadable = |problem: Text| Error::Output {
         command: COMMAND.to_owned(),
-        problem: problem.to_owned(),
+        problem,
     };
-    let value: serde_json::Value =
-        serde_json::from_str(&output.stdout).map_err(|_| unreadable("it isn't JSON"))?;
+    let value: serde_json::Value = serde_json::from_str(&output.stdout)
+        .map_err(|_| unreadable(text!("core-epic-output-not-json")))?;
     let account = value
         .get("account")
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| unreadable("`account` is missing or isn't text"))?;
+        .ok_or_else(|| unreadable(super::mistyped("account", "text")))?;
     Ok(match account {
         LOGGED_OUT => Status::LoggedOut,
-        "" => return Err(unreadable("`account` is empty")),
+        "" => return Err(unreadable(text!("core-epic-output-no-account"))),
         account => Status::LoggedIn {
             account: account.to_owned(),
         },
@@ -126,7 +126,7 @@ pub fn logout_without_legendary(paths: &Paths) -> Result<bool, Error> {
     let user = super::state_dir(paths).join("user.json");
     // `remove_file` takes a symlink away itself and refuses a folder.
     let was = crate::files::remove_if_present(&user)
-        .context(|| Text::plain(format!("failed to remove {}", user.display())))?;
+        .context(|| text!("core-files-remove", path = user))?;
     super::owned::remove_cache(paths)?;
     Ok(was)
 }

@@ -12,7 +12,7 @@ impl App {
     pub(crate) fn steam_requested(
         &mut self,
         name: String,
-        result: Result<String, PanelError>,
+        result: Result<Saying, PanelError>,
     ) -> Task<Message> {
         if self.steam_request.as_deref() == Some(&name) {
             self.steam_request = None;
@@ -137,8 +137,7 @@ impl App {
         if self.selected.as_deref() == Some(&name) && (!from_tray || panel_shown) {
             match result {
                 Ok(messages) => {
-                    self.panel_note =
-                        (!messages.is_empty()).then(|| Saying::lines(messages).whole())
+                    self.panel_note = (!messages.is_empty()).then(|| Saying::lines(messages))
                 }
                 Err(error) => self.panel_error = Some(error),
             }

@@ -179,10 +179,12 @@ fn logged_out_a_game_marked_offline_starts_from_wineos_record() {
             parameters: vec!["-fromrecord".to_owned()],
             environment: BTreeMap::new(),
             epic: Secret::default(),
-            notice: Some(Text::plain(
-                "Not logged in to Epic, so fowl starts offline. Online features may not work."
-            )),
+            notice: start.notice.clone(),
         }
+    );
+    assert_eq!(
+        start.notice.as_ref().unwrap().to_string(),
+        "Not logged in to Epic, so fowl starts offline. Online features may not work."
     );
     assert_eq!(launches(&setup), [ONLINE, STATUS]);
 
@@ -233,7 +235,7 @@ fn no_python() -> Result<Found, Error> {
 fn broken_setting() -> Result<Found, Error> {
     Err(Error::Setting {
         shown: "~/nowhere".to_owned(),
-        reason: "there is nothing there".to_owned(),
+        reason: Text::plain("there is nothing there").into(),
     })
 }
 
@@ -472,4 +474,37 @@ fn a_start_without_a_program_keeps_the_targets() {
 fn a_launch_without_epics_arguments_writes_none() {
     let launch = native(&["/game/Old.exe"], &[]);
     assert!(!toml::to_string(&launch).unwrap().contains("epic"));
+}
+
+/// The refusal keeps the error that stopped Epic from being asked, so both
+/// halves are in one language.
+#[test]
+fn a_start_that_needs_epic_is_worded_with_why_it_cant_be_asked() {
+    use crate::text::said_in;
+    const OWN: &str = r#"
+core-epic-needs-answer = { $name } NEEDS: { $error }
+core-epic-needs-usable = { $name } USES: { $error }
+core-epic-command-failed = { $command } FAILED: { $detail }
+core-epic-command-not-started = NO START: { $error }
+core-epic-offline-no-answer = { $name } ALONE
+"#;
+    let error = || {
+        Message::top_error(&Error::Failed {
+            command: "launch".into(),
+            detail: text!("core-epic-command-not-started", error = "why"),
+        })
+    };
+    let no_answer = Why::NoAnswer(error());
+    assert_eq!(said_in(OWN, no_answer.notice("g")), "g ALONE");
+    assert_eq!(
+        said_in(OWN, Message::top_error(&no_answer.refusal("g"))),
+        "g NEEDS: launch FAILED: NO START: why"
+    );
+    assert_eq!(
+        said_in(
+            OWN,
+            Message::top_error(&Why::Unusable(error()).refusal("g"))
+        ),
+        "g USES: launch FAILED: NO START: why"
+    );
 }

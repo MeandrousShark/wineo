@@ -2,7 +2,7 @@ use anyhow::bail;
 use std::io::{self, Write};
 use std::process::ExitCode;
 use wineo_core::config::{Arch, GlobalConfig};
-use wineo_core::heroic::{HeroicGameKind, HeroicIssue, HeroicSource};
+use wineo_core::heroic::{EXTERNAL_FILES_FIELD, HeroicGameKind, HeroicIssue, HeroicSource};
 use wineo_core::heroic_import::{
     self, GamePlan, Options, Playtime, Policy, Registered, apply, blocker, inspect_copyable_runner,
     listing, plan_game, write_import_log,
@@ -733,15 +733,23 @@ fn plan_options(paths: &Paths, args: &Args, name: Option<String>) -> anyhow::Res
     })
 }
 
+/// A setting's name is Heroic's own and stays as it is.
+fn field_label(field: &str) -> String {
+    match field {
+        EXTERNAL_FILES_FIELD => tr!("heroic-label-external-files"),
+        field => field.to_owned(),
+    }
+}
+
 fn print_issue(prefix: &str, issue: &HeroicIssue) {
     eprintln!(
         "{prefix}: {}{}",
         issue
             .field
             .as_deref()
-            .map(|field| format!("{field}: "))
+            .map(|field| format!("{}: ", field_label(field)))
             .unwrap_or_default(),
-        issue.message
+        language::message(&issue.message).whole()
     );
 }
 

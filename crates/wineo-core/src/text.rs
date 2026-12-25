@@ -28,8 +28,11 @@ use message::Parts;
 /// Core's catalogs, for a front end to register beside its own.
 pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "app.ftl"),
+    catalog!("en-US", "art.ftl"),
     catalog!("en-US", "build.ftl"),
     catalog!("en-US", "config.ftl"),
+    catalog!("en-US", "download.ftl"),
+    catalog!("en-US", "epic.ftl"),
     catalog!("en-US", "error.ftl"),
     catalog!("en-US", "files.ftl"),
     catalog!("en-US", "gog.ftl"),
@@ -37,7 +40,9 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "gog-galaxy.ftl"),
     catalog!("en-US", "gog-package.ftl"),
     catalog!("en-US", "gog-update.ftl"),
+    catalog!("en-US", "heroic.ftl"),
     catalog!("en-US", "heroic-args.ftl"),
+    catalog!("en-US", "import.ftl"),
     catalog!("en-US", "keys.ftl"),
     catalog!("en-US", "launch.ftl"),
     catalog!("en-US", "library.ftl"),
@@ -47,6 +52,7 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "process.ftl"),
     catalog!("en-US", "roms.ftl"),
     catalog!("en-US", "runners.ftl"),
+    catalog!("en-US", "steam.ftl"),
     catalog!("en-US", "supervisor.ftl"),
     catalog!("en-US", "target.ftl"),
     catalog!("en-US", "trash.ftl"),
@@ -166,6 +172,14 @@ pub fn listed(items: &[String]) -> Text {
     )
 }
 
+/// `listed` for phrases, which may have commas in them: `a; b; c`.
+pub fn listed_phrases(items: &[String]) -> Text {
+    text!(
+        "core-list-phrases",
+        items = list(items, text!("core-list-semicolon"))
+    )
+}
+
 /// `a`, `a and b`, or `a, b, and c`.
 pub(crate) fn all_of<T: ToArg>(items: &[T]) -> List {
     list(items, text!("core-list-comma"))
@@ -262,6 +276,17 @@ impl Text {
     /// without this call, so what's left can be found.
     pub fn plain(text: impl Into<String>) -> Self {
         Self(Box::new(Words::Plain(text.into())))
+    }
+
+    /// Whether `other` is one of this sentence's arguments.
+    fn quotes(&self, other: &Self) -> bool {
+        match &*self.0 {
+            Words::Plain(_) => false,
+            Words::Named { args, .. } => {
+                let other = other.to_arg();
+                args.iter().any(|(_, arg)| *arg == other)
+            }
+        }
     }
 }
 

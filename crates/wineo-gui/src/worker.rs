@@ -22,14 +22,14 @@ use wineo_core::steam_install::{self, Action};
 use wineo_core::winetricks::WinetricksEvent;
 
 use crate::Message;
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::panel::{PanelError, event_status};
 use crate::task;
 
 /// The panel's note when the after hook a stop asked about had already
 /// ended.
-pub(crate) fn after_hook_ended_note() -> String {
-    tr!("panel-after-hook-ended")
+pub(crate) fn after_hook_ended_note() -> Saying {
+    Saying::said(|| tr!("panel-after-hook-ended"))
 }
 
 /// Which of an environment's logs the panel follows.
@@ -192,13 +192,13 @@ fn after_hook_warning(event: &launch::LaunchEvent, undoing: &mut bool) -> Option
 }
 
 /// What the panel says about a launch event that doesn't stop the launch.
-fn launch_note(event: &launch::LaunchEvent) -> Option<String> {
+fn launch_note(event: &launch::LaunchEvent) -> Option<Saying> {
     match event {
-        launch::LaunchEvent::NoWaylandSession => Some(tr!("panel-no-wayland")),
+        launch::LaunchEvent::NoWaylandSession => Some(Saying::said(|| tr!("panel-no-wayland"))),
         launch::LaunchEvent::Warning(warning) => Some(
-            language::message(warning).within(|warning| tr!("toast-warning", warning = warning)),
+            Saying::from(warning.clone()).framed(|warning| tr!("toast-warning", warning = warning)),
         ),
-        launch::LaunchEvent::Notice(notice) => Some(language::message(notice).whole()),
+        launch::LaunchEvent::Notice(notice) => Some(notice.clone().into()),
         _ => None,
     }
 }
@@ -240,16 +240,23 @@ pub(crate) fn steam_request_now(
     paths: &Paths,
     name: &str,
     action: Action,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Saying> {
     let global = GlobalConfig::load(paths)?;
     let outcome = steam_install::request(paths, &global, name, action)?;
-    Ok(outcome
-        .note()
-        .map(|note| language::text(&note))
-        .unwrap_or_else(|| match action {
-            Action::Install => tr!("panel-asked-steam-install", name = name),
-            Action::Uninstall => tr!("panel-asked-steam-uninstall", name = name),
-        }))
+    let name = name.to_owned();
+    Ok(outcome.note().map_or_else(
+        || {
+            Saying::made(move || {
+                let name = name.as_str();
+                match action {
+                    Action::Install => tr!("panel-asked-steam-install", name = name),
+                    Action::Uninstall => tr!("panel-asked-steam-uninstall", name = name),
+                }
+                .into()
+            })
+        },
+        Saying::from,
+    ))
 }
 
 pub(crate) fn stop_after(
@@ -261,7 +268,7 @@ pub(crate) fn stop_after(
     Task::perform(
         async move {
             let Some(expected) = expected else {
-                return Ok(vec![after_hook_ended_note().into()]);
+                return Ok(vec![after_hook_ended_note()]);
             };
             task::join(
                 move || launch::force_stop_after(&paths, &name, &expected),
@@ -277,7 +284,7 @@ pub(crate) fn stop_after(
 
 fn after_stop_messages(outcome: launch::StopOutcome) -> Vec<Saying> {
     match outcome {
-        launch::StopOutcome::NotRunning { .. } => vec![after_hook_ended_note().into()],
+        launch::StopOutcome::NotRunning { .. } => vec![after_hook_ended_note()],
         outcome => stop_messages(outcome),
     }
 }

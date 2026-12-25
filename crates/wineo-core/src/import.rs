@@ -6,11 +6,12 @@
 //! operation locks are held.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::build_lock;
@@ -27,7 +28,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::Runtime;
 use crate::stage::PrefixCopy;
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text, fail, list, text};
 
 mod config_text;
 mod copy;
@@ -148,14 +149,40 @@ pub enum ImportProgress {
     },
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("import cancelled")]
+#[derive(Debug)]
 pub struct Cancelled;
 
+impl Cancelled {
+    pub(crate) fn text(&self) -> Text {
+        text!("core-import-canceled")
+    }
+}
+
+impl fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for Cancelled {}
+
 /// The prefix's registry names no architecture, and nobody gave one.
-#[derive(Debug, thiserror::Error)]
-#[error("{} has no #arch marker; pass --arch win32 or --arch win64", .0.display())]
+#[derive(Debug)]
 pub struct ArchUnknown(PathBuf);
+
+impl ArchUnknown {
+    pub(crate) fn text(&self) -> Text {
+        text!("core-import-arch-unknown", path = self.0)
+    }
+}
+
+impl fmt::Display for ArchUnknown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for ArchUnknown {}
 
 /// The prefix is in place, but its environment couldn't be written.
 #[derive(Debug, thiserror::Error)]
@@ -293,10 +320,7 @@ fn inspect_impl(
     };
     let (source_root, wine_prefix, layout) = resolve_layout(&source, runner)?;
     if holds_other_prefixes(&source_root) {
-        bail!(
-            "{} holds other prefixes; choose the game's own prefix",
-            source_root.display()
-        );
+        fail!("core-import-holds-others", path = source_root);
     }
     validate_prefix(&wine_prefix)?;
 
@@ -321,15 +345,17 @@ fn inspect_impl(
         .or(arch)
         .ok_or_else(|| anyhow::Error::new(ArchUnknown(wine_prefix.clone())))?;
     if layout == ImportLayout::Proton && detected_arch == Arch::Win32 {
-        bail!("Proton prefixes must be win64: {}", wine_prefix.display());
+        fail!("core-import-proton-win32", path = wine_prefix);
     }
     if let Some(requested) = arch
         && let Some(actual) = detected
         && requested != actual
     {
-        bail!(
-            "prefix {} is {actual}, not {requested}",
-            wine_prefix.display()
+        fail!(
+            "core-error-prefix-arch",
+            path = wine_prefix,
+            actual = actual.as_str(),
+            requested = requested.as_str()
         );
     }
 
@@ -354,7 +380,7 @@ pub fn preflight(
     inspection: &Inspection,
 ) -> Result<PathBuf> {
     if !name::is_valid(&request.name) {
-        bail!("invalid environment name `{}`", request.name);
+        fail!("core-import-name-invalid", name = request.name);
     }
     let source = &inspection.source_root;
     let destination = if request.adopt {
@@ -382,7 +408,7 @@ pub fn preflight(
             None => destination.clone(),
         };
         if target.exists() {
-            bail!("import destination already exists: {}", target.display());
+            fail!("core-import-destination-exists", path = target);
         }
     }
     if paths
@@ -437,10 +463,10 @@ pub fn execute_reviewed(
     mut progress: impl FnMut(ImportProgress),
 ) -> Result<(Environment, Option<EnvironmentIdentity>)> {
     if !name::is_valid(&request.name) {
-        bail!("invalid environment name `{}`", request.name);
+        fail!("core-import-name-invalid", name = request.name);
     }
     if request.adopt && request.destination.is_some() {
-        bail!("--adopt cannot be combined with --dir");
+        fail!("core-import-adopt-with-dir");
     }
 
     let (runner, _runner_guard) =
@@ -537,10 +563,7 @@ pub fn execute_reviewed(
         .run(cancel, &mut progress, |progress| {
             let after = import_fingerprint(&source_root, &mut Check::new(cancel, progress))?;
             if after != locked.fingerprint {
-                bail!(
-                    "{} changed while it was being copied; try again",
-                    source_root.display()
-                );
+                fail!("core-import-changed-in-copy", path = source_root);
             }
             Ok(())
         })?;
@@ -556,10 +579,7 @@ pub fn execute_reviewed(
         check_cancelled(cancel)?;
         let after = import_fingerprint(&source_root, &mut Check::new(cancel, &mut progress))?;
         if after != locked.fingerprint {
-            bail!(
-                "{} changed while it was being reviewed; try again",
-                source_root.display()
-            );
+            fail!("core-import-changed-in-review", path = source_root);
         }
         None
     };
@@ -570,21 +590,20 @@ pub fn execute_reviewed(
     // `--adopt` takes a bottle only inside the prefix root, so a copy
     // elsewhere has to go before the import can run again.
     let adopt = !bottle || inside_prefix_root(paths, global, &destination)?;
-    let retry = if adopt {
-        format!("retry this import with {}", retry_flags(settings.as_ref()))
-    } else {
-        format!("remove {} and retry the import", destination.display())
-    };
-    let unregistered = |message: String| Unregistered {
-        message: Text::plain(message),
-        adopt,
-    };
+    let (prefix, config) = (&destination, &config_path);
+    let retry = if adopt { "adopt" } else { "remove" };
+    let flags = retry_flags(settings.as_ref());
+    let unregistered = |message| Unregistered { message, adopt };
     let _config_lock = lock.config(&config_path).map_err(|err| {
         if published {
-            anyhow::Error::new(unregistered(format!(
-                "prefix {} is ready but registration could not lock {}: {err}; {retry}",
-                destination.display(),
-                config_path.display()
+            let error = Message::top_error(&err);
+            anyhow::Error::new(unregistered(text!(
+                "core-import-unregistered-lock",
+                retry,
+                prefix,
+                config,
+                error,
+                flags
             )))
         } else {
             anyhow!(err)
@@ -592,48 +611,52 @@ pub fn execute_reviewed(
     })?;
     if config_path.exists() {
         if published {
-            bail!(unregistered(format!(
-                "prefix {} is ready, but config {} appeared after publication; {retry}",
-                destination.display(),
-                config_path.display(),
+            bail!(unregistered(text!(
+                "core-import-unregistered-config",
+                retry,
+                prefix,
+                config,
+                flags
             )));
         }
         return Err(Error::EnvironmentExists(request.name.clone()).into());
     }
-    let config = EnvironmentConfig::parse(&config_path, &config_text)?;
-    let wine = config.require_wine(&request.name)?;
+    let parsed = EnvironmentConfig::parse(&config_path, &config_text)?;
+    let wine = parsed.require_wine(&request.name)?;
     let _build_guards = build_lock::wine(paths, global, wine)?;
     if let Err(err) = install::check_available(
         paths,
         global,
         &request.name,
         &runner,
-        &Wanted::from_config(&config),
+        &Wanted::from_config(&parsed),
     ) {
-        bail!(unregistered(format!(
-            "prefix {} is ready, but registration failed: {err}\nThen {retry}.",
-            destination.display(),
+        let error = Message::top_error(&err);
+        bail!(unregistered(text!(
+            "core-import-unregistered-build",
+            retry,
+            prefix,
+            error,
+            flags
         )));
     }
     if let Err(err) = write_config_once(&config_path, &config_text) {
-        bail!(unregistered(format!(
-            "prefix {} is ready but registration failed: {err}; {retry}",
-            destination.display(),
+        let error = Message::top(&err);
+        bail!(unregistered(text!(
+            "core-import-unregistered",
+            retry,
+            prefix,
+            error,
+            flags
         )));
     }
     if let Err(err) = operation.relabel(Operation::Configure) {
-        bail!(
-            "prefix {} and config {} are ready, but registration could not finish: {err}",
-            destination.display(),
-            config_path.display()
-        );
+        let error = Message::top_error(&err);
+        fail!("core-import-unfinished", prefix, config, error);
     }
     let environment = Environment::load(paths, &request.name).map_err(|err| {
-        anyhow!(
-            "prefix {} and config {} are ready, but the config could not be reloaded: {err}",
-            destination.display(),
-            config_path.display()
-        )
+        let error = Message::top_error(&err);
+        anyhow!(text!("core-import-not-reloaded", prefix, config, error))
     })?;
     let stamped = crate::library_lifecycle::fresh_warning(paths, &request.name, |warning| {
         progress(ImportProgress::Warning(warning));
@@ -655,9 +678,11 @@ pub(crate) fn restore_copied_bottle(runner: &Runner, destination: &Path) -> Resu
         if let Err(removing) = fs::remove_dir_all(destination)
             && removing.kind() != std::io::ErrorKind::NotFound
         {
-            bail!(
-                "{err}; the copy at {} couldn't be removed ({removing}), so remove it before trying again",
-                destination.display()
+            fail!(
+                "core-import-copy-left",
+                error = Message::top_error(&err),
+                path = destination,
+                removing = Message::top_error(&removing)
             );
         }
         return Err(err.into());
@@ -672,12 +697,12 @@ pub(crate) fn ensure_same_review(expected: &Inspection, actual: &Inspection) -> 
     {
         // Imports, clones, and portable copies share this, and none can know
         // why it changed, so it hints at the likely cause.
-        let what = if crate::crossover::bottle::is_bottle(&expected.source_root) {
+        let kind = if crate::crossover::bottle::is_bottle(&expected.source_root) {
             "bottle"
         } else {
             "prefix"
         };
-        bail!("the {what} changed since it was checked (is something still running in it?)");
+        fail!("core-import-changed-since-check", kind);
     }
     Ok(())
 }
@@ -709,10 +734,8 @@ fn shared_names(paths: &Paths, name: &str, prefixes: [&Path; 2]) -> Result<Vec<S
     for prefix in resolved {
         let sharing = crate::environment::sharing_prefix(paths, name, &prefix)?;
         if !sharing.unreadable.is_empty() {
-            bail!(
-                "could not inspect existing environments: {}",
-                sharing.unreadable.join(", ")
-            );
+            let errors = list(&sharing.unreadable, text!("core-list-comma"));
+            fail!("core-import-configs-unreadable", errors);
         }
         for shared in sharing.names {
             if !names.contains(&shared) {
@@ -735,41 +758,29 @@ fn resolve_layout(
     {
         crate::prefix::check_layout(runner, source)?;
         if !bottle {
-            bail!("{} is not a CrossOver bottle", source.display());
+            fail!("core-import-not-bottle", path = source);
         }
     }
     let direct = is_prefix_shape(source);
     let nested = is_prefix_shape(&source.join("pfx"));
     let layout = match (direct, nested, runner.map(Runner::is_proton)) {
-        (true, true, None) => bail!(
-            "{} contains both a Wine prefix and pfx/; select a runner/layout",
-            source.display()
-        ),
+        (true, true, None) => fail!("core-import-layout-both", path = source),
         (true, true, Some(true)) => ImportLayout::Proton,
         (true, true, Some(false)) => ImportLayout::Wine,
         (true, false, Some(true)) => {
-            bail!("selected Proton runner requires {}/pfx", source.display())
+            fail!("core-import-layout-proton", path = source)
         }
         (true, false, _) => ImportLayout::Wine,
-        (false, true, Some(false)) => bail!(
-            "selected Wine runner requires a direct prefix, not {}/pfx",
-            source.display()
-        ),
+        (false, true, Some(false)) => fail!("core-import-layout-wine", path = source),
         (false, true, _) => ImportLayout::Proton,
-        (false, false, _) => bail!(
-            "{} is not a Wine prefix or Proton compatdata directory",
-            source.display()
-        ),
+        (false, false, _) => fail!("core-import-layout-none", path = source),
     };
     let root = source.to_owned();
     let wine_prefix = prefix_for_layout(&root, layout);
     if let Some(runner) = runner
         && runner.is_proton() != (layout == ImportLayout::Proton)
     {
-        bail!(
-            "prefix layout does not match selected {} runner",
-            runner.kind_name()
-        );
+        fail!("core-import-layout-mismatch", kind = runner.kind_name());
     }
     Ok((root, wine_prefix, layout))
 }
@@ -782,10 +793,10 @@ fn prefix_for_layout(root: &Path, layout: ImportLayout) -> PathBuf {
 }
 
 fn canonical_source(source: &Path) -> Result<PathBuf> {
-    let source = fs::canonicalize(source)
-        .with_context(|| format!("failed to resolve import source {}", source.display()))?;
+    let source =
+        fs::canonicalize(source).say(|| text!("core-import-source-unresolved", path = source))?;
     if !source.is_dir() {
-        bail!("import source is not a directory: {}", source.display());
+        fail!("core-import-source-not-folder", path = source);
     }
     Ok(source)
 }
@@ -812,28 +823,27 @@ fn is_prefix_shape(dir: &Path) -> bool {
 
 fn validate_prefix(dir: &Path) -> Result<()> {
     if !dir.join("system.reg").is_file() {
-        bail!("prefix {} is missing readable system.reg", dir.display());
+        fail!("core-import-no-registry", path = dir);
     }
     if !dir.join("drive_c").is_dir() {
-        bail!("prefix {} is missing drive_c", dir.display());
+        fail!("core-import-no-drive", path = dir);
     }
     File::open(dir.join("system.reg"))
-        .with_context(|| format!("failed to read {}/system.reg", dir.display()))?;
+        .say(|| text!("core-import-registry-unreadable", path = dir))?;
     Ok(())
 }
 
 fn registry_arch(dir: &Path) -> Result<Option<Arch>> {
     let path = dir.join("system.reg");
-    let file = File::open(&path).with_context(|| format!("failed to read {}", path.display()))?;
+    let file = File::open(&path).say(|| text!("core-files-read", path))?;
     for line in BufReader::new(file).lines().take(10) {
-        let line = line.with_context(|| format!("failed to read {}", path.display()))?;
+        let line = line.say(|| text!("core-files-read", path))?;
         if let Some(value) = line.strip_prefix("#arch=") {
-            return value.trim().parse().map(Some).map_err(|message: Text| {
-                anyhow!(
-                    "invalid architecture marker in {}: {message}",
-                    path.display()
-                )
-            });
+            return value
+                .trim()
+                .parse()
+                .map(Some)
+                .map_err(|problem: Text| text!("core-import-arch-invalid", path, problem).into());
         }
     }
     Ok(None)
@@ -848,9 +858,9 @@ pub(crate) fn validate_staged_prefix(
     let system = staged_path(&root.join("system.reg"), staging, final_root)?;
     let drive_c = staged_path(&root.join("drive_c"), staging, final_root)?;
     if !system.is_file() || !drive_c.is_dir() {
-        bail!("staged import is missing system.reg or drive_c");
+        fail!("core-import-staged-incomplete");
     }
-    File::open(&system).with_context(|| format!("failed to read {}", system.display()))?;
+    File::open(&system).say(|| text!("core-files-read", path = system))?;
     Ok(())
 }
 
@@ -859,11 +869,7 @@ pub(crate) fn reject_overlapping_paths(source: &Path, destination: &Path) -> Res
     let destination = paths::resolve(destination);
     if source == destination || source.starts_with(&destination) || destination.starts_with(&source)
     {
-        bail!(
-            "import source {} overlaps destination {}",
-            source.display(),
-            destination.display()
-        );
+        fail!("core-import-overlap", source, destination);
     }
     Ok(())
 }

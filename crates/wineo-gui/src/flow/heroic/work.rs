@@ -19,8 +19,9 @@ use wineo_core::import;
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
 
+use crate::download_progress::{Throttle, download_line};
 use crate::flow::{artwork, posters};
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::runner_label::{self, Choice};
 use wineo_core::capabilities::Capabilities;
 
@@ -261,11 +262,8 @@ pub(super) fn plan_review(
         return Err(tr!("flow-heroic-name-needed").into());
     }
     if let Some(problem) = wineo_core::name::problem(&draft.name) {
-        return Err(tr!(
-            "flow-heroic-name-invalid",
-            problem = language::text(&problem)
-        )
-        .into());
+        return Err(Saying::from(problem)
+            .framed(|problem| tr!("flow-heroic-name-invalid", problem = problem)));
     }
     if paths.environment_config(&draft.name).exists() {
         return Err(tr!("flow-heroic-name-taken", name = draft.name.as_str()).into());
@@ -441,7 +439,7 @@ pub(super) fn finish_entries(
             .map_err(|error| artwork::EntriesError::Failed(Saying::top(&error))),
         Some(Currency::Changed) => Ok(None),
         Some(Currency::LibraryUnreadable) if wineo_core::desktop::supported(paths).is_ok() => Err(
-            artwork::EntriesError::LibraryUnreadable(artwork::entries_unreadable(name).into()),
+            artwork::EntriesError::LibraryUnreadable(artwork::entries_unreadable(name)),
         ),
         Some(Currency::LibraryUnreadable) => Ok(None),
     }
@@ -460,21 +458,21 @@ pub(super) fn finish_batch_game(
     registered: &Registered,
     fetch: Option<&dyn Fn(Option<EnvironmentIdentity>) -> artwork::Fetched>,
     token: &Token,
-    mut status: impl FnMut(&str),
-) -> Vec<String> {
+    mut status: impl FnMut(Saying),
+) -> Vec<Saying> {
     let mut notes = Vec::new();
-    status(&tr!("flow-heroic-phase-art"));
+    status(Saying::said(|| tr!("flow-heroic-phase-art")));
     let identity = registered.identity;
     notes.extend(store_heroic_poster(paths, name, app, poster, identity));
     if let Some(fetch) = fetch {
         notes.extend(super::art_notes(fetch(identity).art, token));
     }
-    status(&tr!("flow-heroic-phase-entries"));
+    status(Saying::said(|| tr!("flow-heroic-phase-entries")));
     match finish_entries(paths, global, name, registered, identity) {
         Ok(_) => {}
-        Err(artwork::EntriesError::LibraryUnreadable(sentence)) => notes.push(sentence.whole()),
+        Err(artwork::EntriesError::LibraryUnreadable(sentence)) => notes.push(sentence),
         Err(artwork::EntriesError::Failed(error)) => {
-            notes.push(error.within(|error| tr!("flows-desktop-entry-error", error = error)));
+            notes.push(error.framed(|error| tr!("flows-desktop-entry-error", error = error)));
         }
     }
     notes
@@ -497,7 +495,7 @@ pub(super) fn store_heroic_poster(
     app: &str,
     poster: Option<&BatchPoster>,
     identity: Option<EnvironmentIdentity>,
-) -> Option<String> {
+) -> Option<Saying> {
     let poster = poster.filter(|poster| decodes(paths, poster))?;
     let identity = match identity {
         Some(identity) => identity,
@@ -521,7 +519,7 @@ pub(super) fn store_heroic_poster_for(
     app: &str,
     poster: Option<&BatchPoster>,
     identity: EnvironmentIdentity,
-) -> Option<String> {
+) -> Option<Saying> {
     let poster = poster.filter(|poster| decodes(paths, poster))?;
     store_decoded_poster(paths, name, app, poster, identity)
 }
@@ -539,18 +537,20 @@ fn store_decoded_poster(
     app: &str,
     poster: &BatchPoster,
     identity: EnvironmentIdentity,
-) -> Option<String> {
+) -> Option<Saying> {
     match heroic_import::store_poster(paths, name, app, &poster.path, identity) {
         Ok(_) => None,
-        Err(wineo_core::Error::ArtEnvironmentChanged(_)) => Some(
-            artwork::changed_message(name, identity.id().is_some(), artwork::NOT_STORED).whole(),
-        ),
+        Err(wineo_core::Error::ArtEnvironmentChanged(_)) => Some(artwork::changed_message(
+            name,
+            identity.id().is_some(),
+            artwork::NOT_STORED,
+        )),
         Err(error) => Some(poster_failed(&error)),
     }
 }
 
-fn poster_failed(error: &wineo_core::Error) -> String {
-    language::top(error).within(|error| tr!("flow-heroic-poster-failed", error = error))
+fn poster_failed(error: &wineo_core::Error) -> Saying {
+    Saying::top(error).framed(|error| tr!("flow-heroic-poster-failed", error = error))
 }
 
 /// How often copy progress reaches the UI. Core reports every copied file,
@@ -572,7 +572,7 @@ impl CopyProgress {
         &mut self,
         progress: &import::ImportProgress,
         now: Instant,
-    ) -> Option<String> {
+    ) -> Option<Saying> {
         self.due(progress, now).then(|| self.phase(progress))
     }
 
@@ -597,30 +597,53 @@ impl CopyProgress {
         true
     }
 
-    fn counts(&self) -> String {
-        tr!(
-            "flow-heroic-files-of",
-            copied = grouped(self.copied),
-            total = self.total,
-            shown = grouped(self.total)
-        )
+    /// Words the count when it's drawn, so it holds the numbers.
+    fn counts(&self) -> impl Fn() -> String + Send + Sync + 'static {
+        let (copied, total) = (self.copied, self.total);
+        move || {
+            tr!(
+                "flow-heroic-files-of",
+                copied = grouped(copied),
+                total = total,
+                shown = grouped(total)
+            )
+        }
     }
 
-    fn phase(&self, progress: &import::ImportProgress) -> String {
+    fn phase(&self, progress: &import::ImportProgress) -> Saying {
         match progress {
             import::ImportProgress::Started { .. } | import::ImportProgress::Copied { .. } => {
-                tr!("flow-heroic-phase-copying", counts = self.counts())
+                let counts = self.counts();
+                Saying::said(move || tr!("flow-heroic-phase-copying", counts = counts()))
             }
             import::ImportProgress::Checking { entries } => {
-                tr!(
-                    "flow-heroic-phase-checking",
-                    count = *entries,
-                    shown = grouped(*entries)
-                )
+                let entries = *entries;
+                Saying::said(move || {
+                    tr!(
+                        "flow-heroic-phase-checking",
+                        count = entries,
+                        shown = grouped(entries)
+                    )
+                })
             }
-            import::ImportProgress::Finished { .. } => tr!("flow-heroic-phase-finishing"),
-            import::ImportProgress::Warning(warning) => language::message(warning).whole(),
+            import::ImportProgress::Finished { .. } => {
+                Saying::said(|| tr!("flow-heroic-phase-finishing"))
+            }
+            import::ImportProgress::Warning(warning) => warning.clone().into(),
         }
+    }
+}
+
+/// `import_status` around a phase, worded when it's drawn.
+pub(super) fn import_line(
+    title: &str,
+    position: Option<(usize, usize)>,
+    phase: Option<Saying>,
+) -> Saying {
+    let title = title.to_owned();
+    match phase {
+        Some(phase) => phase.framed(move |phase| import_status(&title, position, Some(&phase))),
+        None => Saying::said(move || import_status(&title, position, None)),
     }
 }
 
@@ -704,17 +727,18 @@ pub(crate) fn review_warnings(warnings: &[Warning]) -> Vec<String> {
     }
 }
 
-pub(crate) fn playtime_note(playtime: &Playtime) -> Option<String> {
+pub(crate) fn playtime_saying(playtime: &Playtime) -> Option<Saying> {
+    let note = |reason: &wineo_core::text::Message, sentence: fn(String) -> String| {
+        Some(Saying::from(reason.clone()).framed(sentence))
+    };
     match playtime {
         Playtime::None | Playtime::Imported => None,
-        Playtime::Unreadable(reason) => Some(tr!(
-            "flow-heroic-playtime-unreadable",
-            reason = language::message(reason).whole()
-        )),
-        Playtime::NotRecorded(reason) => Some(tr!(
-            "flow-heroic-playtime-not-recorded",
-            reason = language::message(reason).whole()
-        )),
+        Playtime::Unreadable(reason) => note(reason, |reason| {
+            tr!("flow-heroic-playtime-unreadable", reason = reason)
+        }),
+        Playtime::NotRecorded(reason) => note(reason, |reason| {
+            tr!("flow-heroic-playtime-not-recorded", reason = reason)
+        }),
     }
 }
 
@@ -735,11 +759,12 @@ impl Prerequisite {
     }
 }
 
+/// Installs what a review found missing, for GOG's flows as well as this one.
 pub(crate) fn install_prerequisite(
     paths: &Paths,
     operation: Prerequisite,
     token: &Token,
-    report: &dyn Fn(String),
+    report: &dyn Fn(Saying),
 ) -> Result<String, Saying> {
     let global = GlobalConfig::load(paths).map_err(|e| Saying::top(&e))?;
     match operation {
@@ -756,25 +781,33 @@ pub(crate) fn install_prerequisite(
                 token,
                 |progress| {
                     if files.due(&progress, Instant::now()) {
+                        let name = copy.name.clone();
                         let line = match progress {
                             import::ImportProgress::Started { .. }
-                            | import::ImportProgress::Copied { .. } => tr!(
-                                "flow-heroic-runner-copying",
-                                name = copy.name.as_str(),
-                                counts = files.counts()
-                            ),
-                            import::ImportProgress::Checking { entries } => tr!(
-                                "flow-heroic-runner-checking",
-                                name = copy.name.as_str(),
-                                count = entries,
-                                shown = grouped(entries)
-                            ),
-                            import::ImportProgress::Finished { .. } => {
-                                tr!("flow-heroic-runner-finishing", name = copy.name.as_str())
+                            | import::ImportProgress::Copied { .. } => {
+                                let counts = files.counts();
+                                Saying::said(move || {
+                                    tr!(
+                                        "flow-heroic-runner-copying",
+                                        name = name.as_str(),
+                                        counts = counts()
+                                    )
+                                })
                             }
-                            import::ImportProgress::Warning(warning) => {
-                                language::message(&warning).whole()
+                            import::ImportProgress::Checking { entries } => {
+                                Saying::said(move || {
+                                    tr!(
+                                        "flow-heroic-runner-checking",
+                                        name = name.as_str(),
+                                        count = entries,
+                                        shown = grouped(entries)
+                                    )
+                                })
                             }
+                            import::ImportProgress::Finished { .. } => Saying::said(move || {
+                                tr!("flow-heroic-runner-finishing", name = name.as_str())
+                            }),
+                            import::ImportProgress::Warning(warning) => warning.into(),
                         };
                         report(line);
                     }
@@ -790,16 +823,14 @@ pub(crate) fn install_prerequisite(
                 None => client.select(provider, None),
             }
             .map_err(|e| Saying::of(&e))?;
-            crate::download_progress::install(
-                &client,
-                paths,
-                &global,
-                &release,
-                token,
-                PROGRESS_INTERVAL,
-                report,
-            )
-            .map_err(|e| Saying::of(&e))?;
+            let mut throttle = Throttle::new(PROGRESS_INTERVAL);
+            client
+                .install(paths, &global, &release, token, |progress| {
+                    if throttle.pass(&progress) {
+                        report(download_line(release.provider, progress));
+                    }
+                })
+                .map_err(|e| Saying::of(&e))?;
             Ok(release.installed_name)
         }
     }

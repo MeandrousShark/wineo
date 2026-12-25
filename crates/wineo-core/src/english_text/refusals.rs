@@ -82,10 +82,10 @@ fn a_sentence_held_whole_is_shown_as_it_is() {
         (EditError::Refused(Text::plain(text)), text),
     ]);
     each([
-        (PlanError::InvalidArguments(text.into()), text),
-        (PlanError::Blocked(text.into()), text),
+        (PlanError::InvalidArguments(Text::plain(text)), text),
+        (PlanError::Blocked(Text::plain(text).into()), text),
     ]);
-    each([(LaunchError::NeedsEpic(text.into()), text)]);
+    each([(LaunchError::NeedsEpic(Text::plain(text)), text)]);
 }
 
 #[test]

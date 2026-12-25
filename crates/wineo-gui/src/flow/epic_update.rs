@@ -17,11 +17,11 @@ use wineo_core::epic::update::{self, Plan, Planned, Updated};
 use wineo_core::paths::Paths;
 
 use super::Action;
-use super::epic_install::{Lines, Said, Verb, stalled_line};
+use super::epic_install::{Lines, Said, Verb, desktop_entries_failed, stalled_line};
 use super::frame;
 use super::review_card::ReviewCard;
 use crate::epic_legendary::{self as legendary, Found, Offer, Outcome};
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
@@ -528,14 +528,14 @@ pub(crate) fn update_with(
         Ok(updated) => updated,
         Err(error) if update::is_cancel(&error) || token.is_canceled() => {
             return Err(match left {
-                Some(work) => interrupted(plan.environment(), work).into(),
-                None => canceled().into(),
+                Some(work) => interrupted(plan.environment(), work),
+                None => Saying::said(canceled),
             });
         }
         Err(error) => {
             let message = Saying::of(&error);
             return Err(match left {
-                Some(_) => Saying::Hinted(Box::new(message), finish_hint(plan.environment())),
+                Some(_) => message.with_hint(finish_hint(plan.environment())),
                 None => message,
             });
         }
@@ -544,15 +544,17 @@ pub(crate) fn update_with(
 }
 
 /// Which button finishes it, as GOG's update page says.
-fn finish_hint(name: &str) -> String {
-    tr!("store-finish-update-hint", name = name)
+fn finish_hint(name: &str) -> Saying {
+    let name = name.to_owned();
+    Saying::said(move || tr!("store-finish-update-hint", name = name.as_str()))
 }
 
-fn interrupted(name: &str, work: Work) -> String {
+fn interrupted(name: &str, work: Work) -> Saying {
+    let hint = finish_hint(name);
     if work == Work::Repair {
-        tr!("epic-repair-interrupted", hint = finish_hint(name))
+        Saying::said(move || tr!("epic-repair-interrupted", hint = hint.whole()))
     } else {
-        tr!("store-update-interrupted", hint = finish_hint(name))
+        Saying::said(move || tr!("store-update-interrupted", hint = hint.whole()))
     }
 }
 
@@ -591,11 +593,7 @@ fn report(paths: &Paths, plan: &Plan, updated: &Updated) -> Done {
         if desktop::supported(paths).is_ok()
             && let Err(error) = desktop::apply(paths, &updated.environment, false)
         {
-            done.warnings.push(
-                language::top(&error)
-                    .within(|error| tr!("store-desktop-entries-failed", error = error))
-                    .into(),
-            );
+            done.warnings.push(desktop_entries_failed(&error));
         }
         if let Ok(environment) =
             wineo_core::environment::Environment::load(paths, &updated.environment)

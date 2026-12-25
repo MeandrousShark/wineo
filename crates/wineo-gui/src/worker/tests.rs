@@ -575,8 +575,8 @@ fn launch_notes_wrap_core_warnings_in_pirate_english() {
     );
     let (pirate, wayland) = wineo_l10n::with_language("en-x-pirate", || {
         (
-            launch_note(&warning),
-            launch_note(&launch::LaunchEvent::NoWaylandSession),
+            launch_note(&warning).map(|note| note.whole()),
+            launch_note(&launch::LaunchEvent::NoWaylandSession).map(|note| note.whole()),
         )
     });
     assert_eq!(pirate.as_deref(), Some("Avast: gamemode missing"));
@@ -608,4 +608,42 @@ fn only_the_other_crossover_error_needs_the_switch() {
     assert!(!needs(Error::CrossOver(wineo_core::text::Text::plain(words)).into()).1);
     assert!(!needs(Error::AlreadyRunning("game".into()).into()).1);
     assert!(!needs(anyhow::anyhow!(words)).1);
+}
+
+/// Notes are made on a worker and kept by the panel, through a language
+/// switch.
+#[test]
+fn the_panels_notes_follow_the_language() {
+    use wineo_core::text::Message as CoreMessage;
+    let warning = || CoreMessage::of_error(&wineo_core::Error::ExeNotFound("game.exe".into()));
+    let mut app = crate::tests::app();
+    app.selected = Some("fowl".into());
+    for event in [
+        launch::LaunchEvent::Warning(warning()),
+        launch::LaunchEvent::Notice(warning()),
+        launch::LaunchEvent::NoWaylandSession,
+    ] {
+        let note = launch_note(&event).unwrap();
+        let _ = app.update(Message::LaunchNote("fowl".into(), note));
+    }
+    let english = app.panel_note.as_ref().unwrap().whole();
+    assert!(english.starts_with("Warning: "), "{english}");
+    const CATALOG: &str = "core-error-exe-not-found = NO { $path }";
+    let shown = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+        app.panel_note.as_ref().unwrap().whole()
+    });
+    let lines: Vec<&str> = shown.lines().collect();
+    assert_eq!(lines.len(), 3, "{shown}");
+    assert!(lines[0].contains("NO game.exe") && !lines[0].contains("Warning"));
+    assert_eq!(lines[1], "NO game.exe");
+    assert!(!lines[2].contains("Wayland session"), "{shown}");
+
+    // A Steam request's answer and a stop's go to the same place.
+    let _ = app.update(Message::SteamRequested("fowl".into(), Ok(warning().into())));
+    let _ = app.update(Message::LaunchNote("fowl".into(), after_hook_ended_note()));
+    let shown = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+        app.panel_note.as_ref().unwrap().whole()
+    });
+    assert!(shown.starts_with("NO game.exe\n"), "{shown}");
+    assert!(!shown.contains("already ended"), "{shown}");
 }

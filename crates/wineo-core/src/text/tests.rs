@@ -41,6 +41,8 @@ core-trash-remove-lost = LOST { $name }
 core-trash-manifest-unreadable = { $file } UNREAD: { $error }
 core-files-create = CREATE { $path }
 core-error-library-unreadable = Can't save to library.toml: it can't be read. Fix it, or repair it in Checkup.
+core-steam-api-status = Steam answered with status { $status }
+core-steam-appinfo-unreadable = appinfo.vdf can't be read: { $error }
 "#;
 
 #[test]

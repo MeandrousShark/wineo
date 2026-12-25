@@ -200,7 +200,10 @@ pub(super) fn notes(status: &Status) -> Vec<String> {
             DlcState::NotInstalled => tr!("dlc-not-installed"),
         };
         let label = dlc.title.as_deref().unwrap_or(&dlc.app_name);
-        notes.push(format!("  DLC {label}: {what}"));
+        notes.push(format!(
+            "  {}",
+            tr!("dlc-note", label = label, state = what)
+        ));
     }
     notes
 }
@@ -608,5 +611,39 @@ pub(super) fn report(paths: &Paths, plan: &Plan, updated: &Updated) {
     }
     for warning in &updated.warnings {
         warn_core(warning);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wineo_core::epic::update::{DlcStatus, UpdateState};
+
+    #[test]
+    fn a_dlcs_line_is_worded_whole() {
+        let status = Status {
+            environment: "game".to_owned(),
+            app_name: "App".to_owned(),
+            title: "Game".to_owned(),
+            installed: None,
+            available: None,
+            state: UpdateState::UpToDate,
+            applicable: false,
+            reason: None,
+            unfinished: None,
+            dlc: vec![DlcStatus {
+                app_name: "Extra".to_owned(),
+                title: None,
+                installed: Some("1".to_owned()),
+                available: Some("2".to_owned()),
+                state: DlcState::Available,
+            }],
+        };
+        assert_eq!(notes(&status), ["  DLC Extra: 1 -> 2"]);
+        let worded = wineo_l10n::with_language("en-x-pseudo", || notes(&status));
+        let line = wineo_l10n::with_language("en-x-pseudo", || {
+            tr!("dlc-note", label = "Extra", state = "1 -> 2")
+        });
+        assert_eq!(worded, [format!("  {line}")]);
     }
 }

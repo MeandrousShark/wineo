@@ -396,7 +396,7 @@ pub(crate) enum Event {
     ChooseArt,
     ArtFetched(
         u64,
-        (Result<Vec<String>, FetchError>, Option<EnvironmentIdentity>),
+        (Result<Vec<Saying>, FetchError>, Option<EnvironmentIdentity>),
     ),
     /// The identity is the one to carry on with after the add's own write.
     TargetAdded(
@@ -408,7 +408,7 @@ pub(crate) enum Event {
     /// The answer to using other launchers' builds.
     Offer(bool),
     Offered(u64, Result<Options, Saying>),
-    Progress(u64, String),
+    Progress(u64, Saying),
     LogChunk(u64, String),
     LogAction(iced::widget::text_editor::Action),
     LogScrolled(iced::widget::scrollable::Viewport),
@@ -450,7 +450,7 @@ pub(crate) struct Page {
     checking: bool,
     report: Option<Report>,
     error: Option<Saying>,
-    status: String,
+    status: Saying,
     log: String,
     log_view: LogView,
     target_path: String,
@@ -504,7 +504,7 @@ impl Page {
             checking: false,
             report: None,
             error: None,
-            status: String::new(),
+            status: Saying::default(),
             log: String::new(),
             log_view: LogView::default(),
             target_path: String::new(),
@@ -622,10 +622,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("status-force-stopping");
+                self.status = tr!("status-force-stopping").into();
             } else {
                 token.cancel();
-                self.status = tr!("new-canceling");
+                self.status = tr!("new-canceling").into();
             }
         }
     }
@@ -942,7 +942,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.stage = Stage::Working;
-        self.status = tr!("new-creating");
+        self.status = tr!("new-creating").into();
         self.log.clear();
         self.log_view = LogView::default();
         let (sender, receiver) = unbounded();
@@ -956,7 +956,7 @@ impl Page {
                         review,
                         token,
                         |line| {
-                            let _ = sender.unbounded_send(Event::Progress(generation, line));
+                            let _ = sender.unbounded_send(Event::Progress(generation, line.into()));
                         },
                         |chunk| {
                             let _ = log_sender.unbounded_send(Event::LogChunk(generation, chunk));
@@ -1009,7 +1009,7 @@ impl Page {
         self.token = Some(token.clone());
         self.downloading = Some(provider);
         self.stage = Stage::Working;
-        self.status = tr!("new-finding-release", provider = provider.to_string());
+        self.status = tr!("new-finding-release", provider = provider.to_string()).into();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
             move || {
@@ -1026,11 +1026,7 @@ impl Page {
                 let name = release.installed_name.clone();
                 let _ = sender.unbounded_send(Event::Progress(
                     generation,
-                    tr!(
-                        "new-downloading-release",
-                        tag = release.tag.as_str(),
-                        verification = release.verification().to_string()
-                    ),
+                    downloading_line(release.tag.clone(), release.verification().into()),
                 ));
                 crate::download_progress::install(
                     &client,
@@ -1086,7 +1082,7 @@ impl Page {
         self.token = None;
         self.fetching = true;
         self.stage = Stage::Working;
-        self.status = tr!("flows-fetching-art");
+        self.status = tr!("flows-fetching-art").into();
         let paths = self.paths.clone();
         let name = self.draft.environment_name();
         let title = self.draft.target_title().unwrap_or_else(|| name.clone());
@@ -1111,7 +1107,7 @@ impl Page {
             && !token.is_canceled()
         {
             token.cancel();
-            self.status = tr!("flows-skipping-art");
+            self.status = tr!("flows-skipping-art").into();
         }
     }
 
@@ -1149,7 +1145,7 @@ impl Page {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         self.stage = Stage::Working;
-        self.status = tr!("new-adding-target");
+        self.status = tr!("new-adding-target").into();
         task::blocking_value(
             move || {
                 let mut identity = identity;
@@ -1450,8 +1446,9 @@ impl Page {
             Event::Progress(generation, line)
                 if generation == self.generation && self.stage == Stage::Working =>
             {
-                self.status.clone_from(&line);
-                if self.append_log(&format!("{line}\n")) {
+                let logged = format!("{}\n", line.whole());
+                self.status = line;
+                if self.append_log(&logged) {
                     return snap_log();
                 }
             }
@@ -1550,7 +1547,7 @@ impl Page {
                     report.identity = report.identity.or(identity);
                     match result {
                         Ok(notes) => {
-                            report.notes.extend(notes.into_iter().map(Into::into));
+                            report.notes.extend(notes);
                             report.art_error = None;
                         }
                         Err(_) if skipped => {
@@ -1572,7 +1569,7 @@ impl Page {
                 let paths = self.paths.clone();
                 let name = self.draft.environment_name();
                 self.stage = Stage::Working;
-                self.status = tr!("new-cleaning-up");
+                self.status = tr!("new-cleaning-up").into();
                 return task::blocking(
                     move || {
                         let global = GlobalConfig::load(&paths).map_err(|e| Saying::top(&e))?;
@@ -2288,6 +2285,19 @@ impl Page {
         }
         frame::page_frame(page)
     }
+}
+
+/// Which release is on its way, and how it gets checked.
+fn downloading_line(tag: String, verification: Saying) -> Saying {
+    Saying::made(move || {
+        verification.worded().inside(|verification| {
+            tr!(
+                "new-downloading-release",
+                tag = tag.as_str(),
+                verification = verification
+            )
+        })
+    })
 }
 
 /// Ctrl+Enter on the choice page opens the row that has focus, if one does.

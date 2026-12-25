@@ -4938,7 +4938,7 @@ fn every_step_of_new_environment_is_all_from_catalogs() {
         page.stage = Stage::Working;
         page.generation = 9;
         page.token = Some(Token::new());
-        page.status = tr!("new-creating");
+        page.status = tr!("new-creating").into();
         let _ = page.update(Event::LogChunk(9, "wine: starting\n".into()));
         look(&mut sweep, "working", &page, &data);
         let failed = install_with(
@@ -5007,4 +5007,19 @@ fn a_second_browse_leaves_the_first_one_open() {
             |page| page.picker_sequence,
         );
     }
+}
+
+/// Core's half and the app's are in one language when it's drawn.
+#[test]
+fn a_downloads_first_line_is_worded_when_its_shown() {
+    const CATALOG: &str = "core-download-unknown-provider = CHECKED";
+    let checked = Saying::from("x".parse::<Provider>().unwrap_err());
+    let line = downloading_line("v2.7".to_owned(), checked);
+    assert_eq!(
+        line.whole(),
+        "Downloading v2.7 (unknown download provider `x`)"
+    );
+    let text = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || line.whole());
+    assert!(text.contains("CHECKED"), "{text}");
+    assert!(!text.contains("Downloading"), "{text}");
 }

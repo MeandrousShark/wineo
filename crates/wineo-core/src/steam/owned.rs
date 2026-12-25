@@ -1,6 +1,7 @@
 //! The games an account owns, from Steam's Web API, cached for an hour.
 //! Installed games never need this: they come from the local scan.
 
+use std::fmt;
 use std::fs;
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +11,7 @@ use super::api::{ApiError, SteamApi};
 use super::{Install, active_steam_id, is_tool};
 use crate::files::write_unique;
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, text};
 
 const PATH: &str = "IPlayerService/GetOwnedGames/v1/";
 
@@ -24,24 +25,65 @@ pub struct OwnedGame {
 }
 
 /// Why the list couldn't be fetched, for people to read.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnedError {
-    #[error("{0}")]
-    Api(#[from] ApiError),
+    Api(ApiError),
     /// Steam answers an empty `response` when the key can't see the library.
-    #[error("the key can't see this library")]
     Hidden,
-    #[error("Steam's answer isn't shaped as expected")]
     Malformed,
     /// The active account couldn't be chosen.
-    #[error("{0}")]
     Account(Text),
 }
 
+impl OwnedError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::Api(error) => error.text(),
+            Self::Hidden => text!("core-steam-owned-hidden"),
+            Self::Malformed => text!("core-steam-owned-malformed"),
+            Self::Account(reason) => reason.clone(),
+        }
+    }
+}
+
+impl From<ApiError> for OwnedError {
+    fn from(error: ApiError) -> Self {
+        Self::Api(error)
+    }
+}
+
+impl fmt::Display for OwnedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for OwnedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Api(error) => Some(error),
+            Self::Hidden | Self::Malformed | Self::Account(_) => None,
+        }
+    }
+}
+
 /// A failed load with nothing cached to fall back on.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("Couldn't get owned games: {0}")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadError(pub OwnedError);
+
+impl LoadError {
+    pub(crate) fn text(&self) -> Text {
+        text!("core-steam-owned-failed", reason = self.0.text())
+    }
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for LoadError {}
 
 /// An owned list, and a note for the user when it isn't a fresh one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,9 +255,9 @@ fn load_inner(
                 games,
             };
             let warning = if save {
-                write_cache(&path, &cache).err().map(|reason| {
-                    Text::plain(format!("Couldn't save owned games: {reason}")).into()
-                })
+                write_cache(&path, &cache)
+                    .err()
+                    .map(|reason| text!("core-steam-owned-unsaved", reason).into())
             } else {
                 None
             };
@@ -226,7 +268,7 @@ fn load_inner(
         Err(reason) => match cached {
             Some(cache) => Ok(owned(
                 cache.games,
-                Some(Text::plain(format!("Couldn't refresh owned games: {reason}")).into()),
+                Some(text!("core-steam-owned-stale", reason = reason.text()).into()),
             )),
             None => Err(LoadError(reason)),
         },
@@ -251,9 +293,9 @@ fn read_cache(path: &std::path::Path) -> Option<Cache> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
-fn write_cache(path: &std::path::Path, cache: &Cache) -> Result<(), String> {
-    let text = serde_json::to_string(cache).map_err(|error| error.to_string())?;
-    write_unique(path, text.as_bytes()).map_err(|error| error.to_string())
+fn write_cache(path: &std::path::Path, cache: &Cache) -> Result<(), Message> {
+    let text = serde_json::to_string(cache).map_err(|error| Message::top_error(&error))?;
+    write_unique(path, text.as_bytes()).map_err(|error| Message::top_error(&error))
 }
 
 #[cfg(test)]

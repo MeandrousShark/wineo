@@ -502,7 +502,7 @@ fn downloads_shortcut_shares_overlay_gating_and_settings_keeps_comma() {
     }
 }
 
-struct Fake(BTreeMap<String, Vec<u8>>);
+pub(crate) struct Fake(BTreeMap<String, Vec<u8>>);
 impl Transport for Fake {
     fn get(&self, url: &str) -> anyhow::Result<Box<dyn Read>> {
         Ok(Box::new(Cursor::new(
@@ -654,7 +654,7 @@ fn unsupported_first_page_is_skipped_and_provider_changes_ignore_stale_catalogs(
     assert!(!app.downloads_page.listing);
 }
 
-fn install_fixture() -> (Client<Fake>, Release) {
+pub(crate) fn install_fixture() -> (Client<Fake>, Release) {
     let mut tar = tar::Builder::new(Vec::new());
     for arch in ["x64", "x32"] {
         let bytes = b"fake dll";

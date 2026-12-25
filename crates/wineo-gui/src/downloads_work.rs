@@ -14,7 +14,7 @@ use wineo_core::runners::{self, Runners};
 
 use crate::download_progress::{Throttle, download_line};
 use crate::downloads_page::{Applied, Build, Checked, Event, Offer, ReleasePage, Snapshot};
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::task;
 use crate::{Message, runner_label};
 
@@ -22,7 +22,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 /// A warning's English, which sorts it and tells a repeat in any language,
 /// and then its words.
-type Warned = (String, String);
+type Warned = (String, Saying);
 
 fn warnings(paths: &Paths, errors: &[Unreadable]) -> Vec<Warned> {
     errors
@@ -31,15 +31,20 @@ fn warnings(paths: &Paths, errors: &[Unreadable]) -> Vec<Warned> {
             let path = error.config.path(paths).display().to_string();
             let error = error.error.clone().one_line();
             let english = format!("{path}: {error}");
-            let warning = language::message(&error)
-                .within(|message| tr!("downloads-warning-skipped", path = path, message = message));
-            (paths.contract_text(&english), paths.contract_text(&warning))
+            let warning = Saying::from(error).framed(move |message| {
+                tr!(
+                    "downloads-warning-skipped",
+                    path = path.as_str(),
+                    message = message
+                )
+            });
+            (paths.contract_text(&english), warning.contracted(paths))
         })
         .collect()
 }
 
 /// Each build reads every config, so each warning comes once a build.
-fn said_once(mut warnings: Vec<Warned>) -> Vec<String> {
+fn said_once(mut warnings: Vec<Warned>) -> Vec<Saying> {
     warnings.sort_by(|(one, _), (other, _)| one.cmp(other));
     warnings.dedup_by(|(one, _), (other, _)| one == other);
     warnings.into_iter().map(|(_, words)| words).collect()
@@ -59,23 +64,32 @@ pub(crate) fn read(paths: &Paths) -> Result<Snapshot, Saying> {
             snapshot.builds.push(build);
         }
         for (name, reason) in listing.skipped {
-            snapshot.skipped.push(tr!(
-                "downloads-skipped-runner",
-                name = name.as_str(),
-                reason = language::text(&reason.text())
-            ));
+            snapshot
+                .skipped
+                .push(Saying::from(reason.text()).framed(move |reason| {
+                    tr!(
+                        "downloads-skipped-runner",
+                        name = name.as_str(),
+                        reason = reason
+                    )
+                }));
         }
         for skipped in listing.external_skipped {
             let folder = skipped.directory.file_name().map_or_else(
                 || skipped.directory.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
             );
-            snapshot.skipped.push(tr!(
-                "downloads-skipped-external",
-                source = skipped.source.to_string(),
-                folder = folder,
-                reason = language::text(&skipped.reason.text())
-            ));
+            let source = skipped.source.to_string();
+            snapshot
+                .skipped
+                .push(Saying::from(skipped.reason.text()).framed(move |reason| {
+                    tr!(
+                        "downloads-skipped-external",
+                        source = source.as_str(),
+                        folder = folder.as_str(),
+                        reason = reason
+                    )
+                }));
         }
         for component in Component::ALL {
             let builds = Builds::new(paths, &global, component)?;
@@ -87,12 +101,15 @@ pub(crate) fn read(paths: &Paths) -> Result<Snapshot, Saying> {
                     .push(Build::new(component.into(), build.name()));
             }
             for (name, reason) in listing.skipped {
-                snapshot.skipped.push(tr!(
-                    "downloads-skipped-component",
-                    component = crate::settings::component_label(component),
-                    name = name.as_str(),
-                    reason = language::text(&reason.describe(component))
-                ));
+                let reason = Saying::from(reason.describe(component));
+                snapshot.skipped.push(reason.framed(move |reason| {
+                    tr!(
+                        "downloads-skipped-component",
+                        component = crate::settings::component_label(component),
+                        name = name.as_str(),
+                        reason = reason
+                    )
+                }));
             }
         }
         let mut uses = build_removal::uses_all(paths);
@@ -200,8 +217,8 @@ pub(crate) fn install<T: Transport>(
     paths: &Paths,
     release: &Release,
     token: &Token,
-    mut progress: impl FnMut(String),
-) -> Result<Option<String>, Saying> {
+    mut progress: impl FnMut(Saying),
+) -> Result<Option<Saying>, Saying> {
     let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let mut throttle = Throttle::new(PROGRESS_INTERVAL);
     let mut already = false;
@@ -214,11 +231,14 @@ pub(crate) fn install<T: Transport>(
         })
         .map(|path| {
             let path = path.display().to_string();
-            Some(paths.contract_text(&if already {
-                tr!("downloads-already-in", path = path)
-            } else {
-                tr!("downloads-installed-in", path = path)
-            }))
+            let notice = Saying::said(move || {
+                if already {
+                    tr!("downloads-already-in", path = path.as_str())
+                } else {
+                    tr!("downloads-installed-in", path = path.as_str())
+                }
+            });
+            Some(notice.contracted(paths))
         })
         .or_else(|error| {
             if canceled(&error) {
@@ -287,14 +307,15 @@ pub(crate) fn check_builds<T: Transport>(
             }),
             Status::Failed(error) if checked.canceled && canceled(&error) => {}
             Status::Failed(error) => checked.errors.push(
-                Saying::from(language::error(&error).within(|error| {
-                    tr!(
-                        "downloads-check-failed",
-                        provider = family.provider.label(),
-                        error = error
-                    )
-                }))
-                .contracted(paths),
+                Saying::of(&error)
+                    .framed(move |error| {
+                        tr!(
+                            "downloads-check-failed",
+                            provider = family.provider.label(),
+                            error = error
+                        )
+                    })
+                    .contracted(paths),
             ),
         }
     }
@@ -318,21 +339,19 @@ pub(crate) fn check(generation: u64, paths: Paths, token: Token) -> Task<Message
 
 /// The status line for one step of the batch, led by which download of how
 /// many it is.
-pub(crate) fn step_line(step: Step<'_>) -> String {
+pub(crate) fn step_line(step: Step<'_>) -> Saying {
     let line = match step.progress {
-        Progress::Downloading { received, total } => tr!(
-            "downloads-step-downloaded",
-            received = crate::size::format_bytes(received),
-            total = crate::size::format_bytes(total)
-        ),
+        Progress::Downloading { received, total } => Saying::said(move || {
+            tr!(
+                "downloads-step-downloaded",
+                received = crate::size::format_bytes(received),
+                total = crate::size::format_bytes(total)
+            )
+        }),
         progress => download_line(step.release.provider, progress),
     };
-    tr!(
-        "downloads-step",
-        index = step.index + 1,
-        count = step.count,
-        line = line
-    )
+    let (index, count) = (step.index + 1, step.count);
+    line.framed(move |line| tr!("downloads-step", index = index, count = count, line = line))
 }
 
 /// Downloads each offer in turn, going on past one that fails. `progress`
@@ -342,7 +361,7 @@ pub(crate) fn update_builds<T: Transport>(
     paths: &Paths,
     offers: &[Offer],
     token: &Token,
-    mut progress: impl FnMut(String, String),
+    mut progress: impl FnMut(String, Saying),
 ) -> Applied {
     let global = match GlobalConfig::load(paths) {
         Ok(global) => global,
@@ -362,7 +381,7 @@ pub(crate) fn update_builds<T: Transport>(
     let result = build_update::apply(client, paths, &global, &report, token, |step| {
         if throttle.pass(&step.progress) {
             let name = step.release.installed_name.clone();
-            progress(name, paths.contract_text(&step_line(step)));
+            progress(name, step_line(step).contracted(paths));
         }
     });
     let mut applied = Applied {
@@ -377,14 +396,15 @@ pub(crate) fn update_builds<T: Transport>(
             // A stopped batch says so once, not once per build it skipped.
             Outcome::Failed(error) if applied.canceled && canceled(&error) => {}
             Outcome::Failed(error) => applied.errors.push(
-                Saying::from(language::error(&error).within(|error| {
-                    tr!(
-                        "downloads-download-failed",
-                        name = name.as_str(),
-                        error = error
-                    )
-                }))
-                .contracted(paths),
+                Saying::of(&error)
+                    .framed(move |error| {
+                        tr!(
+                            "downloads-download-failed",
+                            name = name.as_str(),
+                            error = error
+                        )
+                    })
+                    .contracted(paths),
             ),
         }
     }

@@ -6,7 +6,7 @@ use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use toml_edit::{Array, DocumentMut, Item, Table, Value, value};
 
 use crate::config::{Arch, EnvironmentConfig, validate_env_var};
@@ -16,7 +16,7 @@ use crate::files;
 use crate::name;
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
-use crate::text::Message;
+use crate::text::{Message, Say, fail, text};
 
 use super::ImportedSettings;
 
@@ -108,7 +108,7 @@ fn finish_config(mut doc: DocumentMut, settings: Option<&ImportedSettings>) -> R
             let mut targets = Table::new();
             for (name, target) in &settings.targets {
                 if !crate::name::is_valid(name) {
-                    bail!("invalid target name `{name}`");
+                    fail!("core-import-target-name", name);
                 }
                 let mut table = Table::new();
                 table["exe"] = value(&target.exe);
@@ -152,7 +152,7 @@ pub fn register_native(
     warnings: impl FnMut(Message),
 ) -> Result<(Environment, Option<EnvironmentIdentity>)> {
     if !name::is_valid(name) {
-        bail!("invalid environment name `{name}`");
+        fail!("core-import-name-invalid", name);
     }
     let config_path = paths.environment_config(name);
     if config_path.exists() {
@@ -192,7 +192,7 @@ pub(crate) fn write_config_once(path: &Path, contents: &str) -> Result<()> {
     });
     let parent = path
         .parent()
-        .ok_or_else(|| anyhow!("config has no parent: {}", path.display()))?;
+        .say(|| text!("core-import-config-no-parent", path))?;
     // On first use the directories themselves are new, and each one's entry
     // in its parent has to be on disk too, or the config could vanish with
     // them after a power loss.
@@ -205,18 +205,14 @@ pub(crate) fn write_config_once(path: &Path, contents: &str) -> Result<()> {
             None => break,
         }
     }
-    fs::create_dir_all(parent).with_context(|| format!("failed to create {}", parent.display()))?;
+    fs::create_dir_all(parent).say(|| text!("core-files-create", path = parent))?;
     for dir in missing.iter().rev() {
         if let Some(up) = dir.parent() {
             sync_config_dir(up)?;
         }
     }
-    let staging = tempfile::NamedTempFile::new_in(parent).with_context(|| {
-        format!(
-            "failed to create a config staging file in {}",
-            parent.display()
-        )
-    })?;
+    let staging = tempfile::NamedTempFile::new_in(parent)
+        .say(|| text!("core-import-config-stage", path = parent))?;
     let staging_path = staging.path().to_owned();
     staging.as_file().write_all(contents.as_bytes())?;
     staging.as_file().sync_all()?;
@@ -224,9 +220,9 @@ pub(crate) fn write_config_once(path: &Path, contents: &str) -> Result<()> {
         Ok(()) => {}
         Err(err) => {
             if err.kind() == io::ErrorKind::AlreadyExists {
-                bail!("config already exists: {}", path.display());
+                fail!("core-import-config-exists", path);
             }
-            return Err(err).with_context(|| format!("failed to register {}", path.display()));
+            return Err(err).say(|| text!("core-import-config-register", path));
         }
     }
     // The new name has to be on disk before anything that relies on the
@@ -239,7 +235,7 @@ pub(crate) fn write_config_once(path: &Path, contents: &str) -> Result<()> {
 fn sync_config_dir(dir: &Path) -> Result<()> {
     #[cfg(test)]
     SYNCED_DIRS.with(|synced| synced.borrow_mut().push(dir.to_owned()));
-    files::sync_dir(dir).with_context(|| format!("failed to sync {}", dir.display()))
+    files::sync_dir(dir).say(|| text!("core-files-sync", path = dir))
 }
 
 #[cfg(test)]

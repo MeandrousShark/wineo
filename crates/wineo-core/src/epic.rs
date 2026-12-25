@@ -55,7 +55,7 @@ use rustix::fs::{FlockOperation, flock};
 
 use crate::error::IoContext;
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Message, Text, count, text};
 
 /// The oldest Legendary wineo runs: the version whose source and output
 /// this module was written against.
@@ -64,87 +64,149 @@ pub const FLOOR: Version = Version::new(0, 21, 1);
 /// Legendary's own floor for the Python its release file runs on.
 pub const PYTHON_FLOOR: (u32, u32) = (3, 10);
 
-/// Under every message that gives up on wineo's own copy.
-pub const INSTALL_HINT: &str =
-    "Install Legendary yourself and set [epic] legendary, or update wineo.";
-
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum Error {
-    #[error("[epic] legendary is set to {shown}, which can't be used: {reason}.")]
-    Setting { shown: String, reason: String },
-
-    #[error(
-        "[epic] legendary is set to {shown}, which is Legendary {found}. wineo needs {FLOOR} or newer."
-    )]
-    SettingTooOld { shown: String, found: Version },
-
-    #[error("Epic needs Python 3.10 or newer to run Legendary.")]
+    Setting {
+        shown: String,
+        reason: Message,
+    },
+    SettingTooOld {
+        shown: String,
+        found: Version,
+    },
     Python,
-
-    #[error(
-        "wineo can't download Legendary for this machine. Install Legendary yourself and set [epic] legendary."
-    )]
     Unsupported,
-
-    #[error(
-        "Couldn't get Legendary {version}: the download doesn't match what this wineo expects.\n{INSTALL_HINT}"
-    )]
-    Mismatch { version: String },
-
-    #[error("Couldn't get Legendary {version}: the download is no longer there.\n{INSTALL_HINT}")]
-    Gone { version: String },
-
-    #[error(
-        "Couldn't get Legendary {version}: the download ended after {received} of {size} bytes."
-    )]
+    Mismatch {
+        version: String,
+    },
+    Gone {
+        version: String,
+    },
     Short {
         version: String,
         received: u64,
         size: u64,
     },
-
-    #[error("Couldn't get Legendary {version}: {reason}")]
-    Download { version: String, reason: String },
-
+    Download {
+        version: String,
+        reason: Message,
+    },
     /// Exited with a code that isn't 0, or couldn't be run at all.
-    #[error("`legendary {command}` failed: {detail}")]
-    Failed { command: String, detail: String },
-
-    #[error("`legendary {command}` didn't finish in {seconds} seconds.")]
-    TimedOut { command: String, seconds: u64 },
-
+    Failed {
+        command: String,
+        detail: Text,
+    },
+    TimedOut {
+        command: String,
+        seconds: u64,
+    },
     /// Exited 0, but printed something wineo can't read.
-    #[error("Couldn't read what `legendary {command}` printed: {problem}.")]
-    Output { command: String, problem: String },
-
-    #[error("Epic didn't accept that login{}. Log in again and paste the new code.", .detail.as_ref().map(|detail| format!(" ({detail})")).unwrap_or_default())]
-    LoginRejected { detail: Option<String> },
-
-    #[error("Couldn't log out of Epic: Legendary still has {account} logged in.")]
-    StillLoggedIn { account: String },
-
-    #[error("That isn't an Epic login code. Paste the code, or the whole page Epic showed.")]
+    Output {
+        command: String,
+        problem: Text,
+    },
+    /// `detail` is Legendary's own words.
+    LoginRejected {
+        detail: Option<String>,
+    },
+    StillLoggedIn {
+        account: String,
+    },
     NotACode,
-
-    #[error("Not logged in to Epic. Log in with wineo import epic --login.")]
     LoggedOut,
-
     /// Logging out from a portable root, which would remove the host's
     /// login: only logging in and listing work there.
-    #[error("{}", install::HOST_ONLY)]
     HostOnly,
-
-    #[error("Couldn't get owned Epic games: {0}")]
     Owned(Box<Error>),
-
-    #[error(transparent)]
-    Core(#[from] crate::Error),
+    Core(crate::Error),
 }
 
 impl Error {
+    /// What it says. One that only holds an error of core's, which
+    /// `text::layers` reads whole, is its plain English here.
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::Setting { shown, reason } => {
+                text!("core-epic-setting-unusable", path = shown, reason)
+            }
+            Self::SettingTooOld { shown, found } => text!(
+                "core-epic-setting-too-old",
+                path = shown,
+                version = found.to_string(),
+                floor = FLOOR.to_string()
+            ),
+            Self::Python => text!("core-epic-python"),
+            Self::Unsupported => text!("core-epic-legendary-unsupported"),
+            Self::Mismatch { version } => text!("core-epic-legendary-mismatch", version),
+            Self::Gone { version } => text!("core-epic-legendary-gone", version),
+            Self::Short {
+                version,
+                received,
+                size,
+            } => text!(
+                "core-epic-legendary-short",
+                version,
+                received,
+                count = count(*size),
+                size
+            ),
+            Self::Download { version, reason } => {
+                text!("core-epic-legendary-failed", version, reason)
+            }
+            Self::Failed { command, detail } => {
+                text!("core-epic-command-failed", command, detail)
+            }
+            Self::TimedOut { command, seconds } => text!(
+                "core-epic-command-timed-out",
+                command,
+                count = count(*seconds),
+                seconds
+            ),
+            Self::Output { command, problem } => {
+                text!("core-epic-command-output", command, problem)
+            }
+            Self::LoginRejected { detail: None } => text!("core-epic-login-rejected"),
+            Self::LoginRejected {
+                detail: Some(detail),
+            } => text!("core-epic-login-rejected-why", detail),
+            Self::StillLoggedIn { account } => text!("core-epic-logout-failed", account),
+            Self::NotACode => text!("core-epic-login-not-a-code"),
+            Self::LoggedOut => text!("core-epic-logged-out"),
+            Self::HostOnly => text!("core-epic-host-only"),
+            Self::Owned(error) => {
+                text!(
+                    "core-epic-owned-failed",
+                    error = Message::top_error(&**error)
+                )
+            }
+            Self::Core(error) => Text::plain(error.to_string()),
+        }
+    }
+
     /// Whether this is a canceled call rather than a failed one.
     pub fn is_canceled(&self) -> bool {
         matches!(self, Self::Core(crate::Error::Canceled(_)))
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Core(error) => error.source(),
+            _ => None,
+        }
+    }
+}
+
+impl From<crate::Error> for Error {
+    fn from(error: crate::Error) -> Self {
+        Self::Core(error)
     }
 }
 
@@ -277,6 +339,12 @@ pub fn bin_dir(paths: &Paths) -> PathBuf {
     paths.epic_dir().join("bin")
 }
 
+/// What Legendary printed lacks `field`, or has it as something other than
+/// `kind`: `list`, `object`, or `text`.
+fn mistyped(field: &str, kind: &'static str) -> Text {
+    text!("core-epic-output-field", field, kind)
+}
+
 /// Creates `dir` and any missing parents as `0700`. Folders that already
 /// exist keep their mode.
 fn private_dir(dir: &Path) -> crate::Result<()> {
@@ -284,7 +352,7 @@ fn private_dir(dir: &Path) -> crate::Result<()> {
         .recursive(true)
         .mode(0o700)
         .create(dir)
-        .context(|| Text::plain(format!("failed to create {}", dir.display())))
+        .context(|| text!("core-files-create", path = dir))
 }
 
 /// Holds the host-wide Epic lock until dropped.
@@ -297,8 +365,7 @@ impl EpicLock {
     pub fn acquire(paths: &Paths) -> crate::Result<Self> {
         let path = paths.epic_lock();
         let dir = path.parent().expect("the lock has a parent");
-        fs::create_dir_all(dir)
-            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+        fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -306,10 +373,10 @@ impl EpicLock {
             .write(true)
             .mode(0o600)
             .open(&path)
-            .context(|| Text::plain(format!("failed to open {}", path.display())))?;
+            .context(|| text!("core-files-open", path))?;
         flock(&file, FlockOperation::LockExclusive)
             .map_err(std::io::Error::from)
-            .context(|| Text::plain(format!("failed to lock {}", path.display())))?;
+            .context(|| text!("core-files-lock", path))?;
         Ok(Self { file })
     }
 }
@@ -323,3 +390,5 @@ impl Drop for EpicLock {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_tests;

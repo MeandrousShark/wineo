@@ -160,7 +160,7 @@ fn an_unknown_appinfo_format_is_padded_hex() {
             "appinfo.vdf is larger than 1073741824 bytes",
         ),
         (
-            ReadError::Malformed("an entry ends early"),
+            ReadError::Malformed(Text::plain("an entry ends early")),
             "appinfo.vdf is malformed: an entry ends early",
         ),
     ]);

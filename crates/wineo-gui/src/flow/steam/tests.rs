@@ -180,6 +180,9 @@ fn lists_only_unimported_installed_games_and_keeps_healthy_manifests() {
     assert_eq!(listing.games[0].app_id, "2");
     assert_eq!(listing.issues.len(), 1);
     assert!(listing.issues[0].contains("4"));
+    assert!(listing.issues[0].contains("has no value"));
+    let shown = wineo_l10n::with_language("en-x-pseudo", || listing.issues[0].whole());
+    assert!(!shown.contains("has no value"), "{shown}");
 }
 
 #[test]
@@ -256,7 +259,7 @@ fn every_step_sits_inside_the_dialog_padding() {
         "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City".to_owned();
     listing.games[3].installed = false;
     listing.games[3].note = Some(Note::Updating);
-    listing.issues = vec!["A Steam library folder couldn't be read.".to_owned()];
+    listing.issues = vec!["A Steam library folder couldn't be read.".into()];
     page.listing = Some(listing);
     page.grid.chosen = ["0", "3", "7"].map(str::to_owned).into();
     page.name = "grand-theft-auto-iv-the-complete-edition".to_owned();
@@ -704,7 +707,7 @@ fn without_a_key_installed_games_show_with_a_link_to_settings() {
     let _ = page.update(Event::OwnedListed(page.owned_generation, result));
     assert_eq!(page.owned_note, Some(OwnedNote::NoKey));
     assert_eq!(
-        NO_KEY_HINT,
+        tr!("flow-steam-no-key"),
         "Add a Steam Web API key to see uninstalled games."
     );
     assert_eq!(page.listing.as_ref().unwrap().games.len(), 1);
@@ -1092,7 +1095,7 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
             "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City".to_owned();
         listing.games[3].installed = false;
         listing.games[3].note = Some(Note::Updating);
-        listing.issues = vec!["A Steam library folder couldn't be read.".to_owned()];
+        listing.issues = vec!["A Steam library folder couldn't be read.".into()];
         page.listing = Some(listing);
         page.grid.chosen = ["0", "3", "7"].map(str::to_owned).into();
         page.name = "grand-theft-auto-iv-the-complete-edition".to_owned();

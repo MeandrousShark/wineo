@@ -23,7 +23,7 @@ use crate::files;
 use crate::name;
 use crate::operation::{ConfigGuard, Locks};
 use crate::paths::Paths;
-use crate::text::{List, Text, any_of};
+use crate::text::{self, List, Text, any_of, text};
 
 /// The largest art file wineo accepts.
 pub const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -75,7 +75,7 @@ impl FromStr for Kind {
         Kind::ALL
             .into_iter()
             .find(|kind| kind.as_str() == s)
-            .ok_or_else(|| Text::plain(format!("expected icon, grid, hero, or logo, got `{s}`")))
+            .ok_or_else(|| text!("core-art-unknown-kind", kind = s))
     }
 }
 
@@ -237,8 +237,7 @@ pub fn find(dir: &Path, kind: Kind, recorded: Option<Format>) -> Result<Option<F
             Ok(_) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Err(err) => {
-                return Err(err)
-                    .context(|| Text::plain(format!("failed to read {}", path.display())));
+                return Err(err).context(|| text!("core-files-read", path));
             }
         }
     }
@@ -470,14 +469,11 @@ fn store_manual(
     Environment::ensure_exists(paths, env)?;
     let mut art = ArtFile::open_locked(&art_dir, &guard)?;
     let dir = spot_dir(&art_dir, target);
-    fs::create_dir_all(&dir)
-        .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+    fs::create_dir_all(&dir).context(|| text!("core-files-create", path = dir))?;
     let path = dir.join(kind.file_name(format));
     let tmp = dir.join(format!(".{}.tmp", kind.file_name(format)));
-    fs::write(&tmp, bytes)
-        .context(|| Text::plain(format!("failed to write {}", path.display())))?;
-    fs::rename(&tmp, &path)
-        .context(|| Text::plain(format!("failed to write {}", path.display())))?;
+    fs::write(&tmp, bytes).context(|| text!("core-files-write", path))?;
+    fs::rename(&tmp, &path).context(|| text!("core-files-write", path))?;
     art.set(
         target,
         kind,
@@ -492,8 +488,7 @@ fn store_manual(
     let mut removed = Vec::new();
     if let Some(found) = find(&dir, kind, Some(format))? {
         for old in found.duplicates {
-            fs::remove_file(&old)
-                .context(|| Text::plain(format!("failed to remove {}", old.display())))?;
+            fs::remove_file(&old).context(|| text!("core-files-remove", path = old))?;
             removed.push(old);
         }
     }
@@ -627,10 +622,9 @@ pub(crate) fn publish_source(
                 .collect()
         })
         .unwrap_or_default();
-    fs::create_dir_all(&dir)
-        .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+    fs::create_dir_all(&dir).context(|| text!("core-files-create", path = dir))?;
     let path = dir.join(kind.file_name(format));
-    let context = || Text::plain(format!("failed to write {}", path.display()));
+    let context = || text!("core-files-write", path);
     let mut staged = tempfile::Builder::new()
         .prefix(".wineo-fetch-")
         .tempfile_in(&dir)
@@ -650,18 +644,14 @@ pub(crate) fn publish_source(
     } else {
         staged.persist_noclobber(&path).map(drop)
     };
-    published.map_err(|err| err.error).context(|| {
-        Text::plain(format!(
-            "cannot publish without replacing {}",
-            path.display()
-        ))
-    })?;
+    published
+        .map_err(|err| err.error)
+        .context(|| text!("core-art-publish", path = path))?;
     art.set(target, kind, Record { format, source })?;
     art.save()?;
     let mut removed = Vec::new();
     for file in old.into_iter().filter(|file| *file != path) {
-        fs::remove_file(&file)
-            .context(|| Text::plain(format!("failed to remove {}", file.display())))?;
+        fs::remove_file(&file).context(|| text!("core-files-remove", path = file))?;
         removed.push(file);
     }
     Ok(Some(Stored {
@@ -797,8 +787,7 @@ pub fn remove(
     // a record claiming a file that is gone.
     art.save()?;
     for file in &files {
-        fs::remove_file(file)
-            .context(|| Text::plain(format!("failed to remove {}", file.display())))?;
+        fs::remove_file(file).context(|| text!("core-files-remove", path = file))?;
     }
     if target.is_some() {
         // Only an empty dir goes, so anything a user put there stays.
@@ -902,14 +891,11 @@ pub fn remove_all(paths: &Paths, env: &str) -> Result<bool> {
     let _guard = Locks::new(paths).config(&art_dir.join(ART_FILE))?;
     match fs::symlink_metadata(&art_dir) {
         Ok(_) => {
-            fs::remove_dir_all(&art_dir)
-                .context(|| Text::plain(format!("failed to remove {}", art_dir.display())))?;
+            fs::remove_dir_all(&art_dir).context(|| text!("core-files-remove", path = art_dir))?;
             Ok(true)
         }
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(err) => {
-            Err(err).context(|| Text::plain(format!("failed to read {}", art_dir.display())))
-        }
+        Err(err) => Err(err).context(|| text!("core-files-read", path = art_dir)),
     }
 }
 
@@ -961,14 +947,12 @@ impl TargetCleanup {
             let dir = target_dir(&self.art_dir, target);
             match fs::symlink_metadata(&dir) {
                 Ok(_) => {
-                    fs::remove_dir_all(&dir)
-                        .context(|| Text::plain(format!("failed to remove {}", dir.display())))?;
+                    fs::remove_dir_all(&dir).context(|| text!("core-files-remove", path = dir))?;
                     had = true;
                 }
                 Err(err) if err.kind() == io::ErrorKind::NotFound => {}
                 Err(err) => {
-                    return Err(err)
-                        .context(|| Text::plain(format!("failed to read {}", dir.display())));
+                    return Err(err).context(|| text!("core-files-read", path = dir));
                 }
             }
         }
@@ -1135,7 +1119,7 @@ fn has_target(environment: &Environment, target: &str) -> bool {
 
 /// Reads an art file, refusing one over the cap without reading all of it.
 fn read_art(file: &Path) -> Result<Vec<u8>> {
-    let context = || Text::plain(format!("failed to read {}", file.display()));
+    let context = || text!("core-files-read", path = file);
     let mut bytes = Vec::new();
     fs::File::open(file)
         .context(context)?
@@ -1176,17 +1160,11 @@ impl StagedArt {
             let parent = destination
                 .parent()
                 .expect("an art dir always has a parent");
-            fs::create_dir_all(parent)
-                .context(|| Text::plain(format!("failed to create {}", parent.display())))?;
+            fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
             let dir = tempfile::Builder::new()
                 .prefix(".wineo-art-")
                 .tempdir_in(parent)
-                .context(|| {
-                    Text::plain(format!(
-                        "failed to create a staging dir in {}",
-                        parent.display()
-                    ))
-                })?;
+                .context(|| text!("core-art-stage", path = parent))?;
             // A subdir rather than the temp dir itself, which is private.
             let staged = dir.path().join("art");
             copy_tree(source, &staged)?;
@@ -1216,12 +1194,7 @@ impl StagedArt {
             let dir = tempfile::Builder::new()
                 .prefix(".wineo-art-")
                 .tempdir_in(staging_root)
-                .context(|| {
-                    Text::plain(format!(
-                        "failed to create a staging dir in {}",
-                        staging_root.display()
-                    ))
-                })?;
+                .context(|| text!("core-art-stage", path = staging_root))?;
             let staged = dir.path().join("art");
             let entries = art_entries(source, cancel)?;
             progress(crate::import::ImportProgress::Started { entries });
@@ -1249,12 +1222,7 @@ impl StagedArt {
                 .parent()
                 .expect("an art dir always has a parent"),
         )
-        .context(|| {
-            Text::plain(format!(
-                "failed to create art directory for {}",
-                self.destination.display()
-            ))
-        })?;
+        .context(|| text!("core-art-create-for", path = self.destination))?;
         rustix::fs::renameat_with(
             rustix::fs::CWD,
             staged,
@@ -1263,37 +1231,30 @@ impl StagedArt {
             rustix::fs::RenameFlags::NOREPLACE,
         )
         .map_err(io::Error::from)
-        .context(|| {
-            Text::plain(format!(
-                "cannot publish without replacing {}",
-                self.destination.display()
-            ))
-        })?;
+        .context(|| text!("core-art-publish", path = self.destination))?;
         Ok(Some(self.destination.clone()))
     }
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    fs::create_dir(to).context(|| Text::plain(format!("failed to create {}", to.display())))?;
-    let entries =
-        fs::read_dir(from).context(|| Text::plain(format!("failed to read {}", from.display())))?;
+    fs::create_dir(to).context(|| text!("core-files-create", path = to))?;
+    let entries = fs::read_dir(from).context(|| text!("core-files-read", path = from))?;
     for entry in entries {
-        let entry = entry.context(|| Text::plain(format!("failed to read {}", from.display())))?;
+        let entry = entry.context(|| text!("core-files-read", path = from))?;
         let source = entry.path();
         let destination = to.join(entry.file_name());
         let kind = entry
             .file_type()
-            .context(|| Text::plain(format!("failed to read {}", source.display())))?;
+            .context(|| text!("core-files-read", path = source))?;
         if kind.is_dir() {
             copy_tree(&source, &destination)?;
         } else if kind.is_symlink() {
-            let link = fs::read_link(&source)
-                .context(|| Text::plain(format!("failed to read {}", source.display())))?;
+            let link =
+                fs::read_link(&source).context(|| text!("core-files-read", path = source))?;
             std::os::unix::fs::symlink(link, &destination)
-                .context(|| Text::plain(format!("failed to create {}", destination.display())))?;
+                .context(|| text!("core-files-create", path = destination))?;
         } else {
-            fs::copy(&source, &destination)
-                .context(|| Text::plain(format!("failed to copy {}", source.display())))?;
+            fs::copy(&source, &destination).context(|| text!("core-art-copy", path = source))?;
         }
     }
     Ok(())
@@ -1317,10 +1278,8 @@ fn copy_tree_with(
     progress: &mut impl FnMut(crate::import::ImportProgress),
 ) -> anyhow::Result<()> {
     crate::import::check_cancelled(cancel)?;
-    fs::create_dir(to).context(|| Text::plain(format!("failed to create {}", to.display())))?;
-    for entry in
-        fs::read_dir(from).context(|| Text::plain(format!("failed to read {}", from.display())))?
-    {
+    fs::create_dir(to).context(|| text!("core-files-create", path = to))?;
+    for entry in fs::read_dir(from).context(|| text!("core-files-read", path = from))? {
         crate::import::check_cancelled(cancel)?;
         let entry = entry?;
         let source = entry.path();
@@ -1402,9 +1361,7 @@ impl ArtConfig {
     /// that records nothing.
     pub fn load(art_dir: &Path) -> Result<Self> {
         let path = art_dir.join(ART_FILE);
-        match files::read_to_string_optional(&path)
-            .context(|| Text::plain(format!("failed to read {}", path.display())))?
-        {
+        match files::read_to_string_optional(&path).context(|| text!("core-files-read", path))? {
             Some(text) => Self::parse(&path, &text),
             None => Ok(Self::default()),
         }
@@ -1416,7 +1373,7 @@ impl ArtConfig {
             config::parse_config(path, text, crate::deprecated::FileKind::Art)?;
         let mut art = raw
             .validate()
-            .map_err(|message| config::invalid(path, Text::plain(message)))?;
+            .map_err(|message| config::invalid(path, message))?;
         art.deprecated = deprecated;
         Ok(art)
     }
@@ -1476,8 +1433,7 @@ impl ArtFile {
                 (config::new_document(), ArtConfig::default())
             }
             Err(err) => {
-                return Err(err)
-                    .context(|| Text::plain(format!("failed to read {}", path.display())));
+                return Err(err).context(|| text!("core-files-read", path));
             }
         };
         let original = doc.to_string();
@@ -1621,12 +1577,8 @@ impl ArtFile {
     }
 
     fn integer(&self, key: &str, id: u64) -> Result<i64> {
-        i64::try_from(id).map_err(|_| {
-            config::invalid(
-                &self.path,
-                Text::plain(format!("`{key}` is out of range: {id}")),
-            )
-        })
+        i64::try_from(id)
+            .map_err(|_| config::invalid(&self.path, text!("core-art-out-of-range", key, id)))
     }
 }
 
@@ -1691,13 +1643,11 @@ struct RawRecord {
 }
 
 impl RawArt {
-    fn validate(self) -> Result<ArtConfig, String> {
+    fn validate(self) -> Result<ArtConfig, Text> {
         let mut targets = BTreeMap::new();
         for (name, kinds) in self.targets {
             if !name::is_valid(&name) {
-                return Err(format!(
-                    "invalid target name `{name}`: use letters, digits, `-`, and `_`"
-                ));
+                return Err(text!("core-config-target-name-invalid", name));
             }
             let records = kinds.validate(&format!("targets.{name}."))?;
             targets.insert(name, records);
@@ -1729,7 +1679,7 @@ impl RawKinds {
     }
 
     /// `prefix` places the tables in the file, for error messages.
-    fn validate(mut self, prefix: &str) -> Result<Records, String> {
+    fn validate(mut self, prefix: &str) -> Result<Records, Text> {
         let mut records = Records::new();
         for (kind, slot) in self.slots() {
             let Some(raw) = slot.take() else { continue };
@@ -1744,7 +1694,11 @@ impl RawKinds {
                         .filter(|format| kind.accepts(*format))
                         .map(|format| kind.file_name(format))
                         .collect();
-                    format!("`{key}.file` must be one of {}", names.join(", "))
+                    text!(
+                        "core-art-file-name",
+                        key,
+                        names = text::list(&names, text!("core-list-comma"))
+                    )
                 })?;
             let source = match (raw.steamgriddb, raw.manual, raw.gog, raw.epic) {
                 (Some(asset), None, None, None) => Source::SteamGridDb(asset),
@@ -1752,9 +1706,7 @@ impl RawKinds {
                 (None, None, Some(game), None) => Source::Gog(game),
                 (None, None, None, Some(game)) if !game.is_empty() => Source::Epic(game),
                 _ => {
-                    return Err(format!(
-                        "`{key}` needs exactly one of `steamgriddb`, `manual`, `gog`, and `epic`"
-                    ));
+                    return Err(text!("core-art-one-source", key));
                 }
             };
             records.insert(kind, Record { format, source });

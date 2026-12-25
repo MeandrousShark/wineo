@@ -21,7 +21,7 @@ use super::{EpicLock, Error};
 use crate::cancel::Token;
 use crate::config::GlobalConfig;
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Message, Say, Text, text};
 
 /// Epic's launch arguments. They go to the game's command line and to a
 /// detached run's supervisor on its pipe, and nowhere else: `Debug` shows
@@ -77,63 +77,72 @@ pub struct Start {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Why {
     /// Logged in, but asking failed. Holds what Legendary said.
-    NoAnswer(String),
+    NoAnswer(Message),
     LoggedOut,
     /// No Legendary anywhere wineo looks.
     NoLegendary,
     NoPython,
     /// A Legendary that can't be run or can't say who is logged in.
-    Unusable(String),
+    Unusable(Message),
 }
 
 impl Why {
     fn notice(&self, name: &str) -> Text {
-        let why = match self {
-            Self::NoAnswer(_) => "Epic didn't answer",
-            Self::LoggedOut => "Not logged in to Epic",
-            Self::NoLegendary => "Legendary isn't installed",
-            Self::NoPython => "Legendary needs Python 3.10 or newer",
-            Self::Unusable(_) => "Legendary can't be used",
-        };
-        Text::plain(format!(
-            "{why}, so {name} starts offline. Online features may not work."
-        ))
+        match self {
+            Self::NoAnswer(_) => text!("core-epic-offline-no-answer", name),
+            Self::LoggedOut => text!("core-epic-offline-logged-out", name),
+            Self::NoLegendary => text!("core-epic-offline-no-legendary", name),
+            Self::NoPython => text!("core-epic-offline-no-python", name),
+            Self::Unusable(_) => text!("core-epic-offline-unusable", name),
+        }
     }
 
     fn refusal(&self, name: &str) -> LaunchError {
-        let unmarked = format!("{name} isn't marked to run offline");
         LaunchError::NeedsEpic(match self {
-            Self::NoAnswer(detail) => format!("{unmarked}, and Epic didn't answer: {detail}"),
-            Self::LoggedOut => format!(
-                "{unmarked}, so it needs an Epic login. Log in with wineo import epic --login."
-            ),
-            Self::NoLegendary => format!(
-                "{unmarked}, so it needs Legendary to start. Get it with wineo import epic --login."
-            ),
-            Self::NoPython => {
-                format!("{unmarked}, and Epic needs Python 3.10 or newer to run Legendary.")
-            }
-            Self::Unusable(detail) => format!("{unmarked}, and Legendary can't be used: {detail}"),
+            Self::NoAnswer(error) => text!("core-epic-needs-answer", name, error),
+            Self::LoggedOut => text!("core-epic-needs-login", name),
+            Self::NoLegendary => text!("core-epic-needs-legendary", name),
+            Self::NoPython => text!("core-epic-needs-python", name),
+            Self::Unusable(error) => text!("core-epic-needs-usable", name, error),
         })
     }
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum LaunchError {
     /// A game not marked to run offline, when Epic can't be asked.
-    #[error("{0}")]
-    NeedsEpic(String),
-    #[error(
-        "Legendary puts {name}'s game in {found}, not {folder}. Repair it with wineo update {name} --repair."
-    )]
+    NeedsEpic(Text),
     Folder {
         name: String,
         found: String,
         folder: String,
     },
-    #[error("Legendary names a program outside {name}'s game folder.")]
-    Outside { name: String },
+    Outside {
+        name: String,
+    },
 }
+
+impl LaunchError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::NeedsEpic(why) => why.clone(),
+            Self::Folder {
+                name,
+                found,
+                folder,
+            } => text!("core-epic-launch-folder", name, found, folder),
+            Self::Outside { name } => text!("core-epic-launch-outside", name),
+        }
+    }
+}
+
+impl fmt::Display for LaunchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for LaunchError {}
 
 /// Asks Legendary what starting `app`, the game `name` owns, runs. Holds
 /// the Epic lock while it asks, and never offers to download Legendary.
@@ -169,7 +178,7 @@ pub(crate) fn ask_with(
         Ok(Found::Missing(_)) => return plain(name, record, Why::NoLegendary),
         Err(error) if error.is_canceled() => return Err(canceled()),
         Err(Error::Python) => return plain(name, record, Why::NoPython),
-        Err(error) => return plain(name, record, Why::Unusable(error.to_string())),
+        Err(error) => return plain(name, record, Why::Unusable(Message::top_error(&error))),
     };
     let _lock = EpicLock::acquire(paths)?;
     let error = match answer(&legendary, record, false, token) {
@@ -182,20 +191,18 @@ pub(crate) fn ask_with(
     match account::status(&legendary, token) {
         Ok(Status::LoggedOut) => plain(name, record, Why::LoggedOut),
         Ok(Status::LoggedIn { .. }) => {
-            let why = Why::NoAnswer(error.to_string());
+            let why = Why::NoAnswer(Message::top_error(&error));
             if !record.can_run_offline {
                 return Err(why.refusal(name).into());
             }
             match answer(&legendary, record, true, token) {
                 Ok(raw) => raw.start(name, record, Some(why.notice(name))),
                 Err(error) if error.is_canceled() => Err(canceled()),
-                Err(error) => Err(anyhow::Error::from(error).context(format!(
-                    "Epic didn't answer, and {name} couldn't start offline"
-                ))),
+                Err(error) => Err(error).say(|| text!("core-epic-launch-offline-failed", name)),
             }
         }
         Err(error) if error.is_canceled() => Err(canceled()),
-        Err(error) => plain(name, record, Why::Unusable(error.to_string())),
+        Err(error) => plain(name, record, Why::Unusable(Message::top_error(&error))),
     }
 }
 
@@ -245,7 +252,7 @@ fn answer(
     // arguments, so none of it is passed on.
     serde_json::from_str(&output.stdout).map_err(|_| Error::Output {
         command: args.join(" "),
-        problem: "it isn't the launch answer wineo expects".to_owned(),
+        problem: text!("core-epic-output-not-launch"),
     })
 }
 

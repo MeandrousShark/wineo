@@ -16,8 +16,8 @@ pub(in crate::flow) fn offline() -> Game {
     }
 }
 
-fn no_extras(_: &Paths, _: &Plan, _: &str, _: &Token) -> (Vec<String>, Vec<Saying>) {
-    (vec!["Added Epic art: poster.".to_owned()], Vec::new())
+fn no_extras(_: &Paths, _: &Plan, _: &str, _: &Token) -> (Vec<Saying>, Vec<Saying>) {
+    (vec!["Added Epic art: poster.".into()], Vec::new())
 }
 
 /// A logged-in host with a runner a new environment can use.
@@ -732,7 +732,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             generation,
             Err(tr!(
                 "store-install-interrupted",
-                hint = finish_hint(&epic.paths, "offline-game")
+                hint = finish_hint(&epic.paths, "offline-game").whole()
             )
             .into()),
         ));
@@ -761,4 +761,64 @@ fn a_second_browse_leaves_the_first_one_open() {
         |page| page.update(Event::Browse),
         |page| page.generation,
     );
+}
+
+/// The app's part and core's are in one language, whichever is in effect
+/// when they're drawn.
+#[test]
+fn a_problem_after_an_install_is_worded_when_its_shown() {
+    use wineo_core::epic::Error;
+    const PSEUDO: &str = "en-x-pseudo";
+    const CATALOG: &str = "core-epic-python = NO PYTHON";
+    let error = anyhow::Error::from(Error::Python);
+    for (saying, own) in [
+        (skipped_art(&error), "Skipped Epic art: "),
+        (
+            desktop_entries_failed(&Error::Python),
+            "Couldn't update desktop entries: ",
+        ),
+    ] {
+        assert_eq!(
+            saying.whole(),
+            format!("{own}Epic needs Python 3.10 or newer to run Legendary.")
+        );
+        let text = wineo_l10n::with_catalog(PSEUDO, CATALOG, || saying.whole());
+        assert!(text.contains("NO PYTHON"), "{text}");
+        assert!(!text.contains(own), "{text}");
+    }
+}
+
+/// How to finish an install is worded when it's drawn, as its failure is.
+#[test]
+fn a_stopped_installs_hint_follows_a_change_of_language() {
+    const PSEUDO: &str = "en-x-pseudo";
+    const CATALOG: &str = "core-epic-python = NO PYTHON";
+    let epic = Epic::new();
+    let config = epic.paths.environment_config("game");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(config, "").unwrap();
+    let error = anyhow::Error::from(wineo_core::epic::Error::Python);
+    for (name, words) in [
+        (
+            "game",
+            (|| tr!("store-finish-install-library", name = "game")) as fn() -> String,
+        ),
+        ("other", || tr!("store-finish-install-again")),
+    ] {
+        let hint = || finish_hint(&epic.paths, name);
+        let english = words();
+        let stopped = unfinished(&error, hint());
+        assert_eq!(
+            stopped.whole(),
+            format!("Epic needs Python 3.10 or newer to run Legendary. {english}")
+        );
+        let canceled = interrupted(hint());
+        assert!(canceled.contains(&english), "{canceled}");
+        wineo_l10n::with_catalog(PSEUDO, CATALOG, || {
+            assert_eq!(stopped.whole(), format!("NO PYTHON {}", words()));
+            let text = canceled.whole();
+            assert!(text.contains(&words()), "{text}");
+            assert!(!text.contains(&english), "{text}");
+        });
+    }
 }

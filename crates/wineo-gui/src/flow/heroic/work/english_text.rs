@@ -50,7 +50,7 @@ fn a_poster_that_cant_be_stored_is_a_note() {
 
 #[test]
 fn heroics_playtime_says_why_it_wasnt_kept() {
-    let note = |playtime| playtime_note(&playtime).map(|note| note.to_string());
+    let note = |playtime| playtime_saying(&playtime).map(|note| note.to_string());
     assert_eq!(note(Playtime::Imported), None);
     assert_eq!(
         note(Playtime::Unreadable(

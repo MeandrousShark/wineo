@@ -15,7 +15,7 @@ use crate::cancel::Token;
 use crate::download::{InstallLock, Transport};
 use crate::error::{IoContext, Work};
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Message, Text, text};
 
 /// One release file, named by everything that has to match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,12 +37,13 @@ pub const PINNED: Pin<'static> = Pin {
 };
 
 /// What every frontend asks before downloading the pinned Legendary.
-pub fn question() -> String {
+pub fn question() -> Text {
     // Rounded to the nearest, so 3,093,622 bytes reads as the plan's 3 MB.
     let megabytes = ((PINNED.size + 500_000) / 1_000_000).max(1);
-    format!(
-        "Epic needs Legendary {} ({megabytes} MB, from its GitHub releases). Download it?",
-        PINNED.version
+    text!(
+        "core-epic-legendary-question",
+        version = PINNED.version,
+        megabytes
     )
 }
 
@@ -81,7 +82,7 @@ pub fn get(paths: &Paths, token: &Token, progress: impl FnMut(u64, u64)) -> Resu
     }
     let transport = crate::download::Https::new().map_err(|error| Error::Download {
         version: PINNED.version.to_owned(),
-        reason: crate::error::one_line(format!("{error:#}")),
+        reason: Message::of(&error).one_line(),
     })?;
     let fetched = download(paths, &transport, &PINNED, token, progress)?;
     if matches!(fetched, Fetched::Downloaded(_)) {
@@ -100,8 +101,7 @@ fn get_stand_in(
     token: &Token,
     progress: impl FnMut(u64, u64),
 ) -> Result<Fetched, Error> {
-    let bytes = fs::read(stand_in)
-        .context(|| Text::plain(format!("failed to read {}", stand_in.display())))?;
+    let bytes = fs::read(stand_in).context(|| text!("core-files-read", path = stand_in))?;
     let sha256 = format!("{:x}", Sha256::digest(&bytes));
     let pin = Pin {
         size: bytes.len() as u64,
@@ -147,7 +147,7 @@ pub fn download(
     token: &Token,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<Fetched, Error> {
-    let fail = |reason: String| Error::Download {
+    let fail = |reason: Message| Error::Download {
         version: pin.version.to_owned(),
         reason,
     };
@@ -159,7 +159,7 @@ pub fn download(
         if token.is_canceled() {
             canceled()
         } else {
-            fail(crate::error::one_line(format!("{error:#}")))
+            fail(Message::of(&error).one_line())
         }
     })?;
     let prefix = part_prefix(pin.version);
@@ -168,15 +168,14 @@ pub fn download(
     match fs::symlink_metadata(&destination) {
         Ok(meta) if meta.file_type().is_file() => return Ok(Fetched::AlreadyThere(destination)),
         Ok(_) => {
-            return Err(fail(format!(
-                "{} is in the way and isn't a regular file",
-                destination.display()
-            )));
+            return Err(fail(
+                text!("core-epic-legendary-in-the-way", path = destination).into(),
+            ));
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
             return Err(crate::Error::Io {
-                context: Text::plain(format!("failed to read {}", destination.display())),
+                context: text!("core-files-read", path = destination),
                 source: error,
             }
             .into());
@@ -187,7 +186,7 @@ pub fn download(
     }
     let response = transport
         .request(pin.url, None)
-        .map_err(|error| fail(crate::error::one_line(format!("{error:#}"))))?;
+        .map_err(|error| fail(Message::of(&error).one_line()))?;
     match response.status {
         200 => {}
         404 | 410 => {
@@ -195,13 +194,13 @@ pub fn download(
                 version: pin.version.to_owned(),
             });
         }
-        status => return Err(fail(format!("the server answered {status}"))),
+        status => return Err(fail(text!("core-epic-legendary-status", status).into())),
     }
     let mut part = tempfile::Builder::new()
         .prefix(&prefix)
         .permissions(Permissions::from_mode(0o700))
         .tempfile_in(&dir)
-        .context(|| Text::plain(format!("failed to create a file in {}", dir.display())))?;
+        .context(|| text!("core-epic-legendary-create-in", path = dir))?;
     let mut body = response.body;
     let mut sha256 = Sha256::new();
     let mut received = 0u64;
@@ -213,7 +212,15 @@ pub fn download(
         let count = match body.read(&mut buffer) {
             Ok(count) => count,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(fail(format!("the download failed: {error}"))),
+            Err(error) => {
+                return Err(fail(
+                    text!(
+                        "core-epic-legendary-read",
+                        error = Message::top_error(&error)
+                    )
+                    .into(),
+                ));
+            }
         };
         if count == 0 {
             break;
@@ -226,7 +233,7 @@ pub fn download(
             });
         }
         part.write_all(&buffer[..count])
-            .context(|| Text::plain(format!("failed to write {}", part.path().display())))?;
+            .context(|| text!("core-files-write", path = part.path()))?;
         sha256.update(&buffer[..count]);
         progress(received, pin.size);
     }
@@ -244,13 +251,12 @@ pub fn download(
     }
     part.as_file()
         .sync_all()
-        .context(|| Text::plain(format!("failed to write {}", part.path().display())))?;
+        .context(|| text!("core-files-write", path = part.path()))?;
     let part = part.into_temp_path();
-    crate::download::publish(&part, &destination).map_err(|error| fail(format!("{error:#}")))?;
+    crate::download::publish(&part, &destination).map_err(|error| fail(Message::of(&error)))?;
     // Renamed away, so there is nothing left for the guard to delete.
     let _ = part.keep();
-    crate::files::sync_dir(&dir)
-        .context(|| Text::plain(format!("failed to sync {}", dir.display())))?;
+    crate::files::sync_dir(&dir).context(|| text!("core-files-sync", path = dir))?;
     Ok(Fetched::Downloaded(destination))
 }
 
@@ -260,14 +266,12 @@ fn part_prefix(version: &str) -> String {
 
 /// Run under the destination's lock, so no live download owns these.
 fn remove_parts(dir: &Path, prefix: &str) -> Result<(), Error> {
-    let entries =
-        fs::read_dir(dir).context(|| Text::plain(format!("failed to read {}", dir.display())))?;
+    let entries = fs::read_dir(dir).context(|| text!("core-files-read", path = dir))?;
     for entry in entries {
-        let entry = entry.context(|| Text::plain(format!("failed to read {}", dir.display())))?;
+        let entry = entry.context(|| text!("core-files-read", path = dir))?;
         if entry.file_name().to_string_lossy().starts_with(prefix) {
             let path = entry.path();
-            crate::files::remove_if_present(&path)
-                .context(|| Text::plain(format!("failed to remove {}", path.display())))?;
+            crate::files::remove_if_present(&path).context(|| text!("core-files-remove", path))?;
         }
     }
     Ok(())
@@ -286,14 +290,14 @@ pub(crate) fn remove_older(paths: &Paths, keep: &str) -> Result<Vec<PathBuf>, Er
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(removed),
         Err(error) => {
             return Err(crate::Error::Io {
-                context: Text::plain(format!("failed to read {}", dir.display())),
+                context: text!("core-files-read", path = dir),
                 source: error,
             }
             .into());
         }
     };
     for entry in entries {
-        let entry = entry.context(|| Text::plain(format!("failed to read {}", dir.display())))?;
+        let entry = entry.context(|| text!("core-files-read", path = dir))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
         if !name.starts_with("legendary-") || name == keep.as_str() {
@@ -309,8 +313,7 @@ pub(crate) fn remove_older(paths: &Paths, keep: &str) -> Result<Vec<PathBuf>, Er
         if flock(&opened, FlockOperation::NonBlockingLockExclusive).is_err() {
             continue;
         }
-        crate::files::remove_if_present(&path)
-            .context(|| Text::plain(format!("failed to remove {}", path.display())))?;
+        crate::files::remove_if_present(&path).context(|| text!("core-files-remove", path))?;
         removed.push(path);
     }
     Ok(removed)

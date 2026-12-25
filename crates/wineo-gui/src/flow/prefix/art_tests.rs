@@ -91,7 +91,7 @@ fn fake_fetcher(answer: Result<Vec<String>, FetchError>) -> (Fetcher, Calls) {
 /// A fetch's result as the page gets it, with no identity.
 fn parts(art: Result<Vec<String>, FetchError>, entries: Result<(), EntriesError>) -> FetchParts {
     FetchParts {
-        art,
+        art: art.map(|notes| notes.into_iter().map(Into::into).collect()),
         entries,
         identity: None,
     }

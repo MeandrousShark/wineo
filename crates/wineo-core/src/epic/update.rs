@@ -23,13 +23,13 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::game::{self, GameError, OfflineStart, Record, RecordLock, Work};
-use super::install::{self, Event, How, InstallError};
+use super::install::{self, Event, How, InstallError, Stale};
 use super::legendary::Legendary;
 use super::owned::Owned;
 use crate::cancel::Token;
 use crate::environment::Environment;
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, text};
 
 pub use crate::gog::update::{DlcState, UpdateState};
 
@@ -100,53 +100,96 @@ pub struct Batch {
     pub errors: Vec<CheckError>,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum UpdateError {
-    #[error("{name} doesn't track an Epic game.")]
-    NotEpic { name: String },
-    #[error("{name} names an Epic game, but its config can't be read.")]
-    Unloadable { name: String },
-    #[error(
-        "Epic doesn't list {app} among your games, so {name} can't be updated. See wineo import epic --list."
-    )]
-    NotOwned { name: String, app: String },
-    #[error("Epic has no Windows build of {title} now, so {name} can't be updated.")]
-    NoWindowsBuild { name: String, title: String },
+    NotEpic {
+        name: String,
+    },
+    Unloadable {
+        name: String,
+    },
+    NotOwned {
+        name: String,
+        app: String,
+    },
+    NoWindowsBuild {
+        name: String,
+        title: String,
+    },
     /// A repair of a game whose record is gone, which Legendary has no
     /// record of either, so nothing says where its files are.
-    #[error(
-        "Legendary has no record of {name}'s Epic game {app} either, so its record can't be rebuilt."
-    )]
-    NotInLegendary { name: String, app: String },
-    #[error("Legendary records {name}'s Epic game in {}, which isn't a folder wineo can use: {why}.", .folder.display())]
+    NotInLegendary {
+        name: String,
+        app: String,
+    },
     BadFolder {
         name: String,
         folder: PathBuf,
-        why: String,
+        why: Message,
     },
-    /// A run Legendary reported as fine that didn't do its work.
-    #[error("Legendary didn't {verb} {label}: {detail}.")]
+    /// A run Legendary reported as fine that didn't do its work. `verb` is
+    /// `install`, `update`, or `repair`.
     Check {
         verb: &'static str,
         label: String,
-        detail: String,
+        detail: Message,
     },
     /// Legendary would turn the update into a check of the files, and
     /// record no new version (`needs_verification`, its `cli.py:854-856`).
-    #[error("{}", needs_check_message(.name))]
-    NeedsCheck { name: String },
-    #[error("{what} changed since this was planned; run it again.")]
-    Changed { what: String },
+    NeedsCheck {
+        name: String,
+    },
+    Changed {
+        what: Stale,
+    },
     /// Stopped by a cancel. `marked` says whether the mark was written, so
     /// the work is there to finish.
-    #[error("Canceled.")]
-    Canceled { marked: bool },
+    Canceled {
+        marked: bool,
+    },
 }
 
+impl UpdateError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::NotEpic { name } => text!("core-epic-update-not-epic", name),
+            Self::Unloadable { name } => text!("core-epic-update-unloadable", name),
+            Self::NotOwned { name, app } => text!("core-epic-update-not-owned", name, app),
+            Self::NoWindowsBuild { name, title } => {
+                text!("core-epic-update-no-windows", name, title)
+            }
+            Self::NotInLegendary { name, app } => {
+                text!("core-epic-update-not-in-legendary", name, app)
+            }
+            Self::BadFolder { name, folder, why } => {
+                text!("core-epic-update-bad-folder", name, folder, why)
+            }
+            Self::Check {
+                verb,
+                label,
+                detail,
+            } => text!("core-epic-check-failed", work = verb, label, detail),
+            Self::NeedsCheck { name } => needs_check_message(name),
+            Self::Changed { what } => text!(
+                "core-epic-update-changed",
+                what = what.key(),
+                name = what.name()
+            ),
+            Self::Canceled { .. } => text!("core-epic-canceled"),
+        }
+    }
+}
+
+impl std::fmt::Display for UpdateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for UpdateError {}
+
 fn needs_check_message(name: &str) -> Text {
-    Text::plain(format!(
-        "Legendary wants to check {name}'s game files before it updates them. Repair it first with wineo update {name} --repair."
-    ))
+    text!("core-epic-update-needs-check", name)
 }
 
 /// Whether Legendary's records say `app` has to have its files checked
@@ -185,7 +228,7 @@ pub fn check(
     owned: std::result::Result<&Owned, &Message>,
 ) -> Result<Status> {
     if paths.portable_root().is_some() {
-        return Err(InstallError::Portable(install::HOST_ONLY).into());
+        return Err(InstallError::Portable.into());
     }
     Environment::ensure_exists(paths, name)?;
     let Some(app) = game::epic_id_of(paths, name) else {
@@ -230,8 +273,8 @@ pub fn check_all(paths: &Paths, owned: std::result::Result<&Owned, &Message>) ->
 fn read_record(paths: &Paths, name: &str, app: &str) -> Result<Record> {
     game::peek(paths, app)
         .map_err(|error| GameError::Unreadable {
-            name: name.to_owned(),
-            detail: format!("{error:#}"),
+            name: Text::plain(name),
+            detail: Message::of(&error),
         })?
         .ok_or_else(|| {
             GameError::RecordMissing {
@@ -262,8 +305,7 @@ pub fn status_of(name: &str, record: &Record, owned: &Owned) -> Status {
     };
     let Some(listed) = listed else {
         status.state = UpdateState::CantCompare;
-        status.reason =
-            Some(Text::plain(format!("Epic doesn't list {app} among your games now.")).into());
+        status.reason = Some(text!("core-epic-update-unlisted", app).into());
         status.dlc = record
             .dlc
             .iter()
@@ -321,23 +363,11 @@ pub fn status_of(name: &str, record: &Record, owned: &Owned) -> Status {
     match (&status.installed, &status.available) {
         (_, None) => {
             status.state = UpdateState::CantCompare;
-            status.reason = Some(
-                Text::plain(format!(
-                    "Epic has no Windows build of {} now.",
-                    listed.title
-                ))
-                .into(),
-            );
+            status.reason = Some(text!("core-epic-update-no-build", title = listed.title).into());
         }
         (None, _) => {
             status.state = UpdateState::CantCompare;
-            status.reason = Some(
-                Text::plain(format!(
-                    "wineo has no record of which version of {} is installed.",
-                    listed.title
-                ))
-                .into(),
-            );
+            status.reason = Some(text!("core-epic-update-no-version", title = listed.title).into());
         }
         (Some(installed), Some(available)) => {
             if installed != available || behind {
@@ -552,7 +582,7 @@ struct Prepared {
 
 fn prepare(paths: &Paths, name: &str, repair: bool) -> Result<Prepared> {
     if paths.portable_root().is_some() {
-        return Err(InstallError::Portable(install::HOST_ONLY).into());
+        return Err(InstallError::Portable.into());
     }
     Environment::ensure_exists(paths, name)?;
     let Some(app) = game::epic_id_of(paths, name) else {
@@ -568,8 +598,8 @@ fn prepare(paths: &Paths, name: &str, repair: bool) -> Result<Prepared> {
         .into());
     };
     let seen = game::peek(paths, &app).map_err(|error| GameError::Unreadable {
-        name: name.to_owned(),
-        detail: format!("{error:#}"),
+        name: Text::plain(name),
+        detail: Message::of(&error),
     })?;
     let (record, rebuilt) = match &seen {
         Some(record) => (record.clone(), None),
@@ -629,24 +659,25 @@ fn rebuild(paths: &Paths, name: &str, app: &str) -> Result<Record> {
     };
     let entry = installed.get(app).ok_or_else(not_there)?;
     let recorded = entry.install_path.clone().ok_or_else(not_there)?;
-    let bad = |why: String| UpdateError::BadFolder {
+    let bad = |why: Message| UpdateError::BadFolder {
         name: name.to_owned(),
         folder: recorded.clone(),
         why,
     };
-    let folder = fs::canonicalize(&recorded).map_err(|error| bad(error.to_string()))?;
-    game::check_folder(&folder).map_err(|error| bad(format!("{error:#}")))?;
-    crate::gog::folder::check_overlap(paths, &folder).map_err(|error| bad(format!("{error:#}")))?;
+    let folder = fs::canonicalize(&recorded).map_err(|error| bad(Message::top_error(&error)))?;
+    game::check_folder(&folder).map_err(|error| bad(Message::of(&error)))?;
+    crate::gog::folder::check_overlap(paths, &folder).map_err(|error| bad(Message::of(&error)))?;
     for (_, other) in game::list(paths)? {
         let Ok(other) = other else { continue };
         if other.app_name != app
             && (other.folder.starts_with(&folder) || folder.starts_with(&other.folder))
         {
-            return Err(bad(format!(
-                "it overlaps Epic game {}'s folder {}",
-                other.app_name,
-                other.folder.display()
-            ))
+            return Err(bad(text!(
+                "core-epic-update-overlaps",
+                other = other.app_name,
+                folder = other.folder
+            )
+            .into())
             .into());
         }
     }
@@ -736,7 +767,7 @@ pub fn apply(
 ) -> Result<Updated> {
     let paths = legendary.paths();
     if paths.portable_root().is_some() {
-        return Err(InstallError::Portable(install::HOST_ONLY).into());
+        return Err(InstallError::Portable.into());
     }
     if token.is_canceled() {
         return Err(UpdateError::Canceled { marked: false }.into());
@@ -744,9 +775,9 @@ pub fn apply(
     let app = plan.app_name.as_str();
     let folder = plan.folder.as_path();
     let never = || token.is_canceled();
-    let changed = |what: String| anyhow::Error::from(UpdateError::Changed { what });
-    let record_changed = || changed(format!("Epic game {app}'s record"));
-    let _in_use = game::lock_for(paths, folder, &plan.environment, plan.work)?;
+    let changed = |what: Stale| anyhow::Error::from(UpdateError::Changed { what });
+    let record_changed = || changed(Stale::Record(app.to_owned()));
+    let _in_use = game::lock_for(paths, folder, Text::plain(&plan.environment), plan.work)?;
     let old_start = {
         let lock = RecordLock::exclusive(paths, app, &never).map_err(|error| {
             match error.downcast_ref::<GameError>() {
@@ -759,7 +790,7 @@ pub fn apply(
             return Err(record_changed());
         }
         if game::epic_id_of(paths, &plan.environment).as_deref() != Some(app) {
-            return Err(changed(format!("environment {}", plan.environment)));
+            return Err(changed(Stale::Environment(plan.environment.clone())));
         }
         let mut record = match (now, &plan.rebuilt) {
             (Some(record), None) => record,
@@ -825,15 +856,8 @@ pub fn apply(
                 return Err(UpdateError::Canceled { marked: true }.into());
             }
             Err(error) if run.dlc => {
-                let reason = format!("{error:#}");
-                let (verb, done) = match (repair, run.new) {
-                    (true, _) => ("repair", "The game was repaired without it."),
-                    (false, true) => ("install", "The game was updated without it."),
-                    (false, false) => ("update", "The game was updated without it."),
-                };
-                warnings.push(
-                    Text::plain(format!("Couldn't {verb} {}: {reason} {done}", run.title)).into(),
-                );
+                let reason = Message::of(&error);
+                warnings.push(dlc_failed(run, repair, &reason).into());
                 events(Event::DlcFailed {
                     title: run.title.clone(),
                     reason,
@@ -853,7 +877,7 @@ pub fn apply(
         return Err(record_changed());
     }
     if game::epic_id_of(paths, &plan.environment).as_deref() != Some(app) {
-        return Err(changed(format!("environment {}", plan.environment)));
+        return Err(changed(Stale::Environment(plan.environment.clone())));
     }
     refresh(paths, &mut record, &failed)?;
     let program_changed = match &record.offline {
@@ -874,11 +898,14 @@ pub fn apply(
             )?
         }
         None => {
-            warnings.push(Text::plain(format!(
-                "Legendary names no program inside {} to start, so {}'s main target wasn't changed.",
-                folder.display(),
-                plan.environment
-            )).into());
+            warnings.push(
+                text!(
+                    "core-epic-update-no-program",
+                    folder,
+                    name = plan.environment
+                )
+                .into(),
+            );
             false
         }
     };
@@ -933,19 +960,33 @@ fn found_by_check(line: &str) -> bool {
     .any(|found| line.contains(found))
 }
 
+/// The warning for a DLC that the rest of the game went on without.
+fn dlc_failed(run: &Run, repair: bool, error: &Message) -> Text {
+    text!(
+        "core-epic-dlc-failed",
+        work = verb(run, repair),
+        title = run.title,
+        error
+    )
+}
+
+/// What `run` does, as a message picks its words.
+fn verb(run: &Run, repair: bool) -> &'static str {
+    match (repair, run.new) {
+        (true, _) => "repair",
+        (false, true) => "install",
+        (false, false) => "update",
+    }
+}
+
 /// Checks a run Legendary reported as fine: it has to be in Legendary's
 /// records, in this folder, and have logged no error. An update has to have
 /// moved off the version it started from. A repair's file check leaves a
 /// repair file Legendary removes only once the missing files are fetched.
 fn check_run(paths: &Paths, run: &Run, folder: &Path, tail: &[String], repair: bool) -> Result<()> {
-    let verb = match (repair, run.new) {
-        (true, _) => "repair",
-        (false, true) => "install",
-        (false, false) => "update",
-    };
-    let failed = |detail: String| {
+    let failed = |detail: Message| {
         anyhow::Error::from(UpdateError::Check {
-            verb,
+            verb: verb(run, repair),
             label: run.title.clone(),
             detail,
         })
@@ -954,51 +995,39 @@ fn check_run(paths: &Paths, run: &Run, folder: &Path, tail: &[String], repair: b
         .iter()
         .find(|line| line.contains("] ERROR:") && !(repair && found_by_check(line)))
     {
-        let detail = line
-            .split_once("ERROR: ")
-            .map_or(line.as_str(), |(_, message)| message);
-        return Err(failed(format!(
-            "it logged an error ({})",
-            crate::error::one_line(detail).trim_end_matches('.')
-        )));
+        return Err(failed(install::logged(line).into()));
     }
     if tail
         .iter()
         .any(|line| line.contains("aborted via KeyboardInterrupt"))
     {
-        return Err(failed("it was interrupted".to_owned()));
+        return Err(failed(text!("core-epic-check-interrupted").into()));
     }
     let installed =
-        game::legendary_installed(paths).map_err(|error| failed(format!("{error:#}")))?;
+        game::legendary_installed(paths).map_err(|error| failed(Message::of(&error)))?;
     let Some(entry) = installed.get(&run.app_name) else {
-        return Err(failed(
-            "it isn't in Legendary's records afterwards".to_owned(),
-        ));
+        return Err(failed(text!("core-epic-check-not-recorded").into()));
     };
     if !entry
         .install_path
         .as_deref()
         .is_some_and(|path| install::same_folder(path, folder))
     {
-        return Err(failed(format!(
-            "Legendary's records put it somewhere other than {}",
-            folder.display()
-        )));
+        return Err(failed(text!("core-epic-check-elsewhere", folder).into()));
     }
     if repair {
         let left = super::state_dir(paths)
             .join("tmp")
             .join(format!("{}.repair", run.app_name));
         if left.exists() {
-            return Err(failed(
-                "it stopped before fetching what its check found".to_owned(),
-            ));
+            return Err(failed(text!("core-epic-check-stopped-early").into()));
         }
     } else if run.from.is_some() && run.from != run.to && entry.version == run.from {
-        return Err(failed(format!(
-            "Legendary's records still show version {}",
-            entry.version.as_deref().unwrap_or("unknown")
-        )));
+        let still = match &entry.version {
+            Some(version) => text!("core-epic-check-same-version", version),
+            None => text!("core-epic-check-unknown-version"),
+        };
+        return Err(failed(still.into()));
     }
     Ok(())
 }

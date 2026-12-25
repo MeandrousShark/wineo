@@ -200,12 +200,12 @@ fn heroic_wine_and_native_scripts_become_quoted_hooks_and_review_rows() {
     assert!(
         wine.settings_review
             .carried
-            .contains(&review_item("before hook", before))
+            .contains(&review_item("before hook", plain(before)))
     );
     assert!(
         wine.settings_review
             .carried
-            .contains(&review_item("after hook", after))
+            .contains(&review_item("after hook", plain(after)))
     );
     // What a front end warns about by, which only finds what was written
     // under the same names.
@@ -241,13 +241,13 @@ fn heroic_wine_and_native_scripts_become_quoted_hooks_and_review_rows() {
         native
             .settings_review
             .carried
-            .contains(&review_item("before hook", before))
+            .contains(&review_item("before hook", plain(before)))
     );
     assert!(
         native
             .settings_review
             .carried
-            .contains(&review_item("after hook", after))
+            .contains(&review_item("after hook", plain(after)))
     );
 }
 
@@ -337,13 +337,13 @@ fn hdr_without_wayland_remains_unsupported() {
             .any(|issue| issue.field.as_deref() == Some("enableHDR")
                 && issue.kind == HeroicIssueKind::Unsupported)
     );
-    assert!(
-        imported
-            .issues
-            .iter()
-            .any(|issue| issue.field.as_deref() == Some("enableWoW64")
-                && issue.message.contains("runner's build decides WoW64"))
-    );
+    assert!(imported.issues.iter().any(|issue| {
+        issue.field.as_deref() == Some("enableWoW64")
+            && issue
+                .message
+                .to_string()
+                .contains("runner's build decides WoW64")
+    }));
 }
 
 #[test]
@@ -458,7 +458,7 @@ fn a_native_import_carries_nvidia_prime_under_explicit_variables() {
     assert!(!import.env.contains_key("DXVK_HUD"));
     assert!(import.settings_review.carried.contains(&review_item(
         "nvidiaPrime",
-        "DRI_PRIME=1 and NVIDIA offload variables"
+        plain("DRI_PRIME=1 and NVIDIA offload variables")
     )));
 }
 
@@ -768,7 +768,7 @@ fn toggle_translation_handles_system_wine_target_and_unknown_overrides() {
             .settings_review
             .carried
             .iter()
-            .all(|item| !item.detail.contains("secret"))
+            .all(|item| !item.detail.to_string().contains("secret"))
     );
 }
 
@@ -897,7 +897,7 @@ fn disable_umu_reports_only_per_game_true_for_proton() {
             .iter()
             .any(|issue| issue.field.as_deref() == Some("disableUMU")
                 && issue.kind == HeroicIssueKind::Unsupported
-                && issue.message.contains("wineo uses umu"))
+                && issue.message.to_string().contains("wineo uses umu"))
     );
     assert!(
         imported
@@ -928,10 +928,14 @@ fn wine_nvapi_warns_about_dll_requirement_without_claiming_absence() {
     );
     let imported = source.inspect("hades").unwrap();
     assert_eq!(imported.env.get("DXVK_ENABLE_NVAPI"), Some(&"1".to_owned()));
-    assert!(imported.issues.iter().any(|issue| issue.field.as_deref()
-        == Some("autoInstallDxvkNvapi")
-        && issue.message.contains("requires dxvk-nvapi DLLs")
-        && !issue.message.contains("missing")));
+    assert!(imported.issues.iter().any(|issue| {
+        issue.field.as_deref() == Some("autoInstallDxvkNvapi")
+            && issue
+                .message
+                .to_string()
+                .contains("requires dxvk-nvapi DLLs")
+            && !issue.message.to_string().contains("missing")
+    }));
     assert!(
         !imported
             .issues
@@ -1035,4 +1039,58 @@ fn a_listing_finds_cached_posters_and_skips_missing_ones() {
     assert_eq!(poster("uncached"), None);
     // art_cover is Heroic's landscape art, not the poster.
     assert_eq!(poster("bare"), None);
+}
+
+#[test]
+fn what_is_wrong_in_heroics_files_is_worded_whole() {
+    const OWN: &str = "
+core-heroic-issue-wow64 = THE BUILD PICKS
+core-heroic-json-invalid = { $path } IS BAD: { $problem }
+core-heroic-json-games = WANTED GAMES
+core-heroic-missing = { $path } LACKS { $problem }
+core-heroic-missing-game = THE GAME
+core-heroic-missing-metadata = GONE
+";
+    use crate::text::said_in;
+    let (root, source) = fixture();
+    game_fixture(&source, root.path(), r#"{"enableWoW64":true}"#, false);
+    let imported = source.inspect("hades").unwrap();
+    let issue = imported
+        .issues
+        .into_iter()
+        .find(|issue| issue.field.as_deref() == Some("enableWoW64"))
+        .unwrap();
+    assert_eq!(said_in(OWN, issue.message), "THE BUILD PICKS");
+
+    let library = source.library_path();
+    let shown = library.display();
+    let error = source.inspect("other").unwrap_err();
+    assert_eq!(
+        said_in(OWN, Message::of_error(&error)),
+        format!("{shown} LACKS THE GAME: GONE")
+    );
+    fs::write(&library, "{}").unwrap();
+    let error = source.inspect("hades").unwrap_err();
+    assert_eq!(
+        said_in(OWN, Message::of_error(&error)),
+        format!("{shown} IS BAD: WANTED GAMES")
+    );
+}
+
+#[test]
+fn issues_and_reviews_are_written_in_english_and_read_back() {
+    let issue = HeroicIssue::invalid(None, text!("core-heroic-issue-wow64"));
+    let written = serde_json::to_string(&issue).unwrap();
+    assert_eq!(
+        written,
+        r#"{"kind":"Invalid","field":null,"message":"the runner's build decides WoW64"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<HeroicIssue>(&written).unwrap(),
+        issue
+    );
+    let item = review_item("gamescope", text!("core-heroic-review-gamescope"));
+    let written = serde_json::to_string(&item).unwrap();
+    assert_eq!(written, r#"{"field":"gamescope","detail":"on"}"#);
+    assert_eq!(serde_json::from_str::<ReviewItem>(&written).unwrap(), item);
 }

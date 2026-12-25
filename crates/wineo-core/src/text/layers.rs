@@ -6,6 +6,7 @@ use super::message::{Layer, Shared};
 use super::{Message, Text};
 use crate::Error;
 use crate::epic::Error as EpicError;
+use crate::epic::game::GameError;
 use crate::gog::account::{AccountError, CallError};
 use crate::gog::client_text;
 use crate::gog::covers::CoverError;
@@ -154,7 +155,7 @@ known! {
     Error => core,
     EpicError => |error: &'a EpicError| match error {
         EpicError::Core(error) => Says::Inner(error),
-        error => plain(error),
+        error => Says::Text(error.text()),
     },
     AccountError => |error: &'a AccountError| match error {
         AccountError::Store(error) => Says::Inner(error),
@@ -173,30 +174,44 @@ known! {
     GalaxyError => |error: &GalaxyError| Says::Text(error.text()),
     PlanError => |error: &'a PlanError| match error {
         PlanError::Config(error) => Says::Inner(error),
-        error => plain(error),
+        PlanError::Blocked(reason) => Says::Message(reason),
+        error => Says::Text(error.text()),
     },
     CoverError => |error: &'a CoverError| match error {
         CoverError::Unavailable(error) | CoverError::Skipped(error) => Says::Whole(error),
     },
     OwnedError => |error: &OwnedError| match error {
         OwnedError::Api(_) => Says::Source,
-        error => plain(error),
+        error => Says::Text(error.text()),
     },
     ReadError => |error: &ReadError| match error {
-        ReadError::Io(_) => Says::Once(Text::plain(error.to_string())),
-        error => plain(error),
+        ReadError::Io(_) => Says::Once(error.text()),
+        error => Says::Text(error.text()),
     },
     crate::build_update::NotInstalled => |error: &crate::build_update::NotInstalled| {
         Says::Text(error.text())
     },
-    crate::download::RateLimited,
+    crate::download::RateLimited => |error: &crate::download::RateLimited| {
+        Says::Text(error.text())
+    },
     crate::edit::EditError => |error: &crate::edit::EditError| Says::Text(error.text()),
-    crate::epic::art::ArtError,
-    crate::epic::game::GameError,
-    crate::epic::install::InstallError,
-    crate::epic::install::Unavailable,
-    crate::epic::launch::LaunchError,
-    crate::epic::update::UpdateError,
+    crate::epic::art::ArtError => |error: &crate::epic::art::ArtError| Says::Text(error.text()),
+    GameError => |error: &'a GameError| match error {
+        GameError::Invalid { detail } => Says::Message(detail),
+        error => Says::Text(error.text()),
+    },
+    crate::epic::install::InstallError => |error: &crate::epic::install::InstallError| {
+        Says::Text(error.text())
+    },
+    crate::epic::install::Unavailable => |why: &crate::epic::install::Unavailable| {
+        Says::Text(why.text())
+    },
+    crate::epic::launch::LaunchError => |error: &crate::epic::launch::LaunchError| {
+        Says::Text(error.text())
+    },
+    crate::epic::update::UpdateError => |error: &crate::epic::update::UpdateError| {
+        Says::Text(error.text())
+    },
     crate::files::Refused => |error: &crate::files::Refused| Says::Text(error.0.clone()),
     crate::gog::extras::ExtrasError => |error: &crate::gog::extras::ExtrasError| {
         Says::Text(error.text())
@@ -217,9 +232,11 @@ known! {
     },
     crate::gog::update::install::InstallError => |error: &crate::gog::update::install::InstallError| Says::Text(error.text()),
     crate::gog::update::windows::SetupError => |error: &crate::gog::update::windows::SetupError| Says::Text(error.text()),
-    crate::heroic_import::ApplyError,
-    crate::import::ArchUnknown,
-    crate::import::Cancelled,
+    crate::heroic_import::ApplyError => |error: &crate::heroic_import::ApplyError| {
+        Says::Text(error.text())
+    },
+    crate::import::ArchUnknown => |error: &crate::import::ArchUnknown| Says::Text(error.text()),
+    crate::import::Cancelled => |error: &crate::import::Cancelled| Says::Text(error.text()),
     crate::import::Unregistered => |error: &crate::import::Unregistered| {
         Says::Text(error.message.clone())
     },
@@ -227,11 +244,19 @@ known! {
     crate::settings::RunnerChanged => |error: &crate::settings::RunnerChanged| {
         Says::Text(error.text())
     },
-    crate::steam::api::ApiError,
-    crate::steam::owned::LoadError,
-    crate::steam::vdf::ParseError,
-    crate::steamgriddb::DownloadRead,
-    crate::steamgriddb::DownloadStatus,
+    crate::steam::api::ApiError => |error: &crate::steam::api::ApiError| Says::Text(error.text()),
+    crate::steam::owned::LoadError => |error: &crate::steam::owned::LoadError| {
+        Says::Text(error.text())
+    },
+    crate::steam::vdf::ParseError => |error: &crate::steam::vdf::ParseError| {
+        Says::Text(error.text())
+    },
+    crate::steamgriddb::DownloadRead => |error: &crate::steamgriddb::DownloadRead| {
+        Says::Text(error.text())
+    },
+    crate::steamgriddb::DownloadStatus => |error: &crate::steamgriddb::DownloadStatus| {
+        Says::Text(error.text())
+    },
     crate::targets::Refused => |error: &crate::targets::Refused| Says::Text(error.text()),
     crate::trash::Unverifiable => |error: &crate::trash::Unverifiable| Says::Text(error.text()),
     wineo_gog::Error => |error: &wineo_gog::Error| Says::Text(client_text::error(error)),
@@ -246,6 +271,15 @@ fn core(error: &Error) -> Says<'_> {
         Error::Edit(error) => Says::Inner(error),
         Error::Network(error) => Says::Inner(&**error),
         Error::StartFailed(message) | Error::Unsettled(message) => Says::Message(message),
+        // Heroic's invalid JSON has its problem in its sentence already.
+        Error::Io { context, source }
+            if source
+                .get_ref()
+                .and_then(|held| held.downcast_ref::<Text>())
+                .is_some_and(|problem| context.quotes(problem)) =>
+        {
+            Says::Once(context.clone())
+        }
         error => Says::Text(error.text()),
     }
 }

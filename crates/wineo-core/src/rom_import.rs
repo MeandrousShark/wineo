@@ -94,11 +94,11 @@ pub struct Listing {
 pub fn check_custom_command(paths: &Paths, exe: &str, path_var: &OsStr) -> anyhow::Result<()> {
     let exe = exe.trim();
     if exe.is_empty() {
-        anyhow::bail!("The emulator's command is empty.");
+        fail!("core-roms-command-empty");
     }
     let lower = exe.to_ascii_lowercase();
     if winpath::is_windows_path(exe) || WINDOWS_EXTENSIONS.iter().any(|ext| lower.ends_with(ext)) {
-        anyhow::bail!("`{exe}` is a Windows program, not a native one.");
+        fail!("core-roms-command-windows", command = exe);
     }
     launch::resolve_native_exe(paths, exe, exe, path_var)?;
     Ok(())
@@ -112,7 +112,7 @@ pub fn custom_system(raw: &str) -> anyhow::Result<Option<String>> {
     }
     let id = name::from_title(raw);
     if id.is_empty() {
-        anyhow::bail!("Invalid system: {raw}.");
+        fail!("core-roms-system-invalid", system = raw);
     }
     Ok(Some(id))
 }
@@ -129,7 +129,7 @@ fn custom_extensions(extensions: &[String]) -> anyhow::Result<Vec<String>> {
         .filter(|extension| !extension.is_empty())
         .collect();
     if cleaned.is_empty() {
-        anyhow::bail!("Give at least one file type for the emulator's games.");
+        fail!("core-roms-types-empty");
     }
     Ok(cleaned)
 }
@@ -233,9 +233,14 @@ impl Rules {
     }
 }
 
+fn unreadable(path: &Path, error: &std::io::Error) -> Text {
+    let error = Message::top_error(error);
+    text!("core-roms-unreadable", path, error)
+}
+
 fn check_portable(paths: &Paths) -> anyhow::Result<()> {
     if paths.portable_root().is_some() {
-        anyhow::bail!("Emulated games can't be imported into a portable folder.");
+        fail!("core-roms-portable");
     }
     Ok(())
 }
@@ -349,8 +354,7 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
     check_portable(paths)?;
     let rules = Rules::new(scan)?;
     let root = absolute(paths, path)?;
-    let metadata = std::fs::metadata(&root)
-        .map_err(|error| anyhow::anyhow!("Can't read {}: {error}.", root.display()))?;
+    let metadata = std::fs::metadata(&root).map_err(|error| unreadable(&root, &error))?;
     let mut found: Vec<(PathBuf, bool)> = Vec::new();
     let mut skipped = Vec::new();
     if metadata.is_dir() {
@@ -360,8 +364,7 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
         {
             found.push((root, true));
         } else {
-            std::fs::read_dir(&root)
-                .map_err(|error| anyhow::anyhow!("Can't read {}: {error}.", root.display()))?;
+            std::fs::read_dir(&root).map_err(|error| unreadable(&root, &error))?;
             let scanned = scan::scan(&root, &rules.scan_rules());
             skipped = scanned.skipped;
             found.extend(scanned.games.into_iter().map(|game| {
@@ -373,16 +376,14 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
         found.push((root, false));
     } else {
         match scan {
-            Scan::BuiltIn(emulator) => anyhow::bail!(
-                "`{}` isn't a file {} plays.",
-                root.display(),
-                emulator.name()
-            ),
+            Scan::BuiltIn(emulator) => {
+                fail!("core-roms-not-played", path = root, name = emulator.name())
+            }
             Scan::RetroArch(core) => {
-                anyhow::bail!("`{}` isn't a file {} plays.", root.display(), core.name())
+                fail!("core-roms-not-played", path = root, name = core.name())
             }
             Scan::Custom { .. } => {
-                anyhow::bail!("`{}` isn't one of the file types given.", root.display())
+                fail!("core-roms-other-type", path = root)
             }
         }
     }
@@ -391,9 +392,7 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
         .into_iter()
         .map(|(rom, folder_game)| {
             let state = if rom.to_str().is_none() {
-                EntryState::Unusable(
-                    Text::plain(format!("{} isn't valid UTF-8.", rom.display())).into(),
-                )
+                EntryState::Unusable(text!("core-roms-not-utf8", path = rom).into())
             } else if let Some(name) = imported.get(&rom) {
                 EntryState::AlreadyImported(name.clone())
             } else {
@@ -430,11 +429,9 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
 pub fn matching_cores(paths: &Paths, cores: &[Core], path: &Path) -> anyhow::Result<Vec<Core>> {
     check_portable(paths)?;
     let root = absolute(paths, path)?;
-    let metadata = std::fs::metadata(&root)
-        .map_err(|error| anyhow::anyhow!("Can't read {}: {error}.", root.display()))?;
+    let metadata = std::fs::metadata(&root).map_err(|error| unreadable(&root, &error))?;
     let files = if metadata.is_dir() {
-        std::fs::read_dir(&root)
-            .map_err(|error| anyhow::anyhow!("Can't read {}: {error}.", root.display()))?;
+        std::fs::read_dir(&root).map_err(|error| unreadable(&root, &error))?;
         scan::all_files(&root)
     } else {
         vec![root]
@@ -640,7 +637,7 @@ pub fn plan_batch(
                 rom: entry.rom,
                 title: entry.title,
                 name: Some(name),
-                reason: Text::plain(format!("{error:#}")).into(),
+                reason: Message::of(&error),
             }),
         }
     }
@@ -685,14 +682,16 @@ pub fn check_system(emulating: &Emulating, chosen: &str) -> anyhow::Result<()> {
         let name = match emulating {
             Emulating::BuiltIn { emulator, .. } => emulator.name(),
             Emulating::RetroArch { .. } => Emulator::RetroArch.name(),
-            Emulating::Custom { .. } => "A custom emulator",
+            Emulating::Custom { .. } => fail!("core-roms-no-system-custom"),
         };
         if systems.is_empty() {
-            anyhow::bail!("{name} has no system to choose.");
+            fail!("core-roms-no-system", name);
         }
-        anyhow::bail!(
-            "`{chosen}` isn't a system {name} plays: {}.",
-            systems.join(", ")
+        fail!(
+            "core-roms-system-other",
+            system = chosen,
+            name,
+            systems = list(systems, text!("core-list-comma"))
         );
     }
     Ok(())
@@ -915,7 +914,7 @@ pub fn apply_batch(
                 rom: plan.rom,
                 title: plan.title,
                 name: Some(plan.name),
-                reason: Text::plain(format!("{error:#}")).into(),
+                reason: Message::of(&error),
             }),
         }
     }

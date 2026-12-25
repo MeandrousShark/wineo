@@ -164,7 +164,10 @@ fn apply_one(
     generation: u64,
     sender: &UnboundedSender<Event>,
 ) -> anyhow::Result<Vec<Note>> {
-    let _ = sender.unbounded_send(Event::Progress(generation, crate::checkup::fix_label(fix)));
+    let _ = sender.unbounded_send(Event::Progress(
+        generation,
+        crate::checkup::fix_label(fix).into(),
+    ));
     let install_log = match fix {
         Fix::InstallWinetricks { environment } => {
             Some(Runtime::new(paths, environment).install_log_path())
@@ -232,6 +235,19 @@ fn forward_winetricks(
     }
 }
 
+/// Which release is on its way, and how it gets checked.
+fn downloading_line(tag: String, verification: Saying) -> Saying {
+    Saying::made(move || {
+        verification.worded().inside(|verification| {
+            tr!(
+                "checkup-downloading",
+                tag = tag.as_str(),
+                verification = verification
+            )
+        })
+    })
+}
+
 fn download_build(
     paths: &Paths,
     component: Component,
@@ -254,11 +270,7 @@ fn download_build(
     }?;
     let _ = sender.unbounded_send(Event::Progress(
         generation,
-        tr!(
-            "checkup-downloading",
-            tag = release.tag.as_str(),
-            verification = release.verification()
-        ),
+        downloading_line(release.tag.clone(), release.verification().into()),
     ));
 
     crate::download_progress::install(
@@ -282,6 +294,21 @@ mod tests {
     use super::*;
     use wineo_core::download::Progress;
     use wineo_core::text::Text;
+
+    /// Core's half and the app's are in one language when it's drawn.
+    #[test]
+    fn a_downloads_first_line_is_worded_when_its_shown() {
+        const CATALOG: &str = "core-download-unknown-provider = CHECKED";
+        let checked = Saying::from("x".parse::<Provider>().unwrap_err());
+        let line = downloading_line("v2.7".to_owned(), checked);
+        assert_eq!(
+            line.whole(),
+            "Downloading v2.7 (unknown download provider `x`)"
+        );
+        let text = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || line.whole());
+        assert!(text.contains("CHECKED"), "{text}");
+        assert!(!text.contains("Downloading"), "{text}");
+    }
 
     #[test]
     fn winetricks_only_forwards_status_events_and_log_start() {
