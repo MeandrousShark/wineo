@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use jiff::tz::TimeZone;
 
 use super::*;
+use crate::text::Text;
 
 fn ts(s: &str) -> Timestamp {
     s.parse().unwrap()

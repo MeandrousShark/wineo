@@ -212,14 +212,16 @@ known! {
     crate::import::Unregistered => |error: &crate::import::Unregistered| {
         Says::Text(error.message.clone())
     },
-    crate::settings::CheckError,
-    crate::settings::RunnerChanged,
+    crate::settings::CheckError => |error: &crate::settings::CheckError| Says::Text(error.text()),
+    crate::settings::RunnerChanged => |error: &crate::settings::RunnerChanged| {
+        Says::Text(error.text())
+    },
     crate::steam::api::ApiError,
     crate::steam::owned::LoadError,
     crate::steam::vdf::ParseError,
     crate::steamgriddb::DownloadRead,
     crate::steamgriddb::DownloadStatus,
-    crate::targets::Refused,
+    crate::targets::Refused => |error: &crate::targets::Refused| Says::Text(error.text()),
     crate::trash::Unverifiable => |error: &crate::trash::Unverifiable| Says::Text(error.text()),
     wineo_gog::Error,
     wineo_gog::ErrorKind,

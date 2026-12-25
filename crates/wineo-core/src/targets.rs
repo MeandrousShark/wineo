@@ -20,7 +20,7 @@ use crate::files;
 use crate::name;
 use crate::operation::Locks;
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Text, fail, text};
 use crate::winpath;
 
 /// The settings the setup flows edit. Anything else a target has, like
@@ -71,13 +71,28 @@ pub enum Change {
 }
 
 /// Why a target could not be added to a batch.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
-    #[error("`{0}` can't be a target name: use letters, digits, `-`, and `_`")]
     InvalidName(String),
-    #[error("there is already a target called `{0}`")]
     Taken(String),
 }
+
+impl Refused {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::InvalidName(name) => text!("core-config-target-refused-name", name),
+            Self::Taken(name) => text!("core-config-target-refused-taken", name),
+        }
+    }
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for Refused {}
 
 /// Target changes collected against the config as it was read.
 #[derive(Debug, Clone)]
@@ -213,7 +228,7 @@ impl Batch {
     /// only the settings it changed, so what changed meanwhile in the others
     /// is kept. Changes that no longer apply are dropped, with a note for
     /// each saying why.
-    pub fn rebase(&self, current: BTreeMap<String, Target>) -> (Batch, Vec<String>) {
+    pub fn rebase(&self, current: BTreeMap<String, Target>) -> (Batch, Vec<Text>) {
         let mut rebased = Batch::new(current);
         let mut dropped = Vec::new();
         for (target, change) in &self.changes {
@@ -221,16 +236,18 @@ impl Batch {
             match (change, old) {
                 (Some(spec), None) => {
                     if let Err(refused) = rebased.add(target, spec.clone()) {
-                        dropped.push(format!("`{target}` was not added: {refused}"));
+                        dropped.push(text!(
+                            "core-config-target-not-added",
+                            target,
+                            reason = refused.text()
+                        ));
                     }
                 }
                 (Some(spec), Some(old)) => {
                     if let Some(now) = rebased.base.get(target).map(Spec::of) {
                         rebased.edit(target, merge(&old, spec, now));
                     } else {
-                        dropped.push(format!(
-                            "`{target}` was not changed: it was removed in the meantime"
-                        ));
+                        dropped.push(text!("core-config-target-not-changed", target));
                     }
                 }
                 // Already gone is what the removal wanted.
@@ -239,9 +256,9 @@ impl Batch {
         }
         if let Some(chosen) = &self.default {
             match chosen {
-                Some(target) if !rebased.contains(target) => dropped.push(format!(
-                    "`{target}` was not made the default: it no longer exists"
-                )),
+                Some(target) if !rebased.contains(target) => {
+                    dropped.push(text!("core-config-target-not-default", target))
+                }
                 chosen => rebased.default = Some(chosen.clone()),
             }
         }
@@ -387,9 +404,10 @@ pub(crate) fn check_epic_program(
     };
     match after {
         Some(new) if same_program(paths, &old.exe, new) => Ok(()),
-        _ => Err(crate::edit::EditError::Managed(Text::plain(format!(
-            "{environment}'s main program comes from Epic and can't be changed."
-        )))),
+        _ => Err(crate::edit::EditError::Managed(text!(
+            "core-config-target-epic",
+            environment
+        ))),
     }
 }
 
@@ -488,7 +506,7 @@ pub(crate) fn refresh_epic_program(
             return Ok(true);
         }
     }
-    anyhow::bail!("{environment}'s config kept changing while its main program was refreshed")
+    fail!("core-config-target-epic-refresh", environment)
 }
 
 /// `write_allowing` on a given capability list, so a test can pick one.
@@ -504,8 +522,8 @@ fn write_on(
     }
     let path = paths.environment_config(environment);
     let guard = Locks::new(paths).config(&path)?;
-    let Some(text) = files::read_to_string_optional(&path)
-        .context(|| Text::plain(format!("failed to read {}", path.display())))?
+    let Some(text) =
+        files::read_to_string_optional(&path).context(|| text!("core-app-read", path))?
     else {
         return Err(Error::UnknownEnvironment(environment.to_owned()));
     };

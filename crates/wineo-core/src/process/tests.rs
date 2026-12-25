@@ -3151,3 +3151,20 @@ fn a_pinned_process_is_signalled_only_while_still_meant() {
     use std::os::unix::process::ExitStatusExt;
     assert_eq!(stranger.wait().unwrap().signal(), Some(9));
 }
+
+#[test]
+fn a_stop_that_cant_be_confirmed_keeps_the_error_behind_it() {
+    let failed = || crate::error::Error::Io {
+        context: Text::plain("asking"),
+        source: std::io::Error::other("why"),
+    };
+    let said = |error| crate::text::text!("core-prefix-unconfirmed-after", error);
+    let unconfirmed = failed_stop(failed(), false, said);
+    assert!(matches!(unconfirmed, crate::error::Error::Unsettled(_)));
+    assert_eq!(
+        crate::error::chain(&unconfirmed),
+        "the prefix processes could not be confirmed stopped after: asking: why"
+    );
+    let settled = failed_stop(failed(), true, said);
+    assert!(matches!(settled, crate::error::Error::Io { .. }));
+}

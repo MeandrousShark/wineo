@@ -1102,8 +1102,8 @@ fn title_rules() {
         assert_eq!(normalize_title(unicode).unwrap(), unicode);
     }
     let empty = "Invalid title: can't be empty.";
-    assert_eq!(normalize_title("").unwrap_err(), Text::plain(empty));
-    assert_eq!(normalize_title(" \t\n ").unwrap_err(), Text::plain(empty));
+    assert_eq!(normalize_title("").unwrap_err().to_string(), empty);
+    assert_eq!(normalize_title(" \t\n ").unwrap_err().to_string(), empty);
     for control in [
         "Dusk\nAscent",
         "Dusk\tAscent",
@@ -1112,8 +1112,8 @@ fn title_rules() {
         "a\u{85}b",
     ] {
         assert_eq!(
-            normalize_title(control).unwrap_err(),
-            Text::plain("Invalid title: can't contain control characters."),
+            normalize_title(control).unwrap_err().to_string(),
+            "Invalid title: can't contain control characters.",
             "{control:?}"
         );
     }
@@ -1121,8 +1121,10 @@ fn title_rules() {
     let wide = "\u{30c0}".repeat(TITLE_MAX_CHARS);
     assert_eq!(normalize_title(&wide).unwrap(), wide);
     assert_eq!(
-        normalize_title(&format!("{wide}\u{30c0}")).unwrap_err(),
-        Text::plain("Invalid title: can't be longer than 120 characters.")
+        normalize_title(&format!("{wide}\u{30c0}"))
+            .unwrap_err()
+            .to_string(),
+        "Invalid title: can't be longer than 120 characters."
     );
     // Trimmed before it is counted.
     assert!(normalize_title(&format!("  {wide}  ")).is_ok());

@@ -764,3 +764,32 @@ fn progress_and_notes_come_from_the_library_given() {
     assert_eq!(report.progress, Some(Progress::Beaten));
     assert_eq!(report.notes.as_deref(), Some("file"));
 }
+
+#[test]
+fn a_components_line_says_what_latest_picks_and_whats_still_to_come() {
+    let shown = |configured: &str, resolved: Option<&str>, current| {
+        component_value(&ComponentReport {
+            configured: configured.to_owned(),
+            resolved: resolved.map(str::to_owned),
+            installed: None,
+            current,
+        })
+        .to_string()
+    };
+    assert_eq!(shown("2.4", Some("2.4"), true), "2.4");
+    assert_eq!(shown("2.4", None, true), "2.4");
+    assert_eq!(
+        shown("2.4", Some("2.4"), false),
+        "2.4, will be installed on the next launch"
+    );
+    assert_eq!(shown("latest", Some("2.4"), true), "latest (2.4)");
+    assert_eq!(
+        shown("latest", Some("2.4"), false),
+        "latest (2.4), will be installed on the next launch"
+    );
+    assert_eq!(shown("latest", None, true), "latest (nothing installed)");
+    assert_eq!(
+        shown("latest", None, false),
+        "latest (nothing installed), will be installed on the next launch"
+    );
+}
