@@ -84,8 +84,9 @@ In core, `text!("core-id", name = value)` makes a sentence, `fail!` returns
 one as an error, and `.say(|| text!(..))` puts one around an error, where
 anyhow's `context` would keep only its English. A number that picks a plural
 is `count(n)`, written in the call, and the digits shown are an argument of
-their own. A new error type needs a line in `text/layers.rs`, which a test
-checks.
+their own. A list is `list(&items, text!("core-list-comma"))`, whose separator
+is a message too. A new error type needs a line in `text/layers.rs`, which a
+test checks; a `Text` inside an `io::Error` is read without one.
 
 | Variant | Meaning |
 |---|---|
