@@ -1362,13 +1362,7 @@ fn trash_unreadable(entry: &trash::Unreadable) -> Text {
 }
 
 fn trash_interrupted(id: &str, phase: Phase) -> Text {
-    let phase = match phase {
-        Phase::Removing => "removing",
-        Phase::Trashed => "trashed",
-        Phase::Restoring => "restoring",
-        Phase::Pruning => "pruning",
-    };
-    text!("core-validate-trash-interrupted", id, phase)
+    text!("core-validate-trash-interrupted", id, phase = phase.key())
 }
 
 fn check_global(paths: &Paths, report: &mut Report) -> GlobalConfig {
@@ -1916,6 +1910,7 @@ fn check_wine(
                     Some(name),
                     text!(
                         "core-validate-winetricks-missing",
+                        count = count(missing.len()),
                         verbs = list(&missing, text!("core-list-comma"))
                     ),
                     Some(Fix::InstallWinetricks {
@@ -2260,6 +2255,7 @@ fn check_desktop(
         Some(name),
         text!(
             "core-validate-desktop-outdated",
+            count = count(targets.len()),
             targets = list(&targets, text!("core-list-comma"))
         ),
         Some(Fix::RewriteDesktop {

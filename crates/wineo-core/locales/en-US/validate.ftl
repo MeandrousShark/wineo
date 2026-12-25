@@ -60,7 +60,8 @@ core-validate-template = template { $name }: { $error }
 core-validate-theme = { $path } can't be read as a theme ({ $error })
 # $problem is core-launch-env-managed.
 core-validate-env-managed = { $path }: { $problem }
-# $refusal is core-error-not-on-macos.
+# $refusal is core-error-not-on-macos. external_runners, gamemode, gamescope,
+# mangohud, and wayland are config keys, so they stay as they are.
 core-validate-not-on-macos =
     { $feature ->
         [linux-runners] Wine and Proton runners: { $refusal }
@@ -92,8 +93,12 @@ core-validate-runner-download =
     { $error }
     Get one with: wineo runners download
 core-validate-prefix-missing = prefix { $path } is missing, `wineo start` will build it
-# $verbs is a list of names winetricks knows.
-core-validate-winetricks-missing = winetricks verbs missing: { $verbs }
+# $verbs is a list of names winetricks knows, and $count how many are in it.
+core-validate-winetricks-missing =
+    { $count ->
+        [one] winetricks verbs missing: { $verbs }
+       *[other] winetricks verbs missing: { $verbs }
+    }
 core-validate-winetricks-log = cannot read winetricks log: { $error }
 
 ## A target, and what it needs. $exe is a path as the config has it.
@@ -126,8 +131,12 @@ core-validate-snapshot-restore-invalid = a snapshot restore was interrupted. Rec
 ## Desktop entries, which put an environment in the system's app menu.
 
 core-validate-desktop-portable = desktop = true is set, but portable environments never get desktop entries
-# $targets is a list of targets.
-core-validate-desktop-outdated = desktop entries for { $targets } are out of date with the config
+# $targets is a list of targets, and $count how many are in it.
+core-validate-desktop-outdated =
+    { $count ->
+        [one] desktop entries for { $targets } are out of date with the config
+       *[other] desktop entries for { $targets } are out of date with the config
+    }
 
 ## Steam.
 

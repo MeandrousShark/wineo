@@ -96,7 +96,6 @@ core-library-expected-language = expected a locale tag like en-US
 core-library-expected-preset = expected a preset name that isn't empty
 core-library-expected-preset-name =
     { $rule ->
-        [empty] expected a preset name that can't be empty
         [control] expected a preset name that can't contain control characters
         [space] expected a preset name that can't start or end with whitespace
        *[long] expected a preset name that can't be longer than { $most } characters
@@ -138,15 +137,34 @@ core-library-repair-all =
         [one] Recovered all { $entries } recognized entries.
        *[other] Recovered all { $entries } recognized entries.
     }
+# $count goes with $entries, $full_count with $full, and $partly_count with
+# $partly, for whichever of them the words around them have to agree with. Of
+# one entry, $full is always 0.
 core-library-repair-some =
     { $count ->
         [one] Recovered { $full } of { $entries } recognized entry fully.
-       *[other] Recovered { $full } of { $entries } recognized entries fully.
+       *[other]
+            { $full_count ->
+                [one] Recovered { $full } of { $entries } recognized entries fully.
+               *[other] Recovered { $full } of { $entries } recognized entries fully.
+            }
     }
 core-library-repair-some-partly =
     { $count ->
         [one] Recovered { $full } of { $entries } recognized entry fully and { $partly } partly.
-       *[other] Recovered { $full } of { $entries } recognized entries fully and { $partly } partly.
+       *[other]
+            { $full_count ->
+                [one]
+                    { $partly_count ->
+                        [one] Recovered { $full } of { $entries } recognized entries fully and { $partly } partly.
+                       *[other] Recovered { $full } of { $entries } recognized entries fully and { $partly } partly.
+                    }
+               *[other]
+                    { $partly_count ->
+                        [one] Recovered { $full } of { $entries } recognized entries fully and { $partly } partly.
+                       *[other] Recovered { $full } of { $entries } recognized entries fully and { $partly } partly.
+                    }
+            }
     }
 core-library-repair-incomplete = Some data could not be recovered.
 core-library-repair-sort =

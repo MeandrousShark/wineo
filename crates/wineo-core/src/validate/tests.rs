@@ -519,6 +519,10 @@ fn an_interrupted_restore_is_an_error_and_skips_the_rest() {
             .to_string()
             .contains("wineo snapshot recover game")
     );
+    assert_eq!(
+        problem.message,
+        "a snapshot restore was interrupted. Recover it with `wineo snapshot recover game`. Invalid recovery marker: EOF while parsing a value at line 1 column 0"
+    );
     assert_eq!(problem.fix, None);
 }
 
@@ -544,6 +548,10 @@ fn a_well_formed_restore_marker_offers_only_explicit_recovery() {
     });
     fs::write(&marker, serde_json::to_vec(&contents).unwrap()).unwrap();
     let problem = f.only(Code::SnapshotRestoreInterrupted);
+    assert_eq!(
+        problem.message,
+        "a snapshot restore was interrupted. Recover it with `wineo snapshot recover game`"
+    );
     let wanted = Fix::RecoverSnapshot {
         environment: "game".to_owned(),
     };

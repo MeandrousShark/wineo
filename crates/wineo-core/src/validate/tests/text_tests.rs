@@ -508,3 +508,62 @@ core-list-sentences = { "/" }
         "{note}"
     );
 }
+
+#[test]
+fn a_pending_trash_entry_says_whether_only_the_end_is_left() {
+    for (point, finishing) in [
+        ("marker.after_publish", ""),
+        ("marker.after_finish", " (finalizing)"),
+    ] {
+        let f = Fixture::new();
+        f.native("game", "");
+        trash::set_trash_failpoint(Some(point));
+        trash::remove(&f.paths, "game", false).unwrap_err();
+        let entries = trash::pending_entries(&f.paths).unwrap();
+        let [entry] = entries.as_slice() else {
+            panic!("{point}: {entries:?}");
+        };
+        let id = &entry.id;
+        assert_eq!(
+            f.only(Code::TrashInterrupted).message,
+            format!("trash entry {id} has pending recovery{finishing}; run `wineo validate --fix`"),
+            "{point}"
+        );
+    }
+}
+
+#[test]
+fn a_list_of_what_is_missing_picks_its_plural() {
+    const OWN: &str = r#"
+core-validate-winetricks-missing = { $count ->
+    [one] A VERB { $verbs }
+   *[other] VERBS { $verbs }
+}
+core-validate-desktop-outdated = { $count ->
+    [one] AN ENTRY { $targets }
+   *[other] ENTRIES { $targets }
+}
+core-list-comma = { "/" }
+"#;
+    let f = Fixture::new();
+    f.wine("game", "winetricks = ['gdiplus', 'corefonts']\n");
+    assert_eq!(said(&f, OWN), ["VERBS gdiplus/corefonts"]);
+    fs::write(f.prefix_dir("game").join("winetricks.log"), "gdiplus\n").unwrap();
+    assert_eq!(said(&f, OWN), ["A VERB corefonts"]);
+
+    // No entries are found off Linux, whatever the capability list says.
+    if !cfg!(target_os = "linux") || !Capabilities::current().has(Feature::DesktopEntries) {
+        return;
+    }
+    let tool = f.root.join("tool");
+    executable(&tool, "#!/bin/sh\n");
+    let exe = tool.display();
+    let one = format!("[targets.one]\nexe = '{exe}'\ndesktop = true\ndefault = true\n");
+    f.native("game", &one);
+    assert_eq!(said(&f, OWN), ["AN ENTRY one"]);
+    f.native(
+        "game",
+        &format!("{one}[targets.two]\nexe = '{exe}'\ndesktop = true\n"),
+    );
+    assert_eq!(said(&f, OWN), ["ENTRIES one/two"]);
+}

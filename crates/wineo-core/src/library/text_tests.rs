@@ -305,6 +305,105 @@ core-library-repair-steam-partly = STEAM LOST { $dropped }
 }
 
 #[test]
+fn every_count_in_a_repair_can_pick_a_form() {
+    const OWN: &str = r#"
+core-library-repair = { $sentences }
+core-library-repair-incomplete = -
+core-list-sentences = { "" }
+core-library-repair-some = { $count ->
+    [one] A
+   *[other] AA
+}{ $full_count ->
+    [one] B
+   *[other] BB
+}
+core-library-repair-some-partly = { $count ->
+    [one] A
+   *[other] AA
+}{ $full_count ->
+    [one] B
+   *[other] BB
+}{ $partly_count ->
+    [one] C
+   *[other] CC
+}
+"#;
+    for (entries, full, partly, own, english) in [
+        (1, 0, 0, "ABB-", "Recovered 0 of 1 recognized entry fully."),
+        (
+            3,
+            1,
+            0,
+            "AAB-",
+            "Recovered 1 of 3 recognized entries fully.",
+        ),
+        (
+            3,
+            2,
+            0,
+            "AABB-",
+            "Recovered 2 of 3 recognized entries fully.",
+        ),
+        (
+            1,
+            0,
+            1,
+            "ABBC-",
+            "Recovered 0 of 1 recognized entry fully and 1 partly.",
+        ),
+        (
+            4,
+            1,
+            1,
+            "AABC-",
+            "Recovered 1 of 4 recognized entries fully and 1 partly.",
+        ),
+        (
+            4,
+            1,
+            2,
+            "AABCC-",
+            "Recovered 1 of 4 recognized entries fully and 2 partly.",
+        ),
+        (
+            4,
+            2,
+            1,
+            "AABBC-",
+            "Recovered 2 of 4 recognized entries fully and 1 partly.",
+        ),
+        (
+            5,
+            2,
+            2,
+            "AABBCC-",
+            "Recovered 2 of 5 recognized entries fully and 2 partly.",
+        ),
+    ] {
+        let text = RepairReport {
+            entries,
+            full,
+            partly,
+            view: ViewRecovery::Absent,
+            appearance: ViewRecovery::Absent,
+            desktop: ViewRecovery::Absent,
+            input: ViewRecovery::Absent,
+            presets: ViewRecovery::Absent,
+            steam: ViewRecovery::Absent,
+            steam_dropped: 0,
+            dropped_text: false,
+            backup: "/c/kept".into(),
+        }
+        .text();
+        assert_eq!(
+            text.to_string(),
+            format!("{english} Some data could not be recovered.\nOriginal saved as kept.")
+        );
+        assert_eq!(said_in(OWN, text), own);
+    }
+}
+
+#[test]
 fn a_file_that_cant_be_read_or_backed_up_is_worded_whole() {
     const OWN: &str = r#"
 core-files-read = READ { $path }

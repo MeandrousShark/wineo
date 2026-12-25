@@ -151,7 +151,9 @@ impl RepairReport {
                 "core-library-repair-some-partly",
                 count = count(entries),
                 entries,
+                full_count = count(full),
                 full,
+                partly_count = count(partly),
                 partly
             )
         } else {
@@ -159,6 +161,7 @@ impl RepairReport {
                 "core-library-repair-some",
                 count = count(entries),
                 entries,
+                full_count = count(full),
                 full
             )
         }
