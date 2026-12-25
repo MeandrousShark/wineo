@@ -1309,6 +1309,7 @@ fn o(x: X) { let _ = serde_json::to_string(&x); }
 fn p(error: E) { let _ = error.to_string(); }
 fn q(reason: R) { let _ = reason.to_string(); }
 fn r(done: D) { let _ = format!("{0} {name}", done.reason, name = done.name); }
+fn s(err: E) -> R { err.to_string(); (*failure()?.reason?).to_string() }
 "#####;
     std::fs::write(src.join("view.rs"), source).unwrap();
     let allowed = "# a comment\n\nview.rs: `reason.to_string()`: for `--json`\nview.rs: `gone.to_string()`: was here once\nview.rs: `{error}`:\n";
@@ -1336,6 +1337,8 @@ fn r(done: D) { let _ = format!("{0} {name}", done.reason, name = done.name); }
             at(12, "{error:#}"),
             at(14, "error::one_line"),
             at(21, "{done.reason}"),
+            at(22, "err.to_string()"),
+            at(22, "(*failure()?.reason?).to_string()"),
             "allowlist: view.rs: `gone.to_string()` isn't in the source any more".to_owned(),
         ]
     );
