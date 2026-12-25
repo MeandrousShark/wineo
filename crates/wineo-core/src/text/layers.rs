@@ -170,10 +170,7 @@ known! {
         GogOwnedError::Account(error) => Says::Inner(error),
         error => plain(error),
     },
-    GalaxyError => |error: &'a GalaxyError| match error {
-        GalaxyError::Layout(error) => Says::Inner(error),
-        error => plain(error),
-    },
+    GalaxyError => |error: &GalaxyError| Says::Text(error.text()),
     PlanError => |error: &'a PlanError| match error {
         PlanError::Config(error) => Says::Inner(error),
         error => plain(error),
@@ -214,7 +211,9 @@ known! {
     crate::gog::package::PackageError,
     crate::gog::product::LoadError,
     crate::gog::update::UpdateError,
-    crate::gog::update::galaxy::LayoutError,
+    crate::gog::update::galaxy::LayoutError => |error: &crate::gog::update::galaxy::LayoutError| {
+        Says::Text(error.text())
+    },
     crate::gog::update::install::InstallError,
     crate::gog::update::windows::SetupError,
     crate::heroic_import::ApplyError,

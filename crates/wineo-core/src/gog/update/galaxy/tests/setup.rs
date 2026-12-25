@@ -168,11 +168,11 @@ fn progress_names_each_setup_step() {
     let mut seen = Vec::new();
     install::apply(&fx.paths, &mut fx.session(), &plan, &Token::new(), |step| {
         if let install::Progress::Setup { done, total, step } = step {
-            seen.push((done, total, step));
+            seen.push((done, total, step.map(|step| step.to_string())));
         }
     })
     .unwrap();
-    let step = |name: &str| Some(Text::plain(name));
+    let step = |name: &str| Some(name.to_owned());
     assert_eq!(
         seen,
         [

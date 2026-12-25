@@ -17,7 +17,7 @@ use crate::gog::migrate::host_only;
 use crate::gog::update::UpdateError;
 use crate::gog::update::apply::Updated;
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, text};
 
 /// A game pinned to a build, asked to update.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,17 +32,12 @@ pub struct Pinned {
 impl Pinned {
     /// What a plain update says instead of updating.
     pub fn message(&self) -> Message {
-        let version = self
-            .version
-            .as_deref()
-            .filter(|version| !version.is_empty())
-            .map(|version| format!(" ({version})"))
-            .unwrap_or_default();
-        Text::plain(format!(
-            "{name} is pinned to build {build}{version}. Run wineo update {name} --latest to follow its branch again.",
-            name = self.environment,
-            build = self.build,
-        ))
+        let name = &self.environment;
+        let build = &self.build;
+        match self.version.as_deref().filter(|name| !name.is_empty()) {
+            Some(version) => text!("core-gog-galaxy-pinned-version", name, build, version),
+            None => text!("core-gog-galaxy-pinned", name, build),
+        }
         .into()
     }
 }

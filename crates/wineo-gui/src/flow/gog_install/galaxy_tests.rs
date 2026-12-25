@@ -108,14 +108,15 @@ fn the_review_lets_you_pick_the_track_when_both_are_possible() {
         panic!("expected Galaxy");
     };
     assert_eq!(
-        galaxy.review_rows(&world.paths, Wording::App),
+        galaxy
+            .review_rows(&world.paths, Wording::App)
+            .into_iter()
+            .map(|(label, value)| (label, value.to_string()))
+            .collect::<Vec<_>>(),
         [
-            (GalaxyLabel::Version, CoreText::plain("1.2.76")),
-            (GalaxyLabel::Setup, CoreText::plain("MSVC2017")),
-            (
-                GalaxyLabel::Download,
-                CoreText::plain(format_bytes(galaxy.installed_size()))
-            ),
+            (GalaxyLabel::Version, "1.2.76".to_owned()),
+            (GalaxyLabel::Setup, "MSVC2017".to_owned()),
+            (GalaxyLabel::Download, format_bytes(galaxy.installed_size())),
         ]
     );
 

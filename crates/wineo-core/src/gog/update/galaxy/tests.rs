@@ -2108,6 +2108,7 @@ mod private;
 mod repair;
 mod setup;
 mod update;
+mod wording;
 
 #[test]
 fn the_track_is_chosen_apart_from_planning_with_one_builds_fetch() {

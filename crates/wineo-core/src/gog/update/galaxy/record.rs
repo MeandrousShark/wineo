@@ -22,11 +22,12 @@ use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::gog::folder::{Committed, FolderLock, FolderState, JournalKind, Source, Target, Track};
+use crate::text::{Message, Say, Text, fail, text};
 
 /// The record's format. Any other version reads as no record at all.
 pub const VERSION: u32 = 1;
@@ -164,7 +165,7 @@ impl SetupStep {
         }
     }
 
-    fn check(&self) -> Result<(), String> {
+    fn check(&self) -> Result<(), Text> {
         let fine = match self {
             Self::ScriptInterpreter {
                 script,
@@ -180,7 +181,7 @@ impl SetupStep {
         if fine {
             Ok(())
         } else {
-            Err("invalid setup step".to_owned())
+            Err(text!("core-gog-galaxy-record-step"))
         }
     }
 }
@@ -316,14 +317,14 @@ impl Manifest {
         versions
     }
 
-    fn check(&self) -> Result<(), String> {
+    fn check(&self) -> Result<(), Message> {
         let owned = |product: &Option<u64>, dependency: &Option<String>| {
             product.is_some() != dependency.is_some()
                 && dependency.as_deref().is_none_or(super::store::valid_id)
         };
         // Setup reads support files from their product's folder.
         if let Some(file) = self.support.iter().find(|file| file.product.is_none()) {
-            return Err(format!("support file {} has no product", file.path));
+            return Err(text!("core-gog-galaxy-support-no-product", path = file.path).into());
         }
         for file in self.files.iter().chain(&self.support) {
             check_path(&file.path)?;
@@ -340,22 +341,22 @@ impl Manifest {
                     .try_fold(0u64, |total, chunk| total.checked_add(chunk.size))
                     != Some(file.size)
             {
-                return Err(format!("file {} doesn't add up", file.path));
+                return Err(text!("core-gog-galaxy-record-file", path = file.path).into());
             }
         }
         for dir in &self.directories {
             check_path(&dir.path)?;
             if !owned(&dir.product, &dir.dependency) {
-                return Err(format!("folder {} has no owner", dir.path));
+                return Err(text!("core-gog-galaxy-record-folder", path = dir.path).into());
             }
         }
         for link in &self.links {
             check_path(&link.path)?;
             if !owned(&link.product, &link.dependency) || link.target.is_empty() {
-                return Err(format!("link {} is incomplete", link.path));
+                return Err(text!("core-gog-galaxy-record-link", path = link.path).into());
             }
             if link.target.starts_with('/') || link.target.contains([':', '\\', '\0']) {
-                return Err(format!("link {} points outside the game", link.path));
+                return Err(text!("core-gog-galaxy-record-link-outside", path = link.path).into());
             }
         }
         // The same rule a fresh build's links are held to.
@@ -364,10 +365,11 @@ impl Manifest {
             .iter()
             .map(|link| (link.path.as_str(), link.target.as_str()))
             .collect();
-        crate::gog::package::check_link_targets(&links).map_err(|bad| bad.error.to_string())?;
+        crate::gog::package::check_link_targets(&links)
+            .map_err(|bad| Message::top_error(&bad.error))?;
         for redist in &self.setup.redist {
             if !super::store::valid_id(&redist.dependency) || !is_hex(&redist.manifest, 32) {
-                return Err(format!("redistributable {} is invalid", redist.dependency));
+                return Err(text!("core-gog-galaxy-record-redist", id = redist.dependency).into());
             }
         }
         Ok(())
@@ -376,7 +378,7 @@ impl Manifest {
 
 /// A relative path in normal form with `/` between parts, as every entry
 /// has once it's on disk.
-fn check_path(path: &str) -> Result<(), String> {
+fn check_path(path: &str) -> Result<(), Text> {
     let fine = !path.is_empty()
         && path.split('/').all(|part| {
             !part.is_empty() && part != "." && part != ".." && !part.contains(['\0', ':', '\\'])
@@ -384,7 +386,10 @@ fn check_path(path: &str) -> Result<(), String> {
     if fine {
         Ok(())
     } else {
-        Err(format!("{path:?} isn't a relative path"))
+        Err(text!(
+            "core-gog-galaxy-record-path",
+            path = format!("{path:?}")
+        ))
     }
 }
 
@@ -400,23 +405,21 @@ impl Record {
     }
 
     /// Like `parse`, with why the bytes aren't a valid record.
-    pub fn try_parse(bytes: &[u8]) -> Result<Self, String> {
-        let record: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+    pub fn try_parse(bytes: &[u8]) -> Result<Self, Message> {
+        let record: Self =
+            serde_json::from_slice(bytes).map_err(|error| Message::top_error(&error))?;
         record.check()?;
         Ok(record)
     }
 
     pub fn to_json(&self) -> Result<String> {
-        self.check().map_err(anyhow::Error::msg)?;
+        self.check()?;
         Ok(serde_json::to_string_pretty(self)?)
     }
 
-    fn check(&self) -> Result<(), String> {
+    fn check(&self) -> Result<(), Message> {
         if self.version != VERSION {
-            return Err(format!(
-                "unsupported Galaxy record version {}",
-                self.version
-            ));
+            return Err(text!("core-gog-galaxy-record-version", version = self.version).into());
         }
         if let Some(installed) = &self.installed {
             installed.manifest.check()?;
@@ -435,12 +438,12 @@ impl Record {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
             {
-                return Err("invalid operation id".to_owned());
+                return Err(text!("core-gog-galaxy-record-operation").into());
             }
             if pending.store.iter().any(|version| {
                 !super::store::valid_id(&version.dependency) || !is_hex(&version.manifest, 32)
             }) {
-                return Err("invalid redistributable version".to_owned());
+                return Err(text!("core-gog-galaxy-record-store").into());
             }
         }
         Ok(())
@@ -503,7 +506,7 @@ pub fn info_hash(folder: &Path, gog_id: u64) -> Result<Option<String>> {
             return Ok(None);
         }
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+            return Err(error).say(|| text!("core-files-read", path = path));
         }
     };
     if !file.metadata()?.is_file() {
@@ -518,7 +521,7 @@ pub fn info_hash(folder: &Path, gog_id: u64) -> Result<Option<String>> {
             Ok(read) => read,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => {
-                return Err(error).with_context(|| format!("failed to read {}", path.display()));
+                return Err(error).say(|| text!("core-files-read", path = path));
             }
         };
         hasher.update(&buffer[..read]);
@@ -593,7 +596,7 @@ pub(super) fn all(dir: &Path) -> Result<Vec<Record>> {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", dir.display()));
+            return Err(error).say(|| text!("core-files-read", path = dir));
         }
     };
     let mut records = Vec::new();
@@ -612,19 +615,16 @@ pub(super) fn all(dir: &Path) -> Result<Vec<Record>> {
         match File::open(&path) {
             Ok(mut file) => {
                 file.read_to_end(&mut bytes)
-                    .with_context(|| format!("failed to read {}", path.display()))?;
+                    .say(|| text!("core-files-read", path = path))?;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(error).with_context(|| format!("failed to read {}", path.display()));
+                return Err(error).say(|| text!("core-files-read", path = path));
             }
         }
         match Record::try_parse(&bytes) {
             Ok(record) => records.push(record),
-            Err(why) => bail!(
-                "{} can't be read ({why}), so no redistributable is removed",
-                path.display()
-            ),
+            Err(why) => fail!("core-gog-galaxy-record-unreadable", path, why),
         }
     }
     Ok(records)
@@ -637,7 +637,7 @@ fn follows_galaxy(path: &Path) -> Result<bool> {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+            return Err(error).say(|| text!("core-files-read", path = path));
         }
     };
     let Ok(state) = FolderState::parse(&text) else {
