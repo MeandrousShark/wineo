@@ -687,6 +687,49 @@ fn a_failed_or_canceled_import_never_fetches() {
     assert_eq!(call_count(&calls), 0);
 }
 
+/// The page offers the prefix it kept by what the failure is, and its words
+/// change with the language.
+#[test]
+fn an_import_that_kept_its_prefix_offers_it_in_any_language() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut page, _) = reviewed(root.path());
+    let config = page.paths.environment_config("imported");
+    let held = wineo_core::operation::Locks::new(&page.paths)
+        .config(&config)
+        .unwrap();
+    let events = outputs(page.update_with_key_availability(Event::Import, false));
+    drop(held);
+    let failure = events
+        .into_iter()
+        .find_map(|event| match event {
+            Event::ImportFinished(_, Err(failure)) => Some(failure),
+            _ => None,
+        })
+        .expect("the config was locked");
+    assert!(failure.adopt, "{failure:?}");
+    let destination = page.review.as_ref().unwrap().destination.clone();
+    assert!(Path::new(&destination).exists());
+
+    let mut finish = |failure| {
+        page.step = Step::Working;
+        page.recovery_path = None;
+        let event = Event::ImportFinished(page.generation, Err(failure));
+        let _ = page.update_with_key_availability(event, false);
+        page.recovery_path.clone()
+    };
+    let reworded = ImportFailure {
+        error: "in other words".into(),
+        ..failure.clone()
+    };
+    assert_eq!(finish(reworded), Some(destination.clone()));
+    // The same words about a prefix that has to be removed first.
+    let elsewhere = ImportFailure {
+        adopt: false,
+        ..failure
+    };
+    assert_eq!(finish(elsewhere), None);
+}
+
 #[test]
 fn ctrl_enter_does_nothing_behind_the_discard_prompt() {
     let root = tempfile::tempdir().unwrap();
