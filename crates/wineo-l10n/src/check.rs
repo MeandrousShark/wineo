@@ -433,20 +433,30 @@ pub fn flattened(sources: &[&Path], allowed: &str) -> Vec<String> {
 /// from an English string, which no other language could word, except where
 /// `allowed` lists it. The strings are those given to:
 ///
-/// - `bail!`, `anyhow!`, and `ensure!`, which makes one of its own when it's
-///   given none;
+/// - `bail!`, `anyhow!`, `format_err!`, and `ensure!`, which makes one of its
+///   own when it's given none;
 /// - `.context(..)` and `.with_context(..)`;
 /// - `Err(..)`, `.map_err(..)`, `.ok_or(..)`, and `.ok_or_else(..)`;
 /// - `Error::other`, `Error::new`, and `Error::msg`, of any type whose name
-///   ends in `Error`, and serde's `custom` of any type;
-/// - `Text::plain`;
+///   ends in `Error`, and serde's `custom`, of those or a generic `E`;
+/// - `Text::plain`, and a bare `plain(..)` that wraps it;
 /// - `#[error("..")]`.
 ///
 /// A string counts when it has two or more letters outside its `{..}`, as a
 /// literal, a constant by its name in capitals, or a `format!`, and through
-/// a conversion, a closure, a branch, or a default. One that comes from a
-/// variable, a function, or another type's constant isn't followed. Comments
-/// aren't code, and neither is what a string holds.
+/// a conversion, a closure, a branch, a default, or the variant or struct it's
+/// put in. Comments aren't code, and neither is what a string holds.
+///
+/// It's for how people write errors, not every spelling Rust allows. It
+/// doesn't follow a string through:
+///
+/// - a variable, a function's result, or another type's constant;
+/// - `write!` in a `Display`;
+/// - `concat()` or `join` on an array, or a `concat!` cut into letters;
+/// - a `return` in a closure, `and_then`, `Box::new`, or `map(Text::plain)`;
+/// - a macro whose arguments don't read as expressions.
+///
+/// A constant in capitals counts even when it isn't text.
 ///
 /// `allowed` has one site a line, the words as Rust writes them, like
 /// `runner.rs: bail! "no {name}": why`, with a count as `flattened`'s has,
@@ -486,6 +496,9 @@ fn unlisted<'a>(
             continue;
         }
         match parse(line) {
+            Some((site, _)) if listed.contains_key(&site) => {
+                problems.push(format!("allowlist: {site} is listed twice"));
+            }
             Some((site, times)) => {
                 listed.insert(site, (times, 0));
             }
@@ -756,7 +769,7 @@ impl Scan {
         }
     }
 
-    /// Notes what `bail!`, `anyhow!`, or `ensure!` is given as its message.
+    /// Notes what `bail!`, `ensure!`, or one like them is given as its message.
     fn raises(&mut self, name: &syn::Ident, arguments: &[syn::Expr]) {
         let form = format!("{name}!");
         let given = if name == "ensure" {
@@ -1016,6 +1029,12 @@ impl<'ast> Visit<'ast> for Scan {
         self.within(expr_attrs(expr), |scan| syn::visit::visit_expr(scan, expr));
     }
 
+    fn visit_variant(&mut self, variant: &'ast syn::Variant) {
+        self.within(&variant.attrs, |scan| {
+            syn::visit::visit_variant(scan, variant);
+        });
+    }
+
     fn visit_arm(&mut self, arm: &'ast syn::Arm) {
         self.within(&arm.attrs, |scan| syn::visit::visit_arm(scan, arm));
     }
@@ -1075,7 +1094,9 @@ impl<'ast> Visit<'ast> for Scan {
                 inner.formats(&arguments);
             }
             if let Some(name) = mac.path.segments.last()
-                && (name.ident == "bail" || name.ident == "anyhow" || name.ident == "ensure")
+                && ["bail", "anyhow", "format_err", "ensure"]
+                    .iter()
+                    .any(|raises| name.ident == raises)
             {
                 inner.raises(&name.ident, &arguments);
             }
@@ -1186,18 +1207,28 @@ impl<'ast> Visit<'ast> for Scan {
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
         if let syn::Expr::Path(path) = &*call.func {
-            if path.path.is_ident("Err") {
-                self.english("Err", &call.args);
+            // `<io::Error>::other` has its type apart from its path.
+            let typed = match path.qself.as_ref().map(|of| &*of.ty) {
+                Some(syn::Type::Path(of)) => of.path.segments.last(),
+                _ => None,
+            };
+            let mut names = path.path.segments.iter().rev();
+            let name = names.next();
+            let of = names.next().or(typed);
+            if let Some(name) = name.map(|name| &name.ident)
+                && (name == "Err" || (name == "plain" && of.is_none()))
+            {
+                self.english(&name.to_string(), &call.args);
             }
-            let mut names = path.path.segments.iter().rev().map(|name| &name.ident);
-            if let (Some(name), Some(of)) = (names.next(), names.next()) {
-                let of = of.to_string();
+            if let (Some(name), Some(of)) = (name, of) {
+                let name = &name.ident;
+                let of = of.ident.to_string();
+                let error = of.ends_with("Error");
                 let makes = if of == "Text" {
                     name == "plain"
                 } else {
-                    name == "custom"
-                        || (of.ends_with("Error")
-                            && (name == "new" || name == "other" || name == "msg"))
+                    (name == "custom" && (error || of == "E"))
+                        || (error && (name == "new" || name == "other" || name == "msg"))
                 };
                 if makes {
                     self.english(&format!("{of}::{name}"), &call.args);
@@ -1212,9 +1243,12 @@ impl<'ast> Visit<'ast> for Scan {
             && let syn::Meta::List(list) = &attr.meta
             && let Some(literal) = leading_literal(list.tokens.clone())
         {
-            // What follows it can be `.0`, which isn't an expression.
             let mut found = Vec::new();
             words_of(&literal, &mut found);
+            // `pieces`, since one can be `.0`, which isn't an expression.
+            for value in pieces(list.tokens.clone()).iter().skip(1) {
+                english_in(value, &mut found);
+            }
             self.tell("#[error]", found);
         }
         syn::visit::visit_attribute(self, attr);
@@ -1271,13 +1305,12 @@ fn english_in(value: &syn::Expr, found: &mut Vec<(usize, String)>) {
         "trim",
         "trim_end",
     ];
-    const CHOOSES: [&str; 10] = [
+    const CHOOSES: [&str; 9] = [
         "map",
         "map_or",
         "map_or_else",
         "or",
         "or_else",
-        "replace",
         "then",
         "then_some",
         "unwrap_or",
@@ -1299,8 +1332,7 @@ fn english_in(value: &syn::Expr, found: &mut Vec<(usize, String)>) {
             if let Some(name) = name.filter(|_| !of_a_type) {
                 let line = name.ident.span().start().line;
                 let name = name.ident.to_string();
-                let capital = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_';
-                if name.len() > 1 && name.chars().all(capital) {
+                if is_constant(&name) {
                     found.push((line, name));
                 }
             }
@@ -1316,20 +1348,34 @@ fn english_in(value: &syn::Expr, found: &mut Vec<(usize, String)>) {
         }
         syn::Expr::MethodCall(call) => {
             let name = call.method.to_string();
-            if KEEPS.contains(&name.as_str()) || CHOOSES.contains(&name.as_str()) {
+            let replaces = name == "replace";
+            if replaces || KEEPS.contains(&name.as_str()) || CHOOSES.contains(&name.as_str()) {
                 english_in(&call.receiver, found);
+            }
+            // What's put in, not what's taken out.
+            if replaces && let Some(put_in) = call.args.iter().nth(1) {
+                english_in(put_in, found);
             }
             if CHOOSES.contains(&name.as_str()) {
                 call.args.iter().for_each(|value| english_in(value, found));
             }
         }
         syn::Expr::Call(call) => {
+            // A capital starts a variant or a tuple struct, like `Some`. An
+            // `Err` in here is noted as its own form.
             let passes = matches!(&*call.func, syn::Expr::Path(path)
             if path.path.segments.last().is_some_and(|name| {
-                ["from", "Some", "Ok", "Borrowed", "Owned"].iter().any(|of| name.ident == of)
+                name.ident == "from"
+                    || (name.ident != "Err"
+                        && name.ident.to_string().starts_with(char::is_uppercase))
             }));
             if passes {
                 call.args.iter().for_each(|value| english_in(value, found));
+            }
+        }
+        syn::Expr::Struct(made) => {
+            for field in &made.fields {
+                english_in(&field.expr, found);
             }
         }
         syn::Expr::If(choice) => {
@@ -1390,21 +1436,36 @@ fn formatted(arguments: &[syn::Expr], found: &mut Vec<(usize, String)>) {
     arguments.for_each(|value| english_in(value, found));
 }
 
-/// `format`, when it has words outside its `{..}`.
+/// `format`, when it has words outside its `{..}`, and the constants named
+/// inside them.
 fn words_of(format: &syn::LitStr, found: &mut Vec<(usize, String)>) {
     let value = format.value();
-    let mut inside = false;
+    let line = format.span().start().line;
     let bare = value.replace("{{", "").replace("}}", "");
-    let letters = bare
-        .chars()
-        .filter(|c| {
-            inside = (inside || *c == '{') && *c != '}';
-            !inside && c.is_alphabetic()
-        })
-        .count();
-    if letters >= 2 {
-        found.push((format.span().start().line, value));
+    let mut letters = 0;
+    let mut constants = Vec::new();
+    for (at, part) in bare.split('{').enumerate() {
+        // Every part but the first starts inside.
+        let (inside, outside) = match at {
+            0 => ("", part),
+            _ => part.split_once('}').unwrap_or((part, "")),
+        };
+        letters += outside.chars().filter(|c| c.is_alphabetic()).count();
+        let name = inside.split(':').next().unwrap_or_default().trim();
+        if is_constant(name) {
+            constants.push((line, name.to_owned()));
+        }
     }
+    if letters >= 2 {
+        found.push((line, value));
+    }
+    found.extend(constants);
+}
+
+/// Whether `name` is in capitals. A number, like `{10}`'s, isn't a name.
+fn is_constant(name: &str) -> bool {
+    let capital = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_';
+    name.len() > 1 && name.chars().all(capital) && name.contains(|c: char| c.is_ascii_uppercase())
 }
 
 /// `error::one_line` and `error::chain` among what `tree` imports from `from`,

@@ -1569,6 +1569,32 @@ fn an_error_or_value_made_from_english_is_named() {
         (r#"bail!("{}", "no way")"#, r#"bail! "no way""#),
         (r#"bail!("{a}", a = "no way")"#, r#"bail! "no way""#),
         (r#"bail!("{{no way}}")"#, r#"bail! "{{no way}}""#),
+        // The less usual ways to write a form.
+        (r#"plain("no way")"#, r#"plain "no way""#),
+        (
+            r#"anyhow::format_err!("no way")"#,
+            r#"format_err! "no way""#,
+        ),
+        (r#"Err::<(), _>("no way")"#, r#"Err "no way""#),
+        (r#"Result::Err("no way")"#, r#"Err "no way""#),
+        (
+            r#"<io::Error>::other("no way")"#,
+            r#"Error::other "no way""#,
+        ),
+        (r#"<Text>::plain("no way")"#, r#"Text::plain "no way""#),
+        (r#"D::Error::custom("no way")"#, r#"Error::custom "no way""#),
+        // In a variant or a struct, a format's braces, or what's put in.
+        (r#"Err(Error::Bad("no way".into()))"#, r#"Err "no way""#),
+        (
+            r#"a.map_err(|b| Error::Bad { b, why: "no way" })"#,
+            r#"map_err "no way""#,
+        ),
+        (r#"bail!("{NO_WAY}")"#, r#"bail! "NO_WAY""#),
+        (r#"bail!("{a}: {NO_WAY:?}")"#, r#"bail! "NO_WAY""#),
+        (
+            r#"Text::plain(a.replace("{}", "no way"))"#,
+            r#"Text::plain "no way""#,
+        ),
         // Inside another macro, and a raw string.
         (r#"vec![Text::plain("no way")]"#, r#"Text::plain "no way""#),
         (r##"bail!(r#"no "way""#)"##, r#"bail! "no \"way\"""#),
@@ -1607,6 +1633,11 @@ enum A {
     E(C),
     #[error(transparent)]
     F(C),
+    #[error("{}: {}", .0, "no way")]
+    H(C),
+    #[cfg(test)]
+    #[error("no way")]
+    I,
 }
 #[derive(Error)]
 #[error(
@@ -1619,7 +1650,8 @@ struct G { name: String }
         [
             r#"4: #[error] "no way: {0}""#,
             r#"8: #[error] "no {}""#,
-            r#"15: #[error] "no {name}""#,
+            r#"12: #[error] "no way""#,
+            r#"20: #[error] "no {name}""#,
         ]
     );
 }
@@ -1645,6 +1677,7 @@ fn b() {}"#,
         r#"a.context(|| text!("core-no-way", b = "no way"));"#,
         r#"Err(text!("core-no-way", b = "no way"));"#,
         "Text::plain(error.to_string());",
+        r#"Text::plain(b("no way"));"#,
         r#"Text::plain(a.strip_prefix("no way"));"#,
         "io::Error::other(error);",
         "a.map_err(io::Error::other);",
@@ -1657,6 +1690,10 @@ fn b() {}"#,
         r#"Catalog::new("no way");"#,
         r#"ensure(a, "no way");"#,
         r#"Html::plain("no way");"#,
+        r#"<Html>::plain("no way");"#,
+        r#"Policy::custom("no way");"#,
+        r#"Text::plain(a.replace("no way", "-"));"#,
+        r#"bail!("{0} {10:>20}");"#,
         // Only tests have these.
         r#"#[cfg(test)] bail!("no way");"#,
         r#"#[cfg(test)] fn b() { bail!("no way"); }"#,
@@ -1682,6 +1719,10 @@ fn listed_english_needs_a_reason_and_goes_when_its_site_does() {
         [format!(
             "allowlist: {site} is listed for 1 and the source has 2; look at each one"
         )]
+    );
+    assert_eq!(
+        check(format!("{site} x2: fine\n{site}: fine")),
+        [format!("allowlist: {site} is listed twice")]
     );
     // Another file, form, or wording isn't covered.
     for other in [
