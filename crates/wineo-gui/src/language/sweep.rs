@@ -91,6 +91,17 @@ pub(crate) fn unbracketed(texts: &[String], data: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// Whether `text` has a word the pseudo-locale left alone that isn't in
+/// `data` or a product's name.
+fn unaccented(text: &str, data: &[&str]) -> bool {
+    let known: Vec<&str> = data.iter().chain(PRODUCTS).copied().collect();
+    let plain = |c: char| {
+        if c.is_ascii_alphabetic() { c } else { ' ' }
+    };
+    !KEPT.contains(&text.trim())
+        && has_words(&without(text, &known).chars().map(plain).collect::<String>())
+}
+
 /// A color as `#rrggbb`, which reads the same in every language.
 fn is_color(text: &str) -> bool {
     text.strip_prefix('#')
@@ -106,6 +117,8 @@ pub(crate) struct Sweep {
     /// whole text of its own, never as part of another, so one can't
     /// excuse a label beside it.
     core: Vec<String>,
+    /// Whether words inside brackets count too: see `inside_brackets`.
+    inside: bool,
 }
 
 impl Default for Sweep {
@@ -117,6 +130,7 @@ impl Default for Sweep {
         Self {
             misses: Vec::new(),
             core: Vec::new(),
+            inside: false,
         }
     }
 }
@@ -138,6 +152,14 @@ impl Sweep {
         }
     }
 
+    /// Looks inside brackets as well, where a message's own words are all
+    /// accented, so core's English in a sentence of the app's is a miss.
+    /// What a view passes to its messages has to be in `data` then.
+    pub(crate) fn inside_brackets(mut self) -> Self {
+        self.inside = true;
+        self
+    }
+
     fn note(&mut self, place: &str, texts: &[String], data: &[&str]) {
         let texts: Vec<String> = texts
             .iter()
@@ -146,6 +168,11 @@ impl Sweep {
             .collect();
         for text in unbracketed(&texts, data) {
             self.misses.push(format!("{place}: {text:?}"));
+        }
+        if self.inside {
+            for text in texts.iter().filter(|text| unaccented(text, data)) {
+                self.misses.push(format!("{place}, inside: {text:?}"));
+            }
         }
     }
 
@@ -386,6 +413,23 @@ mod tests {
                 "Hold",
             ]
         );
+    }
+
+    #[test]
+    fn a_word_inside_brackets_counts_when_asked() {
+        let texts = ["[Þļåý hades~~]", "[Þļåý ~: [Ŀöåð hades] theirs]"].map(str::to_owned);
+        let mut sweep = Sweep::default();
+        sweep.labels("a row", &texts, &["hades"]);
+        assert_eq!(sweep.misses, Vec::<String>::new());
+        let mut sweep = Sweep::default().inside_brackets();
+        sweep.labels("a row", &texts, &["hades"]);
+        assert_eq!(
+            sweep.misses,
+            ["a row, inside: \"[Þļåý ~: [Ŀöåð hades] theirs]\""]
+        );
+        let mut sweep = Sweep::default().inside_brackets();
+        sweep.labels("a row", &texts, &["hades", "theirs"]);
+        assert_eq!(sweep.misses, Vec::<String>::new());
     }
 
     #[test]
