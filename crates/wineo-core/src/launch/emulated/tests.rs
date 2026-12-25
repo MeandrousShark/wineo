@@ -25,18 +25,17 @@ type Prepared = (Vec<String>, Vec<String>);
 
 impl Game {
     fn new() -> Self {
-        Self::with(|_, _| None)
+        Self::with(Path::to_owned)
     }
 
-    /// `state` can name another state folder, inside the home folder.
-    fn with(state: impl Fn(&Path, &str) -> Option<PathBuf>) -> Self {
+    /// `storage` names the home folder wineo keeps its files under, inside the
+    /// game's. A Mac has no variable for the state folder alone.
+    fn with(storage: impl Fn(&Path) -> PathBuf) -> Self {
         let root = tempfile::tempdir().unwrap();
         let home = root.path().canonicalize().unwrap();
-        let paths = Paths::from_lookup(|key| match key {
-            "HOME" => Some(OsString::from(&home)),
-            key => state(&home, key).map(Into::into),
-        })
-        .unwrap();
+        let storage = storage(&home);
+        let paths =
+            Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(&storage))).unwrap();
         let rom = home.join("roms/It's a: \"Game\".rvz");
         fs::create_dir_all(rom.parent().unwrap()).unwrap();
         fs::write(&rom, "").unwrap();
@@ -500,16 +499,12 @@ fn a_flatpak_retroarch_can_read_the_file() {
 
 #[test]
 fn a_flatpaks_share_is_escaped_and_follows_a_link() {
-    let game = Game::with(|home, key| {
-        (key == "XDG_STATE_HOME").then(|| {
-            let real = home.join("re:al\\state");
-            fs::create_dir_all(&real).unwrap();
-            let link = home.join("state");
-            if !link.exists() {
-                symlink(&real, &link).unwrap();
-            }
-            link
-        })
+    let game = Game::with(|home| {
+        let real = home.join("re:al\\state");
+        fs::create_dir(&real).unwrap();
+        let link = home.join("state");
+        symlink(&real, &link).unwrap();
+        link
     });
     flatpak_game(&game, &["run"]);
     let args = game.args();
@@ -530,7 +525,7 @@ fn a_flatpaks_share_is_escaped_and_follows_a_link() {
 
 #[test]
 fn a_path_retroarch_would_split_starts_the_game_without() {
-    let game = Game::with(|home, key| (key == "XDG_STATE_HOME").then(|| home.join("a|b")));
+    let game = Game::with(|home| home.join("a|b"));
     let given = ["-L", "/c.so", game.rom()];
     game.write("retroarch", "vsync = true", "emulator", &given);
     let (args, warnings) = game.launch();
