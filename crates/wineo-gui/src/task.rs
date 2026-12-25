@@ -21,15 +21,6 @@ where
         .unwrap_or_else(|error| Err(join_error(error)))
 }
 
-/// `join` for the usual `Result<T, String>` work, with the join error's text
-/// as the message.
-/// Like `join`, it doesn't carry a test's language.
-pub(crate) async fn join_string<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    join(work, |error| error.to_string()).await
-}
-
 /// `blocking` for work that can't fail itself; only a panicked or aborted
 /// worker reaches the message as an error.
 pub(crate) fn blocking_value<T, M>(
