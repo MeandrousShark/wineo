@@ -145,7 +145,7 @@ impl Outcome {
         for note in notes {
             match note {
                 Note::Warning(warning) => self.warnings.push(warning.into()),
-                note @ Note::LibraryRepaired(_) => self.notes.push(note.to_string().into()),
+                note @ Note::LibraryRepaired(_) => self.notes.push(note.message().into()),
             }
         }
     }

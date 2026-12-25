@@ -18,7 +18,7 @@ use super::{RandomPool, SCHEMA_VERSION, SortKey, read_zoom};
 use crate::error::{Error, IoContext, Result};
 use crate::operation::Locks;
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Text, count, list, text};
 
 /// How much of `[view]`, `[appearance]`, `[desktop]`, or `[input]` came back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +28,18 @@ pub enum ViewRecovery {
     Recovered,
     Partly,
     Lost,
+}
+
+impl ViewRecovery {
+    /// Picks its sentence in a message. None when there's nothing to say.
+    fn key(self) -> Option<&'static str> {
+        match self {
+            Self::Absent => None,
+            Self::Recovered => Some("recovered"),
+            Self::Partly => Some("partly"),
+            Self::Lost => Some("lost"),
+        }
+    }
 }
 
 /// What a repair salvaged. Counts cover only what it could recognize.
@@ -79,73 +91,80 @@ impl RepairReport {
 
 impl fmt::Display for RepairReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let entries = self.entries;
-        if entries == 0 {
-            f.write_str("No library entries were recognized.")?;
-        } else if self.full == entries && entries == 1 {
-            f.write_str("Recovered the one recognized entry.")?;
-        } else if self.full == entries {
-            write!(f, "Recovered all {entries} recognized entries.")?;
-        } else {
-            let noun = if entries == 1 { "entry" } else { "entries" };
-            write!(
-                f,
-                "Recovered {} of {entries} recognized {noun} fully",
-                self.full
-            )?;
-            if self.partly > 0 {
-                write!(f, " and {} partly", self.partly)?;
-            }
-            f.write_str(".")?;
-        }
+        self.text().fmt(f)
+    }
+}
+
+impl RepairReport {
+    /// What came back, a sentence for each part, then where the original is.
+    pub fn text(&self) -> Text {
+        let mut sentences = vec![self.entries_text()];
         if !self.complete() {
-            f.write_str(" Some data could not be recovered.")?;
+            sentences.push(text!("core-library-repair-incomplete"));
         }
-        match self.view {
-            ViewRecovery::Absent => {}
-            ViewRecovery::Recovered => f.write_str(" Sort settings recovered.")?,
-            ViewRecovery::Partly => f.write_str(" Sort settings partly recovered.")?,
-            ViewRecovery::Lost => f.write_str(" Sort settings could not be recovered.")?,
+        if let Some(recovery) = self.view.key() {
+            sentences.push(text!("core-library-repair-sort", recovery));
         }
-        match self.appearance {
-            ViewRecovery::Absent => {}
-            ViewRecovery::Recovered => f.write_str(" Appearance settings recovered.")?,
-            ViewRecovery::Partly => f.write_str(" Appearance settings partly recovered.")?,
-            ViewRecovery::Lost => f.write_str(" Appearance settings could not be recovered.")?,
+        if let Some(recovery) = self.appearance.key() {
+            sentences.push(text!("core-library-repair-appearance", recovery));
         }
-        match self.desktop {
-            ViewRecovery::Absent => {}
-            ViewRecovery::Recovered => f.write_str(" Desktop settings recovered.")?,
-            ViewRecovery::Partly => f.write_str(" Desktop settings partly recovered.")?,
-            ViewRecovery::Lost => f.write_str(" Desktop settings could not be recovered.")?,
+        if let Some(recovery) = self.desktop.key() {
+            sentences.push(text!("core-library-repair-desktop", recovery));
         }
-        match self.input {
-            ViewRecovery::Absent => {}
-            ViewRecovery::Recovered => f.write_str(" Controller settings recovered.")?,
-            ViewRecovery::Partly => f.write_str(" Controller settings partly recovered.")?,
-            ViewRecovery::Lost => f.write_str(" Controller settings could not be recovered.")?,
+        if let Some(recovery) = self.input.key() {
+            sentences.push(text!("core-library-repair-controller", recovery));
         }
-        match self.presets {
-            ViewRecovery::Absent => {}
-            ViewRecovery::Recovered => f.write_str(" Presets recovered.")?,
-            ViewRecovery::Partly => f.write_str(" Presets partly recovered.")?,
-            ViewRecovery::Lost => f.write_str(" Presets could not be recovered.")?,
+        if let Some(recovery) = self.presets.key() {
+            sentences.push(text!("core-library-repair-presets", recovery));
         }
-        match self.steam {
-            ViewRecovery::Absent => {}
-            ViewRecovery::Recovered => f.write_str(" Steam game record recovered.")?,
-            ViewRecovery::Partly => write!(
-                f,
-                " Steam game record partly recovered ({} dropped).",
-                self.steam_dropped
-            )?,
-            ViewRecovery::Lost => f.write_str(" Steam game record could not be recovered.")?,
+        if self.steam == ViewRecovery::Partly {
+            let dropped = self.steam_dropped;
+            sentences.push(text!(
+                "core-library-repair-steam-partly",
+                count = count(dropped),
+                dropped
+            ));
+        } else if let Some(recovery) = self.steam.key() {
+            sentences.push(text!("core-library-repair-steam", recovery));
         }
         let backup = self.backup.file_name().map_or_else(
             || self.backup.to_string_lossy(),
             |name| name.to_string_lossy(),
         );
-        write!(f, "\nOriginal saved as {backup}.")
+        text!(
+            "core-library-repair",
+            sentences = list(&sentences, text!("core-list-sentences")),
+            backup = backup.as_ref()
+        )
+    }
+
+    fn entries_text(&self) -> Text {
+        let (entries, full, partly) = (self.entries, self.full, self.partly);
+        if entries == 0 {
+            text!("core-library-repair-none")
+        } else if full == entries && entries == 1 {
+            text!("core-library-repair-one")
+        } else if full == entries {
+            text!("core-library-repair-all", count = count(entries), entries)
+        } else if partly > 0 {
+            text!(
+                "core-library-repair-some-partly",
+                count = count(entries),
+                entries,
+                full_count = count(full),
+                full,
+                partly_count = count(partly),
+                partly
+            )
+        } else {
+            text!(
+                "core-library-repair-some",
+                count = count(entries),
+                entries,
+                full_count = count(full),
+                full
+            )
+        }
     }
 }
 
@@ -169,8 +188,7 @@ pub(super) fn repair_at(
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
-            return Err(error)
-                .context(|| Text::plain(format!("failed to read {}", path.display())));
+            return Err(error).context(|| text!("core-files-read", path));
         }
     };
     if let Ok(text) = std::str::from_utf8(&bytes)
@@ -201,7 +219,7 @@ pub(super) fn repair_at(
 
     let backup = back_up(&path, stamp, &bytes)?;
     let dir = path.parent().unwrap_or(Path::new("."));
-    sync_dir(dir).context(|| Text::plain(format!("failed to sync {}", dir.display())))?;
+    sync_dir(dir).context(|| text!("core-files-sync", path = dir))?;
     let contents = salvaged.render();
     if let Err(error) = contents.parse::<DocumentMut>() {
         return Err(Error::ConfigParse {
@@ -219,7 +237,7 @@ pub(super) fn declares_newer_version(bytes: &[u8]) -> bool {
 }
 
 /// Copies the file beside itself, never replacing an existing file.
-fn back_up(path: &Path, stamp: &str, bytes: &[u8]) -> Result<PathBuf> {
+pub(super) fn back_up(path: &Path, stamp: &str, bytes: &[u8]) -> Result<PathBuf> {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -232,13 +250,7 @@ fn back_up(path: &Path, stamp: &str, bytes: &[u8]) -> Result<PathBuf> {
         } else {
             path.with_file_name(format!("{base}-{attempt}"))
         };
-        let context = || {
-            Text::plain(format!(
-                "failed to back up {} to {}",
-                path.display(),
-                candidate.display()
-            ))
-        };
+        let context = || text!("core-library-back-up", path, copy = candidate);
         let mut file = match OpenOptions::new()
             .write(true)
             .create_new(true)
