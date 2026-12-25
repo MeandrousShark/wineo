@@ -1,6 +1,7 @@
 use super::*;
 use crate::launch::{StartedHook, SteamRequest};
 use crate::steam;
+use crate::text::Text;
 
 const REQUEST_COMMAND: &str = "__steam_request";
 
@@ -24,6 +25,14 @@ const CLIENT_WAIT_CAP: Duration = Duration::from_secs(30 * 60);
 const SHADER_WAIT_CAP: Duration = Duration::from_secs(30 * 60);
 const CLIENT_POLL: Duration = Duration::from_millis(250);
 
+/// Without the parser's own words, like `read_spec`.
+fn read_request(input: &str) -> Result<Launch> {
+    toml::from_str(input)
+        .ok()
+        .filter(|launch: &Launch| matches!(launch.host, Host::Proxied { .. }))
+        .ok_or_else(|| Error::StartFailed(Text::plain("invalid Steam request").into()))
+}
+
 pub(super) fn dispatch_request_entry() -> Option<Result<()>> {
     std::env::args_os()
         .nth(1)
@@ -31,20 +40,16 @@ pub(super) fn dispatch_request_entry() -> Option<Result<()>> {
         .then(|| {
             setsid()
                 .map_err(io::Error::from)
-                .context(|| "failed to isolate Steam request".to_owned())?;
+                .context(|| Text::plain("failed to isolate Steam request"))?;
             let mut input = String::new();
             io::stdin()
                 .read_to_string(&mut input)
-                .context(|| "failed to read Steam request".to_owned())?;
-            let launch: Launch =
-                toml::from_str(&input).map_err(|err| Error::StartFailed(err.to_string().into()))?;
-            if !matches!(launch.host, Host::Proxied { .. }) {
-                return Err(Error::StartFailed("invalid Steam request".into()));
-            }
+                .context(|| Text::plain("failed to read Steam request"))?;
+            let launch = read_request(&input)?;
             let report = |report: String| {
                 io::stdout()
                     .write_all(report.as_bytes())
-                    .context(|| "failed to report Steam request".to_owned())
+                    .context(|| Text::plain("failed to report Steam request"))
             };
             // The launch follows the report, so `start`'s own clock covers the
             // client's boot as it did when both went out together. Nothing
@@ -294,36 +299,37 @@ fn spawn_quiet(mut command: Command) -> io::Result<Child> {
 /// When that was a silent start of the client, the launch itself follows from
 /// the helper once the client is up.
 pub(crate) fn request(launch: &Launch) -> Result<()> {
-    let exe = std::env::current_exe().context(|| "failed to locate wineo".to_owned())?;
+    let exe = std::env::current_exe().context(|| Text::plain("failed to locate wineo"))?;
     let mut child = Command::new(exe)
         .arg(REQUEST_COMMAND)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context(|| "failed to dispatch Steam request".to_owned())?;
-    let text = toml::to_string(launch).map_err(|err| Error::StartFailed(err.to_string().into()))?;
+        .context(|| Text::plain("failed to dispatch Steam request"))?;
+    let text = toml::to_string(launch)
+        .map_err(|err| Error::StartFailed(Text::plain(err.to_string()).into()))?;
     let mut input = child.stdin.take().expect("piped input");
     input
         .write_all(text.as_bytes())
-        .context(|| "failed to send Steam request".to_owned())?;
+        .context(|| Text::plain("failed to send Steam request"))?;
     drop(input);
     let mut line = String::new();
     BufReader::new(child.stdout.take().expect("piped output"))
         .read_line(&mut line)
-        .context(|| "failed to read Steam handoff".to_owned())?;
+        .context(|| Text::plain("failed to read Steam handoff"))?;
     // The helper may outlive its report to send a launch, so it's reaped aside.
     thread::spawn(move || child.wait());
     if line == "spawned\n" {
         Ok(())
     } else {
         Err(Error::StartFailed(
-            format!(
+            Text::plain(format!(
                 "failed to start Steam: {}",
                 line.strip_prefix("failed ")
                     .unwrap_or("the request exited without reporting back")
                     .trim()
-            )
+            ))
             .into(),
         ))
     }
@@ -378,7 +384,7 @@ impl Supervisor {
             unreachable!()
         };
         let candidates = steam::eligible_reapers(install, app_id, baseline)
-            .context(|| "failed to inspect Steam processes".to_owned())?;
+            .context(|| Text::plain("failed to inspect Steam processes"))?;
         if candidates.len() > 1 {
             return Err(ambiguous(name));
         }
@@ -462,7 +468,7 @@ impl Supervisor {
                         .append(true)
                         .open(&path)
                         .and_then(|mut log| writeln!(log, "error: {}", error::chain(&err)))
-                        .context(|| format!("failed to write {}", path.display()))
+                        .context(|| Text::plain(format!("failed to write {}", path.display())))
                     {
                         notify(Notice::Warning(log_err));
                     }
@@ -569,7 +575,7 @@ impl Supervisor {
             }
             next_scan = now + scan_interval(now - dispatched, fast_scan);
             let candidates = steam::eligible_reapers(install, app_id, baseline)
-                .context(|| "failed to inspect Steam processes".to_owned())?;
+                .context(|| Text::plain("failed to inspect Steam processes"))?;
             if candidates.len() > 1 {
                 return Err(ambiguous(name));
             }
@@ -590,7 +596,7 @@ impl Supervisor {
             }
             if waiting.expired(now, start_limit, stall_limit) {
                 return Err(Error::StartFailed(
-                    format!("Steam didn't start {name}.").into(),
+                    Text::plain(format!("Steam didn't start {name}.")).into(),
                 ));
             }
             heartbeat_state(runtime, state, &mut heartbeat, notify);
@@ -601,7 +607,7 @@ impl Supervisor {
             boot_id: state.boot_id.clone().expect("claimed boot"),
         };
         let Some(fd) =
-            steam::open_reaper(&reaper).context(|| "failed to watch Steam process".to_owned())?
+            steam::open_reaper(&reaper).context(|| Text::plain("failed to watch Steam process"))?
         else {
             return ended(RunStatus::Exited);
         };
@@ -609,7 +615,7 @@ impl Supervisor {
         // still alive, which costs nothing until it exits or the process ends.
         let watcher = fd
             .try_clone()
-            .context(|| "failed to watch Steam process".to_owned())?;
+            .context(|| Text::plain("failed to watch Steam process"))?;
         let exited = self.sender.clone();
         thread::spawn(move || {
             let _ = steam::wait_pidfd_exit(&watcher);
@@ -629,7 +635,7 @@ impl Supervisor {
                     }
                     forced
                 })
-                .context(|| "failed to stop Steam's game processes".to_owned())?;
+                .context(|| Text::plain("failed to stop Steam's game processes"))?;
                 // `announced` is set only by a force of the user's, never
                 // by the timeout inside `stop_tree`.
                 return Ok(SteamEnding {
@@ -637,7 +643,7 @@ impl Supervisor {
                     forced: announced,
                 });
             }
-            if steam::reaper_exited(&fd).context(|| "failed to watch Steam process".to_owned())? {
+            if steam::reaper_exited(&fd).context(|| Text::plain("failed to watch Steam process"))? {
                 return ended(RunStatus::Exited);
             }
             heartbeat_state(runtime, state, &mut heartbeat, notify);
@@ -838,7 +844,7 @@ fn heartbeat_state(
 }
 
 fn ambiguous(name: &str) -> Error {
-    Error::StartFailed(format!("More than one Steam process matches {name}.").into())
+    Error::StartFailed(Text::plain(format!("More than one Steam process matches {name}.")).into())
 }
 
 /// A launch usually lands within seconds, but Steam can spend minutes
@@ -865,6 +871,17 @@ fn test_timeout(_variable: &str, fallback: Duration) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Like a run spec, what's in it isn't for showing.
+    #[test]
+    fn a_broken_request_never_shows_what_it_held() {
+        let broken = "target = \"SECRET\"\nargs = \"SECRET\"\n";
+        let parser = toml::from_str::<Launch>(broken).unwrap_err();
+        assert!(parser.to_string().contains("SECRET"), "{parser}");
+        let error = read_request(broken).unwrap_err();
+        assert_eq!(crate::error::chain(&error), "invalid Steam request");
+        assert!(!format!("{error:?}").contains("SECRET"), "{error:?}");
+    }
 
     #[test]
     fn a_stop_queued_behind_a_wakeup_is_not_missed() {

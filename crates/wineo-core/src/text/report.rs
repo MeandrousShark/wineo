@@ -4,27 +4,32 @@
 
 use std::collections::BTreeSet;
 
+use serde_json::Value;
+
 use super::message::{Layer, Parts};
-use super::{Arg, ENGLISH, Message, Words};
+use super::{Arg, ENGLISH, Message, Text, Words};
 
 impl Message {
-    /// None when it can't be written, as for a path that isn't UTF-8.
+    /// None when it can't be written whole, as for a path that isn't UTF-8,
+    /// or read back, as for one nested deeper than a reader goes.
     pub(crate) fn encode(&self) -> Option<String> {
-        serde_json::to_string(self.parts()).ok()
+        let line = serde_json::to_string(self.parts()).ok()?;
+        known(serde_json::from_str(&line).ok()?)?;
+        Some(line)
     }
 
-    /// None when it can't be read. One with anything this wineo doesn't know
-    /// in it is its English alone.
+    /// None when it isn't a message. One with anything this wineo doesn't
+    /// know in it is its English alone.
     pub(crate) fn decode(line: &str) -> Option<Self> {
-        let value: serde_json::Value = serde_json::from_str(line).ok()?;
+        let value: Value = serde_json::from_str(line).ok()?;
         let english = value.get("english")?.as_str()?.to_owned();
-        Some(
-            serde_json::from_value::<Parts>(value)
-                .ok()
-                .filter(Parts::is_known)
-                .map_or_else(|| english.into(), Self::from_parts),
-        )
+        value.get("layers")?.as_array()?;
+        Some(known(value).map_or_else(|| Text::plain(english).into(), Self::from_parts))
     }
+}
+
+fn known(value: Value) -> Option<Parts> {
+    serde_json::from_value(value).ok().filter(Parts::is_known)
 }
 
 impl Parts {
@@ -44,7 +49,9 @@ impl Words {
             return true;
         };
         let names: BTreeSet<String> = args.iter().map(|(name, _)| name.to_string()).collect();
-        ENGLISH.arguments(id) == Some(names) && args.iter().all(|(_, arg)| arg.is_known())
+        names.len() == args.len()
+            && ENGLISH.arguments(id) == Some(names)
+            && args.iter().all(|(_, arg)| arg.is_known())
     }
 }
 

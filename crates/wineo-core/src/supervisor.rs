@@ -185,7 +185,7 @@ impl Supervisor {
     pub fn listen() -> Result<Self> {
         // A quick second Ctrl+C must survive arriving before the listener polls.
         let mut signals = SignalsInfo::<WithRawSiginfo>::new([SIGINT, SIGTERM, SIGHUP, SIGUSR1])
-            .context(|| "failed to set up signal handling".to_owned())?;
+            .context(|| Text::plain("failed to set up signal handling"))?;
         let handle = signals.handle();
         let (sender, events) = mpsc::channel();
         let signal_sender = sender.clone();
@@ -372,7 +372,7 @@ impl Supervisor {
                                 continue;
                             }
                             let _ = sender.send(Event::WaitFailed(Error::Io {
-                                context: "failed to inspect the launched process".into(),
+                                context: Text::plain("failed to inspect the launched process"),
                                 source: err,
                             }));
                             return;
@@ -773,11 +773,15 @@ impl Report {
             // None for one that can't be read, which is never shown: a run's
             // details can hold an Epic game's secrets.
             "failed-message" => Message::decode(rest).map(Report::Failed),
-            "failed" => Some(Report::Failed(rest.into())),
+            "failed" => Some(Report::Failed(Text::plain(rest).into())),
             _ => None,
         }
     }
 }
+
+/// The most `start` reads for a report, which is one line. A longer one is
+/// cut before its newline, so it counts as none.
+const REPORT_MAX_BYTES: u64 = 1024 * 1024;
 
 /// Starts a detached supervisor by running `exe __supervise`, then waits for it
 /// to report whether wine is running. A portable folder is passed along with
@@ -800,7 +804,7 @@ pub fn start(exe: &Path, portable: Option<&Path>, spec: &Spec) -> Result<Started
 
     let mut line = String::new();
     let stdout = child.stdout.take().expect("stdout is piped");
-    let report = BufReader::new(stdout)
+    let report = BufReader::new(stdout.take(REPORT_MAX_BYTES))
         .read_line(&mut line)
         .ok()
         .and_then(|_| Report::parse(&line));
@@ -930,7 +934,7 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
     let log_path = runtime.log_path();
     let clone_log = || {
         log.try_clone()
-            .context(|| format!("failed to open {}", log_path.display()))
+            .context(|| Text::plain(format!("failed to open {}", log_path.display())))
     };
     let hook_output = || Ok(hooks::Output::File(clone_log()?));
     if matches!(spec.launch.host, Host::Proxied { .. }) {
@@ -988,7 +992,7 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
         .stderr(clone_log()?)
         .process_group(0)
         .spawn()
-        .context(|| format!("failed to start {}", spec.launch.host.launcher()));
+        .context(|| Text::plain(format!("failed to start {}", spec.launch.host.launcher())));
     let child = spawned?;
     let mut state = RunState::running(
         RunMode::Detached,
@@ -1067,12 +1071,18 @@ fn finish_after(
         .locks
         .after_launch(claim, &spec.claim.name)
         .map_err(|err| {
-            Error::StartFailed(format!("the after hook was skipped: {}", error::chain(&err)).into())
+            Error::StartFailed(
+                Text::plain(format!(
+                    "the after hook was skipped: {}",
+                    error::chain(&err)
+                ))
+                .into(),
+            )
         })?;
     drop(lock);
     let output = log
         .try_clone()
-        .context(|| "failed to clone hook output".to_owned())?;
+        .context(|| Text::plain("failed to clone hook output"))?;
     if let Err(err) = after.run(
         &guard,
         state,
@@ -1964,15 +1974,15 @@ done
         for report in [
             Report::Started(4242),
             Report::AlreadyRunning,
-            Report::Failed("failed to start wine: No such file or directory".into()),
+            Report::Failed(Text::plain("failed to start wine: No such file or directory").into()),
         ] {
             let line = report.to_line();
             assert_eq!(line.matches('\n').count(), 1, "{line}");
             assert_eq!(Report::parse(&line), Some(report));
         }
         assert_eq!(
-            Report::parse(&Report::Failed("two\nlines".into()).to_line()),
-            Some(Report::Failed("two lines".into()))
+            Report::parse(&Report::Failed(Text::plain("two\nlines").into()).to_line()),
+            Some(Report::Failed(Text::plain("two lines").into()))
         );
         assert_eq!(Report::parse("started 42"), None);
         assert_eq!(Report::parse("started nope\n"), None);
@@ -2042,7 +2052,7 @@ done
     #[test]
     fn a_report_that_cant_be_read_is_never_shown() {
         const GONE: &str = "the supervisor exited without reporting back (exit status: 0)";
-        let line = Report::Failed("SECRET".into()).to_line();
+        let line = Report::Failed(Text::plain("SECRET").into()).to_line();
         for reply in [
             "",
             "SECRET\n",
@@ -2054,6 +2064,19 @@ done
         ] {
             assert_eq!(shown_for(reply).to_string(), GONE, "{reply:?}");
         }
+    }
+
+    #[test]
+    fn a_report_longer_than_its_cap_is_never_shown() {
+        let room = REPORT_MAX_BYTES as usize - "failed \n".len();
+        let fits = "x".repeat(room);
+        assert_eq!(shown_for(&format!("failed {fits}\n")).to_string(), fits);
+        let shown = shown_for(&format!("failed x{fits}\n")).to_string();
+        assert!(
+            shown.starts_with("the supervisor exited without reporting back ("),
+            "{}",
+            shown.len()
+        );
     }
 
     #[test]
