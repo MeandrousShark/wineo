@@ -12,9 +12,11 @@ use wineo_core::paths::Paths;
 use wineo_core::rom_import::{
     self, Applying, Batch, BatchReport, Emulating, Entry, Failure, Listing, Scan,
 };
+use wineo_core::source::Platform;
 
 use crate::flow::artwork::Fetcher;
 use crate::language::{self, Saying, tr};
+use crate::words;
 
 pub(super) fn portable_refusal() -> String {
     tr!("flow-emulated-portable-refusal")
@@ -80,11 +82,12 @@ impl Chosen {
     }
 
     /// The Source its games get.
-    pub(super) fn source(&self) -> &'static str {
-        match self {
-            Self::BuiltIn(emulator, _) => emulator.name(),
-            Self::Custom { .. } => Emulator::Other.name(),
-        }
+    pub(super) fn source(&self) -> String {
+        let emulator = match self {
+            Self::BuiltIn(emulator, _) => *emulator,
+            Self::Custom { .. } => Emulator::Other,
+        };
+        words::platform(Platform::Emulated(emulator))
     }
 
     pub(super) fn scan(&self, core: Option<&Core>) -> Scan {

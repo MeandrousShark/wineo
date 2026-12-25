@@ -910,20 +910,25 @@ fn run_opener(mut opener: std::process::Command) -> Result<(), Saying> {
         })
     })?;
     if status.success() {
-        Ok(())
-    } else {
-        Err({
-            let program = program.clone();
-            let status = status.to_string();
-            Saying::said(move || {
-                tr!(
-                    "settings-open-status",
-                    program = program.as_str(),
-                    status = status.as_str()
-                )
-            })
-        })
+        return Ok(());
     }
+    let code = status.code();
+    // The number and the signal's own name, like `9 (SIGKILL)`.
+    let status = status.to_string();
+    let signal = status.strip_prefix("signal: ").unwrap_or(&status);
+    let signal = signal.trim_end_matches(" (core dumped)").to_owned();
+    Err(Saying::said(move || match code {
+        Some(code) => tr!(
+            "settings-open-exited",
+            program = program.as_str(),
+            code = code
+        ),
+        None => tr!(
+            "settings-open-killed",
+            program = program.as_str(),
+            signal = signal.as_str()
+        ),
+    }))
 }
 
 pub(crate) fn scan_task(
@@ -968,12 +973,21 @@ mod tests {
     use std::process::Command;
 
     use super::run_opener;
+    use crate::language::redraw_tests::redrawn;
 
     #[test]
     fn a_failed_opener_is_named_by_the_program_that_ran() {
         assert_eq!(run_opener(Command::new("true")), Ok(()));
         let failed = run_opener(Command::new("false")).unwrap_err();
         assert!(failed.starts_with("false failed: "), "{failed}");
+        redrawn(&failed, "false failed: exit status: 1", &["false"]);
+        let mut killed = Command::new("sh");
+        killed.args(["-c", "kill -9 $$"]);
+        redrawn(
+            &run_opener(killed).unwrap_err(),
+            "sh failed: signal: 9 (SIGKILL)",
+            &["sh", "SIGKILL"],
+        );
         let missing = run_opener(Command::new("/nonexistent/open")).unwrap_err();
         assert!(
             missing.starts_with("Failed to run /nonexistent/open: "),

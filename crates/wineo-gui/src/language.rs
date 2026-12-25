@@ -88,7 +88,7 @@ pub(crate) fn list(items: &[impl AsRef<str>]) -> String {
 
 /// Everything `error` says, like `{error:#}`, in the language in effect.
 pub(crate) fn error(error: &anyhow::Error) -> Worded {
-    message(&Message::of(error))
+    Saying::of(error).worded()
 }
 
 /// Only the outermost thing `error` says, like `{error}`, in the language in
