@@ -188,8 +188,13 @@ fn a_mac_shows_no_section_and_keeps_the_settings() {
     assert!(!page.is_dirty());
     let _ = page.update(&paths, Event::Title("Prime".into()));
     save_and_reload(&mut page, &paths);
-    assert!(text(&paths).starts_with(&config.replace("[emulation]", "")[..9]));
-    assert!(text(&paths).contains("resolution = 40\nvsync = true\n"));
+    assert_eq!(
+        text(&paths),
+        config.replace(
+            "kind = 'native' # mine\n",
+            "kind = 'native' # mine\ntitle = \"Prime\"\nschema_version = 1\n"
+        )
+    );
 }
 
 #[test]
@@ -770,6 +775,73 @@ fn adding_and_clearing_moves_focus_along_the_section() {
 }
 
 #[test]
+fn clearing_the_last_row_goes_to_the_next_stop() {
+    let cemu = DOLPHIN.replace("'dolphin'", "'cemu'");
+    for (rows, last) in [
+        ("vsync = true\n", "settings-emulator-vsync-remove"),
+        (
+            "[emulation.options]\n'a' = 'b'\n",
+            "settings-emulator-option-0-remove",
+        ),
+    ] {
+        for (tags, next) in [
+            ("", "settings-tags-input"),
+            ("tags = ['rpg', 'wii']\n", "settings-tags-remove-0"),
+        ] {
+            let config = format!("{tags}{cemu}{rows}");
+            let (_root, _paths, mut window) = environment_window(&config, TALL);
+            // What Tab goes to from there is what follows once it's gone.
+            window.focus(last);
+            window.key(Named::Tab);
+            assert_eq!(window.focused(), Some(Id::new(next)));
+            lands(&mut window, last, Some(next));
+            assert!(editor(window.page()).emulator_section().is_none());
+        }
+    }
+}
+
+/// iced drops control characters from a paste, but not from what an input
+/// method hands over.
+#[test]
+fn a_control_character_put_in_a_field_can_be_taken_out_again() {
+    use iced::advanced::input_method;
+    for part in ["name", "value"] {
+        let (_root, _paths, mut window) = environment_window(FULL, TALL);
+        let field = format!("settings-emulator-option-0-{part}");
+        let read = |window: &Window| {
+            let row = &values(window.page()).options[0];
+            if part == "name" { &row.key } else { &row.value }.clone()
+        };
+        let before = read(&window);
+        window.focus(field.clone());
+        window.event(iced::Event::InputMethod(input_method::Event::Commit(
+            "\t".into(),
+        )));
+        assert!(read(&window).contains('\t'), "{:?}", read(&window));
+        let says = window.page().problem().unwrap();
+        assert!(says.contains("would be ignored"), "{says}");
+        assert!(!window.page().can_save());
+        // Both of the row's fields are still stops, and typing keeps the tab.
+        let stops: Vec<_> = window
+            .stops()
+            .into_iter()
+            .filter_map(|(id, _)| id)
+            .collect();
+        for part in ["name", "value"] {
+            let id = Id::from(format!("settings-emulator-option-0-{part}"));
+            assert!(stops.contains(&id), "{part}");
+        }
+        assert_eq!(window.focused(), Some(Id::from(field)));
+        window.letter("z", Modifiers::empty());
+        assert!(read(&window).contains("\tz"), "{:?}", read(&window));
+        window.key(Named::Backspace);
+        window.key(Named::Backspace);
+        assert_eq!(read(&window), before);
+        assert!(!window.page().is_dirty() && window.page().problem().is_none());
+    }
+}
+
+#[test]
 fn a_problem_coming_or_going_leaves_the_focus_below_it_alone() {
     let (_root, _paths, mut window) = environment_window(FULL, TALL);
     let below = "settings-emulator-option-1-value";
@@ -806,6 +878,34 @@ fn a_problem_coming_or_going_leaves_the_focus_below_it_alone() {
         window.focused(),
         Some(Id::new("settings-emulator-option-new-name"))
     );
+}
+
+/// The section's texts at `width`, checked to be inside the page, whole, and
+/// clear of each other.
+fn texts_fit(page: &Page, paths: &Paths, width: f32, place: &str) {
+    let shown = crate::layout_probe::shown(
+        page.view(paths, crate::theme::Palette::DARK),
+        Size::new(width, 6000.0),
+    );
+    let title = crate::settings::emulator::title(values(page));
+    let at = |title: &str| shown.iter().position(|shown| shown.text == title).unwrap();
+    let section = &shown[at(&title)..at(&tr!("settings-section-tags"))];
+    assert!(section.len() > 8, "{place}: {section:?}");
+    for (index, one) in section.iter().enumerate() {
+        let Rectangle { x, width: wide, .. } = one.bounds;
+        assert!(x >= 0.0 && x + wide <= width, "{place}: {one:?}");
+        // The pseudo-locale pads with one long word that no language has.
+        assert!(
+            place == "en-x-pseudo" || one.line <= wide + 0.5,
+            "{place}: {one:?}"
+        );
+        for other in &section[..index] {
+            assert!(
+                one.bounds.intersection(&other.bounds).is_none(),
+                "{place}: {one:?} over {other:?}"
+            );
+        }
+    }
 }
 
 /// Every control of the section, each with its id's name, at `width`.
@@ -884,6 +984,20 @@ fn the_section_fits_a_narrow_window_in_every_language() {
     for tag in languages.into_iter().chain(["en-x-pseudo"]) {
         wineo_l10n::with_language(tag, || {
             for config in &configs {
+                let (_root, paths, mut page) = open(config);
+                let (_window_root, _paths, mut window) =
+                    environment_window(config, Size::new(400.0, 6000.0));
+                let width = window.bounds(view::SCROLL_ID).width;
+                texts_fit(&page, &paths, width, tag);
+                // Errors from edits are longer than what the file's say.
+                if values(&page).emulator().takes_settings() {
+                    add(&mut page, &paths, "bad", "x");
+                    if options(&page).len() > 3 {
+                        edit(&mut page, &paths, Edit::OptionValue(3, "y".into()));
+                        edit(&mut page, &paths, Edit::OptionName(2, "bad name".into()));
+                    }
+                    texts_fit(&page, &paths, width, tag);
+                }
                 // Each control is checked to be inside the page.
                 let (narrow, wide) = (controls(config, 400.0), controls(config, 1200.0));
                 assert_eq!(narrow.len(), wide.len(), "{tag}");
