@@ -13,6 +13,7 @@ use wineo_core::epic::legendary::Legendary;
 use wineo_core::epic::owned;
 use wineo_core::paths::Paths;
 use wineo_core::steamgriddb;
+use wineo_core::text::listed;
 
 use super::setup::{self, Found};
 use super::{Args, host_only};
@@ -200,9 +201,16 @@ fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
             creation.runner().name().to_owned(),
         ));
         rows.push((tr!("gog-review-arch"), creation.resolved_arch().to_string()));
-        let downloads = creation.downloads();
+        let downloads: Vec<String> = creation
+            .downloads()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         if !downloads.is_empty() {
-            rows.push((tr!("gog-review-downloads"), downloads.join(", ")));
+            rows.push((
+                tr!("gog-review-downloads"),
+                language::text(&listed(&downloads)),
+            ));
         }
         if creation.gamemode_off() {
             rows.push((tr!("gog-review-gamemode"), tr!("gog-review-gamemode-off")));

@@ -820,7 +820,7 @@ impl HeroicSource {
         }
         if !external_dependencies.is_empty() {
             issues.push(HeroicIssue::external(
-                Some("external files".to_owned()),
+                Some(EXTERNAL_FILES_FIELD.to_owned()),
                 text!("core-heroic-issue-external"),
             ));
         }
@@ -1183,6 +1183,10 @@ impl SettingsReview {
             .collect()
     }
 }
+
+/// What an issue about files outside the prefix is filed under, in English
+/// since issues are saved. A front end shows its own words for it.
+pub const EXTERNAL_FILES_FIELD: &str = "external files";
 
 /// What a review calls a launch script, in English since reviews are saved.
 /// The only spelling of it, as `hooks` finds the scripts by it.

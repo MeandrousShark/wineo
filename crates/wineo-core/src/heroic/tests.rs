@@ -1073,7 +1073,7 @@ core-heroic-missing-metadata = GONE
     let error = source.inspect("hades").unwrap_err();
     assert_eq!(
         said_in(OWN, Message::of_error(&error)),
-        format!("{shown} IS BAD: WANTED GAMES: WANTED GAMES")
+        format!("{shown} IS BAD: WANTED GAMES")
     );
 }
 

@@ -10,11 +10,12 @@ core-download-lock = couldn't lock the destination
 core-download-lock-waiting = failed to lock the download destination
 core-download-publish = cannot publish without replacing { $path }
 
-## How a download gets checked, shown before it starts. $first and $next are
-## names of checksum files, and core-download-verified-by-github.
+## How a download gets checked, shown before it starts.
 
 core-download-verified-by-github = GitHub asset SHA-256
-core-download-verified-by-both = { $first } + { $next }
+# $methods is a list of names of checksum files, and maybe
+# core-download-verified-by-github last, with core-list-plus between them.
+core-download-verified-by = { $methods }
 core-download-unverified = unavailable (installation will be refused)
 
 ## Asking the server. $url is a web address.

@@ -18,7 +18,7 @@ use super::bulk::{
 };
 use super::review::{edit_executable, edit_working_directory};
 use super::runner::ensure_components_available_with;
-use super::summary::{Block, link_lines, render_blocks, warnings_line};
+use super::summary::{Block, global_block, link_lines, render_blocks, warnings_line};
 use super::*;
 use crate::commands::art::fake::Fake;
 use crate::prompt::Script;
@@ -1742,4 +1742,70 @@ fn an_issue_of_heroics_is_worded_where_it_is_shown() {
     let printed = String::from_utf8_lossy(prompt.output()).into_owned();
     assert!(printed.contains("games[0]: "), "{printed}");
     assert!(!printed.contains("not an object"), "{printed}");
+}
+
+const LISTS: &str = "
+core-list-comma = { \" / \" }
+core-list-semicolon = { \" // \" }
+";
+
+/// A language picks what goes between a list's items.
+#[test]
+fn heroics_lists_are_joined_by_the_language() {
+    use wineo_core::heroic_import::Warning;
+    let root = tempdir().unwrap();
+    let global = GlobalConfig {
+        gamemode: Some(true),
+        env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
+        ..GlobalConfig::default()
+    };
+    let warnings = [Warning::Omitted(1), Warning::Dropped(1)];
+    let mut library = waiting(
+        ["dxvk-2.7", "dxvk-2.6"]
+            .into_iter()
+            .map(|version| {
+                pending_game_wanting(
+                    root.path(),
+                    Component::Dxvk,
+                    "missing",
+                    Some(version),
+                    None,
+                    Some(version),
+                )
+            })
+            .collect(),
+    );
+    let mut said = || {
+        let mut prompt = Prompt::new(Script::new(&["n"]), Vec::new());
+        resolve_pending_with(
+            &paths(root.path()),
+            &global,
+            &mut library,
+            false,
+            Some(&mut prompt),
+            |_, _| panic!("said no"),
+        )
+        .unwrap();
+        (
+            warnings_line(&warnings, false).unwrap(),
+            global_block(&global, false).lines.remove(0),
+            String::from_utf8_lossy(prompt.output()).into_owned(),
+        )
+    };
+    let (line, settings, question) = wineo_l10n::with_catalog("en-x-pseudo", LISTS, &mut said);
+    assert_eq!(line.matches(" // ").count(), 1, "{line}");
+    assert_eq!(settings.matches(" / ").count(), 1, "{settings}");
+    assert!(question.contains("dxvk-2.7 / dxvk-2.6"), "{question}");
+}
+
+/// The issue itself keeps the English, which is what's saved.
+#[test]
+fn external_files_is_named_in_the_readers_language() {
+    use wineo_core::heroic::EXTERNAL_FILES_FIELD;
+    assert_eq!(field_label(EXTERNAL_FILES_FIELD), "external files");
+    let (ours, heroics) = wineo_l10n::with_language("en-x-pseudo", || {
+        (field_label(EXTERNAL_FILES_FIELD), field_label("gamescope"))
+    });
+    assert_ne!(ours, "external files");
+    assert_eq!(heroics, "gamescope");
 }

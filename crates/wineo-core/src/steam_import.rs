@@ -45,9 +45,6 @@ impl OwnedGames<'_> {
     }
 }
 
-/// The line listings show when there is no Steam Web API key.
-pub const NO_KEY_HINT: &str = "Add a Steam Web API key to see uninstalled games.";
-
 /// What a frontend knows about the owned games, loaded once by whatever wants
 /// uninstalled games. The CLI and the desktop app share it, so both look for
 /// the key and fall back the same way.
@@ -133,8 +130,7 @@ impl OwnedData {
     }
 
     /// What is wrong with the list, for listings that go on without it or
-    /// with an old one. A missing key isn't a problem here; see
-    /// `NO_KEY_HINT`.
+    /// with an old one. A missing key isn't a problem here.
     pub fn problem(&self) -> Option<Message> {
         match self {
             Self::KeyFailed(reason) => Some(text!("core-steam-owned-failed", reason).into()),

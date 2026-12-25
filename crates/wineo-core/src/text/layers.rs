@@ -271,6 +271,15 @@ fn core(error: &Error) -> Says<'_> {
         Error::Edit(error) => Says::Inner(error),
         Error::Network(error) => Says::Inner(&**error),
         Error::StartFailed(message) | Error::Unsettled(message) => Says::Message(message),
+        // Heroic's invalid JSON has its problem in its sentence already.
+        Error::Io { context, source }
+            if source
+                .get_ref()
+                .and_then(|held| held.downcast_ref::<Text>())
+                .is_some_and(|problem| context.quotes(problem)) =>
+        {
+            Says::Once(context.clone())
+        }
         error => Says::Text(error.text()),
     }
 }

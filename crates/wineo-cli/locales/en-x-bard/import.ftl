@@ -144,6 +144,7 @@ heroic-label-error = error
 heroic-label-esync = esync
 heroic-label-esync-fsync = esync/fsync
 heroic-label-exe = exe
+heroic-label-external-files = external files
 heroic-label-fsync = fsync
 heroic-label-game-dir = game dir
 heroic-label-gamemode = gamemode

@@ -707,7 +707,7 @@ fn without_a_key_installed_games_show_with_a_link_to_settings() {
     let _ = page.update(Event::OwnedListed(page.owned_generation, result));
     assert_eq!(page.owned_note, Some(OwnedNote::NoKey));
     assert_eq!(
-        NO_KEY_HINT,
+        tr!("flow-steam-no-key"),
         "Add a Steam Web API key to see uninstalled games."
     );
     assert_eq!(page.listing.as_ref().unwrap().games.len(), 1);
