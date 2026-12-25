@@ -3,7 +3,7 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use toml_edit::{DocumentMut, Value};
 
 use crate::art::StagedArt;
@@ -13,6 +13,7 @@ use crate::clone::{self, ConfigReview};
 use crate::config::{self, EnvironmentConfig, GlobalConfig, Kind};
 use crate::download::{InstallLock, publish};
 use crate::environment::{self, Environment};
+use crate::error::IoContext;
 use crate::files;
 use crate::import::{self, ExternalDependency, ImportLayout, ImportProgress, SourceFingerprint};
 use crate::library;
@@ -24,7 +25,7 @@ use crate::snapshot;
 use crate::stage::Stage;
 use crate::stats;
 use crate::templates::{NEWEST_PROTON, Templates};
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text, fail, list, text};
 
 pub use crate::import::Cancelled as Canceled;
 
@@ -59,7 +60,7 @@ pub struct CopyInspection {
     pub snapshots: Vec<String>,
     pub external_dependencies: Vec<ExternalDependency>,
     pub external_target_paths: Vec<String>,
-    pub changed_settings: Vec<String>,
+    pub changed_settings: Vec<Text>,
     pub literal_source_paths: Vec<String>,
     pub storage: Storage,
     /// The folder has no config dir yet, so the source global config and
@@ -102,16 +103,16 @@ pub fn inspect_with(
 ) -> Result<CopyInspection> {
     import::check_cancelled(cancel)?;
     if from.portable_root().is_some() {
-        bail!("portable copy reads the standard layout; drop --portable");
+        fail!("core-portable-from-portable");
     }
     let folder = to
         .portable_root()
-        .ok_or_else(|| anyhow!("no portable folder selected"))?
+        .say(|| text!("core-portable-no-folder"))?
         .to_owned();
     Environment::ensure_exists(from, name)?;
     let source_path = from.environment_config(name);
-    let source_config = fs::read_to_string(&source_path)
-        .with_context(|| format!("failed to read {}", source_path.display()))?;
+    let source_config =
+        fs::read_to_string(&source_path).say(|| text!("core-files-read", path = source_path))?;
     let config = EnvironmentConfig::parse(&source_path, &source_config)?;
     let wine = config.require_wine(name)?;
     let configured_root = from.config_path(&wine.prefix)?;
@@ -133,7 +134,7 @@ pub fn inspect_with(
         &mut progress,
     )?;
     if paths::resolve(&configured_root) != prefix.source_root {
-        bail!("configured prefix root does not match inspected source root");
+        fail!("core-clone-root-mismatch");
     }
     let source_root = prefix.source_root.clone();
     let destination = folder.join("prefixes").join(name);
@@ -143,16 +144,13 @@ pub fn inspect_with(
     let source_config_dir = from
         .environments_dir()
         .parent()
-        .ok_or_else(|| anyhow!("config dir has no parent"))?
+        .say(|| text!("core-portable-config-no-parent"))?
         .to_owned();
     for source in [&source_root, &source_snapshots, &source_config_dir] {
         reject_overlap(source, &folder)?;
     }
     if to.environment_config(name).exists() {
-        bail!(
-            "environment `{name}` already exists in {}",
-            folder.display()
-        );
+        fail!("core-portable-exists", name, folder);
     }
     let destination_snapshots = to.snapshot_root(&destination, name);
     for path in [
@@ -162,10 +160,7 @@ pub fn inspect_with(
         &to.stats_log(name),
     ] {
         if fs::symlink_metadata(path).is_ok() {
-            bail!(
-                "{} already exists; move it aside if a copy was interrupted",
-                path.display()
-            );
+            fail!("core-portable-path-exists", path);
         }
     }
     environment::checked_sharing(from, name, &source_root)?;
@@ -204,7 +199,7 @@ pub fn inspect_with(
     )?;
     let mut changed_settings = changed_settings;
     if game_tag {
-        changed_settings.push(clone::GAME_TAG_ADDED.to_owned());
+        changed_settings.push(clone::game_tag_added());
     }
 
     let FirstCopy {
@@ -332,10 +327,7 @@ pub fn execute_reviewed_with(
     import::check_cancelled(cancel)?;
 
     if reviewed.destination.exists() {
-        bail!(
-            "portable copy destination appeared during review: {}",
-            reviewed.destination.display()
-        );
+        fail!("core-portable-appeared-review", path = reviewed.destination);
     }
     let staging = Stage::new(".wineo-copy-", &reviewed.folder.join("prefixes"))?;
     let _publish_lock = InstallLock::acquire(&reviewed.destination)?;
@@ -421,10 +413,7 @@ pub fn execute_reviewed_with(
         emit_import_progress(&mut events, event)
     })? != reviewed.prefix.fingerprint
     {
-        bail!(
-            "{} changed while it was being copied; try again",
-            reviewed.source_root.display()
-        );
+        fail!("core-import-changed-in-copy", path = reviewed.source_root);
     }
     for (label, expected) in reviewed
         .snapshots
@@ -435,7 +424,7 @@ pub fn execute_reviewed_with(
             emit_import_progress(&mut events, event)
         })? != *expected
         {
-            bail!("snapshot `{label}` changed while it was being copied; try again");
+            fail!("core-portable-snapshot-changed", label);
         }
     }
     if let Some(expected) = reviewed.templates_fingerprint
@@ -443,10 +432,10 @@ pub fn execute_reviewed_with(
             emit_import_progress(&mut events, event)
         })? != expected
     {
-        bail!("templates changed while they were being copied; try again");
+        fail!("core-portable-templates-changed");
     }
     if fs::read_to_string(from.environment_config(name))? != reviewed.source_config {
-        bail!("source environment config changed while it was being copied; try again");
+        fail!("core-clone-source-config-changed");
     }
     import::validate_staged_prefix(&staged_prefix, &reviewed.destination, reviewed.layout)?;
 
@@ -462,23 +451,10 @@ pub fn execute_reviewed_with(
     events(CopyEvent::Publishing);
 
     let mut published: Vec<PathBuf> = Vec::new();
-    let recovery = |published: &[PathBuf], err: anyhow::Error| {
-        if published.is_empty() {
-            return err;
-        }
-        let paths: Vec<String> = published
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect();
-        anyhow!(
-            "{err}; copied files remain at {}; move them aside and retry",
-            paths.join(", ")
-        )
-    };
     if reviewed.destination.exists() {
-        bail!(
-            "portable copy destination appeared during publication: {}",
-            reviewed.destination.display()
+        fail!(
+            "core-portable-appeared-publication",
+            path = reviewed.destination
         );
     }
     staging.publish_part(&staged_prefix, &reviewed.destination)?;
@@ -490,7 +466,7 @@ pub fn execute_reviewed_with(
         if !reviewed.snapshots.is_empty() {
             let parent = destination_snapshots
                 .parent()
-                .ok_or_else(|| anyhow!("snapshot storage has no parent"))?;
+                .say(|| text!("core-snapshot-storage-no-parent"))?;
             fs::create_dir_all(parent)?;
             staging.publish_part(&staged_snapshots, &destination_snapshots)?;
             published.push(destination_snapshots.clone());
@@ -509,15 +485,16 @@ pub fn execute_reviewed_with(
             published.push(to.templates_dir());
         }
         published.extend(art.publish()?);
-        published.extend(stats::copy_log(from, to, name)?);
+        publish_log(from, to, name, &mut published)?;
         for path in &published {
             import::sync_filesystem(path)?;
         }
         if let Some(text) = &reviewed.global_text {
             let path = to.global_config();
             let _guard = locks.config(&path)?;
-            write_global_once(to, text)?;
-            published.push(path);
+            publish_file(&path, text.as_bytes(), &mut published, || {
+                write_global_once(to, text)
+            })?;
         }
         let config_path = to.environment_config(name);
         let _guard = locks.config(&config_path)?;
@@ -526,7 +503,7 @@ pub fn execute_reviewed_with(
             .note_with(|warning| events(CopyEvent::Warning(warning)));
         write_environment_once(to, &destination_global, name, &reviewed.config_text)
     })();
-    result.map_err(|err| recovery(&published, err))?;
+    result.map_err(|err| copied_files_left(&published, err))?;
     transfer_library_entry(from, to, name, &mut events);
     events(CopyEvent::Progress(ImportProgress::Finished {
         entries: reviewed.prefix.fingerprint.entries,
@@ -553,14 +530,14 @@ fn first_copy(
     let config_dir = to
         .environments_dir()
         .parent()
-        .ok_or_else(|| anyhow!("config dir has no parent"))?
+        .say(|| text!("core-portable-config-no-parent"))?
         .to_owned();
     let first_copy = fs::symlink_metadata(&config_dir).is_err();
     let global_text = if !first_copy {
         None
     } else {
         files::read_to_string_optional(&from.global_config())
-            .with_context(|| format!("failed to read {}", from.global_config().display()))?
+            .say(|| text!("core-files-read", path = from.global_config()))?
             .map(|text| portable_global(to, &from.global_config(), &text))
             .transpose()?
     };
@@ -603,7 +580,7 @@ pub struct NativeCopyInspection {
     pub name: String,
     pub folder: PathBuf,
     pub targets: Vec<String>,
-    pub changed_settings: Vec<String>,
+    pub changed_settings: Vec<Text>,
     /// Target paths outside the folder, which keep pointing at the host.
     pub external_target_paths: Vec<String>,
     pub first_copy: bool,
@@ -632,40 +609,34 @@ pub fn inspect_native_with(
 ) -> Result<NativeCopyInspection> {
     import::check_cancelled(cancel)?;
     if from.portable_root().is_some() {
-        bail!("portable copy reads the standard layout; drop --portable");
+        fail!("core-portable-from-portable");
     }
     let folder = to
         .portable_root()
-        .ok_or_else(|| anyhow!("no portable folder selected"))?
+        .say(|| text!("core-portable-no-folder"))?
         .to_owned();
     Environment::ensure_exists(from, name)?;
     let source_path = from.environment_config(name);
-    let source_config = fs::read_to_string(&source_path)
-        .with_context(|| format!("failed to read {}", source_path.display()))?;
+    let source_config =
+        fs::read_to_string(&source_path).say(|| text!("core-files-read", path = source_path))?;
     let config = EnvironmentConfig::parse(&source_path, &source_config)?;
     match &config.kind {
         Kind::Native => {}
-        Kind::Wine(_) => bail!("{name} is not a native environment"),
-        Kind::Proxied(_) => return Err(anyhow!(config.no_prefix(name))),
+        Kind::Wine(_) => fail!("core-clone-not-native", name),
+        Kind::Proxied(_) => return Err(config.no_prefix(name).into()),
     }
     let source_config_dir = from
         .environments_dir()
         .parent()
-        .ok_or_else(|| anyhow!("config dir has no parent"))?
+        .say(|| text!("core-portable-config-no-parent"))?
         .to_owned();
     reject_overlap(&source_config_dir, &folder)?;
     if to.environment_config(name).exists() {
-        bail!(
-            "environment `{name}` already exists in {}",
-            folder.display()
-        );
+        fail!("core-portable-exists", name, folder);
     }
     for path in [to.art_dir(name), to.stats_log(name)] {
         if fs::symlink_metadata(&path).is_ok() {
-            bail!(
-                "{} already exists; move it aside if a copy was interrupted",
-                path.display()
-            );
+            fail!("core-portable-path-exists", path);
         }
     }
     let (changed_settings, config_text) = clone::native_config(&source_config, &config, true)?;
@@ -759,7 +730,7 @@ pub fn execute_native_with(
         || current.global_text != reviewed.global_text
         || current.templates_fingerprint != reviewed.templates_fingerprint
     {
-        bail!("the reviewed environment changed; inspect it again before copying");
+        fail!("core-portable-review-changed");
     }
     import::check_cancelled(cancel)?;
 
@@ -781,7 +752,7 @@ pub fn execute_native_with(
                 &mut |event| emit_import_progress(&mut events, event),
             )?)
         {
-            bail!("templates changed while they were being copied; try again");
+            fail!("core-portable-templates-changed");
         }
     }
     let art = StagedArt::stage_with(
@@ -811,15 +782,16 @@ pub fn execute_native_with(
             published.push(to.templates_dir());
         }
         published.extend(art.publish()?);
-        published.extend(stats::copy_log(from, to, name)?);
+        publish_log(from, to, name, &mut published)?;
         for path in &published {
             import::sync_filesystem(path)?;
         }
         if let Some(text) = &reviewed.global_text {
             let path = to.global_config();
             let _guard = locks.config(&path)?;
-            write_global_once(to, text)?;
-            published.push(path);
+            publish_file(&path, text.as_bytes(), &mut published, || {
+                write_global_once(to, text)
+            })?;
         }
         let config_path = to.environment_config(name);
         let _guard = locks.config(&config_path)?;
@@ -828,24 +800,53 @@ pub fn execute_native_with(
             .note_with(|warning| events(CopyEvent::Warning(warning)));
         write_environment_once(to, &destination_global, name, &reviewed.config_text)
     })();
-    result.map_err(|err| {
-        if published.is_empty() {
-            return err;
-        }
-        let paths: Vec<String> = published
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect();
-        anyhow!(
-            "{err}; copied files remain at {}; move them aside and retry",
-            paths.join(", ")
-        )
-    })?;
+    result.map_err(|err| copied_files_left(&published, err))?;
     transfer_library_entry(from, to, name, &mut events);
     events(CopyEvent::Progress(ImportProgress::Finished {
         entries: copied.get(),
     }));
     Ok(Environment::load(to, name)?)
+}
+
+/// Runs `write`, which puts a new file starting with `contents` at `path`, and
+/// adds it to `published`. A `write` that fails can have put it there and only
+/// not synced its folder, which counts, unlike a file someone else put there.
+fn publish_file(
+    path: &Path,
+    contents: &[u8],
+    published: &mut Vec<PathBuf>,
+    write: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let taken = fs::symlink_metadata(path).is_ok();
+    let result = write();
+    if !taken && fs::read(path).is_ok_and(|written| written.starts_with(contents)) {
+        published.push(path.to_owned());
+    }
+    result
+}
+
+/// Copies the play log, if there is one. A session can end meanwhile, which
+/// only adds to it.
+fn publish_log(from: &Paths, to: &Paths, name: &str, published: &mut Vec<PathBuf>) -> Result<()> {
+    let source = from.stats_log(name);
+    let Some(log) =
+        files::read_optional(&source).context(|| text!("core-files-read", path = source))?
+    else {
+        return Ok(());
+    };
+    publish_file(&to.stats_log(name), &log, published, || {
+        stats::copy_log(from, to, name)?;
+        Ok(())
+    })
+}
+
+/// `err`, with what a copy that got as far as publishing left behind.
+fn copied_files_left(published: &[PathBuf], err: anyhow::Error) -> anyhow::Error {
+    if published.is_empty() {
+        return err;
+    }
+    let paths = list(published, text!("core-list-comma"));
+    text!("core-portable-left", error = Message::top(&err), paths).into()
 }
 
 fn destination_global(to: &Paths, copied: Option<&str>) -> Result<config::Loaded> {
@@ -865,6 +866,21 @@ fn emit_import_progress(events: &mut impl FnMut(CopyEvent), event: ImportProgres
     }
 }
 
+/// The warning for a source library.toml that couldn't give the copy its entry.
+fn library_unread(name: &str, problem: &library::Problem) -> Message {
+    if problem.newer_version {
+        return text!("core-portable-library-newer", name).into();
+    }
+    // Only a parser's own words end in space, so there's no wording to lose.
+    let english = problem.reason.to_string();
+    let reason = match english.trim_end() {
+        trimmed if trimmed == english => problem.reason.clone(),
+        trimmed => Text::plain(trimmed),
+    };
+    let error = Message::from(reason).without_stop();
+    text!("core-portable-library-unreadable", error, name).into()
+}
+
 fn transfer_library_entry(
     from: &Paths,
     to: &Paths,
@@ -873,19 +889,7 @@ fn transfer_library_entry(
 ) {
     let source = library::load(from);
     if let Some(problem) = &source.problem {
-        let reason = if problem.newer_version {
-            "it was written by a newer wineo".to_owned()
-        } else {
-            problem
-                .reason
-                .to_string()
-                .trim_end()
-                .trim_end_matches('.')
-                .to_owned()
-        };
-        events(CopyEvent::Warning(Text::plain(format!(
-            "Can't read the source library.toml: {reason}. The copy of {name} didn't keep its favorite, hidden flag, added date, progress, or notes."
-        )).into()));
+        events(CopyEvent::Warning(library_unread(name, problem)));
     }
     // The copy is new at the destination, so any entry there under its name
     // is stale and is cleared even when the source couldn't be read.
@@ -893,10 +897,11 @@ fn transfer_library_entry(
     match library::put_saving_notes(to, name, entry.as_ref()) {
         Ok((_, Some(warning))) => events(CopyEvent::Warning(warning)),
         Ok(_) => {}
-        Err(error) => events(CopyEvent::Warning(Text::plain(format!(
-            "Can't update library.toml: {}. The copy of {name} may not keep its favorite, hidden flag, progress, or notes.",
-            crate::library_lifecycle::cause(&error)
-        )).into())),
+        Err(error) => {
+            let error = crate::library_lifecycle::cause(&error);
+            let warning = text!("core-portable-library-unwritten", error, name);
+            events(CopyEvent::Warning(warning.into()));
+        }
     }
 }
 
@@ -981,11 +986,7 @@ fn reject_overlap(source: &Path, folder: &Path) -> Result<()> {
     let source = paths::resolve(source);
     let folder = paths::resolve(folder);
     if source.starts_with(&folder) || folder.starts_with(&source) {
-        bail!(
-            "{} overlaps the portable folder {}",
-            source.display(),
-            folder.display()
-        );
+        fail!("core-portable-overlap", path = source, folder);
     }
     Ok(())
 }
@@ -1023,7 +1024,7 @@ fn ensure_same(expected: &CopyInspection, actual: &CopyInspection) -> Result<()>
         || expected.global_text != actual.global_text
         || expected.templates_fingerprint != actual.templates_fingerprint
     {
-        bail!("the reviewed environment changed; inspect it again before copying");
+        fail!("core-portable-review-changed");
     }
     Ok(())
 }

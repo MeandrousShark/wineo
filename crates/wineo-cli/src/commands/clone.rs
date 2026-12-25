@@ -6,6 +6,7 @@ use wineo_core::clone::{self, CloneInspection};
 use wineo_core::config::{GlobalConfig, Kind};
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
+use wineo_core::text::listed;
 
 use super::transfer::{self, Cancellation};
 use crate::cancel;
@@ -105,7 +106,7 @@ fn clone_native(paths: &Paths, source: &str, name: &str) -> anyhow::Result<ExitC
     for setting in &reviewed.changed_settings {
         println!(
             "{}",
-            tr!("clone-review-change", setting = setting.to_string())
+            tr!("clone-review-change", setting = language::text(setting))
         );
     }
     let environment = clone::execute_native(paths, &reviewed, |warning| {
@@ -149,7 +150,7 @@ fn print_review(reviewed: &CloneInspection, verbose: bool) {
     for setting in &reviewed.changed_settings {
         println!(
             "{}",
-            tr!("clone-review-change", setting = setting.to_string())
+            tr!("clone-review-change", setting = language::text(setting))
         );
     }
     for path in &reviewed.literal_source_paths {
@@ -178,6 +179,22 @@ pub(super) fn targets_line(targets: &[String]) -> String {
     if targets.is_empty() {
         tr!("review-targets-none")
     } else {
-        tr!("review-targets", targets = targets.join(", "))
+        tr!("review-targets", targets = language::text(&listed(targets)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn targets_are_listed_as_the_language_lists_them() {
+        let targets = ["a".to_owned(), "b".to_owned()];
+        assert!(targets_line(&targets).ends_with("a, b"));
+        const CATALOG: &str = "core-list-comma = { \" + \" }\ncore-list-items = { $items }";
+        wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+            let line = targets_line(&targets);
+            assert!(line.contains("a + b"), "{line}");
+        });
     }
 }

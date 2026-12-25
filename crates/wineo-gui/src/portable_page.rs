@@ -1,6 +1,6 @@
 use crate::ui::text_input;
 use std::path::{Path, PathBuf};
-use wineo_core::text::Message as CoreMessage;
+use wineo_core::text::{Message as CoreMessage, Text as CoreText, listed};
 
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill, Task};
@@ -27,7 +27,7 @@ pub(crate) enum Event {
     Review,
     Submit,
     ReviewLoaded(u64, Result<Box<Review>, Saying>),
-    Progress(u64, String),
+    Progress(u64, Saying),
     Publishing(u64),
     /// The copy fell back to default settings and says why.
     Warning(u64, CoreMessage),
@@ -92,7 +92,7 @@ pub(crate) struct Page {
     step: Step,
     generation: u64,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     error: Option<Saying>,
     dirty: bool,
     discard_prompt: bool,
@@ -119,7 +119,7 @@ impl Page {
             step: Step::Details,
             generation: 0,
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             error: None,
             dirty: false,
             discard_prompt: false,
@@ -215,12 +215,15 @@ impl Page {
             Event::Publishing(generation) => {
                 if generation == self.generation && self.step == Step::Copying {
                     self.finishing = true;
-                    self.status = tr!("portable-finishing");
+                    self.status = tr!("portable-finishing").into();
                 }
                 Task::none()
             }
             Event::Warning(generation, warning) => {
-                if generation == self.generation && self.step == Step::Copying {
+                // It can come after the copy's end, which is sent another way.
+                if generation == self.generation
+                    && matches!(self.step, Step::Copying | Step::Finished)
+                {
                     self.warnings.push(Saying::from(warning).one_line());
                 }
                 Task::none()
@@ -283,7 +286,7 @@ impl Page {
         let body = match self.step {
             Step::Details => self.details(palette, can_edit),
             Step::Inspecting | Step::Copying => column![
-                text(self.status.as_str()).color(palette.muted),
+                text(&self.status).color(palette.muted),
                 secondary_button(
                     if self.finishing {
                         tr!("portable-finishing")
@@ -346,7 +349,7 @@ impl Page {
         }
         if let Some(token) = &self.token {
             token.cancel();
-            self.status = tr!("portable-canceling");
+            self.status = tr!("portable-canceling").into();
         }
     }
 
@@ -523,7 +526,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Inspecting;
-        self.status = tr!("portable-waiting");
+        self.status = tr!("portable-waiting").into();
         self.error = None;
         self.outcome = None;
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
@@ -532,15 +535,20 @@ impl Page {
             async move {
                 task::join(
                     move || {
-                        let to = explicit_destination(&folder)?;
-                        inspect_copy(&paths, &to, &source, &token, |progress| {
-                            send_progress(&sender, progress_generation, progress);
-                        })
+                        let to = explicit_destination(&folder)
+                            .map_err(|error| Saying::top_of(&error))?;
+                        reviewed(inspect_copy(
+                            &paths,
+                            &to,
+                            &source,
+                            &token,
+                            |runner, prefix, token| runner.wait_idle_for_copy(prefix, token),
+                            |progress| send_progress(&sender, progress_generation, progress),
+                        ))
                     },
-                    anyhow::Error::from,
+                    |error| Saying::top(&error),
                 )
                 .await
-                .map_err(|error| Saying::top_of(&error))
             },
             move |result| Event::ReviewLoaded(generation, result.map(Box::new)),
         );
@@ -561,7 +569,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Copying;
-        self.status = tr!("portable-rechecking");
+        self.status = tr!("portable-rechecking").into();
         self.error = None;
         self.finishing = false;
         self.outcome = None;
@@ -635,13 +643,22 @@ fn explicit_destination(folder: &str) -> anyhow::Result<Paths> {
     Ok(Paths::from_env(Some(Path::new(folder)))?)
 }
 
+/// What the page shows of a review, or of one canceled before it began.
+fn reviewed(result: anyhow::Result<Option<Review>>) -> Result<Review, Saying> {
+    result
+        .map_err(|error| Saying::top_of(&error))?
+        .ok_or_else(|| Saying::said(|| tr!("portable-canceled-waiting")))
+}
+
+/// None when it was canceled while waiting for the source to become idle.
 fn inspect_copy(
     paths: &Paths,
     to: &Paths,
     source: &str,
     token: &Token,
+    wait: impl FnOnce(&wineo_core::runner::Runner, &Path, &Token) -> wineo_core::error::Result<()>,
     progress: impl FnMut(ImportProgress),
-) -> anyhow::Result<Review> {
+) -> anyhow::Result<Option<Review>> {
     let environment = Environment::load(paths, source)?;
     if let Kind::Proxied(_) = environment.config.kind {
         return Err(environment.config.no_prefix(source).into());
@@ -651,17 +668,15 @@ fn inspect_copy(
         let (runner, _build_guard) =
             Runners::new(paths, &global)?.resolve_locked(paths, &wine.runner)?;
         let prefix = environment.prefix(paths)?;
-        runner.wait_idle_for_copy(&prefix, token)?;
+        wait(&runner, &prefix, token)?;
         if token.is_canceled() {
-            anyhow::bail!("portable copy canceled while waiting for the source to become idle");
+            return Ok(None);
         }
-        Ok(Review::Wine(Box::new(portable::inspect_with(
-            paths, to, &global, source, token, progress,
-        )?)))
+        let review = portable::inspect_with(paths, to, &global, source, token, progress)?;
+        Ok(Some(Review::Wine(Box::new(review))))
     } else {
-        Ok(Review::Native(Box::new(portable::inspect_native_with(
-            paths, to, source, token, progress,
-        )?)))
+        let review = portable::inspect_native_with(paths, to, source, token, progress)?;
+        Ok(Some(Review::Native(Box::new(review))))
     }
 }
 
@@ -672,17 +687,19 @@ fn send_progress(
 ) {
     let status = match progress {
         ImportProgress::Checking { entries } if entries.is_multiple_of(250) => {
-            Some(tr!("portable-progress-checking", count = entries))
+            Some(Saying::said(move || {
+                tr!("portable-progress-checking", count = entries)
+            }))
         }
         ImportProgress::Checking { .. } => None,
-        ImportProgress::Started { entries } => {
-            Some(tr!("portable-progress-copying", count = entries))
-        }
+        ImportProgress::Started { entries } => Some(Saying::said(move || {
+            tr!("portable-progress-copying", count = entries)
+        })),
         ImportProgress::Copied { .. } => None,
-        ImportProgress::Finished { entries } => {
-            Some(tr!("portable-progress-checked", count = entries))
-        }
-        ImportProgress::Warning(warning) => Some(language::message(&warning).whole()),
+        ImportProgress::Finished { entries } => Some(Saying::said(move || {
+            tr!("portable-progress-checked", count = entries)
+        })),
+        ImportProgress::Warning(warning) => Some(warning.into()),
     };
     if let Some(status) = status {
         let _ = sender.unbounded_send(Event::Progress(generation, status));
@@ -699,16 +716,17 @@ fn send_copy_event(
         CopyEvent::Progress(ImportProgress::Copied { .. }) => {
             *copied += 1;
             if (*copied).is_multiple_of(100) {
+                let copied = *copied;
                 let _ = sender.unbounded_send(Event::Progress(
                     generation,
-                    tr!("portable-progress-copied-so-far", count = *copied),
+                    Saying::said(move || tr!("portable-progress-copied-so-far", count = copied)),
                 ));
             }
         }
         CopyEvent::Progress(ImportProgress::Finished { entries }) => {
             let _ = sender.unbounded_send(Event::Progress(
                 generation,
-                tr!("portable-progress-copied", count = entries),
+                Saying::said(move || tr!("portable-progress-copied", count = entries)),
             ));
         }
         CopyEvent::Progress(progress) => send_progress(sender, generation, progress),
@@ -793,7 +811,7 @@ fn push_review<'a>(
             content = push_values(
                 content,
                 tr!("portable-changed-settings"),
-                &review.changed_settings,
+                &changes(&review.changed_settings),
                 palette,
             );
             content = push_values(
@@ -859,7 +877,7 @@ fn push_review<'a>(
             content = push_values(
                 content,
                 tr!("portable-changed-settings"),
-                &review.changed_settings,
+                &changes(&review.changed_settings),
                 palette,
             );
             content = push_values(
@@ -941,11 +959,16 @@ fn review_folder(review: &Review) -> String {
     }
 }
 
+/// What the copy's config changes, in the language in effect.
+fn changes(settings: &[CoreText]) -> Vec<String> {
+    settings.iter().map(language::text).collect()
+}
+
 fn list_or_none(values: &[String]) -> String {
     if values.is_empty() {
         tr!("pages-none")
     } else {
-        values.join(&tr!("pages-separator"))
+        language::text(&listed(values))
     }
 }
 
@@ -1045,7 +1068,7 @@ pub(crate) mod tests {
             step: Step::Copying,
             generation: 4,
             token: Some(Token::new()),
-            status: String::new(),
+            status: Saying::default(),
             error: None,
             dirty: false,
             discard_prompt: false,
@@ -1172,7 +1195,7 @@ pub(crate) mod tests {
             step: Step::Finished,
             generation: 2,
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             error: None,
             dirty: false,
             discard_prompt: false,
@@ -1199,7 +1222,7 @@ pub(crate) mod tests {
 mod language_tests {
     use super::*;
 
-    fn status(progress: ImportProgress) -> Option<String> {
+    fn status(progress: ImportProgress) -> Option<Saying> {
         let (sender, mut receiver) = iced::futures::channel::mpsc::unbounded();
         send_progress(&sender, 1, progress);
         match receiver.try_recv() {
@@ -1219,6 +1242,115 @@ mod language_tests {
         wineo_l10n::with_language("en-x-pirate", || {
             assert_eq!(copying(2).as_deref(), Some("Copyin' 2 files..."));
         });
+    }
+
+    #[test]
+    fn a_review_canceled_while_waiting_is_worded_when_its_drawn() {
+        let home = crate::english_text::Home::new();
+        home.runner("fake-wine");
+        let prefix = home.path().join("prefix");
+        home.config(
+            "origin",
+            &format!(
+                "prefix = {:?}\nrunner = 'fake-wine'\narch = 'win64'\n",
+                prefix.display().to_string()
+            ),
+        );
+        let to = Paths::from_env(Some(&home.path().join("usb"))).unwrap();
+        let review = inspect_copy(
+            &home.paths,
+            &to,
+            "origin",
+            &Token::new(),
+            |_, _, token| {
+                token.cancel();
+                Ok(())
+            },
+            |_| {},
+        );
+        let error = reviewed(review).unwrap_err();
+        assert_eq!(
+            error,
+            "portable copy canceled while waiting for the source to become idle"
+        );
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(
+                error,
+                "portable copy belayed while waitin' fer the source to settle down"
+            );
+        });
+    }
+
+    #[test]
+    fn progress_and_changes_are_worded_when_theyre_drawn() {
+        const CATALOG: &str = "
+core-list-items = WARNED OF { $items }
+core-clone-desktop-disabled = { $setting } IS OFF
+";
+        let line = status(ImportProgress::Started { entries: 2 }).unwrap();
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(line, "Copyin' 2 files...");
+        });
+        let warning = wineo_core::text::listed(&["a".into()]).into();
+        let line = status(ImportProgress::Warning(warning)).unwrap();
+
+        let home = crate::english_text::Home::new();
+        home.config(
+            "origin",
+            "kind = 'native'\n[targets.game]\nexe = '/bin/true'\ndesktop = true\n",
+        );
+        let to = Paths::from_env(Some(&home.path().join("usb"))).unwrap();
+        let review = portable::inspect_native(&home.paths, &to, "origin").unwrap();
+        let (mut page, _) = Page::new(home.paths.clone(), "origin".into());
+        page.step = Step::Review;
+        page.review = Some(Review::Native(Box::new(review)));
+        let shown = || {
+            let size = iced::Size::new(900.0, 1200.0);
+            crate::layout_probe::texts(page.view(Palette::DARK, false), size)
+        };
+        assert!(shown().contains(&"targets.game.desktop disabled".to_owned()));
+        wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+            assert_eq!(line, "WARNED OF a");
+            let shown = shown();
+            assert!(
+                shown.contains(&"targets.game.desktop IS OFF".to_owned()),
+                "{shown:?}"
+            );
+        });
+    }
+
+    /// Core's warnings and the copy's end reach the page by different ways.
+    #[test]
+    fn a_warning_shows_whether_it_comes_before_the_end_or_after() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().to_owned();
+        let paths = Paths::from_lookup(move |key| {
+            (key == "HOME").then(|| std::ffi::OsString::from(home.as_os_str()))
+        })
+        .unwrap();
+        let warned = || Event::Warning(1, CoreText::plain("notes kept").into());
+        let ended = || Event::CopyFinished(1, Ok(()));
+        for events in [[warned(), ended()], [ended(), warned()]] {
+            let (mut page, _) = Page::new(paths.clone(), "origin".into());
+            page.step = Step::Copying;
+            page.generation = 1;
+            for event in events {
+                let _ = page.update(event);
+            }
+            let shown = crate::layout_probe::texts(
+                page.view(Palette::DARK, false),
+                iced::Size::new(1000.0, 1400.0),
+            );
+            assert!(
+                shown.iter().any(|line| line == "Warning: notes kept"),
+                "{shown:?}"
+            );
+
+            // One from before the next copy isn't about it.
+            let _ = page.update(Event::CopyAnother);
+            let _ = page.update(warned());
+            assert!(page.warnings.is_empty());
+        }
     }
 
     /// Under the pseudo-locale the page shows only catalog text, besides
@@ -1244,7 +1376,7 @@ mod language_tests {
                 step,
                 generation: 1,
                 token: Some(Token::new()),
-                status: String::new(),
+                status: Saying::default(),
                 error: None,
                 dirty: true,
                 discard_prompt: false,
@@ -1296,6 +1428,10 @@ mod language_tests {
         assert_eq!(list_or_none(&["a".into(), "b".into()]), "a, b");
         wineo_l10n::with_language("en-x-pirate", || {
             assert_eq!(list_or_none(&[]), "Nothin'");
+        });
+        const CATALOG: &str = "core-list-comma = { \" + \" }\ncore-list-items = { $items }";
+        wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+            assert_eq!(list_or_none(&["a".into(), "b".into()]), "a + b");
         });
     }
 }

@@ -15,7 +15,7 @@ use wineo_core::snapshot::{
     self, CreateInspection, RestoreInspection, SnapshotEvent, SnapshotInfo,
 };
 
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::logview::{self, LogView};
 use crate::task;
 use crate::theme::Palette;
@@ -56,7 +56,7 @@ pub(crate) enum Event {
     Cancel,
     EnvironmentsLoaded(u64, Result<Vec<Choice>, Saying>),
     Loaded(u64, Result<Loaded, Saying>),
-    Progress(u64, String),
+    Progress(u64, Saying),
     Finishing(u64),
     Reviewed(u64, Result<Review, Saying>),
     Finished(u64, Result<Outcome, Saying>),
@@ -154,7 +154,7 @@ pub(crate) struct Page {
     review_report: String,
     review_log: LogView,
     show_config: bool,
-    status: Option<String>,
+    status: Option<Saying>,
     error: Option<Saying>,
     result: Option<String>,
     result_log: LogView,
@@ -234,7 +234,7 @@ impl Page {
             && let Some(token) = &self.token
         {
             token.cancel();
-            self.status = Some(tr!("snapshots-canceling"));
+            self.status = Some(tr!("snapshots-canceling").into());
         }
     }
 
@@ -386,7 +386,7 @@ impl Page {
             }
             Event::Finishing(generation) if generation == self.generation && self.working => {
                 self.finishing = true;
-                self.status = Some(tr!("snapshots-finishing"));
+                self.status = Some(tr!("snapshots-finishing").into());
                 Task::none()
             }
             Event::Reviewed(generation, result)
@@ -476,7 +476,7 @@ impl Page {
         )
     }
 
-    fn begin_work(&mut self, status: impl Into<String>, cancellable: bool) -> (u64, Token) {
+    fn begin_work(&mut self, status: impl Into<Saying>, cancellable: bool) -> (u64, Token) {
         self.generation = self.generation.wrapping_add(1);
         self.working = true;
         self.finishing = !cancellable;
@@ -922,20 +922,22 @@ fn wait_idle(
     Ok(())
 }
 
-fn progress_status(progress: &ImportProgress) -> String {
+fn progress_status(progress: &ImportProgress) -> Saying {
     match progress {
         ImportProgress::Checking { entries } => {
-            tr!("snapshots-progress-checking", count = *entries)
+            let entries = *entries;
+            Saying::said(move || tr!("snapshots-progress-checking", count = entries))
         }
-        ImportProgress::Started { entries } => tr!("snapshots-progress-started", count = *entries),
+        ImportProgress::Started { entries } => {
+            let entries = *entries;
+            Saying::said(move || tr!("snapshots-progress-started", count = entries))
+        }
         ImportProgress::Copied { path } => {
-            tr!(
-                "snapshots-progress-copied",
-                path = path.display().to_string()
-            )
+            let path = path.display().to_string();
+            Saying::said(move || tr!("snapshots-progress-copied", path = path.as_str()))
         }
-        ImportProgress::Finished { .. } => tr!("snapshots-progress-finished"),
-        ImportProgress::Warning(warning) => language::message(warning).whole(),
+        ImportProgress::Finished { .. } => Saying::said(|| tr!("snapshots-progress-finished")),
+        ImportProgress::Warning(warning) => warning.clone().into(),
     }
 }
 
@@ -948,10 +950,10 @@ fn event_message(generation: u64, event: SnapshotEvent) -> Event {
     }
 }
 
-fn layout_label(layout: ImportLayout) -> &'static str {
+fn layout_label(layout: ImportLayout) -> String {
     match layout {
-        ImportLayout::Wine => "Wine",
-        ImportLayout::Proton => "Proton compatdata",
+        ImportLayout::Wine => tr!("snapshots-layout-wine"),
+        ImportLayout::Proton => tr!("snapshots-layout-proton"),
     }
 }
 
@@ -1307,6 +1309,33 @@ mod language_tests {
         wineo_l10n::with_language("en-x-pirate", || {
             assert_eq!(line(1), "Havin' a look at 1 entry...");
             assert_eq!(line(5), "Havin' a look at 5 entries...");
+        });
+    }
+
+    #[test]
+    fn a_layout_is_named_by_the_catalog() {
+        assert_eq!(layout_label(ImportLayout::Wine), "Wine");
+        assert_eq!(layout_label(ImportLayout::Proton), "Proton compatdata");
+        wineo_l10n::with_language("en-x-pseudo", || {
+            assert_eq!(layout_label(ImportLayout::Wine), "[Ŵîñé]");
+            assert_ne!(layout_label(ImportLayout::Proton), "Proton compatdata");
+        });
+    }
+
+    #[test]
+    fn progress_is_worded_when_its_drawn() {
+        const CATALOG: &str = "core-list-items = WARNED OF { $items }";
+        let made = [
+            ImportProgress::Copied { path: "/p".into() },
+            ImportProgress::Warning(wineo_core::text::listed(&["a".into()]).into()),
+        ]
+        .map(|progress| progress_status(&progress));
+        assert_eq!(made[0], "Copying /p...");
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(made[0], "Copyin' /p...");
+        });
+        wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+            assert_eq!(made[1], "WARNED OF a");
         });
     }
 

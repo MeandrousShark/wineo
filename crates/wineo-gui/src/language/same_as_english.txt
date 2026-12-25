@@ -115,6 +115,8 @@ snapshots-report-link
 snapshots-report-restore
 snapshots-report-current-config
 snapshots-report-saved-config
+snapshots-layout-wine
+snapshots-layout-proton
 tools-winetricks
 tools-environment
 tools-declared
