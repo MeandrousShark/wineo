@@ -10,10 +10,10 @@ use wineo_core::source::Platform;
 use super::choice::{Menu, choice};
 use super::form::{EmulatorValues, EnvRow, KeyValue, Problem, key_label};
 use super::press::{self, Press};
-use super::view::{locked_choice, setting_row, with_slot};
-use super::{Editor, Event, Page, Step};
+use super::view::{TAGS_ID, locked_choice, setting_row, with_slot};
+use super::{Editor, Event, List, Page, Step};
 use crate::Message;
-use crate::chips::input_style;
+use crate::chips::{self, input_style};
 use crate::fold_row::fold_row;
 use crate::language::{self, tr};
 use crate::theme::Palette;
@@ -26,8 +26,6 @@ const MIN_VALUE_WIDTH: f32 = 120.0;
 const NEW_NAME_ID: &str = "settings-emulator-option-new-name";
 const NEW_VALUE_ID: &str = "settings-emulator-option-new-value";
 const ADD_ID: &str = "settings-emulator-option-add";
-/// The next field after the section, for a key that clears its last row.
-const AFTER_ID: &str = "settings-tags-input";
 
 /// An edit to the section.
 #[derive(Debug, Clone)]
@@ -54,6 +52,16 @@ fn key_remove_id(key: Key) -> String {
 }
 fn option_id(index: usize, part: &str) -> String {
     format!("settings-emulator-option-{index}-{part}")
+}
+
+/// The next Tab stop after the section, for a key that clears its last row:
+/// the first tag's x, or the field when there are no tags.
+fn after_id(editor: &Editor) -> String {
+    if editor.form.draft.list(List::Tags).is_empty() {
+        chips::input_id(TAGS_ID)
+    } else {
+        chips::remove_id(TAGS_ID, 0)
+    }
 }
 
 impl Editor {
@@ -151,7 +159,7 @@ pub(super) fn view<'a>(
         let row = if values.offers(key) {
             Some(key_row(values, key, menu, locked, palette))
         } else if values.is_set(key) {
-            Some(leftover_row(values, key, locked, palette))
+            Some(leftover_row(editor, values, key, locked, palette))
         } else {
             None
         };
@@ -201,7 +209,17 @@ fn problem_text<'a>(problem: Problem, palette: Palette) -> Element<'a, Message> 
     } else {
         palette.warning
     };
-    text(problem.text).size(12).color(color).into()
+    message(problem.text, color)
+}
+
+/// What a row says about itself, which can name an option too long for a
+/// narrow window's line, so it may break inside one.
+fn message<'a>(words: String, color: iced::Color) -> Element<'a, Message> {
+    text(words)
+        .size(12)
+        .color(color)
+        .wrapping(text::Wrapping::WordOrGlyph)
+        .into()
 }
 
 fn key_row<'a>(
@@ -229,6 +247,7 @@ fn key_row<'a>(
 
 /// A setting the emulator doesn't have, which can only be cleared.
 fn leftover_row<'a>(
+    editor: &Editor,
     values: &EmulatorValues,
     key: Key,
     locked: bool,
@@ -247,7 +266,7 @@ fn leftover_row<'a>(
         })
         .unwrap_or_else(|| {
             if values.options.is_empty() {
-                AFTER_ID.to_owned()
+                after_id(editor)
             } else {
                 option_id(0, "remove")
             }
@@ -290,22 +309,34 @@ fn options<'a>(
             .color(palette.foreground)
     ]
     .spacing(12);
-    let problems = values.option_problems(editor.form.loaded.emulation.as_ref());
+    let loaded = editor.form.loaded.emulation.as_ref();
+    let problems = values.option_problems(loaded);
     for (index, (row, problem)) in values.options.iter().zip(problems).enumerate() {
-        // A one-line field can't hold a control character, which only a hand
-        // edit can write, so such a row can only be cleared.
-        let whole = !format!("{}{}", row.key, row.value).contains(char::is_control);
-        let edit = takes && whole && !locked;
+        // A row the file has with a control character in it shows it escaped,
+        // so it can only be cleared: typing would save the escape. One that an
+        // input method put there can still be fixed.
+        let escaped = [&row.key, &row.value]
+            .iter()
+            .any(|part| part.contains(char::is_control))
+            && loaded.is_some_and(|loaded| loaded.options.contains(row));
+        let edit = takes && !escaped && !locked;
+        let shown = |part: &str| {
+            if escaped {
+                one_line(part)
+            } else {
+                part.to_owned()
+            }
+        };
         let name = field(
             &name_placeholder,
-            &one_line(&row.key),
+            &shown(&row.key),
             option_id(index, "name"),
         )
         .width(NAME_WIDTH)
         .on_input_maybe(edit.then_some(move |name| send(Edit::OptionName(index, name))));
         let value = field(
             &value_placeholder,
-            &one_line(&row.value),
+            &shown(&row.value),
             option_id(index, "value"),
         )
         .width(Fill)
@@ -316,7 +347,7 @@ fn options<'a>(
         } else if takes {
             NEW_NAME_ID.to_owned()
         } else {
-            AFTER_ID.to_owned()
+            after_id(editor)
         };
         let remove = press::secondary(
             option_id(index, "remove"),
@@ -358,7 +389,7 @@ fn options<'a>(
         ),
         palette,
     );
-    let problem = problem.map(|words| text(words).size(12).color(palette.danger).into());
+    let problem = problem.map(|words| message(words, palette.danger));
     // In a slot as the rows above are, so the typing goes on in the new
     // option's field when Enter adds it.
     rows.push(with_slot(

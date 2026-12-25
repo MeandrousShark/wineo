@@ -2875,13 +2875,16 @@ fn components<'a>(
     rows.into()
 }
 
+/// The tags' chips, which `chips` makes their ids from.
+pub(super) const TAGS_ID: &str = "settings-tags";
+
 fn list_chips(editor: &Editor, list: List, locked: bool, palette: Palette) -> Element<'_, Message> {
     let items = editor.form.draft.list(list);
     let input = editor.list_input(list);
     Chips {
         id: match list {
             List::Winetricks => "settings-winetricks",
-            List::Tags => "settings-tags",
+            List::Tags => TAGS_ID,
         }
         .to_owned(),
         items,
