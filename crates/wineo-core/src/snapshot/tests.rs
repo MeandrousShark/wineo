@@ -1611,4 +1611,113 @@ fn restoring_a_snapshot_keeps_the_environments_id_current() {
     .unwrap();
 }
 
+#[test]
+fn a_restore_left_partway_says_where_everything_is() {
+    let (error, rollback) = ("why", "worse");
+    let (staged, marker, name) = (Path::new("/s"), Path::new("/m"), "game");
+    for (text, english) in [
+        (
+            text!(
+                "core-snapshot-restore-marker-unfinished",
+                error,
+                staged,
+                marker,
+                name
+            ),
+            "restore stopped while publishing recovery marker: why; staged prefix remains at /s; marker at /m; run `wineo snapshot recover game`",
+        ),
+        (
+            text!(
+                "core-snapshot-restore-failed",
+                error,
+                rollback,
+                staged,
+                marker,
+                name
+            ),
+            "restore failed: why; rollback failed: worse; original copy at /s; recovery marker at /m; run `wineo snapshot recover game`",
+        ),
+        (
+            text!(
+                "core-snapshot-restore-marker-kept",
+                error,
+                rollback,
+                staged,
+                marker,
+                name
+            ),
+            "restore could not clear marker: why; rollback failed: worse; original copy at /s; recovery marker at /m; run `wineo snapshot recover game`",
+        ),
+    ] {
+        assert_eq!(text.to_string(), english);
+    }
+}
+
+#[test]
+fn what_stops_a_snapshot_is_worded_whole() {
+    use crate::text::said_in;
+    const OWN: &str = "
+core-list-comma = { \" + \" }
+core-snapshot-label-invalid = NO { $label }
+core-snapshot-shared = SHARED BY { $names }
+core-snapshot-interrupted = RECOVER { $name }
+core-error-config-invalid = { $path } IS BAD, { $problem }
+core-snapshot-recover-unread = UNREAD { $configs } FOR { $name }
+core-snapshot-not-directory = { $path } IS NO FOLDER
+core-snapshot-recover-copy-kept = STILL AT { $path }
+";
+    let said = |error: anyhow::Error| said_in(OWN, Message::of(&error));
+    assert_eq!(said(validate_label("a b").unwrap_err()), "NO a b");
+
+    let (root, paths, prefix, config) = fixture(false);
+    let shared = format!(
+        "prefix = '{}'\nrunner = 'wine'\narch = 'win64'\n",
+        prefix.display()
+    );
+    for name in ["abe", "zed"] {
+        fs::write(paths.environment_config(name), &shared).unwrap();
+    }
+    assert_eq!(
+        said(check_sharing(&paths, "game", &prefix).unwrap_err()),
+        "SHARED BY abe + zed"
+    );
+
+    interrupted_marker(&paths, &prefix, &config);
+    let error = check_recovery_marker(&paths, "game").unwrap_err();
+    assert!(matches!(error, crate::Error::ConfigInvalid { .. }));
+    assert_eq!(
+        said(error.into()),
+        format!(
+            "{} IS BAD, RECOVER game",
+            paths.environment_config("game").display()
+        )
+    );
+    for name in ["abe", "zed"] {
+        fs::write(paths.environment_config(name), "runner = [\n").unwrap();
+    }
+    assert_eq!(
+        said(recover(&paths, "game").unwrap_err()),
+        format!(
+            "UNREAD {} + {} FOR game",
+            paths.environment_config("abe").display(),
+            paths.environment_config("zed").display()
+        )
+    );
+
+    // A sentence around another, each a layer of its own.
+    let file = root.path().join("file");
+    fs::write(&file, "").unwrap();
+    let error = remove_tree(&file)
+        .say(|| text!("core-snapshot-recover-copy-kept", path = file))
+        .unwrap_err();
+    let file = file.display();
+    assert_eq!(
+        format!("{error:#}"),
+        format!(
+            "original prefix is back, but the restored copy remains at {file}: expected directory without symlink: {file}"
+        )
+    );
+    assert_eq!(said(error), format!("STILL AT {file}: {file} IS NO FOLDER"));
+}
+
 mod english_text;

@@ -52,6 +52,7 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "process.ftl"),
     catalog!("en-US", "roms.ftl"),
     catalog!("en-US", "runners.ftl"),
+    catalog!("en-US", "snapshot.ftl"),
     catalog!("en-US", "steam.ftl"),
     catalog!("en-US", "supervisor.ftl"),
     catalog!("en-US", "target.ftl"),
