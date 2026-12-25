@@ -197,7 +197,7 @@ fn rows(programs: &[Program], batch: &Batch) -> Vec<String> {
             let note = match used.as_slice() {
                 [] => String::new(),
                 [one] => tr!("picker-row-target", target = one.as_str()),
-                many => tr!("picker-row-targets", targets = many.join(", ")),
+                many => tr!("picker-row-targets", targets = language::list(many)),
             };
             format!(
                 "{}  {}  {}{note}",
@@ -246,7 +246,7 @@ pub fn add_program<I: Input, W: Write>(
             many => tr!(
                 "picker-already-targets",
                 exe = program.exe.as_str(),
-                targets = many.join(", ")
+                targets = language::list(many)
             ),
         })?;
         if prompt.confirm(&tr!("picker-add-again"), false)? != Reply::Value(true) {

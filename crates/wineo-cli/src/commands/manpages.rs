@@ -2,8 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::language::tr;
-use anyhow::Context;
+use crate::language::{Told, tr};
 use clap::ValueHint;
 
 #[derive(clap::Args)]
@@ -14,12 +13,16 @@ pub struct Args {
 }
 
 pub fn run(command: clap::Command, args: Args) -> anyhow::Result<ExitCode> {
-    fs::create_dir_all(&args.dir)
-        .with_context(|| tr!("manpages-create", dir = args.dir.display().to_string()))?;
+    fs::create_dir_all(&args.dir).told({
+        let dir = args.dir.display().to_string();
+        move || tr!("manpages-create", dir = dir.as_str())
+    })?;
     // Counted here because generate_to doesn't report how many pages it wrote.
     let pages = count_pages(&command);
-    clap_mangen::generate_to(command, &args.dir)
-        .with_context(|| tr!("manpages-write", dir = args.dir.display().to_string()))?;
+    clap_mangen::generate_to(command, &args.dir).told({
+        let dir = args.dir.display().to_string();
+        move || tr!("manpages-write", dir = dir.as_str())
+    })?;
     println!(
         "{}",
         tr!(

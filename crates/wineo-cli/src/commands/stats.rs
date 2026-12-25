@@ -377,9 +377,8 @@ fn render_named(
                     sessions = target.sessions
                 )
             })
-            .collect::<Vec<_>>()
-            .join(", ");
-        lines.push(label_line(&tr!("stats-targets"), &targets));
+            .collect::<Vec<_>>();
+        lines.push(label_line(&tr!("stats-targets"), &language::list(&targets)));
     }
     lines.join("\n") + "\n"
 }

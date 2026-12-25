@@ -223,7 +223,7 @@ pub(crate) fn emulator_by_id(id: &str) -> anyhow::Result<Emulator> {
             anyhow::anyhow!(tr!(
                 "roms-unknown-emulator",
                 id = id,
-                known = known.join(", ")
+                known = language::list(&known)
             ))
         })
 }
@@ -584,11 +584,12 @@ impl Flow<'_> {
                                 anyhow::bail!(tr!(
                                     "roms-core-ambiguous",
                                     query = query.as_str(),
-                                    cores = found
-                                        .iter()
-                                        .map(|core| core.path.display().to_string())
-                                        .collect::<Vec<_>>()
-                                        .join(", ")
+                                    cores = language::list(
+                                        &found
+                                            .iter()
+                                            .map(|core| core.path.display().to_string())
+                                            .collect::<Vec<_>>()
+                                    )
                                 ));
                             }
                             found
@@ -608,7 +609,8 @@ impl Flow<'_> {
                     let fixed = match candidates.as_slice() {
                         [one] => Some(one.clone()),
                         many => {
-                            let what = tr!("roms-what-core", cores = core_flags(many).join(", "));
+                            let what =
+                                tr!("roms-what-core", cores = language::list(&core_flags(many)));
                             let shared = shared_ids(many);
                             let choices = numbered(many.iter().map(|core| {
                                 (core_label(core, shared.contains(core.id())), core.clone())
@@ -909,7 +911,7 @@ impl Flow<'_> {
             anyhow::bail!(tr!(
                 "roms-nothing-to-import",
                 folder = folder,
-                parts = parts.join(", ")
+                parts = language::list(&parts)
             ));
         }
         let mut choices: Vec<Choice<Picked>> = numbered(
@@ -1179,7 +1181,7 @@ fn named_cores(paths: &Paths, cores: &[Core], query: &str) -> anyhow::Result<Vec
         anyhow::bail!(tr!(
             "roms-no-core-named",
             query = query,
-            installed = core_flags(cores).join(", ")
+            installed = language::list(&core_flags(cores))
         ));
     }
     Ok(found)
@@ -1250,7 +1252,7 @@ fn find_game(
             anyhow::bail!(tr!(
                 "roms-game-ambiguous",
                 query = query,
-                files = files.join(", ")
+                files = language::list(&files)
             ))
         }
     }
@@ -1358,7 +1360,7 @@ fn review_batch(batch: &Batch, chosen: &Chosen, core: Option<&Core>, art: bool) 
             tr!(
                 "import-already-summary",
                 count = batch.already.len(),
-                names = names.join(", ")
+                names = language::list(&names)
             )
         );
     }
@@ -1463,7 +1465,7 @@ fn finish(report: &BatchReport, all: bool) -> ExitCode {
                 tr!(
                     "import-already-summary",
                     count = report.already.len(),
-                    names = report.already.join(", ")
+                    names = language::list(&report.already)
                 )
             );
         }
@@ -1478,7 +1480,7 @@ fn finish(report: &BatchReport, all: bool) -> ExitCode {
                 tr!(
                     "import-failed-summary",
                     count = report.failures.len(),
-                    names = names.join(", ")
+                    names = language::list(&names)
                 )
             );
         }

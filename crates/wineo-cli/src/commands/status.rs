@@ -149,7 +149,10 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         lines.push(label_line(&tr!("status-prefix"), prefix));
     }
     if !report.tags.is_empty() {
-        lines.push(label_line(&tr!("status-tags"), &report.tags.join(", ")));
+        lines.push(label_line(
+            &tr!("status-tags"),
+            &language::list(&report.tags),
+        ));
     }
     if let Some(progress) = report.progress {
         lines.push(label_line(&tr!("status-progress"), progress.as_str()));
@@ -158,7 +161,7 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         lines.push(label_line(&tr!("status-notes"), &notes));
     }
     if !report.winetricks.is_empty() {
-        let verbs = report
+        let verbs: Vec<_> = report
             .winetricks
             .iter()
             .map(|verb| {
@@ -168,9 +171,8 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
                     verb.clone()
                 }
             })
-            .collect::<Vec<_>>()
-            .join(", ");
-        lines.push(label_line("winetricks", &verbs));
+            .collect();
+        lines.push(label_line("winetricks", &language::list(&verbs)));
     }
     if report.gamemode {
         lines.push(label_line("gamemode", &tr!("status-on")));
@@ -194,7 +196,7 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         .filter_map(|(phase, command)| command.as_ref().map(|_| phase))
         .collect();
         if !phases.is_empty() {
-            lines.push(label_line(&tr!("status-hooks"), &phases.join(", ")));
+            lines.push(label_line(&tr!("status-hooks"), &language::list(&phases)));
         }
     }
     if let Some(gameid) = &report.gameid {
@@ -214,7 +216,7 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     if !report.desktop.is_empty() {
         lines.push(label_line(
             &tr!("status-desktop"),
-            &report.desktop.join(", "),
+            &language::list(&report.desktop),
         ));
     }
     if let Some(played) = &report.played {

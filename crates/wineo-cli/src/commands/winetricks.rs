@@ -14,7 +14,10 @@ use crate::language::{self, tr};
 pub fn print_event(event: WinetricksEvent) {
     match event {
         WinetricksEvent::Installing(verbs) => {
-            eprintln!("{}", tr!("winetricks-installing", verbs = verbs.join(", ")));
+            eprintln!(
+                "{}",
+                tr!("winetricks-installing", verbs = language::list(&verbs))
+            );
         }
         WinetricksEvent::Stopping => {
             eprintln!("{}", tr!("winetricks-stopping"));
