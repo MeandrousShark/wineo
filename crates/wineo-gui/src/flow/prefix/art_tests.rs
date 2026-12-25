@@ -102,7 +102,8 @@ fn call_count(calls: &Calls) -> usize {
 }
 
 /// Runs `task` to its end and returns the events it produced, giving up
-/// after a few seconds so a stuck worker fails the test instead of hanging.
+/// after two minutes so a stuck worker fails the test instead of hanging. A slow
+/// machine can take most of one to give up on a held config lock.
 pub(super) fn outputs(task: Task<Event>) -> Vec<Event> {
     use iced::futures::StreamExt;
     let Some(mut stream) = iced_runtime::task::into_stream(task) else {
@@ -115,7 +116,7 @@ pub(super) fn outputs(task: Task<Event>) -> Vec<Event> {
     runtime.block_on(async {
         let mut events = Vec::new();
         while let Ok(Some(action)) =
-            tokio::time::timeout(Duration::from_secs(20), stream.next()).await
+            tokio::time::timeout(Duration::from_secs(120), stream.next()).await
         {
             if let iced_runtime::Action::Output(event) = action {
                 events.push(event);
