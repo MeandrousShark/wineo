@@ -12,6 +12,7 @@ use wineo_core::heroic_import::{
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
 use wineo_core::steamgriddb::Key;
+use wineo_core::text::listed;
 
 use super::summary::{show_game_summary, warnings_line};
 use super::{
@@ -292,7 +293,7 @@ pub(super) fn resolve_pending_with<I: Input, W: Write>(
         };
         let (component, count, unique) = (offer.component, offer.games, offer.versions);
         offered.push(component);
-        let pinned: Vec<&str> = unique.iter().filter_map(|v| v.as_deref()).collect();
+        let pinned: Vec<String> = unique.iter().flatten().cloned().collect();
         let question = if pinned.is_empty() {
             tr!(
                 "heroic-bulk-build-latest",
@@ -304,7 +305,7 @@ pub(super) fn resolve_pending_with<I: Input, W: Write>(
                 "heroic-bulk-build-exact",
                 component = component.label(),
                 count = count,
-                versions = pinned.join(", "),
+                versions = language::text(&listed(&pinned)),
                 pinned = pinned.len()
             )
         };

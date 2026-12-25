@@ -17,7 +17,7 @@ use crate::cancel::Token;
 use crate::config::GlobalConfig;
 use crate::error::Error;
 use crate::paths::{Paths, resolve};
-use crate::text::{Say, Text, count, fail, text};
+use crate::text::{Say, Text, count, fail, list, text};
 
 pub const RECEIPT: &str = ".wineo-install.json";
 
@@ -128,17 +128,21 @@ impl Release {
             .join(&self.installed_name))
     }
     pub fn verification(&self) -> Text {
-        let digest = self
-            .asset
-            .digest
-            .as_ref()
-            .map(|_| text!("core-download-verified-by-github"));
-        self.checksums
+        let mut methods: Vec<Text> = self
+            .checksums
             .iter()
             .map(|asset| Text::plain(&asset.name))
-            .chain(digest)
-            .reduce(|first, next| text!("core-download-verified-by-both", first, next))
-            .unwrap_or_else(|| text!("core-download-unverified"))
+            .collect();
+        if self.asset.digest.is_some() {
+            methods.push(text!("core-download-verified-by-github"));
+        }
+        if methods.is_empty() {
+            return text!("core-download-unverified");
+        }
+        text!(
+            "core-download-verified-by",
+            methods = list(&methods, text!("core-list-plus"))
+        )
     }
     /// Whether `install` has a checksum to verify the archive against, read
     /// from the release metadata without fetching anything.

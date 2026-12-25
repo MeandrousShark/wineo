@@ -1644,4 +1644,36 @@ core-import-canceled = STOPPED
     assert_eq!(said(check_cancelled(&cancel).unwrap_err()), "STOPPED");
 }
 
+#[test]
+fn a_name_refused_by_an_import_has_a_message_of_its_own() {
+    let f = Preflight::new();
+    let request = f.request("bad/name", Some(f.inspection.source_root.clone()), false);
+    let error = preflight(&f.paths, &GlobalConfig::default(), &request, &f.inspection).unwrap_err();
+    const OWN: &str = "core-import-name-invalid = NO NAME { $name }";
+    assert_eq!(
+        crate::text::said_in(OWN, Message::of(&error)),
+        "NO NAME bad/name"
+    );
+}
+
+#[test]
+fn a_layout_mismatch_names_the_runners_kind() {
+    const OWN: &str = "
+core-import-layout-mismatch =
+    { $kind ->
+        [wine] NOT WINE'S
+        [proton] NOT PROTON'S
+       *[other] NOT ITS
+    }";
+    let proton = Runner::fake_proton("GE-Proton9-20").kind_name();
+    for (kind, own) in [(proton, "NOT PROTON'S"), ("wine", "NOT WINE'S")] {
+        let said = text!("core-import-layout-mismatch", kind);
+        assert_eq!(
+            said.to_string(),
+            format!("prefix layout does not match selected {kind} runner")
+        );
+        assert_eq!(crate::text::said_in(OWN, said), own);
+    }
+}
+
 mod english_text;

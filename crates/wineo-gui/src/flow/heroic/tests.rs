@@ -2490,7 +2490,7 @@ fn a_second_back_dismisses_the_discard_prompt_and_keeps_the_draft() {
 #[test]
 fn a_canceled_batch_art_fetch_says_so_plainly() {
     let token = Token::new();
-    let notes = vec!["No logo artwork found for Hades".to_owned()];
+    let notes = vec![Saying::from("No logo artwork found for Hades")];
     assert_eq!(art_notes(Ok(notes.clone()), &token), notes);
     assert_eq!(
         art_notes(
@@ -3229,4 +3229,42 @@ fn progress_lines_follow_the_language_they_are_drawn_in() {
             assert!(!shown.contains(word), "{shown}");
         }
     }
+}
+
+/// A review's error is made on a worker, and drawn after a language switch.
+#[test]
+fn a_bad_names_reason_follows_the_language() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    let (source, _) = native_fixture(root.path());
+    let global = GlobalConfig::load(&paths).unwrap();
+    let listing = heroic_import::listing(&paths, &global, &source).unwrap();
+    let draft = Draft {
+        name: "a/b".to_owned(),
+        ..Draft::default()
+    };
+    let error = plan_review(&paths, &listing, Some(0), &draft).unwrap_err();
+    assert_eq!(error.whole(), "Invalid environment name: `/` not allowed");
+    const CATALOG: &str = "core-config-name-characters = NOT { $characters }";
+    let shown = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || error.whole());
+    assert!(shown.contains("NOT `/`"), "{shown}");
+    assert!(!shown.contains("Invalid"), "{shown}");
+}
+
+#[test]
+fn a_batch_games_art_failure_follows_the_language() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    fs::create_dir_all(paths.global_config().parent().unwrap()).unwrap();
+    fs::write(paths.global_config(), "").unwrap();
+    // Nothing named this exists, so the fetch ends before any search.
+    let fetched = artwork::fetch_default_over(&paths, "game", "Game", None, &Token::new(), &|| {
+        panic!("connected")
+    });
+    let notes = art_notes(fetched.art, &Token::new());
+    assert_eq!(notes, ["Artwork: environment `game` does not exist"]);
+    const CATALOG: &str = "core-error-environment-unknown = NO { $name }";
+    let shown = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || notes[0].whole());
+    assert!(shown.contains("NO game"), "{shown}");
+    assert!(!shown.contains("Artwork"), "{shown}");
 }

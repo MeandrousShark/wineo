@@ -1895,7 +1895,7 @@ impl Guarded {
         let outcome = match self {
             Self::Store => wineo_core::error::ArtOutcome::Stored,
             Self::Remove => wineo_core::error::ArtOutcome::Removed,
-            Self::Entries => return flow_artwork::entries_unreadable(name).into(),
+            Self::Entries => return flow_artwork::entries_unreadable(name),
         };
         Saying::top(&wineo_core::Error::ArtLibraryUnreadable {
             env: name.to_owned(),

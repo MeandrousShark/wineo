@@ -346,7 +346,7 @@ fn the_batch_stays_busy_between_downloads_and_reports_both() {
         "{lines:?}"
     );
     assert!(
-        lines.contains(&"2 of 2: Extracting vkd3d".to_owned()),
+        lines.contains(&Saying::from("2 of 2: Extracting vkd3d")),
         "{lines:?}"
     );
     assert!(

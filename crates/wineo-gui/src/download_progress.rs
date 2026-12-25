@@ -5,7 +5,7 @@ use wineo_core::config::GlobalConfig;
 use wineo_core::download::{Client, Progress, Provider, Release, Transport};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 
 /// Throttles progress so a fast download doesn't flood the UI in the new, Heroic,
 /// and checkup flows. Backdating lets the first Downloading event through immediately.
@@ -16,7 +16,7 @@ pub(crate) fn install<T: Transport>(
     release: &Release,
     token: &Token,
     interval: Duration,
-    mut progress_line: impl FnMut(String),
+    mut progress_line: impl FnMut(Saying),
 ) -> anyhow::Result<std::path::PathBuf> {
     let mut throttle = Throttle::new(interval);
     client.install(paths, global, release, token, |progress| {
@@ -53,13 +53,18 @@ impl Throttle {
     }
 }
 
-pub(crate) fn download_line(provider: Provider, progress: Progress) -> String {
+/// Where a download is, for a page to word when it draws.
+pub(crate) fn download_line(provider: Provider, progress: Progress) -> Saying {
+    Saying::said(move || sentence(provider, &progress))
+}
+
+fn sentence(provider: Provider, progress: &Progress) -> String {
     match progress {
         Progress::Downloading { received, total } => tr!(
             "downloads-progress-downloading",
             provider = provider.to_string(),
-            received = crate::size::format_bytes(received),
-            total = crate::size::format_bytes(total)
+            received = crate::size::format_bytes(*received),
+            total = crate::size::format_bytes(*total)
         ),
         Progress::Verifying => tr!(
             "downloads-progress-verifying",

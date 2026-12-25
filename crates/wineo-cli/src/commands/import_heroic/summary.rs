@@ -15,6 +15,7 @@ use wineo_core::heroic_import::{
 use wineo_core::hooks::Phase;
 use wineo_core::import::ExternalDependency;
 use wineo_core::paths::Paths;
+use wineo_core::text::{listed, listed_phrases};
 
 use super::ReviewContext;
 use crate::commands::external_runners;
@@ -171,7 +172,7 @@ pub(super) fn warnings_line(warnings: &[Warning], adopt: bool) -> Option<String>
         .iter()
         .map(|warning| warning_text(warning, adopt))
         .collect();
-    (!texts.is_empty()).then(|| texts.join("; "))
+    (!texts.is_empty()).then(|| language::text(&listed_phrases(&texts)))
 }
 
 pub(super) fn show_game_summary<I: Input, W: Write>(
@@ -504,7 +505,7 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
     format!("{title}\n{}", render_blocks(&blocks))
 }
 
-fn global_block(global: &GlobalConfig, verbose: bool) -> Block {
+pub(super) fn global_block(global: &GlobalConfig, verbose: bool) -> Block {
     if verbose {
         let mut lines = Vec::new();
         if let Some(enabled) = global.gamemode {
@@ -527,7 +528,10 @@ fn global_block(global: &GlobalConfig, verbose: bool) -> Block {
         }
         Block {
             label: tr!("heroic-label-global"),
-            lines: vec![tr!("heroic-global-applies", settings = parts.join(", "))],
+            lines: vec![tr!(
+                "heroic-global-applies",
+                settings = language::text(&listed(&parts))
+            )],
         }
     }
 }

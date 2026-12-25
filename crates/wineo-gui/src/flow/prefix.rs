@@ -505,7 +505,7 @@ impl Page {
                     (Ok(notes), entry) => {
                         // The art is in, so only the entry is left to retry.
                         self.fetch_done = true;
-                        self.notes.extend(notes.into_iter().map(Into::into));
+                        self.notes.extend(notes);
                         match entry {
                             Ok(()) => (self.error, self.step) = (None, Step::Finished),
                             Err(error) => {

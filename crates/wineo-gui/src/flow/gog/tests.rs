@@ -1982,3 +1982,23 @@ fn what_the_extras_added_is_worded_when_its_drawn() {
         assert!(!line.contains("Imported"), "{line}");
     });
 }
+
+#[test]
+fn heroics_unreadable_playtime_follows_the_language() {
+    let mut fx = Fixture::new();
+    fx.native(STARDEW, "Stardew Valley", &[]);
+    let prepared = fx.prepared(STARDEW);
+    let store = fx.source.config_dir().join("store");
+    fs::create_dir_all(&store).unwrap();
+    fs::write(store.join("timestamp.json"), "{").unwrap();
+    let report = run(&fx.paths, &prepared, &Token::new(), |_| {}, no_extras).unwrap();
+    let warning = report
+        .warnings
+        .iter()
+        .find(|warning| warning.starts_with("Heroic playtime could not be read: "))
+        .unwrap();
+    const CATALOG: &str = "core-heroic-json-invalid = BAD JSON { $path } { $problem }";
+    let shown = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || warning.whole());
+    assert!(shown.contains("BAD JSON"), "{shown}");
+    assert!(!shown.contains("Heroic playtime"), "{shown}");
+}

@@ -22,15 +22,20 @@ core-import-layout-both = { $path } contains both a Wine prefix and pfx/; select
 core-import-layout-none = { $path } is not a Wine prefix or Proton compatdata directory
 core-import-layout-proton = selected Proton runner requires { $path }/pfx
 core-import-layout-wine = selected Wine runner requires a direct prefix, not { $path }/pfx
-# $kind is Wine or Proton.
-core-import-layout-mismatch = prefix layout does not match selected { $kind } runner
+core-import-layout-mismatch =
+    { $kind ->
+        [wine] prefix layout does not match selected wine runner
+        [proton] prefix layout does not match selected proton runner
+       *[other] prefix layout does not match selected { $kind } runner
+    }
 
 ## Checking an import before anything is written.
 
+core-import-name-invalid = invalid environment name `{ $name }`
 core-import-adopt-with-dir = --adopt cannot be combined with --dir
 core-import-destination-exists = import destination already exists: { $path }
 core-import-overlap = import source { $source } overlaps destination { $destination }
-# $errors is a list of configs that can't be read, each with why.
+# $errors is a list of the environments whose configs can't be read.
 core-import-configs-unreadable = could not inspect existing environments: { $errors }
 core-import-changed-since-check =
     { $kind ->

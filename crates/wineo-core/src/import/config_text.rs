@@ -152,7 +152,7 @@ pub fn register_native(
     warnings: impl FnMut(Message),
 ) -> Result<(Environment, Option<EnvironmentIdentity>)> {
     if !name::is_valid(name) {
-        fail!("core-trash-name-invalid", name);
+        fail!("core-import-name-invalid", name);
     }
     let config_path = paths.environment_config(name);
     if config_path.exists() {

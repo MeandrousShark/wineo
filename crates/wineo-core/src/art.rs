@@ -646,7 +646,7 @@ pub(crate) fn publish_source(
     };
     published
         .map_err(|err| err.error)
-        .context(|| text!("core-download-publish", path = path))?;
+        .context(|| text!("core-art-publish", path = path))?;
     art.set(target, kind, Record { format, source })?;
     art.save()?;
     let mut removed = Vec::new();
@@ -1231,7 +1231,7 @@ impl StagedArt {
             rustix::fs::RenameFlags::NOREPLACE,
         )
         .map_err(io::Error::from)
-        .context(|| text!("core-download-publish", path = self.destination))?;
+        .context(|| text!("core-art-publish", path = self.destination))?;
         Ok(Some(self.destination.clone()))
     }
 }

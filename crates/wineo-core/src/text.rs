@@ -175,6 +175,14 @@ pub fn listed(items: &[String]) -> Text {
     )
 }
 
+/// `listed` for phrases, which may have commas in them: `a; b; c`.
+pub fn listed_phrases(items: &[String]) -> Text {
+    text!(
+        "core-list-phrases",
+        items = list(items, text!("core-list-semicolon"))
+    )
+}
+
 /// `a`, `a and b`, or `a, b, and c`.
 pub(crate) fn all_of<T: ToArg>(items: &[T]) -> List {
     list(items, text!("core-list-comma"))
@@ -271,6 +279,17 @@ impl Text {
     /// without this call, so what's left can be found.
     pub fn plain(text: impl Into<String>) -> Self {
         Self(Box::new(Words::Plain(text.into())))
+    }
+
+    /// Whether `other` is one of this sentence's arguments.
+    fn quotes(&self, other: &Self) -> bool {
+        match &*self.0 {
+            Words::Plain(_) => false,
+            Words::Named { args, .. } => {
+                let other = other.to_arg();
+                args.iter().any(|(_, arg)| *arg == other)
+            }
+        }
     }
 }
 
