@@ -14,13 +14,14 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::gog::folder::{self, FolderLock};
 use crate::operation::{Locks, Operation};
 use crate::paths::{self, Paths};
+use crate::text::{Message, Say, fail, text};
 
 mod digest;
 mod identity;
@@ -68,6 +69,17 @@ enum Intent {
     Prune,
 }
 
+impl Intent {
+    /// Picks its sentence in a message.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Remove => "remove",
+            Self::Restore => "restore",
+            Self::Prune => "prune",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PendingMarker {
     version: u32,
@@ -95,6 +107,18 @@ pub enum Phase {
     Trashed,
     Restoring,
     Pruning,
+}
+
+impl Phase {
+    /// Picks its sentence in a message.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Removing => "removing",
+            Self::Trashed => "trashed",
+            Self::Restoring => "restoring",
+            Self::Pruning => "pruning",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +184,19 @@ enum Kind {
     Stats,
     Prefix,
     Snapshots,
+}
+
+impl Kind {
+    /// Picks its sentence in a message.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Config => "config",
+            Self::Art => "art",
+            Self::Stats => "stats",
+            Self::Prefix => "prefix",
+            Self::Snapshots => "snapshots",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -228,7 +265,7 @@ pub struct Entry {
     pub desktop_removed: usize,
     /// Set by a removal: things to tell the user that aren't part of the
     /// entry, such as the global config having been passed over for defaults.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
 }
 
 fn id_valid(id: &str) -> bool {
@@ -248,7 +285,7 @@ fn id_valid(id: &str) -> bool {
 
 fn entry_dir(paths: &Paths, id: &str) -> Result<PathBuf> {
     if !id_valid(id) {
-        bail!("invalid trash ID `{id}`");
+        fail!("core-trash-id-invalid", id);
     }
     Ok(paths.trash_dir().join(id))
 }
@@ -256,15 +293,12 @@ fn entry_dir(paths: &Paths, id: &str) -> Result<PathBuf> {
 fn raw_entries(paths: &Paths) -> Result<Vec<String>> {
     let root = paths.trash_dir();
     if identity(&root)?.is_none() && !pending_entries(paths)?.is_empty() {
-        bail!(
-            "trash metadata storage at {} is unavailable; pending recovery remains",
-            root.display()
-        );
+        fail!("core-trash-storage-pending", path = root);
     }
     let entries = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err).with_context(|| format!("reading {}", root.display())),
+        Err(err) => return Err(err).say(|| text!("core-trash-reading", path = root)),
     };
     let mut ids = Vec::new();
     for entry in entries {
@@ -277,7 +311,7 @@ fn raw_entries(paths: &Paths) -> Result<Vec<String>> {
             continue;
         }
         if !id_valid(&id) {
-            bail!("unexpected trash entry at {}", entry.path().display());
+            fail!("core-trash-entry-unexpected", path = entry.path());
         }
         // Reading it reports one unreadable entry rather than failing the scan.
         if !entry.file_type()?.is_dir() {
@@ -299,17 +333,17 @@ fn raw_entries(paths: &Paths) -> Result<Vec<String>> {
 
 fn stored(paths: &Paths, path: &Path) -> Result<String> {
     if let Some(root) = paths.portable_root() {
-        let relative = path.strip_prefix(root).with_context(|| {
-            format!("trash payload outside portable folder: {}", path.display())
-        })?;
+        let relative = path
+            .strip_prefix(root)
+            .say(|| text!("core-trash-path-outside-portable", path))?;
         return Ok(relative
             .to_str()
-            .ok_or_else(|| anyhow!("non-UTF8 trash path"))?
+            .say(|| text!("core-trash-path-not-utf8"))?
             .to_owned());
     }
     Ok(path
         .to_str()
-        .ok_or_else(|| anyhow!("non-UTF8 trash path"))?
+        .say(|| text!("core-trash-path-not-utf8"))?
         .to_owned())
 }
 
@@ -318,13 +352,13 @@ fn resolved(paths: &Paths, value: &str) -> Result<PathBuf> {
     let joined = match paths.portable_root() {
         Some(root) if !path.is_absolute() => root.join(path),
         None if path.is_absolute() => path.to_owned(),
-        _ => bail!("trash path has wrong root: {value}"),
+        _ => fail!("core-trash-path-wrong-root", path = value),
     };
     if joined
         .components()
         .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
     {
-        bail!("unsafe trash path: {value}");
+        fail!("core-trash-path-unsafe", path = value);
     }
     Ok(joined)
 }
@@ -411,15 +445,15 @@ impl PendingScan {
     }
 
     /// The same answer `check_pending` gives for this snapshot. A stored
-    /// read error keeps only its top-level message, so callers that need the
-    /// full context chain should use `check_pending`.
+    /// read error keeps only what its outermost layer says, so callers that
+    /// need all of it should use `check_pending`.
     pub fn check(&self, paths: &Paths, name: &str, affected: &[&Path]) -> Result<()> {
         match self.find(paths, name, affected) {
             Ok(()) => Ok(()),
             Err(Blocked::Found(err)) => Err(err),
             // Errors can't be cloned, and every load that hits a stored one
             // must still fail with its message.
-            Err(Blocked::Stored(slot)) => Err(anyhow!("{}", self.stored(slot))),
+            Err(Blocked::Stored(slot)) => Err(Message::top(self.stored(slot)).into()),
         }
     }
 
@@ -511,11 +545,11 @@ impl PendingScan {
             }
         }
         if (marker_matches(paths, marker)? && marker.manifest.name == name) || overlap {
-            bail!(
-                "trash entry {} has pending {:?} for {}; recover with `wineo validate --fix`",
-                marker.manifest.id,
-                marker.intent,
-                marker.manifest.name
+            fail!(
+                "core-trash-pending",
+                id = marker.manifest.id,
+                work = marker.intent.key(),
+                name = marker.manifest.name,
             );
         }
         Ok(())
@@ -554,12 +588,13 @@ impl PendingScan {
                 });
         if overlaps {
             if manifest.phase == Phase::Trashed {
-                bail!("prefix location belongs to trash entry {id}; restore or prune it first");
+                fail!("core-trash-blocks-prefix", id);
             }
-            bail!(
-                "trash entry {id} has interrupted {:?} for {}; recover with `wineo validate --fix`",
-                manifest.phase,
-                manifest.name
+            fail!(
+                "core-trash-interrupted",
+                id,
+                phase = manifest.phase.key(),
+                name = manifest.name,
             );
         }
         Ok(())
@@ -598,10 +633,13 @@ pub fn set_trash_failpoint(at: Option<&'static str>) {
 
 fn failpoint(_at: &str) -> Result<()> {
     #[cfg(any(test, feature = "test-support"))]
-    TRASH_FAILPOINT.with(|point| {
+    TRASH_FAILPOINT.with(|point| -> Result<()> {
         if point.get() == Some(_at) {
             point.set(None);
-            bail!("injected trash interruption at {_at}");
+            // Only tests ever see it.
+            return Err(
+                crate::text::Text::plain(format!("injected trash interruption at {_at}")).into(),
+            );
         }
         Ok(())
     })?;
@@ -656,7 +694,7 @@ fn locked(
         || lock_paths(paths, &current)? != locations
         || current.gog_folders != manifest.gog_folders
     {
-        bail!("trash entry changed while acquiring locks; retry");
+        fail!("core-trash-changed-locking");
     }
     action(&mut current, &gog_locks)
 }
@@ -670,7 +708,7 @@ pub struct PruneReview {
     /// after `entries`.
     pub unreadable: Vec<Unreadable>,
     pub cutoff: Option<jiff::Timestamp>,
-    pub errors: Vec<(String, String)>,
+    pub errors: Vec<(String, Message)>,
     fingerprints: Vec<String>,
     unreadable_fingerprints: Vec<String>,
 }
@@ -695,7 +733,7 @@ fn review_prune_at(
         Selector::OlderThan(days) if days > 0 => {
             Some(now.checked_sub(jiff::Span::new().hours(i64::from(days) * 24))?)
         }
-        Selector::OlderThan(_) => bail!("age must be positive whole days"),
+        Selector::OlderThan(_) => fail!("core-trash-prune-age"),
         _ => None,
     };
     let ids = match selector {
@@ -709,10 +747,12 @@ fn review_prune_at(
         && let Some(found) = unreadable::unreadable(paths, id)?
     {
         if let Err(why) = &found.deletable {
-            bail!(
-                "trash entry {id} is unreadable ({}) and can't be deleted safely ({why}); inspect {} and remove it by hand",
-                found.reason,
-                found.dir.display()
+            fail!(
+                "core-trash-prune-unsafe",
+                id,
+                reason = found.reason,
+                why,
+                path = found.dir
             );
         }
         return Ok(PruneReview {
@@ -729,7 +769,7 @@ fn review_prune_at(
             Ok(entry) => entry,
             Err(err) if matches!(selector, Selector::Id(_)) => return Err(err),
             Err(err) => {
-                errors.push((id, format!("{err:#}")));
+                errors.push((id, Message::of(&err)));
                 continue;
             }
         };
@@ -775,7 +815,7 @@ fn prune_locked(paths: &Paths, manifest: &mut Manifest) -> Result<()> {
         write_manifest(paths, manifest)?;
     }
     if manifest.phase != Phase::Pruning {
-        bail!("entry is not eligible for pruning");
+        fail!("core-trash-prune-not-eligible");
     }
     for index in 0..manifest.payloads.len() {
         let payload = manifest.payloads[index].clone();
@@ -791,9 +831,9 @@ fn prune_locked(paths: &Paths, manifest: &mut Manifest) -> Result<()> {
                 delete_owned(&retained)?;
                 require(parent(&retained)?, payload.destination_parent)?;
             }
-            Some(_) => bail!("retained payload changed at {}", retained.display()),
+            Some(_) => fail!("core-trash-retained-changed", path = retained),
             None if payload.step == Step::Deleting => {}
-            None => bail!("retained storage unavailable at {}", retained.display()),
+            None => fail!("core-trash-retained-unavailable", path = retained),
         }
         manifest.payloads[index].step = Step::Deleted;
         write_manifest(paths, manifest)?;
@@ -814,7 +854,7 @@ pub fn prune_reviewed(paths: &Paths, review: &PruneReview) -> Vec<(String, Resul
                 if format!("{:x}", Sha256::digest(raw)) != review.fingerprints[index]
                     || info(paths, manifest)? != *entry
                 {
-                    bail!("entry changed since confirmation; review again");
+                    fail!("core-trash-prune-changed");
                 }
                 prune_locked(paths, manifest)
             });
@@ -839,7 +879,7 @@ pub fn prune_reviewed(paths: &Paths, review: &PruneReview) -> Vec<(String, Resul
 pub fn delete_unreadable(paths: &Paths, id: &str) -> Result<()> {
     let review = review_prune(paths, Selector::Id(id))?;
     if review.unreadable.is_empty() {
-        bail!("trash entry {id} can be read now; check again");
+        fail!("core-trash-prune-readable", id);
     }
     for (_, result) in prune_reviewed(paths, &review) {
         result?;
@@ -847,20 +887,20 @@ pub fn delete_unreadable(paths: &Paths, id: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn recover(paths: &Paths, id: &str) -> Result<Vec<String>> {
+pub fn recover(paths: &Paths, id: &str) -> Result<Vec<Message>> {
     recover_noting(paths, id)
 }
 
 /// `recover`, returning what a rollback kept in the trash instead of
 /// returning, for the caller to report.
-pub fn recover_noting(paths: &Paths, id: &str) -> Result<Vec<String>> {
+pub fn recover_noting(paths: &Paths, id: &str) -> Result<Vec<Message>> {
     let mut notes = Vec::new();
     if let Some((_, marker)) = marker_for(paths, id)? {
         require(&paths.trash_dir(), marker.metadata_identity)?;
         if let Some(saved) = marker.portable_identity {
             let root = paths
                 .portable_root()
-                .ok_or_else(|| anyhow!("portable folder unavailable"))?;
+                .say(|| text!("core-trash-recover-portable"))?;
             require(root, saved)?;
         }
         let dir = entry_dir(paths, id)?;
@@ -875,7 +915,7 @@ pub fn recover_noting(paths: &Paths, id: &str) -> Result<Vec<String>> {
             let _config =
                 locks.config_recovery(&paths.environment_config(&marker.manifest.name))?;
             if dir.join(MANIFEST).exists() {
-                bail!("trash manifest appeared during recovery; retry");
+                fail!("core-trash-recover-manifest-appeared");
             }
             if marker.finished || marker.intent == Intent::Remove {
                 if !marker.finished {
@@ -884,18 +924,13 @@ pub fn recover_noting(paths: &Paths, id: &str) -> Result<Vec<String>> {
                         let retained = resolved(paths, &payload.retained)?;
                         require(&source, payload.identity)?;
                         if identity(&retained)?.is_some() {
-                            bail!(
-                                "trash entry {id} has a payload without its manifest at {}; marker retained",
-                                retained.display()
-                            );
+                            fail!("core-trash-recover-payload-stray", id, path = retained);
                         }
                     }
                 }
                 if identity(&dir)?.is_some() {
                     if fs::read_dir(&dir)?.next().is_some() {
-                        bail!(
-                            "trash entry {id} contains data without its manifest; marker retained"
-                        );
+                        fail!("core-trash-recover-data-stray", id);
                     }
                     fs::remove_dir(&dir)?;
                     sync(&paths.trash_dir())?;
@@ -906,9 +941,10 @@ pub fn recover_noting(paths: &Paths, id: &str) -> Result<Vec<String>> {
                 retire_marker(paths, &marker.manifest)?;
                 return Ok(notes);
             }
-            bail!(
-                "trash entry {id} lost its manifest during {:?}; marker retained",
-                marker.intent
+            fail!(
+                "core-trash-recover-manifest-lost",
+                id,
+                work = marker.intent.key()
             );
         }
     }
@@ -920,7 +956,7 @@ pub fn recover_noting(paths: &Paths, id: &str) -> Result<Vec<String>> {
             finish_marker(paths, manifest)?;
             retire_marker(paths, manifest)
         }
-        Phase::Trashed => bail!("entry {id} is not interrupted"),
+        Phase::Trashed => fail!("core-trash-recover-not-interrupted", id),
     })?;
     Ok(notes)
 }

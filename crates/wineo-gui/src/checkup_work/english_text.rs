@@ -3,6 +3,7 @@
 
 use iced_runtime::Action;
 use wineo_core::operation::{Locks, Operation};
+use wineo_core::text::Text;
 
 use super::*;
 use crate::english_text::Home;
@@ -91,7 +92,7 @@ fn a_fixs_warnings_and_reasons_pass_through_unchanged() {
     });
     let outcome = run_fixes(&fixes, &Token::new(), |fix, _| match fix {
         Fix::CleanUpLostRun { environment } if environment == "a" => {
-            Ok(vec![Note::Warning("one\ntwo {three}".into())])
+            Ok(vec![Note::Warning(Text::plain("one\ntwo {three}").into())])
         }
         _ => {
             let error = wineo_core::config::GlobalConfig::load(&home.paths).unwrap_err();

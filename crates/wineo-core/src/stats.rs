@@ -25,6 +25,7 @@ use crate::paths::Paths;
 use crate::refresh::{RefreshSnapshot, SteamFiles};
 use crate::runtime::{Runtime, State};
 use crate::steam;
+use crate::text::Text;
 use crate::time::{LocalZone, Zone};
 
 /// How a session came to an end.
@@ -95,17 +96,18 @@ enum Line {
 /// append.
 fn append_line(path: &Path, line: &impl Serialize) -> Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).context(|| format!("failed to create {}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .context(|| Text::plain(format!("failed to create {}", parent.display())))?;
     }
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
-        .context(|| format!("failed to open {}", path.display()))?;
+        .context(|| Text::plain(format!("failed to open {}", path.display())))?;
     let mut text = serde_json::to_string(line).expect("a log line always serializes");
     text.push('\n');
     file.write_all(text.as_bytes())
-        .context(|| format!("failed to write {}", path.display()))
+        .context(|| Text::plain(format!("failed to write {}", path.display())))
 }
 
 /// Appends one session line to the log at `path`.
@@ -125,14 +127,14 @@ pub fn set_imported(paths: &Paths, name: &str, imported: Imported) -> Result<()>
 /// it went, or None if there was no log to copy.
 pub(crate) fn copy_log(from: &Paths, to: &Paths, name: &str) -> Result<Option<PathBuf>> {
     let source = from.stats_log(name);
-    let Some(bytes) =
-        files::read_optional(&source).context(|| format!("failed to read {}", source.display()))?
+    let Some(bytes) = files::read_optional(&source)
+        .context(|| Text::plain(format!("failed to read {}", source.display())))?
     else {
         return Ok(None);
     };
     let destination = to.stats_log(name);
     publish_new(&destination, &bytes)
-        .context(|| format!("failed to write {}", destination.display()))?;
+        .context(|| Text::plain(format!("failed to write {}", destination.display())))?;
     Ok(Some(destination))
 }
 
@@ -163,7 +165,7 @@ pub struct Log {
 /// Reads and parses the log at `path`. A missing file reads as empty.
 pub fn read(path: &Path) -> Result<Log> {
     let Some(text) = files::read_to_string_optional(path)
-        .context(|| format!("failed to read {}", path.display()))?
+        .context(|| Text::plain(format!("failed to read {}", path.display())))?
     else {
         return Ok(Log::default());
     };
@@ -234,8 +236,8 @@ impl Cache {
         {
             self.parses += 1;
         }
-        let Some((bytes, stamp)) =
-            files::read_stamped(path).context(|| format!("failed to read {}", path.display()))?
+        let Some((bytes, stamp)) = files::read_stamped(path)
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?
         else {
             return Ok(Arc::new(Log::default()));
         };

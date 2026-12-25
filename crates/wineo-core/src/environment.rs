@@ -22,6 +22,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::{Runtime, State};
 use crate::templates::Template;
+use crate::text::Text;
 
 #[derive(Debug)]
 pub struct Environment {
@@ -406,13 +407,16 @@ impl Environment {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 return Err(Error::UnknownEnvironment(name.to_owned()));
             }
-            Err(err) => return Err(err).context(|| format!("failed to read {}", path.display())),
+            Err(err) => {
+                return Err(err)
+                    .context(|| Text::plain(format!("failed to read {}", path.display())));
+            }
         };
         let mut text = String::new();
         file.read_to_string(&mut text)
-            .context(|| format!("failed to read {}", path.display()))?;
-        let stamp =
-            files::stamp(&file).context(|| format!("failed to inspect {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?;
+        let stamp = files::stamp(&file)
+            .context(|| Text::plain(format!("failed to inspect {}", path.display())))?;
         let config = EnvironmentConfig::parse(&path, &text)?;
         let snapshot = HeroicIdSnapshot {
             text,
@@ -476,7 +480,7 @@ impl Environment {
         #[cfg(any(test, feature = "test-support"))]
         crate::read_log::note(&path);
         let Some(text) = files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?
         else {
             return Err(Error::UnknownEnvironment(name.to_owned()));
         };
@@ -547,7 +551,7 @@ impl Environment {
             // prefix otherwise. It might be in use, so this doesn't wait_idle.
             let runtime = paths.runtime_dir(&new.name);
             fs::create_dir_all(&runtime)
-                .context(|| format!("failed to create {}", runtime.display()))?;
+                .context(|| Text::plain(format!("failed to create {}", runtime.display())))?;
             prefix::disable_menu_builder(runner, &dir, &runtime.join("create.log"), token, output)?;
             arch
         } else {
@@ -666,7 +670,9 @@ impl Environment {
         }
         let _guard = Locks::new(paths).config(&path)?;
         write_new(&path, &doc.to_string())?;
-        let stamped = crate::library_lifecycle::fresh_warning(paths, name, &mut warnings);
+        let stamped = crate::library_lifecycle::fresh_warning(paths, name, |warning| {
+            warnings(warning.to_string())
+        });
         let environment = Self::load(paths, name)?;
         Ok((
             environment,
@@ -832,13 +838,16 @@ impl Environment {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 return Err(Error::UnknownEnvironment(name.to_owned()));
             }
-            Err(err) => return Err(err).context(|| format!("failed to read {}", path.display())),
+            Err(err) => {
+                return Err(err)
+                    .context(|| Text::plain(format!("failed to read {}", path.display())));
+            }
         };
         let mut text = String::new();
         file.read_to_string(&mut text)
-            .context(|| format!("failed to read {}", path.display()))?;
-        let stamp =
-            files::stamp(&file).context(|| format!("failed to inspect {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?;
+        let stamp = files::stamp(&file)
+            .context(|| Text::plain(format!("failed to inspect {}", path.display())))?;
         let config = EnvironmentConfig::parse(&path, &text)?;
         if config.heroic_id.as_deref() == Some(heroic_id) {
             return Ok(());
@@ -895,7 +904,7 @@ impl Environment {
         let path = paths.environment_config(name);
         let guard = Locks::new(paths).config(&path)?;
         let Some(text) = files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?
         else {
             return Err(Error::UnknownEnvironment(name.to_owned()));
         };
@@ -936,12 +945,14 @@ pub fn names(paths: &Paths) -> Result<Vec<String>> {
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err).context(|| format!("failed to read {}", dir.display())),
+        Err(err) => {
+            return Err(err).context(|| Text::plain(format!("failed to read {}", dir.display())));
+        }
     };
     let mut names = Vec::new();
     for entry in entries {
         let path = entry
-            .context(|| format!("failed to read {}", dir.display()))?
+            .context(|| Text::plain(format!("failed to read {}", dir.display())))?
             .path();
         if path.extension() != Some(OsStr::new("toml")) || !path.is_file() {
             continue;
@@ -1247,7 +1258,7 @@ fn build_new_prefix(
     let dir = dir.as_path();
     let runtime = paths.runtime_dir(name);
     let result = fs::create_dir_all(&runtime)
-        .context(|| format!("failed to create {}", runtime.display()))
+        .context(|| Text::plain(format!("failed to create {}", runtime.display())))
         .and_then(|()| {
             prefix::create(
                 runner,
@@ -1289,9 +1300,10 @@ fn bottle_path(dir: &Path) -> Result<PathBuf> {
     } else {
         parent
     };
-    fs::create_dir_all(parent).context(|| format!("failed to create {}", parent.display()))?;
-    let parent =
-        fs::canonicalize(parent).context(|| format!("failed to resolve {}", parent.display()))?;
+    fs::create_dir_all(parent)
+        .context(|| Text::plain(format!("failed to create {}", parent.display())))?;
+    let parent = fs::canonicalize(parent)
+        .context(|| Text::plain(format!("failed to resolve {}", parent.display())))?;
     Ok(parent.join(leaf))
 }
 
@@ -1316,14 +1328,15 @@ fn empty_dir(dir: &Path) -> io::Result<()> {
 
 fn write_new(path: &Path, contents: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(dir)
+            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
     }
     OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .and_then(|mut file| file.write_all(contents.as_bytes()))
-        .context(|| format!("failed to write {}", path.display()))
+        .context(|| Text::plain(format!("failed to write {}", path.display())))
 }
 
 #[cfg(test)]

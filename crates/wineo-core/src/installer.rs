@@ -29,6 +29,7 @@ use crate::process;
 use crate::runners::Runners;
 use crate::runtime::{OperationState, Runtime};
 use crate::supervisor::{Notice, Settle, Supervisor, Watched};
+use crate::text::Text;
 
 /// How long kills repeat after a cancellation before wineo stops waiting and
 /// reports what it could not confirm, rather than holding on for good.
@@ -378,7 +379,7 @@ fn run_parts(
     let mut child = match command(&launch, output).and_then(|mut command| {
         command
             .spawn()
-            .context(|| format!("failed to start {}", runner.launcher()))
+            .context(|| Text::plain(format!("failed to start {}", runner.launcher())))
     }) {
         Ok(child) => child,
         Err(err) => {
@@ -496,12 +497,14 @@ fn command(launch: &Launch, output: Output) -> Result<Command> {
     command.stdin(Stdio::null()).process_group(0);
     if let Output::Log(path) = output {
         if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).context(|| format!("failed to create {}", dir.display()))?;
+            fs::create_dir_all(dir)
+                .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
         }
-        let log = File::create(path).context(|| format!("failed to create {}", path.display()))?;
+        let log = File::create(path)
+            .context(|| Text::plain(format!("failed to create {}", path.display())))?;
         let stderr = log
             .try_clone()
-            .context(|| format!("failed to open {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to open {}", path.display())))?;
         command.stdout(log).stderr(stderr);
     }
     Ok(command)
@@ -626,11 +629,13 @@ pub fn unresolved_builds(paths: &Paths) -> Result<Vec<(String, build_lock::Kind,
     let entries = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err).context(|| format!("failed to read {}", root.display())),
+        Err(err) => {
+            return Err(err).context(|| Text::plain(format!("failed to read {}", root.display())));
+        }
     };
     let mut references = Vec::new();
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", root.display()))?;
+        let entry = entry.context(|| Text::plain(format!("failed to read {}", root.display())))?;
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };

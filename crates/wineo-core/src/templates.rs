@@ -19,6 +19,7 @@ use crate::name;
 use crate::paths::Paths;
 use crate::runner::{Family, Runner};
 use crate::runners::Runners;
+use crate::text::Text;
 
 /// Shipped templates, used when no file of the same name is installed. `latest`
 /// and `proton` are what let one exist at all: naming a version nobody has
@@ -220,7 +221,7 @@ impl Templates {
 
     fn io_error(&self, source: io::Error) -> Error {
         Error::Io {
-            context: format!("failed to read {}", self.dir.display()),
+            context: Text::plain(format!("failed to read {}", self.dir.display())),
             source,
         }
     }
@@ -233,7 +234,7 @@ impl Templates {
         }
         let path = self.dir.join(format!("{name}.toml"));
         let read = files::read_to_string_optional(&path).map_err(|err| Error::Io {
-            context: format!("failed to read {}", path.display()),
+            context: Text::plain(format!("failed to read {}", path.display())),
             source: err,
         })?;
         if let Some(text) = read {

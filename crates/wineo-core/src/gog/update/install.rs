@@ -1287,7 +1287,7 @@ fn run(
         import::write_native_config(paths, name, &config)?;
         let mut stamp_warnings = Vec::new();
         let stamped = crate::library_lifecycle::fresh_warning(paths, name, |warning| {
-            stamp_warnings.push(warning)
+            stamp_warnings.push(warning.to_string())
         });
         // Carried with a later failure too, so notes saved to a file are
         // still named when the install stops after this.

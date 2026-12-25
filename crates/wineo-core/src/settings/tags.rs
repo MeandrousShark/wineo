@@ -15,6 +15,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::files;
 use crate::operation::Locks;
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// One tag to add to or remove from an environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +71,7 @@ fn change_tags_with_target(
     let (_, path) = config_path(paths, file)?;
     let guard = Locks::new(paths).config(&path)?;
     let text = files::read_to_string_optional(&path)
-        .context(|| format!("failed to read {}", path.display()))?
+        .context(|| Text::plain(format!("failed to read {}", path.display())))?
         .ok_or_else(|| Error::UnknownEnvironment(name.to_owned()))?;
     config::check_schema(&path, &text)?;
     // A config that can't be read is an error even when the tag is already

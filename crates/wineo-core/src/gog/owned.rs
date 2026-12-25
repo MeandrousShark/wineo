@@ -12,6 +12,7 @@ use super::account::{AccountError, CallError, Session};
 use crate::error::IoContext;
 use crate::files::{self, write_unique};
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// How long a fetched list is used before asking again.
 const FRESH_SECONDS: i64 = 60 * 60;
@@ -114,7 +115,8 @@ fn load_at(session: &mut Session, refresh: bool, now: i64) -> Result<Owned, Load
 /// Deletes an account's cached list. Returns whether there was one.
 pub fn remove_cache(paths: &Paths, user_id: UserId) -> crate::Result<bool> {
     let path = paths.gog_owned_cache(user_id.get());
-    files::remove_if_present(&path).context(|| format!("failed to remove {}", path.display()))
+    files::remove_if_present(&path)
+        .context(|| Text::plain(format!("failed to remove {}", path.display())))
 }
 
 /// A cache that is missing or unreadable is the same as none.

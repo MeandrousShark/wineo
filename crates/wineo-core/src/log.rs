@@ -14,6 +14,7 @@ use rustix::fs::{FlockOperation, flock};
 use crate::cancel::Token;
 use crate::error::{self, IoContext, Result};
 use crate::runtime::Runtime;
+use crate::text::Text;
 
 /// How often the supervisor checks the log's size while a run is going.
 const CHECK_INTERVAL: Duration = Duration::from_secs(1);
@@ -61,7 +62,7 @@ impl Log {
         let limit = u64::from(limit_mb) * BYTES_PER_MB;
         let len = file
             .metadata()
-            .context(|| format!("failed to read {}", self.path.display()))?
+            .context(|| Text::plain(format!("failed to read {}", self.path.display())))?
             .len();
         if len < limit {
             return Ok(false);
@@ -86,10 +87,11 @@ impl Log {
         let _held = self.hold(&resets, true)?;
         let count = self.load(&resets)?;
         file.set_len(0)
-            .context(|| format!("failed to clear {}", self.path.display()))?;
+            .context(|| Text::plain(format!("failed to clear {}", self.path.display())))?;
         self.store(&resets, count + 1)?;
         let mut writer = file;
-        writeln!(writer, "{note}").context(|| format!("failed to write {}", self.path.display()))
+        writeln!(writer, "{note}")
+            .context(|| Text::plain(format!("failed to write {}", self.path.display())))
     }
 
     /// Reads with the log held against a reset. `read` is given the current
@@ -98,7 +100,7 @@ impl Log {
         let resets = self.open_resets()?;
         let _held = self.hold(&resets, false)?;
         let count = self.load(&resets)?;
-        read(count).context(|| format!("failed to read {}", self.path.display()))
+        read(count).context(|| Text::plain(format!("failed to read {}", self.path.display())))
     }
 
     fn open_resets(&self) -> Result<File> {
@@ -108,7 +110,7 @@ impl Log {
             .read(true)
             .write(true)
             .open(&self.resets)
-            .context(|| format!("failed to open {}", self.resets.display()))
+            .context(|| Text::plain(format!("failed to open {}", self.resets.display())))
     }
 
     /// Blocking, so a reset waits its turn behind a reader rather than
@@ -121,7 +123,7 @@ impl Log {
         };
         flock(file, operation)
             .map_err(io::Error::from)
-            .context(|| format!("failed to lock {}", self.resets.display()))?;
+            .context(|| Text::plain(format!("failed to lock {}", self.resets.display())))?;
         Ok(Held(file))
     }
 
@@ -132,7 +134,7 @@ impl Log {
         let mut reader = file;
         reader
             .read_to_string_at(&mut text)
-            .context(|| format!("failed to read {}", self.resets.display()))?;
+            .context(|| Text::plain(format!("failed to read {}", self.resets.display())))?;
         Ok(text.trim().parse().unwrap_or(0))
     }
 
@@ -140,7 +142,7 @@ impl Log {
         let text = format!("{count}\n");
         file.set_len(0)
             .and_then(|()| std::os::unix::fs::FileExt::write_all_at(file, text.as_bytes(), 0))
-            .context(|| format!("failed to write {}", self.resets.display()))
+            .context(|| Text::plain(format!("failed to write {}", self.resets.display())))
     }
 }
 

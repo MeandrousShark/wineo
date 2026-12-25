@@ -14,6 +14,7 @@ use image::{DynamicImage, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
 use crate::art;
 use crate::error::{Error, IoContext, Result};
 use crate::files::write_atomic;
+use crate::text::Text;
 
 /// The standard hicolor sizes wineo writes to, largest first. Capped at 256
 /// because some launchers, such as Noctalia, never look in `512x512`.
@@ -40,7 +41,8 @@ pub fn install(
         // than trusting the caller, so it still fails as a decode error.
         art::Format::Webp => ImageFormat::WebP,
     };
-    let bytes = fs::read(source).context(|| format!("failed to read {}", source.display()))?;
+    let bytes =
+        fs::read(source).context(|| Text::plain(format!("failed to read {}", source.display())))?;
     let decoded = decode(&bytes, image_format, source)?;
     let squared = square(decoded.to_rgba8());
     let side = squared.width();
@@ -64,7 +66,8 @@ pub fn install(
 }
 
 fn install_svg(source: &Path, icons_dir: &Path, name: &str) -> Result<PathBuf> {
-    let bytes = fs::read(source).context(|| format!("failed to read {}", source.display()))?;
+    let bytes =
+        fs::read(source).context(|| Text::plain(format!("failed to read {}", source.display())))?;
     let path = icons_dir
         .join("hicolor")
         .join("scalable")

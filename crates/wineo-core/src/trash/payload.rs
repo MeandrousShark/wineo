@@ -3,9 +3,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 
 use crate::paths::Paths;
+use crate::text::{Say, fail, text};
 
 #[cfg(test)]
 use super::BEFORE_RETAINED_DROP;
@@ -58,7 +59,7 @@ fn prepare_stage(
     sync(staging_parent)?;
     let stage = Stage {
         location: stored(paths, reserved.path())?,
-        identity: identity(reserved.path())?.ok_or_else(|| anyhow!("staging disappeared"))?,
+        identity: identity(reserved.path())?.say(|| text!("core-trash-stage-gone"))?,
     };
     // The final payload path remains free until this stage identity has been
     // durably recorded. An orphan before that write cannot be mistaken for a
@@ -100,8 +101,12 @@ pub(super) fn reserve_copy(source: &Path, destination: &Path) -> Result<Identity
             .sync_all()?;
     }
     sync(parent(destination)?)?;
-    identity(destination)?
-        .ok_or_else(|| anyhow!("staged copy disappeared at {}", destination.display()))
+    identity(destination)?.say(|| {
+        crate::text::Text::plain(format!(
+            "staged copy disappeared at {}",
+            destination.display()
+        ))
+    })
 }
 
 pub(super) fn make_payload(
@@ -115,25 +120,19 @@ pub(super) fn make_payload(
     };
     create_storage(parent(destination)?)?;
     if identity(destination)?.is_some() {
-        bail!("trash destination occupied: {}", destination.display());
+        fail!("core-trash-destination-occupied", path = destination);
     }
     let source_parent =
-        identity(parent(source)?)?.ok_or_else(|| anyhow!("source storage unavailable"))?;
+        identity(parent(source)?)?.say(|| text!("core-trash-source-unavailable"))?;
     let destination_parent =
-        identity(parent(destination)?)?.ok_or_else(|| anyhow!("trash storage unavailable"))?;
+        identity(parent(destination)?)?.say(|| text!("core-trash-storage-unavailable"))?;
     if owned.mount != source_parent.mount {
-        bail!(
-            "payload root is a separate mount at {}; use storage within its filesystem",
-            source.display()
-        );
+        fail!("core-trash-payload-mounted-source", path = source);
     }
     if matches!(kind, Kind::Prefix | Kind::Snapshots)
         && (source_parent.mount != destination_parent.mount || source_parent.mount.is_none())
     {
-        bail!(
-            "large payload cannot be moved on its filesystem: {}",
-            source.display()
-        );
+        fail!("core-trash-payload-unmovable", path = source);
     }
     if fs::symlink_metadata(source)?.is_dir() {
         check_tree_mounts(source)?;
@@ -163,27 +162,24 @@ pub(super) fn move_out(paths: &Paths, manifest: &mut Manifest, index: usize) -> 
     require(parent(&destination)?, payload.destination_parent)?;
     require(&source, payload.identity)?;
     let source_parent =
-        identity(parent(&source)?)?.ok_or_else(|| anyhow!("source storage unavailable"))?;
+        identity(parent(&source)?)?.say(|| text!("core-trash-source-unavailable"))?;
     let destination_parent =
-        identity(parent(&destination)?)?.ok_or_else(|| anyhow!("trash storage unavailable"))?;
+        identity(parent(&destination)?)?.say(|| text!("core-trash-storage-unavailable"))?;
     if !payload.source_parent.matches(source_parent)
         || !payload.destination_parent.matches(destination_parent)
     {
-        bail!("payload storage changed while moving {}", source.display());
+        fail!("core-trash-storage-changed", path = source);
     }
     require_same_mount_as_parent(&source)?;
     if identity(&destination)?.is_some() {
-        bail!("trash collision at {}", destination.display());
+        fail!("core-trash-collision", path = destination);
     }
     let source_mount = source_parent.mount;
     let destination_mount = destination_parent.mount;
     if matches!(payload.kind, Kind::Prefix | Kind::Snapshots)
         && (source_mount.is_none() || source_mount != destination_mount)
     {
-        bail!(
-            "large payload cannot be moved on its filesystem: {}",
-            source.display()
-        );
+        fail!("core-trash-payload-unmovable", path = source);
     }
     let copy = source_mount != destination_mount;
     manifest.payloads[index].source_parent.mount = source_mount;
@@ -210,10 +206,7 @@ pub(super) fn move_out(paths: &Paths, manifest: &mut Manifest, index: usize) -> 
         write_manifest(paths, manifest)?;
         require(&source, payload.identity)?;
         if !digest_matches(&source, &payload.digest)? || !same_tree(&source, &destination)? {
-            bail!(
-                "source changed while copying metadata at {}",
-                source.display()
-            );
+            fail!("core-trash-source-changed", path = source);
         }
         delete_owned(&source)?;
     } else {
@@ -243,7 +236,7 @@ pub(super) fn verified_retained(path: &Path, payload: &Payload) -> Result<()> {
     require(path, retained_identity(payload))?;
     require_same_mount_as_parent(path)?;
     if !digest_matches(path, &payload.digest)? {
-        bail!("retained payload changed at {}", path.display());
+        fail!("core-trash-retained-changed", path);
     }
     Ok(())
 }
@@ -278,7 +271,7 @@ pub(super) fn return_payload(
                 .copied_identity
                 .is_some_and(|copied| copied.matches(remaining))
             {
-                bail!("retained copy changed at {}", retained.display());
+                fail!("core-trash-restore-copy-changed", path = retained);
             }
             verified_retained(&retained, &payload)?;
             if !digest_matches(&original, &payload.digest)? || !same_tree(&original, &retained)? {
@@ -342,7 +335,7 @@ pub(super) fn return_payload(
             // A crash during the reserved copy left a partial result. Its
             // identity proves it is our staging, not a new collision.
             if saved.is_none() {
-                bail!("retained copy missing at {}", retained.display());
+                fail!("core-trash-restore-copy-missing", path = retained);
             }
             verified_retained(&retained, &payload)?;
             delete_owned(&original)?;
@@ -368,17 +361,17 @@ pub(super) fn return_payload(
         // During restoration a cross-device copy may have reached the source
         // before its completion record. A matching digest is not an ownership
         // proof; stop rather than remove the last authoritative retained copy.
-        bail!(
-            "restore collision at {}; retained copy stays at {}",
-            original.display(),
-            retained.display()
+        fail!(
+            "core-trash-restore-collision-kept",
+            path = original,
+            kept = retained
         );
     }
     if saved.is_none() {
-        bail!(
-            "payload missing at both {} and {}",
-            original.display(),
-            retained.display()
+        fail!(
+            "core-trash-restore-missing",
+            path = original,
+            kept = retained
         );
     }
     verified_retained(&retained, &payload)?;
@@ -387,10 +380,7 @@ pub(super) fn return_payload(
     if matches!(payload.kind, Kind::Prefix | Kind::Snapshots)
         && (source_mount.is_none() || source_mount != destination_mount)
     {
-        bail!(
-            "large payload cannot be moved on its filesystem: {}",
-            retained.display()
-        );
+        fail!("core-trash-payload-unmovable", path = retained);
     }
     manifest.payloads[index].step = Step::Returning;
     write_manifest(paths, manifest)?;
@@ -424,13 +414,13 @@ pub(super) fn return_payload(
         verified_retained(&retained, &payload)?;
         let returned = manifest.payloads[index]
             .returned_identity
-            .ok_or_else(|| anyhow!("returned copy has no recorded identity"))?;
+            .say(|| text!("core-trash-restore-copy-unidentified"))?;
         require(&original, returned)?;
         if !same_tree(&original, &retained)? {
-            bail!(
-                "{} differs from its retained copy at {}; both were kept",
-                original.display(),
-                retained.display()
+            fail!(
+                "core-trash-restore-differs",
+                path = original,
+                kept = retained
             );
         }
         delete_owned(&retained)?;

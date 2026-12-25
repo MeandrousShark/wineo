@@ -21,6 +21,7 @@ use crate::operation::{ConfigGuard, Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
+use crate::text::Text;
 
 const VERSION: u32 = 1;
 const MANIFEST: &str = "manifest.json";
@@ -158,7 +159,7 @@ pub fn check_recovery_marker(paths: &Paths, name: &str) -> crate::Result<()> {
         Err(err) => {
             return Err(crate::Error::Io {
                 source: err,
-                context: format!("failed to inspect {}", marker.display()),
+                context: Text::plain(format!("failed to inspect {}", marker.display())),
             });
         }
     };

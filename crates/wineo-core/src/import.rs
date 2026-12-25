@@ -618,7 +618,7 @@ pub fn execute_reviewed(
         )
     })?;
     let stamped = crate::library_lifecycle::fresh_warning(paths, &request.name, |warning| {
-        progress(ImportProgress::Warning(warning));
+        progress(ImportProgress::Warning(warning.to_string()));
     });
     let identity = EnvironmentIdentity::created(paths, &request.name, stamped);
     Ok((environment, identity))

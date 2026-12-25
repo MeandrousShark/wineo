@@ -444,7 +444,7 @@ fn apply_with(
         },
     )?;
     let stamped = crate::library_lifecycle::fresh_warning(paths, &environment.name, |warning| {
-        events(CreateEvent::Warning(warning));
+        events(CreateEvent::Warning(warning.to_string()));
     });
     events(CreateEvent::Saved);
     let target = match exe {

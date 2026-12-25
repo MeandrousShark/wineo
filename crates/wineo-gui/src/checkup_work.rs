@@ -12,6 +12,7 @@ use wineo_core::download::{self, Provider};
 use wineo_core::error::Error as CoreError;
 use wineo_core::paths::Paths;
 use wineo_core::runtime::Runtime;
+use wineo_core::text::Message as CoreMessage;
 use wineo_core::validate::{self, Fix, Note};
 use wineo_core::winetricks::{EnsureOutput, WinetricksEvent};
 
@@ -48,7 +49,7 @@ pub(crate) fn apply(generation: u64, paths: Paths, fixes: Vec<Fix>, token: Token
                 apply_one(&paths, fix, token, generation, &sender)
             });
             for (_, message) in &mut outcome.failed {
-                *message = paths.contract_text(message);
+                *message = message.clone().contracted(&paths);
             }
             outcome
         },
@@ -80,7 +81,7 @@ pub(crate) fn apply_confirmed(generation: u64, paths: Paths, fix: Fix) -> Task<M
                     outcome
                 }
                 Err(error) => Outcome {
-                    failed: vec![(fix, paths.contract_text(&format!("{error:#}")))],
+                    failed: vec![(fix, CoreMessage::of(&error).contracted(&paths))],
                     ..Outcome::default()
                 },
             };
@@ -128,7 +129,7 @@ pub(crate) fn run_fixes(
                 outcome.skipped = unique.len() - index - 1;
                 break;
             }
-            Err(error) => outcome.failed.push((fix.clone(), format!("{error:#}"))),
+            Err(error) => outcome.failed.push((fix.clone(), CoreMessage::of(&error))),
         }
     }
 
@@ -280,6 +281,7 @@ mod english_text;
 mod tests {
     use super::*;
     use wineo_core::download::Progress;
+    use wineo_core::text::Text;
 
     #[test]
     fn winetricks_only_forwards_status_events_and_log_start() {
@@ -346,7 +348,7 @@ mod tests {
         assert_eq!(outcome.applied, [fix("first"), fix("third")]);
         assert_eq!(
             outcome.failed,
-            [(fix("second"), "second failed".to_owned())]
+            [(fix("second"), Text::plain("second failed").into())]
         );
         assert!(!outcome.canceled);
         assert_eq!(outcome.skipped, 0);
@@ -379,7 +381,9 @@ mod tests {
     #[test]
     fn warnings_from_applied_fixes_are_retained() {
         let outcome = run_fixes(&[fix("first")], &Token::new(), |_, _| {
-            Ok(vec![Note::Warning("left something behind".to_owned())])
+            Ok(vec![Note::Warning(
+                Text::plain("left something behind").into(),
+            )])
         });
 
         assert_eq!(outcome.warnings, ["left something behind"]);

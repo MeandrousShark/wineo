@@ -15,6 +15,7 @@ use crate::cancel::Token;
 use crate::download::{InstallLock, Transport};
 use crate::error::IoContext;
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// One release file, named by everything that has to match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +100,8 @@ fn get_stand_in(
     token: &Token,
     progress: impl FnMut(u64, u64),
 ) -> Result<Fetched, Error> {
-    let bytes = fs::read(stand_in).context(|| format!("failed to read {}", stand_in.display()))?;
+    let bytes = fs::read(stand_in)
+        .context(|| Text::plain(format!("failed to read {}", stand_in.display())))?;
     let sha256 = format!("{:x}", Sha256::digest(&bytes));
     let pin = Pin {
         size: bytes.len() as u64,
@@ -174,7 +176,7 @@ pub fn download(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
             return Err(crate::Error::Io {
-                context: format!("failed to read {}", destination.display()),
+                context: Text::plain(format!("failed to read {}", destination.display())),
                 source: error,
             }
             .into());
@@ -199,7 +201,7 @@ pub fn download(
         .prefix(&prefix)
         .permissions(Permissions::from_mode(0o700))
         .tempfile_in(&dir)
-        .context(|| format!("failed to create a file in {}", dir.display()))?;
+        .context(|| Text::plain(format!("failed to create a file in {}", dir.display())))?;
     let mut body = response.body;
     let mut sha256 = Sha256::new();
     let mut received = 0u64;
@@ -224,7 +226,7 @@ pub fn download(
             });
         }
         part.write_all(&buffer[..count])
-            .context(|| format!("failed to write {}", part.path().display()))?;
+            .context(|| Text::plain(format!("failed to write {}", part.path().display())))?;
         sha256.update(&buffer[..count]);
         progress(received, pin.size);
     }
@@ -242,12 +244,13 @@ pub fn download(
     }
     part.as_file()
         .sync_all()
-        .context(|| format!("failed to write {}", part.path().display()))?;
+        .context(|| Text::plain(format!("failed to write {}", part.path().display())))?;
     let part = part.into_temp_path();
     crate::download::publish(&part, &destination).map_err(|error| fail(format!("{error:#}")))?;
     // Renamed away, so there is nothing left for the guard to delete.
     let _ = part.keep();
-    crate::files::sync_dir(&dir).context(|| format!("failed to sync {}", dir.display()))?;
+    crate::files::sync_dir(&dir)
+        .context(|| Text::plain(format!("failed to sync {}", dir.display())))?;
     Ok(Fetched::Downloaded(destination))
 }
 
@@ -257,13 +260,14 @@ fn part_prefix(version: &str) -> String {
 
 /// Run under the destination's lock, so no live download owns these.
 fn remove_parts(dir: &Path, prefix: &str) -> Result<(), Error> {
-    let entries = fs::read_dir(dir).context(|| format!("failed to read {}", dir.display()))?;
+    let entries =
+        fs::read_dir(dir).context(|| Text::plain(format!("failed to read {}", dir.display())))?;
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", dir.display()))?;
+        let entry = entry.context(|| Text::plain(format!("failed to read {}", dir.display())))?;
         if entry.file_name().to_string_lossy().starts_with(prefix) {
             let path = entry.path();
             crate::files::remove_if_present(&path)
-                .context(|| format!("failed to remove {}", path.display()))?;
+                .context(|| Text::plain(format!("failed to remove {}", path.display())))?;
         }
     }
     Ok(())
@@ -282,14 +286,14 @@ pub(crate) fn remove_older(paths: &Paths, keep: &str) -> Result<Vec<PathBuf>, Er
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(removed),
         Err(error) => {
             return Err(crate::Error::Io {
-                context: format!("failed to read {}", dir.display()),
+                context: Text::plain(format!("failed to read {}", dir.display())),
                 source: error,
             }
             .into());
         }
     };
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", dir.display()))?;
+        let entry = entry.context(|| Text::plain(format!("failed to read {}", dir.display())))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
         if !name.starts_with("legendary-") || name == keep.as_str() {
@@ -306,7 +310,7 @@ pub(crate) fn remove_older(paths: &Paths, keep: &str) -> Result<Vec<PathBuf>, Er
             continue;
         }
         crate::files::remove_if_present(&path)
-            .context(|| format!("failed to remove {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to remove {}", path.display())))?;
         removed.push(path);
     }
     Ok(removed)

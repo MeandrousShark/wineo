@@ -42,6 +42,7 @@ use crate::runtime::Runtime;
 use crate::snapshot;
 use crate::steam::{self, AppState};
 use crate::templates::{Template, Templates};
+use crate::text::{Message, Text};
 use crate::themes;
 use crate::trash::{self, Phase};
 use crate::winetricks;
@@ -401,14 +402,14 @@ impl fmt::Display for Fix {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
-    Warning(String),
+    Warning(Message),
     LibraryRepaired(library::RepairReport),
 }
 
 impl fmt::Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Note::Warning(warning) => f.write_str(warning),
+            Note::Warning(warning) => warning.fmt(f),
             Note::LibraryRepaired(report) => report.fmt(f),
         }
     }
@@ -1531,13 +1532,14 @@ fn check_one(
         }
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
         Err(err) => {
-            return Err(err).context(|| format!("failed to inspect {}", marker.display()));
+            return Err(err)
+                .context(|| Text::plain(format!("failed to inspect {}", marker.display())));
         }
     }
 
     let path = paths.environment_config(name);
     let Some(text) = files::read_to_string_optional(&path)
-        .context(|| format!("failed to read {}", path.display()))?
+        .context(|| Text::plain(format!("failed to read {}", path.display())))?
     else {
         // Removed since it was listed.
         return Ok(());
@@ -2343,11 +2345,13 @@ fn subdirs(dir: &Path) -> Result<Vec<(PathBuf, String)>> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err).context(|| format!("failed to read {}", dir.display())),
+        Err(err) => {
+            return Err(err).context(|| Text::plain(format!("failed to read {}", dir.display())));
+        }
     };
     let mut found = Vec::new();
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", dir.display()))?;
+        let entry = entry.context(|| Text::plain(format!("failed to read {}", dir.display())))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
@@ -2364,11 +2368,13 @@ fn files_with_extension(dir: &Path, extension: &str) -> Result<Vec<(PathBuf, Str
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err).context(|| format!("failed to read {}", dir.display())),
+        Err(err) => {
+            return Err(err).context(|| Text::plain(format!("failed to read {}", dir.display())));
+        }
     };
     let mut found = Vec::new();
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", dir.display()))?;
+        let entry = entry.context(|| Text::plain(format!("failed to read {}", dir.display())))?;
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || !entry.file_type().is_ok_and(|kind| kind.is_file()) {
@@ -2555,9 +2561,11 @@ fn clean_up_lost_run(paths: &Paths, name: &str) -> Result<Vec<Note>> {
         )),
         launch::LostRunOutcome::NotLost => Ok(Vec::new()),
         launch::LostRunOutcome::Gone { warning, hook }
-        | launch::LostRunOutcome::Killed { warning, hook } => {
-            Ok(hook.into_iter().chain(warning).map(Note::Warning).collect())
-        }
+        | launch::LostRunOutcome::Killed { warning, hook } => Ok(hook
+            .into_iter()
+            .chain(warning)
+            .map(|warning| Note::Warning(Text::plain(warning).into()))
+            .collect()),
     }
 }
 
@@ -2588,7 +2596,7 @@ fn remove_state_dir(paths: &Paths, name: &str) -> Result<()> {
     match fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(err).context(|| format!("failed to remove {}", dir.display())),
+        Err(err) => Err(err).context(|| Text::plain(format!("failed to remove {}", dir.display()))),
     }
 }
 
@@ -2603,7 +2611,7 @@ fn remove_stats_log(paths: &Paths, name: &str) -> Result<()> {
     let path = paths.stats_log(name);
     files::remove_if_present(&path)
         .map(drop)
-        .context(|| format!("failed to remove {}", path.display()))
+        .context(|| Text::plain(format!("failed to remove {}", path.display())))
 }
 
 fn remove_desktop_entry(paths: &Paths, entry: &Entry) -> Result<()> {

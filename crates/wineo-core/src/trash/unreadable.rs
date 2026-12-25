@@ -4,11 +4,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 use sha2::{Digest, Sha256};
 
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
+use crate::text::{Message, Say, fail, text};
 
 use super::identity::{delete_owned, preflight_tree, require_same_mount_as_parent, sync};
 use super::{
@@ -23,9 +24,9 @@ pub struct Unreadable {
     pub dir: PathBuf,
     /// The environment it blocks, or None for every environment.
     pub blocks: Option<String>,
-    pub reason: String,
+    pub reason: Message,
     /// Ok when wineo can delete it safely, otherwise why it can't.
-    pub deletable: Result<(), String>,
+    pub deletable: Result<(), Message>,
 }
 
 impl Unreadable {
@@ -77,28 +78,28 @@ pub(super) fn unreadable(paths: &Paths, id: &str) -> Result<Option<Unreadable>> 
 /// An unreadable entry can only be deleted when everything it kept is
 /// provably inside its own folder, so deleting the folder loses nothing
 /// that lives anywhere else.
-fn deletable(paths: &Paths, found: &Unverifiable) -> Result<(), String> {
+fn deletable(paths: &Paths, found: &Unverifiable) -> Result<(), Message> {
     let Some(manifest) = &found.manifest else {
-        return Err("its manifest can't be parsed".into());
+        fail!("core-trash-keep-unparsed");
     };
     if found.blocks.is_none() {
-        return Err("wineo can't tell which environment it belongs to".into());
+        fail!("core-trash-keep-unowned");
     }
     match fs::symlink_metadata(&found.dir) {
         Ok(meta) if meta.file_type().is_dir() => {}
-        _ => return Err("it isn't a folder".into()),
+        _ => fail!("core-trash-not-folder"),
     }
     for payload in &manifest.payloads {
         let inside = resolved(paths, &payload.retained)
             .is_ok_and(|retained| retained != found.dir && retained.starts_with(&found.dir));
         if !inside {
-            return Err(format!("it keeps {} outside its folder", payload.retained));
+            fail!("core-trash-keep-outside", path = payload.retained);
         }
     }
     match marker_for(paths, &found.id) {
         Ok(None) => Ok(()),
-        Ok(Some(_)) => Err("it has pending recovery".into()),
-        Err(err) => Err(format!("its pending recovery can't be checked: {err:#}")),
+        Ok(Some(_)) => fail!("core-trash-keep-pending"),
+        Err(err) => fail!("core-trash-keep-unchecked", error = Message::of(&err)),
     }
 }
 
@@ -113,13 +114,12 @@ pub(super) fn fingerprint(dir: &Path) -> Result<String> {
 /// under its locks that it is still the same entry and still safe to delete.
 pub(super) fn delete(paths: &Paths, id: &str, fingerprint: &str) -> Result<()> {
     let check = || -> Result<Unreadable> {
-        let found = unreadable(paths, id)?
-            .ok_or_else(|| anyhow!("trash entry {id} can be read now; review it again"))?;
+        let found = unreadable(paths, id)?.say(|| text!("core-trash-prune-readable-review", id))?;
         if let Err(why) = &found.deletable {
-            bail!("trash entry {id} can't be deleted safely: {why}");
+            fail!("core-trash-delete-unsafe", id, why);
         }
         if self::fingerprint(&found.dir)? != fingerprint {
-            bail!("entry changed since confirmation; review again");
+            fail!("core-trash-prune-changed");
         }
         Ok(found)
     };

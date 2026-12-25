@@ -6,6 +6,7 @@
 use std::sync::Once;
 
 use wineo_core::paths::Paths;
+use wineo_core::text::{Message, Worded};
 use wineo_l10n::{Catalog, catalog};
 
 pub(crate) const CATALOGS: &[Catalog] = &[
@@ -76,11 +77,13 @@ pub(crate) const CATALOGS: &[Catalog] = &[
 
 static REGISTERED: Once = Once::new();
 
-/// Adds the terminal's catalogs. `main` calls it before resolving; `tr!`
+/// Adds the terminal's catalogs and core's. `main` calls it before resolving; `tr!`
 /// calls it too, for unit tests, which never run `main`. Only the first call
 /// does anything.
 pub(crate) fn register() {
-    REGISTERED.call_once(|| wineo_l10n::register(CATALOGS));
+    REGISTERED.call_once(|| {
+        wineo_l10n::register(&[CATALOGS, wineo_core::text::CATALOGS].concat());
+    });
 }
 
 /// The message `id` in the active language, like `wineo_l10n::tr!`, with the
@@ -96,6 +99,18 @@ pub(crate) use tr;
 #[doc(hidden)]
 pub(crate) use wineo_l10n::tr as library_tr;
 
+/// `message` in the language in effect, all of it or none. Only what prints
+/// or draws calls this; anything before that passes the `Message` along.
+pub(crate) fn message(message: &Message) -> Worded {
+    register();
+    message.worded(wineo_l10n::active())
+}
+
+/// Everything `error` says, like `{error:#}`, in the language in effect.
+pub(crate) fn error(error: &anyhow::Error) -> Worded {
+    message(&Message::of(error))
+}
+
 /// Picks and switches to the language for this run: `WINEO_LANGUAGE`, then
 /// `[appearance] language` in `library.toml`, then the system locale. A
 /// `library.toml` that can't be read counts as unset, without a word, since
@@ -109,5 +124,12 @@ pub(crate) fn resolve(paths: &Paths) {
     ));
 }
 
+/// One of core's warnings as its own line, with what must survive after it.
+pub(crate) fn warning_line(warning: &Message) -> String {
+    message(warning).within(|message| tr!("warning-line", message = message))
+}
+
+#[cfg(test)]
+mod core_tests;
 #[cfg(test)]
 mod tests;

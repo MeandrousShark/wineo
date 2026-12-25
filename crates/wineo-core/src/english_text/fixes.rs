@@ -4,6 +4,7 @@ use super::each;
 use crate::art::Kind;
 use crate::components::Component;
 use crate::deprecated::Config;
+use crate::text::Text;
 use crate::validate::{Fix, Note};
 
 #[test]
@@ -139,5 +140,5 @@ fn every_fix_has_its_label_and_is_that_label_in_json() {
         assert_eq!(serde_json::to_value(fix).unwrap(), *expected);
     }
     each(fixes);
-    each([(Note::Warning("one\ntwo".into()), "one\ntwo")]);
+    each([(Note::Warning(Text::plain("one\ntwo").into()), "one\ntwo")]);
 }

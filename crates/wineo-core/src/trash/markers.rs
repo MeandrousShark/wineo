@@ -4,10 +4,11 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use sha2::{Digest, Sha256};
 
 use crate::paths::{self, Paths};
+use crate::text::{Say, fail, text};
 
 use super::identity::{create_storage, identity, parent, require, sync};
 use super::{
@@ -46,7 +47,7 @@ pub(super) fn markers(paths: &Paths) -> Result<Vec<(PathBuf, PendingMarker)>> {
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err).with_context(|| format!("reading {}", dir.display())),
+        Err(err) => return Err(err).say(|| text!("core-trash-reading", path = dir)),
     };
     let mut found = Vec::new();
     for entry in entries {
@@ -59,10 +60,10 @@ pub(super) fn markers(paths: &Paths) -> Result<Vec<(PathBuf, PendingMarker)>> {
         }
         let path = entry.path();
         if !entry.file_type()?.is_file() || entry.file_type()?.is_symlink() {
-            bail!("invalid pending marker at {}", path.display());
+            fail!("core-trash-marker-invalid", path);
         }
         let marker: PendingMarker = toml::from_str(&fs::read_to_string(&path)?)
-            .with_context(|| format!("invalid pending marker at {}", path.display()))?;
+            .say(|| text!("core-trash-marker-invalid", path))?;
         if marker.version != VERSION
             || marker.manifest.version != VERSION
             || !id_valid(&marker.manifest.id)
@@ -70,7 +71,7 @@ pub(super) fn markers(paths: &Paths) -> Result<Vec<(PathBuf, PendingMarker)>> {
             || !marker.root.is_absolute()
             || marker_filename(&marker) != name
         {
-            bail!("invalid pending marker at {}", path.display());
+            fail!("core-trash-marker-invalid", path);
         }
         for payload in &marker.manifest.payloads {
             for reference in [&payload.original, &payload.retained] {
@@ -80,7 +81,7 @@ pub(super) fn markers(paths: &Paths) -> Result<Vec<(PathBuf, PendingMarker)>> {
                     .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
                     || value.is_absolute() == marker.portable_identity.is_some()
                 {
-                    bail!("unsafe pending marker path at {}", path.display());
+                    fail!("core-trash-marker-unsafe", path);
                 }
             }
         }
@@ -162,7 +163,7 @@ pub(super) fn marker_for(paths: &Paths, id: &str) -> Result<Option<(PathBuf, Pen
         }
     }
     if matches.len() > 1 {
-        bail!("several pending markers for trash entry {id}");
+        fail!("core-trash-markers-several", id);
     }
     Ok(matches.into_iter().next())
 }
@@ -172,20 +173,17 @@ pub(super) fn publish_marker(path: &Path, marker: &PendingMarker) -> Result<()> 
     let mut temp = tempfile::NamedTempFile::new_in(parent(path)?)?;
     temp.write_all(toml::to_string_pretty(marker)?.as_bytes())?;
     temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|err| anyhow!(err.error))?;
+    temp.persist(path).map_err(|err| err.error)?;
     sync(parent(path)?)
 }
 
 pub(super) fn start_marker(paths: &Paths, manifest: &Manifest, intent: Intent) -> Result<()> {
     if marker_for(paths, &manifest.id)?.is_some() {
-        bail!(
-            "trash entry {} has interrupted work; run `wineo validate --fix`",
-            manifest.id
-        );
+        fail!("core-trash-marker-interrupted", id = manifest.id);
     }
     let (root, portable_identity) = marker_root(paths)?;
     if paths.portable_root().is_some() && portable_identity.is_none() {
-        bail!("portable folder is unavailable; pending trash marker cannot be created");
+        fail!("core-trash-marker-no-portable");
     }
     let marker = PendingMarker {
         version: VERSION,
@@ -194,7 +192,7 @@ pub(super) fn start_marker(paths: &Paths, manifest: &Manifest, intent: Intent) -
         root,
         portable_identity,
         metadata_identity: identity(&paths.trash_dir())?
-            .ok_or_else(|| anyhow!("trash metadata unavailable"))?,
+            .say(|| text!("core-trash-metadata-unavailable"))?,
         manifest: manifest.clone(),
     };
     failpoint("marker.before_publish")?;
@@ -204,9 +202,9 @@ pub(super) fn start_marker(paths: &Paths, manifest: &Manifest, intent: Intent) -
 
 pub(super) fn finish_marker(paths: &Paths, manifest: &Manifest) -> Result<()> {
     let (path, mut marker) = marker_for(paths, &manifest.id)?
-        .ok_or_else(|| anyhow!("pending marker missing for {}", manifest.id))?;
+        .say(|| text!("core-trash-marker-missing", id = manifest.id))?;
     if marker.manifest.name != manifest.name {
-        bail!("pending marker owner changed");
+        fail!("core-trash-marker-owner-changed");
     }
     marker.finished = true;
     failpoint("marker.before_finish")?;
@@ -216,10 +214,10 @@ pub(super) fn finish_marker(paths: &Paths, manifest: &Manifest) -> Result<()> {
 
 pub(super) fn retire_marker(paths: &Paths, manifest: &Manifest) -> Result<()> {
     let (path, marker) = marker_for(paths, &manifest.id)?
-        .ok_or_else(|| anyhow!("pending marker missing for {}", manifest.id))?;
+        .say(|| text!("core-trash-marker-missing", id = manifest.id))?;
     require(&paths.trash_dir(), marker.metadata_identity)?;
     if !marker.finished || marker.manifest.name != manifest.name {
-        bail!("pending marker for {} is not complete", manifest.id);
+        fail!("core-trash-marker-unfinished", id = manifest.id);
     }
     failpoint("marker.before_retire")?;
     fs::remove_file(&path)?;

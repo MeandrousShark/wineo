@@ -20,6 +20,7 @@ use crate::files;
 use crate::name;
 use crate::operation::Locks;
 use crate::paths::Paths;
+use crate::text::Text;
 use crate::winpath;
 
 /// The settings the setup flows edit. Anything else a target has, like
@@ -504,7 +505,7 @@ fn write_on(
     let path = paths.environment_config(environment);
     let guard = Locks::new(paths).config(&path)?;
     let Some(text) = files::read_to_string_optional(&path)
-        .context(|| format!("failed to read {}", path.display()))?
+        .context(|| Text::plain(format!("failed to read {}", path.display())))?
     else {
         return Err(Error::UnknownEnvironment(environment.to_owned()));
     };

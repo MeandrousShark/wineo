@@ -5,11 +5,12 @@ use serde::Serialize;
 use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
 use wineo_core::paths::Paths;
+use wineo_core::text::Message;
 use wineo_core::validate::{self, Area, Fix, Level, Note, Problem, Report};
 
 use super::{components, json};
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Input, Prompt, Reply, Terminal, numbered};
 use crate::style;
 use crate::text;
@@ -115,17 +116,17 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         ..
     } = apply_all(paths, &chosen);
     for failed in &failed {
-        eprintln!(
-            "{}",
-            style::error_stderr(tr!(
+        let line = language::message(&failed.message).within(|error| {
+            tr!(
                 "error-line",
                 message = tr!(
                     "validate-fix-failed",
                     fix = failed.fix.as_str(),
-                    error = failed.message.as_str()
+                    error = error
                 )
-            ))
-        );
+            )
+        });
+        eprintln!("{}", style::error_stderr(line));
     }
     for report in &reports {
         writeln!(out, "{report}")?;
@@ -158,7 +159,7 @@ fn exit(report: &Report, failed: bool) -> ExitCode {
 #[derive(Serialize)]
 struct Failed {
     fix: String,
-    message: String,
+    message: Message,
 }
 
 /// What `apply_all` did.
@@ -191,7 +192,7 @@ fn apply_all(paths: &Paths, fixes: &[Fix]) -> Applied {
                 Err(err) => {
                     failed.push(Failed {
                         fix: fix.label(),
-                        message: paths.contract_text(&format!("{err:#}")),
+                        message: Message::of(&err).contracted(paths),
                     });
                     continue;
                 }
@@ -219,7 +220,7 @@ fn apply_all(paths: &Paths, fixes: &[Fix]) -> Applied {
                     notes.push(paths.contract_text(&note.to_string()));
                     match note {
                         Note::Warning(warning) => {
-                            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+                            eprintln!("{}", language::warning_line(&warning));
                         }
                         note @ Note::LibraryRepaired(_) => {
                             reports.push(paths.contract_text(&note.to_string()));
@@ -230,7 +231,7 @@ fn apply_all(paths: &Paths, fixes: &[Fix]) -> Applied {
             }
             Err(err) => failed.push(Failed {
                 fix: fix.label(),
-                message: paths.contract_text(&format!("{err:#}")),
+                message: Message::of(&err).contracted(paths),
             }),
         }
     }

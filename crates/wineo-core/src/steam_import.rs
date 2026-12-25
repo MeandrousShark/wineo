@@ -479,7 +479,7 @@ pub fn apply(
     // Stamped before the cached art is stored, so the art is checked
     // against the new id rather than a fingerprint.
     let stamped = crate::library_lifecycle::fresh_warning(paths, &plan.name, |warning| {
-        warnings.push(warning)
+        warnings.push(warning.to_string())
     });
     let identity = EnvironmentIdentity::created(paths, &plan.name, stamped);
     if let Err(error) = crate::library::finish_import(paths, &plan.app_id) {

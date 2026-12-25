@@ -18,6 +18,7 @@ use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 use crate::error::{Error, IoContext, Result};
 use crate::operation::Locks;
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 mod cache;
 mod check;
@@ -859,8 +860,8 @@ pub fn fresh(paths: &Paths, name: &str) -> Result<Id> {
 
 /// `fresh`, with the warning to show when the entry it replaced held notes
 /// (a stray entry, whose environment is gone): where they were saved.
-pub(crate) fn fresh_noting(paths: &Paths, name: &str) -> Result<(Id, Option<String>)> {
-    let id = Id::mint().context(|| format!("failed to make an id for {name}"))?;
+pub(crate) fn fresh_noting(paths: &Paths, name: &str) -> Result<(Id, Option<Message>)> {
+    let id = Id::mint().context(|| Text::plain(format!("failed to make an id for {name}")))?;
     let entry = Entry {
         added: Some(Timestamp::now()),
         id: Some(id),
@@ -903,7 +904,7 @@ pub(crate) fn adopt_or_mint_id(
     name: &str,
     still_valid: impl FnOnce() -> bool,
 ) -> Result<Option<Id>> {
-    let minted = Id::mint().context(|| format!("failed to make an id for {name}"))?;
+    let minted = Id::mint().context(|| Text::plain(format!("failed to make an id for {name}")))?;
     #[cfg(any(test, feature = "test-support"))]
     crate::art::test_hook("library.mint");
     let mut result = None;
@@ -976,7 +977,7 @@ pub(crate) fn put_saving_notes(
     paths: &Paths,
     name: &str,
     entry: Option<&Entry>,
-) -> Result<(bool, Option<String>)> {
+) -> Result<(bool, Option<Message>)> {
     let kept = entry
         .and_then(|entry| entry.notes.as_deref())
         .and_then(notes::read_form);
@@ -1021,11 +1022,12 @@ fn edit(paths: &Paths, change: impl FnOnce(&mut DocumentMut) -> bool) -> Result<
         Ok(Some(document)) => (document, false),
         Ok(None) => (DocumentMut::new(), true),
         Err(ReadFailure::Io(error)) => {
-            return Err(error).context(|| format!("failed to read {}", path.display()));
+            return Err(error)
+                .context(|| Text::plain(format!("failed to read {}", path.display())));
         }
         Err(ReadFailure::NotUtf8 { newer: false }) => {
             return Err(io::Error::new(io::ErrorKind::InvalidData, NOT_UTF8))
-                .context(|| format!("failed to read {}", path.display()));
+                .context(|| Text::plain(format!("failed to read {}", path.display())));
         }
         Err(failure) => return Err(unreadable_error(&path, failure)),
     };
@@ -1085,12 +1087,12 @@ fn unreadable_error(path: &Path, failure: ReadFailure) -> Error {
     let source = match failure {
         ReadFailure::Io(error) => {
             return Error::Io {
-                context: format!("failed to read {}", path.display()),
+                context: Text::plain(format!("failed to read {}", path.display())),
                 source: error,
             };
         }
         ReadFailure::NotUtf8 { .. } => Error::Io {
-            context: format!("failed to read {}", path.display()),
+            context: Text::plain(format!("failed to read {}", path.display())),
             source: io::Error::new(io::ErrorKind::InvalidData, NOT_UTF8),
         },
         ReadFailure::Parse { error: source, .. } => Error::ConfigParse {

@@ -4,8 +4,10 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use sha2::{Digest, Sha256};
+
+use crate::text::fail;
 
 use super::identity::{identity, parent, sync};
 
@@ -53,7 +55,7 @@ pub(super) fn digest(path: &Path) -> Result<String> {
                 visit(&child, hash)?;
             }
         } else {
-            bail!("unsupported payload at {}", path.display());
+            fail!("core-trash-payload-unsupported", path);
         }
         Ok(())
     }
@@ -107,7 +109,7 @@ pub(super) fn digest_v1(path: &Path) -> Result<String> {
                 visit(&child, hash)?;
             }
         } else {
-            bail!("unsupported payload at {}", path.display());
+            fail!("core-trash-payload-unsupported", path);
         }
         Ok(())
     }
@@ -147,7 +149,7 @@ pub(super) fn copy_verified(source: &Path, destination: &Path, expected: &str) -
         // link. The normal stage path is new and is opened exclusively.
         let existing = identity(destination)?;
         if existing.is_some() && !fs::symlink_metadata(destination)?.is_file() {
-            bail!("staging collision at {}", destination.display());
+            fail!("core-trash-stage-collision", path = destination);
         }
         use std::os::unix::fs::OpenOptionsExt;
         let mut to = fs::OpenOptions::new()
@@ -182,7 +184,7 @@ pub(super) fn copy_verified(source: &Path, destination: &Path, expected: &str) -
                     io::copy(&mut File::open(&from)?, &mut file)?;
                     file.sync_all()?;
                 } else {
-                    bail!("unsupported payload at {}", from.display());
+                    fail!("core-trash-payload-unsupported", path = from);
                 }
             }
             Ok(())
@@ -190,14 +192,11 @@ pub(super) fn copy_verified(source: &Path, destination: &Path, expected: &str) -
         copy_tree(source, destination)?;
         sync(destination)?;
     } else {
-        bail!("unsafe payload at {}", source.display());
+        fail!("core-trash-payload-unsafe", path = source);
     }
     sync(parent(destination)?)?;
     if !digest_matches(destination, expected)? {
-        bail!(
-            "metadata copy verification failed at {}",
-            destination.display()
-        );
+        fail!("core-trash-copy-unverified", path = destination);
     }
     Ok(())
 }

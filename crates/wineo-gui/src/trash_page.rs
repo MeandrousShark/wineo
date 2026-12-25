@@ -5,9 +5,10 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::paths::Paths;
+use wineo_core::text::Message as CoreMessage;
 use wineo_core::trash::{Entry, PendingEntry, Phase, PruneReview, Unreadable};
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::ui::{
     ScrollStyle, accent_button, page_title, secondary_button, section, section_heading,
 };
@@ -34,38 +35,68 @@ pub(crate) enum Selection {
 pub(crate) struct Outcome {
     pub(crate) id: String,
     pub(crate) name: String,
-    pub(crate) result: Result<(), String>,
+    pub(crate) result: Result<(), CoreMessage>,
 }
 
 impl Outcome {
-    fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match &self.result {
             Ok(()) => tr!(
                 "trash-deleted",
                 name = self.name.as_str(),
                 id = self.id.as_str()
             ),
-            Err(error) => tr!(
-                "trash-delete-failed",
-                name = self.name.as_str(),
-                id = self.id.as_str(),
-                error = error.as_str()
-            ),
+            Err(error) => language::message(error).within(|error| {
+                tr!(
+                    "trash-delete-failed",
+                    name = self.name.as_str(),
+                    id = self.id.as_str(),
+                    error = error
+                )
+            }),
+        }
+    }
+}
+
+/// Why the page's last action didn't do all it was asked, worded when it's
+/// drawn.
+#[derive(Debug, Clone)]
+pub(crate) enum PageError {
+    /// The number of days typed isn't one.
+    Days,
+    Core(CoreMessage),
+    /// The entries a review had to leave out, by id.
+    Review(Vec<(String, CoreMessage)>),
+}
+
+impl PageError {
+    pub(crate) fn shown(&self) -> String {
+        match self {
+            Self::Days => tr!("trash-days-invalid"),
+            Self::Core(error) => language::message(error).whole(),
+            Self::Review(errors) => errors
+                .iter()
+                .map(|(id, error)| {
+                    language::message(error)
+                        .within(|error| tr!("trash-review-failed", id = id.as_str(), error = error))
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
         }
     }
 }
 
 pub(crate) struct Page {
-    pub(crate) snapshot: Option<Result<Snapshot, String>>,
+    pub(crate) snapshot: Option<Result<Snapshot, CoreMessage>>,
     pub(crate) loading: bool,
     pub(crate) days: String,
-    pub(crate) error: Option<String>,
-    pub(crate) row_errors: HashMap<String, String>,
-    pub(crate) recovery_errors: HashMap<String, String>,
+    pub(crate) error: Option<PageError>,
+    pub(crate) row_errors: HashMap<String, CoreMessage>,
+    pub(crate) recovery_errors: HashMap<String, CoreMessage>,
     pub(crate) results: Vec<Outcome>,
     pub(crate) notice: Option<String>,
     /// What the last recovery kept in the trash instead of returning.
-    pub(crate) notes: Vec<String>,
+    pub(crate) notes: Vec<CoreMessage>,
     pub(crate) review: Option<PruneReview>,
     pub(crate) reviewing: bool,
     pub(crate) review_generation: u64,
@@ -113,19 +144,24 @@ impl Page {
     fn feedback(&self) -> Vec<(String, bool)> {
         let mut feedback = Vec::new();
         if let Some(error) = &self.error {
-            feedback.push((error.clone(), true));
+            feedback.push((error.shown(), true));
         }
         if let Some(notice) = &self.notice {
             feedback.push((notice.clone(), false));
         }
-        feedback.extend(self.notes.iter().map(|note| (note.clone(), false)));
+        feedback.extend(
+            self.notes
+                .iter()
+                .map(|note| (language::message(note).whole(), false)),
+        );
         for (id, error) in &self.row_errors {
             if self.snapshot().is_none_or(|snapshot| {
                 !snapshot.entries.iter().any(|entry| &entry.id == id)
                     && !snapshot.unreadable.iter().any(|entry| &entry.id == id)
             }) {
                 feedback.push((
-                    tr!("pages-id-error", id = id.as_str(), error = error.as_str()),
+                    language::message(error)
+                        .within(|error| tr!("pages-id-error", id = id.as_str(), error = error)),
                     true,
                 ));
             }
@@ -136,7 +172,8 @@ impl Page {
                 .is_none_or(|snapshot| !snapshot.pending.iter().any(|entry| &entry.id == id))
             {
                 feedback.push((
-                    tr!("pages-id-error", id = id.as_str(), error = error.as_str()),
+                    language::message(error)
+                        .within(|error| tr!("pages-id-error", id = id.as_str(), error = error)),
                     true,
                 ));
             }
@@ -198,19 +235,19 @@ impl Change {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    Loaded(u64, Result<Snapshot, String>),
+    Loaded(u64, Result<Snapshot, CoreMessage>),
     CheckAgain,
     Days(String),
     Restore(String),
-    Restored(u64, Result<Vec<String>, String>),
+    Restored(u64, Result<Vec<CoreMessage>, CoreMessage>),
     Review(Selection),
     ReviewOlder,
-    Reviewed(u64, Result<PruneReview, String>),
+    Reviewed(u64, Result<PruneReview, CoreMessage>),
     Dismiss,
     Confirm,
-    Pruned(u64, Result<Vec<Outcome>, String>),
+    Pruned(u64, Result<Vec<Outcome>, CoreMessage>),
     Recover(String),
-    Recovered(u64, Result<Vec<String>, String>),
+    Recovered(u64, Result<Vec<CoreMessage>, CoreMessage>),
 }
 
 fn message(event: Event) -> Message {
@@ -363,10 +400,10 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::ReviewOlder if app.trash_action_allowed() => {
             match parse_days(&app.trash_page.days) {
-                Ok(days) => update(app, Event::Review(Selection::OlderThan(days))),
-                Err(error) => {
+                Some(days) => update(app, Event::Review(Selection::OlderThan(days))),
+                None => {
                     app.trash_page.clear_feedback();
-                    app.trash_page.error = Some(error);
+                    app.trash_page.error = Some(PageError::Days);
                     Task::none()
                 }
             }
@@ -381,7 +418,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     app.trash_page.error = review_errors(&review);
                 }
                 Ok(review) => app.trash_page.review = Some(review),
-                Err(error) => app.trash_page.error = Some(error),
+                Err(error) => {
+                    app.trash_page.error = Some(PageError::Core(error));
+                }
             }
             iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
         }
@@ -413,7 +452,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.change = None;
             match result {
                 Ok(results) => app.trash_page.results = results,
-                Err(error) => app.trash_page.error = Some(error),
+                Err(error) => {
+                    app.trash_page.error = Some(PageError::Core(error));
+                }
             }
             app.reload_after_change()
         }
@@ -421,31 +462,15 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     }
 }
 
-fn review_errors(review: &PruneReview) -> Option<String> {
-    (!review.errors.is_empty()).then(|| {
-        review
-            .errors
-            .iter()
-            .map(|(id, error)| {
-                tr!(
-                    "trash-review-failed",
-                    id = id.as_str(),
-                    error = error.as_str()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    })
+fn review_errors(review: &PruneReview) -> Option<PageError> {
+    (!review.errors.is_empty()).then(|| PageError::Review(review.errors.clone()))
 }
 
-fn parse_days(days: &str) -> Result<u32, String> {
+fn parse_days(days: &str) -> Option<u32> {
     if days.is_empty() || days.starts_with('0') || !days.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(tr!("trash-days-invalid"));
+        return None;
     }
-    days.parse::<u32>()
-        .ok()
-        .filter(|days| *days > 0)
-        .ok_or_else(|| tr!("trash-days-invalid"))
+    days.parse::<u32>().ok().filter(|days| *days > 0)
 }
 
 pub(crate) fn entry_label(entry: &Entry, now: jiff::Timestamp) -> String {
@@ -498,13 +523,14 @@ pub(crate) fn unreadable_label(entry: &Unreadable) -> String {
 
 /// Why the entry can't be read, and how to fix it when wineo can't.
 pub(crate) fn unreadable_note(paths: &Paths, entry: &Unreadable) -> String {
+    let reason = language::message(&entry.reason).whole();
     match &entry.deletable {
-        Ok(()) => tr!("trash-unreadable-note", reason = entry.reason.as_str()),
+        Ok(()) => tr!("trash-unreadable-note", reason = reason),
         Err(why) => paths.contract_text(&tr!(
             "trash-unreadable-by-hand",
-            reason = entry.reason.as_str(),
+            reason = reason,
             dir = entry.dir.display().to_string(),
-            why = why.as_str()
+            why = language::message(why).whole()
         )),
     }
 }
@@ -571,10 +597,12 @@ impl App {
                 content = self.trash_feedback(content);
                 return scrollable(
                     container(section(
-                        content.push(text(error).color(palette.danger)).push(
-                            secondary_button(tr!("trash-check-again"), palette)
-                                .on_press(message(Event::CheckAgain)),
-                        ),
+                        content
+                            .push(text(language::message(error).whole()).color(palette.danger))
+                            .push(
+                                secondary_button(tr!("trash-check-again"), palette)
+                                    .on_press(message(Event::CheckAgain)),
+                            ),
                         palette,
                     ))
                     .padding(24)
@@ -628,7 +656,8 @@ impl App {
                 }
                 recovery = recovery.push(line);
                 if let Some(error) = page.recovery_errors.get(&entry.id) {
-                    recovery = recovery.push(text(error).color(palette.danger));
+                    recovery =
+                        recovery.push(text(language::message(error).whole()).color(palette.danger));
                 }
             }
             content = content.push(section(recovery, palette));
@@ -683,7 +712,8 @@ impl App {
                 );
             }
             if let Some(error) = page.row_errors.get(&entry.id) {
-                entry_view = entry_view.push(text(error).color(palette.danger));
+                entry_view =
+                    entry_view.push(text(language::message(error).whole()).color(palette.danger));
             }
             entries = entries.push(entry_view);
         }
@@ -772,7 +802,7 @@ impl App {
                 ));
             }
             if let Some(error) = page.row_errors.get(&entry.id) {
-                view = view.push(text(error).color(palette.danger));
+                view = view.push(text(language::message(error).whole()).color(palette.danger));
             }
             rows = rows.push(view);
         }
@@ -827,14 +857,17 @@ impl App {
         for entry in &review.unreadable {
             selection = selection.push(text(unreadable_label(entry)));
             selection = selection.push(
-                text(tr!("trash-unreadable-note", reason = entry.reason.as_str()))
-                    .size(13)
-                    .color(palette.muted)
-                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+                text(tr!(
+                    "trash-unreadable-note",
+                    reason = language::message(&entry.reason).whole()
+                ))
+                .size(13)
+                .color(palette.muted)
+                .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
             );
         }
         if let Some(errors) = review_errors(review) {
-            selection = selection.push(text(errors).color(palette.danger));
+            selection = selection.push(text(errors.shown()).color(palette.danger));
         }
         let enabled = !self.management_busy();
         let controls = row![

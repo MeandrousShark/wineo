@@ -9,6 +9,7 @@ use crate::error::{Error, NoPrefix, PrefixOwner, chain, one_line};
 use crate::external_runners::Source;
 use crate::hooks::Phase;
 use crate::operation::Operation;
+use crate::text::Text;
 
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -678,7 +679,7 @@ fn the_plain_sentences_about_art_targets_and_prefixes() {
 #[test]
 fn a_system_error_follows_wineos_context() {
     let error = Error::Io {
-        context: "failed to read /p/a".into(),
+        context: Text::plain("failed to read /p/a"),
         source: io::Error::from_raw_os_error(2),
     };
     assert_eq!(error.to_string(), "failed to read /p/a");

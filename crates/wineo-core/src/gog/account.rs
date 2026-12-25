@@ -31,6 +31,7 @@ use crate::error::IoContext;
 use crate::files::{self, write_atomic};
 use crate::key_store::{self, KeySource, KeySpec, Keyring, Removed, Saved};
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// No variable overrides the login: GOG may replace the refresh token on
 /// every renewal, which a variable couldn't keep up with.
@@ -186,7 +187,8 @@ impl CredentialsLock {
     fn acquire(paths: &Paths) -> crate::Result<Self> {
         let path = paths.gog_credentials_lock();
         let dir = path.parent().expect("the lock has a parent");
-        fs::create_dir_all(dir).context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(dir)
+            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -194,10 +196,10 @@ impl CredentialsLock {
             .write(true)
             .mode(0o600)
             .open(&path)
-            .context(|| format!("failed to open {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to open {}", path.display())))?;
         flock(&file, FlockOperation::LockExclusive)
             .map_err(std::io::Error::from)
-            .context(|| format!("failed to lock {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to lock {}", path.display())))?;
         Ok(Self { file })
     }
 }
@@ -212,12 +214,13 @@ impl CredentialsLock {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => {
-                return Err(error).context(|| format!("failed to open {}", path.display()));
+                return Err(error)
+                    .context(|| Text::plain(format!("failed to open {}", path.display())));
             }
         };
         flock(&file, FlockOperation::LockExclusive)
             .map_err(std::io::Error::from)
-            .context(|| format!("failed to lock {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to lock {}", path.display())))?;
         Ok(Some(Self { file }))
     }
 }
@@ -234,7 +237,7 @@ impl Drop for CredentialsLock {
 fn read_generation(paths: &Paths) -> crate::Result<u64> {
     let path = paths.gog_credentials_generation();
     let text = files::read_to_string_optional(&path)
-        .context(|| format!("failed to read {}", path.display()))?;
+        .context(|| Text::plain(format!("failed to read {}", path.display())))?;
     Ok(text.map_or(0, |text| text.trim().parse().unwrap_or(0)))
 }
 

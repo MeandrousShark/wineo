@@ -137,7 +137,7 @@ fn the_trash_page_compares_its_entries_and_their_age_labels() {
         app.trash_generation,
         snapshot.clone(),
     )));
-    let page = |snapshot: Result<Snapshot, String>| Scan {
+    let page = |snapshot: Result<Snapshot, wineo_core::text::Message>| Scan {
         trash: Some(Trash::Page(snapshot)),
         ..Scan::default()
     };

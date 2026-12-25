@@ -20,6 +20,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::{RunStatus, Runtime};
 use crate::supervisor::{self, Claim, Spec, Started};
+use crate::text::Text;
 use crate::winetricks::{self, WinetricksEvent};
 
 use super::{Host, Launch, Overrides, Wayland, resolve_target};
@@ -103,12 +104,13 @@ impl AfterHook {
             stop_timeout,
             output,
         )? {
-            hooks::Outcome::Finished(status) if !status.success() => {
-                Err(Error::StartFailed(format!(
+            hooks::Outcome::Finished(status) if !status.success() => Err(Error::StartFailed(
+                Text::plain(format!(
                     "the after hook exited with code {}.",
                     crate::runtime::exit_code(status)
-                )))
-            }
+                ))
+                .into(),
+            )),
             _ => Ok(()),
         }
     }
@@ -203,10 +205,13 @@ impl PreparedLaunch {
             .after_launch(guard, &self.environment.name)
             .map(Some)
             .map_err(|err| {
-                Error::StartFailed(format!(
-                    "the after hook was skipped: {}",
-                    crate::error::chain(&err)
-                ))
+                Error::StartFailed(
+                    Text::plain(format!(
+                        "the after hook was skipped: {}",
+                        crate::error::chain(&err)
+                    ))
+                    .into(),
+                )
             })
     }
 
@@ -242,10 +247,13 @@ fn failed_after(
     let locks = Locks::new(paths);
     let result = (|| {
         let guard = locks.after_hook(guard, name).map_err(|err| {
-            Error::StartFailed(format!(
-                "the after hook was skipped: {}",
-                crate::error::chain(&err)
-            ))
+            Error::StartFailed(
+                Text::plain(format!(
+                    "the after hook was skipped: {}",
+                    crate::error::chain(&err)
+                ))
+                .into(),
+            )
         })?;
         drop(lock);
         // A canceled preparation must still undo a successful before hook.

@@ -62,7 +62,7 @@ fn failed_cleanup_then_readable_name_reuse_replaces_stale_entry() {
         removed
             .warnings
             .iter()
-            .any(|warning| warning.contains(&expected_error))
+            .any(|warning| warning.to_string().contains(&expected_error))
     );
     assert_eq!(fs::read(paths.library_file()).unwrap(), broken);
 
@@ -94,7 +94,7 @@ fn reuse_while_library_is_broken_retains_old_flags_after_repair() {
         removed
             .warnings
             .iter()
-            .any(|warning| warning.contains(&expected_error))
+            .any(|warning| warning.to_string().contains(&expected_error))
     );
     let warnings = create(&paths);
     assert_eq!(warnings.len(), 1);

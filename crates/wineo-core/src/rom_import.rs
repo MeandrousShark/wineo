@@ -826,8 +826,9 @@ fn apply_with(
     crate::import::check_cancelled(cancel)?;
     let environment = crate::import::write_native_config(paths, &name, &text)?;
     let mut warnings = Vec::new();
-    let stamped =
-        crate::library_lifecycle::fresh_warning(paths, &name, |warning| warnings.push(warning));
+    let stamped = crate::library_lifecycle::fresh_warning(paths, &name, |warning| {
+        warnings.push(warning.to_string())
+    });
     let identity = EnvironmentIdentity::created(paths, &name, stamped);
     Ok(ApplyOutcome::Imported(Applied {
         environment,

@@ -761,7 +761,10 @@ pub(crate) enum Message {
     ),
     RemoveFocus(iced::event::Status, bool, bool),
     Undo,
-    UndoFinished(u64, Result<Vec<String>, String>),
+    UndoFinished(
+        u64,
+        Result<Vec<wineo_core::text::Message>, wineo_core::text::Message>,
+    ),
     /// The toast or feature notice deadline, tagged with its wakeup.
     ToastTick(u64),
     /// A click on the toast that names the one game auto-import brought in.

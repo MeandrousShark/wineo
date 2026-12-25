@@ -67,6 +67,26 @@ follows it with `log::Tail`. Prefix creation always writes
 wrapping one, so `err.downcast_ref::<Error>()` finds the typed cause. The
 variants a frontend usually handles:
 
+**Core's sentences.** Core's own text is a `text::Text` (one sentence: a
+message id and its arguments, in `crates/wineo-core/locales/en-US/`) or a
+`text::Message` (a whole error or warning, kept to be worded later). Both
+print and serialize as English, so logs and `--json` never change with the
+language. To show one, a frontend registers `text::CATALOGS` beside its own
+and calls `Message::worded(language)`, then `whole()` for a message on its own
+or `within(..)` to put a sentence around it. Those keep text that must
+survive, like notes no file could hold, on its own lines at the end.
+`Message::of(&error)` is everything an error says, as `{error:#}` is, and
+`Message::top(&error)` only its outermost sentence. A language that lacks any
+part of a message shows all of it in English. Not every sentence is converted
+yet; one that isn't is `Text::plain`.
+
+In core, `text!("core-id", name = value)` makes a sentence, `fail!` returns
+one as an error, and `.say(|| text!(..))` puts one around an error, where
+anyhow's `context` would keep only its English. A number that picks a plural
+is `count(n)`, written in the call, and the digits shown are an argument of
+their own. A new error type needs a line in `text/layers.rs`, which a test
+checks.
+
 | Variant | Meaning |
 |---|---|
 | `Canceled(what)` | The token stopped it |

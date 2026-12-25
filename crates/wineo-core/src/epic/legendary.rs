@@ -19,6 +19,7 @@ use crate::config::GlobalConfig;
 use crate::error::IoContext;
 use crate::files;
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// For a call that asks Epic something.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -378,7 +379,7 @@ fn prepare_state(state: &Path) -> Result<(), Error> {
     let config = state.join("config.ini");
     if !config.exists() {
         files::write_unique_private(&config, CONFIG_INI.as_bytes())
-            .context(|| format!("failed to write {}", config.display()))?;
+            .context(|| Text::plain(format!("failed to write {}", config.display())))?;
     }
     Ok(())
 }
@@ -393,10 +394,11 @@ struct InUse {
 
 impl InUse {
     fn hold(file: &Path) -> Result<Self, Error> {
-        let opened = File::open(file).context(|| format!("failed to open {}", file.display()))?;
+        let opened = File::open(file)
+            .context(|| Text::plain(format!("failed to open {}", file.display())))?;
         flock(&opened, FlockOperation::LockShared)
             .map_err(std::io::Error::from)
-            .context(|| format!("failed to lock {}", file.display()))?;
+            .context(|| Text::plain(format!("failed to lock {}", file.display())))?;
         Ok(Self { _file: opened })
     }
 }

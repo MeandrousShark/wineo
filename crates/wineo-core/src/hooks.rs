@@ -16,6 +16,7 @@ use crate::operation::Guard;
 use crate::paths::{PORTABLE_VAR, Paths};
 use crate::process::{self, Identity};
 use crate::runner::Runner;
+use crate::text::Text;
 
 const VARIABLES: [&str; 11] = [
     "WINEO_LAUNCHER",
@@ -137,7 +138,7 @@ impl Output {
             Output::File(file) => {
                 let stderr = file
                     .try_clone()
-                    .context(|| "failed to clone hook output".to_owned())?;
+                    .context(|| Text::plain("failed to clone hook output"))?;
                 command.stdout(file).stderr(stderr);
             }
         }
@@ -250,7 +251,7 @@ pub fn run(
     output.apply(&mut command)?;
     let child = command
         .spawn()
-        .context(|| "failed to start hook".to_owned())?;
+        .context(|| Text::plain("failed to start hook"))?;
     process::quiet_core_dumps(&child);
     let mut spawned = Spawned {
         child,
@@ -277,7 +278,7 @@ pub fn run(
     let status = spawned
         .child
         .wait()
-        .context(|| "failed to wait for hook".to_owned())?;
+        .context(|| Text::plain("failed to wait for hook"))?;
     spawned.finished = true;
     guard.record_hook(context.hook.phase(), None)?;
     Ok(if stopped {
@@ -328,7 +329,7 @@ fn wait_for_exit_requested(
         |step| step.map_or_else(&mut request, |_| Ok(())),
         group_members,
     )
-    .context(|| "failed to stop the hook process group".to_owned())?
+    .context(|| Text::plain("failed to stop the hook process group"))?
     // `Spawned` kills and reaps the group as `run` returns an error.
     .map_err(|(err, ended)| {
         *gave_up = true;
@@ -399,7 +400,7 @@ pub fn spawn_started(
     output.apply(&mut command)?;
     let child = command
         .spawn()
-        .context(|| "failed to start the started hook".to_owned())?;
+        .context(|| Text::plain("failed to start the started hook"))?;
     process::quiet_core_dumps(&child);
     let mut running = Running {
         child,
@@ -491,7 +492,7 @@ impl Running {
             },
             self.members,
         )
-        .context(|| "failed to stop the started hook's process group".to_owned())?;
+        .context(|| Text::plain("failed to stop the started hook's process group"))?;
         let ended = match ended {
             Ok(ended) => ended,
             // The drop kills the group once more and reaps what it can.
@@ -503,16 +504,19 @@ impl Running {
         let status = self
             .child
             .wait()
-            .context(|| "failed to wait for the started hook".to_owned())?;
+            .context(|| Text::plain("failed to wait for the started hook"))?;
         self.finished = true;
         if ended == process::Ended::Unconfirmed {
             return Err(Error::Unsettled(STARTED_UNCONFIRMED.to_owned()));
         }
         if exited_first && !status.success() {
-            return Err(Error::StartFailed(format!(
-                "the started hook exited with code {}.",
-                crate::runtime::exit_code(status)
-            )));
+            return Err(Error::StartFailed(
+                Text::plain(format!(
+                    "the started hook exited with code {}.",
+                    crate::runtime::exit_code(status)
+                ))
+                .into(),
+            ));
         }
         Ok(())
     }

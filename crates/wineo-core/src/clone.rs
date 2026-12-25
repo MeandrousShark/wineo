@@ -266,7 +266,7 @@ pub fn execute_reviewed(
     })?;
     let environment = Environment::load(paths, &reviewed.new_name)?;
     crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name, |warning| {
-        progress(ImportProgress::Warning(warning));
+        progress(ImportProgress::Warning(warning.to_string()));
     });
     Ok(environment)
 }
@@ -535,7 +535,9 @@ pub fn execute_native(
         None => err,
     })?;
     let environment = Environment::load(paths, &reviewed.new_name)?;
-    crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name, &mut warnings);
+    crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name, |warning| {
+        warnings(warning.to_string());
+    });
     Ok(environment)
 }
 

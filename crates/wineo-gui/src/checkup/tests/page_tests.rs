@@ -359,7 +359,7 @@ fn finished_batches_refresh_other_showing_scopes_without_clearing_outcomes() {
         );
         for scope in [scope(), Scope::Global, other.clone()] {
             app.checkups.get_mut(&scope).unwrap().outcome = Some(Outcome {
-                warnings: vec!["previous outcome".into()],
+                warnings: vec![Text::plain("previous outcome").into()],
                 ..Outcome::default()
             });
         }
@@ -581,7 +581,7 @@ fn page_batch_survives_navigation_and_rechecks_reloads_and_retains_results() {
             generation,
             Ok(Outcome {
                 applied: vec![download()],
-                failed: vec![(other_fix(), "busy".into())],
+                failed: vec![(other_fix(), Text::plain("busy").into())],
                 ..Outcome::default()
             }),
         ),

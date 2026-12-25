@@ -7,6 +7,7 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use wineo_core::paths::Paths;
+use wineo_core::text::Text;
 use wineo_core::trash;
 
 fn fixture() -> (crate::test_script::TempRoot, App) {
@@ -163,9 +164,9 @@ fn start_restore(app: &mut App, entry: &trash::Entry) -> u64 {
     app.change_generation
 }
 
-fn finish_restore(app: &mut App, generation: u64, id: &str) -> Result<(), String> {
+fn finish_restore(app: &mut App, generation: u64, id: &str) -> Result<(), CoreMessage> {
     let result = trash::restore(&app.paths, id)
-        .map_err(|error| app.paths.contract_text(&format!("{error:#}")));
+        .map_err(|error| CoreMessage::of(&error).contracted(&app.paths));
     send(app, Event::Restored(generation, result.clone()));
     result.map(|_| ())
 }
@@ -223,7 +224,9 @@ fn restore_success_and_collisions_are_reported_on_the_row() {
     native(&app.paths, "collision");
     let generation = start_restore(&mut app, &collision);
     let error = finish_restore(&mut app, generation, &collision.id).unwrap_err();
-    assert!(error.contains("already exists") || error.contains("collision"));
+    assert!(
+        error.to_string().contains("already exists") || error.to_string().contains("collision")
+    );
     assert_eq!(app.trash_page.row_errors.get(&collision.id), Some(&error));
 }
 
@@ -246,7 +249,7 @@ fn restore_refuses_a_replaced_prefix_and_plain_remove_notes_what_stays() {
     open_trash(&mut app);
     let generation = start_restore(&mut app, &entry);
     let error = finish_restore(&mut app, generation, &entry.id).unwrap_err();
-    assert!(error.contains("changed") || error.contains("identity"));
+    assert!(error.to_string().contains("changed") || error.to_string().contains("identity"));
     assert_eq!(app.trash_page.row_errors.get(&entry.id), Some(&error));
 }
 
@@ -295,7 +298,7 @@ fn restore_partial_success_stays_visible_after_the_entry_is_removed() {
 
     let generation = start_restore(&mut app, &entry);
     let error = finish_restore(&mut app, generation, &entry.id).unwrap_err();
-    assert!(error.contains("was not overwritten"));
+    assert!(error.to_string().contains("was not overwritten"));
     assert_eq!(app.trash_page.row_errors.get(&entry.id), Some(&error));
     assert!(app.paths.environment_config("desktop-game").exists());
     assert!(trash::list(&app.paths).unwrap().is_empty());
@@ -371,6 +374,7 @@ fn each_selector_builds_its_review_and_reviewed_selection_is_frozen() {
                 .result
                 .as_ref()
                 .unwrap_err()
+                .to_string()
                 .contains("changed since confirmation")
     }));
     assert!(
@@ -406,15 +410,21 @@ fn review_errors_are_shown_with_entries_and_remain_after_pruning() {
     assert_eq!(reviewed.entries[0].id, kept.id);
     assert_eq!(reviewed.errors.len(), 1);
     assert_eq!(reviewed.errors[0].0, damaged.id);
-    assert!(review_errors(&reviewed).unwrap().contains(&damaged.id));
+    assert!(
+        review_errors(&reviewed)
+            .unwrap()
+            .shown()
+            .contains(&damaged.id)
+    );
 
     let frozen = app.trash_page.review.clone().unwrap();
     send(&mut app, Event::Confirm);
     assert!(
         app.trash_page
             .error
-            .as_deref()
+            .as_ref()
             .unwrap()
+            .shown()
             .contains(&damaged.id)
     );
     let outcomes = trash_work::prune_selection(&app.paths, &frozen);
@@ -426,8 +436,9 @@ fn review_errors_are_shown_with_entries_and_remain_after_pruning() {
     assert!(
         app.trash_page
             .error
-            .as_deref()
+            .as_ref()
             .unwrap()
+            .shown()
             .contains(&damaged.id)
     );
 }
@@ -450,8 +461,9 @@ fn empty_review_and_invalid_days_show_short_feedback() {
         assert!(
             app.trash_page
                 .error
-                .as_deref()
+                .as_ref()
                 .unwrap()
+                .shown()
                 .contains("positive whole days")
         );
         assert!(!app.trash_page.reviewing);
@@ -778,7 +790,7 @@ fn real_pending_markers_recover_replaced_sources_and_show_restore_collisions() {
     send(&mut app, Event::Recover(restoring.id.clone()));
     let generation = app.change_generation;
     let error = trash_work::recover_entry(&app.paths, restoring.id.clone()).unwrap_err();
-    assert!(error.contains("collision"), "{error}");
+    assert!(error.to_string().contains("collision"), "{error}");
     send(&mut app, Event::Recovered(generation, Err(error.clone())));
     assert_eq!(
         app.trash_page.recovery_errors.get(&restoring.id),
@@ -834,7 +846,7 @@ fn only_one_management_change_runs_and_switching_keeps_its_result() {
         Some(removal::Change::Trash(Change::Restore { .. }))
     ));
     let result = trash::restore(&app.paths, &first.id)
-        .map_err(|error| app.paths.contract_text(&format!("{error:#}")));
+        .map_err(|error| CoreMessage::of(&error).contracted(&app.paths));
     send(&mut app, Event::Restored(generation, result));
     assert!(app.change.is_none());
     assert!(app.trash_page.notice.as_deref().unwrap().contains("first"));
@@ -860,7 +872,10 @@ fn stale_list_reads_are_dropped() {
         .clone();
     let _ = app.reload_trash_page();
     assert_ne!(app.trash_generation, stale);
-    send(&mut app, Event::Loaded(stale, Err("late read".into())));
+    send(
+        &mut app,
+        Event::Loaded(stale, Err(Text::plain("late read").into())),
+    );
     assert!(app.trash_page.loading);
     assert_eq!(
         app.trash_page
@@ -1145,14 +1160,14 @@ fn an_unparseable_entry_offers_no_delete() {
     assert!(dir.join("manifest.toml").exists());
 }
 
-/// Under the pseudo-locale the page shows only catalog text, besides names,
-/// trash ids, and core's English: listed, reviewed, pruned, restored, empty,
-/// and unreadable.
+/// Under the pseudo-locale the page shows only catalog text, the app's and
+/// core's, besides names, trash ids, paths, and what the system and the TOML
+/// parser say: listed, reviewed, pruned, restored, empty, and unreadable.
 #[test]
 fn the_trash_page_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
     wineo_l10n::with_language("en-x-pseudo", || {
-        let mut sweep = Sweep::default();
+        let mut sweep = Sweep::default().inside_brackets();
         let look = |sweep: &mut Sweep, place: &str, app: &App, data: &[&str]| {
             sweep.look(place, app.view(), app.window_size, data);
         };
@@ -1174,8 +1189,28 @@ fn the_trash_page_is_all_from_catalogs() {
         let winey = remove(&app, "winey");
         open_trash(&mut app);
         let ids = [kept.id.as_str(), damaged.id.as_str(), winey.id.as_str()];
-        let prefix = prefix.display().to_string();
-        let data = [&ids[..], &["kept", "damaged", "winey", &prefix]].concat();
+        let prefixes = app
+            .paths
+            .contract_text(&prefix.parent().unwrap().display().to_string());
+        let snapshots = format!("{prefixes}/.wineo-snapshots/winey");
+        let prefix = format!("{prefixes}/winey");
+        let folder = app.paths.trash_dir().join(&damaged.id);
+        let folder = folder.display().to_string();
+        let short_folder = app.paths.contract_text(&folder);
+        let data = [
+            &ids[..],
+            &["kept", "damaged", "winey"],
+            &[
+                &prefix,
+                &snapshots,
+                &folder,
+                &short_folder,
+                "manifest.toml",
+                // The TOML parser's own words.
+                "key with no value, expected `=`",
+            ],
+        ]
+        .concat();
         look(&mut sweep, "a list", &app, &data);
         let _ = review(&mut app, Selection::OlderThan(30));
         look(&mut sweep, "a review of older entries", &app, &data);
@@ -1187,16 +1222,7 @@ fn the_trash_page_is_all_from_catalogs() {
             .join("manifest.toml");
         fs::write(manifest, "not valid TOML = [").unwrap();
         let reviewed = review(&mut app, Selection::All);
-        let errors = reviewed
-            .errors
-            .iter()
-            .map(|(_, error)| error.clone())
-            .collect::<Vec<_>>();
-        let data = [
-            &data[..],
-            &errors.iter().map(String::as_str).collect::<Vec<_>>(),
-        ]
-        .concat();
+        assert_eq!(reviewed.errors.len(), 1);
         look(&mut sweep, "a review with an unreadable entry", &app, &data);
         let frozen = app.trash_page.review.clone().unwrap();
         send(&mut app, Event::Confirm);
@@ -1221,12 +1247,12 @@ fn the_trash_page_is_all_from_catalogs() {
         native(&app.paths, "back");
         load_current(&mut app);
         let generation = start_restore(&mut app, &entry);
-        let error = finish_restore(&mut app, generation, &entry.id).unwrap_err();
+        finish_restore(&mut app, generation, &entry.id).unwrap_err();
         look(
             &mut sweep,
             "a restore that collides",
             &app,
-            &[&entry.id, "back", &error],
+            &[&entry.id, "back"],
         );
 
         let (_root, mut app) = fixture();
@@ -1234,11 +1260,14 @@ fn the_trash_page_is_all_from_catalogs() {
         fs::create_dir_all(dir.parent().unwrap()).unwrap();
         fs::write(&dir, "trash storage is a file").unwrap();
         open_trash(&mut app);
-        let error = match &app.trash_page.snapshot {
-            Some(Err(error)) => error.clone(),
-            _ => panic!("the list can't be read"),
-        };
-        look(&mut sweep, "an unreadable trash", &app, &[&error]);
+        let system = fs::read_dir(&dir).unwrap_err().to_string();
+        let dir = app.paths.contract_text(&dir.display().to_string());
+        look(
+            &mut sweep,
+            "an unreadable trash",
+            &app,
+            &[&system, dir.as_str()],
+        );
         sweep.done();
     });
 }

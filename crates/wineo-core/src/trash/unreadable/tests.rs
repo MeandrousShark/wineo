@@ -3,6 +3,7 @@ use std::os::unix::fs::symlink;
 
 use super::super::*;
 use crate::environment::Environment;
+use crate::text::Text;
 use crate::validate::{self, Code, Fix};
 
 struct Fixture {
@@ -161,7 +162,7 @@ fn a_name_its_paths_contradict_blocks_every_environment() {
     assert_eq!(found.blocks, None);
     assert_eq!(
         found.deletable,
-        Err("wineo can't tell which environment it belongs to".to_owned())
+        Err(Text::plain("wineo can't tell which environment it belongs to").into())
     );
 }
 
@@ -185,20 +186,26 @@ fn every_check_failure_has_its_own_reason() {
         reason(&|m| m.id = "20200101T000000Z-00000000".into()),
         (
             game.clone(),
-            "its manifest is for entry 20200101T000000Z-00000000".into()
+            Text::plain("its manifest is for entry 20200101T000000Z-00000000").into()
         )
     );
     assert_eq!(
         reason(&|m| m.entry_identity.inode += 1),
-        (game.clone(), "its folder's identity changed".into())
+        (
+            game.clone(),
+            Text::plain("its folder's identity changed").into()
+        )
     );
     assert_eq!(
         reason(&|m| m.removed_at = "soon".into()),
-        (game, "unreadable removal time `soon`".into())
+        (game, Text::plain("unreadable removal time `soon`").into())
     );
     assert_eq!(
         reason(&|m| m.name = "../bad".into()),
-        (None, "invalid environment name `../bad`".into())
+        (
+            None,
+            Text::plain("invalid environment name `../bad`").into()
+        )
     );
 }
 
@@ -243,7 +250,7 @@ fn a_survey_lists_good_entries_next_to_an_unreadable_one() {
     let unreadable = &survey.unreadable[0];
     assert_eq!(unreadable.id, bad.id);
     assert_eq!(unreadable.blocks, None);
-    assert!(unreadable.reason.contains("can't be parsed"));
+    assert!(unreadable.reason.to_string().contains("can't be parsed"));
     assert!(unreadable.deletable.is_err());
 }
 

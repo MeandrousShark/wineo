@@ -15,6 +15,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::library::{store_value, table_mut};
 use crate::operation::Locks;
 use crate::paths::{Paths, resolve};
+use crate::text::Text;
 
 const SCHEMA_VERSION: i64 = 1;
 
@@ -420,7 +421,7 @@ pub fn delete(paths: &Paths, id: &str) -> Result<bool> {
     let path = theme_path(paths, id)?;
     let _guard = lock(paths)?;
     crate::files::remove_if_present(&path)
-        .context(|| format!("failed to remove {}", path.display()))
+        .context(|| Text::plain(format!("failed to remove {}", path.display())))
 }
 
 /// Writes an edited document, stamping `schema_version` on a hand-made file
@@ -441,7 +442,8 @@ fn editable(path: &Path, id: &str) -> Result<DocumentMut> {
             return Err(Error::UnknownTheme(id.to_owned()));
         }
         Err(error) => {
-            return Err(error).context(|| format!("failed to read {}", path.display()));
+            return Err(error)
+                .context(|| Text::plain(format!("failed to read {}", path.display())));
         }
     };
     let document = text

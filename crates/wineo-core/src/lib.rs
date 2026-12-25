@@ -61,6 +61,8 @@ pub mod search;
 #[cfg(target_os = "linux")]
 pub mod secret_service;
 pub mod settings;
+#[cfg(test)]
+mod shared_words_tests;
 pub mod shortcut;
 pub mod snapshot;
 pub mod source;
@@ -77,6 +79,7 @@ pub mod templates;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_support;
+pub mod text;
 pub mod themes;
 // Shared with the other crates and the integration tests, which include the
 // same file.

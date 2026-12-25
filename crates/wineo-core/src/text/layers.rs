@@ -1,0 +1,221 @@
+//! Reading an error's layers, from the outside in.
+
+use std::error::Error as StdError;
+
+use super::message::{Layer, Shared};
+use super::{Message, Text};
+use crate::Error;
+use crate::epic::Error as EpicError;
+use crate::gog::account::{AccountError, CallError};
+use crate::gog::covers::CoverError;
+use crate::gog::owned::LoadError as GogOwnedError;
+use crate::gog::update::galaxy::GalaxyError;
+use crate::heroic_import::PlanError;
+use crate::steam::appinfo::ReadError;
+use crate::steam::owned::OwnedError;
+
+/// How one error in a chain reads. Whatever its source is comes after it.
+enum Says<'a> {
+    /// A sentence of its own.
+    Text(Text),
+    /// A sentence with its source printed in it already, so what's read next
+    /// is that source's own.
+    Once(Text),
+    /// A message it holds.
+    Message(&'a Message),
+    /// Nothing of its own: it prints the error it stands for, whose source it
+    /// gives as its own.
+    Inner(&'a (dyn StdError + 'static)),
+    /// Nothing of its own: it prints its source, which is read next.
+    Source,
+    /// A whole error, printed in its place.
+    Whole(&'a anyhow::Error),
+}
+
+/// Every layer of `error`.
+pub(super) fn of(error: &anyhow::Error) -> Vec<Layer> {
+    read(error, false)
+}
+
+/// What the outermost error in `error` shows.
+pub(super) fn top(error: &anyhow::Error) -> Vec<Layer> {
+    read(error, true)
+}
+
+/// Every layer of an error that isn't anyhow's.
+pub(super) fn of_error(error: &(dyn StdError + 'static)) -> Vec<Layer> {
+    read_plain(error, false)
+}
+
+pub(super) fn top_error(error: &(dyn StdError + 'static)) -> Vec<Layer> {
+    read_plain(error, true)
+}
+
+fn read(error: &anyhow::Error, top: bool) -> Vec<Layer> {
+    let mut layers = Vec::new();
+    let mut attached = error
+        .downcast_ref::<Shared>()
+        .map(|shared| shared.0.as_ref());
+    let mut below = error.chain().count();
+    let mut printed = false;
+    for link in error.chain() {
+        below -= 1;
+        if std::mem::take(&mut printed) {
+            continue;
+        }
+        match attached {
+            Some(said) if said.below == below => {
+                layers.push(Layer::Message(said.message.parts().clone()));
+                attached = said.next.as_deref();
+            }
+            _ => printed = push(link, &mut layers),
+        }
+        if top && !layers.is_empty() {
+            break;
+        }
+    }
+    layers
+}
+
+fn read_plain(error: &(dyn StdError + 'static), top: bool) -> Vec<Layer> {
+    let mut layers = Vec::new();
+    let mut next = Some(error);
+    while let Some(link) = next {
+        let printed = push(link, &mut layers);
+        if top && !layers.is_empty() {
+            break;
+        }
+        next = link.source();
+        if printed {
+            next = next.and_then(StdError::source);
+        }
+    }
+    layers
+}
+
+/// Adds what `error` itself says. True when its source is in there too.
+fn push(error: &(dyn StdError + 'static), layers: &mut Vec<Layer>) -> bool {
+    // One wineo doesn't know is somebody else's, and stays as it is.
+    match known(error).unwrap_or_else(|| plain(error)) {
+        Says::Text(text) => layers.push(Layer::Text(text.0)),
+        Says::Once(text) => {
+            layers.push(Layer::Text(text.0));
+            return true;
+        }
+        Says::Message(message) => layers.push(Layer::Message(message.parts().clone())),
+        Says::Inner(inner) => return push(inner, layers),
+        Says::Source => {}
+        Says::Whole(error) => layers.extend(of(error)),
+    }
+    false
+}
+
+fn plain<'a>(error: &(dyn StdError + 'static)) -> Says<'a> {
+    Says::Text(Text::plain(error.to_string()))
+}
+
+/// Every error type core returns, with how it reads. One with nothing beside
+/// it isn't in the catalogs yet, and reads as its plain English. A test
+/// compares this with the types the source declares.
+macro_rules! known {
+    ($($type:ty $(=> $says:expr)?),+ $(,)?) => {
+        fn known<'a>(error: &'a (dyn StdError + 'static)) -> Option<Says<'a>> {
+            $(if let Some(error) = error.downcast_ref::<$type>() {
+                return Some(known!(@says error $(, $says)?));
+            })+
+            None
+        }
+
+        #[cfg(test)]
+        /// Each by the path it's declared at.
+        pub(super) fn known_types() -> Vec<&'static str> {
+            vec![$(std::any::type_name::<$type>()),+]
+        }
+    };
+    (@says $error:ident) => { plain($error) };
+    (@says $error:ident, $says:expr) => { $says($error) };
+}
+
+known! {
+    Text => |text: &Text| Says::Text(text.clone()),
+    Message => Says::Message,
+    Error => core,
+    EpicError => |error: &'a EpicError| match error {
+        EpicError::Core(error) => Says::Inner(error),
+        error => plain(error),
+    },
+    AccountError => |error: &'a AccountError| match error {
+        AccountError::Store(error) => Says::Inner(error),
+        error => plain(error),
+    },
+    CallError => |error: &'a CallError| match error {
+        CallError::Account(error) => Says::Inner(error),
+        error => plain(error),
+    },
+    GogOwnedError => |error: &'a GogOwnedError| match error {
+        GogOwnedError::Account(error) => Says::Inner(error),
+        error => plain(error),
+    },
+    GalaxyError => |error: &'a GalaxyError| match error {
+        GalaxyError::Layout(error) => Says::Inner(error),
+        error => plain(error),
+    },
+    PlanError => |error: &'a PlanError| match error {
+        PlanError::Config(error) => Says::Inner(error),
+        error => plain(error),
+    },
+    CoverError => |error: &'a CoverError| match error {
+        CoverError::Unavailable(error) | CoverError::Skipped(error) => Says::Whole(error),
+    },
+    OwnedError => |error: &OwnedError| match error {
+        OwnedError::Api(_) => Says::Source,
+        error => plain(error),
+    },
+    ReadError => |error: &ReadError| match error {
+        ReadError::Io(_) => Says::Once(Text::plain(error.to_string())),
+        error => plain(error),
+    },
+    crate::build_update::NotInstalled,
+    crate::download::RateLimited,
+    crate::edit::EditError,
+    crate::epic::art::ArtError,
+    crate::epic::game::GameError,
+    crate::epic::install::InstallError,
+    crate::epic::install::Unavailable,
+    crate::epic::launch::LaunchError,
+    crate::epic::update::UpdateError,
+    crate::files::Refused,
+    crate::gog::extras::ExtrasError,
+    crate::gog::folder::FolderError,
+    crate::gog::migrate::MigrateError,
+    crate::gog::package::PackageError,
+    crate::gog::product::LoadError,
+    crate::gog::update::UpdateError,
+    crate::gog::update::galaxy::LayoutError,
+    crate::gog::update::install::InstallError,
+    crate::gog::update::windows::SetupError,
+    crate::heroic_import::ApplyError,
+    crate::import::Cancelled,
+    crate::settings::CheckError,
+    crate::settings::RunnerChanged,
+    crate::steam::api::ApiError,
+    crate::steam::owned::LoadError,
+    crate::steam::vdf::ParseError,
+    crate::steamgriddb::DownloadRead,
+    crate::steamgriddb::DownloadStatus,
+    crate::targets::Refused,
+    crate::trash::Unverifiable => |error: &crate::trash::Unverifiable| Says::Text(error.text()),
+    wineo_gog::Error,
+    wineo_gog::ErrorKind,
+    wineo_gog::PasteError,
+}
+
+fn core(error: &Error) -> Says<'_> {
+    match error {
+        Error::Io { context, .. } => Says::Text(context.clone()),
+        Error::Edit(error) => Says::Inner(error),
+        Error::Network(error) => Says::Inner(&**error),
+        Error::StartFailed(message) => Says::Message(message),
+        error => plain(error),
+    }
+}

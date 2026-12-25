@@ -3,7 +3,7 @@
 use std::fs;
 use std::io;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 
 use crate::build_lock;
 use crate::config::{self, EnvironmentConfig, GlobalConfig};
@@ -11,6 +11,7 @@ use crate::desktop;
 use crate::environment::{self, Environment};
 use crate::gog::folder::{FolderError, FolderLock};
 use crate::paths::Paths;
+use crate::text::{Message, Say, Text, fail, text};
 
 use super::digest::{copy_verified, digest, digest_matches};
 use super::identity::{identity, parent, require, sync};
@@ -24,7 +25,7 @@ use super::{
 
 /// Rebuilds the desktop entries. The warning says the global config was
 /// passed over for defaults, which the entries were built from.
-fn reconcile(paths: &Paths, name: &str) -> Result<Option<String>> {
+fn reconcile(paths: &Paths, name: &str) -> Result<Option<Message>> {
     let path = paths.environment_config(name);
     let config = match fs::read_to_string(&path)
         .ok()
@@ -49,10 +50,7 @@ fn reconcile(paths: &Paths, name: &str) -> Result<Option<String>> {
                     entry.path == shortcut && entry.environment == name && entry.target == *target
                 })
             {
-                bail!(
-                    "unrelated desktop shortcut at {} was not overwritten",
-                    shortcut.display()
-                );
+                fail!("core-trash-restore-shortcut-unrelated", path = shortcut);
             }
         }
     }
@@ -71,10 +69,14 @@ fn reconcile(paths: &Paths, name: &str) -> Result<Option<String>> {
     };
     for change in changes {
         if let desktop::Change::Skipped { target, reason } = change {
-            bail!("environment restored, but desktop entry {target} was not created: {reason}");
+            fail!(
+                "core-trash-restore-shortcut-skipped",
+                target,
+                reason = Text::plain(reason)
+            );
         }
     }
-    Ok(loaded.warning)
+    Ok(loaded.warning.map(|warning| Text::plain(warning).into()))
 }
 
 pub(super) fn finish_entry(paths: &Paths, manifest: &Manifest) -> Result<()> {
@@ -93,10 +95,7 @@ pub(super) fn finish_entry(paths: &Paths, manifest: &Manifest) -> Result<()> {
                         .iter()
                         .all(|item| item.step == Step::Deleted || item.step == Step::Returned)
                     {
-                        bail!(
-                            "trash container contains unexpected data: {}",
-                            container.display()
-                        );
+                        fail!("core-trash-container-unexpected", path = container);
                     }
                 }
                 Err(err) => return Err(err.into()),
@@ -106,7 +105,7 @@ pub(super) fn finish_entry(paths: &Paths, manifest: &Manifest) -> Result<()> {
     let dir = entry_dir(paths, &manifest.id)?;
     let file = dir.join(MANIFEST);
     if fs::read_dir(&dir)?.count() != 1 {
-        bail!("trash entry contains unexpected data at {}", dir.display());
+        fail!("core-trash-entry-unexpected-data", path = dir);
     }
     fs::remove_file(&file)?;
     sync(&dir)?;
@@ -131,7 +130,7 @@ pub(super) fn restore_locked(
     manifest: &mut Manifest,
     rollback: bool,
     gog: &[FolderLock],
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Message>,
 ) -> Result<()> {
     restore_locked_noting(paths, manifest, rollback, gog, || Ok(()), notes)
 }
@@ -153,7 +152,7 @@ fn restore_locked_noting(
     rollback: bool,
     gog: &[FolderLock],
     published: impl FnOnce() -> Result<()>,
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Message>,
 ) -> Result<()> {
     let config = paths.environment_config(&manifest.name);
     // Held until the config is back, so no install takes the game between
@@ -161,7 +160,7 @@ fn restore_locked_noting(
     let mut _epic_claim = None;
     if !rollback && manifest.phase == Phase::Trashed {
         if identity(&config)?.is_some() {
-            bail!("environment `{}` already exists", manifest.name);
+            fail!("core-trash-restore-exists", name = manifest.name);
         }
         for lock in gog {
             if let Some(state) = lock.read()?
@@ -182,17 +181,17 @@ fn restore_locked_noting(
                 manifest
                     .prefix_reference
                     .as_deref()
-                    .ok_or_else(|| anyhow!("missing prefix reference"))?,
+                    .say(|| text!("core-trash-prefix-reference-missing"))?,
             )?;
             let expected = manifest
                 .prefix_identity
-                .ok_or_else(|| anyhow!("missing prefix identity"))?;
+                .say(|| text!("core-trash-prefix-identity-missing"))?;
             require(&original, expected)?;
         }
         for payload in &manifest.payloads {
             let (original, retained) = verify_parents(paths, payload)?;
             if identity(&original)?.is_some() {
-                bail!("restore collision at {}", original.display());
+                fail!("core-trash-restore-collision", path = original);
             }
             verified_retained(&retained, payload)?;
         }
@@ -202,10 +201,10 @@ fn restore_locked_noting(
         write_manifest(paths, manifest)?;
     }
     if !rollback && manifest.phase != Phase::Restoring {
-        bail!("trash entry is not restorable");
+        fail!("core-trash-restore-not-restorable");
     }
     if rollback && manifest.phase != Phase::Removing {
-        bail!("trash entry is not an interrupted removal");
+        fail!("core-trash-restore-not-removal");
     }
     if !rollback && manifest.prefix_present == Some(true) && !manifest.include_prefix {
         let prefix = resolved(paths, manifest.prefix_reference.as_deref().unwrap())?;
@@ -266,20 +265,21 @@ fn restore_locked_noting(
     } else {
         complete_entry(paths, manifest)
     };
-    completed.map_err(|err| match &library_warning {
-        Some(warning) => err.context(warning.clone()),
-        None => err,
-    })?;
+    match &library_warning {
+        Some(warning) => completed.say(|| warning.clone())?,
+        None => completed?,
+    }
     notes.extend(warning);
     if let Some(err) = desktop_error {
-        let err = anyhow!(
-            "environment {} was restored, but its desktop entries need attention: {err:#}",
-            manifest.name
-        );
-        return Err(match library_warning {
-            Some(warning) => err.context(warning),
-            None => err,
-        });
+        let failed = Err(text!(
+            "core-trash-restore-shortcuts-failed",
+            name = manifest.name,
+            error = Message::of(&err)
+        ));
+        return match library_warning {
+            Some(warning) => failed.say(|| warning),
+            None => Ok(failed?),
+        };
     }
     notes.extend(library_warning);
     Ok(())
@@ -291,7 +291,7 @@ fn restore_locked_noting(
 pub(super) fn keep_changed(
     paths: &Paths,
     manifest: &mut Manifest,
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Message>,
 ) -> Result<()> {
     let dir = entry_dir(paths, &manifest.id)?;
     let mut kept: Vec<Payload> = manifest
@@ -301,11 +301,14 @@ pub(super) fn keep_changed(
         .cloned()
         .collect();
     for payload in &kept {
-        notes.push(format!(
-            "{} changed after it was copied to the trash, so it stays as it is; the copy from before is in trash entry {}",
-            resolved(paths, &payload.original)?.display(),
-            manifest.id
-        ));
+        notes.push(
+            text!(
+                "core-trash-restore-kept",
+                path = resolved(paths, &payload.original)?,
+                id = manifest.id
+            )
+            .into(),
+        );
     }
     if !kept.iter().any(|payload| payload.kind == Kind::Config) {
         let source = paths.environment_config(&manifest.name);
@@ -316,15 +319,14 @@ pub(super) fn keep_changed(
             fs::remove_file(&retained)?;
         }
         let source_parent =
-            identity(parent(&source)?)?.ok_or_else(|| anyhow!("config storage unavailable"))?;
-        let destination_parent =
-            identity(&dir)?.ok_or_else(|| anyhow!("trash storage unavailable"))?;
+            identity(parent(&source)?)?.say(|| text!("core-trash-restore-config-storage"))?;
+        let destination_parent = identity(&dir)?.say(|| text!("core-trash-storage-unavailable"))?;
         let digest = digest(&source)?;
         copy_verified(&source, &retained, &digest)?;
-        let copied = identity(&retained)?.ok_or_else(|| anyhow!("config copy disappeared"))?;
+        let copied = identity(&retained)?.say(|| text!("core-trash-restore-config-copy-gone"))?;
         let cross = source_parent.mount != destination_parent.mount;
         let identity = if cross {
-            identity(&source)?.ok_or_else(|| anyhow!("config disappeared"))?
+            identity(&source)?.say(|| text!("core-trash-restore-config-gone"))?
         } else {
             copied
         };
@@ -475,7 +477,7 @@ fn return_config(paths: &Paths, manifest: &Manifest) -> Result<Option<Environmen
         .payloads
         .iter()
         .find(|payload| payload.kind == Kind::Config)
-        .ok_or_else(|| anyhow!("trash entry has no config payload"))?;
+        .say(|| text!("core-trash-restore-config-missing"))?;
     let original = resolved(paths, &payload.original)?;
     let retained = resolved(paths, &payload.retained)?;
     let mut original_identities = vec![payload.identity, retained_identity(payload)];
@@ -500,7 +502,7 @@ fn return_config(paths: &Paths, manifest: &Manifest) -> Result<Option<Environmen
             .ok()
             .and_then(|text| EnvironmentConfig::parse(&original, &text).ok()));
     }
-    bail!("config payload unavailable in trash entry {}", manifest.id)
+    fail!("core-trash-restore-config-unavailable", id = manifest.id)
 }
 
 pub(super) fn with_environment_build_locks<T>(
@@ -518,11 +520,11 @@ pub(super) fn with_environment_build_locks<T>(
 
 /// Restores a trashed environment. The notes are warnings to show, such as
 /// the global config having been passed over for defaults.
-pub fn restore(paths: &Paths, id: &str) -> Result<Vec<String>> {
+pub fn restore(paths: &Paths, id: &str) -> Result<Vec<Message>> {
     let mut notes = Vec::new();
     locked(paths, id, true, |manifest, gog| {
         if manifest.phase != Phase::Trashed {
-            bail!("entry {id} needs `wineo validate --fix` first");
+            fail!("core-trash-restore-needs-fix", id);
         }
         restore_locked(paths, manifest, false, gog, &mut notes)
     })?;

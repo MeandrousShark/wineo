@@ -7,11 +7,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fluent_bundle::{FluentArgs, FluentValue};
-use fluent_syntax::ast::{Entry, Expression, InlineExpression, Pattern, PatternElement, Resource};
+use fluent_syntax::ast::{Entry, Resource};
 use proc_macro2::{TokenStream, TokenTree};
 use syn::parse::{ParseStream, Parser};
 use syn::visit::Visit;
 
+use crate::arguments::{self, Uses};
 use crate::bundles::Bundles;
 use crate::languages::{EN_US, LANGUAGES, find};
 use crate::{Catalog, SHARED};
@@ -34,7 +35,65 @@ struct Message {
 /// with every argument a word. A select on a string argument only runs its
 /// default variant, so its other variants aren't fully exercised.
 pub fn catalogs(catalogs: &[Catalog]) -> Vec<String> {
+    checked(catalogs, false)
+}
+
+/// `catalogs` for core's, which a language can leave out as the table says.
+/// One that does has none at all. An argument that picks a plural form is
+/// never shown too, since Fluent would write its digits its own way.
+pub fn core_catalogs(catalogs: &[Catalog]) -> Vec<String> {
+    let mut problems = checked(catalogs, true);
+    let plural = plural_arguments(catalogs);
+    for (tag, id, uses) in uses_of(catalogs) {
+        for arg in plural.get(&id).into_iter().flatten() {
+            if uses.shown.contains(arg) {
+                problems.push(format!(
+                    "{tag}: {id} shows ${arg}, which only picks a plural form"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// What each message in `catalogs` does with its arguments, by tag and id.
+fn uses_of(catalogs: &[Catalog]) -> Vec<(&'static str, String, Uses)> {
+    let mut found = Vec::new();
+    for catalog in catalogs {
+        let resource =
+            fluent_syntax::parser::parse(catalog.source).unwrap_or_else(|(resource, _)| resource);
+        for entry in &resource.body {
+            if let Entry::Message(message) = entry
+                && let Some(value) = &message.value
+            {
+                let mut uses = Uses::default();
+                uses.of_pattern(value);
+                found.push((catalog.tag, message.id.name.to_owned(), uses));
+            }
+        }
+    }
+    found
+}
+
+/// The arguments that pick a plural form in any language, by message id.
+fn plural_arguments(catalogs: &[Catalog]) -> BTreeMap<String, BTreeSet<String>> {
+    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (_, id, uses) in uses_of(catalogs) {
+        found.entry(id).or_default().extend(uses.plural);
+    }
+    found
+}
+
+fn checked(catalogs: &[Catalog], core: bool) -> Vec<String> {
     let mut problems = Vec::new();
+    for catalog in catalogs.iter().filter(|_| core) {
+        if find(catalog.tag).is_some_and(|language| !language.core) {
+            problems.push(format!(
+                "{}: {} leaves core's messages out",
+                catalog.file, catalog.tag
+            ));
+        }
+    }
     let mut all: Vec<Catalog> = SHARED.to_vec();
     all.extend(catalogs.iter().filter(|catalog| !SHARED.contains(catalog)));
     let mut seen: BTreeMap<&str, BTreeMap<String, &str>> = BTreeMap::new();
@@ -96,7 +155,8 @@ pub fn catalogs(catalogs: &[Catalog]) -> Vec<String> {
     let reference = messages_of(catalogs, EN_US.tag);
     let others = LANGUAGES
         .iter()
-        .filter(|language| *language != EN_US && !language.is_pseudo());
+        .filter(|language| *language != EN_US && !language.is_pseudo())
+        .filter(|language| !core || language.core);
     for language in others {
         let tag = language.tag;
         let translated = messages_of(catalogs, tag);
@@ -150,6 +210,105 @@ pub fn usage(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
         }
     }
     problems
+}
+
+/// Every core `text!` and `fail!` in the non-test `.rs` files under `sources`
+/// names its message with a string literal that `en-US` has in `catalogs`,
+/// with exactly the arguments the message takes, each once, and as
+/// `count(..)` just those that pick a plural form; every message there is
+/// used, and is named `core-` something. Only the definitions of `text!` and
+/// `fail!` themselves are passed over.
+pub fn texts(sources: &[&Path], catalogs: &[Catalog]) -> Vec<String> {
+    let (mut problems, scanned) = live_scans(sources);
+    let known = messages_of(catalogs, EN_US.tag);
+    let plural = plural_arguments(catalogs);
+    let mut used = BTreeSet::new();
+    for (file, scan) in &scanned {
+        for (line, call) in &scan.texts {
+            let place = format!("{}:{line}", file.display());
+            let Some(TextCall {
+                id,
+                given,
+                counts,
+                twice,
+            }) = call
+            else {
+                problems.push(format!("{place}: needs a literal message id"));
+                continue;
+            };
+            used.insert(id.as_str());
+            for name in twice {
+                problems.push(format!("{place}: {id} is given {name} twice"));
+            }
+            let picks = plural.get(id);
+            for name in given {
+                let picks = picks.is_some_and(|picks| picks.contains(name));
+                match (picks, counts.contains(name)) {
+                    (true, false) => problems.push(format!(
+                        "{place}: {id} picks a plural form by {name}, so it takes count(..)"
+                    )),
+                    (false, true) => problems.push(format!(
+                        "{place}: {id} picks no plural form by {name}, so it takes no count(..)"
+                    )),
+                    _ => {}
+                }
+            }
+            match known.get(id) {
+                None => problems.push(format!("{place}: en-US has no message {id}")),
+                Some(takes) if takes != given => problems.push(format!(
+                    "{place}: {id} takes {takes:?}, but is given {given:?}"
+                )),
+                Some(_) => {}
+            }
+        }
+    }
+    for id in known.keys() {
+        if !used.contains(id.as_str()) {
+            problems.push(format!("en-US: {id} is never used"));
+        }
+        if !id.starts_with("core-") {
+            problems.push(format!("en-US: {id} doesn't start with core-"));
+        }
+    }
+    problems
+}
+
+/// No message id is in two of `sets`, which are registered together.
+pub fn distinct(sets: &[&[Catalog]]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut seen = BTreeSet::new();
+    for set in sets {
+        let ids = messages_of(set, EN_US.tag);
+        for id in ids.keys().filter(|id| seen.contains(*id)) {
+            problems.push(format!("en-US: {id} is in two crates' catalogs"));
+        }
+        seen.extend(ids.into_keys());
+    }
+    problems
+}
+
+/// The path of every type in the non-test `.rs` files under `source`, a
+/// crate's, that's an error, by a derive or an `impl`, in no particular
+/// order: the modules from the crate's root down, like `steam::api::ApiError`.
+///
+/// # Panics
+///
+/// When a file can't be read, which would leave its types out.
+pub fn error_types(source: &Path) -> Vec<String> {
+    let (problems, scanned) = live_scans(&[source]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let mut found = Vec::new();
+    for (file, scan) in scanned {
+        let file = file.strip_prefix(source).unwrap().with_extension("");
+        let mut modules: Vec<&str> = file.iter().filter_map(|part| part.to_str()).collect();
+        if matches!(modules.last(), Some(&("mod" | "lib" | "main"))) {
+            modules.pop();
+        }
+        for name in &scan.errors {
+            found.push([&modules[..], &[name]].concat().join("::"));
+        }
+    }
+    found
 }
 
 /// Every comparison in the non-test `.rs` files under `sources` that holds
@@ -343,6 +502,16 @@ fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
+/// A `text!` or `fail!` call as it's written.
+struct TextCall {
+    id: String,
+    given: BTreeSet<String>,
+    /// The arguments given as `count(..)`.
+    counts: BTreeSet<String>,
+    /// The arguments given more than once.
+    twice: BTreeSet<String>,
+}
+
 /// One file's live `tr!` calls, by line with the id when it's a string
 /// literal, and the files its `mod name;` declarations point at.
 struct Scan {
@@ -353,6 +522,13 @@ struct Scan {
     /// files their `mod name;` declare.
     inline: Vec<String>,
     calls: Vec<(usize, Option<String>)>,
+    /// Live `text!` and `fail!` calls, by line, read when the id is a string
+    /// literal.
+    texts: Vec<(usize, Option<TextCall>)>,
+    /// Whether the tokens being scanned define `text!` or `fail!`.
+    defining: bool,
+    /// The live types that are errors, each after its inline modules.
+    errors: Vec<String>,
     mods: Vec<(PathBuf, bool)>,
     /// Comparisons against a wordy literal: line, method or operator, and
     /// the literal.
@@ -369,6 +545,9 @@ impl Scan {
             test: false,
             inline: Vec::new(),
             calls: Vec::new(),
+            texts: Vec::new(),
+            defining: false,
+            errors: Vec::new(),
             mods: Vec::new(),
             comparisons: Vec::new(),
             widgets: Vec::new(),
@@ -399,6 +578,31 @@ impl Scan {
         if !self.test {
             self.calls.push((line, id));
         }
+    }
+
+    fn text(&mut self, line: usize, tokens: TokenStream) {
+        let call = text_call.parse2(without_dollars(tokens)).ok();
+        if !self.test && !(self.defining && call.is_none()) {
+            self.texts.push((line, call));
+        }
+    }
+
+    /// Notes a type that derives `Error`.
+    fn derived(&mut self, attrs: &[syn::Attribute], name: &syn::Ident) {
+        for attr in attrs.iter().filter(|attr| attr.path().is_ident("derive")) {
+            let paths = attr.parse_args_with(
+                syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+            );
+            if !self.test && paths.is_ok_and(|paths| paths.iter().any(is_error)) {
+                self.error(name);
+            }
+        }
+    }
+
+    fn error(&mut self, name: &syn::Ident) {
+        let mut path = self.inline.clone();
+        path.push(name.to_string());
+        self.errors.push(path.join("::"));
     }
 
     /// Where `mod name;` here finds its file, as rustc looks.
@@ -452,6 +656,14 @@ impl Scan {
                         self.call(ident.span().start().line, literal_id(group.stream()));
                     }
                 }
+                TokenTree::Ident(ident) if ident == "text" || ident == "fail" => {
+                    if let (Some(TokenTree::Punct(bang)), Some(TokenTree::Group(group))) =
+                        (tokens.get(at + 1), tokens.get(at + 2))
+                        && bang.as_char() == '!'
+                    {
+                        self.text(ident.span().start().line, group.stream());
+                    }
+                }
                 TokenTree::Group(group) => self.scan(group.stream()),
                 _ => {}
             }
@@ -462,6 +674,38 @@ impl Scan {
 impl<'ast> Visit<'ast> for Scan {
     fn visit_item(&mut self, item: &'ast syn::Item) {
         self.within(item_attrs(item), |scan| syn::visit::visit_item(scan, item));
+    }
+
+    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+        let was = self.defining;
+        self.defining |= item
+            .ident
+            .as_ref()
+            .is_some_and(|name| name == "text" || name == "fail");
+        syn::visit::visit_item_macro(self, item);
+        self.defining = was;
+    }
+
+    fn visit_item_struct(&mut self, item: &'ast syn::ItemStruct) {
+        self.derived(&item.attrs, &item.ident);
+        syn::visit::visit_item_struct(self, item);
+    }
+
+    fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
+        self.derived(&item.attrs, &item.ident);
+        syn::visit::visit_item_enum(self, item);
+    }
+
+    fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
+        if !self.test
+            && let Some((_, of, _)) = &item.trait_
+            && is_error(of)
+            && let syn::Type::Path(name) = &*item.self_ty
+            && let Some(name) = name.path.segments.last()
+        {
+            self.error(&name.ident);
+        }
+        syn::visit::visit_item_impl(self, item);
     }
 
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
@@ -523,6 +767,11 @@ impl<'ast> Visit<'ast> for Scan {
                 .first()
                 .map_or(0, |segment| segment.ident.span().start().line);
             self.call(line, literal_id(mac.tokens.clone()));
+        }
+        if let Some(name) = mac.path.segments.last()
+            && (name.ident == "text" || name.ident == "fail")
+        {
+            self.text(name.ident.span().start().line, mac.tokens.clone());
         }
         // syn leaves a macro's arguments as tokens, so a `tr!` inside
         // `format!`, or inside another `tr!`'s arguments, is found in them.
@@ -753,6 +1002,61 @@ fn line_of(expr: &syn::Expr) -> usize {
     expr.span().start().line
 }
 
+/// `std::error::Error`, or `thiserror`'s derive.
+fn is_error(path: &syn::Path) -> bool {
+    path.segments
+        .last()
+        .is_some_and(|last| last.ident == "Error" || last.ident == "StdError")
+}
+
+/// A `text!`'s id and its arguments, each `name = value` or a name alone.
+fn text_call(input: ParseStream) -> syn::Result<TextCall> {
+    let id: syn::LitStr = input.parse()?;
+    let mut call = TextCall {
+        id: id.value(),
+        given: BTreeSet::new(),
+        counts: BTreeSet::new(),
+        twice: BTreeSet::new(),
+    };
+    while input.parse::<Option<syn::Token![,]>>()?.is_some() && !input.is_empty() {
+        let name = input.parse::<syn::Ident>()?.to_string();
+        if input.parse::<Option<syn::Token![=]>>()?.is_some()
+            && is_count(&input.parse::<syn::Expr>()?)
+        {
+            call.counts.insert(name.clone());
+        }
+        if !call.given.insert(name.clone()) {
+            call.twice.insert(name);
+        }
+    }
+    Ok(call)
+}
+
+/// Whether `value` is a `count(..)` call.
+fn is_count(value: &syn::Expr) -> bool {
+    let syn::Expr::Call(call) = value else {
+        return false;
+    };
+    matches!(&*call.func, syn::Expr::Path(path)
+        if path.path.segments.last().is_some_and(|name| name.ident == "count"))
+}
+
+/// `tokens` with a macro's `$name` as `name`, so a call in its definition
+/// reads as one, and an id it only passes along isn't a literal.
+fn without_dollars(tokens: TokenStream) -> TokenStream {
+    tokens
+        .into_iter()
+        .filter(|token| !matches!(token, TokenTree::Punct(mark) if mark.as_char() == '$'))
+        .map(|token| match token {
+            TokenTree::Group(group) => {
+                let inside = without_dollars(group.stream());
+                proc_macro2::Group::new(group.delimiter(), inside).into()
+            }
+            token => token,
+        })
+        .collect()
+}
+
 /// The id when a `tr!`'s first argument is a string literal.
 fn literal_id(tokens: TokenStream) -> Option<String> {
     let first = |input: ParseStream| {
@@ -852,10 +1156,10 @@ fn messages(resource: &Resource<&str>) -> Vec<Message> {
             Entry::Message(message) => {
                 let mut args = BTreeSet::new();
                 if let Some(value) = &message.value {
-                    pattern_args(value, &mut args);
+                    arguments::of_pattern(value, &mut args);
                 }
                 for attribute in &message.attributes {
-                    pattern_args(&attribute.value, &mut args);
+                    arguments::of_pattern(&attribute.value, &mut args);
                 }
                 Some(Message {
                     id: message.id.name.to_owned(),
@@ -866,42 +1170,4 @@ fn messages(resource: &Resource<&str>) -> Vec<Message> {
             _ => None,
         })
         .collect()
-}
-
-fn pattern_args(pattern: &Pattern<&str>, args: &mut BTreeSet<String>) {
-    for element in &pattern.elements {
-        if let PatternElement::Placeable { expression } = element {
-            expression_args(expression, args);
-        }
-    }
-}
-
-fn expression_args(expression: &Expression<&str>, args: &mut BTreeSet<String>) {
-    match expression {
-        Expression::Select { selector, variants } => {
-            inline_args(selector, args);
-            for variant in variants {
-                pattern_args(&variant.value, args);
-            }
-        }
-        Expression::Inline(inline) => inline_args(inline, args),
-    }
-}
-
-fn inline_args(inline: &InlineExpression<&str>, args: &mut BTreeSet<String>) {
-    match inline {
-        InlineExpression::VariableReference { id } => {
-            args.insert(id.name.to_owned());
-        }
-        InlineExpression::FunctionReference { arguments, .. } => {
-            for positional in &arguments.positional {
-                inline_args(positional, args);
-            }
-            for named in &arguments.named {
-                inline_args(&named.value, args);
-            }
-        }
-        InlineExpression::Placeable { expression } => expression_args(expression, args),
-        _ => {}
-    }
 }
