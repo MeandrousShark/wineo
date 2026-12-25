@@ -99,6 +99,9 @@ import-steam-column-size
 import-steam-column-state
 import-steam-not-found
 import-steam-key-check-failed
+import-heroic-origin-native
+import-heroic-kind-native
+import-heroic-kind-system
 import-heroic-label-issue
 import-heroic-list-exe
 import-heroic-mode-adopt
@@ -168,9 +171,6 @@ heroic-label-copy-to
 heroic-label-desktop
 heroic-yes
 heroic-no
-import-heroic-kind-native
-import-heroic-kind-system
-import-heroic-origin-native
 steam-which-game
 steam-review-game
 steam-review-state

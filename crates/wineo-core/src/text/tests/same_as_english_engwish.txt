@@ -1,6 +1,6 @@
 # Engwish messages that read exactly like en-US: they hold only names, words a
 # person types, words the spelling rules leave plain, or words with no r or l to
-# respell. Grouped by file.
+# respell. An id with a case after it is that case alone. Grouped by file.
 
 # app.ftl
 core-app-steam-not-found
@@ -37,6 +37,7 @@ core-config-emulation-needs
 core-config-emulation-needs-two
 core-config-value-steam
 core-config-value-command
+core-config-value-unknown[field=window]
 core-config-value-bool
 core-config-value-count
 core-config-value-arch
@@ -62,18 +63,25 @@ core-epic-command-exit-code
 core-epic-command-timed-out
 core-epic-output-not-json
 core-epic-output-no-account
+core-epic-output-field[kind=object]
+core-epic-output-field[kind=text]
+core-epic-output-field-at[kind=object]
+core-epic-output-field-at[kind=text]
 core-epic-logged-out
 core-epic-login-rejected
 core-epic-login-rejected-why
 core-epic-login-not-a-code
 core-epic-logout-failed
 core-epic-owned-failed
+core-epic-busy[work=update]
 core-epic-record-names-other
 core-epic-record-names-key
 core-epic-installed-unreadable
 core-epic-install-not-owned
 core-epic-folder-no-name
 core-epic-folder-not-utf8
+core-epic-dlc-failed[work=update]
+core-epic-check-failed[work=update]
 
 # error.ftl
 core-error-env-assignment
@@ -85,6 +93,8 @@ core-error-theme-unknown
 core-error-busy-config
 core-error-busy-steam-app
 core-error-busy-environment-hook
+core-error-prefix-layout[needed=proton-one]
+core-error-prefix-layout[needed=wine-one]
 core-error-program-not-found
 core-error-art-format
 core-error-icon-decode
@@ -110,6 +120,7 @@ core-gog-galaxy-setup-unresolved
 core-gog-galaxy-md5-unknown
 core-gog-galaxy-review-pin
 core-gog-galaxy-review-unpin
+core-gog-galaxy-track-change
 
 # gog-package.ftl
 core-gog-package-path-utf8
@@ -126,6 +137,7 @@ core-gog-package-used-twice
 
 # gog-update.ftl
 core-gog-id-not-text
+core-gog-update-later[work=update]
 core-gog-update-cant
 core-gog-update-no-game
 core-gog-package-unopened
@@ -134,6 +146,8 @@ core-gog-setup-no-exit-code
 core-gog-setup-path
 core-gog-publish-missing
 core-gog-publish-nul
+core-gog-update-heading[work=update]
+core-gog-update-finished[work=update]
 core-gog-review-left
 core-gog-review-unpacked
 core-gog-progress-unpack
@@ -150,6 +164,8 @@ core-gog-heroic-other-at
 core-gog-heroic-place
 core-gog-owned-failed
 core-gog-dlc-unnamed
+core-gog-art-kind[kind=grid]
+core-gog-art-kind[kind=icon]
 core-gog-art-format
 core-gog-cover-none
 core-gog-steamgriddb-no-game
@@ -158,6 +174,8 @@ core-gog-migrate-no-info
 core-gog-migrate-task-no-path
 core-gog-migrate-task-outside
 core-gog-migrate-id-invalid
+core-gog-review-environment[kind=existing]
+core-gog-track
 core-gog-review-prefix
 
 # heroic.ftl
@@ -191,10 +209,12 @@ core-library-field-invalid
 core-library-button-taken
 core-library-button-taken-none
 core-library-found-nothing
+core-library-expected-bool
 core-library-expected-text
 core-library-expected-one-of
 core-library-expected-app-id
 core-library-expected-theme-id
+core-library-expected-theme-kind[kind=light]
 
 # list.ftl
 core-list-and
@@ -203,6 +223,7 @@ core-list-last-and
 core-list-last-or
 
 # operation.ftl
+core-operation-doing[operation=update]
 core-operation-using
 core-operation-changing
 
@@ -217,7 +238,6 @@ core-runners-skip-no-wineserver
 core-runners-skip-no-file
 core-runners-wineserver-signal
 core-runners-crossover-busy-unknown
-core-runners-crossover-win32
 core-runners-emulator-rom-parent
 core-runners-emulator-no-flatpak
 
@@ -259,6 +279,17 @@ core-trash-syncing
 core-trash-prune-age
 
 # validate.ftl
+core-validate-not-on-macos[feature=components]
+core-validate-not-on-macos[feature=epic]
+core-validate-not-on-macos[feature=external-runners]
+core-validate-not-on-macos[feature=gamemode]
+core-validate-not-on-macos[feature=gamescope]
+core-validate-not-on-macos[feature=gog]
+core-validate-not-on-macos[feature=mangohud]
+core-validate-not-on-macos[feature=snapshots]
+core-validate-not-on-macos[feature=steam]
+core-validate-not-on-macos[feature=wayland]
+core-validate-not-on-macos[feature=winetricks]
 core-validate-runner-download
 core-validate-rom-missing
 core-validate-steam-not-found

@@ -66,7 +66,7 @@ settings-target-enter-name = Enter a name.
 
 ## Why Show advanced settings can't be turned off yet.
 
-settings-hold-edits = Keep safe or wevewt advanced changes fiwst, pwease.
+settings-hold-edits = Keep safe or wevewt advanced changes fiwst.
 settings-hold-new-env = Add or cwear the new vawiabwe fiwst.
 
 

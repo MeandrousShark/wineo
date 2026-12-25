@@ -1822,7 +1822,7 @@ fn engwish_reads_differently_unless_the_message_is_listed() {
 
 #[test]
 fn no_message_about_a_loss_has_a_face_and_every_face_ends_a_sentence() {
-    assert_eq!(check::faces(SHARED), Vec::<String>::new());
+    assert_eq!(check::faces(SHARED, ""), Vec::<String>::new());
 }
 
 fn beside(english: &'static str, engwish: &'static str) -> [Catalog; 2] {
@@ -1840,8 +1840,7 @@ fn a_message_left_in_english_is_listed_and_a_listed_one_is_in_english() {
         "a = Same\nb = Wed\nc = { $x }: { \", \" }\nd = { $n ->\n    [one] A dog\n   *[other] Dogs\n}\n",
     );
     let check = |listed, most| check::same_as_english(&catalogs, "en-x-engwish", listed, most);
-    let same =
-        |id| format!("en-x-engwish/x.ftl: {id} is the same as en-US; translate it, or list it");
+    let same = |id| format!("en-x-engwish: {id} is the same as en-US; translate it, or list it");
     let stale = |id| format!("{id} is listed, but it's translated, gone, or has no words");
     assert_eq!(check("", 1000), [same("a"), same("d")]);
     assert_eq!(check("# why\n\na\n d \n", 667), Vec::<String>::new());
@@ -1857,9 +1856,31 @@ fn a_message_left_in_english_is_listed_and_a_listed_one_is_in_english() {
 }
 
 #[test]
+fn a_case_left_in_english_is_listed_too() {
+    let catalogs = beside(
+        "a = Pick { $kind ->\n    [icon] icon\n    [grid] grid\n   *[none] { $n }\n}\nb = { $kind ->\n   *[icon] { $n ->\n        [one] an icon\n       *[other] all icons\n    }\n}\n",
+        "a = Choose { $kind ->\n    [icon] icon\n    [grid] gwid\n   *[none] { $n }\n}\nb = { $kind ->\n   *[icon] { $n ->\n        [one] one icon\n       *[other] all icons\n    }\n}\n",
+    );
+    let check = |listed| check::same_as_english(&catalogs, "en-x-engwish", listed, 0);
+    let same = |id| format!("en-x-engwish: {id} is the same as en-US; translate it, or list it");
+    assert_eq!(
+        check(""),
+        [same("a[kind=icon]"), same("b[kind=icon][n=other]")]
+    );
+    assert_eq!(
+        check("a[kind=icon]\nb[kind=icon][n=other]"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        check("a[kind=grid]\na[kind=icon]\nb[kind=icon][n=other]"),
+        ["a[kind=grid] is listed, but it's translated, gone, or has no words"]
+    );
+}
+
+#[test]
 fn a_face_on_a_message_about_a_loss_or_a_secret_is_named() {
     let message = |text: &str| -> &'static str { format!("a = {text}\n").leak() };
-    let problems = |english, engwish| check::faces(&beside(message(english), message(engwish)));
+    let problems = |english, engwish| check::faces(&beside(message(english), message(engwish)), "");
     let named = |found: &[String]| has(found, "about losing something or a secret");
     for english in [
         "Deleting it",
@@ -1878,6 +1899,38 @@ fn a_face_on_a_message_about_a_loss_or_a_secret_is_named() {
         "the secret's safe",
         "{ $n ->\n    [one] A thing\n   *[other] Lost things\n}",
         "{ \"Lost\" }",
+        "Abandon it",
+        "Clear it",
+        "It's corrupted",
+        "Damaged",
+        "Destroys it",
+        "Dropped",
+        "Forget it",
+        "Forgot it",
+        "The Keychain",
+        "Your keyring",
+        "Killed",
+        "Overwrote it",
+        "Pruning",
+        "Recovered",
+        "Removed",
+        "Replaces it",
+        "Reset it",
+        "Revert it",
+        "The rollback",
+        "The trash",
+        "Undo",
+        "Uninstalled",
+        "Unregistered",
+        "Unsaved changes",
+        "Moved aside",
+        "It's gone",
+        "An API key",
+        "Two keys",
+        "Kept as plain\n    text",
+        "Roll back",
+        "Rolled back",
+        "Rolling back",
     ] {
         let found = problems(english, "Oh >w<");
         assert!(named(&found), "{english}: {found:?}");
@@ -1887,6 +1940,13 @@ fn a_face_on_a_message_about_a_loss_or_a_secret_is_named() {
         "UwU oh",
         "Oh :D now",
         "{ $n ->\n    [one] Oh ;w;.\n   *[other] Oh\n}",
+        "Oh noes, it's gone",
+        "Oh\n    noes",
+        "Yay!",
+        "Do it, pwease.",
+        "Oopsie",
+        "A smol one",
+        "A teeny one",
     ] {
         let found = problems("Deleting it", engwish);
         assert!(named(&found), "{engwish}: {found:?}");
@@ -1897,6 +1957,10 @@ fn a_face_on_a_message_about_a_loss_or_a_secret_is_named() {
         // A variable's name isn't words, and neither is part of one.
         ("{ $token } is set", "{ $token } is set :3"),
         ("The closet", "The cwoset uwu"),
+        // Only a grave one can't be light.
+        ("Saved", "Yay, saved, pwease"),
+        // Part of a word isn't one.
+        ("Deleted", "Deweted yayness"),
     ] {
         assert_eq!(
             problems(english, engwish),
@@ -1907,13 +1971,89 @@ fn a_face_on_a_message_about_a_loss_or_a_secret_is_named() {
 }
 
 #[test]
+fn a_message_that_may_be_light_is_listed_with_why_while_it_is() {
+    let catalogs = beside(
+        "a = The trash is empty\nb = Deleted\nc = Trash\n",
+        "a = The twash is empty :3\nb = Yay, deweted\nc = Twash\n",
+    );
+    let check = |fine| check::faces(&catalogs, fine);
+    let light = |id, what| {
+        format!("en-x-engwish/x.ftl: {id} has {what}, but it's about losing something or a secret")
+    };
+    let stale = |id| format!("{id} is listed, but it doesn't need to be");
+    assert_eq!(check(""), [light("a", ":3"), light("b", "yay")]);
+    assert_eq!(
+        check("# why\n\na: nothing's in it\n b: fine \n"),
+        Vec::<String>::new()
+    );
+    assert_eq!(check("a: x\nb: x\nc: x\nd: x"), [stale("c"), stale("d")]);
+    assert_eq!(
+        check("a: x\na: y\nb"),
+        [
+            "a is listed twice".to_owned(),
+            "b needs an id and a reason".to_owned(),
+            light("b", "yay")
+        ]
+    );
+}
+
+#[test]
+fn a_translation_has_every_case_its_english_has() {
+    const ENGLISH: &str = "a = { $kind ->\n    [wine] Wine\n   *[other] Other { $n ->\n        [one] thing\n       *[other] things\n    }\n}\n";
+    let check = |engwish| {
+        let mut problems = check::core_catalogs(&beside(ENGLISH, engwish));
+        problems.retain(|problem| problem.contains("picks its words"));
+        problems
+    };
+    let kinds = |cases| {
+        format!(
+            "en-x-engwish: a picks its words by {cases}, but en-US's by {{(\"kind\", {{\"other\", \"wine\"}})}}"
+        )
+    };
+    for engwish in [
+        ENGLISH,
+        // Other plurals, another order, and another default.
+        "a = { $kind ->\n    [other] Othew { $n ->\n        [0] nothing\n        [few] some\n       *[other] things\n    }\n   *[wine] Wine\n}\n",
+        // The choice picked inside the plural.
+        "a = { $n ->\n    [one] { $kind ->\n        [wine] Wine\n       *[other] Othew\n    }\n   *[other] { $kind ->\n        [wine] Wine\n       *[other] Othews\n    }\n}\n",
+    ] {
+        assert_eq!(check(engwish), Vec::<String>::new(), "{engwish}");
+    }
+    for (engwish, cases) in [
+        (
+            "a = { $kind ->\n    [whine] Wine\n   *[other] { $n }\n}\n",
+            r#"{("kind", {"other", "whine"})}"#,
+        ),
+        (
+            "a = { $kind ->\n    [wine] Wine\n    [proton] Pwoton\n   *[other] { $n }\n}\n",
+            r#"{("kind", {"other", "proton", "wine"})}"#,
+        ),
+        ("a = { $kind } { $n }\n", "{}"),
+        // Dropped in only one of the two places it's picked.
+        (
+            "a = { $n ->\n    [one] { $kind ->\n        [wine] Wine\n       *[other] Othew\n    }\n   *[other] { $kind ->\n        [whine] Wine\n       *[other] Othews\n    }\n}\n",
+            r#"{("kind", {"other", "whine"}), ("kind", {"other", "wine"})}"#,
+        ),
+    ] {
+        assert_eq!(check(engwish), [kinds(cases)], "{engwish}");
+    }
+}
+
+#[test]
 fn a_face_a_full_stop_would_follow_is_named() {
-    let ends = |engwish| check::faces(&beside("a = Saved\n", engwish));
+    let ends = |engwish| check::faces(&beside("a = Saved\n", engwish), "");
     for (engwish, face) in [
         ("a = Saved :D\n", ":D"),
         ("a = Saved o.o\n", "o.o"),
         ("a = Saved nyaa\n", "nyaa"),
         ("a = { $x } TwT\n", "TwT"),
+        ("a = Saved (>w<)\n", "(>w<)"),
+        ("a = Saved :-)\n", ":-)"),
+        ("a = Saved ^^\n", "^^"),
+        ("a = Saved <3\n", "<3"),
+        ("a = Saved owo~\n", "owo~"),
+        ("a = Saved XD\n", "XD"),
+        ("a = Saved 0_0\n", "0_0"),
         (
             "a = { $n ->\n    [one] Saved :D\n   *[other] Saved >w<\n}\n",
             ":D",
@@ -1933,6 +2073,16 @@ fn a_face_a_full_stop_would_follow_is_named() {
         "a = Saved...\n",
         "a = Saved to { $x }\n",
         "a = Saved --x\n",
+        "a = Saved ->\n",
+        "a = Saved <->\n",
+        "a = Saved <DIR>\n",
+        "a = Saved 3.0\n",
+        "a = Saved 0.0\n",
+        "a = Saved ---\n",
+        "a = Saved two\n",
+        "a = Saved (x)\n",
+        "a = Saved ~\n",
+        "a = Saved on Windows XP\n",
         "a = Saved :\n",
     ] {
         assert_eq!(ends(engwish), Vec::<String>::new(), "{engwish}");

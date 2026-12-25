@@ -328,5 +328,6 @@ fn engwish_reads_differently_unless_the_message_is_listed() {
 
 #[test]
 fn no_message_about_a_loss_has_a_face_and_every_face_ends_a_sentence() {
-    assert_eq!(check::faces(CATALOGS), Vec::<String>::new());
+    let problems = check::faces(CATALOGS, include_str!("light_messages.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

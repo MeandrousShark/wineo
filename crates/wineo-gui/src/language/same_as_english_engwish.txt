@@ -1,6 +1,6 @@
 # Engwish messages that read exactly like en-US: they hold only names, words a
 # person types, words the spelling rules leave plain, or words with no r or l to
-# respell. Grouped by file.
+# respell. An id with a case after it is that case alone. Grouped by file.
 
 # flow-imports.ftl
 flow-clone-name-placeholder
@@ -9,9 +9,18 @@ flow-clone-changed
 flow-artwork-tile-icon
 flow-artwork-tile-grid
 flow-artwork-choose-image
+flow-artwork-select[kind=icon]
 flow-artwork-game-title
 flow-artwork-no-matches
+flow-artwork-checking[kind=icon]
 flow-artwork-fetching-kind
+flow-artwork-none-found[kind=icon]
+flow-artwork-none-found-for[kind=icon]
+flow-artwork-kind-error[kind=icon]
+flow-artwork-kind-label[kind=icon]
+flow-artwork-could-not-store[kind=icon]
+flow-artwork-could-not-fetch[kind=icon]
+flow-artwork-unsupported[kind=icon]
 flow-artwork-changed
 flow-prefix-picker-destination
 flow-prefix-game
@@ -110,6 +119,7 @@ gog-title-games
 gog-tile-in-heroic
 gog-issue-game
 gog-issue-heroic
+gog-issue-conflict[count=2]
 gog-install-finish
 gog-track-galaxy
 gog-installed-estimate
@@ -122,6 +132,8 @@ gog-update-button-finish
 gog-update-button-switch
 gog-update-now-owns
 epic-title-games
+epic-stalled[minutes=one]
+epic-stalled[minutes=other]
 epic-update-title-finished
 epic-update-button-update
 epic-update-button-finish
@@ -299,13 +311,16 @@ portable-took-full-space
 portable-keep-editing
 art-where-hero
 art-not-picked
+art-select-artwork[kind=icon]
 art-no-matches
+art-picker-title[kind=icon]
 art-game
 art-change
 art-settings
 art-showing
 art-find
 art-fetch-missing
+art-enter-path[kind=icon]
 art-choose-game
 art-game-matches
 art-use-game
@@ -327,6 +342,8 @@ art-best-match
 art-other-size
 checkup-fixing
 checkup-nothing-fixed
+checkup-fix-art-record-target[kind=icon]
+checkup-fix-art-record[kind=icon]
 log-copy
 log-copied
 log-jump-to-end
@@ -436,6 +453,7 @@ settings-gog-opening
 settings-gog-login-absent
 settings-epic-opening
 settings-epic-login-absent
+settings-theme-not-saved
 
 # words.ftl
 state-exited

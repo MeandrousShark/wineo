@@ -34,7 +34,8 @@ struct Message {
 /// than the pseudo-locale; no message id appears twice in a language,
 /// counting the shared catalogs; every message has a value and formats
 /// without a Fluent error; and every shipped language has every `en-US`
-/// message in `catalogs` and no others, with the same argument names.
+/// message in `catalogs` and no others, with the same argument names and the
+/// same cases to pick from, but for plurals.
 ///
 /// Formatting runs once with every argument set to each of 0, 1, 2, and 5,
 /// which reaches each plural branch English and its relatives have, and once
@@ -179,6 +180,7 @@ fn checked(catalogs: &[Catalog], core: bool) -> Vec<String> {
             problems.push(format!("{tag}: {id} isn't in en-US"));
         }
     }
+    problems.extend(wording::choices(catalogs));
     problems
 }
 

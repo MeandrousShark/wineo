@@ -3,8 +3,10 @@
 
 use std::fs;
 
+use wineo_core::operation::{Locks, Operation};
+
 use crate::common::pseudo::{self, pseudo};
-use crate::common::{Fixture, assert_success, stderr, stdout, trash_id, wait_for};
+use crate::common::{Fixture, assert_success, stderr, stdout, trash_id, wait_for, write_script};
 
 /// `game` in the trash with a manifest nothing can parse.
 fn unreadable() -> (Fixture, String) {
@@ -103,6 +105,50 @@ fn an_error_of_cores_speaks_engwish_on_the_screen_and_english_in_json() {
     assert_eq!(worded.status.code(), plain.status.code());
 }
 
+/// `--json` of a fix, with its exit code, in English and in Engwish. `retired`
+/// can always be fixed, and `oldgame` is there, and busy, when `fails`.
+fn fixed_json(fails: bool) -> [(String, Option<i32>); 2] {
+    ["en-US", ENGWISH].map(|tag| {
+        let f = Fixture::new();
+        f.stray_state("retired");
+        let _busy = fails.then(|| {
+            f.stray_state("oldgame");
+            Locks::new(&f.paths())
+                .acquire(Operation::Snapshot, "oldgame", &[])
+                .unwrap()
+        });
+        let mut command = f.wineo();
+        command
+            .env("WINEO_LANGUAGE", tag)
+            .args(["validate", "--json", "--fix"]);
+        let output = command.output().unwrap();
+        assert_eq!(stderr(&output), "");
+        let root = f.root.path().display().to_string();
+        (stdout(&output).replace(&root, "ROOT"), output.status.code())
+    })
+}
+
+#[test]
+fn json_that_succeeds_or_partly_fails_is_english_in_engwish() {
+    let [plain, worded] = fixed_json(false);
+    assert!(
+        plain.0.contains("Remove retired's leftover state"),
+        "{plain:?}"
+    );
+    assert_eq!(plain.1, Some(0));
+    assert_eq!(worded, plain);
+
+    let [plain, worded] = fixed_json(true);
+    for part in [
+        "Remove retired's leftover state",
+        "environment `oldgame` is busy: a snapshot operation is running",
+    ] {
+        assert!(plain.0.contains(part), "{plain:?}");
+    }
+    assert_eq!(plain.1, Some(1));
+    assert_eq!(worded, plain);
+}
+
 #[test]
 fn a_runs_log_is_english_in_engwish() {
     let logs = ["en-US", ENGWISH].map(|tag| {
@@ -134,4 +180,36 @@ after = "exit 3"
             .replace(&f.root.path().display().to_string(), "ROOT")
     });
     assert_eq!(logs[1], logs[0]);
+}
+
+#[test]
+fn a_failed_launchs_log_is_english_in_engwish() {
+    let [plain, worded] = ["en-US", ENGWISH].map(|tag| {
+        let f = Fixture::new();
+        let program = f.root.path().join("game.sh");
+        write_script(&program, "#!/nonexistent\n");
+        let config = f.config_dir().join("environments/dusk.toml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let exe = program.display();
+        fs::write(
+            config,
+            format!("kind = \"native\"\n[targets.game]\nexe = \"{exe}\"\n"),
+        )
+        .unwrap();
+        let mut command = f.wineo();
+        command.env("WINEO_LANGUAGE", tag).args(["start", "dusk"]);
+        let started = command.output().unwrap();
+        assert_eq!(started.status.code(), Some(1), "{}", stderr(&started));
+        wait_for("the failure in the log", || f.log("dusk").ends_with('\n'));
+        let root = f.root.path().display().to_string();
+        [stderr(&started), f.log("dusk")].map(|text| text.replace(&root, "ROOT"))
+    });
+    assert!(
+        plain[1].contains("error: failed to start ROOT/game.sh: "),
+        "{}",
+        plain[1]
+    );
+    assert_eq!(worded[1], plain[1]);
+    // Only the screen's is in Engwish.
+    assert_ne!(worded[0], plain[0]);
 }
