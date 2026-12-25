@@ -725,20 +725,14 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
             "RimWorldLinux",
         ];
         let mut sweep = Sweep::default();
-        // Core-composed values: core's review value cells, each product's
-        // change, a progress line from core's Reporter, and the warnings
-        // core's report carries.
+        // Core-composed values: the review's folder and size, which no
+        // language words, and the test's own plain warnings.
         sweep.core_composed(
             pending
                 .review_rows(|path| path.display().to_string())
                 .into_iter()
+                .filter(|(label, _)| matches!(label, ReviewLabel::Folder | ReviewLabel::Download))
                 .map(|(_, value)| value),
-        );
-        sweep.core_composed(
-            pending
-                .changes(&updated())
-                .into_iter()
-                .map(|(_, change)| change),
         );
         let progress = wineo_core::gog::update::Reporter::new(
             pending.product_labels(),
@@ -752,7 +746,6 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         })
         .map(|line| crate::language::text(&line))
         .expect("the first download line");
-        sweep.core_composed([progress.clone()]);
         sweep.core_composed(updated().warnings);
         let size = iced::Size::new(900.0, 2000.0);
         let look = |sweep: &mut Sweep, place: &str, page: &Page, data: &[&str]| {
@@ -833,6 +826,7 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
             windows
                 .review_rows(|path| path.display().to_string())
                 .into_iter()
+                .filter(|(label, _)| matches!(label, ReviewLabel::Folder))
                 .map(|(_, value)| value),
         );
         // Core's error, which stays English.

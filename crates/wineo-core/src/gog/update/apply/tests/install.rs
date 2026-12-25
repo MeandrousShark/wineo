@@ -1284,8 +1284,8 @@ fn a_bad_language_is_refused_in_words_that_can_be_translated() {
     let message = crate::text::Message::of(&error);
     let worded = with_catalog(
         "en-x-pseudo",
-        "core-config-language-invalid = BAD TAG",
+        "core-config-language-invalid = BAD TAG: { $reason }\ncore-config-value-language = LIKE en-US",
         || message.worded(find("en-x-pseudo").unwrap()),
     );
-    assert_eq!(worded.text, "BAD TAG");
+    assert_eq!(worded.whole(), "BAD TAG: LIKE en-US");
 }

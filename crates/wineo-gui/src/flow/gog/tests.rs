@@ -1848,9 +1848,7 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             "win64",
         ];
         let mut sweep = Sweep::default();
-        // Core-composed values: the review rows' value cells, from core's
-        // own rows, and the line core's extras report. Their labels must
-        // still be the app's.
+        // Core-composed values: the review's folders, which are paths.
         sweep.core_composed(
             [DISCO, RIMWORLD]
                 .iter()
@@ -1860,8 +1858,7 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
                         .migration
                         .review_rows(prepared.heroic.clone(), |path| path.display().to_string())
                 })
-                // The page leaves the runner row out.
-                .filter(|(label, _)| !matches!(label, ReviewLabel::Runner))
+                .filter(|(label, _)| matches!(label, ReviewLabel::Folder))
                 .map(|(_, value)| value),
         );
         let playtime = wineo_core::gog::extras::Report {

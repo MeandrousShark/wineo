@@ -1697,6 +1697,9 @@ fn a_cancel_names_each_part_it_skipped() {
         (Part::Kind(Kind::Logo), "logo artwork"),
     ];
     for (part, what) in parts {
-        assert_eq!(canceled(part).to_string(), format!("Skipped {what}: canceled."));
+        assert_eq!(
+            canceled(part).to_string(),
+            format!("Skipped {what}: canceled.")
+        );
     }
 }

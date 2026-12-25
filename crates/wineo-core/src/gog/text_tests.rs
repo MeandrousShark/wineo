@@ -15,9 +15,7 @@ const PSEUDO: &str = "en-x-pseudo";
 /// What `error` says in a language that has only `catalog`.
 fn said(catalog: &'static str, error: impl Into<anyhow::Error>) -> String {
     let message = Message::of(&error.into());
-    let worded = with_catalog(PSEUDO, catalog, || message.worded(find(PSEUDO).unwrap()));
-    assert_eq!(worded.excerpt, None);
-    worded.text
+    with_catalog(PSEUDO, catalog, || message.worded(find(PSEUDO).unwrap())).whole()
 }
 
 #[test]
