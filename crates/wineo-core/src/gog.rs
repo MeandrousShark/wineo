@@ -16,6 +16,9 @@ pub mod package;
 pub mod product;
 pub mod update;
 
+#[cfg(test)]
+mod text_tests;
+
 pub use wineo_gog as api;
 
 /// What wineo calls itself to GOG. Nothing personal goes in it.

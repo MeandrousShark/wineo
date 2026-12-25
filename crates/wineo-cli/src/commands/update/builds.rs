@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use serde_json::json;
 use wineo_core::gog::migrate::MigrateError;
-use wineo_core::gog::update::galaxy::listing::{self, Listing};
+use wineo_core::gog::update::galaxy::listing::{self, Listed, Listing};
 use wineo_core::paths::Paths;
 
 use super::Args;
@@ -53,6 +53,21 @@ fn listing_json(listing: &Listing) -> serde_json::Value {
     })
 }
 
+/// The marks that apply to a build, in the order the app shows them.
+fn marks(build: &Listed) -> String {
+    [
+        (build.installed, tr!("update-builds-mark-installed")),
+        (build.latest, tr!("update-builds-mark-latest")),
+        (build.pinned, tr!("update-builds-mark-pinned")),
+        (build.followed, tr!("update-builds-mark-followed")),
+        (build.private, tr!("update-builds-mark-private")),
+    ]
+    .into_iter()
+    .filter_map(|(on, mark)| on.then_some(mark))
+    .collect::<Vec<_>>()
+    .join(&tr!("update-builds-mark-separator"))
+}
+
 fn print_table(listing: &Listing) {
     if listing.builds.is_empty() {
         println!(
@@ -76,7 +91,7 @@ fn print_table(listing: &Listing) {
                 build.build.clone(),
                 build.version.clone().unwrap_or_else(|| "-".to_owned()),
                 build.published_date().unwrap_or("-").to_owned(),
-                build.marks().join(", "),
+                marks(build),
             ]
         }));
         for line in render_columns(&table) {

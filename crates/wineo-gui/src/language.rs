@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::sync::Once;
+use std::sync::{Arc, Once};
 
 use wineo_core::paths::Paths;
 use wineo_core::text::{Message, Text, Worded};
@@ -104,8 +104,34 @@ pub(crate) enum Saying {
     Stopped(Box<Self>),
     /// Each on a line of its own.
     Lines(Vec<Self>),
-    /// On one line, for one of the three above.
+    /// On one line, for one of the others.
     OneLine(Box<Self>),
+    /// The app's own sentence around something of core's.
+    Made(Made),
+}
+
+/// A sentence each draw makes again, so the app's part and core's are always
+/// in one language.
+#[derive(Clone)]
+pub(crate) struct Made(Arc<dyn Fn() -> Worded + Send + Sync>);
+
+impl std::fmt::Debug for Made {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Made").field(&self.english()).finish()
+    }
+}
+
+impl Made {
+    fn english(&self) -> String {
+        register();
+        wineo_l10n::with_language("en-US", || (self.0)()).whole()
+    }
+}
+
+impl Default for Saying {
+    fn default() -> Self {
+        Self::Own(String::new())
+    }
 }
 
 impl Saying {
@@ -127,6 +153,21 @@ impl Saying {
     /// `top` for one of anyhow's.
     pub(crate) fn top_of(error: &anyhow::Error) -> Self {
         Self::Core(Message::top(error))
+    }
+
+    /// The app's own sentence around something of core's, which `sentence`
+    /// words in the language in effect each time it's drawn.
+    pub(crate) fn made(sentence: impl Fn() -> Worded + Send + Sync + 'static) -> Self {
+        Self::Made(Made(Arc::new(sentence)))
+    }
+
+    /// Whether there is nothing to show.
+    pub(crate) fn is_empty(&self) -> bool {
+        matches!(self, Self::Own(text) if text.is_empty())
+    }
+
+    pub(crate) fn clear(&mut self) {
+        *self = Self::default();
     }
 
     /// Each on a line of its own.
@@ -162,6 +203,7 @@ impl Saying {
                 .collect::<Vec<_>>()
                 .join("\n"),
             Self::OneLine(saying) => wineo_core::error::one_line(saying.english()),
+            Self::Made(made) => made.english(),
         }
     }
 
@@ -182,6 +224,10 @@ impl Saying {
                     .collect(),
             ),
             Self::OneLine(saying) => Self::OneLine(Box::new(saying.contracted(paths))),
+            Self::Made(Made(sentence)) => {
+                let paths = paths.clone();
+                Self::made(move || sentence().inside(|text| paths.contract_text(&text)))
+            }
         }
     }
 
@@ -204,6 +250,10 @@ impl Saying {
             Self::Stopped(saying) => saying.worded().inside(|text| stopped(&text)),
             Self::Lines(lines) => Worded::lines(lines.iter().map(Self::worded)),
             Self::OneLine(saying) => saying.worded().one_line(),
+            Self::Made(Made(sentence)) => {
+                register();
+                sentence()
+            }
         }
     }
 

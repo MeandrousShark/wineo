@@ -17,7 +17,7 @@ use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 use wineo_gog::ChunkLinks;
@@ -30,6 +30,7 @@ use crate::gog::account::Session;
 use crate::gog::folder::{create_dir_durable, lock_file};
 use crate::gog::package;
 use crate::paths::Paths;
+use crate::text::{Say, fail, text};
 
 /// Whether a dependency id can name a folder and a lock file: letters,
 /// digits, `_`, `-`, and `.`, not starting with a dot.
@@ -105,7 +106,7 @@ fn check(version: &StoreVersion) -> Result<()> {
             .bytes()
             .all(|byte| byte.is_ascii_hexdigit())
     {
-        anyhow::bail!("{} isn't a usable redistributable", version.dependency);
+        fail!("core-gog-galaxy-redist-unusable", id = version.dependency);
     }
     Ok(())
 }
@@ -148,7 +149,7 @@ pub(super) fn publish(
     for file in files {
         let (parent, name) = file.path.rsplit_once('/').unwrap_or(("", &file.path));
         let dir = temp.join(parent);
-        fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(&dir).say(|| text!("core-files-create", path = dir))?;
         let mut up = dir.as_path();
         while up != temp && !folders.iter().any(|known| known == up) {
             folders.push(up.to_owned());
@@ -168,11 +169,10 @@ pub(super) fn publish(
     // parent's are.
     folders.sort_by_key(|dir| std::cmp::Reverse(dir.components().count()));
     for dir in &folders {
-        files::sync_dir(dir).with_context(|| format!("failed to sync {}", dir.display()))?;
+        files::sync_dir(dir).say(|| text!("core-files-sync", path = dir))?;
     }
-    fs::rename(&temp, &held.dir)
-        .with_context(|| format!("failed to put {} in place", held.dir.display()))?;
-    files::sync_dir(parent).with_context(|| format!("failed to sync {}", parent.display()))
+    fs::rename(&temp, &held.dir).say(|| text!("core-gog-publish-put", path = held.dir))?;
+    files::sync_dir(parent).say(|| text!("core-files-sync", path = parent))
 }
 
 /// Removes what an interrupted download or removal left in a dependency's
@@ -182,7 +182,7 @@ fn remove_leftovers(dir: &Path) -> Result<()> {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", dir.display()));
+            return Err(error).say(|| text!("core-files-read", path = dir));
         }
     };
     let mut removed = false;
@@ -194,7 +194,7 @@ fn remove_leftovers(dir: &Path) -> Result<()> {
         }
     }
     if removed {
-        files::sync_dir(dir).with_context(|| format!("failed to sync {}", dir.display()))?;
+        files::sync_dir(dir).say(|| text!("core-files-sync", path = dir))?;
     }
     Ok(())
 }
@@ -206,13 +206,13 @@ fn remove_any(path: &Path) -> Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => Err(error),
     };
-    result.with_context(|| format!("failed to remove {}", path.display()))
+    result.say(|| text!("core-files-remove", path = path))
 }
 
 /// Takes a lock exclusively without waiting. None when anything holds it.
 fn try_exclusive(path: &Path) -> Result<Option<Flock>> {
     let dir = path.parent().expect("a lock has a parent");
-    fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
+    fs::create_dir_all(dir).say(|| text!("core-files-create", path = dir))?;
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -220,15 +220,14 @@ fn try_exclusive(path: &Path) -> Result<Option<Flock>> {
         .write(true)
         .mode(0o600)
         .open(path)
-        .with_context(|| format!("failed to open {}", path.display()))?;
+        .say(|| text!("core-files-open", path = path))?;
     loop {
         match flock(&file, FlockOperation::NonBlockingLockExclusive) {
             Ok(()) => break,
             Err(Errno::WOULDBLOCK) => return Ok(None),
             Err(Errno::INTR) => {}
             Err(error) => {
-                return Err(io::Error::from(error))
-                    .with_context(|| format!("failed to lock {}", path.display()));
+                return Err(io::Error::from(error)).say(|| text!("core-files-lock", path = path));
             }
         }
     }
@@ -253,7 +252,7 @@ pub(super) fn clean(paths: &Paths) -> Result<Vec<StoreVersion>> {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", root.display()));
+            return Err(error).say(|| text!("core-files-read", path = root));
         }
     };
     let mut removed = Vec::new();
@@ -269,9 +268,7 @@ pub(super) fn clean(paths: &Paths) -> Result<Vec<StoreVersion>> {
         };
         let dir = entry.path();
         remove_leftovers(&dir)?;
-        for version in
-            fs::read_dir(&dir).with_context(|| format!("failed to read {}", dir.display()))?
-        {
+        for version in fs::read_dir(&dir).say(|| text!("core-files-read", path = dir))? {
             let version = version?;
             let hash = version.file_name().to_string_lossy().into_owned();
             let named = StoreVersion {
@@ -298,8 +295,8 @@ pub(super) fn clean(paths: &Paths) -> Result<Vec<StoreVersion>> {
             // never looks like a complete version.
             let doomed = dir.join(format!(".wineo-removing-{hash}"));
             fs::rename(version.path(), &doomed)
-                .with_context(|| format!("failed to remove {}", version.path().display()))?;
-            files::sync_dir(&dir).with_context(|| format!("failed to sync {}", dir.display()))?;
+                .say(|| text!("core-files-remove", path = &version.path()))?;
+            files::sync_dir(&dir).say(|| text!("core-files-sync", path = dir))?;
             remove_any(&doomed)?;
             removed.push(named);
         }

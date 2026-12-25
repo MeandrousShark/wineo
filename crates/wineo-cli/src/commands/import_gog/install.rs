@@ -556,7 +556,7 @@ fn apply(
                 &cancellation.token,
                 |step| {
                     if let Some(line) = progress.line(&step) {
-                        eprintln!("{line}");
+                        eprintln!("{}", language::text(&line));
                     }
                     #[cfg(debug_assertions)]
                     galaxy::pause_for_test(name, &step, &cancellation.token);

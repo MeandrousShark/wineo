@@ -1625,8 +1625,9 @@ fn playtime_and_art_each_get_a_short_line() {
         ],
         notes: Vec::new(),
     };
+    let lines: Vec<String> = report.lines().iter().map(ToString::to_string).collect();
     assert_eq!(
-        report.lines(),
+        lines,
         [
             "Imported 41 h of GOG playtime.",
             "Added GOG art: poster, hero, icon.",
@@ -1650,7 +1651,81 @@ fn playtime_that_didnt_rise_and_no_art_say_nothing() {
 
 #[test]
 fn short_playtime_is_in_minutes() {
-    assert_eq!(duration(25 * 60 + 30), "25 min");
-    assert_eq!(duration(25 * 60), "25 min");
-    assert_eq!(duration(3600), "1 h");
+    let says = |seconds| playtime_line(seconds).to_string();
+    assert_eq!(says(25 * 60 + 30), "Imported 25 min of GOG playtime.");
+    assert_eq!(says(25 * 60), "Imported 25 min of GOG playtime.");
+    assert_eq!(says(3600), "Imported 1 h of GOG playtime.");
+    assert_eq!(says(0), "Imported 0 min of GOG playtime.");
+}
+
+#[test]
+fn a_language_picks_playtimes_plural_by_its_number() {
+    const OWN: &str = "
+core-gog-playtime-hours =
+    { $count ->
+        [one] { $hours } HOUR
+       *[other] { $hours } HOURS
+    }
+core-gog-playtime-minutes =
+    { $count ->
+        [one] { $minutes } MINUTE
+       *[other] { $minutes } MINUTES
+    }
+";
+    for (seconds, own) in [
+        (0, "0 MINUTES"),
+        (60, "1 MINUTE"),
+        (120, "2 MINUTES"),
+        (3600, "1 HOUR"),
+        (7200, "2 HOURS"),
+    ] {
+        assert_eq!(crate::text::said_in(OWN, playtime_line(seconds)), own);
+    }
+}
+
+/// Every kind of art has words of its own in each note, so none falls to
+/// another's.
+#[test]
+fn a_note_names_the_kind_of_art_it_is_about() {
+    for kind in Kind::ALL {
+        let key = kind.as_str();
+        for (note, said) in [
+            (
+                text!("core-gog-art-kind", kind = key),
+                if kind == Kind::Grid { "poster" } else { key }.to_owned(),
+            ),
+            (
+                text!("core-gog-steamgriddb-none", kind = key, title = "T"),
+                format!("SteamGridDB has no {key} artwork for T."),
+            ),
+            (
+                text!("core-gog-steamgriddb-failed", kind = key, error = "why"),
+                format!("Couldn't fetch {key} artwork from SteamGridDB: why"),
+            ),
+            (
+                text!("core-gog-art-kind-failed", kind = key, error = "why"),
+                format!("Couldn't fetch GOG {key} artwork: why"),
+            ),
+        ] {
+            assert_eq!(note.to_string(), said);
+        }
+    }
+}
+
+#[test]
+fn a_cancel_names_each_part_it_skipped() {
+    let parts = [
+        (Part::Playtime, "GOG playtime"),
+        (Part::Artwork, "GOG artwork"),
+        (Part::Kind(Kind::Icon), "icon artwork"),
+        (Part::Kind(Kind::Grid), "grid artwork"),
+        (Part::Kind(Kind::Hero), "hero artwork"),
+        (Part::Kind(Kind::Logo), "logo artwork"),
+    ];
+    for (part, what) in parts {
+        assert_eq!(
+            canceled(part).to_string(),
+            format!("Skipped {what}: canceled.")
+        );
+    }
 }

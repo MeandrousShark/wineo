@@ -1211,7 +1211,7 @@ pub struct InputFingerprint {
 
 /// Parse Heroic's launcher argument string without invoking a shell.
 pub fn parse_launcher_args(value: &str) -> std::result::Result<Vec<String>, String> {
-    crate::heroic_args::parse(value)
+    crate::heroic_args::parse(value).map_err(|error| error.to_string())
 }
 
 /// Which of Heroic's stores a game is inspected from.

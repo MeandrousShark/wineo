@@ -226,3 +226,14 @@ fn an_id_written_with_leading_zeros_is_not_the_files_id() {
     );
     assert!(product_names(root.path()).is_empty());
 }
+
+#[test]
+fn a_named_dlc_is_laid_out_by_the_language() {
+    assert_eq!(
+        crate::text::said_in(
+            "core-gog-dlc-named = { $id }: { $name }",
+            dlc_label("RimWorld", 9, Some("RimWorld - Royalty"))
+        ),
+        "9: Royalty"
+    );
+}

@@ -22,7 +22,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 
 use super::install::{GalaxyError, SCRIPT_INTERPRETER};
 use super::record::{self, Manifest, Record, SetupStep, StoreVersion};
@@ -36,7 +36,7 @@ use crate::gog::update::windows::{Event, z_path};
 use crate::installer::{self, Installer, Outcome, Output};
 use crate::operation::Guard;
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text, fail, text};
 
 /// What a redistributable ends with when it installed but asks for a
 /// restart, which Wine has no use for.
@@ -149,7 +149,7 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
                 .map(|file| match (&file.md5, review) {
                     (Some(md5), _) => Ok(md5.clone()),
                     (None, true) => Ok(String::new()),
-                    (None, false) => Err(anyhow!("{}'s MD5 isn't known", file.path)),
+                    (None, false) => Err(text!("core-gog-galaxy-md5-unknown", path = file.path)),
                 })
                 .transpose()?;
             steps.push(Step {
@@ -159,8 +159,8 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
                     script,
                     interpreter: redist.manifest.clone(),
                 },
-                label: Text::plain(format!("GOG's setup script for {}", label(id))),
-                name: Text::plain("script interpreter"),
+                label: text!("core-gog-galaxy-setup-script-of", title = label(id)),
+                name: text!("core-gog-galaxy-setup-interpreter"),
                 program: in_folder(&store::version_dir(paths, &version), exe),
                 arguments,
                 dir,
@@ -190,10 +190,11 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
             .find(|file| file.product == Some(id) && file.path.eq_ignore_ascii_case(program))
         else {
             warnings.push(
-                Text::plain(format!(
-                    "{}'s setup program {program} isn't among its files, so it doesn't run.",
-                    label(id)
-                ))
+                text!(
+                    "core-gog-galaxy-setup-program-missing",
+                    title = label(id),
+                    program
+                )
                 .into(),
             );
             continue;
@@ -201,7 +202,7 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
         let md5 = match (&file.md5, review) {
             (Some(md5), _) => md5.clone(),
             (None, true) => String::new(),
-            (None, false) => bail!("{}'s MD5 isn't known", file.path),
+            (None, false) => fail!("core-gog-galaxy-md5-unknown", path = file.path),
         };
         let arguments = if temp_arguments.is_empty() {
             arguments
@@ -215,8 +216,8 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
                 arguments: arguments.clone(),
                 md5,
             },
-            label: Text::plain(format!("{}'s setup program", label(id))),
-            name: Text::plain("setup program"),
+            label: text!("core-gog-galaxy-setup-program-of", title = label(id)),
+            name: text!("core-gog-galaxy-setup-program"),
             program: dir.join(&file.path),
             arguments,
             dir,
@@ -317,16 +318,19 @@ fn galaxy_arguments(
     code: &str,
 ) -> Result<String> {
     if !plain(code, 35) {
-        bail!("GOG's language code {code:?} isn't one setup can be given");
+        fail!("core-gog-galaxy-setup-language", code = format!("{code:?}"));
     }
     if !plain(build, 64) {
-        bail!("GOG's build id {build:?} isn't one setup can be given");
+        fail!("core-gog-galaxy-setup-build", build = format!("{build:?}"));
     }
     let name = language::english_name(code);
     // A quote would end the quoted value early, so it's left out.
     let version: String = version_name.unwrap_or_default().replace('"', "");
     if version.contains(['\r', '\n', '\0']) {
-        bail!("GOG's version name {version:?} isn't one setup can be given");
+        fail!(
+            "core-gog-galaxy-setup-version",
+            version = format!("{version:?}")
+        );
     }
     Ok(format!(
         "/VERYSILENT /DIR={} /Language={name} /LANG={name} /ProductId={product} \
@@ -357,10 +361,7 @@ fn quoted_path(path: &Path) -> Result<String> {
 fn setup_path(path: &Path) -> Result<String> {
     let text = z_path(path)?;
     if path.as_os_str().as_encoded_bytes().contains(&b'\\') || text.contains(['"', '\r', '\n']) {
-        bail!(
-            "{} has a character in it that setup can't be given",
-            path.display()
-        );
+        fail!("core-gog-galaxy-setup-path", path);
     }
     Ok(text)
 }
@@ -405,7 +406,7 @@ pub(super) fn variables(step: &Step, code: &Path) -> Result<BTreeMap<String, Str
     // A line break would end the batch file's line, and a NUL can't be in a
     // variable at all.
     if step.arguments.contains(['\r', '\n', '\0']) {
-        bail!("{}'s arguments can't go on one command line", step.label);
+        fail!("core-gog-galaxy-setup-arguments", label = step.label);
     }
     let program = if step.msi() { MSI } else { PROGRAM };
     Ok(BTreeMap::from([
@@ -428,9 +429,9 @@ fn batch_path(bat: &Path) -> Result<String> {
                 && !matches!(byte, b'%' | b'"' | b'&' | b'|' | b'<' | b'>' | b'^' | b'!')
         });
     if !fine {
-        bail!(
-            "Setup can't run from {}: cmd can't be given a path with characters other than plain letters, digits, and punctuation like - _ . /.",
-            bat.parent().unwrap_or(bat).display()
+        fail!(
+            "core-gog-galaxy-setup-folder",
+            path = bat.parent().unwrap_or(bat)
         );
     }
     Ok(text)
@@ -520,7 +521,7 @@ pub(super) fn run(
     let global = GlobalConfig::load(paths)?;
     let stop = Duration::from_secs(global.stop_timeout.into());
     let runs = paths.runtime_dir(name);
-    fs::create_dir_all(&runs).with_context(|| format!("failed to create {}", runs.display()))?;
+    fs::create_dir_all(&runs).say(|| text!("core-files-create", path = runs))?;
     for (done, &index) in todo.iter().enumerate() {
         progress(done, todo.len(), Some(&steps[index].name));
         #[cfg(test)]
@@ -540,15 +541,13 @@ pub(super) fn run(
         let code = runs.join(format!("{stem}.code"));
         let log = runs.join(format!("{stem}.log"));
         // A code file an earlier attempt left must not speak for this one.
-        crate::files::remove_if_present(&code)
-            .with_context(|| format!("failed to remove {}", code.display()))?;
+        crate::files::remove_if_present(&code).say(|| text!("core-files-remove", path = code))?;
         let args = installer::Args {
             args: vec!["/c".to_owned(), batch_path(&bat)?],
             // Set on this run alone, so no later launch sees them.
             env: variables(step, &code)?,
         };
-        fs::write(&bat, batch_file(step.msi()))
-            .with_context(|| format!("failed to write {}", bat.display()))?;
+        fs::write(&bat, batch_file(step.msi())).say(|| text!("core-files-write", path = bat))?;
         // Looked up by Wine in the prefix, never as a file of that name in
         // the current folder.
         let installer = Installer::prepare_prefix_program_with(
@@ -567,7 +566,12 @@ pub(super) fn run(
             Outcome::Canceled { .. } => return Err(UpdateError::Canceled { journal: true }.into()),
             Outcome::Unresolved { error, .. } => {
                 return Err(failed(
-                    Text::plain(format!("{error}; stop it with wineo stop {name}")).into(),
+                    text!(
+                        "core-gog-galaxy-setup-unresolved",
+                        error = Message::top_error(&error),
+                        name
+                    )
+                    .into(),
                 )
                 .into());
             }
@@ -585,11 +589,11 @@ pub(super) fn run(
             }
             Ended::Failed(code) => {
                 let detail = match code {
-                    Some(9009) => "exit code 9009: its program wasn't found".to_owned(),
-                    Some(code) => format!("exit code {code}"),
-                    None => "no exit code".to_owned(),
+                    Some(9009) => text!("core-gog-galaxy-setup-code-not-found"),
+                    Some(code) => text!("core-gog-setup-exit-code", code = code.to_string()),
+                    None => text!("core-gog-setup-no-exit-code"),
                 };
-                return Err(failed(Text::plain(detail).into()).into());
+                return Err(failed(detail.into()).into());
             }
         }
         failpoint("galaxy.setup.ran")?;

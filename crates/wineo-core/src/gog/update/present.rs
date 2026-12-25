@@ -10,7 +10,7 @@ use super::galaxy::present::Wording;
 use super::{GameError, Pending, Progress, Reason, Status, Updated, galaxy, install};
 use crate::gog::folder::{JournalKind, Track};
 use crate::gog::names;
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, count, text};
 use crate::units;
 
 impl Reason {
@@ -23,33 +23,28 @@ impl Reason {
     /// with its Version picker, not a flag.
     pub fn note_for(&self, wording: Wording) -> Message {
         match self {
-            Self::Galaxy { name, branch: None } => Text::plain(format!(
-                "GOG has no Galaxy build of this game that wineo can update. Move it to offline installers with: wineo update {name} --reinstall --track installer"
-)).into(),
+            Self::Galaxy { name, branch: None } => text!("core-gog-no-galaxy-build", name).into(),
             Self::Galaxy {
                 name,
                 branch: Some(branch),
-            } => Text::plain(format!(
-                "GOG has no Galaxy build of this game on branch {branch} that wineo can update. Return to the default branch with: wineo update {name} --default-branch"
-)).into(),
+            } => text!("core-gog-no-galaxy-build-branch", branch, name).into(),
             Self::Pinned {
                 name,
                 build,
                 version,
             } => {
-                let version = version
-                    .as_deref()
-                    .filter(|version| !version.is_empty())
-                    .map(|version| format!(" ({version})"))
-                    .unwrap_or_default();
-                match wording {
-                    Wording::Cli => Text::plain(format!(
-                        "Pinned to build {build}{version}. Run wineo update {name} --latest to follow its branch again."
-)).into(),
-                    Wording::App => Text::plain(format!(
-"Pinned to build {build}{version}. Use Change to follow its branch again."
-)).into(),
+                let version = version.as_deref().filter(|version| !version.is_empty());
+                match (wording, version) {
+                    (Wording::Cli, None) => text!("core-gog-pinned", build, name),
+                    (Wording::Cli, Some(version)) => {
+                        text!("core-gog-pinned-version", build, version, name)
+                    }
+                    (Wording::App, None) => text!("core-gog-pinned-app", build),
+                    (Wording::App, Some(version)) => {
+                        text!("core-gog-pinned-app-version", build, version)
+                    }
                 }
+                .into()
             }
             Self::CantCompare(why) | Self::Password(why) => why.clone(),
         }
@@ -83,11 +78,11 @@ impl Status {
 impl GameError {
     /// Names the failed game: its environment, else its id.
     pub fn subject(&self) -> Text {
-        Text::plain(match (&self.environment, self.id) {
-            (Some(name), _) => name.clone(),
-            (None, Some(id)) => id.to_string(),
-            (None, None) => "A GOG game folder".to_owned(),
-        })
+        match (&self.environment, self.id) {
+            (Some(name), _) => Text::plain(name.clone()),
+            (None, Some(id)) => Text::plain(id.to_string()),
+            (None, None) => text!("core-gog-some-folder"),
+        }
     }
 }
 
@@ -102,33 +97,32 @@ pub enum ReviewLabel {
     Unpacked,
 }
 
-/// How a review and its result name an operation, before the environment's
-/// name.
-fn action_of(kind: JournalKind, recovery: bool) -> &'static str {
+/// What `core-gog-update-heading` and `core-gog-update-finished` pick their
+/// words by.
+fn work(kind: JournalKind, recovery: bool) -> &'static str {
     match (kind, recovery) {
-        (JournalKind::Reinstall, false) => "Reinstall",
-        (JournalKind::Reinstall, true) => "Finish the interrupted reinstall of",
-        (JournalKind::Repair, false) => "Repair",
-        (JournalKind::Repair, true) => "Finish the interrupted repair of",
-        (JournalKind::Install, true) => "Finish the interrupted install of",
-        (_, true) => "Finish the interrupted update of",
-        (_, false) => "Update",
+        (JournalKind::Reinstall, false) => "reinstall",
+        (JournalKind::Reinstall, true) => "finish-reinstall",
+        (JournalKind::Repair, false) => "repair",
+        (JournalKind::Repair, true) => "finish-repair",
+        (JournalKind::Install, true) => "finish-install",
+        (_, true) => "finish-update",
+        (_, false) => "update",
     }
+}
+
+/// A review's first line.
+fn heading_of(kind: JournalKind, recovery: bool, name: &str) -> Text {
+    text!("core-gog-update-heading", work = work(kind, recovery), name)
 }
 
 /// What a finished operation says it did, without a full stop.
 fn finished_of(kind: JournalKind, recovery: bool, name: &str) -> Text {
-    Text::plain(match (kind, recovery) {
-        (JournalKind::Reinstall, false) => format!("Reinstalled {name}"),
-        (JournalKind::Reinstall, true) => {
-            format!("Finished the interrupted reinstall of {name}")
-        }
-        (JournalKind::Repair, false) => format!("Repaired {name}"),
-        (JournalKind::Repair, true) => format!("Finished the interrupted repair of {name}"),
-        (JournalKind::Install, true) => format!("Finished the interrupted install of {name}"),
-        (_, true) => format!("Finished the interrupted update of {name}"),
-        (_, false) => format!("Updated {name}"),
-    })
+    text!(
+        "core-gog-update-finished",
+        work = work(kind, recovery),
+        name
+    )
 }
 
 /// Every Galaxy product's label, by id: the base game's title, or a DLC as
@@ -164,14 +158,9 @@ impl galaxy::update::Plan {
         galaxy_labels(self.title(), self.gog_id(), self.products())
     }
 
-    /// How a review names what is being done, before the environment's name.
-    pub fn action(&self) -> &'static str {
-        action_of(self.kind(), self.is_recovery())
-    }
-
     /// A review's first line: what is being done, and to which environment.
     pub fn heading(&self) -> Text {
-        Text::plain(format!("{} {}", self.action(), self.environment()))
+        heading_of(self.kind(), self.is_recovery(), self.environment())
     }
 
     /// What a finished operation says it did, without a full stop.
@@ -181,15 +170,9 @@ impl galaxy::update::Plan {
 }
 
 impl Pending {
-    /// How a review and its result name what is being done, before the
-    /// environment's name.
-    pub fn action(&self) -> &'static str {
-        action_of(self.kind(), self.is_recovery())
-    }
-
     /// A review's first line: what is being done, and to which environment.
     pub fn heading(&self) -> Text {
-        Text::plain(format!("{} {}", self.action(), self.environment()))
+        heading_of(self.kind(), self.is_recovery(), self.environment())
     }
 
     /// What a finished update says it did, without a full stop.
@@ -236,33 +219,30 @@ impl Pending {
             let label = self.product_label(product.id, product.title.as_deref());
             let value = match &product.version {
                 Some(version) => self.change(product.installed.as_deref(), version),
-                None => Text::plain("left as it is"),
+                None => text!("core-gog-review-left"),
             };
             rows.push((ReviewLabel::Product(label), value));
         }
         if self.claims() {
             rows.push((
                 ReviewLabel::Owner,
-                Text::plain(format!(
-                    "none yet, {} takes this folder",
-                    self.environment()
-                )),
+                text!("core-gog-review-no-owner", name = self.environment()),
             ));
         }
         rows.push((
             ReviewLabel::Download,
-            Text::plain(if self.is_offline() {
-                "none, uses the packages already downloaded".to_owned()
+            if self.is_offline() {
+                text!("core-gog-review-no-download")
             } else {
-                units::size(self.download_size())
-            }),
+                Text::plain(units::size(self.download_size()))
+            },
         ));
         rows.push((
             ReviewLabel::Unpacked,
-            Text::plain(format!(
-                "about {} (an estimate)",
-                units::size(self.unpacked_estimate())
-            )),
+            text!(
+                "core-gog-review-unpacked",
+                size = units::size(self.unpacked_estimate())
+            ),
         ));
         rows
     }
@@ -306,11 +286,11 @@ impl install::Plan {
 
 /// `1.0 -> 1.1`, or the version alone when a rebuild installs the same one.
 fn change(installed: Option<&str>, version: &str) -> Text {
-    Text::plain(match installed {
-        Some(installed) if installed == version => format!("{version} (rebuilt)"),
-        Some(installed) => format!("{installed} -> {version}"),
-        None => format!("unknown -> {version}"),
-    })
+    match installed {
+        Some(installed) if installed == version => text!("core-gog-version-rebuilt", version),
+        Some(installed) => text!("core-gog-version-change", from = installed, to = version),
+        None => text!("core-gog-version-change-unknown", to = version),
+    }
 }
 
 /// Turns progress into status lines: one per stage, and the byte counts
@@ -343,16 +323,16 @@ impl Reporter {
         self.labels
             .get(&product)
             .cloned()
-            .unwrap_or_else(|| Text::plain(format!("GOG product {product}")))
+            .unwrap_or_else(|| text!("core-gog-product", product))
     }
 
     fn due(&self) -> bool {
         self.last.is_none_or(|last| last.elapsed() >= self.interval)
     }
 
-    fn said(&mut self, line: String) -> Option<Text> {
+    fn said(&mut self, line: Text) -> Option<Text> {
         self.last = Some(Instant::now());
-        Some(Text::plain(line))
+        Some(line)
     }
 
     /// The line for `step`, or None when it says nothing new yet.
@@ -368,17 +348,17 @@ impl Reporter {
                 let first = self.file.as_ref() != Some(&key);
                 self.file = Some(key);
                 (first || done == total || self.due()).then_some(())?;
-                let line = format!(
-                    "Downloading {}: {} / {}",
-                    self.label(*product),
-                    units::size(*done),
-                    units::size(*total)
+                let line = text!(
+                    "core-gog-progress-download",
+                    label = self.label(*product),
+                    done = units::size(*done),
+                    size = units::size(*total)
                 );
                 self.said(line)
             }
             Progress::Verify { product } => {
                 self.verified.insert(*product).then_some(())?;
-                let line = format!("Verifying {}", self.label(*product));
+                let line = text!("core-gog-progress-verify", label = self.label(*product));
                 self.said(line)
             }
             Progress::Stage {
@@ -387,14 +367,14 @@ impl Reporter {
                 total,
             } => {
                 let line = if self.unpacking.insert(*product) {
-                    format!("Unpacking {}", self.label(*product))
+                    text!("core-gog-progress-unpack", label = self.label(*product))
                 } else {
                     self.due().then_some(())?;
-                    format!(
-                        "Unpacking {}: {} / {}",
-                        self.label(*product),
-                        units::size(*done),
-                        units::size(*total)
+                    text!(
+                        "core-gog-progress-unpack-size",
+                        label = self.label(*product),
+                        done = units::size(*done),
+                        size = units::size(*total)
                     )
                 };
                 self.said(line)
@@ -402,10 +382,15 @@ impl Reporter {
             Progress::Publish { done, total } => {
                 let line = if !self.publishing {
                     self.publishing = true;
-                    format!("Publishing {total} files")
+                    text!("core-gog-progress-publish", count = count(*total), total)
                 } else {
                     (done == total || self.due()).then_some(())?;
-                    format!("Published {done} of {total} files")
+                    text!(
+                        "core-gog-progress-published",
+                        count = count(*total),
+                        files = done,
+                        total
+                    )
                 };
                 self.said(line)
             }
@@ -414,12 +399,18 @@ impl Reporter {
                 interactive,
             } => {
                 let line = if *interactive {
-                    format!("Opening {}'s setup window", self.label(*product))
+                    text!(
+                        "core-gog-progress-setup-window",
+                        label = self.label(*product)
+                    )
                 } else {
-                    format!("Running {}'s installer", self.label(*product))
+                    text!("core-gog-progress-installer", label = self.label(*product))
                 };
                 self.said(line)
             }
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

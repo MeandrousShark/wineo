@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use rustix::fs::AtFlags;
 
 use super::build;
@@ -64,7 +64,7 @@ use crate::gog::update::publish::{self, Current, Known, Publisher};
 use crate::gog::update::windows::{self, Event};
 use crate::gog::{names, product};
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text, fail, text};
 
 /// What an update compares the target with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,7 +379,7 @@ pub fn plan(
     let mut state = crate::gog::update::game_of(paths, name)?;
     if let Some(journal) = &state.journal {
         if journal.target.track != Track::Galaxy {
-            bail!("{name}'s unfinished GOG operation isn't a Galaxy one");
+            fail!("core-gog-galaxy-operation-other", name);
         }
         // The operation carries the branch it began with, so a new one waits.
         // Naming that same branch changes nothing, and is how its password
@@ -438,10 +438,10 @@ pub fn plan(
     if let Some(adopted) = adopted {
         if adopted.recorded {
             warnings.push(
-                Text::plain(format!(
-                    "Recorded the build {}, which another tool installed.",
-                    crate::gog::update::base_build(&adopted.committed).unwrap_or_default()
-                ))
+                text!(
+                    "core-gog-build-recorded",
+                    build = crate::gog::update::base_build(&adopted.committed).unwrap_or_default()
+                )
                 .into(),
             );
         }
@@ -450,7 +450,7 @@ pub fn plan(
     let committed = state
         .committed
         .clone()
-        .ok_or_else(|| anyhow!("{name}'s GOG install hasn't started."))?;
+        .say(|| text!("core-gog-install-not-started", name))?;
     if committed.platform != Platform::Windows {
         return Err(GalaxyError::NotWindows.into());
     }
@@ -465,10 +465,10 @@ pub fn plan(
             }
             .into());
         }
-        bail!("{name}'s GOG game isn't a Galaxy one");
+        fail!("core-gog-galaxy-game-other", name);
     }
     if !moving && options.track == Some(Track::Installer) {
-        bail!("Moving {name} to the installer track isn't a Galaxy operation");
+        fail!("core-gog-galaxy-move-other", name);
     }
     let kind = if options.repair {
         JournalKind::Repair
@@ -645,10 +645,13 @@ pub fn plan(
     if latest.link.is_none() {
         return Err(no_build().into());
     }
-    let repository = session
-        .client()
-        .repository(&latest)
-        .with_context(|| format!("Couldn't get {title}'s build {}", latest.build_id))?;
+    let repository = session.client().repository(&latest).say(|| {
+        text!(
+            "core-gog-galaxy-build-unread",
+            title,
+            build = latest.build_id
+        )
+    })?;
 
     // Ownership is only asked for when GOG lists DLC the folder doesn't
     // have, as a check does.
@@ -660,9 +663,9 @@ pub fn plan(
         match install::call(session, |client, access| client.owned_ids(access)) {
             Ok(ids) => Some(ids.into_iter().collect::<HashSet<u64>>()),
             Err(error) => {
-                warnings.push(Text::plain(format!(
-                    "Couldn't check which DLC you own, so DLC you bought since isn't installed: {error:#}"
-                )).into());
+                warnings.push(
+                    text!("core-gog-galaxy-owned-unread", error = Message::of(&error)).into(),
+                );
                 None
             }
         }
@@ -835,12 +838,15 @@ pub(in crate::gog::update) fn selected_for_check(
     owned: Option<&HashSet<u64>>,
 ) -> Result<Vec<Product>> {
     if latest.link.is_none() {
-        bail!("GOG lists no file list for build {}", latest.build_id);
+        fail!("core-gog-galaxy-no-list", build = latest.build_id);
     }
-    let repository = session
-        .client()
-        .repository(latest)
-        .with_context(|| format!("Couldn't get {title}'s build {}", latest.build_id))?;
+    let repository = session.client().repository(latest).say(|| {
+        text!(
+            "core-gog-galaxy-build-unread",
+            title,
+            build = latest.build_id
+        )
+    })?;
     let bits = build::bits(Environment::load(paths, name)?.wine()?.arch);
     let version = latest
         .version_name
@@ -931,7 +937,7 @@ fn repair_manifest(
     let repository = session
         .client()
         .repository(listed)
-        .with_context(|| format!("Couldn't get {title}'s build {build}"))?;
+        .say(|| text!("core-gog-galaxy-build-unread", title, build))?;
     let mut chosen = Vec::new();
     for product in target
         .products
@@ -1030,7 +1036,7 @@ fn fetched_base(
         fetched = session
             .client()
             .repository(listed)
-            .with_context(|| format!("Couldn't get {title}'s build {installed}"))?;
+            .say(|| text!("core-gog-galaxy-build-unread", title, build = installed))?;
         &fetched
     };
     // A product the build has no depot for just has nothing to compare.
@@ -1137,10 +1143,11 @@ fn select(
     };
     let english = |id: u64, language: &build::Language, wanted: &str| {
         language.english.then(|| {
-            Text::plain(format!(
-                "{} has no Galaxy files in {wanted}, so it installs in English.",
-                label(id)
-            ))
+            text!(
+                "core-gog-galaxy-installs-english",
+                name = label(id),
+                language = wanted
+            )
         })
     };
     let fresh = |id: u64, language: build::Language| {
@@ -1203,10 +1210,12 @@ fn select(
                 add(&mut selected, product, note);
             }
             None => {
-                let note = Text::plain(format!(
-                    "{} isn't in build {build_id} of {title}.",
-                    label(id)
-                ));
+                let note = text!(
+                    "core-gog-galaxy-not-in-build",
+                    label = label(id),
+                    build = build_id,
+                    title
+                );
                 let product = Product {
                     id,
                     version: None,
@@ -1357,20 +1366,28 @@ fn resumed(
                         name: Some(name),
                     };
                     let latest = follow::latest_on(&builds, from.branch.as_deref(), &who)?;
-                    let pin = from
-                        .pinned
-                        .as_deref()
-                        .filter(|pinned| *pinned == began)
-                        .map(|pinned| format!(" The pin to build {pinned} is removed."))
-                        .unwrap_or_default();
                     to = Follow {
                         branch: from.branch.clone(),
                         pinned: None,
                     };
-                    warnings.push(Text::plain(format!(
-                        "GOG no longer lists build {began} of {title}, so the update finishes with build {} instead.{pin}",
-                        latest.build_id
-                    )).into());
+                    warnings.push(
+                        if from.pinned.as_deref() == Some(began.as_str()) {
+                            text!(
+                                "core-gog-galaxy-update-retargeted-unpinned",
+                                from = began,
+                                title,
+                                to = latest.build_id
+                            )
+                        } else {
+                            text!(
+                                "core-gog-galaxy-update-retargeted",
+                                from = began,
+                                title,
+                                to = latest.build_id
+                            )
+                        }
+                        .into(),
+                    );
                     retarget = Some(Retarget {
                         from: began.clone(),
                         to: latest.build_id.clone(),
@@ -1384,10 +1401,13 @@ fn resumed(
                 }
                 .into());
             }
-            let repository = session
-                .client()
-                .repository(chosen)
-                .with_context(|| format!("Couldn't get {title}'s build {}", chosen.build_id))?;
+            let repository = session.client().repository(chosen).say(|| {
+                text!(
+                    "core-gog-galaxy-build-unread",
+                    title,
+                    build = chosen.build_id
+                )
+            })?;
             let mut chosen_products = Vec::new();
             for product in &mut target.products {
                 if product.status != ProductStatus::Installed {
@@ -1717,7 +1737,7 @@ fn unchanged(
     old: &FileEntry,
 ) -> Result<Verdict> {
     let stat = rustix::fs::statat(dir, leaf, AtFlags::SYMLINK_NOFOLLOW)
-        .with_context(|| format!("failed to inspect {path}"))?;
+        .say(|| text!("core-files-inspect", path))?;
     Ok(if u64::try_from(stat.st_size).ok() == Some(file.size) {
         Verdict::Keep(file.md5.clone().or_else(|| old.md5.clone()))
     } else {
@@ -2222,10 +2242,11 @@ fn run(
     sidecar.pending = None;
     if let Err(error) = record::write(&lock, &sidecar) {
         warnings.push(
-            Text::plain(format!(
-                "Couldn't tidy {}'s Galaxy record: {error:#}",
-                plan.title
-            ))
+            text!(
+                "core-gog-galaxy-record-untidied",
+                title = plan.title,
+                error = Message::of(&error)
+            )
             .into(),
         );
     }
@@ -2234,9 +2255,10 @@ fn run(
     drop(held);
     if let Err(error) = store::clean(paths) {
         warnings.push(
-            Text::plain(format!(
-                "Couldn't clean up GOG's redistributables: {error:#}"
-            ))
+            text!(
+                "core-gog-galaxy-redist-uncleaned",
+                error = Message::of(&error)
+            )
             .into(),
         );
     }
@@ -2408,7 +2430,7 @@ fn delete_old_support(root: &Path, base: &Base, target: &Manifest, token: &Token
                 Ok(()) | Err(rustix::io::Errno::NOENT) => {}
                 Err(error) => {
                     return Err(error)
-                        .with_context(|| format!("failed to remove support file {relative}"));
+                        .say(|| text!("core-gog-galaxy-support-remove", path = relative));
                 }
             }
         }

@@ -16,6 +16,7 @@ use anyhow::Result;
 use wineo_gog::{Client, GameArt};
 
 use super::account::Session;
+use super::client_text;
 use super::migrate::host_only;
 use crate::art::{self, Kind, Source};
 use crate::art_fetch::{self, Fetched, Mode};
@@ -26,13 +27,30 @@ use crate::operation::Locks;
 use crate::paths::Paths;
 use crate::stats::{self, Imported};
 use crate::steamgriddb::{Api, download_image};
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, count, fail, list, text};
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum ExtrasError {
-    #[error("{name} doesn't run GOG game {gog_id}.")]
     OtherGame { name: String, gog_id: u64 },
 }
+
+impl ExtrasError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::OtherGame { name, gog_id } => {
+                text!("core-gog-extras-other-game", name, gog_id)
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for ExtrasError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for ExtrasError {}
 
 /// What to import, and what to use for it.
 pub struct Request<'a> {
@@ -88,13 +106,10 @@ pub struct Report {
 impl Report {
     /// What happened, in a line or two: GOG playtime that raised the total,
     /// then the art added from each source.
-    pub fn lines(&self) -> Vec<String> {
+    pub fn lines(&self) -> Vec<Text> {
         let mut lines = Vec::new();
         if let Some(playtime) = self.playtime.filter(|playtime| playtime.raised()) {
-            lines.push(format!(
-                "Imported {} of GOG playtime.",
-                duration(playtime.gog_seconds)
-            ));
+            lines.push(playtime_line(playtime.gog_seconds));
         }
         let gog: fn(&Source) -> bool = |source| matches!(source, Source::Gog(_));
         let grid: fn(&Source) -> bool = |source| matches!(source, Source::SteamGridDb(_));
@@ -112,24 +127,37 @@ impl Report {
 }
 
 /// "Added GOG art: poster, icon." for the kinds a source filled, or none.
-pub(crate) fn added_line(source: &str, kinds: &[Kind]) -> Option<String> {
-    let names: Vec<&str> = [Kind::Grid, Kind::Hero, Kind::Logo, Kind::Icon]
+pub(crate) fn added_line(source: &str, kinds: &[Kind]) -> Option<Text> {
+    let kinds: Vec<Text> = [Kind::Grid, Kind::Hero, Kind::Logo, Kind::Icon]
         .into_iter()
         .filter(|kind| kinds.contains(kind))
-        .map(|kind| match kind {
-            Kind::Grid => "poster",
-            other => other.as_str(),
-        })
+        .map(|kind| text!("core-gog-art-kind", kind = kind.as_str()))
         .collect();
-    (!names.is_empty()).then(|| format!("Added {source} art: {}.", names.join(", ")))
+    (!kinds.is_empty()).then(|| {
+        text!(
+            "core-gog-art-added",
+            store = source,
+            kinds = list(&kinds, text!("core-list-comma"))
+        )
+    })
 }
 
-/// Whole hours, or minutes for under an hour.
-fn duration(seconds: i64) -> String {
+/// In whole hours, or minutes for under an hour.
+fn playtime_line(seconds: i64) -> Text {
     if seconds >= 3600 {
-        format!("{} h", (seconds + 1800) / 3600)
+        let hours = (seconds + 1800) / 3600;
+        text!(
+            "core-gog-playtime-hours",
+            count = count(hours.unsigned_abs()),
+            hours
+        )
     } else {
-        format!("{} min", seconds / 60)
+        let minutes = seconds / 60;
+        text!(
+            "core-gog-playtime-minutes",
+            count = count(minutes.unsigned_abs()),
+            minutes
+        )
     }
 }
 
@@ -149,9 +177,22 @@ pub fn import(
     import_with(paths, session, request, client.as_ref(), token)
 }
 
+/// What a cancel skipped.
+#[derive(Clone, Copy)]
+enum Part {
+    Playtime,
+    Artwork,
+    Kind(Kind),
+}
+
 /// The note for a part a cancel skipped.
-fn canceled(what: &str) -> String {
-    format!("Skipped {what}: canceled.")
+fn canceled(part: Part) -> Message {
+    let what = match part {
+        Part::Playtime => "playtime",
+        Part::Artwork => "artwork",
+        Part::Kind(kind) => kind.as_str(),
+    };
+    text!("core-gog-extras-canceled", what).into()
 }
 
 #[cfg(test)]
@@ -204,28 +245,28 @@ pub fn import_with(
 
     let mut report = Report::default();
     match (session, identity) {
-        (Some(_), _) if token.is_canceled() => report
-            .notes
-            .push(Text::plain(canceled("GOG playtime")).into()),
+        (Some(_), _) if token.is_canceled() => report.notes.push(canceled(Part::Playtime)),
         (Some(session), Some(identity)) => {
             playtime(paths, request, session, identity, token, &mut report)
         }
         _ => report
             .notes
-            .push(Text::plain("Skipped GOG playtime: not logged in to GOG.").into()),
+            .push(text!("core-gog-playtime-not-logged-in").into()),
     }
     match (client, identity) {
-        (Ok(_), _) if token.is_canceled() => report
-            .notes
-            .push(Text::plain(canceled("GOG artwork")).into()),
+        (Ok(_), _) if token.is_canceled() => report.notes.push(canceled(Part::Artwork)),
         (Ok(client), Some(identity)) => {
             artwork(paths, request, client, identity, token, &mut report)
         }
         // No kinds were asked for.
         (Ok(_), None) => {}
-        (Err(error), _) => report
-            .notes
-            .push(Text::plain(format!("Skipped GOG artwork: {error}.")).into()),
+        (Err(error), _) => report.notes.push(
+            text!(
+                "core-gog-art-unavailable",
+                error = client_text::error(error)
+            )
+            .into(),
+        ),
     }
     Ok(report)
 }
@@ -243,9 +284,7 @@ fn playtime(
     // GOG's answer can't be interrupted, so a cancel that came meanwhile is
     // honored here, before anything is written.
     if token.is_canceled() {
-        report
-            .notes
-            .push(Text::plain(canceled("GOG playtime")).into());
+        report.notes.push(canceled(Part::Playtime));
         return;
     }
     let minutes = match answer {
@@ -253,13 +292,17 @@ fn playtime(
         Ok(None) => {
             report
                 .notes
-                .push(Text::plain(format!("GOG has no playtime for {}.", request.title)).into());
+                .push(text!("core-gog-playtime-none", title = request.title).into());
             return;
         }
         Err(error) => {
-            report
-                .notes
-                .push(Text::plain(format!("Couldn't import GOG playtime: {error}")).into());
+            report.notes.push(
+                text!(
+                    "core-gog-playtime-failed",
+                    error = Message::top_error(&error)
+                )
+                .into(),
+            );
             return;
         }
     };
@@ -269,31 +312,25 @@ fn playtime(
     else {
         report
             .notes
-            .push(Text::plain("Couldn't import GOG playtime: the total is out of range.").into());
+            .push(text!("core-gog-playtime-out-of-range").into());
         return;
     };
     match raise_baseline(paths, request.name, gog_seconds, identity, token) {
         Ok(Ok(playtime)) => report.playtime = Some(playtime),
-        Err(_) if token.is_canceled() => report
+        Err(_) if token.is_canceled() => report.notes.push(canceled(Part::Playtime)),
+        Ok(Err(Currency::LibraryUnreadable)) => report
             .notes
-            .push(Text::plain(canceled("GOG playtime")).into()),
-        Ok(Err(Currency::LibraryUnreadable)) => report.notes.push(
-            Text::plain(format!(
-                "Skipped GOG playtime: library.toml can't be read, so {} couldn't be checked.",
-                request.name
-            ))
+            .push(text!("core-gog-playtime-library", name = request.name).into()),
+        Ok(Err(_)) => report
+            .notes
+            .push(text!("core-gog-playtime-changed", name = request.name).into()),
+        Err(error) => report.notes.push(
+            text!(
+                "core-gog-playtime-unsaved",
+                error = Message::top_error(&error)
+            )
             .into(),
         ),
-        Ok(Err(_)) => report.notes.push(
-            Text::plain(format!(
-                "Skipped GOG playtime: {} changed while it was being fetched.",
-                request.name
-            ))
-            .into(),
-        ),
-        Err(error) => report
-            .notes
-            .push(Text::plain(format!("Couldn't save GOG playtime: {error}")).into()),
     }
 }
 
@@ -364,9 +401,14 @@ fn artwork(
         match art_fetch::existing(paths, name, None, kind) {
             Ok(None) => missing.push(kind),
             Ok(Some(_)) => {}
-            Err(error) => report
-                .notes
-                .push(Text::plain(format!("Skipped {kind} artwork: {error}")).into()),
+            Err(error) => report.notes.push(
+                text!(
+                    "core-gog-art-skipped",
+                    kind = kind.as_str(),
+                    error = Message::top(&error)
+                )
+                .into(),
+            ),
         }
     }
     if missing.is_empty() {
@@ -378,16 +420,14 @@ fn artwork(
         Err(error) => {
             report
                 .notes
-                .push(Text::plain(format!("Couldn't get GOG artwork: {error}")).into());
+                .push(text!("core-gog-art-failed", error = client_text::error(&error)).into());
             return;
         }
     };
     let mut lacking = Vec::new();
     for kind in missing {
         if token.is_canceled() {
-            report
-                .notes
-                .push(Text::plain(canceled(&format!("{kind} artwork"))).into());
+            report.notes.push(canceled(Part::Kind(kind)));
             continue;
         }
         let Some(url) = link(&links, kind) else {
@@ -396,9 +436,7 @@ fn artwork(
         };
         match store(paths, request, kind, url, identity, token) {
             Err(_) if token.is_canceled() => {
-                report
-                    .notes
-                    .push(Text::plain(canceled(&format!("{kind} artwork"))).into());
+                report.notes.push(canceled(Part::Kind(kind)));
             }
             Ok(true) => report.art.push(Filled {
                 kind,
@@ -406,9 +444,14 @@ fn artwork(
             }),
             // Art appeared since the check, and it is kept.
             Ok(false) => {}
-            Err(error) => report
-                .notes
-                .push(Text::plain(format!("Couldn't fetch GOG {kind} artwork: {error}")).into()),
+            Err(error) => report.notes.push(
+                text!(
+                    "core-gog-art-kind-failed",
+                    kind = kind.as_str(),
+                    error = Message::top(&error)
+                )
+                .into(),
+            ),
         }
     }
     steamgriddb(paths, request, &lacking, identity, token, report);
@@ -438,10 +481,10 @@ pub(crate) fn fetch_image(
 ) -> Result<(Vec<u8>, art::Format)> {
     let bytes = download_image(transport, url, |_, _| {}, token)?;
     if token.is_canceled() {
-        anyhow::bail!("canceled");
+        fail!("core-gog-art-canceled");
     }
     let Some(format) = art::detect(&bytes).filter(|format| kind.accepts(*format)) else {
-        anyhow::bail!("it isn't a {} image", art::accepted(kind));
+        fail!("core-gog-art-format", formats = art::accepted(kind));
     };
     Ok((bytes, format))
 }
@@ -533,22 +576,22 @@ pub(crate) fn fill_from_steamgriddb(
     // Before the search, which can't be interrupted and whose failure would
     // otherwise be reported instead of the cancel.
     if token.is_canceled() {
-        for kind in kinds {
-            notes.push(Text::plain(canceled(&format!("{kind} artwork"))).into());
+        for &kind in kinds {
+            notes.push(canceled(Part::Kind(kind)));
         }
         return;
     }
     let name = lookup.name;
     let title = lookup.title;
     let api = Api::new(lookup.transport, lookup.key);
-    let mut note = |text: String| notes.push(Text::plain(text).into());
+    let mut note = |note: Message| notes.push(note);
     let game = match art::saved_game(paths, name) {
         Ok(Some(game)) => game,
         Ok(None) => {
             let games = match api.search(title) {
                 Ok(games) => games,
                 Err(error) => {
-                    note(format!("Couldn't search SteamGridDB: {error}"));
+                    note(text!("core-gog-steamgriddb-search", error = Message::top(&error)).into());
                     return;
                 }
             };
@@ -557,37 +600,49 @@ pub(crate) fn fill_from_steamgriddb(
                 .iter()
                 .find(|game| game.name.trim().eq_ignore_ascii_case(title))
             else {
-                note(format!("SteamGridDB has no game titled {title}."));
+                note(text!("core-gog-steamgriddb-no-game", title).into());
                 return;
             };
             // The search can't be interrupted, so a cancel that came
             // meanwhile is honored before saving anything.
             if token.is_canceled() {
-                for kind in kinds {
-                    note(canceled(&format!("{kind} artwork")));
+                for &kind in kinds {
+                    note(canceled(Part::Kind(kind)));
                 }
                 return;
             }
             if let Err(error) = art::save_game_for(paths, name, game.id, identity, Some(token)) {
                 if token.is_canceled() {
-                    for kind in kinds {
-                        note(canceled(&format!("{kind} artwork")));
+                    for &kind in kinds {
+                        note(canceled(Part::Kind(kind)));
                     }
                 } else {
-                    note(format!("Couldn't save the SteamGridDB game: {error}"));
+                    note(
+                        text!(
+                            "core-gog-steamgriddb-unsaved",
+                            error = Message::top_error(&error)
+                        )
+                        .into(),
+                    );
                 }
                 return;
             }
             game.id
         }
         Err(error) => {
-            note(format!("Skipped SteamGridDB artwork: {error}"));
+            note(
+                text!(
+                    "core-gog-steamgriddb-skipped",
+                    error = Message::top_error(&error)
+                )
+                .into(),
+            );
             return;
         }
     };
     for &kind in kinds {
         if token.is_canceled() {
-            note(canceled(&format!("{kind} artwork")));
+            note(canceled(Part::Kind(kind)));
             continue;
         }
         match art_fetch::fetch_kind_for(
@@ -602,18 +657,23 @@ pub(crate) fn fill_from_steamgriddb(
             identity,
             token,
         ) {
-            Err(_) if token.is_canceled() => note(canceled(&format!("{kind} artwork"))),
+            Err(_) if token.is_canceled() => note(canceled(Part::Kind(kind))),
             Ok(Fetched::Stored { asset, .. }) => filled.push(Filled {
                 kind,
                 source: Source::SteamGridDb(asset),
             }),
             Ok(Fetched::NoneFound) => {
-                note(format!("SteamGridDB has no {kind} artwork for {title}."));
+                note(text!("core-gog-steamgriddb-none", kind = kind.as_str(), title).into());
             }
             Ok(Fetched::Skipped { .. } | Fetched::AssetNotFound) => {}
-            Err(error) => note(format!(
-                "Couldn't fetch {kind} artwork from SteamGridDB: {error}"
-            )),
+            Err(error) => note(
+                text!(
+                    "core-gog-steamgriddb-failed",
+                    kind = kind.as_str(),
+                    error = Message::top(&error)
+                )
+                .into(),
+            ),
         }
     }
 }

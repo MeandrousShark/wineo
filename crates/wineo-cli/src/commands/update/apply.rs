@@ -864,10 +864,16 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
 
 /// Says what an update changed, and the files of yours it touched.
 fn report(paths: &Paths, ready: &Ready, updated: &Updated) {
-    println!("{}.", language::text(&ready.finished()));
+    println!(
+        "{}",
+        tr!(
+            "update-finished",
+            finished = language::text(&ready.finished())
+        )
+    );
     let rows = match ready {
         Ready::Installer(pending) => galaxy::worded(pending.changes(updated)),
-        Ready::Galaxy(plan) => galaxy::changes(paths, plan, updated),
+        Ready::Galaxy(plan) => galaxy::changes(plan, updated),
         Ready::Follow(_) => Vec::new(),
     };
     for line in table::aligned_rows(rows) {

@@ -39,6 +39,8 @@ update-setup-stopped = Riggin' { $title } stopped: { $label } ran aground ({ $de
 # $label is a product, $code a number.
 update-installer-not-started-finish = { $label }'s installer never left port (exit code { $code }). Finish the refit with: wineo update { $name }
 update-installer-not-started = { $label }'s installer never left port (exit code { $code }), so nothin' changed.
+# $finished says what was done, with no full stop.
+update-finished = { $finished }.
 update-now-owns = { $name } now lays claim to { $path }.
 update-moved-aside = Moved yer files aside where the new version has files o' its own:
 update-moved-aside-file = { "  " }{ $path } -> { $saved }
@@ -64,6 +66,12 @@ dlc-version-unknown = version unknown to all
 dlc-failed = ran aground
 dlc-unavailable = not to be had
 dlc-not-installed = not aboard
+# A DLC's version and the one GOG has, or "?" for one that isn't known.
+dlc-version-change = { $installed } -> { $available }
+# $state is one of the dlc words, or two versions. An unnamed DLC's $label says
+# DLC already.
+dlc-note = DLC { $label }: { $state }
+dlc-note-unnamed = { $label }: { $state }
 update-version-unknown = unknown to all
 update-review-folder = folder
 update-review-owner = owner
@@ -108,6 +116,13 @@ update-builds-column-build = BUILD
 update-builds-column-version = VERSION
 update-builds-column-published = PUBLISHED
 update-builds-default-branch = standard
+# What a build is, after its row. They're joined with the last of these.
+update-builds-mark-installed = installed
+update-builds-mark-latest = newest
+update-builds-mark-pinned = nailed down
+update-builds-mark-followed = tracked
+update-builds-mark-private = under wraps
+update-builds-mark-separator = { ", " }
 update-builds-private = GOG has secret branches too. Name one with --branch NAME.
 
 ## GOG logins and unfinished installs.

@@ -39,6 +39,8 @@ update-setup-stopped = Setting up { $title } ceased: { $label } hath failed ({ $
 # $label is a product, $code a number.
 update-installer-not-started-finish = { $label }'s installer ne'er started (exit code { $code }). End the mending with: wineo update { $name }
 update-installer-not-started = { $label }'s installer ne'er started (exit code { $code }), so nought changed.
+# $finished says what was done, with no full stop.
+update-finished = { $finished }.
 update-now-owns = { $name } now owneth { $path }.
 update-moved-aside = Moved thy files aside where the new version hath files:
 update-moved-aside-file = { "  " }{ $path } -> { $saved }
@@ -64,6 +66,12 @@ dlc-version-unknown = version none can tell
 dlc-failed = failed
 dlc-unavailable = not to be had
 dlc-not-installed = not installed
+# A DLC's version and the one GOG has, or "?" for one that isn't known.
+dlc-version-change = { $installed } -> { $available }
+# $state is one of the dlc words, or two versions. An unnamed DLC's $label says
+# DLC already.
+dlc-note = DLC { $label }: { $state }
+dlc-note-unnamed = { $label }: { $state }
 update-version-unknown = none can tell
 update-review-folder = folder
 update-review-owner = owner
@@ -108,6 +116,13 @@ update-builds-column-build = BUILD
 update-builds-column-version = VERSION
 update-builds-column-published = PUBLISHED
 update-builds-default-branch = customary
+# What a build is, after its row. They're joined with the last of these.
+update-builds-mark-installed = installed
+update-builds-mark-latest = newest
+update-builds-mark-pinned = held fast
+update-builds-mark-followed = followed
+update-builds-mark-private = private
+update-builds-mark-separator = { ", " }
 update-builds-private = GOG also hath private branches. Name one with --branch NAME.
 
 ## GOG logins and unfinished installs.

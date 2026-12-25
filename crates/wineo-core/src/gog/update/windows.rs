@@ -13,7 +13,7 @@ use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde_json::Value;
 
 use super::UpdateError;
@@ -34,7 +34,8 @@ use crate::operation::Guard;
 use crate::paths::Paths;
 use crate::supervisor::Watched;
 use crate::targets::{self, Batch, Spec, Written};
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, count, fail, text};
+use crate::units;
 
 /// The target a new game's environment gets, as a native one does.
 pub(super) const TARGET: &str = "game";
@@ -42,22 +43,16 @@ pub(super) const TARGET: &str = "game";
 /// Refusals and failures a frontend may want to tell apart. Every one after
 /// the folder's journal is written leaves it, and the files the installer
 /// wrote, for `wineo update` or installing again to finish.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum SetupError {
-    #[error("Installing a Windows game needs a graphical session. Run this from your desktop.")]
     NoGraphicalSession,
     /// GOG's installer for a product isn't one setup program and its parts.
-    #[error(
-        "{label}'s Windows installer has {count} setup programs, so wineo can't tell which to run."
-    )]
-    NoSetupProgram { label: Text, count: usize },
+    NoSetupProgram {
+        label: Text,
+        count: usize,
+    },
     /// Windows installers don't list what they unpack to, so `needed` is an
     /// estimate.
-    #[error(
-        "Not enough space: needs about {} (an estimate, twice the installers' size), {} free on {place}.",
-        crate::units::size(*needed),
-        crate::units::size(*free)
-    )]
     NoSpace {
         needed: u64,
         free: u64,
@@ -65,7 +60,6 @@ pub enum SetupError {
     },
     /// Exit code 1, 3, or 7: setup never started changing files. With
     /// `wizard`, running the installer's own wizard instead may get further.
-    #[error("{label}'s installer stopped before installing anything (exit code {code}).")]
     NotStarted {
         product: u64,
         label: Text,
@@ -73,10 +67,11 @@ pub enum SetupError {
         wizard: bool,
     },
     /// Exit code 2: canceled before anything changed.
-    #[error("{label}'s installer was canceled before installing anything.")]
-    Canceled { product: u64, label: Text },
+    Canceled {
+        product: u64,
+        label: Text,
+    },
     /// Any other end: it may have changed files.
-    #[error("{label}'s installer stopped partway ({detail}). Finish it with wineo update {name}.")]
     Partway {
         product: u64,
         label: Text,
@@ -84,6 +79,51 @@ pub enum SetupError {
         detail: Message,
     },
 }
+
+impl SetupError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::NoGraphicalSession => text!("core-gog-setup-no-desktop"),
+            Self::NoSetupProgram {
+                label,
+                count: programs,
+            } => text!(
+                "core-gog-setup-programs",
+                count = count(*programs),
+                label,
+                programs
+            ),
+            Self::NoSpace {
+                needed,
+                free,
+                place,
+            } => text!(
+                "core-gog-setup-no-space",
+                needed = units::size(*needed),
+                free = units::size(*free),
+                place
+            ),
+            Self::NotStarted { label, code, .. } => {
+                text!("core-gog-setup-not-started", label, code)
+            }
+            Self::Canceled { label, .. } => text!("core-gog-setup-canceled", label),
+            Self::Partway {
+                label,
+                name,
+                detail,
+                ..
+            } => text!("core-gog-setup-partway", label, detail, name),
+        }
+    }
+}
+
+impl std::fmt::Display for SetupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for SetupError {}
 
 /// How a setup run ended, read from Inno Setup's exit code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,7 +202,7 @@ pub(super) fn check_graphical() -> Result<()> {
 /// `path` as Wine sees it through its `Z:` drive, fully qualified.
 pub(super) fn z_path(path: &Path) -> Result<String> {
     let Some(text) = path.to_str() else {
-        bail!("{} isn't a path Wine can be given", path.display());
+        fail!("core-gog-setup-path", path);
     };
     Ok(format!("Z:{}", text.replace('/', "\\")))
 }
@@ -436,13 +476,7 @@ pub(super) fn install(
             detail,
         };
         if !resolved {
-            return Err(partway(
-                Text::plain(format!(
-                    "something it started may still be running; stop it with wineo stop {name}"
-                ))
-                .into(),
-            )
-            .into());
+            return Err(partway(text!("core-gog-setup-still-running", name).into()).into());
         }
         let exit = match outcome {
             Outcome::Canceled { .. } => return Err(UpdateError::Canceled { journal: true }.into()),
@@ -455,10 +489,10 @@ pub(super) fn install(
             SetupExit::Success => {}
             SetupExit::Partway(code) => {
                 let detail = match code {
-                    Some(code) => format!("exit code {code}"),
-                    None => "no exit code".to_owned(),
+                    Some(code) => text!("core-gog-setup-exit-code", code),
+                    None => text!("core-gog-setup-no-exit-code"),
                 };
-                return Err(partway(Text::plain(detail).into()).into());
+                return Err(partway(detail.into()).into());
             }
             SetupExit::NotStarted(code) if base => {
                 give_up(&lock, committed.filter(|_| fresh))?;
@@ -499,14 +533,6 @@ pub(super) fn install(
             // A DLC that changed nothing leaves the game launchable without
             // it.
             SetupExit::NotStarted(_) | SetupExit::Canceled => {
-                let why = match exit {
-                    SetupExit::NotStarted(code) => {
-                        format!(
-                            "its installer stopped before installing anything (exit code {code})"
-                        )
-                    }
-                    _ => "its installer was canceled before installing anything".to_owned(),
-                };
                 let product = target
                     .products
                     .iter_mut()
@@ -525,16 +551,30 @@ pub(super) fn install(
                     }) {
                     Some(old) => {
                         warnings.push(
-                            Text::plain(format!("{} wasn't updated: {why}.", label(id))).into(),
+                            match exit {
+                                SetupExit::NotStarted(code) => text!(
+                                    "core-gog-dlc-not-updated-stopped",
+                                    label = label(id),
+                                    code
+                                ),
+                                _ => text!("core-gog-dlc-not-updated-canceled", label = label(id)),
+                            }
+                            .into(),
                         );
                         *product = old.clone();
                     }
                     None => {
                         warnings.push(
-                            Text::plain(format!(
-                                "{} failed and wasn't installed: {why}.",
-                                label(id)
-                            ))
+                            match exit {
+                                SetupExit::NotStarted(code) => text!(
+                                    "core-gog-dlc-not-installed-stopped",
+                                    label = label(id),
+                                    code
+                                ),
+                                _ => {
+                                    text!("core-gog-dlc-not-installed-canceled", label = label(id))
+                                }
+                            }
                             .into(),
                         );
                         product.status = ProductStatus::Failed;
@@ -575,15 +615,19 @@ pub(super) fn install(
             asked
         };
         warnings.push(if product.id == gog_id {
-            Text::plain(format!(
-                "Requested {asked_shown}; the installed game reports {shown}."
-            ))
+            text!(
+                "core-gog-language-reported",
+                asked = asked_shown,
+                reported = shown
+            )
             .into()
         } else {
-            Text::plain(format!(
-                "Requested {asked_shown}; {} reports {shown}.",
-                label(product.id)
-            ))
+            text!(
+                "core-gog-language-reported-dlc",
+                asked = asked_shown,
+                label = label(product.id),
+                reported = shown
+            )
             .into()
         });
         product.reported_language = Some(code);
@@ -633,9 +677,11 @@ pub(super) fn install(
     // before this leaves them ignored.
     if let Err(error) = lock.remove_galaxy_files() {
         warnings.push(
-            Text::plain(format!(
-                "Couldn't remove the Galaxy files of {title}: {error:#}"
-            ))
+            text!(
+                "core-gog-galaxy-files-kept",
+                title,
+                error = Message::of(&error)
+            )
             .into(),
         );
     }
@@ -721,12 +767,12 @@ fn run_created(
     let outcome = match installed.step {
         Stepped::Ran { outcome, resolved } => (outcome, resolved),
         Stepped::NotPrepared(error) => return Err(error.into()),
-        Stepped::None => bail!("the installer wasn't run"),
+        Stepped::None => fail!("core-gog-setup-not-run"),
         Stepped::Stopped(never) => match never {},
     };
     let guard = installed
         .guard
-        .ok_or_else(|| anyhow::anyhow!("the installer let go of the environment's locks"))?;
+        .ok_or_else(|| text!("core-gog-setup-lost-locks"))?;
     Ok((outcome.0, outcome.1, guard, installed.identity))
 }
 
@@ -806,7 +852,7 @@ pub(super) fn add_target(
     batch.set_default(Some(TARGET));
     match targets::write(paths, name, &batch)? {
         Written::Saved => Ok(Some(launch.exe.clone())),
-        Written::Changed(_) => bail!("{name}'s config changed while its target was being added"),
+        Written::Changed(_) => fail!("core-gog-setup-config-changed", name),
     }
 }
 

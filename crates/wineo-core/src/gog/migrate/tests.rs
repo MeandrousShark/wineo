@@ -1582,3 +1582,32 @@ fn a_heroic_migration_keeps_heroics_runner_and_not_the_gaming_template() {
 }
 
 mod english_text;
+
+#[test]
+fn arguments_that_cant_be_split_say_why_in_words() {
+    let mut fx = Fixture::new();
+    let disco = fx.disco();
+    let info = disco.join(format!("goggame-{DISCO}.info"));
+    let text = fs::read_to_string(&info).unwrap();
+    let mut root: Value = serde_json::from_str(&text).unwrap();
+    for task in root["playTasks"].as_array_mut().unwrap() {
+        task["arguments"] = "\"open".into();
+    }
+    fs::write(&info, root.to_string()).unwrap();
+    let error = migrate_error(fx.plan(DISCO));
+    assert!(
+        error.to_string().contains(
+            "its arguments can't be read (launcher arguments end inside a quoted string)"
+        ),
+        "{error}"
+    );
+    assert_eq!(
+        crate::text::said_in(
+            "core-gog-migrate-bad-task = { $detail }
+core-gog-migrate-task-arguments = ARGS ({ $error })
+core-heroic-args-quote = NO END QUOTE",
+            crate::text::Message::of_error(&error)
+        ),
+        "ARGS (NO END QUOTE)"
+    );
+}

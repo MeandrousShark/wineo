@@ -213,10 +213,10 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
         .map(|dlc| {
             let label = language::text(&dlc.label(&status.title));
             let what = match dlc.state {
-                DlcState::Available => format!(
-                    "{} -> {}",
-                    dlc.installed.as_deref().unwrap_or("?"),
-                    dlc.available.as_deref().unwrap_or("?")
+                DlcState::Available => tr!(
+                    "dlc-version-change",
+                    installed = dlc.installed.as_deref().unwrap_or("?"),
+                    available = dlc.available.as_deref().unwrap_or("?")
                 ),
                 DlcState::Unknown => tr!("dlc-version-unknown"),
                 DlcState::CantCompare => tr!("update-state-cant-compare"),
@@ -226,12 +226,12 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
                 DlcState::UpToDate => unreachable!("filtered out"),
             };
             // An unnamed DLC's label already starts with "DLC".
-            let prefix = if dlc.label_says_dlc(&status.title) {
-                ""
+            let line = if dlc.label_says_dlc(&status.title) {
+                tr!("dlc-note-unnamed", label = label, state = what)
             } else {
-                "DLC "
+                tr!("dlc-note", label = label, state = what)
             };
-            format!("  {prefix}{label}: {what}")
+            format!("  {line}")
         })
         .collect()
 }
@@ -524,5 +524,26 @@ mod tests {
                 "  DLC (1865538500): version unknown",
             ]
         );
+    }
+
+    #[test]
+    fn a_dlc_update_is_laid_out_by_the_language() {
+        let mut royalty = dlc(1, Some("Royalty"), None);
+        royalty.state = DlcState::Available;
+        royalty.installed = Some("1.0".to_owned());
+        royalty.available = Some("1.1".to_owned());
+        let mut unknown = royalty.clone();
+        unknown.installed = None;
+        let status = status(vec![royalty, unknown]);
+        assert_eq!(
+            dlc_notes(&status),
+            [
+                "  DLC Royalty (1): 1.0 -> 1.1",
+                "  DLC Royalty (1): ? -> 1.1",
+            ]
+        );
+        // Brackets of its own, so the arrow is a message's too.
+        let own = wineo_l10n::with_language("en-x-pseudo", || dlc_notes(&status));
+        assert!(own[0].contains("[1.0 -> 1.1"), "{own:?}");
     }
 }

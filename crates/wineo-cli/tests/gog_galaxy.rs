@@ -184,6 +184,31 @@ fn a_windows_game_installs_on_the_galaxy_track_by_default() {
     assert_eq!(committed.products[0].build.as_deref(), Some("100"));
 }
 
+#[test]
+fn an_installs_progress_is_in_the_language_in_effect() {
+    let (f, api) = world();
+    let out = f
+        .gog_command(&api)
+        .args(["import", "gog", "--game", "1207658924", "--yes"])
+        .args(["--runner", "galaxy"])
+        .env("DISPLAY", ":0")
+        .env("WINEO_LANGUAGE", "en-x-pseudo")
+        .output()
+        .unwrap();
+    assert_success(&out);
+    let err = stderr(&out);
+    // The numbers show the line was said at all.
+    assert!(err.contains(" B / "), "{err}");
+    assert!(
+        err.lines()
+            .any(|line| line.contains(" 1 ") && line.contains(" 1: MSVC2017")),
+        "{err}"
+    );
+    for english in ["Downloading: ", "Running setup "] {
+        assert!(!err.contains(english), "{english:?} in {err}");
+    }
+}
+
 /// GOG's script interpreter and one runtime, which exit with `code`.
 fn with_setup(api: &GogApi, code: &str) {
     api.content.set_dependencies(

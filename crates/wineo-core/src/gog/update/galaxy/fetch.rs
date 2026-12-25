@@ -27,7 +27,7 @@ use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::Result;
 use md5::{Digest, Md5};
 use rustix::fs::{Mode, OFlags};
 use sha2::Sha256;
@@ -38,6 +38,7 @@ use super::record::FileEntry;
 use crate::cancel::Token;
 use crate::gog::account::Session;
 use crate::gog::update::UpdateError;
+use crate::text::{Say, fail, text};
 
 /// How many chunks download at once.
 pub(super) const WORKERS: usize = 4;
@@ -271,18 +272,17 @@ impl Downloads<'_, '_> {
         if let Some(index) = unit.chunk {
             let bytes = match reused(job, index) {
                 Some(bytes) => bytes,
-                None => client
-                    .chunk(job.links, access, &gog_chunk(&job.file.chunks[index]))
-                    .map_err(|error| -> anyhow::Error {
-                        if error.kind() == wineo_gog::ErrorKind::Canceled {
-                            UpdateError::Canceled { journal: true }.into()
-                        } else {
-                            anyhow::Error::from(error).context(format!("Couldn't download {path}"))
+                None => {
+                    match client.chunk(job.links, access, &gog_chunk(&job.file.chunks[index])) {
+                        Err(error) if error.kind() == wineo_gog::ErrorKind::Canceled => {
+                            return Err(UpdateError::Canceled { journal: true }.into());
                         }
-                    })?,
+                        chunk => chunk.say(|| text!("core-gog-galaxy-download", path))?,
+                    }
+                }
             };
             file.write_all_at(&bytes, unit.offset)
-                .with_context(|| format!("failed to write {path}"))?;
+                .say(|| text!("core-files-write", path))?;
             self.written
                 .fetch_add(bytes.len() as u64, Ordering::Relaxed);
             if output.remaining.fetch_sub(1, Ordering::AcqRel) != 1 {
@@ -301,7 +301,7 @@ impl Output {
         let mut slot = self
             .file
             .lock()
-            .map_err(|_| anyhow!("a download worker failed"))?;
+            .map_err(|_| text!("core-gog-galaxy-download-worker"))?;
         if let Some(file) = &*slot {
             return Ok(Arc::clone(file));
         }
@@ -313,10 +313,10 @@ impl Output {
             OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::from_raw_mode(0o644),
         )
-        .with_context(|| format!("failed to create a file for {path}"))?;
+        .say(|| text!("core-gog-galaxy-file-create", path))?;
         // The umask may have narrowed it; Wine ignores executable bits anyway.
         rustix::fs::fchmod(&fd, Mode::from_raw_mode(0o644))
-            .with_context(|| format!("failed to set {path}'s mode"))?;
+            .say(|| text!("core-gog-package-mode", path))?;
         let file = Arc::new(File::from(fd));
         *slot = Some(Arc::clone(&file));
         Ok(file)
@@ -344,8 +344,7 @@ fn reused(job: &Job, index: usize) -> Option<Vec<u8>> {
 /// GOG lists for it. Its MD5.
 fn check(entry: &FileEntry, file: &File) -> Result<String> {
     let path = &entry.path;
-    file.sync_all()
-        .with_context(|| format!("failed to sync {path}"))?;
+    file.sync_all().say(|| text!("core-files-sync", path))?;
     let mut md5 = Md5::new();
     let mut sha256 = entry.sha256.as_ref().map(|_| Sha256::new());
     // One byte over the listed size, so a longer file still shows.
@@ -359,7 +358,7 @@ fn check(entry: &FileEntry, file: &File) -> Result<String> {
             Ok(read) => read,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => {
-                return Err(error).with_context(|| format!("failed to read {path} back"));
+                return Err(error).say(|| text!("core-gog-galaxy-file-read-back", path));
             }
         };
         md5.update(&buffer[..read]);
@@ -369,14 +368,14 @@ fn check(entry: &FileEntry, file: &File) -> Result<String> {
         size += read as u64;
     }
     if size != entry.size {
-        anyhow::bail!("Couldn't download {path}: it isn't the size GOG lists");
+        fail!("core-gog-galaxy-download-size", path);
     }
     let md5 = crate::units::hex(md5.finalize());
     let sha256 = sha256.map(|sha256| crate::units::hex(sha256.finalize()));
     if entry.md5.as_ref().is_some_and(|expected| *expected != md5)
         || entry.sha256.as_ref() != sha256.as_ref()
     {
-        anyhow::bail!("Couldn't download {path}: the file doesn't match GOG's checksum");
+        fail!("core-gog-galaxy-download-checksum", path);
     }
     Ok(md5)
 }
@@ -407,13 +406,15 @@ pub(super) fn round_end(
 /// The folder `relative` to `root`, one component at a time without
 /// following symlinks.
 pub(super) fn open_dir(root: &OwnedFd, relative: &str) -> Result<OwnedFd> {
-    let mut dir = root.try_clone().context("failed to open a folder")?;
+    let mut dir = root
+        .try_clone()
+        .say(|| text!("core-gog-galaxy-folder-open"))?;
     if relative.is_empty() {
         return Ok(dir);
     }
     for part in relative.split('/') {
         dir = crate::gog::package::open_dir_at(&dir, part)
-            .with_context(|| format!("failed to open {relative}"))?;
+            .say(|| text!("core-files-open", path = relative))?;
     }
     Ok(dir)
 }

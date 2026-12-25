@@ -44,7 +44,7 @@ use wineo_core::targets::{self, Batch, Spec, Written};
 use super::frame;
 use super::gog::{Extras, import_extras};
 use super::gog_update::{
-    PROGRESS_INTERVAL, logged_out, setup_window_buttons, setup_window_question,
+    PROGRESS_INTERVAL, logged_out, partway, setup_window_buttons, setup_window_question,
 };
 use super::heroic::{self, Prerequisite};
 use super::review_card::{LABEL_WIDTH, ReviewCard};
@@ -137,7 +137,7 @@ pub(crate) struct Prepared {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Done {
     environment: String,
-    lines: Vec<String>,
+    lines: Vec<Saying>,
     lists: Vec<(String, Vec<String>)>,
     warnings: Vec<Saying>,
     /// Labels and paths, the game folder's first. Some only when the game
@@ -151,7 +151,7 @@ pub(crate) struct Failure {
     message: Saying,
     /// The installer that never started, when running it as its own setup
     /// window may get further.
-    setup_window: Option<String>,
+    setup_window: Option<Saying>,
 }
 
 impl Failure {
@@ -205,7 +205,7 @@ pub(crate) enum Event {
     Install,
     Cancel,
     Force,
-    Progress(u64, String),
+    Progress(u64, Saying),
     Finished(u64, Result<Box<Done>, Failure>),
     SetupWindow(bool),
     Program(String),
@@ -242,11 +242,11 @@ pub(crate) struct Install {
     /// Set while planning again to run the setup window, which then starts
     /// without another review.
     wizard: bool,
-    question: Option<String>,
+    question: Option<Saying>,
     done: Option<Done>,
     target_path: String,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     error: Option<Saying>,
     notes: Vec<Saying>,
     leave: Option<Leave>,
@@ -268,7 +268,7 @@ impl Install {
             done: None,
             target_path: String::new(),
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             error: None,
             notes: Vec::new(),
             leave: None,
@@ -319,7 +319,7 @@ impl Install {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force);
+            self.status = frame::request_stop(token, force).into();
         }
     }
 
@@ -432,7 +432,7 @@ impl Install {
     }
 
     fn prepare(&mut self) -> Task<Event> {
-        self.status = tr!("gog-checking-with-gog", title = self.offer.title.as_str());
+        self.status = tr!("gog-checking-with-gog", title = self.offer.title.as_str()).into();
         self.error = None;
         let generation = self.next_generation();
         let paths = self.paths.clone();
@@ -483,7 +483,8 @@ impl Install {
             tr!("gog-install-finishing", title = names.title())
         } else {
             tr!("gog-install-installing", title = names.title())
-        };
+        }
+        .into();
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -516,7 +517,7 @@ impl Install {
     fn prerequisite(&mut self, operation: Prerequisite) -> Task<Event> {
         let token = Token::new();
         self.token = Some(token.clone());
-        self.status = operation.label();
+        self.status = operation.label().into();
         self.error = None;
         self.stage = Stage::Working;
         let generation = self.next_generation();
@@ -525,7 +526,7 @@ impl Install {
         let work = task::blocking(
             move || {
                 heroic::install_prerequisite(&paths, operation, &token, &|line| {
-                    let _ = sender.unbounded_send(Event::Progress(generation, line));
+                    let _ = sender.unbounded_send(Event::Progress(generation, line.into()));
                 })
             },
             move |result| Event::PrerequisiteFinished(generation, result),
@@ -554,7 +555,7 @@ impl Install {
         let name = done.environment.clone();
         let title = self.offer.title.clone();
         self.error = None;
-        self.status = tr!("gog-adding-program");
+        self.status = tr!("gog-adding-program").into();
         let generation = self.next_generation();
         task::blocking(
             move || add_program(&paths, &name, &title, &exe),
@@ -730,14 +731,16 @@ impl Install {
                     .plan()
                     .map(|plan| plan.environment().to_owned())
                     .unwrap_or_default();
-                self.error = Some(
-                    tr!(
-                        "gog-setup-stopped-early",
-                        label = label.as_str(),
-                        hint = finish_hint(&self.paths, &name)
-                    )
-                    .into(),
-                );
+                let hint = finish_hint(&self.paths, &name);
+                self.error = Some(Saying::made(move || {
+                    label.worded().inside(|label| {
+                        tr!(
+                            "gog-setup-stopped-early",
+                            label = label,
+                            hint = hint.as_str()
+                        )
+                    })
+                }));
                 self.stage = Stage::Finished;
                 Task::none()
             }
@@ -771,10 +774,8 @@ impl Install {
             Event::AddTarget if self.stage == Stage::Target && !self.waiting() => self.add_target(),
             Event::SkipTarget if self.stage == Stage::Target && !self.waiting() => {
                 if let Some(done) = &mut self.done {
-                    done.lines.push(tr!(
-                        "gog-add-program-hint",
-                        name = done.environment.as_str()
-                    ));
+                    done.lines
+                        .push(tr!("gog-add-program-hint", name = done.environment.as_str()).into());
                 }
                 self.stage = Stage::Finished;
                 Task::none()
@@ -830,7 +831,7 @@ impl Install {
             Stage::Review | Stage::Working => body = self.review_view(body, palette),
             Stage::Question => {
                 if let Some(label) = &self.question {
-                    body = body.push(text(setup_window_question(label)));
+                    body = body.push(text(setup_window_question(&label.whole())));
                 }
             }
             Stage::Target => body = self.target_view(body, palette),
@@ -1381,7 +1382,7 @@ pub(crate) fn install_with(
     plan: &Plan,
     names: &Plan,
     token: &Token,
-    mut say: impl FnMut(String),
+    mut say: impl FnMut(Saying),
     extras: impl FnOnce(&Paths, &GlobalConfig, &str, u64, &str, &Token) -> Extras,
 ) -> Result<Done, Failure> {
     let mut session = Session::open(paths, keyring, client)
@@ -1400,7 +1401,7 @@ pub(crate) fn install_with(
                 token,
                 |step| {
                     if let Some(line) = reporter.line(&step) {
-                        (say.borrow_mut())(crate::language::text(&line));
+                        (say.borrow_mut())(line.into());
                     }
                 },
                 |event| {
@@ -1422,7 +1423,7 @@ pub(crate) fn install_with(
                 token,
                 |step| {
                     if let Some(line) = reporter.line(&step) {
-                        (say.borrow_mut())(crate::language::text(&line));
+                        (say.borrow_mut())(line.into());
                     }
                 },
                 |event| {
@@ -1454,40 +1455,52 @@ pub(crate) fn install_with(
 }
 
 /// The status line for something an install's Windows side reports.
-fn event_line(event: WindowsEvent, labels: &HashMap<u64, CoreText>) -> Option<String> {
+fn event_line(event: WindowsEvent, labels: &HashMap<u64, CoreText>) -> Option<Saying> {
     match event {
         WindowsEvent::Installing {
             product,
             interactive,
         } => {
-            let label = labels
-                .get(&product)
-                .map(crate::language::text)
-                .unwrap_or_else(|| tr!("gog-product-label", id = product));
-            Some(if interactive {
-                tr!("gog-installer-opening", label = label)
-            } else {
-                tr!("gog-installer-running", label = label)
-            })
+            let label = product_label(labels, product);
+            Some(Saying::made(move || {
+                label.worded().inside(|label| {
+                    if interactive {
+                        tr!("gog-installer-opening", label = label)
+                    } else {
+                        tr!("gog-installer-running", label = label)
+                    }
+                })
+            }))
         }
-        WindowsEvent::Create(CreateEvent::BuildingPrefix { dir, .. }) => Some(tr!(
-            "flows-building-prefix",
-            path = dir.display().to_string()
-        )),
+        WindowsEvent::Create(CreateEvent::BuildingPrefix { dir, .. }) => {
+            Some(tr!("flows-building-prefix", path = dir.display().to_string()).into())
+        }
         WindowsEvent::Create(CreateEvent::Fetching { build }) => {
-            Some(tr!("store-downloading-build", build = build))
+            Some(tr!("store-downloading-build", build = build).into())
         }
         WindowsEvent::Watched(Watched::Notice(Notice::Stopping)) => {
-            Some(tr!("flows-canceling-installer"))
+            Some(tr!("flows-canceling-installer").into())
         }
         WindowsEvent::Watched(Watched::Notice(Notice::Killing)) => {
-            Some(tr!("flows-force-stopping-installer"))
+            Some(tr!("flows-force-stopping-installer").into())
         }
-        WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => Some(
-            crate::language::top(&error)
-                .within(|error| tr!("flows-installer-warning", error = error)),
-        ),
+        WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => {
+            let error = Saying::top(&error);
+            Some(Saying::made(move || {
+                error
+                    .worded()
+                    .inside(|error| tr!("flows-installer-warning", error = error))
+            }))
+        }
         _ => None,
+    }
+}
+
+/// How an install names a product: core's label, or its id.
+fn product_label(labels: &HashMap<u64, CoreText>, id: u64) -> Saying {
+    match labels.get(&id) {
+        Some(label) => label.clone().into(),
+        None => Saying::made(move || tr!("gog-product-label", id = id).into()),
     }
 }
 
@@ -1519,28 +1532,26 @@ fn failure(
             wizard,
             ..
         }) => {
-            let label = labels
-                .get(product)
-                .map(crate::language::text)
-                .unwrap_or_else(|| tr!("gog-product-label", id = *product));
+            let label = product_label(labels, *product);
+            let (shown, code, hint) = (label.clone(), code.to_string(), hint());
             Failure {
-                message: tr!(
-                    "gog-installer-stopped-early",
-                    label = label.as_str(),
-                    code = code.to_string(),
-                    hint = hint()
-                )
-                .into(),
+                message: Saying::made(move || {
+                    shown.worded().inside(|label| {
+                        tr!(
+                            "gog-installer-stopped-early",
+                            label = label,
+                            code = code.as_str(),
+                            hint = hint.as_str()
+                        )
+                    })
+                }),
                 setup_window: wizard.then_some(label),
             }
         }
         // Its own message names the CLI's way to finish it.
-        Some(SetupError::Partway { label, detail, .. }) => Failure::new(tr!(
-            "gog-installer-partway",
-            label = crate::language::text(label),
-            detail = crate::language::message(detail).whole(),
-            hint = hint()
-        )),
+        Some(SetupError::Partway { label, detail, .. }) => {
+            Failure::new(partway(label.clone(), detail.clone(), hint()))
+        }
         _ => match error.downcast_ref::<GalaxyError>() {
             // A setup step in the prefix failed; installing again carries
             // on from it.
@@ -1548,13 +1559,21 @@ fn failure(
                 title,
                 label,
                 detail,
-            }) => Failure::new(tr!(
-                "gog-setup-step-failed-hint",
-                title = title.as_str(),
-                label = crate::language::text(label),
-                detail = crate::language::message(detail).whole(),
-                hint = hint()
-            )),
+            }) => {
+                let (title, label, detail) = (title.clone(), label.clone(), detail.clone());
+                let hint = hint();
+                Failure::new(Saying::made(move || {
+                    crate::language::message(&detail).inside(|detail| {
+                        tr!(
+                            "gog-setup-step-failed-hint",
+                            title = title.as_str(),
+                            label = crate::language::text(&label),
+                            detail = detail,
+                            hint = hint.as_str()
+                        )
+                    })
+                }))
+            }
             // Whatever else stopped a Galaxy install, a journal still in
             // the folder is there to finish.
             _ if matches!(plan, Plan::Galaxy(_))
@@ -1576,7 +1595,7 @@ fn finish(
     names: &Plan,
     installed: &Installed,
     token: &Token,
-    say: &mut impl FnMut(String),
+    say: &mut impl FnMut(Saying),
     extras: impl FnOnce(&Paths, &GlobalConfig, &str, u64, &str, &Token) -> Extras,
 ) -> Done {
     let name = installed.environment.clone();
@@ -1587,7 +1606,7 @@ fn finish(
     };
     // A plan carried on after the setup window question is still the same
     // install.
-    done.lines.push(if plan.resumes() && names.resumes() {
+    let first = if plan.resumes() && names.resumes() {
         tr!("store-install-finished-interrupted", name = name.as_str())
     } else {
         tr!(
@@ -1595,11 +1614,12 @@ fn finish(
             title = title.as_str(),
             name = name.as_str()
         )
-    });
+    };
+    done.lines.push(first.into());
     done.lines.extend(
         restart_lines(&installed.needs_restart)
-            .iter()
-            .map(crate::language::text),
+            .into_iter()
+            .map(Into::into),
     );
     if !installed.saved.is_empty() {
         done.lists.push((
@@ -1631,7 +1651,7 @@ fn finish(
     let global = GlobalConfig::load(paths);
     match &global {
         Ok(global) if !token.is_canceled() => {
-            say(tr!("gog-adding-extras", title = title.as_str()));
+            say(tr!("gog-adding-extras", title = title.as_str()).into());
             let added = extras(paths, global, &name, installed.gog_id, &title, token);
             done.lines.extend(added.lines);
             done.warnings.extend(added.notes);
@@ -2177,7 +2197,14 @@ pub(super) mod tests {
                 .any(|line| line.starts_with("Downloading RimWorld")),
             "{lines:?}"
         );
-        assert!(lines.contains(&"Adding GOG playtime and art for RimWorld...".to_owned()));
+        assert!(lines.contains(&"Adding GOG playtime and art for RimWorld...".into()));
+        let shown = wineo_l10n::with_language("en-x-pseudo", || {
+            lines.iter().map(Saying::whole).collect::<Vec<_>>()
+        });
+        assert!(
+            !shown.iter().any(|line| line.contains("Downloading")),
+            "{shown:?}"
+        );
         assert_eq!(done.lines, ["Installed RimWorld as rimworld."]);
         assert!(done.programs.is_none());
         let folder = world.games().join("RimWorld");
@@ -2461,13 +2488,6 @@ pub(super) mod tests {
                 sweep.look(place, view.into(), iced::Size::new(900.0, 2000.0), &data);
             };
             let mut sweep = Sweep::default();
-            // Core-composed values: core's notes on each plan and the
-            // warnings its install returned.
-            for prepared in [&native, &windows] {
-                let plan = prepared.plan.as_ref().expect("planned");
-                sweep.core_composed(review_notes(plan));
-            }
-            sweep.core_composed(unnamed.warnings.clone());
             let (preparing, _) = Install::new(world.paths.clone(), rimworld());
             look(&mut sweep, "preparing", &preparing);
             look(

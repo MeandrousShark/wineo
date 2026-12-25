@@ -11,7 +11,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::migrate::id_text;
-use crate::text::Text;
+use crate::text::{Text, text};
 
 /// Bigger than any real `goggame-*.info`; a larger file isn't one.
 const MAX_INFO_BYTES: u64 = 64 * 1024;
@@ -99,10 +99,10 @@ fn shown_name(name: Option<&str>) -> Option<&str> {
 /// separator (`RimWorld - Royalty`) drops it, unless nothing would be left.
 /// With no name the label is `DLC (ID)`.
 pub fn dlc_label(base_title: &str, id: u64, name: Option<&str>) -> Text {
-    Text::plain(match short_name(base_title, name) {
-        Some(short) => format!("{short} ({id})"),
-        None => format!("DLC ({id})"),
-    })
+    match short_name(base_title, name) {
+        Some(short) => text!("core-gog-dlc-named", name = short, id),
+        None => text!("core-gog-dlc-unnamed", id),
+    }
 }
 
 /// Whether `dlc_label` starts with "DLC" already: with no name, or with a

@@ -13,14 +13,8 @@ use super::update::{Note, Plan};
 use crate::gog::folder::{JournalKind, ProductStatus};
 use crate::gog::update::{SavedAside, Updated};
 use crate::paths::Paths;
-use crate::text::{Text, list, text};
+use crate::text::{Text, count, list, text};
 use crate::units;
-
-const SPACE_UNCOUNTED: &str = "Setup's own writes in the prefix aren't counted in the space check.";
-const NOTHING_DELETED_MOVE: &str =
-    "Nothing is deleted: files the installer left that this build doesn't list stay.";
-const NOTHING_DELETED: &str =
-    "Nothing is deleted: files of the installed build that this one doesn't list stay.";
 
 /// What a row of a Galaxy review is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,10 +61,6 @@ pub fn thousands(count: usize) -> String {
     grouped
 }
 
-fn files_word(count: usize) -> &'static str {
-    if count == 1 { "file" } else { "files" }
-}
-
 /// A build as a person reads it: GOG's name for it, else its id.
 pub fn version(name: Option<&str>, build: &str) -> String {
     name.filter(|name| !name.is_empty())
@@ -84,16 +74,22 @@ pub fn setup_value(steps: &[Text], all: bool) -> Option<Text> {
         return None;
     }
     let steps = list(steps, text!("core-list-comma"));
-    Some(Text::plain(if all {
-        format!("{steps}, all run again")
+    Some(if all {
+        text!("core-gog-galaxy-setup-steps-again", steps)
     } else {
-        steps.to_string()
-    }))
+        text!("core-gog-galaxy-setup-steps", steps)
+    })
 }
 
 /// The support files as a row's value, when there are any.
 pub fn support_value(files: usize) -> Option<Text> {
-    (files > 0).then(|| Text::plain(format!("{} {}", thousands(files), files_word(files))))
+    (files > 0).then(|| {
+        text!(
+            "core-gog-galaxy-support-files",
+            count = count(files),
+            files = thousands(files)
+        )
+    })
 }
 
 /// The paths a finished run moved aside, as `PATH -> SAVED_AS`.
@@ -108,28 +104,31 @@ pub fn saved_items(saved: &[SavedAside]) -> Vec<String> {
 pub fn restart_lines(needs_restart: &[String]) -> Vec<Text> {
     needs_restart
         .iter()
-        .map(|step| {
-            Text::plain(format!(
-                "{step} asked for a restart, which Wine doesn't need."
-            ))
-        })
+        .map(|step| text!("core-gog-galaxy-setup-restart", step))
         .collect()
+}
+
+fn claimed(name: &str) -> Text {
+    text!("core-gog-review-no-owner", name)
 }
 
 /// The branch and pin rows of a review. With `from`, the game follows
 /// something already, and a row shows what changes; without, it's an
 /// install, and a row shows what it will follow.
 pub fn follow_rows(from: Option<&Follow>, to: &Follow, wording: Wording) -> Vec<(Label, Text)> {
-    let branch = |branch: &Option<String>| branch.as_deref().unwrap_or("default").to_owned();
     let mut rows = Vec::new();
     match from {
         Some(from) if from.branch != to.branch => rows.push((
             Label::Branch,
-            Text::plain(format!(
-                "{} -> {}",
-                branch(&from.branch),
-                branch(&to.branch)
-            )),
+            match (&from.branch, &to.branch) {
+                (Some(from), Some(to)) => text!("core-gog-galaxy-branch-change", from, to),
+                (Some(from), None) => text!("core-gog-galaxy-branch-to-default", from),
+                // They differ, so this is the default one to a named one.
+                (None, to) => text!(
+                    "core-gog-galaxy-branch-from-default",
+                    to = to.as_deref().unwrap_or_default()
+                ),
+            },
         )),
         _ => {
             if let Some(name) = &to.branch {
@@ -141,33 +140,46 @@ pub fn follow_rows(from: Option<&Follow>, to: &Follow, wording: Wording) -> Vec<
         match &to.pinned {
             Some(build) => rows.push((
                 Label::Pin,
-                Text::plain(match wording {
-                    Wording::Cli => format!("build {build}, until --latest"),
-                    Wording::App => format!("build {build}"),
-                }),
+                match wording {
+                    Wording::Cli => text!("core-gog-galaxy-pin-until-latest", build),
+                    Wording::App => text!("core-gog-galaxy-pin", build),
+                },
             )),
-            None if from.is_some() => rows.push((Label::Pin, Text::plain("removed"))),
+            None if from.is_some() => {
+                rows.push((Label::Pin, text!("core-gog-galaxy-pin-removed")));
+            }
             None => {}
         }
     }
     rows
 }
 
+/// What a change of only the branch or pin does.
+enum Change {
+    Pin,
+    Branch,
+    Unpin,
+}
+
 impl FollowPlan {
-    /// How a review names the change, before the environment's name.
-    pub fn action(&self) -> &'static str {
+    fn change(&self) -> Change {
         if self.to().pinned.is_some() && self.to().pinned != self.from().pinned {
-            "Pin"
+            Change::Pin
         } else if self.to().branch != self.from().branch {
-            "Switch the branch of"
+            Change::Branch
         } else {
-            "Unpin"
+            Change::Unpin
         }
     }
 
     /// A review's first line: what is being done, and to which environment.
     pub fn heading(&self) -> Text {
-        Text::plain(format!("{} {}", self.action(), self.environment()))
+        let name = self.environment();
+        match self.change() {
+            Change::Pin => text!("core-gog-galaxy-review-pin", name),
+            Change::Branch => text!("core-gog-galaxy-review-branch", name),
+            Change::Unpin => text!("core-gog-galaxy-review-unpin", name),
+        }
     }
 
     /// What a finished change says it did, without a full stop.
@@ -175,13 +187,13 @@ impl FollowPlan {
         let name = self.environment();
         let to = self.to();
         if let (Some(build), true) = (&to.pinned, to.pinned != self.from().pinned) {
-            return Text::plain(format!("Pinned {name} to build {build}"));
+            return text!("core-gog-galaxy-pinned-to", name, build);
         }
-        Text::plain(match (&to.branch, to.branch != self.from().branch) {
-            (None, true) => format!("{name} now follows the default branch"),
-            (Some(branch), true) => format!("{name} now follows branch {branch}"),
-            _ => format!("{name} follows its branch again"),
-        })
+        match (&to.branch, to.branch != self.from().branch) {
+            (None, true) => text!("core-gog-galaxy-follows-default", name),
+            (Some(branch), true) => text!("core-gog-galaxy-follows-branch", name, branch),
+            _ => text!("core-gog-galaxy-follows-again", name),
+        }
     }
 
     /// The rows of the review: nothing but the folder, track, and what
@@ -197,13 +209,7 @@ impl FollowPlan {
         ];
         rows.extend(follow_rows(Some(self.from()), self.to(), wording));
         if self.claims() {
-            rows.push((
-                Label::Owner,
-                Text::plain(format!(
-                    "none yet, {} takes this folder",
-                    self.environment()
-                )),
-            ));
+            rows.push((Label::Owner, claimed(self.environment())));
         }
         rows
     }
@@ -220,38 +226,21 @@ impl Plan {
     ) -> Vec<(Label, Text)> {
         let mut rows = vec![(Label::Folder, Text::plain(show_path(self.folder())))];
         let track = match (self.moves_from().is_some(), wording) {
-            (true, Wording::Cli) => "installer -> Galaxy",
+            (true, Wording::Cli) => text!("core-gog-galaxy-track-change"),
             // The app names the installer track as its Track picker does.
-            (true, Wording::App) => "Offline installer -> Galaxy",
-            (false, _) => "Galaxy",
+            (true, Wording::App) => text!("core-gog-galaxy-track-change-app"),
+            (false, _) => Text::plain("Galaxy"),
         };
-        rows.push((Label::Track, Text::plain(track)));
+        rows.push((Label::Track, track));
         rows.extend(follow_rows(Some(self.from()), self.to(), wording));
         if self.claims() {
-            rows.push((
-                Label::Owner,
-                Text::plain(format!(
-                    "none yet, {} takes this folder",
-                    self.environment()
-                )),
-            ));
+            rows.push((Label::Owner, claimed(self.environment())));
         }
-        let labels = self.product_labels();
-        let target = version(self.version_name(), self.build());
-        for product in self.products() {
-            let label = labels
-                .get(&product.id)
-                .cloned()
-                .unwrap_or_else(|| Text::plain(product.id.to_string()));
-            let value = if product.status != ProductStatus::Installed {
-                "unavailable".to_owned()
-            } else if product.id != self.gog_id() {
-                target.clone()
-            } else {
-                self.base_change(&target)
-            };
-            rows.push((Label::Product(label), Text::plain(value)));
-        }
+        rows.extend(
+            self.product_rows()
+                .into_iter()
+                .map(|(_, label, value)| (Label::Product(label), value)),
+        );
         if let Some(files) = support_value(self.support_files()) {
             rows.push((Label::Support, files));
         }
@@ -259,12 +248,12 @@ impl Plan {
             let (files, bytes) = self.checked();
             rows.push((
                 Label::Check,
-                Text::plain(format!(
-                    "every file, {} {} ({})",
-                    thousands(files),
-                    files_word(files),
-                    units::size(bytes)
-                )),
+                text!(
+                    "core-gog-galaxy-check-all",
+                    count = count(files),
+                    files = thousands(files),
+                    size = units::size(bytes)
+                ),
             ));
         }
         let steps = self.setup_steps(paths);
@@ -272,21 +261,44 @@ impl Plan {
             rows.push((Label::Setup, value));
         }
         let download = match self.kind() {
-            JournalKind::Repair => "only what's missing or damaged".to_owned(),
-            JournalKind::Reinstall => format!(
-                "up to {}, files that already match are kept",
-                units::size(self.download_size())
+            JournalKind::Repair => text!("core-gog-galaxy-download-damaged"),
+            JournalKind::Reinstall => text!(
+                "core-gog-galaxy-download-most",
+                size = units::size(self.download_size())
             ),
-            _ => units::size(self.download_size()),
+            _ => Text::plain(units::size(self.download_size())),
         };
-        rows.push((Label::Download, Text::plain(download)));
+        rows.push((Label::Download, download));
         rows
     }
 
+    /// Each product's id, with its label and what happens to it.
+    fn product_rows(&self) -> Vec<(u64, Text, Text)> {
+        let labels = self.product_labels();
+        let target = version(self.version_name(), self.build());
+        self.products()
+            .iter()
+            .map(|product| {
+                let label = labels
+                    .get(&product.id)
+                    .cloned()
+                    .unwrap_or_else(|| Text::plain(product.id.to_string()));
+                let value = if product.status != ProductStatus::Installed {
+                    text!("core-gog-galaxy-unavailable")
+                } else if product.id != self.gog_id() {
+                    Text::plain(target.clone())
+                } else {
+                    self.base_change(&target)
+                };
+                (product.id, label, value)
+            })
+            .collect()
+    }
+
     /// The base game's row: where it was and where it goes.
-    fn base_change(&self, target: &str) -> String {
+    fn base_change(&self, target: &str) -> Text {
         if self.kind() == JournalKind::Repair {
-            return target.to_owned();
+            return Text::plain(target);
         }
         let moving = self.moves_from().is_some();
         let from = if moving {
@@ -296,66 +308,66 @@ impl Plan {
                 .map(|build| version(self.installed_version(), build))
         };
         let Some(from) = from else {
-            return format!("unknown -> {target}");
+            return text!("core-gog-version-change-unknown", to = target);
         };
         if !moving && self.installed_build() == Some(self.build()) {
             return if self.kind() == JournalKind::Reinstall {
-                format!("{target} (rebuilt)")
+                text!("core-gog-version-rebuilt", version = target)
             } else {
-                target.to_owned()
+                Text::plain(target)
             };
         }
         if from == target {
             // The same name on another build, as when an installer's version
             // moves onto Galaxy.
-            return format!("{from} -> {target} (build {})", self.build());
+            return text!(
+                "core-gog-galaxy-change-build",
+                from,
+                to = target,
+                build = self.build()
+            );
         }
-        format!("{from} -> {target}")
+        text!("core-gog-version-change", from, to = target)
     }
 
     /// The notes a review gives after its rows.
     pub fn note_lines(&self) -> Vec<Text> {
         self.notes()
             .iter()
-            .map(|note| {
-                Text::plain(match note {
-                    Note::NothingDeleted if self.moves_from().is_some() => NOTHING_DELETED_MOVE,
-                    Note::NothingDeleted => NOTHING_DELETED,
-                    Note::SetupSpaceUncounted => SPACE_UNCOUNTED,
-                })
+            .map(|note| match note {
+                Note::NothingDeleted if self.moves_from().is_some() => {
+                    text!("core-gog-galaxy-nothing-deleted-move")
+                }
+                Note::NothingDeleted => text!("core-gog-galaxy-nothing-deleted"),
+                Note::SetupSpaceUncounted => text!("core-gog-galaxy-setup-space"),
             })
             .collect()
     }
 
     /// The rows an update reports as changed: the products it installed, as
     /// the review showed them.
-    pub fn changes(&self, paths: &Paths, updated: &Updated) -> Vec<(Text, Text)> {
-        // Only the product rows are read, which every wording shares.
-        let rows = self.review_rows(paths, |path| path.display().to_string(), Wording::Cli);
-        let labels = self.product_labels();
+    pub fn changes(&self, updated: &Updated) -> Vec<(Text, Text)> {
+        let rows = self.product_rows();
         updated
             .products
             .iter()
             .filter(|product| product.status == ProductStatus::Installed)
             .filter_map(|product| {
-                let label = labels.get(&product.id)?;
-                rows.iter().find_map(|(row, value)| match row {
-                    Label::Product(name) if name == label => Some((name.clone(), value.clone())),
-                    _ => None,
-                })
+                // By id, since a base game can be titled like one of its DLC.
+                rows.iter()
+                    .find(|(id, ..)| *id == product.id)
+                    .map(|(_, label, value)| (label.clone(), value.clone()))
             })
             .collect()
     }
 
     /// What a finished run says before its list of files moved aside.
     pub fn saved_heading(&self) -> Text {
-        Text::plain(
-            if matches!(self.kind(), JournalKind::Repair | JournalKind::Reinstall) {
-                "Saved these files aside, since they didn't match GOG's:"
-            } else {
-                "Moved your files aside where the new version has files:"
-            },
-        )
+        if matches!(self.kind(), JournalKind::Repair | JournalKind::Reinstall) {
+            text!("core-gog-galaxy-saved-mismatched")
+        } else {
+            text!("core-gog-galaxy-saved-in-the-way")
+        }
     }
 }
 
@@ -368,15 +380,21 @@ impl install::Plan {
         let labels = self.product_labels();
         rows.extend(follow_rows(None, self.follow(), wording));
         for product in self.products() {
-            let value = if product.status == ProductStatus::Installed {
-                target.clone()
-            } else {
-                "unavailable".to_owned()
-            };
+            let installs = product.status == ProductStatus::Installed;
             if product.id == self.gog_id() {
-                rows.push((Label::Version, Text::plain(value)));
+                let value = if installs {
+                    Text::plain(target.clone())
+                } else {
+                    text!("core-gog-galaxy-unavailable")
+                };
+                rows.push((Label::Version, value));
             } else if let Some(label) = labels.get(&product.id) {
-                rows.push((Label::Dlc, Text::plain(format!("{label} {value}"))));
+                let value = if installs {
+                    text!("core-gog-galaxy-dlc-version", label, version = target)
+                } else {
+                    text!("core-gog-galaxy-dlc-unavailable", label)
+                };
+                rows.push((Label::Dlc, value));
             }
         }
         if let Some(files) = support_value(self.support_files()) {
@@ -417,9 +435,9 @@ impl Reporter {
         self.last.is_none_or(|last| last.elapsed() >= self.interval)
     }
 
-    fn said(&mut self, line: String) -> Option<Text> {
+    fn said(&mut self, line: Text) -> Option<Text> {
         self.last = Some(Instant::now());
-        Some(Text::plain(line))
+        Some(line)
     }
 
     /// The line for `step`, or None when it says nothing new yet.
@@ -433,12 +451,12 @@ impl Reporter {
             } => {
                 let first = !std::mem::replace(&mut self.checking, true);
                 (first || files == files_total || self.due()).then_some(())?;
-                let line = format!(
-                    "Checking files: {} / {} ({} / {})",
-                    thousands(*files),
-                    thousands(*files_total),
-                    units::size(*bytes),
-                    units::size(*bytes_total)
+                let line = text!(
+                    "core-gog-galaxy-progress-check",
+                    files = thousands(*files),
+                    total = thousands(*files_total),
+                    done = units::size(*bytes),
+                    size = units::size(*bytes_total)
                 );
                 self.said(line)
             }
@@ -446,10 +464,10 @@ impl Reporter {
                 let first = self.downloaded.is_none();
                 (first || done == total || self.due()).then_some(())?;
                 (self.downloaded.replace((*done, *total)) != Some((*done, *total))).then_some(())?;
-                let line = format!(
-                    "Downloading: {} / {}",
-                    units::size(*done),
-                    units::size(*total)
+                let line = text!(
+                    "core-gog-galaxy-progress-download",
+                    done = units::size(*done),
+                    size = units::size(*total)
                 );
                 self.said(line)
             }
@@ -458,7 +476,12 @@ impl Reporter {
                 total,
                 step: Some(step),
             } => {
-                let line = format!("Running setup {} of {total}: {step}", done + 1);
+                let line = text!(
+                    "core-gog-galaxy-progress-setup",
+                    number = done + 1,
+                    total,
+                    step
+                );
                 self.said(line)
             }
             Progress::Setup { step: None, .. } => None,
@@ -581,19 +604,25 @@ mod tests {
             branch: None,
             pinned: Some("100".to_owned()),
         };
+        let rows = |from, to, wording| -> Vec<(Label, String)> {
+            follow_rows(Some(from), to, wording)
+                .into_iter()
+                .map(|(label, value)| (label, said(value)))
+                .collect()
+        };
         assert_eq!(
-            follow_rows(Some(&from), &to, Wording::Cli),
-            [(Label::Pin, Text::plain("build 100, until --latest"))]
+            rows(&from, &to, Wording::Cli),
+            [(Label::Pin, "build 100, until --latest".to_owned())]
         );
         assert_eq!(
-            follow_rows(Some(&from), &to, Wording::App),
-            [(Label::Pin, Text::plain("build 100"))]
+            rows(&from, &to, Wording::App),
+            [(Label::Pin, "build 100".to_owned())]
         );
         // Unpinning reads the same in both.
         for wording in [Wording::Cli, Wording::App] {
             assert_eq!(
-                follow_rows(Some(&to), &from, wording),
-                [(Label::Pin, Text::plain("removed"))]
+                rows(&to, &from, wording),
+                [(Label::Pin, "removed".to_owned())]
             );
         }
     }
