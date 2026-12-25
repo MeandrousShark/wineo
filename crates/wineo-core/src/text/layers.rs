@@ -9,7 +9,7 @@ use crate::epic::Error as EpicError;
 use crate::gog::account::{AccountError, CallError};
 use crate::gog::client_text;
 use crate::gog::covers::CoverError;
-use crate::gog::folder::{FolderError, in_use_message};
+use crate::gog::folder::FolderError;
 use crate::gog::owned::LoadError as GogOwnedError;
 use crate::gog::update::galaxy::GalaxyError;
 use crate::heroic_import::PlanError;
@@ -204,16 +204,13 @@ known! {
     crate::gog::extras::ExtrasError => |error: &crate::gog::extras::ExtrasError| {
         Says::Text(error.text())
     },
-    FolderError => |error: &FolderError| match error {
-        FolderError::InUse {
-            name,
-            holders,
-            action,
-        } => Says::Text(in_use_message(name, holders, *action)),
-        error => plain(error),
+    FolderError => |error: &FolderError| Says::Text(error.text()),
+    crate::gog::migrate::MigrateError => |error: &crate::gog::migrate::MigrateError| {
+        Says::Text(error.text())
     },
-    crate::gog::migrate::MigrateError,
-    crate::gog::package::PackageError,
+    crate::gog::package::PackageError => |error: &crate::gog::package::PackageError| {
+        Says::Text(error.text())
+    },
     crate::gog::product::LoadError => |error: &crate::gog::product::LoadError| {
         Says::Text(error.text())
     },

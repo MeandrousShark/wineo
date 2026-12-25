@@ -8,7 +8,7 @@ use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::holders::{self, Record};
 use super::{FolderError, InUseAction, check_folder, key};
 use crate::paths::Paths;
+use crate::text::{Say, text};
 
 /// A folder's in-use lock, described so a supervisor can reopen it before
 /// the launch that took it lets go.
@@ -82,7 +83,7 @@ impl InUseLock {
         record: Option<Record>,
     ) -> Result<Option<InUseGuard>> {
         let dir = self.path.parent().expect("a lock has a parent");
-        fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(dir).say(|| text!("core-files-create", path = dir))?;
         loop {
             let file = OpenOptions::new()
                 .create(true)
@@ -91,7 +92,7 @@ impl InUseLock {
                 .write(true)
                 .mode(0o600)
                 .open(&self.path)
-                .with_context(|| format!("failed to open {}", self.path.display()))?;
+                .say(|| text!("core-files-open", path = self.path))?;
             loop {
                 match flock(&file, operation) {
                     Ok(()) => break,
@@ -99,7 +100,7 @@ impl InUseLock {
                     Err(Errno::INTR) => {}
                     Err(error) => {
                         return Err(io::Error::from(error))
-                            .with_context(|| format!("failed to lock {}", self.path.display()));
+                            .say(|| text!("core-files-lock", path = self.path));
                     }
                 }
             }

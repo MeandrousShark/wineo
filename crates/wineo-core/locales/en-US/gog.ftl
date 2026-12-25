@@ -185,3 +185,67 @@ core-gog-steamgriddb-failed =
         [hero] Couldn't fetch hero artwork from SteamGridDB: { $error }
        *[logo] Couldn't fetch logo artwork from SteamGridDB: { $error }
     }
+
+## Said about any GOG game.
+
+core-gog-canceled = Canceled.
+core-gog-host-only = GOG games live in the host library. Run this without --portable.
+# A game nothing better is known about. $gog_id is its number on GOG.
+core-gog-game = GOG game { $gog_id }
+
+## Moving a game from Heroic. $folder is the game's, $info a file in it that
+## says how the game starts, and $gog_id, $found, $expected, and $other are
+## games' numbers on GOG.
+
+core-gog-migrate-running = { $name } is running. Stop it before migrating.
+core-gog-migrate-no-folder = Heroic's game folder { $folder } doesn't exist.
+core-gog-migrate-no-info = { $folder } has no { $file }.
+core-gog-migrate-id-mismatch = { $folder } holds GOG game { $found }, not { $expected }.
+core-gog-migrate-id-none = { $folder } holds GOG game none, not { $expected }.
+core-gog-migrate-no-task = { $info } names no game to launch.
+# $detail is one of the core-gog-migrate-task messages.
+core-gog-migrate-bad-task = { $info } has a play task wineo can't use: { $detail }.
+core-gog-migrate-task-no-path = it has no path
+core-gog-migrate-task-program = { $path } isn't a program in the game
+core-gog-migrate-task-outside = { $folder } is outside the game
+core-gog-migrate-task-arguments = its arguments can't be read ({ $error })
+# $names is a list of environments.
+core-gog-migrate-ambiguous = GOG game { $gog_id } matches more than one environment: { $names }.
+core-gog-migrate-other-game = { $name } runs GOG game { $other }, not { $gog_id }.
+core-gog-migrate-unreadable = { $name } records GOG game { $gog_id }, but its config can't be read ({ $error }).
+core-gog-migrate-state-other = { $folder } holds the state of GOG game { $other }, not { $gog_id }.
+core-gog-migrate-state-none = { $folder } holds the state of GOG game none, not { $gog_id }.
+core-gog-migrate-needs-runner = A Windows game needs a runner.
+core-gog-migrate-prefix-copied = A migrated game keeps Heroic's prefix where it is.
+core-gog-migrate-changed =
+    { $what ->
+        [heroic] Heroic's files changed while migrating; run it again.
+        [folder] The game folder changed while migrating; run it again.
+       *[environment] The environment changed while migrating; run it again.
+    }
+core-gog-migrate-changed-named = { $name } changed while migrating; run it again.
+core-gog-migrate-runner-new-only = only a new Windows environment needs a runner
+core-gog-migrate-id-invalid = { $id } isn't a GOG game id
+core-gog-migrate-json = { $path } isn't valid JSON
+
+## The rows of that move's review, each beside a label.
+
+# $environment is a name, or a question mark for none yet.
+core-gog-review-environment =
+    { $kind ->
+        [existing] { $environment } (existing)
+        [windows] { $environment } (new Windows environment)
+       *[native] { $environment } (new native environment)
+    }
+# How the game's updates are found: by GOG's offline installers or its Galaxy
+# builds.
+core-gog-track =
+    { $track ->
+        [installer] installer
+       *[galaxy] galaxy
+    }
+core-gog-version-unknown = unknown
+core-gog-version-build = build { $build }
+core-gog-review-prefix = { $path } (Heroic's, kept where it is)
+core-gog-review-state = kept from before
+core-gog-review-state-interrupted = kept from before, with an interrupted update
