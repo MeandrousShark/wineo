@@ -380,7 +380,7 @@ pub fn preflight(
     inspection: &Inspection,
 ) -> Result<PathBuf> {
     if !name::is_valid(&request.name) {
-        fail!("core-trash-name-invalid", name = request.name);
+        fail!("core-import-name-invalid", name = request.name);
     }
     let source = &inspection.source_root;
     let destination = if request.adopt {
@@ -463,7 +463,7 @@ pub fn execute_reviewed(
     mut progress: impl FnMut(ImportProgress),
 ) -> Result<(Environment, Option<EnvironmentIdentity>)> {
     if !name::is_valid(&request.name) {
-        fail!("core-trash-name-invalid", name = request.name);
+        fail!("core-import-name-invalid", name = request.name);
     }
     if request.adopt && request.destination.is_some() {
         fail!("core-import-adopt-with-dir");

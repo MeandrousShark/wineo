@@ -19,7 +19,7 @@ impl App {
         }
         if self.selected.as_deref() == Some(&name) {
             match result {
-                Ok(note) => self.panel_note = Some(note.whole()),
+                Ok(note) => self.panel_note = Some(note),
                 Err(error) => self.panel_error = Some(error),
             }
         }
@@ -137,8 +137,7 @@ impl App {
         if self.selected.as_deref() == Some(&name) && (!from_tray || panel_shown) {
             match result {
                 Ok(messages) => {
-                    self.panel_note =
-                        (!messages.is_empty()).then(|| Saying::lines(messages).whole())
+                    self.panel_note = (!messages.is_empty()).then(|| Saying::lines(messages))
                 }
                 Err(error) => self.panel_error = Some(error),
             }

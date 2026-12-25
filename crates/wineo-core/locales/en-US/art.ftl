@@ -5,6 +5,7 @@ core-art-unknown-kind = expected icon, grid, hero, or logo, got `{ $kind }`
 core-art-stage = failed to create a staging dir in { $path }
 core-art-create-for = failed to create art directory for { $path }
 core-art-copy = failed to copy { $path }
+core-art-publish = cannot publish without replacing { $path }
 
 ## art.toml, which records where a game's art came from. $key is a name in
 ## it, like icon or targets.game.icon.

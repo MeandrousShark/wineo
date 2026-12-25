@@ -281,7 +281,7 @@ fn download_build(
         token,
         PROGRESS_INTERVAL,
         |line| {
-            let _ = sender.unbounded_send(Event::Progress(generation, line.into()));
+            let _ = sender.unbounded_send(Event::Progress(generation, line));
         },
     )?;
     Ok(())

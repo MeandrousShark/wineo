@@ -35,8 +35,8 @@ pub(crate) struct Found {
 /// How a switch that didn't fail ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Done {
-    /// What moved and what didn't, worded.
-    Moved(String),
+    /// What moved and what didn't.
+    Moved(Saying),
     /// The offer no longer held when clicked, so nothing moved.
     Stale,
 }
@@ -127,7 +127,13 @@ fn run(
     }
     let switched = wineo_core::runners::switch::switch(paths, &offer.from, &offer.to)
         .map_err(|error| Saying::of(&error))?;
-    Ok(Done::Moved(words(&switched, &offer.from, &offer.to)))
+    Ok(Done::Moved(note(switched, &offer.from, &offer.to)))
+}
+
+/// What a switch did, for the panel to word when it draws.
+fn note(switched: Switched, from: &str, to: &str) -> Saying {
+    let (from, to) = (from.to_owned(), to.to_owned());
+    Saying::said(move || words(&switched, &from, &to))
 }
 
 /// Words what a switch did as the terminal does.
@@ -300,7 +306,7 @@ impl App {
                 }
                 self.panel_note = Some(note);
             }
-            Ok(Done::Stale) => self.panel_note = Some(tr!("runner-switch-stale")),
+            Ok(Done::Stale) => self.panel_note = Some(Saying::said(|| tr!("runner-switch-stale"))),
             Err(text) => match &mut self.panel_error {
                 Some(shown) if !answers => {
                     let first = std::mem::replace(&mut shown.text, String::new().into());

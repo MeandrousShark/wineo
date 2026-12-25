@@ -1175,7 +1175,8 @@ core-download-rate-limited = LIMITED { $status }";
 fn what_checks_a_download_is_named_in_order() {
     use crate::text::said_in;
     const OWN: &str = "
-core-download-verified-by-both = { $first } & { $next }
+core-download-verified-by = BY { $methods }
+core-list-plus = { \" & \" }
 core-download-verified-by-github = GITHUB
 core-download-unverified = NOTHING";
     let asset = |name: &str, digest: Option<&str>| Asset {
@@ -1200,12 +1201,28 @@ core-download-unverified = NOTHING";
             "unavailable (installation will be refused)",
             "NOTHING",
         ),
-        (release(&["one"], None), "one", "one"),
-        (release(&[], Some("d")), "GitHub asset SHA-256", "GITHUB"),
+        (release(&["one"], None), "one", "BY one"),
+        (release(&["one", "two"], None), "one + two", "BY one & two"),
+        (
+            release(&["one", "two", "three"], None),
+            "one + two + three",
+            "BY one & two & three",
+        ),
+        (release(&[], Some("d")), "GitHub asset SHA-256", "BY GITHUB"),
+        (
+            release(&["one"], Some("d")),
+            "one + GitHub asset SHA-256",
+            "BY one & GITHUB",
+        ),
         (
             release(&["one", "two"], Some("d")),
             "one + two + GitHub asset SHA-256",
-            "one & two & GITHUB",
+            "BY one & two & GITHUB",
+        ),
+        (
+            release(&["one", "two", "three"], Some("d")),
+            "one + two + three + GitHub asset SHA-256",
+            "BY one & two & three & GITHUB",
         ),
     ] {
         assert_eq!(release.verification().to_string(), english);

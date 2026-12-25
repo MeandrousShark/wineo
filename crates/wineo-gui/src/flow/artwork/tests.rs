@@ -914,7 +914,7 @@ fn the_fetch_and_the_entry_are_told_apart() {
             &Token::new(),
             &fetcher
         )),
-        (Ok(notes), Ok(()))
+        (Ok(notes.into_iter().map(Into::into).collect()), Ok(()))
     );
     let failing: Fetcher = Arc::new(|_, _, _, identity, _| {
         Fetched::answer(
@@ -1310,10 +1310,7 @@ fn a_default_fetch_that_writes_nothing_gives_an_old_environment_no_id() {
     let fetched = fetch_default_over(&paths, "game", "Hades", None, &Token::new(), &move || {
         Ok((Box::new(no_match.clone()), "key".to_owned()))
     });
-    assert_eq!(
-        fetched.art,
-        Ok(vec!["No artwork match for Hades".to_owned()])
-    );
+    assert_eq!(fetched.art, Ok(vec!["No artwork match for Hades".into()]));
     let token = Token::new();
     let canceling = canned_hades().on("/search/", {
         let token = token.clone();
@@ -1547,4 +1544,30 @@ fn a_second_browse_leaves_the_first_one_open() {
         |draft| draft.update(Event::Browse(Kind::Grid)),
         |draft| draft.local[&Kind::Grid].chooser_sequence,
     );
+}
+
+/// They're made on a worker, and drawn after a language switch.
+#[test]
+fn what_a_fetch_says_follows_the_language() {
+    let game = Game {
+        id: 1,
+        name: "Hades".to_owned(),
+        year: None,
+    };
+    let entries = EntriesError::Failed("no folder".into());
+    for saying in [
+        none_found(Kind::Logo, &game),
+        could_not_fetch(Kind::Logo, "offline".into()),
+        changed_message("dusk", true, NOT_STORED),
+        entries_unreadable("dusk"),
+        FetchError::Other("offline".into()).note(),
+        FetchError::Other("offline".into())
+            .with_entries(&entries)
+            .saying(),
+    ] {
+        let english = saying.whole();
+        let shown = wineo_l10n::with_language("en-x-pseudo", || saying.whole());
+        assert_ne!(shown, english);
+        assert_eq!(saying.whole(), english);
+    }
 }

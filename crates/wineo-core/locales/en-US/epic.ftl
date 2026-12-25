@@ -44,7 +44,7 @@ core-epic-legendary-short =
 # $reason is one of the messages after this one, or an error.
 core-epic-legendary-failed = Couldn't get Legendary { $version }: { $reason }
 core-epic-legendary-in-the-way = { $path } is in the way and isn't a regular file
-# $status is a number and its name, like 404 Not Found.
+# $status is a number, like 404.
 core-epic-legendary-status = the server answered { $status }
 core-epic-legendary-read = the download failed: { $error }
 core-epic-legendary-create-in = failed to create a file in { $path }

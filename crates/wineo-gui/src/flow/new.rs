@@ -396,7 +396,7 @@ pub(crate) enum Event {
     ChooseArt,
     ArtFetched(
         u64,
-        (Result<Vec<String>, FetchError>, Option<EnvironmentIdentity>),
+        (Result<Vec<Saying>, FetchError>, Option<EnvironmentIdentity>),
     ),
     /// The identity is the one to carry on with after the add's own write.
     TargetAdded(
@@ -1036,7 +1036,7 @@ impl Page {
                     &token,
                     Duration::from_millis(250),
                     |line| {
-                        let _ = sender.unbounded_send(Event::Progress(generation, line.into()));
+                        let _ = sender.unbounded_send(Event::Progress(generation, line));
                     },
                 )
                 .map_err(|e| Saying::top_of(&e))?;
@@ -1547,7 +1547,7 @@ impl Page {
                     report.identity = report.identity.or(identity);
                     match result {
                         Ok(notes) => {
-                            report.notes.extend(notes.into_iter().map(Into::into));
+                            report.notes.extend(notes);
                             report.art_error = None;
                         }
                         Err(_) if skipped => {
@@ -2287,7 +2287,6 @@ impl Page {
     }
 }
 
-/// Ctrl+Enter on the choice page opens the row that has focus, if one does.
 /// Which release is on its way, and how it gets checked.
 fn downloading_line(tag: String, verification: Saying) -> Saying {
     Saying::made(move || {
@@ -2301,6 +2300,7 @@ fn downloading_line(tag: String, verification: Saying) -> Saying {
     })
 }
 
+/// Ctrl+Enter on the choice page opens the row that has focus, if one does.
 fn open_focused_start() -> Task<Event> {
     use iced::advanced::widget::{operate, operation::focusable::find_focused};
     operate(find_focused()).then(|id| {

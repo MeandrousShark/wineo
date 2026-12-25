@@ -13,7 +13,6 @@ worker.rs: `{warning}`: the log
 picker.rs: `{error}`: the log
 
 # In the language in effect already.
-main.rs: `{note}`: the panel's note, worded by whoever sent it
 flow/epic_install.rs: `{error}`: inside `within`, which gives it worded
 flow/heroic/view.rs: `{note}`: the app's own note on a shared prefix
 flow/heroic/view.rs: `{warning}`: the app's own review warnings

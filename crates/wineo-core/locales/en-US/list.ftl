@@ -6,6 +6,13 @@
 core-list-comma = { ", " }
 # A list on its own. $items has core-list-comma between its items.
 core-list-items = { $items }
+# a; b; c
+core-list-semicolon = { "; " }
+# A list on its own, of phrases that may have commas in them. $items has
+# core-list-semicolon between its items.
+core-list-phrases = { $items }
+# a + b + c
+core-list-plus = { " + " }
 # a and b and c
 core-list-and = { " and " }
 # a or b or c

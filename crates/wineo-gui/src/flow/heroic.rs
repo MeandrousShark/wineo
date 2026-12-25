@@ -34,11 +34,10 @@ use crate::task;
 use crate::theme::Palette;
 use work::{
     BatchPoster, CopyProgress, Hook, apply_game, batch_options, finish_batch_game, finish_entries,
-    heroic_id, hook_paths, import_line, plan_review, playtime_saying, prepare_game, quote_args,
-    refresh,
+    heroic_id, hook_paths, import_line, plan_review, prepare_game, quote_args, refresh,
 };
 pub(super) use work::{
-    Prerequisite, install_prerequisite, playtime_note, review_warnings, runner_choices, suggest,
+    Prerequisite, install_prerequisite, playtime_saying, review_warnings, runner_choices, suggest,
 };
 #[cfg(test)]
 use work::{import_status, store_heroic_poster};
@@ -47,10 +46,10 @@ const SOURCE_LIST: &str = "heroic-sources";
 
 /// A batch game's notes from its art fetch. A cancel stops the fetch with
 /// whichever step it reached, so it reads the same however far it got.
-fn art_notes(fetched: Result<Vec<String>, artwork::FetchError>, token: &Token) -> Vec<String> {
+fn art_notes(fetched: Result<Vec<Saying>, artwork::FetchError>, token: &Token) -> Vec<Saying> {
     match fetched {
         Ok(notes) => notes,
-        Err(_) if token.is_canceled() => vec![tr!("flow-import-art-canceled")],
+        Err(_) if token.is_canceled() => vec![Saying::said(|| tr!("flow-import-art-canceled"))],
         Err(error) => vec![error.note()],
     }
 }

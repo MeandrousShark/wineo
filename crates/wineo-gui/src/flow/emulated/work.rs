@@ -352,12 +352,16 @@ pub(super) fn run_import(
             Applying::Imported(plan, applied) => {
                 if let Some(fetch) = fetch {
                     let name = &applied.environment.name;
-                    let named =
-                        |note: String| tr!("flow-emulated-note", name = name.as_str(), note = note);
+                    let named = |note: Saying| {
+                        let name = name.clone();
+                        note.framed(move |note| {
+                            tr!("flow-emulated-note", name = name.as_str(), note = note)
+                        })
+                    };
                     match fetch(paths, name, &plan.title, applied.identity, token).art {
                         Ok(fetched) => notes.extend(fetched.into_iter().map(named)),
                         Err(_) if token.is_canceled() => {
-                            notes.push(named(tr!("flow-import-art-canceled")))
+                            notes.push(named(Saying::said(|| tr!("flow-import-art-canceled"))))
                         }
                         Err(error) if error.names_environment() => notes.push(error.note()),
                         Err(error) => notes.push(named(error.note())),
@@ -370,7 +374,7 @@ pub(super) fn run_import(
     })
     .map_err(|error| Saying::of(&error))?;
     let mut report = Report::from(report);
-    report.warnings.extend(notes.into_iter().map(Into::into));
+    report.warnings.extend(notes);
     Ok(report)
 }
 

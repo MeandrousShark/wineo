@@ -14,8 +14,6 @@ use wineo_core::heroic_import::default_name;
 use wineo_core::paths::Paths;
 use wineo_core::steam;
 use wineo_core::steam::InstallState;
-#[cfg(test)]
-use wineo_core::steam_import::NO_KEY_HINT;
 use wineo_core::steam_import::{self, Applying, EntryState, Failure, OwnedData, Wanted};
 
 use super::frame;
