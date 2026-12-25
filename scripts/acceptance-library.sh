@@ -29,6 +29,7 @@
 #   custom-prefixes/NAME            a fake prefix outside the prefix root
 #   games/NAME.sh                   native stubs
 #   roms/NAME.EXT                   empty fake ROMs for the emulated games
+#   cores/fake_libretro.so          an empty RetroArch core one of them names
 #   runners/fake/bin/               a fake Wine runner named "fake"
 #   installers/setup.exe            a fake installer the fake runner runs
 #   import/legacy-app/              a standalone fake prefix for Import prefix
@@ -375,6 +376,11 @@ daily() {
 #   run=sleep                a native stub that sleeps 600 s instead of exiting
 #   emulator=ID system=ID rom=FILE   an emulated native game's [emulation]
 #                            table; FILE is made empty under roms/
+#   setting='KEY = VALUE'    a line of that table, as TOML; give one per setting
+#   option='NAME = VALUE'    a line of its [emulation.options], the same way.
+#                            With either, a Dolphin or RetroArch game's stub
+#                            gets the arguments an import writes, where the
+#                            settings go when it starts
 #   target=TEXT              the default target's desktop entry name, which the
 #                            card shows when there's no title (no quote or backslash)
 #   hooks=KIND               a [hooks] table whose commands each append a line
@@ -391,6 +397,7 @@ add() {
     local kind=wine title='' tags='' gog_id='' heroic_id='' store='' app_id='' added=''
     local sessions='' imported='' art='' prefix=1 favorite=0 hidden=0 run='' target=''
     local emulator='' system='' rom='' prefix_at='' banner='' epic_art='' epic_id='' runner=wine progress='' notes='' hooks=''
+    local -a settings=() options=()
     local arg tag first
     for arg in "$@"; do
         case $arg in
@@ -414,6 +421,8 @@ add() {
             emulator=*) emulator=${arg#emulator=} ;;
             system=*) system=${arg#system=} ;;
             rom=*) rom=${arg#rom=} ;;
+            setting=*) settings+=("${arg#setting=}") ;;
+            option=*) options+=("${arg#option=}") ;;
             progress=*) progress=${arg#progress=} ;;
             notes=*) notes=${arg#notes=} ;;
             hooks=*) hooks=${arg#hooks=} ;;
@@ -436,6 +445,7 @@ add() {
     [[ -z $target || $kind != steam ]] || die "bug: $name is a Steam game, which has no targets"
     [[ -z $emulator || $kind == native ]] || die "bug: $name is emulated, which only a native game can be"
     [[ -z $emulator || -n $rom ]] || die "bug: $name is emulated but has no rom"
+    [[ -n $emulator || $((${#settings[@]} + ${#options[@]})) == 0 ]] || die "bug: $name has emulator settings but no emulator"
     [[ $rom != *[\"\\/]* ]] || die "bug: $name's rom must be a plain file name"
     [[ $runner == wine || $kind == wine ]] || die "bug: $name has a runner, which only a Wine game has"
     [[ $runner =~ ^[A-Za-z0-9-]+$ && $epic_id =~ ^[A-Za-z0-9]*$ ]] || die "bug: $name's runner and epic_id must be plain"
@@ -519,6 +529,15 @@ add() {
                 echo "system = \"$system\""
             fi
             echo "rom = \"roms/$rom\""
+            # The + keeps an empty list from being unset in macOS's Bash 3.2.
+            for arg in ${settings[@]+"${settings[@]}"}; do
+                echo "$arg"
+            done
+            if ((${#options[@]})); then
+                echo
+                echo '[emulation.options]'
+                printf '%s\n' "${options[@]}"
+            fi
         fi
         case $kind in
             wine)
@@ -532,6 +551,12 @@ add() {
                 echo
                 echo '[targets.game]'
                 echo "exe = \"games/$name.sh\""
+                if ((${#settings[@]} + ${#options[@]})); then
+                    case $emulator in
+                        dolphin) echo "args = [\"-b\", \"-e\", \"$final/roms/$rom\"]" ;;
+                        retroarch) echo "args = [\"-L\", \"$final/cores/fake_libretro.so\", \"$final/roms/$rom\"]" ;;
+                    esac
+                fi
                 echo 'default = true'
                 ;;
         esac
@@ -575,8 +600,9 @@ add() {
     fi
 
     if [[ -n $rom ]]; then
-        mkdir -p "$root/roms"
+        mkdir -p "$root/roms" "$root/cores"
         : >"$root/roms/$rom"
+        : >"$root/cores/fake_libretro.so"
     fi
 
     if [[ $kind == native ]]; then
@@ -771,6 +797,29 @@ add emu-super-metroid kind=native emulator=retroarch system=snes rom="Super Metr
 # source: Emulated (an emulator id this wineo doesn't know, as a newer wineo or a hand edit writes); tags: one, the system (switch)
 add emu-unknown-emulator kind=native emulator=someday-emu system=switch rom="Hollow Knight.nsp" \
     title="Hollow Knight (Unknown Emulator)" tags=switch added=2026-11-12T18:15:00Z
+
+# Emulated games with settings of their own (plan 0085), in the section of
+# their Settings page named for the emulator.
+
+# source: Dolphin (emulated); tags: one, the system (gamecube); settings: Resolution 4x, VSync On, the other two on Default, and one extra option
+add emu-settings-dolphin kind=native emulator=dolphin system=gamecube rom="Wind Waker (USA).rvz" \
+    title="Emulator Settings In Dolphin" tags=gamecube added=2026-12-25T18:00:00Z \
+    setting='resolution = 4' setting='vsync = true' option='"Graphics.Settings.wideScreenHack" = "True"'
+
+# source: RetroArch (emulated); tags: one, the system (snes); settings: Renderer Vulkan, Aspect ratio 4:3, and one extra option; no Resolution row, and a line saying where it is
+add emu-settings-retroarch kind=native emulator=retroarch system=snes rom="Yoshi's Island (USA).sfc" \
+    title="Emulator Settings In RetroArch" tags=snes added=2026-12-25T18:01:00Z \
+    setting='renderer = "vulkan"' setting='aspect_ratio = "4:3"' option='video_smooth = "true"'
+
+# source: Dolphin (emulated); tags: one, the system (wii); settings: ignored ones from a hand edit, Resolution 40 and an option with a bad name, each shown as written with why; Save works for anything else until one is edited, and Checkup lists both
+add emu-settings-ignored kind=native emulator=dolphin system=wii rom="Wii Sports (USA).wbfs" \
+    title="Emulator Settings Ignored" tags=wii added=2026-12-25T18:02:00Z \
+    setting='resolution = 40' setting='renderer = "vulkan"' option='"wideScreenHack" = "True"'
+
+# source: Cemu (emulated); tags: one, the system (wiiu); settings: left from another emulator, so the Cemu section only clears them, and goes once they're cleared
+add emu-settings-leftover kind=native emulator=cemu system=wiiu rom="Mario Kart 8 (USA).wux" \
+    title="Emulator Settings Left Over" tags=wiiu added=2026-12-25T18:03:00Z \
+    setting='resolution = 4' option='"Graphics.Settings.wideScreenHack" = "True"'
 
 # Plain Wine games (Windows).
 
