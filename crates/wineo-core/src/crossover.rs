@@ -48,24 +48,22 @@ pub(crate) const MANAGED: [&str; 9] = [
 
 /// Everything CrossOver adds to what a person reads, in one place.
 pub mod text {
-    use crate::text::Text;
+    use std::path::Path;
+
+    use crate::text::{Text, text};
 
     /// Why an app without the arm64 loader isn't used.
     pub fn no_loader() -> Text {
-        Text::plain(
-            "no arm64 loader (lib/wine/aarch64-unix/wine.app), so it can't run arm64 bottles",
-        )
+        text!("core-runners-crossover-no-loader")
     }
 
     /// Why a folder in the runners root with one of the names isn't used.
     pub fn reserved() -> Text {
-        Text::plain("this name is reserved for CrossOver")
+        text!("core-runners-crossover-reserved")
     }
 
-    pub fn not_installed(name: &str, app: &str) -> Text {
-        Text::plain(format!(
-            "runner `{name}` needs {app}, which isn't in /Applications or ~/Applications"
-        ))
+    pub fn not_installed(runner: &str, app: &str) -> Text {
+        text!("core-runners-crossover-not-installed", runner, app)
     }
 
     /// Why an environment's app can't be used, for `use_other`.
@@ -77,115 +75,90 @@ pub mod text {
     }
 
     /// An environment names an app that isn't usable while the other one is.
-    pub fn use_other(name: &str, app: &str, why: Unusable, other: &str, other_app: &str) -> Text {
-        let switch = format!(
-            "but `{other}` ({other_app}) is. Move environments to it with `wineo runners switch {name} {other}`."
-        );
+    pub fn use_other(runner: &str, app: &str, why: Unusable, other: &str, other_app: &str) -> Text {
         match why {
-            Unusable::Missing => {
-                Text::plain(format!("runner `{name}`: {app} isn't installed, {switch}"))
-            }
-            Unusable::NoLoader => Text::plain(format!(
-                "runner `{name}`: {app} isn't installed with its arm64 loader, {switch}"
-            )),
-            Unusable::Other(reason) => {
-                Text::plain(format!("{app} can't be used ({reason}), {switch}"))
-            }
+            Unusable::Missing => text!(
+                "core-runners-crossover-other-missing",
+                runner,
+                app,
+                other,
+                other_app
+            ),
+            Unusable::NoLoader => text!(
+                "core-runners-crossover-other-no-loader",
+                runner,
+                app,
+                other,
+                other_app
+            ),
+            Unusable::Other(reason) => text!(
+                "core-runners-crossover-other-unusable",
+                app,
+                reason,
+                other,
+                other_app,
+                runner
+            ),
         }
     }
 
-    fn shown(path: &std::path::Path) -> std::path::Display<'_> {
-        path.display()
+    pub fn bottle_failed(reason: Option<&str>, log: &Path) -> Text {
+        match reason {
+            Some(reason) => text!("core-runners-crossover-create-reason", reason, log),
+            None => text!("core-runners-crossover-create", log),
+        }
     }
 
-    pub fn bottle_failed(reason: Option<&str>, log: &std::path::Path) -> Text {
-        Text::plain(format!(
-            "cxbottle failed to create the bottle{}, full output in {}",
-            reason
-                .map(|reason| format!(": {reason}"))
-                .unwrap_or_default(),
-            shown(log)
-        ))
+    pub fn restore_failed(dir: &Path, reason: Option<&str>) -> Text {
+        match reason {
+            Some(reason) => text!("core-runners-crossover-restore-reason", path = dir, reason),
+            None => text!("core-runners-crossover-restore", path = dir),
+        }
     }
 
-    pub fn restore_failed(dir: &std::path::Path, reason: Option<&str>) -> Text {
-        Text::plain(format!(
-            "cxbottle failed to prepare the copied bottle {}{}",
-            shown(dir),
-            reason
-                .map(|reason| format!(": {reason}"))
-                .unwrap_or_default()
-        ))
+    pub fn wrong_arch(dir: &Path, arch: Option<&str>) -> Text {
+        match arch {
+            Some(arch) => text!("core-runners-crossover-arch", path = dir, arch),
+            None => text!("core-runners-crossover-arch-unknown", path = dir),
+        }
     }
 
-    pub fn wrong_arch(dir: &std::path::Path, arch: Option<&str>) -> Text {
-        Text::plain(format!(
-            "{} is {} bottle, and wineo runs only arm64 bottles. Convert it in CrossOver first.",
-            shown(dir),
-            match arch {
-                Some(arch) => format!("a {arch}"),
-                None => "an unknown kind of".to_owned(),
-            }
-        ))
+    pub fn not_preview(dir: &Path) -> Text {
+        text!("core-runners-crossover-not-preview", path = dir)
     }
 
-    pub fn not_preview(dir: &std::path::Path) -> Text {
-        Text::plain(format!(
-            "{} isn't a CrossOver Preview bottle, so `crossover-preview` can't run it. Convert it in CrossOver Preview first.",
-            shown(dir)
-        ))
+    pub fn menus_not_ignored(dir: &Path) -> Text {
+        text!("core-runners-crossover-menus", path = dir)
     }
 
-    pub fn menus_not_ignored(dir: &std::path::Path) -> Text {
-        Text::plain(format!(
-            "{} lets CrossOver add menus or file associations: MenuMode and AssocMode aren't `ignore`.",
-            shown(dir)
-        ))
+    pub fn folder_exists(dir: &Path) -> Text {
+        text!("core-runners-crossover-folder-exists", path = dir)
     }
 
-    pub fn folder_exists(dir: &std::path::Path) -> Text {
-        Text::plain(format!(
-            "{} already exists, and CrossOver makes each bottle in a new folder. Pick one that isn't there yet.",
-            shown(dir)
-        ))
-    }
-
-    pub fn use_import(dir: &std::path::Path) -> Text {
-        Text::plain(format!(
-            "{} is already a CrossOver bottle. Bring it in with `wineo import` instead.",
-            shown(dir)
-        ))
+    pub fn use_import(dir: &Path) -> Text {
+        text!("core-runners-crossover-use-import", path = dir)
     }
 
     pub fn adopt_outside_root() -> Text {
-        Text::plain("Bottles are imported as a copy; drop --adopt.")
+        text!("core-runners-crossover-adopt")
     }
 
-    pub fn busy(dir: &std::path::Path) -> Text {
-        Text::plain(format!(
-            "{} is in use. Quit its programs and try again.",
-            shown(dir)
-        ))
+    pub fn busy(dir: &Path) -> Text {
+        text!("core-runners-crossover-busy", path = dir)
     }
 
-    pub fn busy_unknown(dir: &std::path::Path) -> Text {
-        Text::plain(format!("Couldn't tell whether {} is in use.", shown(dir)))
+    pub fn busy_unknown(dir: &Path) -> Text {
+        text!("core-runners-crossover-busy-unknown", path = dir)
     }
 
     /// Refusing a second environment on a bottle (Q15).
-    pub fn bottle_taken(dir: &std::path::Path, owner: &str) -> Text {
-        Text::plain(format!(
-            "{} is already {owner}'s bottle, and bottles can't be shared.",
-            shown(dir)
-        ))
+    pub fn bottle_taken(dir: &Path, owner: &str) -> Text {
+        text!("core-runners-crossover-taken", path = dir, name = owner)
     }
 
     /// `validate`'s report of two environments on one bottle.
-    pub fn bottle_shared(dir: &std::path::Path, other: &str) -> Text {
-        Text::plain(format!(
-            "{} is also {other}'s bottle, and bottles can't be shared.",
-            shown(dir)
-        ))
+    pub fn bottle_shared(dir: &Path, other: &str) -> Text {
+        text!("core-runners-crossover-shared", path = dir, name = other)
     }
 
     /// An `exec` canceled while `name` runs in the same bottle, so only
@@ -193,30 +166,24 @@ pub mod text {
     /// whether a Unix or a Windows path.
     pub fn exec_left_open(program: &str, name: &str) -> Text {
         let program = program.rsplit(['/', '\\']).next().unwrap_or(program);
-        Text::plain(format!(
-            "{program} may still be open, since {name} is running in the same bottle."
-        ))
+        text!("core-runners-crossover-left-open", program, name)
     }
 
     /// `exec_left_open` when what else is in the bottle isn't a run of the
     /// environment, such as another `exec`.
     pub fn exec_left_open_shared(program: &str) -> Text {
         let program = program.rsplit(['/', '\\']).next().unwrap_or(program);
-        Text::plain(format!(
-            "{program} may still be open, since something else is using the same bottle."
-        ))
+        text!("core-runners-crossover-left-open-shared", program)
     }
 
     /// An `exec` canceled on CrossOver whose bottle couldn't be confirmed
     /// empty after `wineserver -k`.
     pub fn exec_stop_failed() -> Text {
-        Text::plain("CrossOver's wrapper could not be confirmed stopped")
+        text!("core-runners-crossover-not-stopped")
     }
 
     pub fn win32(name: &str) -> Text {
-        Text::plain(format!(
-            "CrossOver has no 32-bit bottles, so --arch win32 can't be used with `{name}`"
-        ))
+        text!("core-runners-crossover-win32", name)
     }
 }
 

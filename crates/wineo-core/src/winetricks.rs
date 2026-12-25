@@ -12,7 +12,6 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, bail};
 use rustix::process::Signal;
 
 use crate::build_lock;
@@ -31,12 +30,11 @@ use crate::process::{self, Escalation};
 use crate::runner::{self, Family, Runner, with_menu_builder_disabled};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text, fail, text};
 
 const MANAGED: [&str; 3] = ["WINEPREFIX", "WINE", "WINESERVER"];
 const MANAGED_PROTON: [&str; 1] = ["WINEPREFIX"];
 const POLL: Duration = Duration::from_millis(100);
-const UNCONFIRMED: &str = "winetricks' processes could not be confirmed stopped";
 
 #[derive(Debug)]
 pub enum WinetricksEvent {
@@ -346,11 +344,9 @@ fn ensure_idle(runtime: &Runtime, name: &str, validate_style: bool) -> anyhow::R
     }
     if runtime.status().is_ok_and(|status| status.lost) {
         if validate_style {
-            bail!("{name}'s last run was lost, clean it up with `wineo stop {name}` first");
+            fail!("core-runners-winetricks-lost", name);
         }
-        bail!(
-            "{name}'s last run was lost, so wine may still be running in its prefix. Clean it up with `wineo stop {name}` first"
-        );
+        fail!("core-error-run-lost", name);
     }
     runtime.check_resolved(name)?;
     Ok(())
@@ -504,24 +500,48 @@ fn install_missing_with_output(
             return Err(err);
         }
         let remaining = missing_for(runner, prefix, wanted)?;
-        let named = match remaining.as_slice() {
-            [] => missing.join(" and "),
-            _ => remaining.join(" and "),
+        let verbs = match remaining.as_slice() {
+            [] => joined(&missing),
+            remaining => joined(remaining),
         };
-        bail!("winetricks failed installing {named} for {name}");
+        fail!("core-runners-winetricks-failed-verbs", verbs, name);
     }
     Ok(())
 }
 
+/// Verbs as a sentence names them: `a and b and c`.
+fn joined(verbs: &[String]) -> Text {
+    verbs
+        .iter()
+        .map(Text::plain)
+        .reduce(|before, after| text!("core-runners-winetricks-and", before, after))
+        .expect("a failed install names a verb")
+}
+
+fn unconfirmed() -> Text {
+    text!("core-runners-winetricks-unconfirmed")
+}
+
 pub fn validate_verb(verb: &str) -> anyhow::Result<()> {
+    Ok(check_verb(verb)?)
+}
+
+/// `validate_verb` with its sentence as it is, for a caller that keeps it.
+pub(crate) fn check_verb(verb: &str) -> Result<(), Text> {
     if verb.is_empty() {
-        bail!("Invalid winetricks verb: can't be empty.");
+        return Err(text!("core-runners-winetricks-verb-empty"));
     }
     if verb.chars().any(char::is_whitespace) {
-        bail!("Invalid winetricks verb {verb:?}: can't contain whitespace.");
+        return Err(text!(
+            "core-runners-winetricks-verb-whitespace",
+            verb = format!("{verb:?}")
+        ));
     }
     if verb.starts_with('-') {
-        bail!("Invalid winetricks verb {verb:?}: can't start with '-'.");
+        return Err(text!(
+            "core-runners-winetricks-verb-dash",
+            verb = format!("{verb:?}")
+        ));
     }
     Ok(())
 }
@@ -540,7 +560,7 @@ pub fn merged_env(
         Family::CrossOver => return Err(Error::Unavailable.into()),
     };
     if let Some(key) = managed.iter().find(|key| env.contains_key(**key)) {
-        bail!("{key} is managed by wineo for this command and can't be overridden");
+        fail!("core-runners-winetricks-env", key);
     }
     Ok(env)
 }
@@ -630,8 +650,7 @@ fn run_with_output(
         }
         Output::Inherit => {}
         Output::Log(path) => {
-            let log = File::create(path)
-                .with_context(|| format!("failed to create {}", path.display()))?;
+            let log = File::create(path).say(|| text!("core-files-create", path))?;
             tail = LineTail::open(path).ok();
             command
                 .stdout(Stdio::from(log.try_clone()?))
@@ -639,7 +658,9 @@ fn run_with_output(
         }
     }
 
-    let mut child = command.spawn().context("failed to run winetricks")?;
+    let mut child = command
+        .spawn()
+        .say(|| text!("core-runners-run", command = "winetricks"))?;
     let identity = runner
         .is_proton()
         .then(|| process::Identity::of(child.id()))
@@ -672,14 +693,10 @@ fn run_with_output(
     });
     // The third value: the stop gave up, so it already killed the group
     // until none was left or its bound ran out.
-    let failed = match stopped {
+    let failed = match stopped.say(|| text!("core-runners-winetricks-stop")) {
         Ok(Ok(ended)) => Ok(ended),
         Ok(Err((err, ended))) => Err((err, ended == process::Ended::Stopped, true)),
-        Err(err) => Err((
-            anyhow::Error::from(err).context("failed to stop the winetricks process group"),
-            false,
-            false,
-        )),
+        Err(err) => Err((err, false, false)),
     };
     let ended = match failed {
         Ok(ended) => ended,
@@ -689,11 +706,12 @@ fn run_with_output(
             } else {
                 process::kill_and_reap(&mut child)
             };
-            return Err(if settled && reaped {
-                err
+            let failed = Err(err);
+            return if settled && reaped {
+                failed
             } else {
-                err.context(UNCONFIRMED)
-            });
+                failed.say(unconfirmed)
+            };
         }
     };
     if let Err(err) = cleanup {
@@ -702,7 +720,7 @@ fn run_with_output(
     }
     if ended == process::Ended::Unconfirmed {
         let _ = child.wait();
-        return Err(Error::Unsettled(Text::plain(UNCONFIRMED).into()).into());
+        return Err(Error::Unsettled(unconfirmed().into()).into());
     }
     if let Some(tail) = &mut tail {
         tail.pump(&mut events);
@@ -716,7 +734,9 @@ fn run_with_output(
         &mut escalation,
         &mut events,
     )?;
-    let status = child.wait().context("failed to wait for winetricks")?;
+    let status = child
+        .wait()
+        .say(|| text!("core-runners-wait", command = "winetricks"))?;
     events(WinetricksEvent::Done(status));
     if token.is_canceled() {
         return Err(Error::Canceled(Work::Winetricks).into());
@@ -791,7 +811,7 @@ fn install_unattended_with_output(
     )?
     .success()
     {
-        bail!("winetricks failed for {name}");
+        fail!("core-runners-winetricks-failed", name);
     }
     Ok(())
 }
@@ -839,7 +859,7 @@ fn settle(
             Some(process::Step::Kill) => {
                 events(WinetricksEvent::Killing);
                 process::signal_led_group(leader, Signal::KILL)
-                    .context("failed to signal the winetricks process group")?;
+                    .say(|| text!("core-runners-winetricks-signal"))?;
                 runner.kill(prefix, None)?;
             }
             Some(process::Step::Rekill) | None => {}

@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde::Deserialize;
 
 use crate::build_removal;
@@ -16,6 +16,7 @@ use crate::error::{Error, Work};
 use crate::external_runners;
 use crate::paths::Paths;
 use crate::runners::Runners;
+use crate::text::{Text, fail, text};
 
 /// What a check found, one entry per family checked in the providers' fixed
 /// order. A family with nothing installed has no entry unless it was named.
@@ -60,9 +61,22 @@ impl Report {
 
 /// A family that was asked for by name has nothing installed. The CLI adds
 /// how to get one, since it knows the spelling of the command.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("{} isn't installed", .0.label())]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotInstalled(pub Provider);
+
+impl NotInstalled {
+    pub(crate) fn text(&self) -> Text {
+        text!("core-build-family-missing", family = self.0.label())
+    }
+}
+
+impl std::fmt::Display for NotInstalled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for NotInstalled {}
 
 /// Asks upstream for the newest release of each family in `wanted`, or of
 /// every installed family when it is empty, in the providers' fixed order
@@ -344,20 +358,17 @@ fn compare<T: Transport>(
             .then(|| components::build_version(&release.installed_name)),
     };
     let Some(version) = version else {
-        bail!(
-            "can't compare {}'s newest release, {}",
-            provider.label(),
-            release.tag
+        fail!(
+            "core-build-uncomparable",
+            family = provider.label(),
+            release = release.tag
         );
     };
     if version <= installed.version {
         return Ok(Status::UpToDate);
     }
     if !release.verifiable() {
-        bail!(
-            "{} has no supported upstream checksum or GitHub SHA-256 digest; refusing unchecked installation",
-            release.asset_name
-        );
+        fail!("core-build-no-checksum", file = release.asset_name);
     }
     Ok(Status::Available(release))
 }

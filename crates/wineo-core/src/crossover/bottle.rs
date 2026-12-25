@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use super::text;
 use crate::error::{Error, IoContext, Result};
 use crate::runner::Runner;
-use crate::text::Text;
+use crate::text::text;
 
 /// The file that makes a folder a bottle. The template writes it, with a
 /// stub `system.reg`, at the start of creation, so it doesn't prove a
@@ -93,7 +93,7 @@ fn unquote(text: &str) -> &str {
 
 fn read(dir: &Path) -> Result<String> {
     let path = dir.join(CONF);
-    fs::read_to_string(&path).context(|| Text::plain(format!("failed to read {}", path.display())))
+    fs::read_to_string(&path).context(|| text!("core-files-read", path))
 }
 
 /// Refuses a bottle `runner` can't run: one that isn't arm64, which would
@@ -153,10 +153,7 @@ pub(crate) fn create_command(runner: &Runner, dir: &Path, name: &str) -> Result<
     let mut command = cxbottle_command(app);
     command
         .arg("--bottle")
-        .arg(
-            std::path::absolute(dir)
-                .context(|| Text::plain(format!("failed to resolve {}", dir.display())))?,
-        )
+        .arg(std::path::absolute(dir).context(|| text!("core-files-resolve", path = dir))?)
         .args(["--create", "--template", TEMPLATE, "--winearch", ARCH])
         .arg("--description")
         .arg(description(name));
@@ -178,15 +175,12 @@ pub(crate) fn restore(runner: &Runner, dir: &Path) -> Result<()> {
     };
     let output = cxbottle_command(app)
         .arg("--bottle")
-        .arg(
-            std::path::absolute(dir)
-                .context(|| Text::plain(format!("failed to resolve {}", dir.display())))?,
-        )
+        .arg(std::path::absolute(dir).context(|| text!("core-files-resolve", path = dir))?)
         .args(["--restored", "--new-uuid"])
         .stdin(Stdio::null())
         .process_group(0)
         .output()
-        .context(|| Text::plain("failed to run cxbottle"))?;
+        .context(|| text!("core-runners-run", command = "cxbottle"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let reason = stderr.lines().rev().find(|line| !line.trim().is_empty());
@@ -207,7 +201,7 @@ pub(crate) fn in_use(runner: &Runner, dir: &Path) -> Result<bool> {
         .stderr(Stdio::null())
         .process_group(0)
         .status()
-        .context(|| Text::plain("failed to run wineserver -k0"))?;
+        .context(|| text!("core-runners-run", command = "wineserver -k0"))?;
     match status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),

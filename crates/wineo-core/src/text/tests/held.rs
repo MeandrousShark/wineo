@@ -7,6 +7,7 @@ core-library-create = CREATE { $path }
 core-trash-config-missing = NO CONFIG
 core-files-config-dangling = DANGLES TO { $path }
 core-error-config-invalid = CONFIG { $path }: { $problem }
+core-build-family-missing = NO { $family }
 ";
 
 #[test]
@@ -61,4 +62,12 @@ fn a_refused_config_write_is_worded() {
         said(CARRIED, &Message::of_error(&error)),
         format!("CONFIG {}: DANGLES TO {}", link.display(), gone.display())
     );
+}
+
+#[test]
+fn a_family_that_isnt_installed_is_worded() {
+    let error = crate::build_update::NotInstalled(crate::download::Provider::Dxvk);
+    let message = Message::of(&error.into());
+    assert_eq!(message, "DXVK isn't installed");
+    assert_eq!(said(CARRIED, &message), "NO DXVK");
 }

@@ -185,7 +185,9 @@ known! {
         ReadError::Io(_) => Says::Once(Text::plain(error.to_string())),
         error => plain(error),
     },
-    crate::build_update::NotInstalled,
+    crate::build_update::NotInstalled => |error: &crate::build_update::NotInstalled| {
+        Says::Text(error.text())
+    },
     crate::download::RateLimited,
     crate::edit::EditError => |error: &crate::edit::EditError| Says::Text(error.text()),
     crate::epic::art::ArtError,
