@@ -17,6 +17,7 @@ use crate::files::{self, write_atomic};
 use crate::gog::covers::CoverError;
 use crate::paths::Paths;
 use crate::steamgriddb::{DownloadRead, DownloadStatus};
+use crate::text::text;
 
 use super::owned::Image;
 
@@ -64,9 +65,9 @@ pub fn cover(
         return Ok(path);
     }
     let Some(url) = super::art::link(images, Kind::Grid) else {
-        return Err(CoverError::Skipped(anyhow::anyhow!(
-            "Epic has no cover for {app_name}"
-        )));
+        return Err(CoverError::Skipped(
+            text!("core-epic-cover-none", app = app_name).into(),
+        ));
     };
     let (bytes, format) = crate::gog::extras::fetch_image(transport, url, Kind::Grid, token)
         .map_err(|error| {

@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 use super::each;
 use crate::epic::game::{GameError, Work};
-use crate::epic::install::{InstallError, Unavailable};
+use crate::epic::install::{InstallError, Stale, Unavailable};
 use crate::epic::update::UpdateError;
 use crate::epic::{self, Version};
+use crate::text::Text;
 
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -60,12 +61,12 @@ fn unfinished_epic_work_says_how_to_finish_it() {
 #[test]
 fn an_epic_game_in_use_names_who_runs_from_it() {
     let in_use = |holders: &[&str], work| GameError::InUse {
-        label: "game".into(),
+        label: Text::plain("game"),
         holders: strings(holders),
         work,
     };
     let busy = |work| GameError::Busy {
-        label: "game".into(),
+        label: Text::plain("game"),
         work,
     };
     each([
@@ -131,14 +132,14 @@ fn removing_an_epic_game_mid_work_offers_both_ways_on() {
         ),
         (
             GameError::Unreadable {
-                name: "game".into(),
-                detail: "one\ntwo".into(),
+                name: Text::plain("game"),
+                detail: Text::plain("one\ntwo").into(),
             },
             "game's Epic record can't be checked: one\ntwo.",
         ),
         (
             GameError::Invalid {
-                detail: "why".into(),
+                detail: Text::plain("why").into(),
             },
             "why",
         ),
@@ -163,7 +164,7 @@ fn a_refused_epic_install_says_why() {
     let folder = || PathBuf::from("/g/a");
     each([
         (
-            InstallError::Portable(epic::install::HOST_ONLY),
+            InstallError::Portable,
             "Epic games live in the host library. Run this without --portable.",
         ),
         (
@@ -210,14 +211,14 @@ fn a_refused_epic_install_says_why() {
         ),
         (
             InstallError::Changed {
-                what: "The game folder".into(),
+                what: Stale::Folder("The game folder".into()),
             },
             "The game folder changed since the install was planned; plan it again.",
         ),
         (
             InstallError::Check {
                 label: "Game".into(),
-                detail: "why".into(),
+                detail: Text::plain("why").into(),
             },
             "Legendary didn't install Game: why.",
         ),
@@ -294,7 +295,7 @@ fn a_refused_epic_update_says_why() {
             UpdateError::BadFolder {
                 name: "game".into(),
                 folder: "/g/a".into(),
-                why: "why".into(),
+                why: Text::plain("why").into(),
             },
             "Legendary records game's Epic game in /g/a, which isn't a folder wineo can use: why.",
         ),
@@ -302,7 +303,7 @@ fn a_refused_epic_update_says_why() {
             UpdateError::Check {
                 verb: "repair",
                 label: "Game".into(),
-                detail: "why".into(),
+                detail: Text::plain("why").into(),
             },
             "Legendary didn't repair Game: why.",
         ),
@@ -314,7 +315,7 @@ fn a_refused_epic_update_says_why() {
         ),
         (
             UpdateError::Changed {
-                what: "game".into(),
+                what: Stale::Folder("game".into()),
             },
             "game changed since this was planned; run it again.",
         ),
@@ -359,7 +360,7 @@ fn legendarys_own_troubles() {
         (
             epic::Error::Failed {
                 command: "list".into(),
-                detail: "exit code 1: [cli] ERROR: {no}".into(),
+                detail: Text::plain("exit code 1: [cli] ERROR: {no}"),
             },
             "`legendary list` failed: exit code 1: [cli] ERROR: {no}",
         ),
@@ -373,14 +374,14 @@ fn legendarys_own_troubles() {
         (
             epic::Error::Output {
                 command: "list".into(),
-                problem: "game 0 has no title".into(),
+                problem: Text::plain("game 0 has no title"),
             },
             "Couldn't read what `legendary list` printed: game 0 has no title.",
         ),
         (
             epic::Error::Setting {
                 shown: "~/l".into(),
-                reason: "it isn't executable".into(),
+                reason: Text::plain("it isn't executable").into(),
             },
             "[epic] legendary is set to ~/l, which can't be used: it isn't executable.",
         ),

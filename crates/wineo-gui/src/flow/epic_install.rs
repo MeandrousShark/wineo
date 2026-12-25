@@ -82,13 +82,13 @@ pub(crate) enum Prepared {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Done {
     pub(crate) environment: String,
-    pub(crate) lines: Vec<String>,
+    pub(crate) lines: Vec<Saying>,
     pub(crate) warnings: Vec<Saying>,
 }
 
 /// What installing does after the game is in place: Epic's art, then the
 /// desktop entries, as the terminal does. Lines and warnings.
-pub(crate) type Extras = fn(&Paths, &Plan, &str, &Token) -> (Vec<String>, Vec<Saying>);
+pub(crate) type Extras = fn(&Paths, &Plan, &str, &Token) -> (Vec<Saying>, Vec<Saying>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -875,7 +875,7 @@ fn unrecoverable(error: &anyhow::Error) -> bool {
             InstallError::Unavailable { .. }
                 | InstallError::Downloaded { .. }
                 | InstallError::NotOwned { .. }
-                | InstallError::Portable(_)
+                | InstallError::Portable
                 | InstallError::Running { .. }
         )
     ) || error.downcast_ref::<wineo_core::epic::Error>().is_some()
@@ -944,24 +944,25 @@ pub(crate) fn install_with(
             return Err(Saying::of(&error));
         }
         Err(error) if install::left_unfinished(paths, app) => {
-            return Err(language::error(&error)
-                .within(|error| format!("{error} {}", finish_hint(paths, plan.environment())))
-                .into());
+            return Err(unfinished(&error, finish_hint(paths, plan.environment())));
         }
         Err(error) => return Err(Saying::of(&error)),
     };
     let name = installed.environment.clone();
     let mut done = Done {
         environment: name.clone(),
-        lines: vec![if installed.resumed {
-            tr!("store-install-finished-interrupted", name = name.as_str())
-        } else {
-            tr!(
-                "store-install-installed",
-                title = installed.title.as_str(),
-                name = name.as_str()
-            )
-        }],
+        lines: vec![
+            if installed.resumed {
+                tr!("store-install-finished-interrupted", name = name.as_str())
+            } else {
+                tr!(
+                    "store-install-installed",
+                    title = installed.title.as_str(),
+                    name = name.as_str()
+                )
+            }
+            .into(),
+        ],
         warnings: installed.warnings.iter().cloned().map(Into::into).collect(),
     };
     done.warnings.extend(created.into_iter().map(Into::into));
@@ -979,10 +980,34 @@ pub(crate) fn install_with(
     Ok(done)
 }
 
+/// Why an install stopped, and how to finish it.
+fn unfinished(error: &anyhow::Error, hint: String) -> Saying {
+    let error = Saying::of(error);
+    Saying::made(move || error.worded().inside(|error| format!("{error} {hint}")))
+}
+
+fn skipped_art(error: &anyhow::Error) -> Saying {
+    let error = Saying::of(error);
+    Saying::made(move || {
+        error
+            .worded()
+            .inside(|error| tr!("epic-skipped-art", error = error))
+    })
+}
+
+pub(super) fn desktop_entries_failed(error: &(dyn std::error::Error + 'static)) -> Saying {
+    let error = Saying::top(error);
+    Saying::made(move || {
+        error
+            .worded()
+            .inside(|error| tr!("store-desktop-entries-failed", error = error))
+    })
+}
+
 /// Epic's art, then the desktop entries, as the terminal adds them. The
 /// install already succeeded, so each problem is a warning.
-fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>, Vec<Saying>) {
-    let mut lines = Vec::new();
+fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<Saying>, Vec<Saying>) {
+    let mut lines: Vec<Saying> = Vec::new();
     let mut warnings: Vec<Saying> = Vec::new();
     match GlobalConfig::load(paths) {
         Ok(global) => {
@@ -1000,11 +1025,12 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
                 ) {
                     Ok(key) => key.map(|key| key.value),
                     Err(error) => {
-                        warnings.push(
-                            language::top(&error)
-                                .within(|error| tr!("store-skipped-steamgriddb", error = error))
-                                .into(),
-                        );
+                        let error = Saying::top(&error);
+                        warnings.push(Saying::made(move || {
+                            error
+                                .worded()
+                                .inside(|error| tr!("store-skipped-steamgriddb", error = error))
+                        }));
                         None
                     }
                 }
@@ -1026,21 +1052,13 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
                         };
                         match wineo_core::epic::art::import(paths, &request, token) {
                             Ok(report) => {
-                                lines.extend(report.lines());
+                                lines.extend(report.lines().into_iter().map(Saying::from));
                                 warnings.extend(report.notes.into_iter().map(Into::into));
                             }
-                            Err(error) => warnings.push(
-                                language::error(&error)
-                                    .within(|error| tr!("epic-skipped-art", error = error))
-                                    .into(),
-                            ),
+                            Err(error) => warnings.push(skipped_art(&error)),
                         }
                     }
-                    Err(error) => warnings.push(
-                        language::error(&error)
-                            .within(|error| tr!("epic-skipped-art", error = error))
-                            .into(),
-                    ),
+                    Err(error) => warnings.push(skipped_art(&error)),
                 }
             }
         }
@@ -1050,11 +1068,7 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
     if desktop::supported(paths).is_ok()
         && let Err(error) = desktop::apply(paths, name, false)
     {
-        warnings.push(
-            language::top(&error)
-                .within(|error| tr!("store-desktop-entries-failed", error = error))
-                .into(),
-        );
+        warnings.push(desktop_entries_failed(&error));
     }
     (lines, warnings)
 }

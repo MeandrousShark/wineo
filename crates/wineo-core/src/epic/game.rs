@@ -22,14 +22,15 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use rustix::fs::{FlockOperation, flock};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::config::EnvironmentConfig;
-use crate::gog::folder::{self as gog_folder, InUseAction, InUseGuard, InUseLock};
+use crate::gog::folder::{self as gog_folder, InUseGuard, InUseLock};
 use crate::paths::Paths;
+use crate::text::{Message, Say, Text, all_of, count, fail, text};
 
 /// The record format this wineo writes. A record without one reads as this;
 /// a newer one is refused, since its fields may mean something else.
@@ -111,20 +112,12 @@ pub enum Work {
 }
 
 impl Work {
-    fn in_use_action(self) -> InUseAction {
+    /// What a message picks its words by.
+    fn key(self) -> &'static str {
         match self {
-            Self::Install => InUseAction::Install,
-            Self::Update | Self::Unknown => InUseAction::Update,
-            Self::Repair => InUseAction::Repair,
-        }
-    }
-
-    /// How a message says it is happening: "is being updated".
-    fn being(self) -> &'static str {
-        match self {
-            Self::Install => "installed",
-            Self::Update | Self::Unknown => "updated",
-            Self::Repair => "repaired",
+            Self::Install => "install",
+            Self::Update | Self::Unknown => "update",
+            Self::Repair => "repair",
         }
     }
 }
@@ -148,7 +141,7 @@ impl Record {
     /// fields it doesn't know are ignored.
     pub fn parse(text: &str) -> Result<Self> {
         let record: Self =
-            toml::from_str(text).map_err(|error| anyhow!("{}", error.message().trim_end()))?;
+            toml::from_str(text).map_err(|error| Text::plain(error.message().trim_end()))?;
         record.check()?;
         Ok(record)
     }
@@ -160,12 +153,9 @@ impl Record {
 
     fn check(&self) -> Result<()> {
         if self.version > VERSION {
-            bail!(
-                "Epic game record version {} is from a newer wineo",
-                self.version
-            );
+            fail!("core-epic-record-newer", version = self.version);
         }
-        crate::config::validate_epic_id(&self.app_name).map_err(|error| anyhow!(error))?;
+        crate::config::validate_epic_id(&self.app_name)?;
         check_folder(&self.folder)?;
         Ok(())
     }
@@ -181,10 +171,7 @@ pub fn check_folder(folder: &Path) -> Result<()> {
             .components()
             .any(|part| matches!(part, std::path::Component::ParentDir))
     {
-        bail!(
-            "Epic game folder {} isn't a canonical path",
-            folder.display()
-        );
+        fail!("core-epic-folder-not-canonical", folder);
     }
     Ok(())
 }
@@ -210,10 +197,9 @@ pub fn record_path(paths: &Paths, app_name: &str) -> PathBuf {
 }
 
 /// Refusals a frontend may want to tell apart.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum GameError {
     /// An in-flight mark, left by work that is running or didn't finish.
-    #[error("{}", unfinished_message(.name.as_deref(), .app, .folder, *.work))]
     Unfinished {
         /// The environment that owns the game, when one does.
         name: Option<String>,
@@ -221,98 +207,139 @@ pub enum GameError {
         folder: PathBuf,
         work: Work,
     },
-    #[error("{name}'s Epic record is missing. Repair it with wineo update {name} --repair.")]
-    RecordMissing { name: String, app: String },
-    #[error("{name}'s Epic record can't be checked: {detail}.")]
-    Unreadable { name: String, detail: String },
+    RecordMissing {
+        name: String,
+        app: String,
+    },
+    /// `name` is an environment's, or the game's own when none owns it.
+    Unreadable {
+        name: Text,
+        detail: Message,
+    },
     /// A record that can't be read whose folder, read leniently, holds a
     /// launched path. The detail is validate's `epic_record_invalid`
     /// message.
-    #[error("{detail}")]
-    Invalid { detail: String },
+    Invalid {
+        detail: Message,
+    },
     /// A launch found the folder's in-use lock held by an install, update,
     /// or repair.
-    #[error("{label}'s Epic game is being {}.", .work.being())]
-    Busy { label: String, work: Work },
+    Busy {
+        label: Text,
+        work: Work,
+    },
     /// Work found something running from the folder. `holders` names the
     /// environments running from it, sorted, and is empty when none could
     /// be named.
-    #[error("{}", in_use_message(.label, .holders, *.work))]
     InUse {
-        label: String,
+        label: Text,
         holders: Vec<String>,
         work: Work,
     },
     /// `wineo rm` of an environment whose game's install didn't finish.
-    #[error(
-        "{name}'s Epic install didn't finish. Finish it with wineo import epic --game {app}, or remove it anyway with --force."
-    )]
-    RemoveMidInstall { name: String, app: String },
+    RemoveMidInstall {
+        name: String,
+        app: String,
+    },
     /// `wineo rm` of an environment whose game is mid-update or mid-repair.
-    #[error(
-        "{name} is mid-{}. Finish it with wineo update {name}{}, or remove it anyway with --force.",
-        if *.work == Work::Repair { "repair" } else { "update" },
-        if *.work == Work::Repair { " --repair" } else { "" }
-    )]
-    RemoveMidWork { name: String, work: Work },
-    #[error("{name}'s Epic game {app} belongs to {other} now.")]
+    RemoveMidWork {
+        name: String,
+        work: Work,
+    },
     Taken {
         name: String,
         app: String,
         other: String,
     },
-    #[error("Canceled.")]
     Canceled,
 }
 
-fn unfinished_message(name: Option<&str>, app: &str, folder: &Path, work: Work) -> String {
-    match (name, work) {
-        (Some(name), Work::Install) => format!(
-            "{name}'s Epic install didn't finish. Finish it with wineo import epic --game {app}."
-        ),
-        (Some(name), Work::Update) => {
-            format!("{name}'s game folder is mid-update. Finish it with wineo update {name}.")
-        }
-        (Some(name), Work::Repair) => format!(
-            "{name}'s game folder is mid-repair. Finish it with wineo update {name} --repair."
-        ),
-        (Some(name), Work::Unknown) => format!(
-            "{name}'s game folder has Epic work that didn't finish. Repair it with wineo update {name} --repair."
-        ),
-        (None, Work::Install) => format!(
-            "Epic game {app}'s install in {} didn't finish. Finish it with wineo import epic --game {app}.",
-            folder.display()
-        ),
-        (None, _) => format!(
-            "Epic game {app}'s folder {} is mid-{}. Finish it from the environment that owns it.",
-            folder.display(),
-            match work {
-                Work::Repair => "repair",
-                _ => "update",
+impl GameError {
+    /// What it says. `Invalid` only holds a message, which `text::layers`
+    /// reads whole, and is its plain English here.
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::Unfinished {
+                name: Some(name),
+                app,
+                work,
+                ..
+            } => match work {
+                Work::Install => text!("core-epic-mid-install", name, app),
+                Work::Update => text!("core-epic-mid-update", name),
+                Work::Repair => text!("core-epic-mid-repair", name),
+                Work::Unknown => text!("core-epic-mid-unknown", name),
+            },
+            Self::Unfinished {
+                name: None,
+                app,
+                folder,
+                work,
+            } => match work {
+                Work::Install => text!("core-epic-ownerless-mid-install", app, folder),
+                Work::Repair => text!("core-epic-ownerless-mid-repair", app, folder),
+                Work::Update | Work::Unknown => {
+                    text!("core-epic-ownerless-mid-update", app, folder)
+                }
+            },
+            Self::RecordMissing { name, .. } => text!("core-epic-record-missing", name),
+            Self::Unreadable { name, detail } => {
+                text!("core-epic-record-unreadable", name, error = detail)
             }
-        ),
+            Self::Invalid { detail } => Text::plain(detail.to_string()),
+            Self::Busy { label, work } => {
+                text!("core-epic-busy", name = label, work = work.key())
+            }
+            // No name means another install, update, or repair as often as a
+            // game whose holder record couldn't be written.
+            Self::InUse { label, holders, .. } if holders.is_empty() => {
+                text!("core-epic-in-use-unknown", name = label)
+            }
+            Self::InUse {
+                label,
+                holders,
+                work,
+            } => text!(
+                "core-gog-folder-in-use",
+                name = label,
+                count = count(holders.len()),
+                holders = all_of(holders),
+                action = work.key()
+            ),
+            Self::RemoveMidInstall { name, app } => {
+                text!("core-epic-remove-mid-install", name, app)
+            }
+            Self::RemoveMidWork {
+                name,
+                work: Work::Repair,
+            } => text!("core-epic-remove-mid-repair", name),
+            Self::RemoveMidWork { name, .. } => text!("core-epic-remove-mid-update", name),
+            Self::Taken { name, app, other } => text!("core-epic-taken", name, app, other),
+            Self::Canceled => text!("core-epic-canceled"),
+        }
     }
 }
 
-fn in_use_message(label: &str, holders: &[String], work: Work) -> String {
-    // No name means another install, update, or repair as often as a game
-    // whose holder record couldn't be written.
-    if holders.is_empty() {
-        return format!("Something else is using {label}'s game folder. Try again once it's done.");
+impl std::fmt::Display for GameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
     }
-    gog_folder::in_use_message(label, holders, work.in_use_action()).to_string()
 }
+
+impl std::error::Error for GameError {}
 
 fn read_file(path: &Path) -> Result<Option<Record>> {
     match fs::read_to_string(path) {
         Ok(text) => Record::parse(&text).map(Some).map_err(|error| {
-            anyhow!(
-                "{} isn't a valid Epic game record ({error:#})",
-                path.display()
+            text!(
+                "core-epic-record-invalid",
+                path,
+                error = Message::of(&error)
             )
+            .into()
         }),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("failed to read {}", path.display())),
+        Err(error) => Err(error).say(|| text!("core-files-read", path)),
     }
 }
 
@@ -323,10 +350,11 @@ pub fn peek(paths: &Paths, app_name: &str) -> Result<Option<Record>> {
     if let Some(record) = &record
         && record.app_name != app_name
     {
-        bail!(
-            "{} names {}, not {app_name}",
-            path.display(),
-            record.app_name
+        fail!(
+            "core-epic-record-names-other",
+            path,
+            app = record.app_name,
+            expected = app_name
         );
     }
     Ok(record)
@@ -340,7 +368,7 @@ pub fn list(paths: &Paths) -> Result<Vec<(PathBuf, Result<Record>)>> {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", dir.display()));
+            return Err(error).say(|| text!("core-files-read", path = dir));
         }
     };
     let mut found = Vec::new();
@@ -354,13 +382,9 @@ pub fn list(paths: &Paths) -> Result<Vec<(PathBuf, Result<Record>)>> {
             continue;
         }
         let record = read_file(&path).and_then(|record| {
-            let record = record.ok_or_else(|| anyhow!("{} disappeared", path.display()))?;
+            let record = record.say(|| text!("core-epic-record-gone", path))?;
             if path.file_stem().and_then(|stem| stem.to_str()) != Some(&key(&record.app_name)) {
-                bail!(
-                    "{} names {}, which isn't its key",
-                    path.display(),
-                    record.app_name
-                );
+                fail!("core-epic-record-names-key", path, app = record.app_name);
             }
             Ok(record)
         });
@@ -393,10 +417,10 @@ pub fn legendary_installed(paths: &Paths) -> Result<BTreeMap<String, Installed>>
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+            return Err(error).say(|| text!("core-files-read", path));
         }
     };
-    serde_json::from_str(&text).with_context(|| format!("{} doesn't parse", path.display()))
+    serde_json::from_str(&text).say(|| text!("core-epic-installed-unreadable", path))
 }
 
 /// The environments whose config names `app_name` as their `epic_id`,
@@ -466,7 +490,7 @@ impl RecordLock {
         exclusive: bool,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Self> {
-        crate::config::validate_epic_id(app_name).map_err(|error| anyhow!(error))?;
+        crate::config::validate_epic_id(app_name)?;
         let file = gog_folder::lock_file(&paths.epic_game_lock(&key(app_name)), exclusive, cancel)
             .map_err(|error| match error.downcast_ref() {
                 Some(gog_folder::FolderError::Canceled) => GameError::Canceled.into(),
@@ -487,10 +511,7 @@ impl RecordLock {
     pub fn write(&self, paths: &Paths, record: &Record) -> Result<()> {
         self.require_exclusive()?;
         if record.app_name != self.app_name {
-            bail!(
-                "record for {} written under the wrong lock",
-                record.app_name
-            );
+            fail!("core-epic-record-wrong-lock", app = record.app_name);
         }
         write_durable(paths, &self.app_name, &record.to_toml()?)
     }
@@ -524,7 +545,7 @@ impl RecordLock {
 
     fn require_exclusive(&self) -> Result<()> {
         if !self.exclusive {
-            bail!("Epic game record changed under a shared lock");
+            fail!("core-epic-record-shared-lock");
         }
         Ok(())
     }
@@ -551,7 +572,7 @@ fn write_durable(paths: &Paths, app_name: &str, text: &str) -> Result<()> {
     let mut temp = tempfile::Builder::new()
         .prefix(&prefix)
         .tempfile_in(&dir)
-        .with_context(|| format!("failed to write in {}", dir.display()))?;
+        .say(|| text!("core-gog-folder-write-in", path = dir))?;
     temp.write_all(text.as_bytes())?;
     temp.as_file().sync_all()?;
     temp.persist(record_path(paths, app_name))
@@ -567,7 +588,7 @@ fn remove_stale_temps(dir: &Path, prefix: &str) -> Result<()> {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", dir.display()));
+            return Err(error).say(|| text!("core-files-read", path = dir));
         }
     };
     for entry in entries {
@@ -578,10 +599,15 @@ fn remove_stale_temps(dir: &Path, prefix: &str) -> Result<()> {
             .is_some_and(|name| name.starts_with(prefix))
         {
             fs::remove_file(entry.path())
-                .with_context(|| format!("failed to remove {}", entry.path().display()))?;
+                .say(|| text!("core-files-remove", path = entry.path()))?;
         }
     }
     Ok(())
+}
+
+/// How a message names a game no environment owns.
+pub(super) fn label_of(app: &str) -> Text {
+    text!("core-epic-game", app)
 }
 
 /// A game folder's in-use lock.
@@ -598,11 +624,11 @@ pub fn in_use_lock(paths: &Paths, folder: &Path) -> Result<InUseLock> {
 /// Takes a game folder's in-use lock exclusively for `work`, never waiting:
 /// refused while anything runs from the folder, or while other work holds
 /// it. `label` is how the game is named in the refusal.
-pub fn lock_for(paths: &Paths, folder: &Path, label: &str, work: Work) -> Result<InUseGuard> {
+pub fn lock_for(paths: &Paths, folder: &Path, label: Text, work: Work) -> Result<InUseGuard> {
     let lock = in_use_lock(paths, folder)?;
     lock.try_exclusive()?.ok_or_else(|| {
         GameError::InUse {
-            label: label.to_owned(),
+            label,
             holders: lock.holders(),
             work,
         }
@@ -633,8 +659,8 @@ impl<'a> Touched<'a> {
         if let Some(app) = epic_id {
             let record = peek(paths, app)
                 .map_err(|error| GameError::Unreadable {
-                    name: name.to_owned(),
-                    detail: format!("{error:#}"),
+                    name: Text::plain(name),
+                    detail: Message::of(&error),
                 })?
                 .ok_or_else(|| GameError::RecordMissing {
                     name: name.to_owned(),
@@ -661,7 +687,7 @@ impl<'a> Touched<'a> {
                     // launch; validate reports it.
                     Err(error) if claimed_folder(&path).is_some_and(|folder| covers(&folder)) => {
                         return Err(GameError::Invalid {
-                            detail: format!("{error:#}"),
+                            detail: Message::of(&error),
                         }
                         .into());
                     }
@@ -691,9 +717,9 @@ impl<'a> Touched<'a> {
             .and_then(|owners| owners.into_iter().next())
     }
 
-    fn label(&self, paths: &Paths, record: &Record) -> String {
+    fn label(&self, paths: &Paths, record: &Record) -> Text {
         self.owner(paths, record)
-            .unwrap_or_else(|| format!("Epic game {}", record.app_name))
+            .map_or_else(|| label_of(&record.app_name), Text::plain)
     }
 
     /// Takes every folder's in-use lock shared as this launch's
@@ -784,7 +810,7 @@ fn lock_touched<'a>(
             return Ok((again, guards));
         }
     }
-    bail!("{name}'s Epic game folders changed while locking; retry")
+    fail!("core-epic-folders-changed", name)
 }
 
 #[cfg(test)]
@@ -838,7 +864,7 @@ pub fn protect(
             .read(paths)
             .map_err(|error| GameError::Unreadable {
                 name: found.label(paths, record),
-                detail: format!("{error:#}"),
+                detail: Message::of(&error),
             })?;
         found.check(paths, record, now)?;
     }

@@ -6,6 +6,7 @@ use super::message::{Layer, Shared};
 use super::{Message, Text};
 use crate::Error;
 use crate::epic::Error as EpicError;
+use crate::epic::game::GameError;
 use crate::gog::account::{AccountError, CallError};
 use crate::gog::client_text;
 use crate::gog::covers::CoverError;
@@ -154,7 +155,7 @@ known! {
     Error => core,
     EpicError => |error: &'a EpicError| match error {
         EpicError::Core(error) => Says::Inner(error),
-        error => plain(error),
+        error => Says::Text(error.text()),
     },
     AccountError => |error: &'a AccountError| match error {
         AccountError::Store(error) => Says::Inner(error),
@@ -193,12 +194,23 @@ known! {
         Says::Text(error.text())
     },
     crate::edit::EditError => |error: &crate::edit::EditError| Says::Text(error.text()),
-    crate::epic::art::ArtError,
-    crate::epic::game::GameError,
-    crate::epic::install::InstallError,
-    crate::epic::install::Unavailable,
-    crate::epic::launch::LaunchError,
-    crate::epic::update::UpdateError,
+    crate::epic::art::ArtError => |error: &crate::epic::art::ArtError| Says::Text(error.text()),
+    GameError => |error: &'a GameError| match error {
+        GameError::Invalid { detail } => Says::Message(detail),
+        error => Says::Text(error.text()),
+    },
+    crate::epic::install::InstallError => |error: &crate::epic::install::InstallError| {
+        Says::Text(error.text())
+    },
+    crate::epic::install::Unavailable => |why: &crate::epic::install::Unavailable| {
+        Says::Text(why.text())
+    },
+    crate::epic::launch::LaunchError => |error: &crate::epic::launch::LaunchError| {
+        Says::Text(error.text())
+    },
+    crate::epic::update::UpdateError => |error: &crate::epic::update::UpdateError| {
+        Says::Text(error.text())
+    },
     crate::files::Refused => |error: &crate::files::Refused| Says::Text(error.0.clone()),
     crate::gog::extras::ExtrasError => |error: &crate::gog::extras::ExtrasError| {
         Says::Text(error.text())

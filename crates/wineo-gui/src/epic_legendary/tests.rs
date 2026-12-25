@@ -37,9 +37,12 @@ fn the_offer_asks_in_the_terminals_words_and_names_an_older_copy() {
 /// The app's en-US words are core's, which the terminal prints.
 #[test]
 fn the_offers_english_is_cores_word_for_word() {
-    assert_eq!(question(), own_copy::question());
+    assert_eq!(question(), own_copy::question().to_string());
     let missing = missing(true);
-    assert_eq!(Offer::new(&missing).older_line(), missing.older_line());
+    assert_eq!(
+        Offer::new(&missing).older_line(),
+        missing.older_line().map(|line| line.to_string())
+    );
 }
 
 /// An offer made in one language shows in the next after a switch.

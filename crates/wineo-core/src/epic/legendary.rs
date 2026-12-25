@@ -19,7 +19,7 @@ use crate::config::GlobalConfig;
 use crate::error::IoContext;
 use crate::files;
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Message, Text, text};
 
 /// For a call that asks Epic something.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -92,11 +92,13 @@ pub struct Missing {
 
 impl Missing {
     /// Said before the offer to download, when it passed one over.
-    pub fn older_line(&self) -> Option<String> {
+    pub fn older_line(&self) -> Option<Text> {
         self.older_on_path.as_ref().map(|(path, version)| {
-            format!(
-                "The legendary on PATH ({}) is {version}, older than {FLOOR}.",
-                path.display()
+            text!(
+                "core-epic-legendary-older",
+                path,
+                version = version.to_string(),
+                floor = FLOOR.to_string()
             )
         })
     }
@@ -176,26 +178,35 @@ fn from_setting(paths: &Paths, value: &str, env: Env, token: &Token) -> Result<L
         Some(path) => paths.contract_text(&path.display().to_string()),
         None => value.to_owned(),
     };
-    let unusable = |path: Option<&Path>, reason: String| Error::Setting {
+    let unusable = |path: Option<&Path>, reason: Message| Error::Setting {
         shown: shown(path),
         reason,
     };
     if value.is_empty() {
-        return Err(unusable(None, "it is empty".to_owned()));
+        return Err(unusable(None, text!("core-epic-setting-empty").into()));
     }
     let path = paths
         .config_path(value)
-        .map_err(|error| unusable(None, error.to_string()))?;
+        .map_err(|error| unusable(None, Message::top_error(&error)))?;
     match fs::metadata(&path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(unusable(Some(&path), "there is nothing there".to_owned()));
+            return Err(unusable(
+                Some(&path),
+                text!("core-epic-setting-missing").into(),
+            ));
         }
-        Err(error) => return Err(unusable(Some(&path), error.to_string())),
+        Err(error) => return Err(unusable(Some(&path), Message::top_error(&error))),
         Ok(meta) if !meta.is_file() => {
-            return Err(unusable(Some(&path), "it isn't a file".to_owned()));
+            return Err(unusable(
+                Some(&path),
+                text!("core-epic-setting-not-file").into(),
+            ));
         }
         Ok(_) if !crate::runner::is_executable(&path) => {
-            return Err(unusable(Some(&path), "it isn't executable".to_owned()));
+            return Err(unusable(
+                Some(&path),
+                text!("core-epic-setting-not-executable").into(),
+            ));
         }
         Ok(_) => {}
     }
@@ -209,7 +220,7 @@ fn from_setting(paths: &Paths, value: &str, env: Env, token: &Token) -> Result<L
     let version = match legendary.ask_version(token) {
         Ok(version) => version,
         Err(error) if error.is_canceled() => return Err(error),
-        Err(error) => return Err(unusable(Some(&path), error.to_string())),
+        Err(error) => return Err(unusable(Some(&path), Message::top_error(&error))),
     };
     if version < FLOOR {
         return Err(Error::SettingTooOld {
@@ -295,7 +306,7 @@ impl Legendary {
         let output = self.run_for(&["--version"], None, VERSION_TIMEOUT, token)?;
         parse_version(&output.stdout).ok_or_else(|| Error::Output {
             command: "--version".to_owned(),
-            problem: "it didn't print a version".to_owned(),
+            problem: text!("core-epic-output-no-version"),
         })
     }
 
@@ -379,7 +390,7 @@ fn prepare_state(state: &Path) -> Result<(), Error> {
     let config = state.join("config.ini");
     if !config.exists() {
         files::write_unique_private(&config, CONFIG_INI.as_bytes())
-            .context(|| Text::plain(format!("failed to write {}", config.display())))?;
+            .context(|| text!("core-files-write", path = config))?;
     }
     Ok(())
 }
@@ -394,11 +405,10 @@ struct InUse {
 
 impl InUse {
     fn hold(file: &Path) -> Result<Self, Error> {
-        let opened = File::open(file)
-            .context(|| Text::plain(format!("failed to open {}", file.display())))?;
+        let opened = File::open(file).context(|| text!("core-files-open", path = file))?;
         flock(&opened, FlockOperation::LockShared)
             .map_err(std::io::Error::from)
-            .context(|| Text::plain(format!("failed to lock {}", file.display())))?;
+            .context(|| text!("core-files-lock", path = file))?;
         Ok(Self { _file: opened })
     }
 }

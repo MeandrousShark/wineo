@@ -13,7 +13,7 @@ use wineo_core::cancel::Token;
 use wineo_core::download::{Https, Transport};
 use wineo_core::epic::Error;
 use wineo_core::epic::covers;
-use wineo_core::epic::install::{self, HOST_ONLY, Local, LocalState, Unavailable};
+use wineo_core::epic::install::{self, InstallError, Local, LocalState, Unavailable};
 use wineo_core::epic::owned::{self, Image, Owned};
 use wineo_core::gog::covers::CoverError;
 use wineo_core::paths::Paths;
@@ -563,7 +563,7 @@ impl Page {
 /// and a note saying why when there is no list at all.
 pub(crate) fn load_listing(paths: &Paths, token: &Token) -> Result<Listing, Saying> {
     if paths.portable_root().is_some() {
-        return Err(HOST_ONLY.to_owned().into());
+        return Err(Saying::top(&InstallError::Portable));
     }
     let found = legendary::find(paths, token)?;
     listing_from(paths, found, token)
@@ -579,11 +579,12 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
                 None
             }
             Err(error) => {
-                listing.notes.push(
-                    language::top(&error)
-                        .within(|error| tr!("store-list-owned-failed", error = error))
-                        .into(),
-                );
+                let error = Saying::top(&error);
+                listing.notes.push(Saying::made(move || {
+                    error
+                        .worded()
+                        .inside(|error| tr!("store-list-owned-failed", error = error))
+                }));
                 None
             }
         },
@@ -596,10 +597,15 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
             match owned::cached(paths) {
                 Some(owned) => {
                     let note = match &why {
-                        None => tr!("epic-saved-list-no-legendary"),
-                        Some(why) => why.within(|why| tr!("epic-saved-list", why = why)),
+                        None => tr!("epic-saved-list-no-legendary").into(),
+                        Some(why) => {
+                            let why = why.clone();
+                            Saying::made(move || {
+                                why.worded().inside(|why| tr!("epic-saved-list", why = why))
+                            })
+                        }
                     };
-                    listing.notes.push(note.into());
+                    listing.notes.push(note);
                     Some(owned)
                 }
                 None => {

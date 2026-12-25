@@ -3,9 +3,9 @@
 //! a cancel that interrupts the whole group.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::io::{BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,6 +15,7 @@ use rustix::process::Signal;
 use super::Error;
 use crate::cancel::Token;
 use crate::process::{self, Ended, Escalation};
+use crate::text::{Text, text};
 
 /// How long an interrupted command gets to clean up before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -45,7 +46,7 @@ pub(crate) fn run(
     token: &Token,
     secret: Option<&str>,
 ) -> Result<Output, Error> {
-    let failed = |detail: String| Error::Failed {
+    let failed = |detail: Text| Error::Failed {
         command: label.to_owned(),
         detail,
     };
@@ -59,7 +60,7 @@ pub(crate) fn run(
         .process_group(0);
     let mut child = command
         .spawn()
-        .map_err(|error| failed(format!("couldn't start it: {error}")))?;
+        .map_err(|error| failed(not_started(&error)))?;
     let stdout = drain(
         child.stdout.take().expect("stdout is piped"),
         STDOUT_LIMIT,
@@ -103,7 +104,7 @@ pub(crate) fn run(
             command: label.to_owned(),
             seconds: timeout.as_secs(),
         }),
-        Err(error) => Err(failed(format!("couldn't wait for it: {error}"))),
+        Err(error) => Err(failed(not_waited(&error))),
     };
     if let Err(error) = ended {
         // A timeout gave up through a stop that already killed the group
@@ -118,9 +119,7 @@ pub(crate) fn run(
         let _ = (stdout.wait(), stderr.wait());
         return Err(error);
     }
-    let status = child
-        .wait()
-        .map_err(|error| failed(format!("couldn't wait for it: {error}")))?;
+    let status = child.wait().map_err(|error| failed(not_waited(&error)))?;
     let (stdout, stdout_whole) = stdout.wait().unwrap_or_default();
     let (mut stderr, stderr_whole) = stderr.wait().unwrap_or_default();
     if !stderr_whole {
@@ -145,23 +144,36 @@ pub(crate) fn run(
         stderr: hide(stderr),
     };
     if !status.success() {
-        let code = match (status.code(), status.signal()) {
-            (Some(code), _) => format!("exit code {code}"),
-            (None, Some(signal)) => format!("killed by signal {signal}"),
-            (None, None) => status.to_string(),
-        };
-        return Err(failed(match last_line(&output.stderr) {
-            Some(line) => format!("{code}: {line}"),
-            None => code,
-        }));
+        return Err(failed(exited(status, last_line(&output.stderr))));
     }
     if !stdout_whole {
-        return Err(failed(format!(
-            "it printed more than {} MiB",
-            STDOUT_LIMIT / 1024 / 1024
+        return Err(failed(text!(
+            "core-epic-command-long",
+            size = STDOUT_LIMIT / 1024 / 1024
         )));
     }
     Ok(output)
+}
+
+fn not_started(error: &io::Error) -> Text {
+    text!("core-epic-command-not-started", error = error.to_string())
+}
+
+fn not_waited(error: &io::Error) -> Text {
+    text!("core-epic-command-not-waited", error = error.to_string())
+}
+
+/// How a command that failed ended, with the last line it printed.
+fn exited(status: ExitStatus, line: Option<String>) -> Text {
+    let ended = match (status.code(), status.signal()) {
+        (Some(code), _) => text!("core-epic-command-exit-code", code),
+        (None, Some(signal)) => text!("core-epic-command-signal", signal),
+        (None, None) => Text::plain(status.to_string()),
+    };
+    match line {
+        Some(line) => text!("core-epic-command-said", ended, line),
+        None => ended,
+    }
 }
 
 /// How many of a long command's last stderr lines are kept for its errors
@@ -190,7 +202,7 @@ pub(crate) fn stream(
     mut line: impl FnMut(&str),
     mut tick: impl FnMut(),
 ) -> Result<Streamed, Error> {
-    let failed = |detail: String| Error::Failed {
+    let failed = |detail: Text| Error::Failed {
         command: label.to_owned(),
         detail,
     };
@@ -204,7 +216,7 @@ pub(crate) fn stream(
         .process_group(0);
     let mut child = command
         .spawn()
-        .map_err(|error| failed(format!("couldn't start it: {error}")))?;
+        .map_err(|error| failed(not_started(&error)))?;
     let stdout = drain(
         child.stdout.take().expect("stdout is piped"),
         64 * 1024,
@@ -251,7 +263,7 @@ pub(crate) fn stream(
             crate::error::Work::Legendary,
         ))),
         Ok(Err(((), _))) => unreachable!("the tick never fails"),
-        Err(error) => Err(failed(format!("couldn't wait for it: {error}"))),
+        Err(error) => Err(failed(not_waited(&error))),
     };
     if let Err(error) = ended {
         process::kill_and_reap(&mut child);
@@ -261,9 +273,7 @@ pub(crate) fn stream(
         }
         return Err(error);
     }
-    let status = child
-        .wait()
-        .map_err(|error| failed(format!("couldn't wait for it: {error}")))?;
+    let status = child.wait().map_err(|error| failed(not_waited(&error)))?;
     // The rest of what it printed, up to the cleanup bound.
     let deadline = Instant::now() + process::CLEANUP_BOUND;
     loop {
@@ -276,15 +286,7 @@ pub(crate) fn stream(
     let _ = stdout.wait();
     let tail: Vec<String> = tail.into_iter().collect();
     if !status.success() {
-        let code = match (status.code(), status.signal()) {
-            (Some(code), _) => format!("exit code {code}"),
-            (None, Some(signal)) => format!("killed by signal {signal}"),
-            (None, None) => status.to_string(),
-        };
-        return Err(failed(match last_line(&tail.join("\n")) {
-            Some(line) => format!("{code}: {line}"),
-            None => code,
-        }));
+        return Err(failed(exited(status, last_line(&tail.join("\n")))));
     }
     Ok(Streamed { tail })
 }

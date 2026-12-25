@@ -15,7 +15,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steamgriddb;
 
 use super::setup::{self, Found};
-use super::{Args, HOST_ONLY};
+use super::{Args, host_only};
 use crate::cancel;
 use crate::commands::art::KeyCheck;
 use crate::commands::gog_support::{usage_error, warn, warn_core};
@@ -27,7 +27,7 @@ use crate::prompt::{self, Reply, terminal};
 use crate::style;
 
 pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitCode> {
-    anyhow::ensure!(paths.portable_root().is_none(), HOST_ONLY);
+    host_only(paths)?;
     if wineo_core::config::validate_epic_id(app).is_err() {
         return Ok(usage_error(tr!("epic-bad-id", id = format!("{app:?}"))));
     }
@@ -437,7 +437,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
     match epic::art::import(paths, &request, &cancellation.token) {
         Ok(report) => {
             for line in report.lines() {
-                println!("{line}");
+                println!("{}", language::text(&line));
             }
             for note in &report.notes {
                 warn_core(note);
@@ -453,7 +453,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
 /// environment owns. Never asks to download Legendary; without one, only a
 /// game Legendary has no record of can be forgotten.
 pub(super) fn forget(paths: &Paths, app: &str) -> anyhow::Result<ExitCode> {
-    anyhow::ensure!(paths.portable_root().is_none(), HOST_ONLY);
+    host_only(paths)?;
     if wineo_core::config::validate_epic_id(app).is_err() {
         return Ok(usage_error(tr!("epic-bad-id", id = format!("{app:?}"))));
     }

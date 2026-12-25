@@ -23,7 +23,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use serde_json::Value;
 
 use super::game::{self, GameError, OfflineStart, Record, RecordLock, Work};
@@ -38,7 +38,7 @@ use crate::environment::{Environment, EnvironmentIdentity};
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
 use crate::targets::{self, Batch, Spec, Written};
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text, fail, list, text};
 
 /// The target a new game's environment gets, as a GOG game's does.
 pub const TARGET: &str = "game";
@@ -46,61 +46,144 @@ pub const TARGET: &str = "game";
 /// How long a download may go without progress before it is said.
 pub const STALL: Duration = Duration::from_secs(5 * 60);
 
-/// What every Epic command but logging in and listing says in a portable
-/// root.
-pub const HOST_ONLY: &str = "Epic games live in the host library. Run this without --portable.";
-
 /// Refusals a frontend may want to tell apart.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum InstallError {
-    #[error("{0}")]
-    Portable(&'static str),
-    #[error("{app} isn't one of your Epic games. See wineo import epic --list.")]
-    NotOwned { app: String },
-    #[error("{title} can't be installed: {why}.")]
-    Unavailable { title: String, why: Unavailable },
+    /// Epic games live in the host library, so every Epic command but
+    /// logging in and listing refuses a portable root.
+    Portable,
+    NotOwned {
+        app: String,
+    },
+    Unavailable {
+        title: String,
+        why: Unavailable,
+    },
     /// Whole on disk, and no environment owns it.
-    #[error(
-        "Epic game {app} is already downloaded in {}, and no environment owns it. Restore its environment with wineo restore, or forget it with wineo import epic --forget {app}.",
-        .folder.display()
-    )]
-    Downloaded { app: String, folder: PathBuf },
+    Downloaded {
+        app: String,
+        folder: PathBuf,
+    },
     /// An install carried on can't move to another folder.
-    #[error(
-        "{title}'s install didn't finish, so --game finishes it in {}. Leave out --dir.",
-        .folder.display()
-    )]
-    ResumeElsewhere { title: String, folder: PathBuf },
-    #[error("{} already exists and isn't empty.", .folder.display())]
-    NotEmpty { folder: PathBuf },
-    #[error("{} overlaps Epic game {other}'s folder {}.", .folder.display(), .other_folder.display())]
+    ResumeElsewhere {
+        title: String,
+        folder: PathBuf,
+    },
+    NotEmpty {
+        folder: PathBuf,
+    },
     Overlap {
         folder: PathBuf,
         other: String,
         other_folder: PathBuf,
     },
-    #[error("{what} changed since the install was planned; plan it again.")]
-    Changed { what: String },
+    Changed {
+        what: Stale,
+    },
     /// A run Legendary reported as fine that didn't install.
-    #[error("Legendary didn't install {label}: {detail}.")]
-    Check { label: String, detail: String },
+    Check {
+        label: String,
+        detail: Message,
+    },
     /// Stopped by a cancel. `marked` says whether the mark was written, so
     /// the install is there to finish.
-    #[error("Canceled.")]
-    Canceled { marked: bool },
-    #[error("wineo has no record of Epic game {app}.")]
-    NoRecord { app: String },
-    #[error("Epic game {app} belongs to {name}, so it can't be forgotten.")]
-    Owned { app: String, name: String },
-    #[error(
-        "Epic game {app} belongs to {name} in the trash, so it can't be forgotten. Restore it with wineo restore, or remove it for good with wineo prune."
-    )]
-    Trashed { app: String, name: String },
-    #[error("Forgetting Epic game {app} needs Legendary, to drop its own record of it.")]
-    NeedsLegendary { app: String },
+    Canceled {
+        marked: bool,
+    },
+    NoRecord {
+        app: String,
+    },
+    Owned {
+        app: String,
+        name: String,
+    },
+    Trashed {
+        app: String,
+        name: String,
+    },
+    NeedsLegendary {
+        app: String,
+    },
     /// Another install of the game holds its folder now.
-    #[error("Another install of {title} is running. Try again once it's done.")]
-    Running { title: String },
+    Running {
+        title: String,
+    },
+}
+
+impl InstallError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::Portable => text!("core-epic-host-only"),
+            Self::NotOwned { app } => text!("core-epic-install-not-owned", app),
+            Self::Unavailable { title, why } => {
+                text!("core-epic-install-unavailable", title, why = why.text())
+            }
+            Self::Downloaded { app, folder } => {
+                text!("core-epic-install-downloaded", app, folder)
+            }
+            Self::ResumeElsewhere { title, folder } => {
+                text!("core-epic-install-elsewhere", title, folder)
+            }
+            Self::NotEmpty { folder } => text!("core-epic-install-not-empty", folder),
+            Self::Overlap {
+                folder,
+                other,
+                other_folder,
+            } => text!("core-epic-install-overlap", folder, other, other_folder),
+            Self::Changed { what } => text!(
+                "core-epic-install-changed",
+                what = what.key(),
+                name = what.name()
+            ),
+            Self::Check { label, detail } => {
+                text!("core-epic-check-failed", work = "install", label, detail)
+            }
+            Self::Canceled { .. } => text!("core-epic-canceled"),
+            Self::NoRecord { app } => text!("core-epic-forget-no-record", app),
+            Self::Owned { app, name } => text!("core-epic-forget-owned", app, name),
+            Self::Trashed { app, name } => text!("core-epic-forget-trashed", app, name),
+            Self::NeedsLegendary { app } => text!("core-epic-forget-needs-legendary", app),
+            Self::Running { title } => text!("core-epic-install-running", title),
+        }
+    }
+}
+
+impl std::fmt::Display for InstallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for InstallError {}
+
+/// What isn't as it was when an install, update, or repair was planned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stale {
+    /// The record of the game with this app name.
+    Record(String),
+    Folder(PathBuf),
+    /// This environment's prefix.
+    Prefix(String),
+    Environment(String),
+}
+
+impl Stale {
+    /// What a message picks its words by.
+    pub(super) fn key(&self) -> &'static str {
+        match self {
+            Self::Record(_) => "record",
+            Self::Folder(_) => "folder",
+            Self::Prefix(_) => "prefix",
+            Self::Environment(_) => "environment",
+        }
+    }
+
+    pub(super) fn name(&self) -> String {
+        match self {
+            Self::Record(name) | Self::Prefix(name) | Self::Environment(name) => name.clone(),
+            Self::Folder(folder) => folder.display().to_string(),
+        }
+    }
 }
 
 /// What to install, and how.
@@ -269,17 +352,32 @@ impl Plan {
 
 /// Why a game can't be installed through wineo. A front end words it in the
 /// person's language; an error says it in English.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unavailable {
     /// Another launcher, like the EA app, manages it.
-    #[error("another launcher manages it")]
     ThirdParty,
-    #[error("Epic has no Windows build of it")]
     NoWindowsBuild,
     /// It needs an account at another launcher, which wineo doesn't set up.
-    #[error("it needs an account at another launcher")]
     NeedsLinking,
 }
+
+impl Unavailable {
+    pub(crate) fn text(self) -> Text {
+        match self {
+            Self::ThirdParty => text!("core-epic-unavailable-third-party"),
+            Self::NoWindowsBuild => text!("core-epic-unavailable-no-windows"),
+            Self::NeedsLinking => text!("core-epic-unavailable-linking"),
+        }
+    }
+}
+
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for Unavailable {}
 
 /// Why the owned list says a game can't be installed, if it does.
 pub fn unavailable(game: &owned::Game) -> Option<Unavailable> {
@@ -319,16 +417,16 @@ fn info(legendary: &Legendary, app: &str, token: &Token) -> Result<Info, Error> 
         let _lock = EpicLock::acquire(legendary.paths())?;
         legendary.run(&["info", app, "--json"], None, token)?
     };
-    let problem = |problem: &str| Error::Output {
+    let problem = |problem: Text| Error::Output {
         command: COMMAND.to_owned(),
-        problem: problem.to_owned(),
+        problem,
     };
-    let value: Value =
-        serde_json::from_str(&output.stdout).map_err(|_| problem("it isn't JSON"))?;
+    let value: Value = serde_json::from_str(&output.stdout)
+        .map_err(|_| problem(text!("core-epic-output-not-json")))?;
     let game = value
         .get("game")
         .and_then(Value::as_object)
-        .ok_or_else(|| problem("`game` is missing or isn't an object"))?;
+        .ok_or_else(|| problem(super::mistyped("game", "object")))?;
     let manifest = value.get("manifest").and_then(Value::as_object);
     let text = |object: Option<&serde_json::Map<String, Value>>, key: &str| {
         object
@@ -387,41 +485,21 @@ fn warnings(game: &owned::Game, info: &Info) -> Vec<Message> {
         .as_deref()
         .is_some_and(|exe| exe.to_ascii_lowercase().contains("easyanticheat"));
     if anti_cheat {
-        warnings.push(
-            Text::plain(format!(
-                "{title} uses Easy Anti-Cheat, which may keep it from running under Wine or Proton."
-            ))
-            .into(),
-        );
+        warnings.push(text!("core-epic-warn-anti-cheat", title).into());
     }
     if game.ownership_token {
-        warnings.push(
-            Text::plain(format!(
-                "{title} checks an Epic ownership token, which usually means Denuvo."
-            ))
-            .into(),
-        );
+        warnings.push(text!("core-epic-warn-ownership-token", title).into());
     }
     if let Some(prerequisite) = &info.prerequisite {
-        let what = prerequisite
-            .path
-            .clone()
-            .or_else(|| prerequisite.name.clone())
-            .unwrap_or_else(|| prerequisite.ids.join(", "));
-        warnings.push(
-            Text::plain(format!(
-                "{title} ships a prerequisite installer that wineo doesn't run: {what}."
-            ))
-            .into(),
-        );
+        let named = prerequisite.path.as_ref().or(prerequisite.name.as_ref());
+        let what = match named {
+            Some(name) => list(std::slice::from_ref(name), text!("core-list-comma")),
+            None => list(&prerequisite.ids, text!("core-list-comma")),
+        };
+        warnings.push(text!("core-epic-warn-prerequisite", title, what).into());
     }
     if !game.can_run_offline {
-        warnings.push(
-            Text::plain(format!(
-                "{title} isn't marked to run offline, so it starts only while Epic answers."
-            ))
-            .into(),
-        );
+        warnings.push(text!("core-epic-warn-online", title).into());
     }
     warnings
 }
@@ -438,7 +516,7 @@ pub fn plan(
 ) -> Result<Plan> {
     let paths = legendary.paths();
     if paths.portable_root().is_some() {
-        return Err(InstallError::Portable(HOST_ONLY).into());
+        return Err(InstallError::Portable.into());
     }
     if let Some(why) = unavailable(game) {
         return Err(InstallError::Unavailable {
@@ -480,7 +558,9 @@ pub fn plan(
             }
             .into());
         }
-        Existing::Installed { .. } => bail!("{} is installed already", game.app_name),
+        Existing::Installed { .. } => {
+            fail!("core-epic-install-already", app = game.app_name)
+        }
     };
     let has_environment = owner.is_some();
     let environment = match owner {
@@ -602,7 +682,7 @@ pub enum Event {
     /// A DLC that didn't install. The game installs without it.
     DlcFailed {
         title: String,
-        reason: String,
+        reason: Message,
     },
     Create(CreateEvent),
 }
@@ -644,7 +724,7 @@ pub fn apply(
 ) -> Result<Installed> {
     let paths = legendary.paths();
     if paths.portable_root().is_some() {
-        return Err(InstallError::Portable(HOST_ONLY).into());
+        return Err(InstallError::Portable.into());
     }
     let canceled = |marked: bool| anyhow::Error::from(InstallError::Canceled { marked });
     if token.is_canceled() {
@@ -663,7 +743,7 @@ pub fn apply(
     let app = plan.app_name.as_str();
     let folder = plan.folder.as_path();
     let never = || token.is_canceled();
-    let _in_use = game::lock_for(paths, folder, &plan.environment, Work::Install)
+    let _in_use = game::lock_for(paths, folder, Text::plain(&plan.environment), Work::Install)
         .map_err(|error| another_install(paths, plan, error))?;
     {
         let lock = RecordLock::exclusive(paths, app, &never).map_err(|error| {
@@ -689,7 +769,7 @@ pub fn apply(
             }
             _ => {
                 return Err(InstallError::Changed {
-                    what: format!("Epic game {app}'s record"),
+                    what: Stale::Record(app.to_owned()),
                 }
                 .into());
             }
@@ -703,7 +783,7 @@ pub fn apply(
         gog_folder_create(folder)?;
         if fs::canonicalize(folder).ok().as_deref() != Some(folder) {
             return Err(InstallError::Changed {
-                what: folder.display().to_string(),
+                what: Stale::Folder(folder.to_owned()),
             }
             .into());
         }
@@ -733,7 +813,7 @@ pub fn apply(
         if run.dlc {
             let lock = RecordLock::exclusive(paths, app, &never)?;
             let mut record = lock.read(paths)?.ok_or_else(|| InstallError::Changed {
-                what: format!("Epic game {app}'s record"),
+                what: Stale::Record(app.to_owned()),
             })?;
             lock.mark(paths, &mut record, Work::Install, run.app)?;
         }
@@ -760,12 +840,13 @@ pub fn apply(
             Ok(()) => {}
             Err(_) if token.is_canceled() => return Err(canceled(true)),
             Err(error) if run.dlc => {
-                let reason = format!("{error:#}");
+                let reason = Message::of(&error);
                 warnings.push(
-                    Text::plain(format!(
-                        "Couldn't install {}: {reason} The game installed without it.",
-                        run.title
-                    ))
+                    text!(
+                        "core-epic-dlc-not-installed",
+                        title = run.title,
+                        error = reason
+                    )
                     .into(),
                 );
                 events(Event::DlcFailed {
@@ -785,11 +866,11 @@ pub fn apply(
     // environment took the game, so a restore can't claim it meanwhile.
     let lock = RecordLock::exclusive(paths, app, &never)?;
     let mut record = lock.read(paths)?.ok_or_else(|| InstallError::Changed {
-        what: format!("Epic game {app}'s record"),
+        what: Stale::Record(app.to_owned()),
     })?;
     if record.folder != folder {
         return Err(InstallError::Changed {
-            what: format!("Epic game {app}'s record"),
+            what: Stale::Record(app.to_owned()),
         }
         .into());
     }
@@ -808,12 +889,14 @@ pub fn apply(
     let entry = entries.get(app);
     match entry.and_then(|entry| entry.offline_start()) {
         Some(start) => add_target(paths, plan, folder, &start)?,
-        None => warnings.push(Text::plain(format!(
-            "Legendary names no program inside {} to start, so {} has none yet. Pick one with: wineo setup {}",
-            folder.display(),
-            plan.environment,
-            plan.environment
-        )).into()),
+        None => warnings.push(
+            text!(
+                "core-epic-install-no-program",
+                folder,
+                name = plan.environment
+            )
+            .into(),
+        ),
     }
     record.installed_version = installed.get(app).and_then(|entry| entry.version.clone());
     record.can_run_offline = entry.is_some_and(|entry| entry.can_run_offline);
@@ -867,7 +950,7 @@ fn check_creation(paths: &Paths, plan: &Plan, creation: &Creation) -> Result<()>
     let planned = create::plan(paths, creation_request(plan, creation))?;
     if planned.adopted() != creation.adopted() {
         return Err(InstallError::Changed {
-            what: format!("{}'s prefix", plan.environment),
+            what: Stale::Prefix(plan.environment.clone()),
         }
         .into());
     }
@@ -897,7 +980,7 @@ fn check_owners(paths: &Paths, plan: &Plan) -> Result<()> {
     }
     if !plan.has_environment && paths.environment_config(&plan.environment).exists() {
         return Err(InstallError::Changed {
-            what: format!("environment {}", plan.environment),
+            what: Stale::Environment(plan.environment.clone()),
         }
         .into());
     }
@@ -930,15 +1013,12 @@ pub(super) fn download(
 ) -> Result<Vec<String>> {
     let base = folder
         .parent()
-        .ok_or_else(|| anyhow!("{} has no parent", folder.display()))?;
+        .say(|| text!("core-gog-folder-no-parent", path = folder))?;
     let name = folder
         .file_name()
-        .ok_or_else(|| anyhow!("{} has no name", folder.display()))?;
+        .say(|| text!("core-epic-folder-no-name", folder))?;
     let (Some(base), Some(name)) = (base.to_str(), name.to_str()) else {
-        bail!(
-            "Legendary can't be given {}, which isn't UTF-8",
-            folder.display()
-        );
+        fail!("core-epic-folder-not-utf8", folder);
     };
     let mut lock = Some(EpicLock::acquire(legendary.paths())?);
     let last = Cell::new(Instant::now());
@@ -1012,47 +1092,47 @@ pub fn progress(line: &str) -> Option<f64> {
     (0.0..=100.0).contains(&percent).then_some(percent)
 }
 
+/// What Legendary's line `line` says went wrong, with its own words.
+pub(super) fn logged(line: &str) -> Text {
+    let detail = line
+        .split_once("ERROR: ")
+        .map_or(line, |(_, message)| message);
+    text!(
+        "core-epic-check-logged",
+        line = crate::error::one_line(detail).trim_end_matches('.')
+    )
+}
+
 /// Checks a run Legendary reported as fine: it has to be in Legendary's
 /// records, in this folder, and have logged no error, since a failed write
 /// is only logged.
 fn check(paths: &Paths, run: &Run, folder: &Path, tail: &[String]) -> Result<()> {
-    let failed = |detail: String| {
+    let failed = |detail: Message| {
         anyhow::Error::from(InstallError::Check {
             label: run.title.to_owned(),
             detail,
         })
     };
     if let Some(line) = tail.iter().find(|line| line.contains("] ERROR:")) {
-        let detail = line
-            .split_once("ERROR: ")
-            .map_or(line.as_str(), |(_, message)| message);
-        return Err(failed(format!(
-            "it logged an error ({})",
-            crate::error::one_line(detail).trim_end_matches('.')
-        )));
+        return Err(failed(logged(line).into()));
     }
     if tail
         .iter()
         .any(|line| line.contains("aborted via KeyboardInterrupt"))
     {
-        return Err(failed("it was interrupted".to_owned()));
+        return Err(failed(text!("core-epic-check-interrupted").into()));
     }
     let installed =
-        game::legendary_installed(paths).map_err(|error| failed(format!("{error:#}")))?;
+        game::legendary_installed(paths).map_err(|error| failed(Message::of(&error)))?;
     match installed.get(run.app) {
-        None => Err(failed(
-            "it isn't in Legendary's records afterwards".to_owned(),
-        )),
+        None => Err(failed(text!("core-epic-check-not-recorded").into())),
         Some(entry)
             if !entry
                 .install_path
                 .as_deref()
                 .is_some_and(|path| same_folder(path, folder)) =>
         {
-            Err(failed(format!(
-                "Legendary's records put it somewhere other than {}",
-                folder.display()
-            )))
+            Err(failed(text!("core-epic-check-elsewhere", folder).into()))
         }
         Some(_) => Ok(()),
     }
@@ -1135,10 +1215,10 @@ pub(super) fn installed_entries(paths: &Paths) -> Result<BTreeMap<String, Entry>
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+            return Err(error).say(|| text!("core-files-read", path));
         }
     };
-    serde_json::from_str(&text).with_context(|| format!("{} doesn't parse", path.display()))
+    serde_json::from_str(&text).say(|| text!("core-epic-installed-unreadable", path))
 }
 
 /// Adds the game's program as the default target, unless the environment
@@ -1167,10 +1247,9 @@ fn add_target(paths: &Paths, plan: &Plan, folder: &Path, start: &OfflineStart) -
     batch.set_default(Some(TARGET));
     match targets::write(paths, &plan.environment, &batch)? {
         Written::Saved => Ok(()),
-        Written::Changed(_) => bail!(
-            "{}'s config changed while its target was being added",
-            plan.environment
-        ),
+        Written::Changed(_) => {
+            fail!("core-epic-install-config-changed", name = plan.environment)
+        }
     }
 }
 
@@ -1190,14 +1269,14 @@ pub fn forget(
     token: &Token,
 ) -> Result<Forgotten> {
     if paths.portable_root().is_some() {
-        return Err(InstallError::Portable(HOST_ONLY).into());
+        return Err(InstallError::Portable.into());
     }
-    crate::config::validate_epic_id(app).map_err(|error| anyhow!(error))?;
+    crate::config::validate_epic_id(app)?;
     let record = game::peek(paths, app)?.ok_or_else(|| InstallError::NoRecord {
         app: app.to_owned(),
     })?;
     let folder = record.folder.clone();
-    let _in_use = game::lock_for(paths, &folder, &format!("Epic game {app}"), Work::Install)?;
+    let _in_use = game::lock_for(paths, &folder, game::label_of(app), Work::Install)?;
     let never = || token.is_canceled();
     let lock = RecordLock::exclusive(paths, app, &never)?;
     let record = lock.read(paths)?.ok_or_else(|| InstallError::NoRecord {
@@ -1205,7 +1284,7 @@ pub fn forget(
     })?;
     if record.folder != folder {
         return Err(InstallError::Changed {
-            what: format!("Epic game {app}'s record"),
+            what: Stale::Record(app.to_owned()),
         }
         .into());
     }
@@ -1251,7 +1330,7 @@ pub fn forget(
         }
         let left = game::legendary_installed(paths)?;
         if let Some(name) = drop.iter().find(|name| left.contains_key(name.as_str())) {
-            bail!("Legendary still has {name} in its records after forgetting it");
+            fail!("core-epic-forget-still-recorded", app = name);
         }
     }
     // What Legendary keeps to resume a download that didn't finish.
@@ -1259,14 +1338,14 @@ pub fn forget(
     for name in std::iter::once(app).chain(record.dlc.iter().map(|dlc| dlc.app_name.as_str())) {
         let resume = tmp.join(format!("{name}.resume"));
         crate::files::remove_if_present(&resume)
-            .with_context(|| format!("failed to remove {}", resume.display()))?;
+            .say(|| text!("core-files-remove", path = resume))?;
     }
     if let Some(mark) = &record.in_flight
         && let Some(name) = mark.app.as_deref()
     {
         let resume = tmp.join(format!("{name}.resume"));
         crate::files::remove_if_present(&resume)
-            .with_context(|| format!("failed to remove {}", resume.display()))?;
+            .say(|| text!("core-files-remove", path = resume))?;
     }
     lock.remove(paths)?;
     Ok(Forgotten { folder })

@@ -7,7 +7,7 @@ use super::*;
 fn each_reason_has_a_notice_and_a_refusal() {
     for (why, notice, refusal) in [
         (
-            Why::NoAnswer("exit code 1: {no}".into()),
+            Why::NoAnswer(Text::plain("exit code 1: {no}").into()),
             "Epic didn't answer, so game starts offline. Online features may not work.",
             "game isn't marked to run offline, and Epic didn't answer: exit code 1: {no}",
         ),
@@ -27,7 +27,7 @@ fn each_reason_has_a_notice_and_a_refusal() {
             "game isn't marked to run offline, and Epic needs Python 3.10 or newer to run Legendary.",
         ),
         (
-            Why::Unusable("why".into()),
+            Why::Unusable(Text::plain("why").into()),
             "Legendary can't be used, so game starts offline. Online features may not work.",
             "game isn't marked to run offline, and Legendary can't be used: why",
         ),

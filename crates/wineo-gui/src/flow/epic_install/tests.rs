@@ -16,8 +16,8 @@ pub(in crate::flow) fn offline() -> Game {
     }
 }
 
-fn no_extras(_: &Paths, _: &Plan, _: &str, _: &Token) -> (Vec<String>, Vec<Saying>) {
-    (vec!["Added Epic art: poster.".to_owned()], Vec::new())
+fn no_extras(_: &Paths, _: &Plan, _: &str, _: &Token) -> (Vec<Saying>, Vec<Saying>) {
+    (vec!["Added Epic art: poster.".into()], Vec::new())
 }
 
 /// A logged-in host with a runner a new environment can use.
@@ -761,4 +761,36 @@ fn a_second_browse_leaves_the_first_one_open() {
         |page| page.update(Event::Browse),
         |page| page.generation,
     );
+}
+
+/// The app's part and core's are in one language, whichever is in effect
+/// when they're drawn.
+#[test]
+fn a_problem_after_an_install_is_worded_when_its_shown() {
+    use wineo_core::epic::Error;
+    const PSEUDO: &str = "en-x-pseudo";
+    const CATALOG: &str = "core-epic-python = NO PYTHON";
+    let error = anyhow::Error::from(Error::Python);
+    for (saying, own) in [
+        (skipped_art(&error), "Skipped Epic art: "),
+        (
+            desktop_entries_failed(&Error::Python),
+            "Couldn't update desktop entries: ",
+        ),
+    ] {
+        assert_eq!(
+            saying.whole(),
+            format!("{own}Epic needs Python 3.10 or newer to run Legendary.")
+        );
+        let text = wineo_l10n::with_catalog(PSEUDO, CATALOG, || saying.whole());
+        assert!(text.contains("NO PYTHON"), "{text}");
+        assert!(!text.contains(own), "{text}");
+    }
+    let stopped = unfinished(&error, "HINT".to_owned());
+    assert_eq!(
+        stopped.whole(),
+        "Epic needs Python 3.10 or newer to run Legendary. HINT"
+    );
+    let text = wineo_l10n::with_catalog(PSEUDO, CATALOG, || stopped.whole());
+    assert_eq!(text, "NO PYTHON HINT");
 }

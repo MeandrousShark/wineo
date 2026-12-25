@@ -17,11 +17,11 @@ use wineo_core::epic::update::{self, Plan, Planned, Updated};
 use wineo_core::paths::Paths;
 
 use super::Action;
-use super::epic_install::{Lines, Said, Verb, stalled_line};
+use super::epic_install::{Lines, Said, Verb, desktop_entries_failed, stalled_line};
 use super::frame;
 use super::review_card::ReviewCard;
 use crate::epic_legendary::{self as legendary, Found, Offer, Outcome};
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
@@ -591,11 +591,7 @@ fn report(paths: &Paths, plan: &Plan, updated: &Updated) -> Done {
         if desktop::supported(paths).is_ok()
             && let Err(error) = desktop::apply(paths, &updated.environment, false)
         {
-            done.warnings.push(
-                language::top(&error)
-                    .within(|error| tr!("store-desktop-entries-failed", error = error))
-                    .into(),
-            );
+            done.warnings.push(desktop_entries_failed(&error));
         }
         if let Ok(environment) =
             wineo_core::environment::Environment::load(paths, &updated.environment)
