@@ -24,6 +24,14 @@ fn no_code_branches_on_display_text() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Errors are worded where they're shown, so one made into a plain string is
+/// English in every language.
+#[test]
+fn no_code_flattens_an_error() {
+    let problems = check::flattened(&[source()], include_str!("plain_errors.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 #[test]
 fn a_hint_is_added_to_a_failure_once() {
     let hint = || "Finish it from the library.".to_owned();

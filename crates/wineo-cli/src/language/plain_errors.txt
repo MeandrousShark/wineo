@@ -1,0 +1,43 @@
+# Errors and core messages made into plain strings that the scan allows, one
+# site a line: file: `code`: why. Everything else is worded in the language
+# in effect, by `language`, where it's shown.
+
+# `--json`, which is English in every language. The same warning is worded
+# beside it for stderr.
+commands/build_update.rs: `{error}`: `failure_message` is only for --json
+commands/build_update.rs: `{error:#}`: `failure_message` is only for --json
+commands/import_epic/list.rs: `warning.to_string()`: the --json half
+commands/import_epic/list.rs: `{Error::Python}`: the --json half
+commands/import_gog/list.rs: `warning.to_string()`: the --json half
+commands/import_gog/list.rs: `{error:#}`: the --json half
+commands/update.rs: `warning.to_string()`: the --json half
+commands/update/epic.rs: `warning.to_string()`: the --json half
+
+# Looked at, never shown.
+commands/gog_support.rs: `message.to_string()`: looks for the command, which no language changes; `usage_error` takes only text
+output.rs: `error.to_string()`: clap's, to tell a closed pipe
+output.rs: `io::Error::from_raw_os_error(rustix::io::Errno::PIPE.raw_os_error()).to_string()`: the system's words for a closed pipe
+
+# In the language in effect already.
+commands/exec.rs: `{message}`: `note` takes only text
+commands/new.rs: `{message}`: `note` takes only text
+commands/run.rs: `{message}`: `note` takes only text
+commands/transfer.rs: `{message}`: `say` takes only text
+commands/gog_support.rs: `{message}`: inside `within`, which gives it worded
+commands/notes.rs: `{message}`: the command's own words
+commands/notes.rs: `{error}`: inside `within`, which gives it worded
+commands/notes.rs: `{reason}`: `kept` takes only text
+commands/import_heroic/bulk.rs: `{note}`: the command's own note on hidden games
+commands/import_heroic/review.rs: `{note}`: the command's own note on art
+commands/update.rs: `{note}`: the command's own notes on a game
+commands/update/epic.rs: `{note}`: the command's own notes on a game
+picker.rs: `{note}`: the command's own note on a program
+wizard.rs: `{note}`: the command's own notes on runners
+
+# Not a sentence of core's, or one core still writes as plain text.
+commands/import_heroic.rs: `{issue.message}`: Heroic's issues are saved, in English
+commands/import_heroic/native.rs: `{issue.message}`: Heroic's issues are saved, in English
+commands/import_heroic/summary.rs: `{issue.message}`: Heroic's issues are saved, in English
+commands/import_roms.rs: `{note}`: a file's name
+commands/validate.rs: `note.to_string()`: for --json, and the library's repair, a list of lines
+output.rs: `{error}`: the system's, in a panic
