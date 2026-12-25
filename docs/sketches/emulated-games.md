@@ -59,7 +59,7 @@ RetroArch.
 
 Separate settings: Dolphin `-u DIR`; RetroArch `--config FILE` and
 `--appendconfig FILE`; Cemu `-m MLC`; PCSX2 `-datapath DIR` and
-`-gamecfg FILE`; PPSSPP `--config=FILE`; RPCS3 `--config PATH`; xemu
+`-gamecfg FILE` (2.9 and later); PPSSPP `--config=FILE`; RPCS3 `--config PATH`; xemu
 `-config_path FILE`. DuckStation, melonDS, and mGBA have no flag for it.
 
 Ending options with `--` (checked 2026-11-17 in each parser): PCSX2 and
@@ -184,6 +184,55 @@ Earlier notes, from the binary's strings and help text:
   delimited by '|'." So a path with a `|` in it would be split.
 - Whether an appended setting is saved back to the main config on exit
   (`config_save_on_exit`) is unchecked.
+
+### Settings for one game
+
+Run on 2026-12-25, off-screen, with Dolphin 2609.2, RetroArch 1.22.2, and
+homemade test games, for plan 0085. PCSX2 was only read.
+
+**Dolphin**, with `-C System.Section.Key=Value`:
+
+| Setting | Key | Values |
+|---|---|---|
+| Resolution | `Graphics.Settings.InternalResolution` | 1 to 12, times native: 12 drew 7680x5760 |
+| Renderer | `Dolphin.Core.GFXBackend` | `Vulkan`, `OGL`; the case matters |
+| Aspect ratio | `Graphics.Settings.AspectRatio` | 0 auto, 1 16:9, 2 4:3, 3 stretch |
+| VSync | `Graphics.Hardware.VSync` | `True`, `False` |
+
+- A later `-C` beats an earlier one, and any `-C` beats `-v`. The user's
+  `GameSettings/ID.ini` beats `-C`. Nothing is saved: `Dolphin.ini` and
+  `GFX.ini` are byte for byte the same.
+- An unknown system or key is ignored without a word. The system's name is case
+  sensitive, the section and key aren't. A value ends at a second `=`.
+- `-C X`, `-CX`, `--config X`, and `--config=X` work, and so do the same forms of
+  `-e` and `-v`. `-C=X` is ignored. Options after the game count.
+- A Dolphin built without EGL (Gentoo's `egl` flag) can't use `OGL`, and the game
+  doesn't start.
+
+**RetroArch**, with `--appendconfig`:
+
+| Setting | Key | Values |
+|---|---|---|
+| Renderer | `video_driver` | `vulkan`, `gl` (this build's default), `glcore` |
+| Aspect ratio | `aspect_ratio_index` | 0 4:3, 1 16:9, 22 core provided, 24 full |
+| VSync | `video_vsync` | `true`, `false` |
+
+- In `A|B` the later file wins. A second `--appendconfig` replaces the first. A
+  missing file is skipped. Inside one file the first of two equal keys wins.
+- A line needs a space before its `=`. Inside quotes everything but `"` arrives
+  whole, and `"` can't be escaped. Key names are `[a-z0-9_]`.
+- Core, folder, and game overrides beat an appended file, `config_save_on_exit`
+  included, so an override that sets it to `true` saves the appended settings
+  into the main config.
+- A core that needs another driver switches to it, and the switch isn't saved. A
+  driver this build lacks falls back to another. One it has but can't start ends
+  RetroArch with exit 1.
+
+**PCSX2** has `-gamecfg FILE` only since 2026-09-23 (PCSX2 #14915), in the 2.9
+test builds. 2.8.2 and older stop with "Unknown parameter". The file is read in
+place of the game's own settings file, which also holds its patches, memory
+cards (`[MemoryCards] SlotN_Filename`), and controller profile. It must end in
+`.ini` and exist.
 
 ## Flatpak
 
