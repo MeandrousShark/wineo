@@ -11,6 +11,7 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, wa
 
 use crate::cancel::Token;
 use crate::os::{self, ClockRead, Look, Member, ProcRead, Wake, read_stat};
+use crate::text::Text;
 
 #[cfg(target_os = "linux")]
 pub use crate::os::pidfd_exited;
@@ -686,7 +687,7 @@ pub(crate) fn signal_pinned(
     still_meant: impl FnOnce() -> crate::error::Result<bool>,
 ) -> crate::error::Result<bool> {
     let failed = |err: io::Error| crate::error::Error::Io {
-        context: format!("failed to signal process {pid}").into(),
+        context: Text::plain(format!("failed to signal process {pid}")),
         source: err,
     };
     let Some(member) = Member::pin(pid).map_err(failed)? else {

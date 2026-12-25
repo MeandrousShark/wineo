@@ -25,7 +25,7 @@ pub(crate) fn cause(error: &Error) -> Message {
         } => Message::top_error(error),
         other => Message::of_error(other),
     };
-    cause.without_stop()
+    cause.without_end()
 }
 
 /// Stamps a new environment's library entry and returns the new id. Passes
@@ -99,7 +99,7 @@ pub(crate) fn restore_warning(
             )
             .into();
         }
-        Err(save) => Message::of_error(&save).without_stop(),
+        Err(save) => unsaved(&save),
     };
     let (shown, limit) = cut(notes);
     let warning = match limit {
@@ -114,6 +114,11 @@ pub(crate) fn restore_warning(
         ),
     };
     Message::from(warning).with_excerpt(shown)
+}
+
+/// Why the notes couldn't be saved, for a warning that goes on after it.
+fn unsaved(error: &Error) -> Message {
+    Message::of_error(error).without_stop()
 }
 
 /// The notes as a warning carries them, and how many characters they were cut
@@ -148,7 +153,7 @@ pub(crate) fn replaced_notes_warning(
 ) -> Message {
     let error = match saved {
         Ok(path) => return text!("core-library-notes-saved", name, path).into(),
-        Err(save) => Message::of_error(save).without_stop(),
+        Err(save) => unsaved(save),
     };
     let (shown, limit) = cut(notes);
     let warning = match limit {

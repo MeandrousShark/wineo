@@ -29,6 +29,7 @@ use crate::prefix;
 use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::Runtime;
+use crate::text::Text;
 
 mod tags;
 pub use tags::{TagChange, Tagged, change_tags, check_tag};
@@ -853,7 +854,7 @@ fn update_with_target(
     // is built on or refused rather than overwritten.
     let guard = Locks::new(paths).config(&path)?;
     let text = files::read_to_string_optional(&path)
-        .context(|| format!("failed to read {}", path.display()))?;
+        .context(|| Text::plain(format!("failed to read {}", path.display())))?;
     if text.is_none()
         && let ConfigFile::Environment(env) = file
     {

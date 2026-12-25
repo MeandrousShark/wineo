@@ -101,7 +101,12 @@ pub(super) fn reserve_copy(source: &Path, destination: &Path) -> Result<Identity
             .sync_all()?;
     }
     sync(parent(destination)?)?;
-    identity(destination)?.say(|| format!("staged copy disappeared at {}", destination.display()))
+    identity(destination)?.say(|| {
+        crate::text::Text::plain(format!(
+            "staged copy disappeared at {}",
+            destination.display()
+        ))
+    })
 }
 
 pub(super) fn make_payload(

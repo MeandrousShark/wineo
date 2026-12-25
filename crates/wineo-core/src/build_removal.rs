@@ -19,6 +19,7 @@ use crate::report::OverviewError;
 use crate::runners::Runners;
 use crate::runtime::{Runtime, State};
 use crate::templates::Templates;
+use crate::text::Text;
 
 /// Listing skips and reports unreadable configs, like an environment overview.
 /// Removal refuses on them instead, see `refuse_unreadable`.
@@ -236,11 +237,13 @@ fn runtime_names(paths: &Paths) -> Result<Vec<String>> {
     let entries = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err).context(|| format!("failed to read {}", root.display())),
+        Err(err) => {
+            return Err(err).context(|| Text::plain(format!("failed to read {}", root.display())));
+        }
     };
     let mut names = Vec::new();
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", root.display()))?;
+        let entry = entry.context(|| Text::plain(format!("failed to read {}", root.display())))?;
         if let Some(name) = entry.file_name().to_str()
             && crate::name::is_valid(name)
             && entry.path().is_dir()
@@ -290,8 +293,8 @@ fn in_use(name: &str, labels: &[String]) -> Error {
 }
 
 pub(crate) fn managed(dir: &Path, name: &str) -> Result<()> {
-    let metadata =
-        fs::symlink_metadata(dir).context(|| format!("failed to inspect {}", dir.display()))?;
+    let metadata = fs::symlink_metadata(dir)
+        .context(|| Text::plain(format!("failed to inspect {}", dir.display())))?;
     if !metadata.file_type().is_dir() {
         return Err(Error::UnmanagedBuild(name.to_owned()));
     }
@@ -300,15 +303,17 @@ pub(crate) fn managed(dir: &Path, name: &str) -> Result<()> {
 
 /// Logical file bytes, without following symlinks outside the build.
 pub(crate) fn directory_size(dir: &Path) -> Result<u64> {
-    let metadata =
-        fs::symlink_metadata(dir).context(|| format!("failed to inspect {}", dir.display()))?;
+    let metadata = fs::symlink_metadata(dir)
+        .context(|| Text::plain(format!("failed to inspect {}", dir.display())))?;
     if !metadata.is_dir() {
         return Ok(metadata.len());
     }
     let mut bytes = 0u64;
-    for entry in fs::read_dir(dir).context(|| format!("failed to read {}", dir.display()))? {
+    for entry in
+        fs::read_dir(dir).context(|| Text::plain(format!("failed to read {}", dir.display())))?
+    {
         let path = entry
-            .context(|| format!("failed to read {}", dir.display()))?
+            .context(|| Text::plain(format!("failed to read {}", dir.display())))?
             .path();
         bytes = bytes.saturating_add(directory_size(&path)?);
     }
@@ -355,7 +360,8 @@ fn remove_after_check(
     }
     refuse_unreadable(build.name(), &last.errors)?;
     let staged = move_out(directory)?;
-    fs::remove_dir_all(&staged).context(|| format!("failed to delete {}", staged.display()))?;
+    fs::remove_dir_all(&staged)
+        .context(|| Text::plain(format!("failed to delete {}", staged.display())))?;
     sync(root)?;
     Ok(Removed { bytes })
 }
@@ -369,12 +375,15 @@ pub fn sweep(paths: &Paths, kind: Kind, root: &Path) -> Result<()> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(err).context(|| format!("failed to read {}", root.display())),
+        Err(err) => {
+            return Err(err).context(|| Text::plain(format!("failed to read {}", root.display())));
+        }
     };
     let mut failure = None;
     for entry in entries {
         let result = (|| {
-            let entry = entry.context(|| format!("failed to read {}", root.display()))?;
+            let entry =
+                entry.context(|| Text::plain(format!("failed to read {}", root.display())))?;
             let filename = entry.file_name();
             let Some((name, suffix)) = filename
                 .to_str()
@@ -397,12 +406,14 @@ pub fn sweep(paths: &Paths, kind: Kind, root: &Path) -> Result<()> {
                 Ok(metadata) => metadata,
                 Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
                 Err(err) => {
-                    return Err(err).context(|| format!("failed to inspect {}", staged.display()));
+                    return Err(err).context(|| {
+                        Text::plain(format!("failed to inspect {}", staged.display()))
+                    });
                 }
             };
             if metadata.file_type().is_dir() {
                 fs::remove_dir_all(&staged)
-                    .context(|| format!("failed to delete {}", staged.display()))?;
+                    .context(|| Text::plain(format!("failed to delete {}", staged.display())))?;
                 sync(root)?;
             }
             Ok(())
@@ -415,7 +426,7 @@ pub fn sweep(paths: &Paths, kind: Kind, root: &Path) -> Result<()> {
 }
 
 fn sync(dir: &Path) -> Result<()> {
-    files::sync_dir(dir).context(|| format!("failed to sync {}", dir.display()))
+    files::sync_dir(dir).context(|| Text::plain(format!("failed to sync {}", dir.display())))
 }
 
 fn move_out(directory: &Path) -> Result<PathBuf> {
@@ -427,11 +438,11 @@ fn move_out(directory: &Path) -> Result<PathBuf> {
     let staging = tempfile::Builder::new()
         .prefix(&format!(".wineo-remove-{name}-"))
         .tempdir_in(parent)
-        .context(|| format!("failed to stage removal in {}", parent.display()))?;
+        .context(|| Text::plain(format!("failed to stage removal in {}", parent.display())))?;
     let destination = staging.path().join("build");
     renameat_with(CWD, directory, CWD, &destination, RenameFlags::NOREPLACE)
         .map_err(io::Error::from)
-        .context(|| format!("failed to move {}", directory.display()))?;
+        .context(|| Text::plain(format!("failed to move {}", directory.display())))?;
     // Keep the hidden directory after rename, including if syncing or deletion fails.
     let staged = staging.keep();
     sync(parent)?;

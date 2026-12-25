@@ -581,13 +581,13 @@ pub fn one_line(text: impl std::fmt::Display) -> String {
 }
 
 pub(crate) trait IoContext<T> {
-    fn context<C: Into<Text>>(self, context: impl FnOnce() -> C) -> Result<T>;
+    fn context(self, context: impl FnOnce() -> Text) -> Result<T>;
 }
 
 impl<T> IoContext<T> for io::Result<T> {
-    fn context<C: Into<Text>>(self, context: impl FnOnce() -> C) -> Result<T> {
+    fn context(self, context: impl FnOnce() -> Text) -> Result<T> {
         self.map_err(|source| Error::Io {
-            context: context().into(),
+            context: context(),
             source,
         })
     }

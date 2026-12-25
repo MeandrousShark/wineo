@@ -1,7 +1,7 @@
 use iced::Task;
 use wineo_core::cancel::Token;
 use wineo_core::paths::Paths;
-use wineo_core::text::Message as CoreMessage;
+use wineo_core::text::{Message as CoreMessage, Text};
 use wineo_core::trash::{self, Phase, PruneReview};
 use wineo_core::validate::{self, Fix, Note};
 
@@ -110,7 +110,7 @@ pub(crate) fn recover_entry(paths: &Paths, id: String) -> Result<Vec<CoreMessage
             .into_iter()
             .map(|note| match note {
                 Note::Warning(warning) => warning,
-                note @ Note::LibraryRepaired(_) => note.to_string().into(),
+                note @ Note::LibraryRepaired(_) => Text::plain(note.to_string()).into(),
             })
             .map(|note| note.contracted(paths))
             .collect()
@@ -147,7 +147,9 @@ fn work<T: Send + 'static>(
     run: impl FnOnce() -> Result<T, CoreMessage> + Send + 'static,
     done: impl Fn(Result<T, CoreMessage>) -> Event + Send + 'static,
 ) -> Task<Message> {
-    task::blocking(run, move |result| Message::Trash(done(result)))
+    task::blocking_or(run, task::unfinished, move |result| {
+        Message::Trash(done(result))
+    })
 }
 
 #[cfg(test)]

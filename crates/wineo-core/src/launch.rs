@@ -17,6 +17,7 @@ use crate::prefix;
 use crate::process::GroupOwnership;
 use crate::runner::{self, Family, Runner, with_menu_builder_disabled};
 use crate::runners::Runners;
+use crate::text::Text;
 use crate::winpath;
 
 mod exec;
@@ -1254,10 +1255,10 @@ pub(crate) fn check_steam_overrides(
     resolve_target(environment, overrides.target.as_deref())?;
     if !overrides.env.is_empty() || !environment.config.env.is_empty() {
         return Err(Error::StartFailed(
-            format!(
+            Text::plain(format!(
                 "{} is a Steam game, so set environment variables in its Steam launch options.",
                 environment.name
-            )
+            ))
             .into(),
         ));
     }
@@ -1280,25 +1281,35 @@ fn steam_target(
         // A queued install has nothing to play yet, so it reads as not installed.
         crate::steam::AppState::NotInstalled | crate::steam::AppState::InstallQueued => {
             return Err(Error::StartFailed(
-                format!("Steam lists {} as not installed.", environment.name).into(),
+                Text::plain(format!(
+                    "Steam lists {} as not installed.",
+                    environment.name
+                ))
+                .into(),
             ));
         }
         crate::steam::AppState::Installing(_) => {
             return Err(Error::StartFailed(
-                format!("Steam is still installing {}.", environment.name).into(),
+                Text::plain(format!("Steam is still installing {}.", environment.name)).into(),
             ));
         }
         crate::steam::AppState::Uninstalling => {
             return Err(Error::StartFailed(
-                format!("Steam is uninstalling {}.", environment.name).into(),
+                Text::plain(format!("Steam is uninstalling {}.", environment.name)).into(),
             ));
         }
         crate::steam::AppState::Unavailable(path) => {
             return Err(Error::StartFailed(
-                format!("Steam's library at {} isn't available.", path.display()).into(),
+                Text::plain(format!(
+                    "Steam's library at {} isn't available.",
+                    path.display()
+                ))
+                .into(),
             ));
         }
-        crate::steam::AppState::Unknown(reason) => return Err(Error::StartFailed(reason.into())),
+        crate::steam::AppState::Unknown(reason) => {
+            return Err(Error::StartFailed(Text::plain(reason).into()));
+        }
     }
     let install = install.expect("an installed game has an install");
     Ok(Launch {

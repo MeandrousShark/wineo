@@ -24,6 +24,7 @@ use crate::operation::Operation;
 use crate::paths::Paths;
 use crate::process::GroupOwnership;
 use crate::runner::{self, Family, Killed, Runner};
+use crate::text::Text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -572,7 +573,7 @@ impl Runtime {
         }
         let path = self.lock_path();
         let pid = std::process::id();
-        let failed = || format!("failed to write {}", path.display());
+        let failed = || Text::plain(format!("failed to write {}", path.display()));
         // The old pid goes before the start time beside it changes, and the
         // new one comes after, so neither is ever read with the other's.
         file.set_len(0).context(failed)?;
@@ -672,20 +673,23 @@ impl Runtime {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 return Ok((String::new(), (0, 0)));
             }
-            Err(err) => return Err(err).context(|| format!("failed to read {}", path.display())),
+            Err(err) => {
+                return Err(err)
+                    .context(|| Text::plain(format!("failed to read {}", path.display())));
+            }
         };
         let mut text = String::new();
         file.read_to_string(&mut text)
             .and_then(|_| written(&file))
             .map(|written| (text, written))
-            .context(|| format!("failed to read {}", path.display()))
+            .context(|| Text::plain(format!("failed to read {}", path.display())))
     }
 
     fn read_start(&self) -> Result<String> {
         let path = self.start_path();
         files::read_to_string_optional(&path)
             .map(Option::unwrap_or_default)
-            .context(|| format!("failed to read {}", path.display()))
+            .context(|| Text::plain(format!("failed to read {}", path.display())))
     }
 
     pub fn status(&self) -> Result<Status> {
@@ -734,7 +738,7 @@ impl Runtime {
     pub fn read_state(&self) -> Result<Option<RunState>> {
         let path = self.state_path();
         let Some(text) = files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?
         else {
             return Ok(None);
         };
@@ -757,7 +761,7 @@ impl Runtime {
     pub fn read_operation(&self) -> Result<Option<OperationState>> {
         let path = self.operation_path();
         let Some(text) = files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?
         else {
             return Ok(None);
         };
@@ -778,7 +782,7 @@ impl Runtime {
         let path = self.operation_path();
         files::remove_if_present(&path)
             .map(drop)
-            .context(|| format!("failed to remove {}", path.display()))
+            .context(|| Text::plain(format!("failed to remove {}", path.display())))
     }
 
     /// Refuses work that needs the prefix to itself: a run going on, a run
@@ -1035,31 +1039,34 @@ impl Runtime {
     /// Moves the latest log aside and opens a fresh one for a new run.
     pub fn rotate_log(&self) -> Result<File> {
         fs::create_dir_all(&self.dir)
-            .context(|| format!("failed to create {}", self.dir.display()))?;
+            .context(|| Text::plain(format!("failed to create {}", self.dir.display())))?;
         let (log, previous) = (self.log_path(), self.previous_log_path());
         match fs::rename(&log, &previous) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err).context(|| format!("failed to rotate {}", log.display())),
+            Err(err) => {
+                return Err(err)
+                    .context(|| Text::plain(format!("failed to rotate {}", log.display())));
+            }
         }
         OpenOptions::new()
             .create(true)
             .append(true)
             .open(&log)
-            .context(|| format!("failed to open {}", log.display()))
+            .context(|| Text::plain(format!("failed to open {}", log.display())))
     }
 
     fn open_lock(&self) -> Result<File> {
         let path = self.lock_path();
         fs::create_dir_all(&self.dir)
-            .context(|| format!("failed to create {}", self.dir.display()))?;
+            .context(|| Text::plain(format!("failed to create {}", self.dir.display())))?;
         OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
             .open(&path)
-            .context(|| format!("failed to open {}", path.display()))
+            .context(|| Text::plain(format!("failed to open {}", path.display())))
     }
 
     /// Returns false if another open file holds a conflicting lock.
@@ -1068,7 +1075,7 @@ impl Runtime {
             Ok(()) => Ok(true),
             Err(Errno::WOULDBLOCK) => Ok(false),
             Err(err) => Err(io::Error::from(err))
-                .context(|| format!("failed to lock {}", self.lock_path().display())),
+                .context(|| Text::plain(format!("failed to lock {}", self.lock_path().display()))),
         }
     }
 

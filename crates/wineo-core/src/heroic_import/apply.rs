@@ -20,6 +20,7 @@ use crate::import::{self, ImportProgress};
 use crate::paths::Paths;
 use crate::runner::Runner;
 use crate::stats;
+use crate::text::Text;
 
 use super::{GamePlan, NativePlan};
 
@@ -160,7 +161,7 @@ pub fn store_poster(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
             return Err(crate::error::Error::Io {
-                context: format!("failed to read {}", poster.display()).into(),
+                context: Text::plain(format!("failed to read {}", poster.display())),
                 source: error,
             });
         }

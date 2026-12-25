@@ -32,6 +32,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::Runtime;
 use crate::steam;
+use crate::text::Text;
 use crate::winpath;
 
 const ENVIRONMENT_KEY: &str = "X-Wineo-Environment";
@@ -816,7 +817,8 @@ fn icon_art(paths: &Paths, environment: &str, target: &str) -> Result<IconLookup
         return Ok(IconLookup::None);
     };
     let path = resolved.found.path;
-    let bytes = fs::read(&path).context(|| format!("failed to read {}", path.display()))?;
+    let bytes =
+        fs::read(&path).context(|| Text::plain(format!("failed to read {}", path.display())))?;
     let mut hash = format!("{:x}", Sha256::digest(&bytes));
     hash.truncate(16);
     Ok(IconLookup::Art(IconArt {
@@ -987,7 +989,7 @@ fn icon_name(environment: &str, target: &str) -> String {
 fn remove_file(path: &Path) -> Result<()> {
     files::remove_if_present(path)
         .map(drop)
-        .context(|| format!("failed to remove {}", path.display()))
+        .context(|| Text::plain(format!("failed to remove {}", path.display())))
 }
 
 /// The icon theme directories wineo may have put an icon in. Which sizes exist
@@ -1122,7 +1124,8 @@ impl Scratch {
             .icon_scratch_dir()
             .join(std::process::id().to_string());
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(&dir)
+            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
         Ok(Self(dir))
     }
 

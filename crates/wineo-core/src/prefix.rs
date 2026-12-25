@@ -14,6 +14,7 @@ use crate::installer::Output;
 use crate::paths::{self, Paths};
 use crate::process::{Ended, Escalation};
 use crate::runner::{Family, Runner};
+use crate::text::Text;
 
 const CHILD_POLL: Duration = Duration::from_millis(25);
 const UNCONFIRMED: &str = "the prefix processes could not be confirmed stopped";
@@ -168,9 +169,10 @@ pub fn wine_prefix_in(dir: &Path) -> Option<PathBuf> {
 /// Reads the arch wine records in the registry header, e.g. `#arch=win64`.
 pub fn detect_arch(dir: &Path) -> Result<Option<Arch>> {
     let path = dir.join("system.reg");
-    let file = File::open(&path).context(|| format!("failed to read {}", path.display()))?;
+    let file =
+        File::open(&path).context(|| Text::plain(format!("failed to read {}", path.display())))?;
     for line in BufReader::new(file).lines().take(10) {
-        let line = line.context(|| format!("failed to read {}", path.display()))?;
+        let line = line.context(|| Text::plain(format!("failed to read {}", path.display())))?;
         if let Some(arch) = line.strip_prefix("#arch=") {
             return Ok(arch.trim().parse().ok());
         }
@@ -254,7 +256,9 @@ pub fn build_plan(
         Err(err) if err.kind() == io::ErrorKind::NotADirectory => {
             return Err(Error::NotAPrefix(dir.to_owned()));
         }
-        Err(err) => return Err(err).context(|| format!("failed to read {}", dir.display())),
+        Err(err) => {
+            return Err(err).context(|| Text::plain(format!("failed to read {}", dir.display())));
+        }
     }
     Ok(BuildPlan::Build)
 }
@@ -273,16 +277,18 @@ pub fn prepare_dir(dir: &Path) -> Result<bool> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             if let Some(parent) = dir.parent() {
                 fs::create_dir_all(parent)
-                    .context(|| format!("failed to create {}", parent.display()))?;
+                    .context(|| Text::plain(format!("failed to create {}", parent.display())))?;
             }
             match fs::create_dir(dir) {
                 Ok(()) => Ok(true),
                 // Created by someone else in the meantime, so never ours to clean up.
                 Err(err) if err.kind() == io::ErrorKind::AlreadyExists => prepare_dir(dir),
-                Err(err) => Err(err).context(|| format!("failed to create {}", dir.display())),
+                Err(err) => {
+                    Err(err).context(|| Text::plain(format!("failed to create {}", dir.display())))
+                }
             }
         }
-        Err(err) => Err(err).context(|| format!("failed to read {}", dir.display())),
+        Err(err) => Err(err).context(|| Text::plain(format!("failed to read {}", dir.display()))),
     }
 }
 
@@ -310,7 +316,8 @@ pub fn create(
     let mut started = false;
     let result = (|| {
         if let Output::Inherit = output {
-            File::create(log).context(|| format!("failed to create {}", log.display()))?;
+            File::create(log)
+                .context(|| Text::plain(format!("failed to create {}", log.display())))?;
         }
         // umu creates the prefix when it is handed an empty program, and waits for
         // it. Proton prefixes are always win64, so WINEARCH means nothing there.
@@ -333,13 +340,13 @@ pub fn create(
         if let Output::Log(path) = output {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)
-                    .context(|| format!("failed to create {}", parent.display()))?;
+                    .context(|| Text::plain(format!("failed to create {}", parent.display())))?;
             }
-            let file =
-                File::create(path).context(|| format!("failed to create {}", path.display()))?;
+            let file = File::create(path)
+                .context(|| Text::plain(format!("failed to create {}", path.display())))?;
             let stderr = file
                 .try_clone()
-                .context(|| format!("failed to open {}", path.display()))?;
+                .context(|| Text::plain(format!("failed to open {}", path.display())))?;
             command.stdout(file).stderr(stderr);
         }
         events(PrefixEvent::Started {
@@ -347,14 +354,14 @@ pub fn create(
         });
         started = true;
         let child = command.spawn().context(|| {
-            format!(
+            Text::plain(format!(
                 "failed to run {}",
                 if runner.is_crossover() {
                     "cxbottle"
                 } else {
                     "wineboot"
                 }
-            )
+            ))
         })?;
         crate::process::quiet_core_dumps(&child);
         let status = wait_for_child(child, token, || Ok(()))?;
@@ -438,7 +445,7 @@ pub(crate) fn wait_for_child(
             }
             on_cancel()
         })
-        .context(|| "failed to stop the prefix process group".to_owned());
+        .context(|| Text::plain("failed to stop the prefix process group"));
     // The third value: the stop gave up, so it already killed the group
     // until none was left or its bound ran out.
     let failed = match stopped {
@@ -464,7 +471,7 @@ pub(crate) fn wait_for_child(
     let group = child.id();
     let status = child
         .wait()
-        .context(|| "failed to wait for wineboot".to_owned())?;
+        .context(|| Text::plain("failed to wait for wineboot"))?;
     match ended {
         Ended::Exited => Ok(status),
         Ended::Stopped => Err(Error::Canceled("prefix creation")),
@@ -504,7 +511,7 @@ pub fn disable_menu_builder(
             .create(true)
             .append(true)
             .open(log)
-            .context(|| format!("failed to open {}", log.display()))?;
+            .context(|| Text::plain(format!("failed to open {}", log.display())))?;
     }
     let mut command = runner.command(dir, &[])?;
     command.args([
@@ -523,21 +530,21 @@ pub fn disable_menu_builder(
     if let Output::Log(path) = output {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
-                .context(|| format!("failed to create {}", parent.display()))?;
+                .context(|| Text::plain(format!("failed to create {}", parent.display())))?;
         }
         let file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)
-            .context(|| format!("failed to open {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to open {}", path.display())))?;
         let stderr = file
             .try_clone()
-            .context(|| format!("failed to open {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to open {}", path.display())))?;
         command.stdout(file).stderr(stderr);
     }
     let child = command
         .spawn()
-        .context(|| "failed to run wine reg add".to_owned())?;
+        .context(|| Text::plain("failed to run wine reg add"))?;
     crate::process::quiet_core_dumps(&child);
     let status = wait_for_child(child, token, || runner.kill(dir, None).map(|_| ()))?;
     if status.success() {

@@ -18,6 +18,7 @@ use crate::refresh::{RefreshSnapshot, SteamFiles};
 use crate::runners::Runners;
 use crate::runtime::{RunStatus, Runtime, State, Status};
 use crate::stats;
+use crate::text::Text;
 use crate::time::LocalZone;
 use crate::winetricks;
 
@@ -619,7 +620,7 @@ fn status(
         && let Some(install) = steam.install()
         && steam
             .game_running(install, &proxied.app_id)
-            .context(|| format!("failed to scan Steam processes for {name}"))?
+            .context(|| Text::plain(format!("failed to scan Steam processes for {name}")))?
     {
         status.state = State::SteamRunning;
         status.run = None;

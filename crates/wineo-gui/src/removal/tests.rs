@@ -3,6 +3,7 @@ use crate::{Operation, OperationKind, sidebar};
 use iced::event::Status;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use wineo_core::paths::Paths;
+use wineo_core::text::Text;
 use wineo_core::trash;
 
 fn fixture(wine: bool) -> (tempfile::TempDir, App) {
@@ -291,7 +292,7 @@ fn expiry_during_restore_keeps_toast_and_double_undo_is_blocked() {
     assert!(app.toast.as_ref().unwrap().remaining.is_zero());
     let _ = app.update(Message::UndoFinished(
         generation,
-        Err("restore failed".into()),
+        Err(Text::plain("restore failed").into()),
     ));
     assert_eq!(
         app.toast.as_ref().unwrap().remaining,
@@ -448,7 +449,7 @@ fn undo_uses_entry_id_refusal_stays_and_success_dismisses() {
     app.trash_refreshing = false;
     let _ = app.update(Message::UndoFinished(
         app.change_generation,
-        Err(error.as_str().into()),
+        Err(Text::plain(error.as_str()).into()),
     ));
     assert_eq!(
         app.toast.as_ref().unwrap().text,
@@ -504,7 +505,7 @@ fn a_failed_undo_whose_reason_spans_lines_reads_as_one() {
     let _ = app.update(Message::Undo);
     let _ = app.update(Message::UndoFinished(
         app.change_generation,
-        Err("failed to restore:\n  the disk is full".into()),
+        Err(Text::plain("failed to restore:\n  the disk is full").into()),
     ));
     assert_eq!(
         app.toast.as_ref().unwrap().text,

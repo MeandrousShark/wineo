@@ -18,6 +18,7 @@ use super::{RandomPool, SCHEMA_VERSION, SortKey, read_zoom};
 use crate::error::{Error, IoContext, Result};
 use crate::operation::Locks;
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// How much of `[view]`, `[appearance]`, `[desktop]`, or `[input]` came back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,7 +168,10 @@ pub(super) fn repair_at(
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error).context(|| format!("failed to read {}", path.display())),
+        Err(error) => {
+            return Err(error)
+                .context(|| Text::plain(format!("failed to read {}", path.display())));
+        }
     };
     if let Ok(text) = std::str::from_utf8(&bytes)
         && let Ok(document) = text.parse::<DocumentMut>()
@@ -197,7 +201,7 @@ pub(super) fn repair_at(
 
     let backup = back_up(&path, stamp, &bytes)?;
     let dir = path.parent().unwrap_or(Path::new("."));
-    sync_dir(dir).context(|| format!("failed to sync {}", dir.display()))?;
+    sync_dir(dir).context(|| Text::plain(format!("failed to sync {}", dir.display())))?;
     let contents = salvaged.render();
     if let Err(error) = contents.parse::<DocumentMut>() {
         return Err(Error::ConfigParse {
@@ -229,11 +233,11 @@ fn back_up(path: &Path, stamp: &str, bytes: &[u8]) -> Result<PathBuf> {
             path.with_file_name(format!("{base}-{attempt}"))
         };
         let context = || {
-            format!(
+            Text::plain(format!(
                 "failed to back up {} to {}",
                 path.display(),
                 candidate.display()
-            )
+            ))
         };
         let mut file = match OpenOptions::new()
             .write(true)

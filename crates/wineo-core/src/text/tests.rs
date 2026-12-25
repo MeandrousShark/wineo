@@ -76,7 +76,7 @@ fn a_sentence_with_no_english_shows_its_id_and_arguments() {
         vec![
             ("path", super::ToArg::to_arg(Path::new("/p"))),
             ("error", super::ToArg::to_arg(&inner)),
-            ("count", super::ToArg::to_arg(&count(3))),
+            ("count", super::ToArg::to_arg(&count(3_usize))),
         ],
     );
     assert_eq!(
@@ -169,7 +169,7 @@ fn nothing_becomes_an_error_with_nothing_below_it() {
         .unwrap_err();
     assert_eq!(error.chain().count(), 1);
     assert_eq!(said(BASIC, &Message::of(&error)), "NO CONFIG");
-    assert_eq!(Some(4).say(|| "never").unwrap(), 4);
+    assert_eq!(Some(4).say(|| Text::plain("never")).unwrap(), 4);
 }
 
 #[test]
@@ -272,6 +272,36 @@ fn a_source_printed_and_declared_is_worded_once() {
     );
 }
 
+/// What's below the printed source isn't printed with it.
+#[test]
+fn a_printed_source_leaves_its_own_source_to_be_read() {
+    use crate::steam::appinfo::ReadError;
+    #[derive(Debug, thiserror::Error)]
+    #[error("no blocks")]
+    struct Outer(#[source] Inner);
+    #[derive(Debug, thiserror::Error)]
+    #[error("bad sector")]
+    struct Inner;
+    let error = || ReadError::Io(io::Error::other(Outer(Inner)));
+    let expected = "NO CONFIG: appinfo.vdf can't be read: no blocks: bad sector";
+    let around = Err::<(), _>(error())
+        .say(|| text!("core-trash-config-missing"))
+        .unwrap_err();
+    assert_eq!(said(BASIC, &Message::of(&around)), expected);
+    let boxed = Error::Network(Box::new(Error::LibraryUnreadable {
+        newer_version: false,
+        source: Box::new(error()),
+    }));
+    let text = said(
+        "core-trash-id-invalid = BAD { $id }",
+        &text!("core-trash-id-invalid", id = Message::of_error(&boxed)).into(),
+    );
+    assert!(
+        text.ends_with(": appinfo.vdf can't be read: no blocks: bad sector"),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_type_nobody_knows_stays_in_english() {
     let error = Err::<(), _>(anyhow!("theirs"))
@@ -317,7 +347,7 @@ fn a_language_that_leaves_core_out_shows_its_english() {
         let worded = with_catalog(tag, "core-trash-config-missing = WRONG", || {
             message.worded(find(tag).unwrap())
         });
-        assert_eq!(worded.to_string(), "it has no config payload", "{tag}");
+        assert_eq!(worded.whole(), "it has no config payload", "{tag}");
     }
 }
 
@@ -331,7 +361,7 @@ fn finishing_touches_are_done_to_every_wording() {
         "Can't restore a in library.toml: failed to create /p"
     );
     assert_eq!(
-        said(catalog, &message("/p").without_stop()),
+        said(catalog, &message("/p").without_end()),
         "CREATE /p..\nnow"
     );
     assert_eq!(said(catalog, &message("/p").spaced()), "CREATE /p.. now.");
@@ -353,10 +383,33 @@ fn finishing_touches_are_done_to_every_wording() {
 }
 
 #[test]
+fn only_without_end_trims_whitespace() {
+    let message = || Message::from(Text::plain("why.. \n."));
+    assert_eq!(message().without_stop().to_string(), "why.. \n");
+    assert_eq!(message().without_end().to_string(), "why");
+}
+
+#[test]
+fn a_plural_takes_any_unsigned_number() {
+    for picked in [
+        count(1_u8),
+        count(1_u16),
+        count(1_u32),
+        count(1_u64),
+        count(1_usize),
+    ] {
+        assert_eq!(picked, count(1_u64));
+    }
+}
+
+#[test]
 fn messages_are_equal_by_their_english() {
     let named = Message::from(text!("core-trash-config-missing"));
-    assert_eq!(named, Message::from("it has no config payload"));
-    assert_ne!(named, Message::from("other"));
+    assert_eq!(
+        named,
+        Message::from(Text::plain("it has no config payload"))
+    );
+    assert_ne!(named, Message::from(Text::plain("other")));
     assert_eq!(
         serde_json::to_string(&named).unwrap(),
         r#""it has no config payload""#
@@ -401,11 +454,55 @@ fn an_excerpt_survives_every_translation() {
 core-trash-config-missing = NO CONFIG
 core-trash-remove-lost = LOST
 core-library-create = CREATE";
-    assert_eq!(worded(bare, &deep).to_string(), format!("NOTHING\n{notes}"));
+    assert_eq!(worded(bare, &deep).whole(), format!("NOTHING\n{notes}"));
     // English has them where they always were.
     let gone = "core-trash-config-missing =\n    .gone = x";
     assert_eq!(worded(gone, &Message::of(&error)).excerpt, None);
-    assert_eq!(worded(gone, &Message::of(&error)).to_string(), english);
+    assert_eq!(worded(gone, &Message::of(&error)).whole(), english);
+}
+
+#[test]
+fn every_excerpt_is_kept_and_shown_last() {
+    let twice = Message::from(text!("core-trash-config-missing"))
+        .with_excerpt("one")
+        .with_excerpt("two");
+    assert_eq!(twice.to_string(), "it has no config payload\none\ntwo");
+    let around = |text| format!("<{text}>");
+    assert_eq!(
+        worded(BASIC, &twice).within(around),
+        "<NO CONFIG>\none\ntwo"
+    );
+    let plain = Message::from(Text::plain("theirs")).with_excerpt("one");
+    assert_eq!(worded(BASIC, &plain).within(around), "<theirs>\none");
+}
+
+/// A sentence that leaves its argument out loses nothing that has to be
+/// shown, whether the message was worded or stayed English.
+#[test]
+fn an_excerpt_survives_the_sentence_around_it() {
+    const GONE: &str = "core-trash-config-missing =\n    .gone = x";
+    let message = Message::from(text!("core-trash-config-missing"))
+        .with_excerpt("a\n b")
+        .one_line();
+    let english = message.worded(wineo_l10n::EN_US);
+    let fallback = worded(GONE, &message);
+    for wording in [&worded(BASIC, &message), &fallback, &english] {
+        let lost = wording.clone().within(|_| "LOST".to_owned());
+        assert_eq!(lost, "LOST\na\n b");
+        let mut excerpts = vec!["first".to_owned()];
+        let lost = wording
+            .clone()
+            .within_apart(&mut excerpts, |_| "LOST".to_owned());
+        assert_eq!(lost, "LOST");
+        assert_eq!(excerpts, ["first", "a\n b"]);
+    }
+    // One that keeps it shows it once, where English has it.
+    for wording in [fallback, english] {
+        assert_eq!(
+            wording.within(|text| format!("<{text}>")),
+            "<it has no config payload a b>"
+        );
+    }
 }
 
 #[test]
@@ -443,9 +540,43 @@ fn an_unknown_part_leaves_the_english_half() {
         let back = Message::decode(&changed).unwrap();
         assert_eq!(said(LATER, &back), "invalid trash ID `x`", "{unknown}");
     }
-    for broken in ["", "{}", "[]", "nope", &line[..line.len() - 1]] {
+    // Whichever of the two came last would win.
+    let doubled = line.replacen(
+        r#"[["id",{"word":"x"}]"#,
+        r#"[["id",{"word":"x"}],["id",{"word":"y"}]"#,
+        1,
+    );
+    assert_ne!(doubled, line);
+    let back = Message::decode(&doubled).unwrap();
+    assert_eq!(said(LATER, &back), "invalid trash ID `x`");
+    for broken in [
+        "",
+        "{}",
+        "[]",
+        "nope",
+        &line[..line.len() - 1],
+        r#"{"english":"SECRET"}"#,
+        r#"{"english":"SECRET","layers":false}"#,
+        r#"{"english":"SECRET","layers":{}}"#,
+        r#"{"english":["SECRET"],"layers":[]}"#,
+        r#"{"layers":[]}"#,
+    ] {
         assert!(Message::decode(broken).is_none(), "{broken}");
     }
+}
+
+/// A reader stops at a depth the writer doesn't, and a message it can't read
+/// is one nobody sees.
+#[test]
+fn a_message_too_deep_to_read_back_cant_be_encoded() {
+    let deep = |levels| {
+        (0..levels).fold(Message::from(Text::plain("x")), |error, _| {
+            text!("core-trash-manifest-unreadable", file = "m", error).into()
+        })
+    };
+    let line = deep(5).encode().unwrap();
+    assert!(Message::decode(&line).is_some());
+    assert_eq!(deep(100).encode(), None);
 }
 
 #[test]

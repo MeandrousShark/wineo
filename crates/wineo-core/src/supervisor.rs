@@ -2024,7 +2024,7 @@ done
         const CATALOG: &str = "core-supervisor-spec-read = NO SPEC";
         const TAG: &str = "en-x-pseudo";
         let language = wineo_l10n::find(TAG).unwrap();
-        wineo_l10n::with_catalog(TAG, CATALOG, || message.worded(language).to_string())
+        wineo_l10n::with_catalog(TAG, CATALOG, || message.worded(language).whole())
     }
 
     #[test]

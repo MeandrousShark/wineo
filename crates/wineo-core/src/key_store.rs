@@ -11,6 +11,7 @@ use std::{fmt, fmt::Formatter};
 use crate::error::{Error, IoContext, Result};
 use crate::files::{self, write_unique_private};
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// Where one service's key lives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,7 +354,7 @@ fn saved_file_key(spec: &KeySpec, paths: &Paths) -> Result<Option<String>> {
     match fs::read_to_string(&path) {
         Ok(text) => Ok(clean(text)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err).context(|| format!("failed to read {}", path.display())),
+        Err(err) => Err(err).context(|| Text::plain(format!("failed to read {}", path.display()))),
     }
 }
 
@@ -409,7 +410,8 @@ pub fn remove_key(spec: &KeySpec, paths: &Paths, keyring: &dyn Keyring) -> Resul
 }
 
 fn remove_file(path: &Path) -> Result<bool> {
-    files::remove_if_present(path).context(|| format!("failed to remove {}", path.display()))
+    files::remove_if_present(path)
+        .context(|| Text::plain(format!("failed to remove {}", path.display())))
 }
 
 /// Deletes the key file and any temp file a crashed save left beside it,
@@ -436,10 +438,12 @@ pub(crate) fn sweep_leftovers(path: &Path) -> Result<()> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(err).context(|| format!("failed to read {}", dir.display())),
+        Err(err) => {
+            return Err(err).context(|| Text::plain(format!("failed to read {}", dir.display())));
+        }
     };
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", dir.display()))?;
+        let entry = entry.context(|| Text::plain(format!("failed to read {}", dir.display())))?;
         let is_leftover = entry
             .file_name()
             .to_str()
@@ -475,7 +479,8 @@ fn is_temp_name(name: &str, candidate: &str) -> bool {
 /// concurrent saves can't publish or delete each other's.
 pub(crate) fn write_private(path: &Path, key: &str) -> Result<()> {
     let dir = path.parent().expect("the key file has a parent");
-    fs::create_dir_all(dir).context(|| format!("failed to create {}", dir.display()))?;
+    fs::create_dir_all(dir)
+        .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
     // Older versions wrote to this one fixed name and could leave it behind
     // after a crash. Unique temp names are never reused, so nothing else
     // would ever clear it.
@@ -485,7 +490,7 @@ pub(crate) fn write_private(path: &Path, key: &str) -> Result<()> {
     legacy.push(".tmp");
     remove_file(&dir.join(legacy))?;
     write_unique_private(path, format!("{key}\n").as_bytes())
-        .context(|| format!("failed to write {}", path.display()))
+        .context(|| Text::plain(format!("failed to write {}", path.display())))
 }
 
 #[cfg(test)]

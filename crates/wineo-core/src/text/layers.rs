@@ -14,12 +14,12 @@ use crate::heroic_import::PlanError;
 use crate::steam::appinfo::ReadError;
 use crate::steam::owned::OwnedError;
 
-/// How one error in a chain reads. Whatever its source is comes after it,
-/// except for `Once`.
+/// How one error in a chain reads. Whatever its source is comes after it.
 enum Says<'a> {
     /// A sentence of its own.
     Text(Text),
-    /// A sentence with its source in it already, so nothing after it is read.
+    /// A sentence with its source printed in it already, so what's read next
+    /// is that source's own.
     Once(Text),
     /// A message it holds.
     Message(&'a Message),
@@ -57,17 +57,20 @@ fn read(error: &anyhow::Error, top: bool) -> Vec<Layer> {
         .downcast_ref::<Shared>()
         .map(|shared| shared.0.as_ref());
     let mut below = error.chain().count();
+    let mut printed = false;
     for link in error.chain() {
         below -= 1;
-        let more = match attached {
+        if std::mem::take(&mut printed) {
+            continue;
+        }
+        match attached {
             Some(said) if said.below == below => {
                 layers.push(Layer::Message(said.message.parts().clone()));
                 attached = said.next.as_deref();
-                true
             }
-            _ => push(link, &mut layers),
-        };
-        if !more || top && !layers.is_empty() {
+            _ => printed = push(link, &mut layers),
+        }
+        if top && !layers.is_empty() {
             break;
         }
     }
@@ -78,29 +81,33 @@ fn read_plain(error: &(dyn StdError + 'static), top: bool) -> Vec<Layer> {
     let mut layers = Vec::new();
     let mut next = Some(error);
     while let Some(link) = next {
-        if !push(link, &mut layers) || top && !layers.is_empty() {
+        let printed = push(link, &mut layers);
+        if top && !layers.is_empty() {
             break;
         }
         next = link.source();
+        if printed {
+            next = next.and_then(StdError::source);
+        }
     }
     layers
 }
 
-/// Adds what `error` itself says. False when what's below it is in there too.
+/// Adds what `error` itself says. True when its source is in there too.
 fn push(error: &(dyn StdError + 'static), layers: &mut Vec<Layer>) -> bool {
     // One wineo doesn't know is somebody else's, and stays as it is.
     match known(error).unwrap_or_else(|| plain(error)) {
         Says::Text(text) => layers.push(Layer::Text(text.0)),
         Says::Once(text) => {
             layers.push(Layer::Text(text.0));
-            return false;
+            return true;
         }
         Says::Message(message) => layers.push(Layer::Message(message.parts().clone())),
         Says::Inner(inner) => return push(inner, layers),
         Says::Source => {}
         Says::Whole(error) => layers.extend(of(error)),
     }
-    true
+    false
 }
 
 fn plain<'a>(error: &(dyn StdError + 'static)) -> Says<'a> {

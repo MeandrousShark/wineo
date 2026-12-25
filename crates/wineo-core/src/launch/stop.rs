@@ -14,6 +14,7 @@ use crate::process::Identity;
 use crate::runtime::{LostRunCleanup, RunState, RunStatus, Runtime};
 use crate::steam;
 use crate::supervisor;
+use crate::text::Text;
 
 /// The result of stopping an environment.
 #[derive(Debug)]
@@ -354,7 +355,7 @@ fn wait_hook(
             requested = Some(phase);
             if force {
                 crate::error::IoContext::context(running.kill_now(), || {
-                    "failed to signal the hook process group".to_owned()
+                    Text::plain("failed to signal the hook process group")
                 })?;
             }
             action = Some(match phase {

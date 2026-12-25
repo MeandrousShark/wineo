@@ -15,7 +15,7 @@ use crate::operation::{Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::prefix;
 use crate::runtime::Runtime;
-use crate::text::{Message, Say, fail, text};
+use crate::text::{Message, Say, Text, fail, text};
 
 use super::identity::{create_storage, delete_owned, identity, parent, sync};
 use super::manifest::write_manifest;
@@ -184,7 +184,8 @@ pub fn remove_with_force(
             );
         }
         environment::check_nesting(paths, name, prefix_path)?;
-        let global = GlobalConfig::load_or_default(paths)?.note(&mut warnings);
+        let global = GlobalConfig::load_or_default(paths)?
+            .note_with(|warning| warnings.push(Text::plain(warning).into()));
         current
             .as_ref()
             .unwrap()

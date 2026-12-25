@@ -76,7 +76,7 @@ fn reconcile(paths: &Paths, name: &str) -> Result<Option<Message>> {
             );
         }
     }
-    Ok(loaded.warning.map(Message::from))
+    Ok(loaded.warning.map(|warning| Text::plain(warning).into()))
 }
 
 pub(super) fn finish_entry(paths: &Paths, manifest: &Manifest) -> Result<()> {

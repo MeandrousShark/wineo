@@ -6,6 +6,7 @@ use std::io;
 use anyhow::{Context, anyhow};
 
 use crate::error::{Error, chain};
+use crate::text::Text;
 
 /// Top only, anyhow's `{:#}`, and `error::chain`.
 #[track_caller]
@@ -30,7 +31,7 @@ fn an_unreadable_library_holds_a_core_error() {
         || Error::LibraryUnreadable {
             newer_version: false,
             source: Box::new(Error::Io {
-                context: "failed to read /c/library.toml".into(),
+                context: Text::plain("failed to read /c/library.toml"),
                 source: missing(),
             }),
         },
@@ -98,7 +99,7 @@ fn a_network_error_is_read_through() {
     shows(
         || {
             Error::Network(Box::new(Error::Io {
-                context: "failed to read /x".into(),
+                context: Text::plain("failed to read /x"),
                 source: missing(),
             }))
         },
@@ -172,7 +173,7 @@ fn a_flattened_error_has_no_layers() {
     shows(|| Error::Unsettled(text.into()), text, text, text);
     let several = "failed to start\nwine: could not load {kernel32}\n";
     shows(
-        || Error::StartFailed(several.into()),
+        || Error::StartFailed(Text::plain(several).into()),
         several,
         several,
         several,
@@ -184,7 +185,7 @@ fn a_flattened_error_has_no_layers() {
 fn contexts_are_joined_from_the_outside_in() {
     let error = || {
         let result: Result<(), Error> = Err(Error::Io {
-            context: "failed to read /c/a.toml".into(),
+            context: Text::plain("failed to read /c/a.toml"),
             source: missing(),
         });
         result

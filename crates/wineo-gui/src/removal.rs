@@ -88,9 +88,8 @@ impl Change {
 /// One warning core gave, in a sentence of the toast's. What must survive of
 /// it goes in `kept`, to come after every sentence.
 fn toast_warning(warning: &CoreMessage, kept: &mut Vec<String>) -> String {
-    let warning = language::message(&warning.clone().one_line());
-    kept.extend(warning.excerpt);
-    tr!("toast-warning", warning = warning.text)
+    language::message(&warning.clone().one_line())
+        .within_apart(kept, |warning| tr!("toast-warning", warning = warning))
 }
 
 fn toast_text(sentences: &[String], kept: Vec<String>) -> String {

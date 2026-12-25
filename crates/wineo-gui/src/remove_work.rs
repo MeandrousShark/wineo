@@ -22,9 +22,10 @@ pub(crate) enum RemoveError {
     Unfinished(CoreMessage),
 }
 
+#[cfg(test)]
 impl From<&str> for RemoveError {
     fn from(error: &str) -> Self {
-        Self::Failed(error.into())
+        Self::Failed(wineo_core::text::Text::plain(error).into())
     }
 }
 
@@ -115,7 +116,7 @@ async fn remove_worker(
                 }
             }
         },
-        |error| RemoveError::Failed(error.to_string().into()),
+        |error| RemoveError::Failed(task::unfinished(error)),
     )
     .await
 }
@@ -124,7 +125,11 @@ pub(crate) async fn restore_worker(
     paths: Paths,
     id: String,
 ) -> Result<Vec<CoreMessage>, CoreMessage> {
-    task::join_string(move || crate::trash_work::restore_entry(&paths, &id)).await
+    task::join(
+        move || crate::trash_work::restore_entry(&paths, &id),
+        task::unfinished,
+    )
+    .await
 }
 
 fn measure_size(root: &Path, token: &Token) -> Result<u64, String> {
@@ -194,7 +199,7 @@ fn pending_error(name: &str, pending_created: bool, error: &CoreMessage) -> Stri
     if pending_created {
         error.within(|error| tr!("remove-unfinished", name = name, error = error))
     } else {
-        error.to_string()
+        error.whole()
     }
 }
 
@@ -205,6 +210,8 @@ mod tests {
     use std::ffi::OsString;
     use std::os::unix::fs::symlink;
     use std::sync::mpsc;
+
+    use wineo_core::text::Text;
 
     use super::*;
 
@@ -290,7 +297,11 @@ mod tests {
 
         let pending_created = has_new_pending_entry("game", Some(&previous_ids), &pending);
         assert_eq!(
-            pending_error("game", pending_created, &"unrelated failure".into()),
+            pending_error(
+                "game",
+                pending_created,
+                &Text::plain("unrelated failure").into()
+            ),
             "unrelated failure"
         );
     }
@@ -306,7 +317,7 @@ mod tests {
 
         let pending_created = has_new_pending_entry("game", Some(&previous_ids), &pending);
         assert_eq!(
-            pending_error("game", pending_created, &"interrupted".into()),
+            pending_error("game", pending_created, &Text::plain("interrupted").into()),
             "Removing game didn't finish. Recover it from Trash.\ninterrupted"
         );
     }
@@ -314,7 +325,7 @@ mod tests {
     #[test]
     fn pending_error_wraps_core_text_in_pirate_english() {
         let wrapped = wineo_l10n::with_language("en-x-pirate", || {
-            pending_error("game", true, &"interrupted".into())
+            pending_error("game", true, &Text::plain("interrupted").into())
         });
         assert_eq!(
             wrapped,
@@ -331,7 +342,7 @@ mod tests {
         }];
         let pending_created = has_new_pending_entry("game", None, &pending);
         assert_eq!(
-            pending_error("game", pending_created, &"lock failure".into()),
+            pending_error("game", pending_created, &Text::plain("lock failure").into()),
             "lock failure"
         );
     }

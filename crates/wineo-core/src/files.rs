@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{Error, IoContext, Result};
+use crate::text::Text;
 
 /// What wineo recognizes a file or directory by, without following a final
 /// symlink.
@@ -106,9 +107,11 @@ pub(crate) mod fsid_bits {
 pub(crate) fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     // Created here, not left to write_unique, so a blocked parent keeps its own error.
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(dir)
+            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
     }
-    write_unique(path, contents.as_ref()).context(|| format!("failed to write {}", path.display()))
+    write_unique(path, contents.as_ref())
+        .context(|| Text::plain(format!("failed to write {}", path.display())))
 }
 
 /// `write_atomic` that survives a power loss: the temp file reaches the disk
@@ -122,7 +125,7 @@ pub(crate) fn write_atomic_synced(path: &Path, contents: impl AsRef<[u8]>) -> Re
     let dir = path.parent().unwrap_or(Path::new("."));
     write_with(path, contents.as_ref(), &COUNTER, options)
         .and_then(|()| sync_dir(dir))
-        .context(|| format!("failed to write {}", path.display()))
+        .context(|| Text::plain(format!("failed to write {}", path.display())))
 }
 
 /// `write_atomic` for a config the user may keep elsewhere: a symlink at `path`
@@ -133,7 +136,8 @@ pub(crate) fn write_atomic_synced(path: &Path, contents: impl AsRef<[u8]>) -> Re
 pub(crate) fn write_config(path: &Path, target: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     let destination = Destination::find(path, target)?;
     if let Some(dir) = destination.file.parent() {
-        fs::create_dir_all(dir).context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(dir)
+            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
     }
     write_with(
         destination.file,
@@ -425,7 +429,7 @@ impl<'a> Destination<'a> {
                 message: message.clone(),
             },
             None => Error::Io {
-                context: format!("failed to write {}", path.display()).into(),
+                context: Text::plain(format!("failed to write {}", path.display())),
                 source,
             },
         }

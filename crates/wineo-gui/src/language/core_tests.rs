@@ -86,6 +86,16 @@ fn ends_with_notes(text: &str, end: &str) {
     assert_eq!(text.matches("last").count(), 1, "{text}");
 }
 
+/// `english` is there whole, with nothing after the notes it ends with but
+/// the end of the toast's own sentence.
+#[track_caller]
+fn stands_in(text: &str, english: &str) {
+    assert!(english.ends_with("last"), "{english}");
+    let (_, after) = text.split_once(english).unwrap_or_else(|| panic!("{text}"));
+    assert!(after.chars().all(|c| "~]".contains(c)), "{text}");
+    assert_eq!(text.matches("last").count(), 1, "{text}");
+}
+
 #[test]
 fn a_workers_failure_shows_in_the_language_in_effect() {
     const CATALOG: &str = "core-trash-restore-exists = TAKEN { $name }";
@@ -129,11 +139,12 @@ fn the_toast_ends_with_notes_that_couldnt_be_saved() {
     const NO_REPLACED: &str = "core-library-notes-here =\n    .gone = x";
     let english = |message: &CoreMessage| message.clone().one_line().to_string();
     let text = with_catalog(PSEUDO, NO_RESTORE, || toast(Ok(warnings[0].clone())));
-    assert!(text.contains(&english(&warnings[0][0])), "{text}");
+    stands_in(&text, &english(&warnings[0][0]));
     let text = with_catalog(PSEUDO, NO_REPLACED, || toast(Ok(warnings[1].clone())));
-    assert!(text.contains(&english(&warnings[1][0])), "{text}");
+    stands_in(&text, &english(&warnings[1][0]));
     let text = with_catalog(PSEUDO, NO_REPLACED, || toast(Err(failed.clone())));
     assert!(text.contains(&english(&failed)), "{text}");
+    assert_eq!(text.matches("last").count(), 1, "{text}");
 }
 
 /// Two warnings in one toast keep their notes apart, after every sentence.
@@ -154,6 +165,34 @@ fn a_trash_page_result_is_worded_with_its_notes_last() {
         result: Err(failed_restore()),
     };
     ends_with_notes(&with_language(PSEUDO, || outcome.label()), "]");
+}
+
+/// The page's own error follows a switch of language like its rows do.
+#[test]
+fn the_trash_pages_error_is_worded_when_its_shown() {
+    use crate::trash_page::PageError;
+    const CATALOG: &str = "core-trash-restore-exists = TAKEN { $name }";
+    let (home, removed) = removed("kept");
+    home.config("game", "kind = 'native'\n");
+    let error = restore(&home, &removed.id).unwrap_err();
+    let mut app = App::boot(home.paths.clone()).0;
+    app.section = crate::sidebar::Section::Trash;
+    app.trash_page.reviewing = true;
+    let generation = app.trash_page.review_generation;
+    let _ = app.update(AppMessage::Trash(crate::trash_page::Event::Reviewed(
+        generation,
+        Err(error.clone()),
+    )));
+    let shown = |app: &App| app.trash_page.error.as_ref().unwrap().shown();
+    assert_eq!(shown(&app), "environment `game` already exists");
+    let text = with_catalog(PSEUDO, CATALOG, || shown(&app));
+    assert_eq!(text, "TAKEN game");
+
+    let review = PageError::Review(vec![("ID".to_owned(), error)]);
+    let text = with_catalog(PSEUDO, CATALOG, || review.shown());
+    assert!(text.contains("TAKEN game") && text.contains("ID"), "{text}");
+    let days = PageError::Days;
+    assert_ne!(with_language(PSEUDO, || days.shown()), days.shown());
 }
 
 /// The dialog's sentence is added when it's drawn, in the language it's

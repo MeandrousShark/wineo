@@ -54,7 +54,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 .collect();
             rows.extend(survey.unreadable.into_iter().map(|entry| {
                 let scope = tr!("trash-blocks", scope = entry.scope().to_string());
-                let reason = language::message(&entry.reason).to_string();
+                let reason = language::message(&entry.reason).whole();
                 [
                     entry.id,
                     scope,

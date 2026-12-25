@@ -18,6 +18,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::files::{self, write_atomic};
 use crate::paths::Paths;
 use crate::runner::Runner;
+use crate::text::Text;
 
 /// What wineo put in a prefix, so it can take exactly that back out.
 const MANIFEST: &str = ".wineo-components.toml";
@@ -99,7 +100,7 @@ impl Manifest {
     fn read(wine_prefix: &Path) -> Result<Self> {
         let path = wine_prefix.join(MANIFEST);
         let Some(text) = files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?
         else {
             return Ok(Self::default());
         };
@@ -114,7 +115,7 @@ impl Manifest {
         if self.components.is_empty() {
             return files::remove_if_present(&path)
                 .map(drop)
-                .context(|| format!("failed to remove {}", path.display()));
+                .context(|| Text::plain(format!("failed to remove {}", path.display())));
         }
         let text = toml::to_string(self).expect("the manifest always serializes");
         write_atomic(&path, &text)
@@ -347,7 +348,8 @@ fn add(runner: &Runner, wine_prefix: &Path, manifest: &mut Manifest, build: &Bui
         sources.insert(0, (build.dir().join(wide_dir), wide_dest));
     }
     for (source, dest) in sources {
-        fs::create_dir_all(&dest).context(|| format!("failed to create {}", dest.display()))?;
+        fs::create_dir_all(&dest)
+            .context(|| Text::plain(format!("failed to create {}", dest.display())))?;
         for dll in dlls(&source)? {
             let from = source.join(&dll);
             let to = dest.join(&dll);
@@ -355,11 +357,12 @@ fn add(runner: &Runner, wine_prefix: &Path, manifest: &mut Manifest, build: &Bui
             if to.exists() {
                 let backup = backup_path(&to);
                 fs::rename(&to, &backup)
-                    .context(|| format!("failed to move {} aside", to.display()))?;
+                    .context(|| Text::plain(format!("failed to move {} aside", to.display())))?;
                 entry.backups.push(relative.clone());
             }
-            fs::copy(&from, &to)
-                .context(|| format!("failed to copy {} into the prefix", from.display()))?;
+            fs::copy(&from, &to).context(|| {
+                Text::plain(format!("failed to copy {} into the prefix", from.display()))
+            })?;
             entry.files.push(relative);
         }
     }
@@ -388,11 +391,11 @@ fn remove(
         if entry.backups.contains(file) {
             let backup = backup_path(&path);
             fs::rename(&backup, &path)
-                .context(|| format!("failed to restore {}", path.display()))?;
+                .context(|| Text::plain(format!("failed to restore {}", path.display())))?;
         } else {
             // Already gone is the state this is trying to reach.
             files::remove_if_present(&path)
-                .context(|| format!("failed to remove {}", path.display()))?;
+                .context(|| Text::plain(format!("failed to remove {}", path.display())))?;
         }
     }
     for dll in component.overrides() {
@@ -417,10 +420,11 @@ fn destinations(wine_prefix: &Path) -> (Option<PathBuf>, PathBuf) {
 /// a manifest is stable. Whatever is there is copied, so a build that adds or
 /// drops a DLL still installs correctly.
 fn dlls(dir: &Path) -> Result<Vec<String>> {
-    let entries = fs::read_dir(dir).context(|| format!("failed to read {}", dir.display()))?;
+    let entries =
+        fs::read_dir(dir).context(|| Text::plain(format!("failed to read {}", dir.display())))?;
     let mut names = Vec::new();
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", dir.display()))?;
+        let entry = entry.context(|| Text::plain(format!("failed to read {}", dir.display())))?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
         if name.to_ascii_lowercase().ends_with(".dll") && entry.path().is_file() {
@@ -458,7 +462,7 @@ fn set_override(runner: &Runner, wine_prefix: &Path, dll: &str) -> Result<()> {
             "/f",
         ])
         .status()
-        .context(|| "failed to run wine reg add".to_owned())?;
+        .context(|| Text::plain("failed to run wine reg add"))?;
     if status.success() {
         Ok(())
     } else {

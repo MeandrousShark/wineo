@@ -23,6 +23,7 @@ use crate::files;
 use crate::name;
 use crate::operation::{ConfigGuard, Locks};
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// The largest art file wineo accepts.
 pub const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -235,7 +236,10 @@ pub fn find(dir: &Path, kind: Kind, recorded: Option<Format>) -> Result<Option<F
             Ok(meta) if meta.is_file() => present.push((format, path)),
             Ok(_) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err).context(|| format!("failed to read {}", path.display())),
+            Err(err) => {
+                return Err(err)
+                    .context(|| Text::plain(format!("failed to read {}", path.display())));
+            }
         }
     }
     if present.is_empty() {
@@ -466,11 +470,14 @@ fn store_manual(
     Environment::ensure_exists(paths, env)?;
     let mut art = ArtFile::open_locked(&art_dir, &guard)?;
     let dir = spot_dir(&art_dir, target);
-    fs::create_dir_all(&dir).context(|| format!("failed to create {}", dir.display()))?;
+    fs::create_dir_all(&dir)
+        .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
     let path = dir.join(kind.file_name(format));
     let tmp = dir.join(format!(".{}.tmp", kind.file_name(format)));
-    fs::write(&tmp, bytes).context(|| format!("failed to write {}", path.display()))?;
-    fs::rename(&tmp, &path).context(|| format!("failed to write {}", path.display()))?;
+    fs::write(&tmp, bytes)
+        .context(|| Text::plain(format!("failed to write {}", path.display())))?;
+    fs::rename(&tmp, &path)
+        .context(|| Text::plain(format!("failed to write {}", path.display())))?;
     art.set(
         target,
         kind,
@@ -485,7 +492,8 @@ fn store_manual(
     let mut removed = Vec::new();
     if let Some(found) = find(&dir, kind, Some(format))? {
         for old in found.duplicates {
-            fs::remove_file(&old).context(|| format!("failed to remove {}", old.display()))?;
+            fs::remove_file(&old)
+                .context(|| Text::plain(format!("failed to remove {}", old.display())))?;
             removed.push(old);
         }
     }
@@ -619,9 +627,10 @@ pub(crate) fn publish_source(
                 .collect()
         })
         .unwrap_or_default();
-    fs::create_dir_all(&dir).context(|| format!("failed to create {}", dir.display()))?;
+    fs::create_dir_all(&dir)
+        .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
     let path = dir.join(kind.file_name(format));
-    let context = || format!("failed to write {}", path.display());
+    let context = || Text::plain(format!("failed to write {}", path.display()));
     let mut staged = tempfile::Builder::new()
         .prefix(".wineo-fetch-")
         .tempfile_in(&dir)
@@ -641,14 +650,18 @@ pub(crate) fn publish_source(
     } else {
         staged.persist_noclobber(&path).map(drop)
     };
-    published
-        .map_err(|err| err.error)
-        .context(|| format!("cannot publish without replacing {}", path.display()))?;
+    published.map_err(|err| err.error).context(|| {
+        Text::plain(format!(
+            "cannot publish without replacing {}",
+            path.display()
+        ))
+    })?;
     art.set(target, kind, Record { format, source })?;
     art.save()?;
     let mut removed = Vec::new();
     for file in old.into_iter().filter(|file| *file != path) {
-        fs::remove_file(&file).context(|| format!("failed to remove {}", file.display()))?;
+        fs::remove_file(&file)
+            .context(|| Text::plain(format!("failed to remove {}", file.display())))?;
         removed.push(file);
     }
     Ok(Some(Stored {
@@ -784,7 +797,8 @@ pub fn remove(
     // a record claiming a file that is gone.
     art.save()?;
     for file in &files {
-        fs::remove_file(file).context(|| format!("failed to remove {}", file.display()))?;
+        fs::remove_file(file)
+            .context(|| Text::plain(format!("failed to remove {}", file.display())))?;
     }
     if target.is_some() {
         // Only an empty dir goes, so anything a user put there stays.
@@ -889,11 +903,13 @@ pub fn remove_all(paths: &Paths, env: &str) -> Result<bool> {
     match fs::symlink_metadata(&art_dir) {
         Ok(_) => {
             fs::remove_dir_all(&art_dir)
-                .context(|| format!("failed to remove {}", art_dir.display()))?;
+                .context(|| Text::plain(format!("failed to remove {}", art_dir.display())))?;
             Ok(true)
         }
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(err) => Err(err).context(|| format!("failed to read {}", art_dir.display())),
+        Err(err) => {
+            Err(err).context(|| Text::plain(format!("failed to read {}", art_dir.display())))
+        }
     }
 }
 
@@ -946,12 +962,13 @@ impl TargetCleanup {
             match fs::symlink_metadata(&dir) {
                 Ok(_) => {
                     fs::remove_dir_all(&dir)
-                        .context(|| format!("failed to remove {}", dir.display()))?;
+                        .context(|| Text::plain(format!("failed to remove {}", dir.display())))?;
                     had = true;
                 }
                 Err(err) if err.kind() == io::ErrorKind::NotFound => {}
                 Err(err) => {
-                    return Err(err).context(|| format!("failed to read {}", dir.display()));
+                    return Err(err)
+                        .context(|| Text::plain(format!("failed to read {}", dir.display())));
                 }
             }
         }
@@ -1118,7 +1135,7 @@ fn has_target(environment: &Environment, target: &str) -> bool {
 
 /// Reads an art file, refusing one over the cap without reading all of it.
 fn read_art(file: &Path) -> Result<Vec<u8>> {
-    let context = || format!("failed to read {}", file.display());
+    let context = || Text::plain(format!("failed to read {}", file.display()));
     let mut bytes = Vec::new();
     fs::File::open(file)
         .context(context)?
@@ -1163,11 +1180,16 @@ impl StagedArt {
                 .parent()
                 .expect("an art dir always has a parent");
             fs::create_dir_all(parent)
-                .context(|| format!("failed to create {}", parent.display()))?;
+                .context(|| Text::plain(format!("failed to create {}", parent.display())))?;
             let dir = tempfile::Builder::new()
                 .prefix(".wineo-art-")
                 .tempdir_in(parent)
-                .context(|| format!("failed to create a staging dir in {}", parent.display()))?;
+                .context(|| {
+                    Text::plain(format!(
+                        "failed to create a staging dir in {}",
+                        parent.display()
+                    ))
+                })?;
             // A subdir rather than the temp dir itself, which is private.
             let staged = dir.path().join("art");
             copy_tree(source, &staged)?;
@@ -1198,10 +1220,10 @@ impl StagedArt {
                 .prefix(".wineo-art-")
                 .tempdir_in(staging_root)
                 .context(|| {
-                    format!(
+                    Text::plain(format!(
                         "failed to create a staging dir in {}",
                         staging_root.display()
-                    )
+                    ))
                 })?;
             let staged = dir.path().join("art");
             let entries = art_entries(source, cancel)?;
@@ -1231,10 +1253,10 @@ impl StagedArt {
                 .expect("an art dir always has a parent"),
         )
         .context(|| {
-            format!(
+            Text::plain(format!(
                 "failed to create art directory for {}",
                 self.destination.display()
-            )
+            ))
         })?;
         rustix::fs::renameat_with(
             rustix::fs::CWD,
@@ -1245,35 +1267,36 @@ impl StagedArt {
         )
         .map_err(io::Error::from)
         .context(|| {
-            format!(
+            Text::plain(format!(
                 "cannot publish without replacing {}",
                 self.destination.display()
-            )
+            ))
         })?;
         Ok(Some(self.destination.clone()))
     }
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    fs::create_dir(to).context(|| format!("failed to create {}", to.display()))?;
-    let entries = fs::read_dir(from).context(|| format!("failed to read {}", from.display()))?;
+    fs::create_dir(to).context(|| Text::plain(format!("failed to create {}", to.display())))?;
+    let entries =
+        fs::read_dir(from).context(|| Text::plain(format!("failed to read {}", from.display())))?;
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", from.display()))?;
+        let entry = entry.context(|| Text::plain(format!("failed to read {}", from.display())))?;
         let source = entry.path();
         let destination = to.join(entry.file_name());
         let kind = entry
             .file_type()
-            .context(|| format!("failed to read {}", source.display()))?;
+            .context(|| Text::plain(format!("failed to read {}", source.display())))?;
         if kind.is_dir() {
             copy_tree(&source, &destination)?;
         } else if kind.is_symlink() {
             let link = fs::read_link(&source)
-                .context(|| format!("failed to read {}", source.display()))?;
+                .context(|| Text::plain(format!("failed to read {}", source.display())))?;
             std::os::unix::fs::symlink(link, &destination)
-                .context(|| format!("failed to create {}", destination.display()))?;
+                .context(|| Text::plain(format!("failed to create {}", destination.display())))?;
         } else {
             fs::copy(&source, &destination)
-                .context(|| format!("failed to copy {}", source.display()))?;
+                .context(|| Text::plain(format!("failed to copy {}", source.display())))?;
         }
     }
     Ok(())
@@ -1297,8 +1320,10 @@ fn copy_tree_with(
     progress: &mut impl FnMut(crate::import::ImportProgress),
 ) -> anyhow::Result<()> {
     crate::import::check_cancelled(cancel)?;
-    fs::create_dir(to).context(|| format!("failed to create {}", to.display()))?;
-    for entry in fs::read_dir(from).context(|| format!("failed to read {}", from.display()))? {
+    fs::create_dir(to).context(|| Text::plain(format!("failed to create {}", to.display())))?;
+    for entry in
+        fs::read_dir(from).context(|| Text::plain(format!("failed to read {}", from.display())))?
+    {
         crate::import::check_cancelled(cancel)?;
         let entry = entry?;
         let source = entry.path();
@@ -1381,7 +1406,7 @@ impl ArtConfig {
     pub fn load(art_dir: &Path) -> Result<Self> {
         let path = art_dir.join(ART_FILE);
         match files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?
         {
             Some(text) => Self::parse(&path, &text),
             None => Ok(Self::default()),
@@ -1453,7 +1478,10 @@ impl ArtFile {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 (config::new_document(), ArtConfig::default())
             }
-            Err(err) => return Err(err).context(|| format!("failed to read {}", path.display())),
+            Err(err) => {
+                return Err(err)
+                    .context(|| Text::plain(format!("failed to read {}", path.display())));
+            }
         };
         let original = doc.to_string();
         let mut doc = doc;

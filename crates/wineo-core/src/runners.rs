@@ -13,6 +13,7 @@ use crate::external_runners::{self, Comparison, Folder, Source};
 use crate::name;
 use crate::paths::Paths;
 use crate::runner::Runner;
+use crate::text::Text;
 
 pub mod switch;
 
@@ -381,14 +382,15 @@ impl Runners {
             Ok(entries) => entries,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Listing::default()),
             Err(err) => {
-                return Err(err).context(|| format!("failed to read {}", self.root.display()));
+                return Err(err)
+                    .context(|| Text::plain(format!("failed to read {}", self.root.display())));
             }
         };
 
         let mut listing = Listing::default();
         for entry in entries {
             let path = entry
-                .context(|| format!("failed to read {}", self.root.display()))?
+                .context(|| Text::plain(format!("failed to read {}", self.root.display())))?
                 .path();
             if !path.is_dir() {
                 continue;

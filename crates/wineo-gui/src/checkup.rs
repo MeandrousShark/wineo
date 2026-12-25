@@ -4,7 +4,7 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{button, checkbox, column, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
-use wineo_core::text::Message as CoreMessage;
+use wineo_core::text::{Message as CoreMessage, Text};
 use wineo_core::validate::{Area, Fix, Level, Problem, Report};
 use wineo_core::winetricks::WinetricksEvent;
 
@@ -524,7 +524,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Err(error) => {
                     results.fixed = 0;
                     results.outcome = Some(Outcome {
-                        warnings: vec![error.into()],
+                        warnings: vec![Text::plain(error).into()],
                         ..Outcome::default()
                     })
                 }

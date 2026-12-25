@@ -281,6 +281,7 @@ mod english_text;
 mod tests {
     use super::*;
     use wineo_core::download::Progress;
+    use wineo_core::text::Text;
 
     #[test]
     fn winetricks_only_forwards_status_events_and_log_start() {
@@ -345,7 +346,10 @@ mod tests {
 
         assert_eq!(attempted, ["first", "second", "third"]);
         assert_eq!(outcome.applied, [fix("first"), fix("third")]);
-        assert_eq!(outcome.failed, [(fix("second"), "second failed".into())]);
+        assert_eq!(
+            outcome.failed,
+            [(fix("second"), Text::plain("second failed").into())]
+        );
         assert!(!outcome.canceled);
         assert_eq!(outcome.skipped, 0);
     }
@@ -377,7 +381,9 @@ mod tests {
     #[test]
     fn warnings_from_applied_fixes_are_retained() {
         let outcome = run_fixes(&[fix("first")], &Token::new(), |_, _| {
-            Ok(vec![Note::Warning("left something behind".into())])
+            Ok(vec![Note::Warning(
+                Text::plain("left something behind").into(),
+            )])
         });
 
         assert_eq!(outcome.warnings, ["left something behind"]);

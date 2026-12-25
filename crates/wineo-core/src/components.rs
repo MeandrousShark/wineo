@@ -10,6 +10,7 @@ use crate::config::GlobalConfig;
 use crate::error::{Error, IoContext, Result};
 use crate::name;
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// The reserved name meaning whatever build is newest.
 pub const LATEST: &str = "latest";
@@ -251,14 +252,15 @@ impl Builds {
             Ok(entries) => entries,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Listing::default()),
             Err(err) => {
-                return Err(err).context(|| format!("failed to read {}", self.root.display()));
+                return Err(err)
+                    .context(|| Text::plain(format!("failed to read {}", self.root.display())));
             }
         };
 
         let mut listing = Listing::default();
         for entry in entries {
             let path = entry
-                .context(|| format!("failed to read {}", self.root.display()))?
+                .context(|| Text::plain(format!("failed to read {}", self.root.display())))?
                 .path();
             if !path.is_dir() {
                 continue;

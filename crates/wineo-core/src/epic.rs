@@ -55,6 +55,7 @@ use rustix::fs::{FlockOperation, flock};
 
 use crate::error::IoContext;
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// The oldest Legendary wineo runs: the version whose source and output
 /// this module was written against.
@@ -283,7 +284,7 @@ fn private_dir(dir: &Path) -> crate::Result<()> {
         .recursive(true)
         .mode(0o700)
         .create(dir)
-        .context(|| format!("failed to create {}", dir.display()))
+        .context(|| Text::plain(format!("failed to create {}", dir.display())))
 }
 
 /// Holds the host-wide Epic lock until dropped.
@@ -296,7 +297,8 @@ impl EpicLock {
     pub fn acquire(paths: &Paths) -> crate::Result<Self> {
         let path = paths.epic_lock();
         let dir = path.parent().expect("the lock has a parent");
-        fs::create_dir_all(dir).context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(dir)
+            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -304,10 +306,10 @@ impl EpicLock {
             .write(true)
             .mode(0o600)
             .open(&path)
-            .context(|| format!("failed to open {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to open {}", path.display())))?;
         flock(&file, FlockOperation::LockExclusive)
             .map_err(std::io::Error::from)
-            .context(|| format!("failed to lock {}", path.display()))?;
+            .context(|| Text::plain(format!("failed to lock {}", path.display())))?;
         Ok(Self { file })
     }
 }

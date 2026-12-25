@@ -10,6 +10,7 @@ use crate::library::{Entry, Progress};
 use crate::library::{RepairReport, ViewRecovery};
 use crate::library_lifecycle::{cause, fresh_warning, replaced_notes_warning, restore_warning};
 use crate::paths::Paths;
+use crate::text::Text;
 
 fn unreadable(source: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Error {
     Error::LibraryUnreadable {
@@ -20,7 +21,7 @@ fn unreadable(source: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Er
 
 fn denied(context: &str) -> Error {
     Error::Io {
-        context: context.into(),
+        context: Text::plain(context),
         source: io::Error::from_raw_os_error(13),
     }
 }
@@ -173,6 +174,27 @@ fn a_replaced_entrys_notes_are_named_or_carried() {
         ]
         .concat()
     );
+}
+
+/// Only the full stops at its very end go, unlike the cause's.
+#[test]
+fn why_notes_couldnt_be_saved_keeps_its_whitespace() {
+    for (why, shown) in [
+        ("why..", "why"),
+        ("why. \n", "why. \n"),
+        ("why \n..", "why \n"),
+    ] {
+        let failed = Err(Error::Io {
+            context: Text::plain("failed to create /notes"),
+            source: io::Error::other(why),
+        });
+        assert_eq!(
+            replaced_notes_warning("game", "a", &failed).to_string(),
+            format!(
+                "The name game had notes from an environment that's gone. They couldn't be saved to a file: failed to create /notes: {shown}. Here they are:\na"
+            )
+        );
+    }
 }
 
 #[test]

@@ -28,8 +28,8 @@ pub struct Parts {
     /// Text that must survive, like notes no file could hold. It's in the
     /// English already; another language shows it after its own wording,
     /// which might leave it out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    excerpt: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    excerpts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,6 +47,7 @@ enum Touch {
     OneLine,
     Spaced,
     WithoutStop,
+    WithoutEnd,
     /// Holds the home folder.
     Contracted(PathBuf),
 }
@@ -56,7 +57,8 @@ impl Touch {
         match self {
             Self::OneLine => crate::error::one_line(text),
             Self::Spaced => text.replace('\n', " "),
-            Self::WithoutStop => text
+            Self::WithoutStop => text.trim_end_matches('.').to_owned(),
+            Self::WithoutEnd => text
                 .trim_end_matches(|c: char| c.is_whitespace() || c == '.')
                 .to_owned(),
             Self::Contracted(home) => paths::contract_text(home, text),
@@ -64,34 +66,47 @@ impl Touch {
     }
 }
 
-/// A message in some language.
+/// A message in some language. It has no `Display`, so what must come last
+/// can't end up in the middle of a caller's sentence: a caller says which of
+/// these it wants.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Worded {
-    pub text: String,
-    /// What must be shown after everything else, as it is. None in English,
-    /// whose text has it already.
-    pub excerpt: Option<String>,
+    pub(super) text: String,
+    /// What must be shown after everything else, as it is.
+    pub(super) excerpt: Option<String>,
+    /// What must be shown and is in the text already, as in English.
+    pub(super) held: Option<String>,
 }
 
 impl Worded {
+    /// The message on its own, with any excerpt after it.
+    pub fn whole(self) -> String {
+        self.within(|text| text)
+    }
+
     /// The message inside a sentence of the caller's own, with any excerpt
     /// after that sentence.
     pub fn within(self, sentence: impl FnOnce(String) -> String) -> String {
-        Self {
-            text: sentence(self.text),
-            excerpt: self.excerpt,
-        }
-        .to_string()
+        let mut lines = Vec::new();
+        let sentence = self.within_apart(&mut lines, sentence);
+        lines.insert(0, sentence);
+        lines.join("\n")
     }
-}
 
-impl fmt::Display for Worded {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text)?;
-        match &self.excerpt {
-            Some(excerpt) => write!(f, "\n{excerpt}"),
-            None => Ok(()),
+    /// `within` for a caller with more to say after this sentence: any
+    /// excerpt goes in `excerpts`, which it shows after everything.
+    pub fn within_apart(
+        self,
+        excerpts: &mut Vec<String>,
+        sentence: impl FnOnce(String) -> String,
+    ) -> String {
+        let said = sentence(self.text.clone());
+        // A sentence can leave out its argument, and the excerpt with it.
+        if !said.contains(&self.text) {
+            excerpts.extend(self.held);
         }
+        excerpts.extend(self.excerpt);
+        said
     }
 }
 
@@ -123,7 +138,7 @@ impl Message {
             english,
             layers,
             touches: Vec::new(),
-            excerpt: None,
+            excerpts: Vec::new(),
         })
     }
 
@@ -138,7 +153,7 @@ impl Message {
     /// Adds `excerpt` on lines of its own, where no translation can lose it.
     pub(crate) fn with_excerpt(mut self, excerpt: &str) -> Self {
         self.0.english = format!("{}\n{excerpt}", self.0.english);
-        self.0.excerpt = Some(excerpt.to_owned());
+        self.0.excerpts.push(excerpt.to_owned());
         self
     }
 
@@ -152,9 +167,14 @@ impl Message {
         self.touched(Touch::Spaced)
     }
 
-    /// Without a final full stop, for a sentence that goes on.
+    /// Without its final full stops, for a sentence that goes on.
     pub fn without_stop(self) -> Self {
         self.touched(Touch::WithoutStop)
+    }
+
+    /// `without_stop`, and without the whitespace around them.
+    pub fn without_end(self) -> Self {
+        self.touched(Touch::WithoutEnd)
     }
 
     /// With paths in the home folder as `~`, as `Paths::contract_text` does.
@@ -172,19 +192,23 @@ impl Message {
     /// can't be worded there.
     pub fn worded(&self, language: &Language) -> Worded {
         let parts = self.parts();
-        let speaks = language.core && language != wineo_l10n::EN_US && parts.is_named();
+        let mut excerpts = Vec::new();
+        parts.excerpts(&mut excerpts);
+        let excerpt = (!excerpts.is_empty()).then(|| excerpts.join("\n"));
+        // Outside text has nothing to word, but its excerpt still goes last.
+        let speaks = language.core
+            && language != wineo_l10n::EN_US
+            && (parts.is_named() || excerpt.is_some());
         match speaks.then(|| parts.say(Voice::In(language))).flatten() {
-            Some(text) => {
-                let mut excerpts = Vec::new();
-                parts.excerpts(&mut excerpts);
-                Worded {
-                    text,
-                    excerpt: (!excerpts.is_empty()).then(|| excerpts.join("\n")),
-                }
-            }
+            Some(text) => Worded {
+                text,
+                excerpt,
+                held: None,
+            },
             None => Worded {
                 text: parts.english.clone(),
                 excerpt: None,
+                held: excerpt,
             },
         }
     }
@@ -220,7 +244,7 @@ impl Parts {
         })
     }
 
-    /// Every excerpt in here, however deep, from the outside in.
+    /// Every excerpt in here, however deep, in the order English has them.
     fn excerpts<'a>(&'a self, found: &mut Vec<&'a str>) {
         for layer in &self.layers {
             match layer {
@@ -228,7 +252,7 @@ impl Parts {
                 Layer::Message(message) => message.excerpts(found),
             }
         }
-        found.extend(self.excerpt.as_deref());
+        found.extend(self.excerpts.iter().map(String::as_str));
     }
 }
 
@@ -301,20 +325,6 @@ impl PartialEq<&str> for Message {
 impl From<Text> for Message {
     fn from(text: Text) -> Self {
         Self::new(text.to_string(), vec![Layer::Text(text.0)])
-    }
-}
-
-/// A sentence that isn't in the catalogs yet.
-impl From<String> for Message {
-    fn from(text: String) -> Self {
-        Text::plain(text).into()
-    }
-}
-
-/// A sentence that isn't in the catalogs yet.
-impl From<&str> for Message {
-    fn from(text: &str) -> Self {
-        Text::plain(text).into()
     }
 }
 

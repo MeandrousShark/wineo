@@ -96,6 +96,16 @@ fn ends_with_notes(line: &str, end: &str) {
     assert_eq!(line.matches("last").count(), 1, "{line}");
 }
 
+/// `english` is there whole, with nothing after the notes it ends with but
+/// the end of the line's own sentence.
+#[track_caller]
+fn stands_in(line: &str, english: &str) {
+    assert!(english.ends_with(NOTES), "{english}");
+    let (_, after) = line.split_once(english).unwrap_or_else(|| panic!("{line}"));
+    assert!(after.chars().all(|c| "~]".contains(c)), "{line}");
+    assert_eq!(line.matches("last").count(), 1, "{line}");
+}
+
 #[test]
 fn notes_that_couldnt_be_saved_come_last_in_a_good_translation() {
     let error = failed_restore();
@@ -131,13 +141,14 @@ fn notes_that_couldnt_be_saved_show_in_english_when_a_translation_is_missing() {
     const REPLACED: &str = "core-library-notes-here =\n    .gone = x";
     let restore = restore_warning();
     let line = with_catalog(PSEUDO, RESTORE, || warning_line(&restore));
-    assert!(line.contains(&restore.to_string()), "{line}");
+    stands_in(&line, &restore.to_string());
     let replaced = replaced_warning();
     let line = with_catalog(PSEUDO, REPLACED, || warning_line(&replaced));
-    assert!(line.contains(&replaced.to_string()), "{line}");
+    stands_in(&line, &replaced.to_string());
     let error = failed_restore();
     let line = with_catalog(PSEUDO, REPLACED, || crate::error_message(&error));
     assert!(line.contains(&format!("{error:#}")), "{line}");
+    assert_eq!(line.matches("last").count(), 1, "{line}");
 }
 
 #[test]

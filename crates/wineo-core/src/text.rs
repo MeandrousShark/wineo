@@ -103,10 +103,26 @@ pub struct Nested(Words);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Count(u64);
 
-/// `n` as a message's plural selector.
-pub fn count(n: usize) -> Count {
-    Count(n as u64)
+/// `n`, any unsigned integer, as a message's plural selector.
+pub fn count(n: impl Unsigned) -> Count {
+    Count(n.widened())
 }
+
+#[doc(hidden)]
+pub trait Unsigned {
+    fn widened(self) -> u64;
+}
+
+macro_rules! unsigned {
+    ($($number:ty),+) => {
+        $(impl Unsigned for $number {
+            fn widened(self) -> u64 {
+                self as u64
+            }
+        })+
+    };
+}
+unsigned!(u8, u16, u32, u64, usize);
 
 /// Who a sentence is worded for.
 #[derive(Clone, Copy)]
@@ -119,8 +135,9 @@ enum Voice<'a> {
 }
 
 impl Text {
-    #[doc(hidden)]
-    pub fn new(id: &'static str, args: Vec<(&'static str, Arg)>) -> Self {
+    /// `text!` is how a sentence is made, so the guard over its ids and
+    /// arguments sees every one.
+    pub(crate) fn new(id: &'static str, args: Vec<(&'static str, Arg)>) -> Self {
         Self(Words::Named {
             id: id.into(),
             args: args
@@ -132,7 +149,8 @@ impl Text {
 
     /// Text from outside wineo, like the system's or another program's, which
     /// stays as it is in every language. Until core's sentences are all in
-    /// its catalogs, one that isn't yet is plain too.
+    /// its catalogs, one that isn't yet is plain too. Nothing becomes plain
+    /// without this call, so what's left can be found.
     pub fn plain(text: impl Into<String>) -> Self {
         Self(Words::Plain(text.into()))
     }
@@ -207,20 +225,6 @@ impl std::error::Error for Text {}
 impl Serialize for Text {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
-    }
-}
-
-/// A sentence that isn't in the catalogs yet.
-impl From<String> for Text {
-    fn from(text: String) -> Self {
-        Self::plain(text)
-    }
-}
-
-/// A sentence that isn't in the catalogs yet.
-impl From<&str> for Text {
-    fn from(text: &str) -> Self {
-        Self::plain(text)
     }
 }
 
@@ -301,7 +305,7 @@ macro_rules! digits {
         })+
     };
 }
-digits!(u16, u32, u64, usize, i32, i64);
+digits!(u8, u16, u32, u64, usize, i32, i64);
 
 #[cfg(test)]
 mod tests;

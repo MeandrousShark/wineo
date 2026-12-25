@@ -16,6 +16,7 @@ use crate::cancel::Token;
 use crate::error::IoContext;
 use crate::files::{self, write_unique};
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// How long a fetched list is used before asking again.
 const FRESH_SECONDS: i64 = 60 * 60;
@@ -185,7 +186,8 @@ fn fresh(fetched_at: i64, now: i64) -> bool {
 /// Deletes the cached list. Returns whether there was one.
 pub fn remove_cache(paths: &Paths) -> crate::Result<bool> {
     let path = paths.epic_owned_cache();
-    files::remove_if_present(&path).context(|| format!("failed to remove {}", path.display()))
+    files::remove_if_present(&path)
+        .context(|| Text::plain(format!("failed to remove {}", path.display())))
 }
 
 /// A cache that is missing or unreadable is the same as none.

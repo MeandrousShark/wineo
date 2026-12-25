@@ -13,6 +13,7 @@ use crate::files;
 pub use crate::gamescope::GamescopeSetting;
 use crate::name;
 use crate::paths::Paths;
+use crate::text::Text;
 use crate::winetricks;
 
 pub const DEFAULT_RUNNER: &str = "wine";
@@ -929,8 +930,8 @@ impl Loaded {
     }
 
     /// The config, with any warning added to `warnings`.
-    pub fn note<W: From<String>>(self, warnings: &mut Vec<W>) -> GlobalConfig {
-        warnings.extend(self.warning.map(W::from));
+    pub fn note(self, warnings: &mut Vec<String>) -> GlobalConfig {
+        warnings.extend(self.warning);
         self.config
     }
 }
@@ -942,7 +943,7 @@ impl GlobalConfig {
         #[cfg(any(test, feature = "test-support"))]
         crate::read_log::note(&path);
         match files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?
+            .context(|| Text::plain(format!("failed to read {}", path.display())))?
         {
             Some(text) => Self::parse(&path, &text),
             None => Ok(Self::default()),

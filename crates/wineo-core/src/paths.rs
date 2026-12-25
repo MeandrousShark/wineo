@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, IoContext, Result};
+use crate::text::Text;
 use crate::winpath;
 
 /// Selects a portable folder when `--portable` is not given.
@@ -89,7 +90,7 @@ impl Paths {
             };
             let root = resolve(
                 &std::path::absolute(&root)
-                    .context(|| format!("failed to resolve {}", root.display()))?,
+                    .context(|| Text::plain(format!("failed to resolve {}", root.display())))?,
             );
             // Dotted, so it never collides with the runtime dir of an XDG
             // environment, and keyed by root so two folders never share state.
@@ -504,7 +505,8 @@ impl Paths {
 
     /// Expands `~` and resolves relative paths against the current directory.
     pub fn absolute(&self, path: &str) -> Result<PathBuf> {
-        std::path::absolute(self.expand(path)).context(|| format!("failed to resolve {path}"))
+        std::path::absolute(self.expand(path))
+            .context(|| Text::plain(format!("failed to resolve {path}")))
     }
 
     /// Turns a path back into its config form, writing paths under the home
