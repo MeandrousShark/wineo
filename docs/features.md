@@ -42,6 +42,11 @@ All five are for 1.15.0, in this order (maintainer, 2026-12-23):
 5. Engwish, with core structured errors (plan 0084, approved): cute uwu English
    everywhere, and core's messages ready for any language.
 
+Per-game emulator settings (plan 0085, approved) are for 1.16.0: one Dolphin or
+RetroArch game with its own resolution, renderer, or aspect ratio. If they're
+finished before 1.15.0 is accepted, they go in it instead (maintainer,
+2026-12-25).
+
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
 
