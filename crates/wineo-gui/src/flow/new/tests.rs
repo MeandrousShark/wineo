@@ -4880,9 +4880,9 @@ fn every_step_of_new_environment_is_all_from_catalogs() {
             "the disk is full",
             // A template, by the name its file has.
             "gaming",
-            // What it sets: its tag, a build's alias, and components.
-            "game",
-            "latest",
+            // What it sets: its tag, whole, and its builds.
+            "[game]",
+            "DXVK latest + vkd3d latest",
             "DXVK",
             "vkd3d",
             "GameMode",

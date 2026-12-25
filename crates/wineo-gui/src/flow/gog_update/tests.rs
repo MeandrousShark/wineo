@@ -728,8 +728,8 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
             "Data/Core/About.xml.wineo-saved",
             "Mods/old.dll",
             "RimWorldLinux",
-            // Stands for a warning.
-            "Kept the downloaded GOG packages",
+            // An environment in core's warning.
+            "ystrad",
         ];
         let mut sweep = Sweep::default();
         let progress = wineo_core::gog::update::Reporter::new(
@@ -768,7 +768,13 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         look(&mut sweep, "a progress line", &page, &data);
         let _ = page.update(Event::Cancel);
         look(&mut sweep, "canceling", &page, &data);
-        let _ = page.update(Event::Finished(generation, Ok(Box::new(updated()))));
+        let _ = page.update(Event::Finished(
+            generation,
+            Ok(Box::new(Updated {
+                warnings: vec![crate::language::sweep::core_failure()],
+                ..updated()
+            })),
+        ));
         look(&mut sweep, "updated", &page, &data);
         for journal in [true, false] {
             let mut page = page_with(pending.clone(), paths.clone());

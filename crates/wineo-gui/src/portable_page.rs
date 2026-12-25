@@ -1388,11 +1388,11 @@ core-clone-desktop-disabled = { $setting } IS OFF
                 outcome: None,
                 warnings: Vec::new(),
             };
-            let data = ["origin", "/tmp/portable", "no such folder", "disk full"];
+            let data = ["origin", "/tmp/portable", "ystrad", "disk full"];
             let size = iced::Size::new(1000.0, 1400.0);
             let mut sweep = Sweep::default();
             let mut details = page(Step::Details);
-            details.error = Some("no such folder".into());
+            details.error = Some(crate::language::sweep::core_failure().into());
             details.source_error = Some("disk full".into());
             sweep.look("details", details.view(Palette::DARK, false), size, &data);
             let _ = details.update(Event::Back);

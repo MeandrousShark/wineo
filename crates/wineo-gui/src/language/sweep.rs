@@ -104,7 +104,12 @@ pub(crate) fn unbracketed(texts: &[String], data: &[&str]) -> Vec<String> {
         .iter()
         .filter(|text| !KEPT.contains(&text.trim()) && !is_color(text))
         .filter(|text| !clamped_data(text, &data))
-        .filter(|text| has_words(&outside(&without_kinds(&without(text, &data)))))
+        .filter(|text| {
+            // Either order may split a path the other takes whole: a name in
+            // the middle of it, or a space.
+            has_words(&outside(&without_kinds(&without(text, &data))))
+                && has_words(&outside(&without(&without_kinds(text), &data)))
+        })
         .cloned()
         .collect()
 }
@@ -117,8 +122,7 @@ fn unaccented(text: &str, data: &[&str]) -> bool {
     !KEPT.contains(&text.trim())
         && !is_color(text)
         && !clamped_data(text, &data)
-        // Either order may split a path the other takes whole: a name in the
-        // middle of it, or a space.
+        // Both orders, as in `unbracketed`.
         && has_words(&plain(without_kinds(&without(text, &data))))
         && has_words(&plain(without(&without_kinds(text), &data)))
 }
@@ -128,6 +132,24 @@ fn is_color(text: &str) -> bool {
     text.strip_prefix('#')
         .is_some_and(|hex| hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
 }
+
+/// Words a test may name as its data though a message says just that, and why
+/// each is data there. Anything else has a word no catalog holds.
+const COMMON: &[(&str, &str)] = &[
+    ("Linux", "the platform's name, inside core's sentence"),
+    ("wine", "the system runner's name in the Runner picker"),
+    ("DXVK", "a component's name"),
+    ("vkd3d", "a component's name"),
+    ("GameMode", "a program's name"),
+    (
+        "Not a directory (os error 20)",
+        "the system's words, which the `Not { $name }` chip also fits",
+    ),
+    (
+        "Added Epic art: poster.",
+        "what the Epic tests' own art step answers",
+    ),
+];
 
 /// Collects what each place shows that no catalog worded, so one run names
 /// every miss at once.
@@ -150,7 +172,7 @@ impl Sweep {
     fn note(&mut self, place: &str, texts: &[String], data: &[&str]) {
         for item in data {
             assert!(
-                !is_message(item),
+                COMMON.iter().any(|(word, _)| word == item) || !is_message(item),
                 "{place}: {item:?} is a message of wineo's, not the test's data"
             );
         }
@@ -265,11 +287,22 @@ fn without(text: &str, data: &[&str]) -> String {
     rest
 }
 
+/// What `whole` leaves where data was, so what's glued behind it, like the
+/// `/canceled` of `ystrad/canceled`, doesn't start a path of its own. A path
+/// leaves the start of one, since what follows it is more of it.
+const TAKEN: &str = "\u{1}";
+const TAKEN_PATH: &str = "/\u{1}";
+
 /// `text` with `item` taken out where it stands as a whole word, so the
 /// data "tool" can't take a leaked "Tools" down to a lone letter.
 fn whole(text: &str, item: &str) -> String {
     let starts = item.chars().next().is_some_and(char::is_alphabetic);
     let ends = item.chars().next_back().is_some_and(char::is_alphabetic);
+    let taken = if item.starts_with('/') || item.starts_with("~/") {
+        TAKEN_PATH
+    } else {
+        TAKEN
+    };
     let mut kept = String::new();
     let mut from = 0;
     while let Some(at) = text[from..].find(item) {
@@ -282,7 +315,7 @@ fn whole(text: &str, item: &str) -> String {
                 .is_some_and(char::is_alphabetic))
             || (ends && text[end..].chars().next().is_some_and(char::is_alphabetic));
         kept.push_str(&text[from..start]);
-        kept.push_str(if glued { item } else { " " });
+        kept.push_str(if glued { item } else { taken });
         from = end;
     }
     kept.push_str(&text[from..]);
@@ -410,6 +443,9 @@ mod tests {
             "MiB",
             "{rom} is missing",
             "and/or",
+            "ystrad/canceled",
+            "/tmp/game\nFailed",
+            "/tmp/game\tFailed",
         ] {
             assert_eq!(misses(planted), 1, "{planted}");
         }
@@ -419,31 +455,44 @@ mod tests {
             "(~/Games/prefix)",
             "https://example.com/key.",
             "7 MiB / 1.5 GiB",
+            "1,024 MiB",
+            "/tmp/ystrad/Games/ystrad",
             "{rom}",
             "Steam",
         ] {
             assert_eq!(misses(outside), 0, "{outside}");
         }
+        // Core's own sentence inside the app's, with the name it holds.
         let core = wineo_l10n::with_language("en-x-pseudo", || {
             tr!(
                 "toast-warning",
-                warning = crate::language::message(&wineo_core::text::listed(&[]).into()).whole()
+                warning = crate::language::message(&core_failure()).whole()
             )
         });
-        assert!(!unaccented(&core, &[]), "{core}");
+        assert!(unaccented(&core, &[]), "{core}");
+        assert!(!unaccented(&core, &["ystrad"]), "{core}");
     }
 
     #[test]
     fn wineos_own_sentences_arent_a_tests_data() {
-        assert!(is_message(
-            &crate::language::tr!("remove-explain").replace('\n', " ")
-        ));
+        let explained = crate::language::tr!("remove-explain");
+        assert!(explained.contains('\n'), "{explained}");
+        for message in [
+            explained.replace('\n', " "),
+            explained,
+            // One word, one with a value in it, and a shared one.
+            crate::language::tr!("tray-quit"),
+            crate::language::tr!("chip-not", name = "ystrad"),
+            crate::language::tr!("day-yesterday"),
+        ] {
+            assert!(is_message(&message), "{message}");
+        }
         let gone = wineo_core::Error::UnknownEnvironment("ystrad".to_owned()).to_string();
         assert!(is_message(&gone), "{gone}");
         for name in [
             "Disco Elysium",
             "Grand Theft Auto IV: The Complete Edition",
-            "Quit",
+            "Rock, Paper, and Scissors",
             "~/Games/Offline Game",
         ] {
             assert!(!is_message(name), "{name}");

@@ -3978,14 +3978,7 @@ fn a_saves_report_is_worded_when_its_drawn() {
     assert_eq!(lines.len(), 9);
     for line in lines {
         let english = line.whole();
-        let data = [
-            "ystrad",
-            "pellix",
-            "qorvel",
-            "hades",
-            "DXVK",
-            "VKD3D-Proton",
-        ];
+        let data = ["ystrad", "pellix", "qorvel", "hades"];
         crate::language::redraw_tests::redrawn(&line, &english, &data);
     }
 }

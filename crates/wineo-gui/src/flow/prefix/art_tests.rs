@@ -1279,12 +1279,13 @@ fn every_step_of_import_prefix_is_all_from_catalogs() {
             "imported",
             "fake-wine",
             "win64",
-            "Wine",
+            // The kind of the runner, behind its name.
+            "(Wine)",
             "/games/0",
             "/prefix/0",
             "/games/1",
             "/prefix/1",
-            "SteamGridDB couldn't be reached",
+            "ystrad",
         ];
         let mut sweep = Sweep::default();
         let size = iced::Size::new(900.0, 2000.0);
@@ -1329,7 +1330,7 @@ fn every_step_of_import_prefix_is_all_from_catalogs() {
         assert_eq!(page.step, Step::Finished, "{:?}", page.error);
         look(&mut sweep, "finished", &page);
         page.step = Step::ArtFailed;
-        page.error = Some("SteamGridDB couldn't be reached".to_owned().into());
+        page.error = Some(crate::language::sweep::core_failure().into());
         look(&mut sweep, "art that failed", &page);
         sweep.done();
     });

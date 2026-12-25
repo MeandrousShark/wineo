@@ -110,6 +110,14 @@ const CLAP: &[&str] = &[
     "Print this message or the help of the given subcommand(s)",
 ];
 
+/// Words a test may name as its data though a message says just that, and why
+/// each is data there. Anything else has a word no catalog holds.
+const COMMON: &[(&str, &str)] = &[
+    ("dxvk", "a name `runners download` takes"),
+    ("vkd3d", "a name `runners download` takes"),
+    ("gamemode", "the config key a template sets"),
+];
+
 /// Collects the lines that show words outside brackets, so one run names
 /// every miss at once.
 #[derive(Default)]
@@ -119,6 +127,7 @@ pub struct Sweep {
 
 /// Whether `item` reads as a message of the terminal's or of core's.
 fn is_message(item: &str) -> bool {
+    // The shared ones come with the check.
     let catalogs: Vec<_> = catalogs()
         .iter()
         .chain(wineo_core::text::CATALOGS)
@@ -167,18 +176,31 @@ impl Sweep {
     ) {
         for item in data {
             assert!(
-                !is_message(item),
+                COMMON.iter().any(|(word, _)| word == item) || !is_message(item),
                 "{place}: {item:?} is a message of wineo's, not the test's data"
             );
         }
+        self.note(place, output, data, outside, str::to_owned);
+    }
+
+    /// Notes the lines of `output` with a miss, each read through `shown`.
+    fn note(
+        &mut self,
+        place: &str,
+        output: &str,
+        data: &[&str],
+        outside: &[String],
+        shown: fn(&str) -> String,
+    ) {
         let mut lines = unwrapped(output, &wrappers());
         for value in outside {
             without_outside(&mut lines, value);
         }
         for line in lines {
-            if unbracketed(&line, data) {
+            let read = shown(&line);
+            if unbracketed(&read, data) {
                 self.misses.push(format!("{place}: {line:?}"));
-            } else if unaccented(&line, data) {
+            } else if unaccented(&read, data) {
                 self.misses.push(format!("{place}, inside: {line:?}"));
             }
         }
@@ -214,7 +236,8 @@ impl Sweep {
             lines.push(without_aliases(&shown));
             in_commands |= line == "Commands:";
         }
-        self.look(place, &lines.join("\n"), CLAP);
+        // Clap's value names, like `<NAME>`, stand only here.
+        self.note(place, &lines.join("\n"), CLAP, &[], without_value_names);
     }
 
     /// What's been noted so far, for the check's own tests.
@@ -320,14 +343,19 @@ fn without_outside(lines: &mut [String], value: &str) {
 }
 
 /// Whether `line` shows words outside brackets once `data`, product
-/// names, flags, value names, and paths are taken out.
-pub fn unbracketed(line: &str, data: &[&str]) -> bool {
+/// names, flags, and paths are taken out.
+fn unbracketed(line: &str, data: &[&str]) -> bool {
     let mut data = data.to_vec();
     data.extend(PRODUCTS);
-    let rest = outside(&without_value_names(&without(line, &data)));
-    rest.split_whitespace()
-        .filter(|word| !excused(word))
-        .any(has_words)
+    let words = |rest: String| {
+        outside(&rest)
+            .split_whitespace()
+            .filter(|word| !excused(word))
+            .any(has_words)
+    };
+    // Either order may split a path the other takes whole: a name in the
+    // middle of it, or a space.
+    words(without_kinds(&without(line, &data))) && words(without(&without_kinds(line), &data))
 }
 
 /// Whether `line` has a word the pseudo-locale left alone, wherever it
@@ -341,10 +369,8 @@ fn unaccented(line: &str, data: &[&str]) -> bool {
             .filter(|word| !excused(word.trim_start_matches(['[', '(', '`'])))
             .any(|word| has_words(&word.replace(|c: char| !c.is_ascii_alphabetic(), " ")))
     };
-    let line = without_value_names(line);
-    // Either order may split a path the other takes whole: a name in the
-    // middle of it, or a space.
-    words(without_kinds(&without(&line, &data))) && words(without(&without_kinds(&line), &data))
+    // Both orders, as in `unbracketed`.
+    words(without_kinds(&without(line, &data))) && words(without(&without_kinds(line), &data))
 }
 
 /// `text` without clap's value names, like `<NAME>`, `<ENV[.TARGET]>`,
@@ -384,10 +410,11 @@ fn without_value_names(text: &str) -> String {
 }
 
 /// Flags like `--include-prefix` or `-v,` and paths, which read the same in
-/// every language. Clap's uppercase value names are taken out before this.
+/// every language. One dash takes one letter, so `-canceled` isn't a flag.
 fn excused(word: &str) -> bool {
-    let word = word.trim_end_matches([',', '.', ':', ';']);
-    word.starts_with('-') || word.starts_with('/') || word.starts_with("~/")
+    let word = word.trim_end_matches(|c: char| "],.:;~)`".contains(c));
+    let flag = word.starts_with("--") || (word.starts_with('-') && word.chars().count() <= 2);
+    flag || word.starts_with('/') || word.starts_with("~/")
 }
 
 /// `text` with every bracketed run taken out, nested ones included.
@@ -426,11 +453,22 @@ fn without(text: &str, data: &[&str]) -> String {
     rest
 }
 
+/// What `whole` leaves where data was, so what's glued behind it, like the
+/// `/canceled` of `ystrad/canceled`, doesn't start a path of its own. A path
+/// leaves the start of one, since what follows it is more of it.
+const TAKEN: &str = "\u{1}";
+const TAKEN_PATH: &str = "/\u{1}";
+
 /// `text` with `item` taken out where it stands as a whole word, so the
 /// data "tool" can't take a leaked "Tools" down to a lone letter.
 fn whole(text: &str, item: &str) -> String {
     let starts = item.chars().next().is_some_and(char::is_alphabetic);
     let ends = item.chars().next_back().is_some_and(char::is_alphabetic);
+    let taken = if item.starts_with('/') || item.starts_with("~/") {
+        TAKEN_PATH
+    } else {
+        TAKEN
+    };
     let mut kept = String::new();
     let mut from = 0;
     while let Some(at) = text[from..].find(item) {
@@ -443,7 +481,7 @@ fn whole(text: &str, item: &str) -> String {
                 .is_some_and(char::is_alphabetic))
             || (ends && text[end..].chars().next().is_some_and(char::is_alphabetic));
         kept.push_str(&text[from..start]);
-        kept.push_str(if glued { item } else { " " });
+        kept.push_str(if glued { item } else { taken });
         from = end;
     }
     kept.push_str(&text[from..]);

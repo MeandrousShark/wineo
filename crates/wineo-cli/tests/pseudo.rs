@@ -166,16 +166,16 @@ fn warnings_and_errors_around_cores_text_are_bracketed() {
     assert_eq!(failed.status.code(), Some(1));
     // A deprecation warning, then core's error behind the error prefix.
     let mut missing = data.clone();
-    missing.push("missing");
+    missing.push("krasny");
     let failed = look(
         &mut sweep,
         &f,
-        &["rm", "missing", "--delete-prefix"],
+        &["rm", "krasny", "--delete-prefix"],
         &missing,
     );
     assert!(!failed.status.success());
     assert!(stderr(&failed).lines().count() >= 2, "{}", stderr(&failed));
-    let failed = look(&mut sweep, &f, &["start", "missing"], &missing);
+    let failed = look(&mut sweep, &f, &["start", "krasny"], &missing);
     assert!(!failed.status.success());
     // The terminal's own error, with commands in its hint.
     let failed = look(&mut sweep, &f, &["setup", ENVIRONMENTS[0]], &data);
@@ -321,7 +321,6 @@ fn only_words_outside_brackets_data_and_outside_cells_pass() {
         "[Ŀîšţ éñṽîŕöñɱéñţš~~]".to_owned(),
         "ystrad  [îñåçţîṽé~~]  /tmp/ystrad".to_owned(),
         "  -v, --verbose  [Šĥöŵ~]".to_owned(),
-        "  <NAME>  [Ñåɱé~]".to_owned(),
         format!("GE-Proton-Latest  [åļîåš]  {parser}"),
         shown(|| wineo_l10n::tr!("error-line", message = parser)),
         "[Ŵåŕñîñĝ: [ñéšţéð~]~~]".to_owned(),
@@ -341,6 +340,14 @@ fn only_words_outside_brackets_data_and_outside_cells_pass() {
         format!("{parser}, matey"),
         format!("Unpacked {parser}"),
         shown(|| wineo_l10n::tr!("error-line", message = "wineo setup needs a terminal")),
+        // Clap's value names stand only in help, and one dash takes one
+        // letter.
+        "  <NAME>  [Ñåɱé~]".to_owned(),
+        "[Ŝåṽé [ERROR]~]".to_owned(),
+        "[Ŝåṽé -canceled~]".to_owned(),
+        "-canceled".to_owned(),
+        "[Ŝåṽé ystrad/canceled~]".to_owned(),
+        "[Ŝåṽé /tmp/a\tcanceled~]".to_owned(),
     ];
     for leak in &leaks {
         let mut sweep = Sweep::default();

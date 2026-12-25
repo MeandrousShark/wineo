@@ -845,8 +845,7 @@ fn a_games_progress_is_worded_when_its_drawn() {
     let fetching = said(InstallEvent::Create(CreateEvent::Fetching {
         build: "GE-Proton11-3".to_owned(),
     }));
-    let english = fetching.whole();
-    redrawn(&fetching, &english, &["GE-Proton11-3"]);
+    redrawn(&fetching, "Downloading GE-Proton11-3", &["GE-Proton11-3"]);
     let percent = said(InstallEvent::Progress {
         index: 1,
         total: 2,

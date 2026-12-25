@@ -1220,27 +1220,26 @@ mod tests {
             let paths = paths(root.path());
             fake_runner(&paths);
             wine_source(&paths, root.path());
-            let wine = inspect_clone(&paths, "origin", "copy", "", &Token::new()).unwrap();
+            let wine = inspect_clone(&paths, "origin", "pellix", "", &Token::new()).unwrap();
             Environment::create_native(
                 &paths,
                 &GlobalConfig::default(),
-                "native",
+                "qorvel",
                 None,
                 false,
                 |_| {},
             )
             .unwrap();
-            let native = inspect_clone(&paths, "native", "copy", "", &Token::new()).unwrap();
+            let native = inspect_clone(&paths, "qorvel", "pellix", "", &Token::new()).unwrap();
             let shown_root = root.path().display().to_string();
             let data = [
                 shown_root.as_str(),
                 "origin",
-                "native",
-                "copy",
+                "qorvel",
+                "pellix",
                 "fake-wine",
                 "win64",
-                // The layout, and the config key that changed.
-                "Wine",
+                // The config key that changed.
                 "prefix",
                 "the disk is full",
             ];
@@ -1248,7 +1247,7 @@ mod tests {
             let size = iced::Size::new(900.0, 2000.0);
             let mut page = Page::new(paths, "origin".to_owned()).0;
             sweep.look("loading the source", page.view(Palette::DARK), size, &data);
-            page.name = "copy".to_owned();
+            page.name = "pellix".to_owned();
             let _ = page.update(Event::SourceLoaded(Ok(false)));
             sweep.look("details", page.view(Palette::DARK), size, &data);
             page.discard_prompt = true;
@@ -1269,7 +1268,7 @@ mod tests {
             ));
             sweep.look("a failed clone", page.view(Palette::DARK), size, &data);
             page.step = Step::Working;
-            let _ = page.update(Event::CloneFinished(generation, Ok("copy".into())));
+            let _ = page.update(Event::CloneFinished(generation, Ok("pellix".into())));
             page.step = Step::Finished;
             sweep.look("finished", page.view(Palette::DARK), size, &data);
             sweep.done();

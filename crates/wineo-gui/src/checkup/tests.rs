@@ -1143,7 +1143,7 @@ fn checkup_is_all_from_catalogs() {
             "the CLI's problem message",
             "travar",
             "left something behind",
-            "storage is unavailable",
+            "ystrad",
             global_file.as_str(),
             template_file.as_str(),
         ];
@@ -1209,7 +1209,7 @@ fn checkup_is_all_from_catalogs() {
             Event::Checked(
                 Scope::Global,
                 generation,
-                Err("storage is unavailable".into()),
+                Err(crate::language::sweep::core_failure().into()),
             ),
         );
         look(&mut sweep, "the page after a failed check", &mut app, &data);

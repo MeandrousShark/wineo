@@ -995,7 +995,6 @@ mod language_tests {
             .unwrap();
             let size = iced::Size::new(1000.0, 1600.0);
             let data = [
-                "notes",
                 "C:/setup.exe",
                 "/quiet",
                 "FAKE_VAR",
@@ -1005,11 +1004,11 @@ mod language_tests {
                 "-q",
                 "output line",
                 "test failure",
-                "no winetricks",
+                "ystrad",
             ];
             let mut sweep = Sweep::default();
             for kind in [Kind::Exec, Kind::Winetricks] {
-                let (mut page, _) = Page::new(&paths, "notes".into(), kind);
+                let (mut page, _) = Page::new(&paths, "ystrad".into(), kind);
                 let label = format!("{kind:?}");
                 sweep.look(&label, page.view(Palette::DARK, false), size, &data);
                 let _ = page.submit(&paths);
@@ -1092,7 +1091,10 @@ mod language_tests {
                 let generation = page.generation;
                 let _ = page.update(
                     &paths,
-                    Event::Loaded(generation, Err("no winetricks".into())),
+                    Event::Loaded(
+                        generation,
+                        Err(crate::language::sweep::core_failure().into()),
+                    ),
                 );
                 sweep.look(
                     &format!("{label}, verbs unreadable"),
