@@ -221,8 +221,8 @@ known! {
     crate::heroic_import::ApplyError => |error: &crate::heroic_import::ApplyError| {
         Says::Text(error.text())
     },
-    crate::import::ArchUnknown,
-    crate::import::Cancelled,
+    crate::import::ArchUnknown => |error: &crate::import::ArchUnknown| Says::Text(error.text()),
+    crate::import::Cancelled => |error: &crate::import::Cancelled| Says::Text(error.text()),
     crate::import::Unregistered => |error: &crate::import::Unregistered| {
         Says::Text(error.message.clone())
     },
