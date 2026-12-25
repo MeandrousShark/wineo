@@ -245,6 +245,28 @@ fn a_transparent_variant_is_read_once() {
     assert_eq!(said(BASIC, &Message::top(&error)), "CREATE /a");
 }
 
+#[test]
+fn a_refused_change_is_worded_wherever_its_type_is() {
+    use crate::settings::{CheckError, RunnerChanged};
+    use crate::targets::Refused;
+    const REFUSED: &str = "
+core-config-runner-changed = RUNNER CHANGED
+core-config-runner-layouts = LAYOUTS
+core-config-target-refused-name = BAD { $name }
+core-config-target-refused-taken = TAKEN { $name }
+";
+    let mismatch = CheckError::RunnerKindMismatch {
+        current: "a".to_owned(),
+        changed: "b".to_owned(),
+        kind: "Wine".to_owned(),
+    };
+    let worded = |error: anyhow::Error| said(REFUSED, &Message::of(&error));
+    assert_eq!(worded(mismatch.into()), "LAYOUTS");
+    assert_eq!(worded(RunnerChanged.into()), "RUNNER CHANGED");
+    assert_eq!(worded(Refused::InvalidName("x y".into()).into()), "BAD x y");
+    assert_eq!(worded(Refused::Taken("x".into()).into()), "TAKEN x");
+}
+
 /// English says these twice, as it always has. Another language says them
 /// once.
 #[test]
